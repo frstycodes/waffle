@@ -316,6 +316,10 @@ impl LineGlyphPainter {
         font_size: Pixels,
         color: Hsla,
     ) -> Result<()> {
+        // The sprites below are drawn untransformed; under a transformation the stock painter draws them.
+        if !window.element_transformation().is_unit() {
+            return window.paint_glyph(origin, font_id, glyph_id, font_size, color);
+        }
         let rendering = match self.run_rendering {
             Some((run_font_id, run_color, rendering))
                 if run_font_id == font_id && run_color == color =>
