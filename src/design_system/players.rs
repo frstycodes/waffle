@@ -13,7 +13,7 @@ pub(super) fn pip_frames(window: &mut Window, cx: &mut App) -> Vec<Frame> {
         .gap_6()
         .flex_wrap()
         .child(captioned(ui::pip_at("ds-pip-own", picture(None), own(3, "Lounge", "kiwi"), 1., cx), "Your stream", cx))
-        .child(captioned(ui::pip_at("ds-pip-theirs", picture(None), theirs("Lounge"), 1., cx), "Someone's stream or camera", cx));
+        .child(captioned(ui::pip_at("ds-pip-theirs", picture(None), theirs("Lounge"), 1., cx), "Someone else's stream", cx));
     let chrome = row()
         .gap_6()
         .flex_wrap()
@@ -33,7 +33,7 @@ pub(super) fn pip_frames(window: &mut Window, cx: &mut App) -> Vec<Frame> {
         .child(captioned(ui::pip_at("ds-pip-live-wait", picture(Some("You're live")), own(0, "Lounge", "kiwi"), 1., cx), "Ours before its preview", cx))
         .child(captioned(ui::pip_at("ds-pip-joining", picture(Some("Joining moss lantern's stream…")), theirs("Lounge"), 1., cx), "Theirs while joining", cx));
     vec![
-        frame(Kind::Variants, "Picture-in-picture / Owner", "Our own stream leads back to the call, shows who's watching and our name, and holds Stream Settings and Stop Streaming. Anyone else's stream or camera has Disconnect.", owners, cx),
+        frame(Kind::Variants, "Picture-in-picture / Owner", "Our own stream leads back to the call, shows who's watching and our name, and holds Stream Settings and Stop Streaming. Anyone else's stream shows the same, with Stop Watching in place of both buttons; a camera has Disconnect.", owners, cx),
         frame(Kind::States, "Picture-in-picture / Chrome", "Hovered, the header and foot fade in over 200ms on the ease-out curve while sliding 8px in from their edges, and leave the same way.", chrome, cx),
         frame(Kind::States, "Picture-in-picture / Viewers", "The call stage's stack of faces, capped at four with +n, the full list on hover.", viewers, cx),
         frame(Kind::Edges, "Picture-in-picture / Worst case", "Names never push the corners off; 99 viewers still fit one slot.", edges, cx),
@@ -61,9 +61,11 @@ fn own(viewers: usize, channel: &'static str, name: &'static str) -> ui::PipChro
 }
 
 fn theirs(channel: &'static str) -> ui::PipChrome {
+    let viewers = NAMES[..3].iter().map(|n| Viewer { name: (*n).into(), avatar: String::new() }).collect();
     ui::PipChrome {
         top_left: Some(ui::pip_title(channel).into_any_element()),
-        bottom_right: Some(ui::round_button("ds-pip-disconnect", Glyph::CallEnd, "Disconnect", ui::AVATAR_LG).into_any_element()),
-        ..Default::default()
+        top_right: crate::pip::spectators(viewers).map(IntoElement::into_any_element),
+        bottom_left: Some(ui::pip_label("moss lantern").into_any_element()),
+        bottom_right: Some(ui::pip_button("ds-pip-stop-watching", Glyph::ScreenOff, "Stop Watching").into_any_element()),
     }
 }

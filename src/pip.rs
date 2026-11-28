@@ -93,9 +93,9 @@ fn pin_to<E: Styled>(d: E, corner: Corner, insets: Insets) -> E {
 
 impl Waffle {
     // The call PiP, while looking away from the call: the focused stream or camera (else the first stream we
-    // watch, else our own Go Live, else someone's camera), 16:9. Hovered, the call's name leads back to it and
-    // Disconnect sits in the foot; our own stream shows its local preview, who's watching, our name, and Stream
-    // Settings and Stop Streaming in place of Disconnect, as Discord's.
+    // watch, else our own Go Live, else someone's camera), 16:9. Hovered, the call's name leads back to it, who's
+    // watching and the streamer's name show, and the foot holds Stream Settings and Stop Streaming on ours, Stop
+    // Watching on someone else's stream, Disconnect on a camera, as Discord's.
     pub(crate) fn stream_pip(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let call = self.call.as_ref()?;
         let me = self.me.as_ref().map(|m| m.id.as_str());
@@ -121,32 +121,19 @@ impl Waffle {
             Some(frame) => ui::media(gpui_kit::ImageSource::Render(frame), ui::all(0.)).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Contain).into_any_element(),
             None => crate::call::stream_fill(0.).absolute().inset_0().flex().items_center().justify_center().text_size(ui::TEXT_XS).text_color(gpui_kit::white().opacity(0.7)).child(if mine { "You're live".to_owned() } else { format!("Joining {name}'s stream…") }).into_any_element(),
         };
-        let chrome = match mine {
-            true => ui::PipChrome {
-                top_left: Some(ui::pip_title(channel.name.clone()).into_any_element()),
-                top_right: spectators(self.viewers(&who)).map(IntoElement::into_any_element),
-                bottom_left: Some(ui::pip_label(name.clone()).into_any_element()),
-                bottom_right: Some(self.own_stream_controls(cx).into_any_element()),
-            },
-            false => ui::PipChrome {
-                top_left: Some(ui::pip_title(channel.name.clone()).into_any_element()),
-                bottom_right: Some(
-                    ui::round_button("pip-disconnect", Glyph::CallEnd, "Disconnect", ui::AVATAR_LG)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.leave_voice(cx);
-                        }))
-                        .into_any_element(),
-                ),
-                ..Default::default()
-            },
+        let chrome = ui::PipChrome {
+            top_left: Some(ui::pip_title(channel.name.clone()).into_any_element()),
+            top_right: spectators(self.viewers(&who)).map(IntoElement::into_any_element),
+            bottom_left: Some(ui::pip_label(name).into_any_element()),
+            bottom_right: Some(match (mine, is_stream) {
+                (true, _) => self.own_stream_controls(cx).into_any_element(),
+                (false, true) => self.watched_stream_control(who, cx).into_any_element(),
+                (false, false) => self.pip_disconnect(cx).into_any_element(),
+            }),
         };
         let player = self
             .floating_drag(ui::pip("stream-pip", picture, chrome, window, cx), cx)
             .absolute()
-            // Not on ours: a tooltip on the whole window fights the viewers list and the buttons over the same
-            // hover, and the two take turns showing. Ours names itself in the foot.
-            .when(!mine, |d| d.tooltip(move |window, cx| ui::Tooltip::new(if is_stream { format!("{name}'s screen") } else { name.clone() }).build(window, cx)))
             .on_click(cx.listener(move |this, _, window, cx| this.show_call(channel.clone(), window, cx)));
         Some(self.place_floating(player, ui::PIP_SIZE))
     }
@@ -161,6 +148,22 @@ impl Waffle {
             this.toggle_screen_share(cx);
         }));
         ui::row().flex_none().gap_1().child(settings).child(stop)
+    }
+
+    // Someone else's stream: the way to stop watching it, keeping the call.
+    fn watched_stream_control(&self, streamer_id: String, cx: &mut Context<Self>) -> ui::Button {
+        ui::pip_button("pip-stop-watching", Glyph::ScreenOff, "Stop Watching").on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.unwatch_stream(&streamer_id, cx);
+        }))
+    }
+
+    // Someone's camera: there's no stream to leave, so the way out is the call.
+    fn pip_disconnect(&self, cx: &mut Context<Self>) -> ui::Button {
+        ui::pip_button("pip-disconnect", Glyph::CallEnd, "Disconnect").on_click(cx.listener(|this, _, _, cx| {
+            cx.stop_propagation();
+            this.leave_voice(cx);
+        }))
     }
 
     // Puts a floating window where it rests, follows the pointer while carried, or springs into its corner.
