@@ -565,6 +565,9 @@ fn paint_line(
         let mut current_underline: Option<(Point<Pixels>, UnderlineStyle, Range<usize>)> = None;
         let mut current_strikethrough: Option<(Point<Pixels>, StrikethroughStyle)> = None;
         let mut glyph_painter = crate::fast::glyphs::LineGlyphPainter::new(window);
+        // Under a transformation the fast painter's untransformed bounds no longer match the content mask,
+        // so every glyph goes through `Window::paint_glyph`, which transforms its sprite.
+        let transformed = !window.element_transformation().is_unit();
         let mut glyph_origin = point(
             aligned_origin_x(
                 origin,
@@ -740,7 +743,8 @@ fn paint_line(
                 };
 
                 let content_mask = window.content_mask();
-                if crate::fast::glyphs::LineGlyphPainter::may_reach(
+                if transformed
+                    || crate::fast::glyphs::LineGlyphPainter::may_reach(
                     &mut glyph_painter,
                     max_glyph_bounds,
                     baseline_offset.y + glyph.position.y,
