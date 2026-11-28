@@ -28,6 +28,7 @@ mod preview;
 mod rail;
 mod tiles;
 mod voice;
+pub(crate) use voice::voice_mark_for;
 use preview::ServerPreview;
 // What the rest of the app reaches through `crate::sidebar`, and what the parts below share.
 pub(crate) use channels::*;
@@ -58,6 +59,8 @@ pub(crate) fn row_gap() -> f32 {
 const STAGE_ROW_HEIGHT: f32 = 44.;
 // A person's row under a voice channel, and the slot that waits for one being moved there.
 const VOICE_ROW: f32 = 32.;
+// A row someone is dragging out of stays put at this opacity.
+pub(crate) const DRAGGED_ROW_OPACITY: f32 = 0.7;
 // Where a voice person's profile opens, above the click.
 const PROFILE_LIFT: f32 = 40.;
 // The gap before a category or the DM heading, at Default density.

@@ -50,20 +50,82 @@ fn boxes(bytes: &[u8], from: usize, to: usize) -> Vec<(usize, usize, [u8; 4])> {
     out
 }
 
-fn find_sound_entries(bytes: &[u8], from: usize, to: usize, found: &mut Vec<(usize, usize)>) {
+// Every sample entry of every track's `stsd`, as (start, end, type).
+fn stsd_entries(bytes: &[u8], from: usize, to: usize, found: &mut Vec<(usize, usize, [u8; 4])>) {
     for (start, end, kind) in boxes(bytes, from, to) {
         if CONTAINERS.contains(&&kind) {
-            find_sound_entries(bytes, start + 8, end, found);
+            stsd_entries(bytes, start + 8, end, found);
         } else if &kind == b"stsd" && start + 16 <= end {
             // Full box (4 bytes version and flags) plus an entry count before the entries.
-            for (entry, entry_end, entry_kind) in boxes(bytes, start + 16, end) {
-                let version = bytes.get(entry + 16..entry + 18).map(|v| u16::from_be_bytes([v[0], v[1]]));
-                if &entry_kind == b"mp4a" && matches!(version, Some(1 | 2)) && entry_end - entry >= SOUND_ENTRY_BASE + 16 {
-                    found.push((entry, entry_end));
-                }
-            }
+            found.extend(boxes(bytes, start + 16, end));
         }
     }
+}
+
+fn find_sound_entries(bytes: &[u8], from: usize, to: usize, found: &mut Vec<(usize, usize)>) {
+    let mut entries = Vec::new();
+    stsd_entries(bytes, from, to, &mut entries);
+    for (entry, entry_end, kind) in entries {
+        let version = bytes.get(entry + 16..entry + 18).map(|v| u16::from_be_bytes([v[0], v[1]]));
+        if &kind == b"mp4a" && matches!(version, Some(1 | 2)) && entry_end - entry >= SOUND_ENTRY_BASE + 16 {
+            found.push((entry, entry_end));
+        }
+    }
+}
+
+// The `mp4` crate reads an `avc1` entry's first child and fails ("avcc not found") unless it is the
+// `avcC`; encoders that write `btrt`, `pasp` or `colr` first trip it. It also ignores `avc3` (parameter
+// sets in the stream) altogether. This renames `avc3` to `avc1` and rotates the `avcC` to the front of
+// each entry's children, so no box size or file offset changes. None when nothing needed rewriting.
+pub fn modernize_video_entries(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut entries = Vec::new();
+    stsd_entries(bytes, 0, bytes.len(), &mut entries);
+    let mut out = bytes.to_vec();
+    let mut changed = false;
+    for (start, end, kind) in entries {
+        if kind != *b"avc1" && kind != *b"avc3" {
+            continue;
+        }
+        let children = start + VIDEO_ENTRY_BASE;
+        if end < children {
+            continue;
+        }
+        if kind == *b"avc3" {
+            out[start + 4..start + 8].copy_from_slice(b"avc1");
+            changed = true;
+        }
+        let kids = boxes(bytes, children, end);
+        if let Some(&(at, to, _)) = kids.iter().find(|(_, _, k)| k == b"avcC")
+            && at != children
+        {
+            out[children..to].rotate_right(to - at);
+            changed = true;
+        }
+    }
+    changed.then_some(out)
+}
+
+// Both repairs, for a clip about to be opened.
+pub fn modernize(bytes: &[u8]) -> Option<Vec<u8>> {
+    let audio = modernize_audio_entries(bytes);
+    let fixed = modernize_video_entries(audio.as_deref().unwrap_or(bytes));
+    fixed.or(audio)
+}
+
+// The standard video sample entry: box header, 6 reserved, data reference index, and 70 bytes of picture fields.
+const VIDEO_ENTRY_BASE: usize = 8 + 78;
+
+// Why a clip with no H.264 track can't play: the codec of its first picture entry, by name.
+fn unsupported_codec(bytes: &[u8]) -> Option<&'static str> {
+    let mut entries = Vec::new();
+    stsd_entries(bytes, 0, bytes.len(), &mut entries);
+    entries.iter().find_map(|(_, _, kind)| match kind {
+        b"hvc1" | b"hev1" | b"dvh1" | b"dvhe" => Some("HEVC"),
+        b"av01" => Some("AV1"),
+        b"vp08" | b"vp09" => Some("VP9"),
+        b"mp4v" | b"s263" | b"jpeg" | b"mjp2" | b"apch" | b"apcn" | b"ap4h" => Some("this video"),
+        _ => None,
+    })
 }
 
 fn rewrite_sound_entry(entry: &mut [u8]) {
@@ -119,12 +181,23 @@ impl<B: AsRef<[u8]>> Track<B> {
     pub fn open(bytes: B) -> Result<Self, String> {
         let err = |e: mp4::Error| e.to_string();
         let size = bytes.as_ref().len() as u64;
-        let reader = mp4::Mp4Reader::read_header(Cursor::new(bytes), size).map_err(err)?;
-        let track = reader.tracks().values().find(|t| matches!(t.media_type(), Ok(mp4::MediaType::H264))).ok_or("no H.264 track")?;
+        let unsupported = |codec: &str| format!("{codec} video isn't supported");
+        let codec = unsupported_codec(bytes.as_ref());
+        // The crate trips over an HEVC or VP9 entry's own boxes too; the codec is the better answer.
+        let reader = mp4::Mp4Reader::read_header(Cursor::new(bytes), size).map_err(|e| codec.map_or_else(|| err(e), unsupported))?;
+        let Some(track) = reader.tracks().values().find(|t| matches!(t.media_type(), Ok(mp4::MediaType::H264))) else {
+            return Err(unsupported(codec.unwrap_or("This")));
+        };
+        if reader.is_fragmented() {
+            return Err(unsupported("Fragmented"));
+        }
+        // An `avc3` clip keeps its parameter sets in the stream, so the decoder finds them in the keyframes.
         let mut header = Vec::new();
-        for set in [track.sequence_parameter_set().map_err(err)?, track.picture_parameter_set().map_err(err)?] {
-            header.extend_from_slice(&[0, 0, 0, 1]);
-            header.extend_from_slice(set);
+        if let (Ok(sps), Ok(pps)) = (track.sequence_parameter_set(), track.picture_parameter_set()) {
+            for set in [sps, pps] {
+                header.extend_from_slice(&[0, 0, 0, 1]);
+                header.extend_from_slice(set);
+            }
         }
         let stbl = &track.trak.mdia.minf.stbl;
         let (samples, end) = sample_table(
@@ -349,5 +422,54 @@ mod tests {
         let reader = mp4::Mp4Reader::read_header(Cursor::new(fixed.as_slice()), fixed.len() as u64).expect("opens");
         assert!(reader.tracks().values().any(|t| matches!(t.media_type(), Ok(mp4::MediaType::AAC))), "audio track kept");
         assert!(Track::open(fixed.as_slice()).is_ok(), "video track opens");
+    }
+
+    // The first sample entry of the test clip, with its children (avcC, pasp, btrt) as ranges.
+    fn first_entry(file: &[u8]) -> (usize, usize) {
+        let mut entries = Vec::new();
+        stsd_entries(file, 0, file.len(), &mut entries);
+        let (start, end, _) = entries[0];
+        (start, end)
+    }
+
+    // Encoders that write `btrt` or `pasp` before the `avcC` made the crate fail with "avcc not found".
+    #[test]
+    fn avcc_not_first_is_rotated_to_the_front() {
+        let file = include_bytes!("../testdata/video-aac.mp4");
+        let (start, end) = first_entry(file);
+        let mut odd = file.to_vec();
+        odd[start + VIDEO_ENTRY_BASE..end].rotate_left(54);
+        let strict = mp4::Mp4Reader::read_header(Cursor::new(odd.as_slice()), odd.len() as u64);
+        assert!(strict.is_err(), "the crate rejects it as is");
+        let fixed = modernize_video_entries(&odd).expect("rewritten");
+        assert_eq!(fixed.len(), odd.len());
+        assert_eq!(fixed, file.as_slice(), "children back in their original order");
+        assert_eq!(shown(&fixed, Duration::ZERO).len(), 20);
+        assert!(modernize_video_entries(file).is_none(), "a well-formed entry is left alone");
+    }
+
+    // `avc3` keeps its parameter sets in the stream; the crate skips such entries, so it is read as `avc1`.
+    #[test]
+    fn avc3_is_read_as_avc1() {
+        let file = include_bytes!("../testdata/video-aac.mp4");
+        let (start, _) = first_entry(file);
+        let mut avc3 = file.to_vec();
+        avc3[start + 4..start + 8].copy_from_slice(b"avc3");
+        assert_eq!(Track::open(avc3.as_slice()).err().as_deref(), Some("This video isn't supported"));
+        let fixed = modernize(&avc3).expect("rewritten");
+        assert_eq!(&fixed[start + 4..start + 8], b"avc1");
+        assert_eq!(shown(&fixed, Duration::ZERO).len(), 20);
+    }
+
+    // A codec we can't decode says so by name instead of a parser error.
+    #[test]
+    fn other_codecs_are_named_as_unsupported() {
+        let file = include_bytes!("../testdata/video-aac.mp4");
+        let (start, _) = first_entry(file);
+        for (kind, said) in [(b"hvc1", "HEVC video isn't supported"), (b"hev1", "HEVC video isn't supported"), (b"av01", "AV1 video isn't supported"), (b"vp09", "VP9 video isn't supported")] {
+            let mut other = file.to_vec();
+            other[start + 4..start + 8].copy_from_slice(kind);
+            assert_eq!(Track::open(modernize(&other).unwrap_or(other.clone()).as_slice()).err().as_deref(), Some(said), "{}", String::from_utf8_lossy(kind));
+        }
     }
 }

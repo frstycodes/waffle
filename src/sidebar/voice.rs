@@ -61,7 +61,7 @@ pub(super) fn voice_marks(state: &crate::discord::VoiceState) -> Vec<VoiceMark> 
     marks
 }
 
-pub(super) fn voice_mark_for(state: &crate::discord::VoiceState, cx: &App) -> Option<AnyElement> {
+pub(crate) fn voice_mark_for(state: &crate::discord::VoiceState, cx: &App) -> Option<AnyElement> {
     let marks = voice_marks(state);
     if marks.is_empty() {
         return None;
@@ -337,48 +337,26 @@ impl Waffle {
                     .tooltip(move |window, cx| ui::Tooltip::new(game.label()).build(window, cx))
             });
             let key = SharedString::from(format!("voice-{}", state.user_id));
-            let row_group = SharedString::from(format!("voice-row-{}", state.user_id));
-            // Discord's options button, there only while the row is hovered.
-            // It lays over the row's end on the hover fill rather than holding room, so names don't truncate at rest.
-            let options = row_action(SharedString::from(format!("voice-options-{}", state.user_id)), Icon::new(Glyph::More), "More Options", cx)
-                .absolute()
-                .right_1()
-                .squircle(ui::RADIUS_XS)
-                .bg(hover)
-                .opacity(0.)
-                .group_hover(row_group.clone(), |s| s.opacity(1.))
-                .on_click({
-                    let user_id = state.user_id.clone();
-                    cx.listener(move |this, e: &gpui_kit::ClickEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.voice_user_menu(&user_id, e.position(), cx);
-                    })
-                });
             let tag = state.user.as_ref().and_then(|u| u.tag.as_ref()).map(|tag| crate::chat::guild_tag(tag).flex_none());
             let carried = self.drag_motion.row(&key);
-            let row = div().id(key.clone()).h(px(VOICE_ROW)).flex_none().squircle(ui::RADIUS_SM).children(self.drag_motion.spot(&key));
+            let row = div().id(key.clone()).h(px(VOICE_ROW)).flex_none().squircle(ui::RADIUS_SM);
             let row = self.voice_drop_zone(row, key.clone(), channel, cx);
-            if carried == RowDrag::Hole {
-                rows.push(hole(row, cx).into_any_element());
-                continue;
-            }
             let row = match can_drag_people || self.me.as_ref().is_some_and(|m| m.id == state.user_id) {
                 true => {
                     let drag = crate::drag::VoiceDrag { user_id: state.user_id.clone(), guild_id: guild.id.clone(), name: name.clone().into(), avatar: avatar.clone() };
-                    let look = crate::drag::Look::Person { avatar: drag.avatar.clone(), name: drag.name.clone() };
-                    row.on_drag(drag, crate::drag::pick_up(cx.weak_entity(), key, look, point(px(self.channels_width - 16.), px(VOICE_ROW)), 1.05, 0., false))
+                    let look = crate::drag::Look::Person { avatar: drag.avatar.clone(), name: drag.name.clone(), state: Box::new(state.clone()) };
+                    row.on_drag(drag, crate::drag::hold(cx.weak_entity(), key, look, point(px(self.channels_width - 16.), px(VOICE_ROW))))
                 }
                 false => row,
             };
             rows.push(
-                row.when(carried == RowDrag::Hidden, |r| r.invisible())
+                row.when(carried == RowDrag::Hole, |r| r.opacity(DRAGGED_ROW_OPACITY))
                     .pl_8()
                     .pr_2()
                     .flex()
                     .items_center()
                     .gap_2()
                     .relative()
-                    .group(row_group)
                     .font_weight(FontWeight::NORMAL)
                     .text_color(if talking { palette::strong(cx) } else { palette::muted(cx) })
                     .hover(move |s| s.bg(hover).text_color(text))
@@ -387,7 +365,6 @@ impl Waffle {
                     .child(ui::row().flex_1().gap_1().child(ui::line(name.clone())).children(tag).when(elsewhere(&state.user_id), |n| n.opacity(0.45)))
                     .children(game.map(|g| g.when(elsewhere(&state.user_id), |g| g.opacity(0.45))))
                     .children(end)
-                    .child(options)
                     .on_mouse_down(gpui_kit::MouseButton::Right, {
                         let user_id = state.user_id.clone();
                         cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| this.voice_user_menu(&user_id, e.position, cx))
