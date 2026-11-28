@@ -618,7 +618,6 @@ _A mark on a face's or control's corner: ui::badged with a Spot (it places the m
 - `src/call/header.rs` — ui::badged lacks a stage-ringed corner badge on a control
 - `src/call/layouts.rs` — ui::media_label lacks a full-tile scrim over the focused tile's strip copy
 - `src/call/tiles.rs` — ui::speaking_ring lacks a double ring sized by the tile's computed radius
-- `src/call/tiles.rs` — ui::speaking_ring lacks a double ring sized by the tile's computed radius
 - `src/chat.rs` — ui::Alert::new is inline, not floating over a list; ui::Popover::bar docks at the foot, this one hangs from the feed's top
 - `src/chat/attachments.rs` — ui::toolbar occludes the wheel too, and this bar must let the feed scroll under it; it also rides above its row's edge
 - `src/chat/composer.rs` — ui::PopoverContent::new isn't positioned off its parent's top edge; ui::Popover::floating_at anchors to a window point, not to the composer card

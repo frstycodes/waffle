@@ -335,8 +335,10 @@ pub(super) fn tile_ring(sounding: bool, local_muted: bool, radius: f32) -> Div {
         (false, true) => stage::wash(0.42),
         (false, false) => palette::status(crate::discord::Status::Online),
     };
-    let ring = div().absolute().inset_0().squircle(radius); // lint-allow(custom-mark): ui::speaking_ring lacks a double ring sized by the tile's computed radius
-    ring.border(px(RING)).border_color(color).child(div().absolute().inset_0().squircle((radius - RING).max(0.)).border_1().border_color(gpui_kit::black())) // lint-allow(custom-mark): ui::speaking_ring lacks a double ring sized by the tile's computed radius
+    // Round, not squircle: the tile's corners paint round, and a squircle ring over them thins across each corner.
+    // Both lines share the tile's outline so each is inset by exactly its own width.
+    let line = |width: f32, color| div().absolute().inset_0().rounded(px(radius)).border(px(width)).border_color(color); // lint-allow(custom-mark): ui::speaking_ring lacks a double ring sized by the tile's computed radius
+    div().absolute().inset_0().child(line(RING + 1., gpui_kit::black())).child(line(RING, color))
 }
 
 // Discord's paused stream: the streamer's app is out of sight, so its last picture stays under this.
