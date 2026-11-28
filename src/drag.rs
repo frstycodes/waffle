@@ -167,7 +167,8 @@ impl Carry {
 // What the ghost looks like: a copy of the row it was lifted from.
 #[derive(Clone)]
 pub enum Look {
-    Person { avatar: String, name: SharedString },
+    // A voice occupant: their row's avatar and name, with the mute and deafen marks it ends in.
+    Person { avatar: String, name: SharedString, state: Box<crate::discord::VoiceState> },
     Channel { channel: Box<Channel>, people: Vec<(String, SharedString)> },
     Tile(Face),
     // A settings row: a colour dot and a name (a role).
@@ -189,6 +190,8 @@ pub struct Held {
     tag: Option<SharedString>,
     // A sortable list's row stays in its column: the x it was picked up at.
     lock_x: Option<Pixels>,
+    // Rides the pointer as gpui draws it, with no spring, tilt or landing: the row just stays where it is, dimmed.
+    rigid: bool,
 }
 
 type Hand = Rc<RefCell<Held>>;
@@ -277,11 +280,26 @@ pub fn pick_up<T: 'static>(
     move |_, offset, window, cx| {
         let origin = window.mouse_position() - offset;
         let carry = Carry::new(origin, lifted, lean);
-        let hand = Rc::new(RefCell::new(Held { key: key.clone(), look: look.clone(), size, offset, carry, tag: None, lock_x: axis_locked.then_some(origin.x) }));
+        let hand = Rc::new(RefCell::new(Held { key: key.clone(), look: look.clone(), size, offset, carry, tag: None, lock_x: axis_locked.then_some(origin.x), rigid: false }));
         this.update(cx, |this, cx| {
             this.drag_motion.hand = Some(hand.clone());
             this.drag_motion.landing = None;
             cx.notify();
+        })
+        .ok();
+        cx.new(|_| Ghost { hand })
+    }
+}
+
+// A plain carry: the ghost is the drag's view at the pointer, 1:1, and its row stays in place, dimmed.
+pub fn hold<T: 'static>(this: WeakEntity<Waffle>, key: SharedString, look: Look, size: Point<Pixels>) -> impl Fn(&T, Point<Pixels>, &mut Window, &mut App) -> Entity<Ghost> + 'static {
+    move |_, offset, window, cx| {
+        let carry = Carry::new(window.mouse_position() - offset, 1., 0.);
+        let hand = Rc::new(RefCell::new(Held { key: key.clone(), look: look.clone(), size, offset, carry, tag: None, lock_x: None, rigid: true }));
+        this.update(cx, |this, cx| {
+            this.drag_motion.hand = Some(hand.clone());
+            this.drag_motion.landing = None;
+            this.redraw(crate::part::Column::Nav, cx);
         })
         .ok();
         cx.new(|_| Ghost { hand })
@@ -297,6 +315,9 @@ impl Render for Ghost {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::perf::probe("Ghost");
         let mut held = self.hand.borrow_mut();
+        if held.rigid {
+            return ghost(&held, Point::default(), 0., cx);
+        }
         let anchor = window.mouse_position() - held.offset;
         let target = held.lock_x.map_or(anchor, |x| point(x, anchor.y));
         held.carry.follow(target);
@@ -314,7 +335,7 @@ fn ghost(held: &Held, origin: Point<Pixels>, settle: f32, cx: &App) -> Div {
         Look::Tile(face) => div()
             .pl(px(crate::sidebar::TILE_X))
             .child(div().squircle(ui::RADIUS_LG).shadow(ui::shadow_pop_on(palette::line_strong(cx).opacity(lifted), cx)).child(render_face(face.clone(), crate::sidebar::TILE, ui::RADIUS_LG, false, 0., cx))),
-        Look::Person { avatar, name } => row_card(ui::RADIUS_SM, lifted, cx).child(person(avatar, name)),
+        Look::Person { avatar, name, state } => row_card(ui::RADIUS_SM, lifted, cx).child(person(avatar, name).children(crate::sidebar::voice_mark_for(state, cx))),
         Look::Channel { channel, people } => row_card(ui::RADIUS_MD, lifted, cx)
             .flex_col()
             .gap_px()
@@ -338,15 +359,13 @@ fn ghost(held: &Held, origin: Point<Pixels>, settle: f32, cx: &App) -> Div {
             .child(crate::sidebar::Nav::Caret.icon().size(px(crate::sidebar::CARET_SIZE)))
             .child(ui::line(name.clone()).flex_1()),
     };
+    let ghost = div().relative().w(held.size.x).font_weight(FontWeight::NORMAL).text_size(ui::TEXT_MD).child(body).children(held.tag.clone().filter(|_| settle == 0.).map(|tag| tag_chip(tag, cx)));
+    if held.rigid {
+        return ghost;
+    }
     let (sx, sy) = held.carry.scale();
     let grab = point(relative(f32::from(held.offset.x) / f32::from(held.size.x)), relative(f32::from(held.offset.y) / f32::from(held.size.y)));
-    let mut ghost = div()
-        .relative()
-        .w(held.size.x)
-        .font_weight(FontWeight::NORMAL)
-        .text_size(ui::TEXT_MD)
-        .child(body)
-        .children(held.tag.clone().filter(|_| settle == 0.).map(|tag| tag_chip(tag, cx)))
+    let mut ghost = ghost
         .translate(held.carry.at() - origin)
         .rotate(Radians(held.carry.tilt.position.to_radians()))
         .transform_origin(grab);
@@ -409,13 +428,16 @@ impl Waffle {
             return;
         }
         let Some(hand) = self.drag_motion.hand.take() else { return };
+        self.drag_motion.voice_target = None;
+        if hand.borrow().rigid {
+            return;
+        }
         {
             let mut held = hand.borrow_mut();
             held.carry.land();
             held.tag = None;
             self.drag_motion.spots.borrow_mut().remove(&held.key);
         }
-        self.drag_motion.voice_target = None;
         self.drag_motion.landing = Some(Landing { hand, since: Instant::now(), puff: None });
     }
 

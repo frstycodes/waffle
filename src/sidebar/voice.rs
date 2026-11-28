@@ -61,7 +61,7 @@ pub(super) fn voice_marks(state: &crate::discord::VoiceState) -> Vec<VoiceMark> 
     marks
 }
 
-pub(super) fn voice_mark_for(state: &crate::discord::VoiceState, cx: &App) -> Option<AnyElement> {
+pub(crate) fn voice_mark_for(state: &crate::discord::VoiceState, cx: &App) -> Option<AnyElement> {
     let marks = voice_marks(state);
     if marks.is_empty() {
         return None;
@@ -339,22 +339,18 @@ impl Waffle {
             let key = SharedString::from(format!("voice-{}", state.user_id));
             let tag = state.user.as_ref().and_then(|u| u.tag.as_ref()).map(|tag| crate::chat::guild_tag(tag).flex_none());
             let carried = self.drag_motion.row(&key);
-            let row = div().id(key.clone()).h(px(VOICE_ROW)).flex_none().squircle(ui::RADIUS_SM).children(self.drag_motion.spot(&key));
+            let row = div().id(key.clone()).h(px(VOICE_ROW)).flex_none().squircle(ui::RADIUS_SM);
             let row = self.voice_drop_zone(row, key.clone(), channel, cx);
-            if carried == RowDrag::Hole {
-                rows.push(hole(row, cx).into_any_element());
-                continue;
-            }
             let row = match can_drag_people || self.me.as_ref().is_some_and(|m| m.id == state.user_id) {
                 true => {
                     let drag = crate::drag::VoiceDrag { user_id: state.user_id.clone(), guild_id: guild.id.clone(), name: name.clone().into(), avatar: avatar.clone() };
-                    let look = crate::drag::Look::Person { avatar: drag.avatar.clone(), name: drag.name.clone() };
-                    row.on_drag(drag, crate::drag::pick_up(cx.weak_entity(), key, look, point(px(self.channels_width - 16.), px(VOICE_ROW)), 1.05, 0., false))
+                    let look = crate::drag::Look::Person { avatar: drag.avatar.clone(), name: drag.name.clone(), state: Box::new(state.clone()) };
+                    row.on_drag(drag, crate::drag::hold(cx.weak_entity(), key, look, point(px(self.channels_width - 16.), px(VOICE_ROW))))
                 }
                 false => row,
             };
             rows.push(
-                row.when(carried == RowDrag::Hidden, |r| r.invisible())
+                row.when(carried == RowDrag::Hole, |r| r.opacity(DRAGGED_ROW_OPACITY))
                     .pl_8()
                     .pr_2()
                     .flex()
