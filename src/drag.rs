@@ -335,7 +335,7 @@ fn ghost(held: &Held, origin: Point<Pixels>, settle: f32, cx: &App) -> Div {
         Look::Tile(face) => div()
             .pl(px(crate::sidebar::TILE_X))
             .child(div().squircle(ui::RADIUS_LG).shadow(ui::shadow_pop_on(palette::line_strong(cx).opacity(lifted), cx)).child(render_face(face.clone(), crate::sidebar::TILE, ui::RADIUS_LG, false, 0., cx))),
-        Look::Person { avatar, name, state } => row_card(ui::RADIUS_SM, lifted, cx).shadow(Vec::new()).child(person(avatar, name).children(crate::sidebar::voice_mark_for(state, cx))),
+        Look::Person { avatar, name, state } => row_card(ui::RADIUS_SM, lifted, cx).child(person(avatar, name).children(crate::sidebar::voice_mark_for(state, cx))),
         Look::Channel { channel, people } => row_card(ui::RADIUS_MD, lifted, cx)
             .flex_col()
             .gap_px()
