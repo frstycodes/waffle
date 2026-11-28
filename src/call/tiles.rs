@@ -35,11 +35,12 @@ impl TileSize {
         }
     }
 
+    // The clip stays square: gpui clips children to round corners, never squircles, which cut the tile and its
+    // speaking ring round. Whatever paints to the tile's edge carries the squircle itself (`ui::media`, fills).
     fn shape(self, d: Stateful<Div>) -> Stateful<Div> {
-        let radius = self.radius();
         match self {
-            TileSize::Card(w) => d.w(px(w)).h(px(w * 9. / 16.)).flex_none().squircle(radius).overflow_hidden(),
-            TileSize::Focus { w, h, .. } => d.w(px(w)).h(px(h)).flex_none().squircle(radius).overflow_hidden(),
+            TileSize::Card(w) => d.w(px(w)).h(px(w * 9. / 16.)).flex_none().overflow_hidden(),
+            TileSize::Focus { w, h, .. } => d.w(px(w)).h(px(h)).flex_none().overflow_hidden(),
             TileSize::Fill => d.size_full(),
         }
     }
@@ -74,7 +75,7 @@ impl Waffle {
     // `text`: the heading, the line under it, and the button's label.
     pub(super) fn stage_notice(&self, key: String, size: TileSize, text: (&'static str, String, &'static str), close: impl Fn(&mut Self, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> AnyElement {
         let (heading, line, button) = text;
-        let card = size.shape(ui::col().id(SharedString::from(key.clone()))).relative().bg(stage::ended()).items_center().justify_center().gap_1().p_3().text_center();
+        let card = size.shape(ui::col().id(SharedString::from(key.clone()))).relative().squircle(size.radius()).bg(stage::ended()).items_center().justify_center().gap_1().p_3().text_center();
         if size.width() <= COMPACT {
             return card.child(Icon::new(Glyph::ScreenOff).size_6().text_color(stage::muted())).into_any_element();
         }
@@ -172,7 +173,7 @@ impl Waffle {
         let face: AnyElement = match (is_stream, camera) {
             // Playing, the picture letterboxes on black; the gradient only holds the place before it.
             (true, _) => match big || live_frame.is_some() || loading {
-                true => div().relative().size_full().bg(gpui_kit::black()),
+                true => div().relative().size_full().squircle(radius).bg(gpui_kit::black()),
                 false => stream_fill(radius).size_full(),
             }
             .map(|f| match live_frame {
@@ -193,7 +194,7 @@ impl Waffle {
             })
             .into_any_element(),
             // Our own camera reads as a mirror, as every call app shows it; others see it unflipped.
-            (false, Some(frame)) => ui::media(ImageSource::Render(frame.clone()), ui::all(radius)).size_full().object_fit(fit).when(me, mirrored).into_any_element(),
+            (false, Some(frame)) => ui::media(ImageSource::Render(frame.clone()), ui::all(radius)).absolute().inset_0().size_full().object_fit(fit).when(me, mirrored).into_any_element(),
             (false, None) => ui::row()
                 .size_full()
                 .squircle(radius)
@@ -228,7 +229,7 @@ impl Waffle {
         });
         let issues = self.tile_issues(&state.user_id, is_stream, me);
         let issue_chip = (!issues.is_empty() && !compact).then(|| issue_chip(SharedString::from(format!("issues-{}-{is_stream}", state.user_id)), issues).absolute().top_2().left_2());
-        let paused = (is_stream && (me || watching) && !compact && self.stream_paused(&state.user_id)).then(|| paused_notice(me, &user.name));
+        let paused = (is_stream && (me || watching) && !compact && self.stream_paused(&state.user_id)).then(|| paused_notice(me, &user.name, radius));
         let viewers = if is_stream && !compact { self.viewers(&state.user_id) } else { Vec::new() };
         let live = is_stream.then(|| ui::row().absolute().top_2().right_2().gap_1().when(!viewers.is_empty(), |d| d.child(viewer_chip(viewers, &state.user_id))).child(ui::Badge::live()));
         let (card, double, menu_user) = (tile.clone(), tile.clone(), state.user_id.clone());
@@ -335,18 +336,18 @@ pub(super) fn tile_ring(sounding: bool, local_muted: bool, radius: f32) -> Div {
         (false, true) => stage::wash(0.42),
         (false, false) => palette::status(crate::discord::Status::Online),
     };
-    // Round, not squircle: the tile's corners paint round, and a squircle ring over them thins across each corner.
-    // Both lines share the tile's outline so each is inset by exactly its own width.
-    let line = |width: f32, color| div().absolute().inset_0().rounded(px(radius)).border(px(width)).border_color(color); // lint-allow(custom-mark): ui::speaking_ring lacks a double ring sized by the tile's computed radius
+    // Both lines share the tile's outline, so each is inset by its own width.
+    let line = |width: f32, color| div().absolute().inset_0().squircle(radius).border(px(width)).border_color(color); // lint-allow(custom-mark): ui::speaking_ring lacks a double ring sized by the tile's computed radius
     div().absolute().inset_0().child(line(RING + 1., gpui_kit::black())).child(line(RING, color))
 }
 
 // Discord's paused stream: the streamer's app is out of sight, so its last picture stays under this.
-fn paused_notice(mine: bool, name: &str) -> gpui_kit::Div {
+fn paused_notice(mine: bool, name: &str, radius: f32) -> gpui_kit::Div {
     let line = match mine {
         true => "Swap to your application to resume.".to_owned(),
         false => format!("{name} has minimized their application... sit tight!"),
     };
+    // lint-allow(custom-mark): ui::badged places marks on a corner; this scrim covers the whole tile and rounds itself because the tile's clip can't be a squircle
     ui::col()
         .absolute()
         .inset_0()
@@ -355,6 +356,7 @@ fn paused_notice(mine: bool, name: &str) -> gpui_kit::Div {
         .gap_1()
         .p_3()
         .text_center()
+        .squircle(radius)
         .bg(stage::ended().opacity(PAUSED_SCRIM))
         .child(div().text_size(ui::TEXT_MD).font_weight(FontWeight::MEDIUM).text_color(stage::strong()).child("Stream Paused"))
         .child(div().text_size(ui::TEXT_XS).text_color(stage::muted()).child(line))
