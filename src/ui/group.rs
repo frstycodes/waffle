@@ -1,7 +1,7 @@
 // Grouped settings (design/css/settings.css `.set-group`, `.set-card`, `.set-row`), iOS inset-grouped style: a
 // heading over a borderless card of rows, each a title and description with its control at the end, inset
 // hairlines between them.
-use gpui_kit::{base::InteractiveElementExt as _, App, ClickEvent, Div, ElementId, ScrollHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, component::Icon, div, prelude::FluentBuilder, px};
+use gpui_kit::{base::InteractiveElementExt as _, App, ClickEvent, Div, ElementId, ScrollHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, component::Icon, div, prelude::FluentBuilder, px, relative};
 
 use super::{Control, RADIUS_XL, Squircle, menu_row, pressable};
 use crate::{icons::Glyph, palette};
@@ -44,7 +44,8 @@ pub struct SettingsHighlight(pub Option<SharedString>);
 impl gpui_kit::Global for SettingsHighlight {}
 
 // A row in a settings card: title and description first, the control last. `line` draws the inset hairline
-// above it (every row but the first), hidden while the row itself is hovered.
+// above it (every row but the first), hidden while the row itself is hovered. A control wider than half the row
+// wraps under the text instead of overlapping it.
 // GAP: CSS also hides the hairline under a hovered row (the next row's); gpui can't style a sibling.
 pub fn settings_row(id: impl Into<SharedString>, line: bool, cx: &App) -> Stateful<Div> {
     let id: SharedString = id.into();
@@ -57,6 +58,7 @@ pub fn settings_row(id: impl Into<SharedString>, line: bool, cx: &App) -> Statef
         .px(px(12.))
         .squircle(RADIUS_XL - CARD_INSET)
         .flex()
+        .flex_wrap()
         .items_center()
         .gap(px(16.))
         .text_color(palette::text(cx))
@@ -76,7 +78,8 @@ pub fn settings_title(text: impl Into<SharedString>, cx: &App) -> Div {
 // A settings row's title with its muted description under it.
 pub fn settings_text(title: impl Into<SharedString>, detail: Option<impl Into<SharedString>>, cx: &App) -> Div {
     div()
-        .flex_1()
+        .flex_grow(1.)
+        .flex_basis(relative(0.5))
         .min_w_0()
         .flex()
         .flex_col()

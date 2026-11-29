@@ -667,12 +667,13 @@ impl Waffle {
         let degraded = selected == 2 && self.call.as_ref().is_some_and(|c| c.session.noise_suppression_degraded());
         let detail = if degraded {
             ui::row()
+                .items_start()
                 .gap_1()
                 .text_size(ui::TEXT_XS)
                 .font_weight(FontWeight::NORMAL)
                 .text_color(palette::warning_ink(cx))
-                .child(Icon::new(Glyph::WarningBold).size(ui::ICON_SM))
-                .child("Your computer couldn't run DeepFilterNet in real time, so this call uses Standard.")
+                .child(Icon::new(Glyph::WarningBold).size(ui::ICON_SM).flex_none())
+                .child(div().flex_1().min_w_0().child("Your computer couldn't run DeepFilterNet in real time, so this call uses Standard."))
         } else {
             div().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child("Reduces background noise from your mic. Advanced is powered by DeepFilterNet.")
         };

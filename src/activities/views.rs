@@ -91,9 +91,9 @@ pub(super) enum CardState {
 // Discord's tile sizes: past these widths the faces, line and name step up (56 / 32 / 24 faces).
 pub(super) const TILE_WIDE: f32 = 400.;
 // The voice panel's row for the game you're in.
-pub(super) const PANEL_ROW: f32 = 44.;
+pub(crate) const PANEL_ROW: f32 = 44.;
 // The voice panel's gap between its rows (its gap_2).
-pub(super) const PANEL_ROW_GAP: f32 = 8.;
+pub(crate) const PANEL_ROW_GAP: f32 = 8.;
 // A focused game's shape: Discord letterboxes activities at 16:9.
 pub(super) const GAME_ASPECT: f32 = 16. / 9.;
 pub(super) const TILE_MEDIUM: f32 = 300.;
