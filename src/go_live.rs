@@ -390,7 +390,8 @@ impl Waffle {
             .into_any_element()
     }
 
-    // .quality: resolution and frame rate side by side, each a segmented control.
+    // .quality: resolution and frame rate side by side, each a segmented control; frame rate wraps under
+    // resolution when both don't fit.
     fn share_quality(&self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         const RESOLUTIONS: [(u32, &str); 5] = [(480, "480p"), (720, "720p"), (1080, "1080p"), (1440, "1440p"), (0, "Source")];
         const RATES: [(u32, &str); 4] = [(5, "5 fps"), (15, "15 fps"), (30, "30 fps"), (60, "60 fps")];
@@ -403,8 +404,8 @@ impl Waffle {
         let rates = ui::Tabs::new("share-rate").labels(&RATES.map(|(_, l)| l)).value(rate).on_value_change(move |i, _, cx| {
                 that.update(cx, |this, cx| this.update_prefs(cx, |p| p.stream_fps = RATES[i].0)).ok();
             });
-        let field = |label: &'static str, control: ui::Tabs| ui::col().min_h_0().flex_1().gap_1p5().child(div().text_size(ui::TEXT_XS).font_weight(FontWeight::MEDIUM).text_color(palette::muted(cx)).child(label)).child(control);
-        ui::row().items_stretch().gap_4().child(field("Resolution", resolutions)).child(field("Frame rate", rates))
+        let field = |label: &'static str, control: ui::Tabs| ui::col().min_h_0().flex_grow(1.).gap_1p5().child(div().text_size(ui::TEXT_XS).font_weight(FontWeight::MEDIUM).text_color(palette::muted(cx)).child(label)).child(control);
+        ui::row().items_stretch().flex_wrap().gap_4().child(field("Resolution", resolutions)).child(field("Frame rate", rates))
     }
 
     // The sound switch, saying whose sound viewers get.
