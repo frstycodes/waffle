@@ -105,6 +105,7 @@ impl Waffle {
             Toggle::HighContrast => self.prefs.high_contrast,
             Toggle::SwitchIcons => self.prefs.switch_icons,
             Toggle::ShowFps => self.prefs.show_fps,
+            Toggle::NativeCamera => self.prefs.native_camera,
             Toggle::ReduceMotion => self.prefs.reduces_motion(),
             Toggle::ReduceMotionSync => self.prefs.reduce_motion_sync,
             // Reduced motion turns these off without touching what's stored, as Discord does.
@@ -149,6 +150,7 @@ impl Waffle {
             Toggle::HighContrast => return self.update_prefs(cx, |p| p.high_contrast = on),
             Toggle::SwitchIcons => return self.update_prefs(cx, |p| p.switch_icons = on),
             Toggle::ShowFps => return self.update_prefs(cx, |p| p.show_fps = on),
+            Toggle::NativeCamera => return self.update_prefs(cx, |p| p.native_camera = on),
             Toggle::ReduceMotion => return self.update_prefs(cx, |p| p.reduce_motion = on),
             // Turning sync off keeps what the computer had, as Discord copies the OS value.
             Toggle::ReduceMotionSync => {
@@ -189,7 +191,7 @@ impl Waffle {
             }
             Toggle::DeveloperMode => {
                 account.developer_mode = on;
-                self.developer_mode = on;
+                self.set_developer_mode(on);
                 json!({ "developer_mode": on })
             }
             Toggle::ShareActivity => {
@@ -277,7 +279,7 @@ impl Waffle {
             if client.set_account_settings(patch).await.is_err() {
                 let _ = this.update(cx, |this, cx| {
                     this.account_settings = before;
-                    this.developer_mode = this.account_settings.developer_mode;
+                    this.set_developer_mode(this.account_settings.developer_mode);
                     this.publish_presence();
                     this.show_toast("Couldn't save that setting", cx);
                 });
@@ -306,7 +308,7 @@ impl Waffle {
 
     // The search results that replace the nav while there's a query: title, then where it lives.
     pub(super) fn setting_results(&self, query: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let hits = registry::search(registry::SETTINGS, query);
+        let hits: Vec<_> = registry::search(registry::SETTINGS, query).into_iter().filter(|s| self.developer_mode || s.page != super::Page::Experiments).collect();
         let selected = self.settings.as_ref().map_or(0, |s| s.result).min(hits.len().saturating_sub(1));
         if hits.is_empty() {
             return vec![div().px_2p5().py_2().text_color(palette::muted(cx)).child("No settings match").into_any_element()];
@@ -329,6 +331,14 @@ impl Waffle {
                     .into_any_element()
             })
             .collect()
+    }
+
+    // Demo scenes open a setting by its registry id, as picking it in search does.
+    #[cfg(debug_assertions)]
+    pub(crate) fn demo_jump(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(setting) = registry::SETTINGS.iter().find(|s| s.id == id) {
+            self.jump_to_setting(setting, window, cx);
+        }
     }
 
     // Opens the setting's page scrolled to its group, and lights its row for a moment.

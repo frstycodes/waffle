@@ -99,6 +99,12 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 # Desktop notifications posted as Waffle's own bundle, with clicks routed back to the app.
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "bitflags", "UNUserNotificationCenter", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger"] }
 block2 = "0.6"
+# Camera capture (behind the Native camera capture experiment): AVFoundation asked for BGRA, which
+# converts whatever the device sends, virtual cameras' formats included.
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "dispatch2", "objc2-core-media", "objc2-core-video", "AVCaptureDevice", "AVCaptureInput", "AVCaptureOutputBase", "AVCaptureVideoDataOutput", "AVCaptureSession", "AVMediaFormat"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "objc2-core-video", "CMSampleBuffer", "CMFormatDescription", "CMBase"] }
+objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVPixelBuffer", "CVImageBuffer", "CVBuffer", "CVReturn", "CVBase"] }
+dispatch2 = { version = "0.3", default-features = false, features = ["std", "objc2"] }
 screencapturekit = { version = "11", features = ["macos_14_0"] }
 # Process footprint for the memory report (proc_pid_rusage) and game detection (libproc, sysctl).
 libc = "0.2"

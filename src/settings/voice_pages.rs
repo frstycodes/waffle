@@ -221,12 +221,16 @@ impl Waffle {
         let advanced_rows = advanced.then(|| reveal("voice-advanced-body", self.advanced_voice_rows(custom, window, cx)));
         out.push(Section::new(ui::Card::new(cx).child(expander).children(advanced_rows)));
 
-        let camera = ui::col()
+        let picker = ui::col()
             .gap_1p5()
             .child(field_label("Camera", cx))
             .child(self.device_picker(Select::Camera, Glyph::Video, &cameras, prefs.camera.as_deref(), 40., cx));
-        // GAP: the design's camera preview tile (Test video, mirrored self view) isn't on this page; the
-        // call's camera preview dialog (camera_preview.rs) shows one.
+        let test = self.settings.as_ref().and_then(|s| s.camera_test.clone());
+        let tile = match test {
+            Some(preview) => preview.into_any_element(),
+            None => crate::camera_preview::camera_off(cx.listener(|this, _, _, cx| this.test_camera(cx))).into_any_element(),
+        };
+        let camera = ui::col().gap_4().child(picker).child(tile);
         let always_preview = self.switch_row(SwitchRow { id: "set-always-preview-video", title: "Always preview video", detail: Some("Shows your camera before it turns on in a call"), on: prefs.always_preview_video, enabled: true, field: |p| &mut p.always_preview_video }, false, window, cx);
         out.push(Section::with_anchor("Camera", ui::settings_group("Camera", cx).child(card_pad(cx).child(camera)).child(ui::Card::new(cx).child(always_preview))));
         out.push(Section::with_anchor("Sounds", self.sounds_group(window, cx)));
@@ -804,6 +808,27 @@ impl Waffle {
             }
             Select::UiFont | Select::MonoFont | Select::JoinActivity => {}
         });
+        if select == Select::Camera && self.settings.as_ref().is_some_and(|s| s.camera_test.is_some()) {
+            self.test_camera(cx);
+        }
+    }
+
+    // Test video: the picked camera in the section's tile, until Stop video, another page or closing Settings.
+    pub(crate) fn test_camera(&mut self, cx: &mut Context<Self>) {
+        let preview = crate::camera_preview::CameraPreview::settings(self, cx);
+        if let Some(s) = &mut self.settings {
+            s.camera_test = preview;
+        }
+        // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
+        cx.notify();
+    }
+
+    pub(crate) fn stop_camera_test(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = &mut self.settings {
+            s.camera_test = None;
+        }
+        // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
+        cx.notify();
     }
 
     pub(super) fn level_range(&self, slider: Slider, level: Option<f32>, cx: &mut Context<Self>) -> AnyElement {

@@ -7,7 +7,7 @@
 
 mod attenuation;
 mod audio;
-mod camera;
+pub mod camera;
 #[cfg(target_os = "macos")]
 mod capture;
 #[cfg(target_os = "windows")]

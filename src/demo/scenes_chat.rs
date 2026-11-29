@@ -215,6 +215,13 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
             waffle.open_settings(crate::settings::Page::Advanced, window, cx);
         }
         "voice-settings" => waffle.open_settings(crate::settings::Page::VoiceVideo, window, cx),
+        "voice-settings-camera" | "voice-settings-camera-test" => {
+            waffle.open_settings(crate::settings::Page::VoiceVideo, window, cx);
+            waffle.demo_jump("camera", window, cx);
+            if scene.ends_with("-test") {
+                waffle.test_camera(cx);
+            }
+        }
         "keybinds" => waffle.open_settings(crate::settings::Page::Keybinds, window, cx),
         "keybinds-select" => {
             waffle.open_settings(crate::settings::Page::Keybinds, window, cx);
