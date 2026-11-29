@@ -20,6 +20,7 @@ mod feedback;
 mod taps;
 mod transport;
 use transport::*;
+mod handoff;
 #[allow(unused_imports)] // the app reads these; the voice example that includes this module does not
 pub use transport::{ANOTHER_LOCATION, NEW_SESSION, STREAM_DELETE_ENDED, STREAM_DELETE_FULL, STREAM_DELETE_RATE_LIMITED, STREAM_DELETE_UNAUTHORIZED, STREAM_DELETE_UNAVAILABLE};
 pub(crate) use transport::debug;
@@ -328,12 +329,13 @@ pub fn app_icon(pid: i32, size: u32) -> Option<VideoFrame> {
 pub struct GatewayHandle {
     outbound: mpsc::UnboundedSender<String>,
     dispatches: broadcast::Sender<(String, Value)>,
+    handoff: Arc<Mutex<Option<handoff::Handoff>>>,
 }
 
 impl GatewayHandle {
     pub fn new() -> (Self, mpsc::UnboundedReceiver<String>) {
         let (outbound, rx) = mpsc::unbounded();
-        (Self { outbound, dispatches: broadcast::channel(DISPATCH_BACKLOG).0 }, rx)
+        (Self { outbound, dispatches: broadcast::channel(DISPATCH_BACKLOG).0, handoff: Arc::default() }, rx)
     }
 
     pub fn dispatch(&self, kind: &str, d: &Value) {
@@ -362,6 +364,7 @@ impl GatewayHandle {
 
     // Leaves voice when no session can: one that was moved ends without leaving, for the next to carry on.
     pub fn leave_voice(&self, guild_id: Option<&str>, muted: bool, deafened: bool) {
+        self.drop_handoff();
         self.send_voice_state(guild_id, None, muted, deafened, false);
     }
 }
@@ -1048,7 +1051,7 @@ mod tests {
         shared.gateway.dispatch("VOICE_STATE_UPDATE", &json!({ "user_id": "me", "guild_id": "g", "session_id": "s", "channel_id": null }));
         shared.gateway.dispatch("VOICE_SERVER_UPDATE", &json!({ "guild_id": "g", "token": "t", "endpoint": "b.discord.media" }));
         let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
-        let (session, _) = runtime.block_on(await_voice_server(&shared, &mut dispatches)).unwrap();
+        let (session, _) = runtime.block_on(await_voice_server(&shared, &mut dispatches, None)).unwrap();
         assert_eq!(session, "s2");
     }
 

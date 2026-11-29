@@ -1,17 +1,23 @@
 use super::*;
 
 pub(super) async fn run(shared: Arc<Shared>, leave: oneshot::Receiver<()>) {
-    let mut dispatches = shared.gateway.dispatches.subscribe();
-    shared.send_voice_state(true);
+    let (mut dispatches, moved_session) = match shared.gateway.take_handoff(&shared.channel_id) {
+        Some((session_id, dispatches)) => (dispatches, Some(session_id)),
+        None => {
+            let dispatches = shared.gateway.dispatches.subscribe();
+            shared.send_voice_state(true);
+            (dispatches, None)
+        }
+    };
     shared.emit(VoiceEvent::Stage(Stage::AwaitingEndpoint));
     let reason = tokio::select! {
-        result = join_voice(&shared, &mut dispatches) => result.err().unwrap_or_else(|| "Voice connection closed".to_owned()),
+        result = join_voice(&shared, &mut dispatches, moved_session) => result.err().unwrap_or_else(|| "Voice connection closed".to_owned()),
         _ = leave => "Left".to_owned(),
     };
     // A superseded session's call already lives on in the next one: a leave or a Disconnected
     // from it would end that call.
     if shared.superseded.load(Ordering::Acquire) {
-        return;
+        return shared.gateway.hand_over(dispatches);
     }
     // 4006 is how the voice server drops us when another client of ours joins; its voice state can
     // reach us after the close, so a 4006 doesn't send the leave either.
@@ -24,8 +30,8 @@ pub(super) async fn run(shared: Arc<Shared>, leave: oneshot::Receiver<()>) {
     shared.emit(VoiceEvent::Disconnected(reason));
 }
 
-pub(super) async fn join_voice(shared: &Arc<Shared>, dispatches: &mut broadcast::Receiver<(String, Value)>) -> Result<(), String> {
-    let mut target = await_target(shared, dispatches).await?;
+pub(super) async fn join_voice(shared: &Arc<Shared>, dispatches: &mut broadcast::Receiver<(String, Value)>, moved_session: Option<String>) -> Result<(), String> {
+    let mut target = await_target(shared, dispatches, moved_session).await?;
     let mut backoff = Backoff::connection();
     let on_dispatch = |kind: &str, d: &Value| voice_dispatch(shared, kind, d);
     loop {
@@ -47,7 +53,7 @@ pub(super) async fn join_voice(shared: &Arc<Shared>, dispatches: &mut broadcast:
         // A fresh main-gateway session: our voice state went with the old one, so it goes out again.
         if shared.session_id.lock().is_ok_and(|id| id.is_none()) {
             shared.send_voice_state(true);
-            target = await_target(shared, dispatches).await?;
+            target = await_target(shared, dispatches, None).await?;
             continue;
         }
         // Discord reallocates a call's voice server with a fresh VOICE_SERVER_UPDATE (docs: Voice, "Voice
@@ -59,9 +65,9 @@ pub(super) async fn join_voice(shared: &Arc<Shared>, dispatches: &mut broadcast:
 }
 
 // Waits for our voice server, as long as it takes, and the session to identify with on it.
-pub(super) async fn await_target(shared: &Shared, dispatches: &mut broadcast::Receiver<(String, Value)>) -> Result<Target, String> {
+pub(super) async fn await_target(shared: &Shared, dispatches: &mut broadcast::Receiver<(String, Value)>, session_id: Option<String>) -> Result<Target, String> {
     shared.emit(VoiceEvent::Stage(Stage::AwaitingEndpoint));
-    let (session_id, server) = await_voice_server(shared, dispatches).await?;
+    let (session_id, server) = await_voice_server(shared, dispatches, session_id).await?;
     if let Ok(mut id) = shared.session_id.lock() {
         *id = Some(session_id.clone());
     }
@@ -132,6 +138,7 @@ pub(super) fn voice_dispatch(shared: &Shared, kind: &str, d: &Value) -> Option<S
             Left::Removed => return Some("Removed from the voice channel".into()),
             Left::MovedTo(channel) => {
                 shared.supersede();
+                shared.gateway.expect_move(channel, session.as_deref().unwrap_or_default());
                 shared.emit(VoiceEvent::Moved(channel.to_owned()));
                 return Some("Moved".into());
             }
@@ -206,8 +213,8 @@ pub const STREAM_DELETE_UNAUTHORIZED: &str = "unauthorized";
 pub const STREAM_DELETE_RATE_LIMITED: &str = "safety_guild_rate_limited";
 pub const STREAM_DELETE_ENDED: &str = "stream_ended";
 
-pub(super) async fn await_voice_server(shared: &Shared, dispatches: &mut broadcast::Receiver<(String, Value)>) -> Result<(String, Server), String> {
-    let (mut session_id, mut server) = (None, None);
+pub(super) async fn await_voice_server(shared: &Shared, dispatches: &mut broadcast::Receiver<(String, Value)>, session_id: Option<String>) -> Result<(String, Server), String> {
+    let (mut session_id, mut server) = (session_id, None);
     loop {
         let (kind, d) = next_dispatch(dispatches).await.ok_or("Gateway closed")?;
         let for_us = d["guild_id"].as_str().or(d["channel_id"].as_str()) == Some(shared.server_id());
