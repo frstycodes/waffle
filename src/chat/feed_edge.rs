@@ -6,10 +6,11 @@ use crate::{Waffle, palette::{self, Level}};
 
 // How tall the fade is.
 const FEED_FADE: f32 = 32.;
-// The typing line's room above the composer (the line sits 28px up, 24px tall).
-const TYPING_LINE: f32 = 24.;
-// What the feed's foot keeps clear, so its last message rests above the typing line and the fade.
-pub(crate) const FEED_FOOT: f32 = FEED_FADE + TYPING_LINE;
+// How far above the composer the typing line reaches (its top sits 28px up).
+const TYPING_LINE: f32 = 28.;
+// What the feed's foot keeps clear, so its last message rests above the typing line and the fade. The line sits on
+// the fade, so the two share one band rather than stacking.
+pub(crate) const FEED_FOOT: f32 = if FEED_FADE > TYPING_LINE { FEED_FADE } else { TYPING_LINE };
 
 impl Waffle {
     // `feed` in a box that ends at the composer's top, with the fade along its foot. The composer itself is laid
