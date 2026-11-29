@@ -333,6 +333,14 @@ impl Waffle {
             .collect()
     }
 
+    // Demo scenes open a setting by its registry id, as picking it in search does.
+    #[cfg(debug_assertions)]
+    pub(crate) fn demo_jump(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(setting) = registry::SETTINGS.iter().find(|s| s.id == id) {
+            self.jump_to_setting(setting, window, cx);
+        }
+    }
+
     // Opens the setting's page scrolled to its group, and lights its row for a moment.
     pub(super) fn jump_to_setting(&mut self, setting: &'static Setting, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = &mut self.settings else { return };

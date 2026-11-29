@@ -444,6 +444,8 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/settings/voice_pages.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/voice_pages.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/voice_pages.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
+- `src/settings/voice_pages.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
+- `src/settings/voice_pages.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/shortcuts.rs` — the Keyboard combos dialog is built by render_root, not by a column
 - `src/shortcuts.rs` — the pins popover is drawn by Overlays, which only redraws with the app
 - `src/shortcuts.rs` — the right panel's width is laid out by every column

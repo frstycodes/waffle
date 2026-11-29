@@ -155,6 +155,8 @@ pub struct SettingsView {
     profiles: Option<profiles::ProfileEditor>,
     // Add it!'s list of running programs, while open.
     adding_game: Option<Vec<(String, String)>>,
+    // Test video's preview on the camera section; dropping it closes the camera.
+    camera_test: Option<gpui_kit::Entity<crate::camera_preview::CameraPreview>>,
 }
 
 #[derive(Default)]
@@ -197,6 +199,7 @@ impl SettingsView {
             devices: Devices::list(),
             mic_speaking: false,
             mic_input: None,
+            camera_test: None,
             result: 0,
             pending_jump: None,
             editing: None,
@@ -216,7 +219,7 @@ impl Waffle {
 
     fn open_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(s) = &mut self.settings {
-            (s.page, s.section, s.select, s.recording, s.asking) = (page, 0, None, None, None);
+            (s.page, s.section, s.select, s.recording, s.asking, s.camera_test) = (page, 0, None, None, None, None);
             s.scroll.set_offset(Default::default());
         }
         self.settings_search.update(cx, |state, cx| state.set_value("", window, cx));
