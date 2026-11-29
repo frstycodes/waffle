@@ -26,7 +26,7 @@ impl Waffle {
     pub(crate) fn voice_panel_height(&self) -> f32 {
         let actions = if self.in_stage_audience() { 0. } else { ACTIONS_HEIGHT };
         match (&self.call, &self.voice_error) {
-            (Some(_), _) => VOICE_HEIGHT - ACTIONS_HEIGHT + actions + self.activity_panel_height(),
+            (Some(_), _) => VOICE_HEIGHT - ACTIONS_HEIGHT + actions + self.activity_panel_height() + self.stream_panel_height(),
             (None, Some(_)) => ERROR_HEIGHT,
             (None, None) => 0.,
         }
@@ -152,10 +152,36 @@ impl Waffle {
             .rounded_t(px(RADIUS_MD)).corner_shape(ui::SQUIRCLE)
             .relative()
             .child(ui::Separator::new().inset(PANEL_PAD))
-            .children(self.activity_panel_row(cx)).child(top)
+            .children(self.stream_panel_row(cx)).children(self.activity_panel_row(cx)).child(top)
             // A stage's audience has no camera, share or activities, as Discord's.
             .when(!self.in_stage_audience(), |v| v.child(ui::row().items_stretch().gap_2().child(camera).child(share).children(soundboard).child(activities)));
         Some(voice.into_any_element())
+    }
+
+    // The voice panel's row for our own Go Live, as Discord's: what we share, marked as a stream, and Stop
+    // Streaming.
+    fn stream_panel_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let call = self.call.as_ref().filter(|c| c.sharing.is_some())?;
+        let label = call.share_label.clone().unwrap_or_else(|| "Your Screen".into());
+        let tile = ui::app_tile(None, &label, &label, ui::AVATAR_XL, cx);
+        let face = ui::badged(tile, ui::AVATAR_XL, ui::Shape::Tile, crate::material::card(cx)).icon(ui::Spot::BottomRight, Icon::new(Glyph::Video), ui::MarkFill::Surface);
+        let stop = ui::Button::new("panel-stop-stream").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::ScreenOff).tooltip_text("Stop Streaming").flex_none()
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_screen_share(cx)));
+        Some(
+            ui::row()
+                .h(px(crate::activities::PANEL_ROW))
+                .flex_none()
+                .gap_2p5()
+                .child(face)
+                .child(ui::line(label).flex_1().font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)))
+                .child(stop)
+                .into_any_element(),
+        )
+    }
+
+    fn stream_panel_height(&self) -> f32 {
+        let sharing = self.call.as_ref().is_some_and(|c| c.sharing.is_some());
+        if sharing { crate::activities::PANEL_ROW + crate::activities::PANEL_ROW_GAP } else { 0. }
     }
 
     // The voicebar's danger state once a call is gone: what happened, and a way to dismiss it.
