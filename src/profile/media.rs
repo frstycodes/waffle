@@ -1,7 +1,7 @@
 // A profile's pictures: the banner and the profile effect over the card.
 use std::time::Duration;
 
-use gpui_kit::{AnyElement, App, Corners, Div, Hsla, Pixels, div, img, prelude::*, px};
+use gpui_kit::{AnyElement, App, Corners, Div, Hsla, ImageSource, ImgResourceLoader, Pixels, Window, div, img, prelude::*, px};
 
 use super::Ink;
 use crate::{
@@ -42,8 +42,16 @@ pub(crate) fn full_avatar(url: &str) -> String {
     crate::discord::animated(url).replacen("size=128", "size=1024", 1)
 }
 
+// Whether every layer's picture has loaded (or failed), starting the loads and redrawing this view as each lands.
+pub(crate) fn effect_loaded(layers: &[EffectLayer], window: &mut Window, cx: &mut App) -> bool {
+    layers.iter().all(|l| match ImageSource::from(l.src.clone()) {
+        ImageSource::Resource(source) => window.use_asset::<ImgResourceLoader>(&source, cx).is_some(),
+        _ => true,
+    })
+}
+
 /// The effect's layers over the whole card, scaled so its widest reaches the card's edges (`width`), each shown
-/// while its timeline says, `since` the card opened, and clipped to the card's `corners`. A layer starting over
+/// while its timeline says, `since` its pictures loaded, and clipped to the card's `corners`. A layer starting over
 /// plays its picture again. Drawn without a hitbox, so the card under it keeps the pointer. Also returns when
 /// it next changes.
 pub(crate) fn effect_overlay(layers: &[EffectLayer], width: f32, corners: Corners<Pixels>, since: Duration, hovered: bool) -> Option<(Div, Option<Duration>)> {
