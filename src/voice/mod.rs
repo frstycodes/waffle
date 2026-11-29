@@ -1041,6 +1041,18 @@ mod tests {
     }
 
     #[test]
+    fn a_rejoin_ignores_the_old_session_leaving() {
+        let (shared, _rx) = shared();
+        let mut dispatches = shared.gateway.dispatches.subscribe();
+        shared.gateway.dispatch("VOICE_STATE_UPDATE", &json!({ "user_id": "me", "guild_id": "g", "session_id": "s2", "channel_id": "c" }));
+        shared.gateway.dispatch("VOICE_STATE_UPDATE", &json!({ "user_id": "me", "guild_id": "g", "session_id": "s", "channel_id": null }));
+        shared.gateway.dispatch("VOICE_SERVER_UPDATE", &json!({ "guild_id": "g", "token": "t", "endpoint": "b.discord.media" }));
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let (session, _) = runtime.block_on(await_voice_server(&shared, &mut dispatches)).unwrap();
+        assert_eq!(session, "s2");
+    }
+
+    #[test]
     fn leave_outside_a_session_clears_our_channel() {
         let (gateway, mut out) = GatewayHandle::new();
         gateway.leave_voice(Some("g"), true, false);

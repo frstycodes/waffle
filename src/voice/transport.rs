@@ -224,7 +224,9 @@ pub(super) async fn await_voice_server(shared: &Shared, dispatches: &mut broadca
             "VOICE_STATE_UPDATE" if ours && for_us && d["channel_id"].is_null() && session_id.is_some() && d["session_id"].as_str() == session_id.as_deref() => {
                 return Err("Removed from the voice channel".into());
             }
-            "VOICE_STATE_UPDATE" if ours && for_us && !other_channel => {
+            // Only a state in our channel names our session: a null one is a session of ours leaving, such
+            // as the old gateway session's after a fresh IDENTIFY, and adopting it identifies with a dead id.
+            "VOICE_STATE_UPDATE" if ours && for_us && d["channel_id"].as_str() == Some(&shared.channel_id) => {
                 note_server_mute(shared, &d);
                 session_id = d["session_id"].as_str().map(str::to_owned);
             }
