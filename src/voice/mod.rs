@@ -20,6 +20,7 @@ mod feedback;
 mod taps;
 mod transport;
 use transport::*;
+mod handoff;
 #[allow(unused_imports)] // the app reads these; the voice example that includes this module does not
 pub use transport::{ANOTHER_LOCATION, NEW_SESSION, STREAM_DELETE_ENDED, STREAM_DELETE_FULL, STREAM_DELETE_RATE_LIMITED, STREAM_DELETE_UNAUTHORIZED, STREAM_DELETE_UNAVAILABLE};
 pub(crate) use transport::debug;
@@ -328,12 +329,13 @@ pub fn app_icon(pid: i32, size: u32) -> Option<VideoFrame> {
 pub struct GatewayHandle {
     outbound: mpsc::UnboundedSender<String>,
     dispatches: broadcast::Sender<(String, Value)>,
+    handoff: Arc<Mutex<Option<handoff::Handoff>>>,
 }
 
 impl GatewayHandle {
     pub fn new() -> (Self, mpsc::UnboundedReceiver<String>) {
         let (outbound, rx) = mpsc::unbounded();
-        (Self { outbound, dispatches: broadcast::channel(DISPATCH_BACKLOG).0 }, rx)
+        (Self { outbound, dispatches: broadcast::channel(DISPATCH_BACKLOG).0, handoff: Arc::default() }, rx)
     }
 
     pub fn dispatch(&self, kind: &str, d: &Value) {
@@ -362,6 +364,7 @@ impl GatewayHandle {
 
     // Leaves voice when no session can: one that was moved ends without leaving, for the next to carry on.
     pub fn leave_voice(&self, guild_id: Option<&str>, muted: bool, deafened: bool) {
+        self.drop_handoff();
         self.send_voice_state(guild_id, None, muted, deafened, false);
     }
 }
@@ -1038,6 +1041,18 @@ mod tests {
         assert_eq!(stream_dispatch("k", "STREAM_SERVER_UPDATE", &json!({ "stream_key": "other", "token": "t", "endpoint": "e" }), &moved), None);
         assert!(stream_dispatch("k", "STREAM_SERVER_UPDATE", &json!({ "stream_key": "k", "token": "t", "endpoint": "e" }), &moved).is_some());
         assert_eq!(moved.lock().unwrap().take().map(|s| s.endpoint).as_deref(), Some("e"), "a new stream server reconnects there");
+    }
+
+    #[test]
+    fn a_rejoin_ignores_the_old_session_leaving() {
+        let (shared, _rx) = shared();
+        let mut dispatches = shared.gateway.dispatches.subscribe();
+        shared.gateway.dispatch("VOICE_STATE_UPDATE", &json!({ "user_id": "me", "guild_id": "g", "session_id": "s2", "channel_id": "c" }));
+        shared.gateway.dispatch("VOICE_STATE_UPDATE", &json!({ "user_id": "me", "guild_id": "g", "session_id": "s", "channel_id": null }));
+        shared.gateway.dispatch("VOICE_SERVER_UPDATE", &json!({ "guild_id": "g", "token": "t", "endpoint": "b.discord.media" }));
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let (session, _) = runtime.block_on(await_voice_server(&shared, &mut dispatches, None)).unwrap();
+        assert_eq!(session, "s2");
     }
 
     #[test]
