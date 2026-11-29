@@ -1,6 +1,9 @@
 // The profile popout, opened from a name or avatar: Discord's layout in the user's profile theme. The same
 // card state opens the full profile dialog (`full.rs`) when its avatar, name or mutuals are clicked.
-use std::time::{Duration, Instant};
+use std::{
+    cell::Cell,
+    time::{Duration, Instant},
+};
 
 use gpui_kit::{
     AnyElement, App, Context, Corners, Div, Entity, MouseButton, Pixels, Point, ScrollHandle, SharedString, Window,
@@ -37,7 +40,7 @@ use activity::game_collection;
 use connections::*;
 pub(crate) use media::{BANNER, banner};
 use media::BANNER_FULL;
-use media::{effect_overlay, frame_layers};
+use media::{effect_loaded, effect_overlay, frame_layers};
 pub(crate) use parts::{Ink, bio_view, inner_radius, name_block, profile_key, themed_card};
 use parts::*;
 pub(crate) use popovers::{CardPop, Source};
@@ -86,8 +89,9 @@ pub(crate) struct ProfileCard {
     // The full profile's card body and tab list.
     pub(crate) card_scroll: ScrollHandle,
     pub(crate) tab_scroll: ScrollHandle,
-    // When this card (or its full profile) opened: the profile effect's intro runs from here.
-    pub(crate) opened: Instant,
+    // When the profile effect's pictures were all loaded on this card (or its full profile): its intro runs from
+    // here, as Discord's does, so an effect shorter than its download isn't over before it shows.
+    pub(crate) effect_from: Cell<Option<Instant>>,
 }
 
 // The full profile's tabs, in Discord's order.
@@ -100,7 +104,7 @@ pub(crate) enum FullTab {
 
 impl ProfileCard {
     fn new(user: User, guild_id: Option<String>, at: Point<Pixels>, profile: Option<Profile>, full: Option<FullTab>) -> Self {
-        Self { user, guild_id, at, profile, all_activity: false, avatar_full: false, full, note: None, message: None, all_roles: false, pop: None, reacting: None, toast: None, recent: None, status_expanded: false, panel: false, card_scroll: ScrollHandle::new(), tab_scroll: ScrollHandle::new(), opened: Instant::now() }
+        Self { user, guild_id, at, profile, all_activity: false, avatar_full: false, full, note: None, message: None, all_roles: false, pop: None, reacting: None, toast: None, recent: None, status_expanded: false, panel: false, card_scroll: ScrollHandle::new(), tab_scroll: ScrollHandle::new(), effect_from: Cell::new(None) }
     }
 }
 
@@ -147,7 +151,7 @@ impl Waffle {
         card.avatar_full = false;
         // The side panel's card grows into a dialog that Esc and Close can shut; the panel makes itself a new one.
         card.panel = false;
-        card.opened = Instant::now();
+        card.effect_from.set(None);
         let user_id = card.user.id.clone();
         self.fetch_recent_activity(&user_id, cx);
         self.redraw_overlays(cx);
@@ -305,10 +309,12 @@ impl Waffle {
 
     // What a card wears around it on `surface`, `width` wide: its profile effect over it, and its frame behind and
     // in front. Discord drops the frame from a window too short for it, and the full profile's bottom staples.
-    pub(super) fn dressing(&self, card: &ProfileCard, surface: Surface, width: f32, hovered: bool, window: &Window, cx: &mut Context<Self>) -> Dressing {
+    pub(super) fn dressing(&self, card: &ProfileCard, surface: Surface, width: f32, hovered: bool, window: &mut Window, cx: &mut Context<Self>) -> Dressing {
         let Some(profile) = card.profile.as_ref() else { return Dressing::default() };
         let layers = profile.effect_sku.as_ref().and_then(|sku| self.profile_effects.by_sku.get(sku)).and_then(|layers| layers.as_deref());
-        let (effect, wake) = layers.and_then(|layers| effect_overlay(layers, width, surface.corners(), card.opened.elapsed(), hovered)).map_or((None, None), |(el, wake)| (Some(el), wake));
+        let from = layers.and_then(|layers| card.effect_from.get().or_else(|| effect_loaded(layers, window, cx).then(Instant::now)));
+        card.effect_from.set(from);
+        let (effect, wake) = layers.zip(from).and_then(|(layers, from)| effect_overlay(layers, width, surface.corners(), from.elapsed(), hovered)).map_or((None, None), |(el, wake)| (Some(el), wake));
         if let Some(after) = wake {
             self.wake_profile_effect(after, cx);
         }
