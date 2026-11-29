@@ -468,17 +468,23 @@ pub(crate) fn backdrop(id: &'static str, cx: &mut Context<Waffle>) -> gpui_kit::
     )
 }
 
-// A backdrop for popouts: the server rail stays clickable, so a click on a rail item closes the popout and still
-// lands on the item, as Discord's. Modal backdrops (`backdrop`) cover the rail.
+// A backdrop for popouts: the server rail and the header row stay clickable, so a click there closes the popout and
+// still lands on what's under it (a rail item, the server menu, a header button, the header's own drag area), as
+// Discord's. Modal backdrops (`backdrop`) cover them.
 pub(crate) fn popout_backdrop(id: &'static str, cx: &mut Context<Waffle>) -> gpui_kit::Div {
-    let beside_rail = backdrop(id, cx).left(px(crate::layout::RAIL_WIDTH));
-    let over_rail = div().id("popout-rail-dismiss").absolute().top_0().left_0().bottom_0().w(px(crate::layout::RAIL_WIDTH)).on_mouse_down(
-        MouseButton::Left,
-        cx.listener(|this, _, _, cx| {
-            this.dismiss_overlay(cx);
-        }),
-    );
-    div().absolute().inset_0().child(beside_rail).child(over_rail)
+    let rail = crate::layout::RAIL_WIDTH;
+    let header = crate::layout::HEADER_HEIGHT;
+    let below_header = backdrop(id, cx).left(px(rail)).top(px(header));
+    let over_rail = pass_through_dismiss("popout-rail-dismiss", cx).top_0().left_0().bottom_0().w(px(rail));
+    let over_header = pass_through_dismiss("popout-header-dismiss", cx).top_0().left(px(rail)).right_0().h(px(header));
+    div().absolute().inset_0().child(below_header).child(over_rail).child(over_header)
+}
+
+// Closes the open overlay on a press without taking it: it doesn't occlude, so the press also reaches what's under it.
+fn pass_through_dismiss(id: &'static str, cx: &mut Context<Waffle>) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div().id(id).absolute().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+        this.dismiss_overlay(cx);
+    }))
 }
 
 // Search's hit column less the pin card's Jump and Unpin slot.
