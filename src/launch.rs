@@ -109,7 +109,7 @@ impl Waffle {
         self.me = Some(snapshot.me.user());
         self.my_account = snapshot.my_account();
         self.account_settings = snapshot.account_settings();
-        self.developer_mode = snapshot.settings.developer_mode;
+        self.set_developer_mode(snapshot.settings.developer_mode);
         self.guilds = snapshot.guilds();
         self.folders = snapshot.folders();
         self.dms = snapshot.dms();

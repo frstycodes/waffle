@@ -253,6 +253,7 @@ impl Waffle {
         palette::set_look(&self.prefs);
         crate::ui::set_density(self.prefs.ui_density);
         crate::ui::set_switch_icons(self.prefs.switch_icons);
+        crate::voice::camera::use_native(self.developer_mode && self.prefs.native_camera);
         if let Some(hotkeys) = &mut self.hotkeys {
             let active: Vec<Keybind> = self.prefs.keybinds.iter().filter(|k| self.prefs.push_to_talk || k.action != Action::PushToTalk).cloned().collect();
             self.keybind_errors = hotkeys.bind(&active);
@@ -298,7 +299,7 @@ impl Waffle {
             Page::Advanced => self.advanced_page(cx),
             Page::Accessibility => self.accessibility_page(window, cx),
             Page::ActivityPrivacy => [self.activity_sharing_page(window, cx), self.games_page(window, cx)].into_iter().flatten().collect(),
-            Page::ContentSocial | Page::Chat => Vec::new(),
+            Page::ContentSocial | Page::Chat | Page::Experiments => Vec::new(),
         };
         sections.extend(self.registry_sections(page, window, cx));
         // Groups follow the registry's order; an unkeyed section stays with the one before it.
@@ -366,7 +367,7 @@ impl Waffle {
             list.push(div().px_2p5().pb_1().text_size(ui::TEXT_XS).font_weight(FontWeight::MEDIUM).text_color(palette::muted(cx)).child("Results").into_any_element());
             list.extend(self.setting_results(&query, cx));
         }
-        for (heading, pages) in NAV.iter().filter(|_| !searching) {
+        for (heading, pages) in NAV.iter().filter(|(heading, _)| !searching && (self.developer_mode || *heading != page::DEVELOPER_ONLY)) {
             list.push(div().pt_4().px_2p5().pb_1().text_size(ui::TEXT_XS).font_weight(FontWeight::MEDIUM).text_color(palette::muted(cx)).child(*heading).into_any_element());
             for &page in *pages {
                 let current = view.page == page;

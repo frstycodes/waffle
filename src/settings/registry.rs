@@ -72,6 +72,7 @@ pub enum Toggle {
     ReduceMotionSync,
     GifAutoPlay,
     AnimateEmoji,
+    NativeCamera,
 }
 
 // One of several, drawn as radio rows filling its group.
@@ -223,6 +224,8 @@ pub static SETTINGS: &[Setting] = &[
     s("show-fps", Advanced, "Developer", "Show framerate counter", Some("A readout of how many frames the app draws each second; it keeps the window drawing while it is on."), &["fps", "frame rate", "framerate", "performance", "debug", "counter"], Switch(Toggle::ShowFps)),
     // Listed while Developer mode is on.
     s("crash-logs", Advanced, "Crash logs", "Crash logs", Some("Save a crash report to attach to a bug"), &["crash", "log", "report", "bug", "debug", "panic"], Custom),
+    // Experiments: changes on trial, listed while Developer mode is on and removed once they're the default.
+    s("native-camera", Experiments, "Camera", "Native camera capture", Some("Captures with AVFoundation on macOS and Media Foundation on Windows, so virtual cameras such as OBS work. Turn your camera off and on to switch."), &["camera", "webcam", "virtual camera", "obs", "experiment"], Switch(Toggle::NativeCamera)),
     // Updates
     // One row holds the version, the status and its action (check, download, or restart to update).
     on_row(s("check-for-updates", Updates, "Waffle", "Check for updates", Some("The version you're on, and Restart to update once one is downloaded"), &["update", "version", "upgrade", "release", "about", "latest", "restart to update", "install", "restart"], Custom), "update-status"),
@@ -300,7 +303,7 @@ fn word_score<P: Scope>(setting: &Setting<P>, word: &str) -> Option<u32> {
 mod tests {
     use super::*;
 
-    const ALL: [Page; 12] = [Account, Profiles, ContentSocial, Appearance, Accessibility, VoiceVideo, Chat, Notifications, Keybinds, Advanced, Updates, ActivityPrivacy];
+    const ALL: [Page; 13] = [Account, Profiles, ContentSocial, Appearance, Accessibility, VoiceVideo, Chat, Notifications, Keybinds, Advanced, Updates, ActivityPrivacy, Experiments];
 
     #[test]
     fn ids_and_rows_are_unique() {

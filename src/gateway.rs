@@ -104,7 +104,7 @@ impl Waffle {
             Event::SettingsProto { proto, partial } => self.apply_settings_proto(&proto, partial, cx),
             Event::UserSettings(changed) => {
                 self.account_settings.apply(&changed);
-                self.developer_mode = self.account_settings.developer_mode;
+                self.set_developer_mode(self.account_settings.developer_mode);
                 // lint-allow(global-notify): account settings (developer mode and the rest) change menus and rows in every column
                 cx.notify();
             }
@@ -156,7 +156,7 @@ impl Waffle {
                 self.dms.sort_by_key(|c| std::cmp::Reverse(self.last_message.get(&c.id).copied().unwrap_or(0)));
                 self.read_states = ready.read_states.into_iter().collect();
                 self.relationships = ready.relationships;
-                self.developer_mode = ready.developer_mode;
+                self.set_developer_mode(ready.developer_mode);
                 self.account_settings = ready.account_settings;
                 self.my_account = ready.my_account;
                 self.guild_settings = ready.guild_settings.into_iter().collect();

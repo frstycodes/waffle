@@ -14,6 +14,7 @@ pub enum Page {
     Advanced,
     Updates,
     ActivityPrivacy,
+    Experiments,
 }
 
 impl Page {
@@ -31,6 +32,7 @@ impl Page {
             Page::Advanced => "Advanced",
             Page::Updates => "Updates",
             Page::ActivityPrivacy => "Activity privacy",
+            Page::Experiments => "Experiments",
         }
     }
 
@@ -48,6 +50,7 @@ impl Page {
             Page::Advanced => Glyph::Settings,
             Page::Updates => Glyph::Download,
             Page::ActivityPrivacy => Glyph::Game,
+            Page::Experiments => Glyph::Lightbulb,
         }
     }
 
@@ -60,10 +63,14 @@ impl Page {
     }
 }
 
-// Discord's three headings. My account sits on its own as the identity row at the top of the nav.
-pub(super) const NAV: [(&str, &[Page]); 3] = [
+// Discord's headings. My account sits on its own as the identity row at the top of the nav; Developer only
+// is listed while Developer mode is on, as Discord's is.
+pub(super) const NAV: [(&str, &[Page]); 4] = [
     ("User settings", &[Page::Profiles, Page::ContentSocial]),
     ("App settings", &[Page::Appearance, Page::Accessibility, Page::VoiceVideo, Page::Chat, Page::Notifications, Page::Keybinds, Page::Advanced, Page::Updates]),
     ("Activity settings", &[Page::ActivityPrivacy]),
+    (DEVELOPER_ONLY, &[Page::Experiments]),
 ];
+
+pub(super) const DEVELOPER_ONLY: &str = "Developer only";
 
