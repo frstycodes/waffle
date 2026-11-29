@@ -311,6 +311,8 @@ pub(crate) fn parse_outbox(body: &Value) -> Vec<RecentEntry> {
 // Discord's collectible types: 0 avatar decoration, 1 profile effect, 2 nameplate, 3 profile frame.
 const PROFILE_EFFECT: u64 = 1;
 const PROFILE_FRAME: u64 = 3;
+// Every profile effect is drawn on a 450×880 canvas.
+const EFFECT_CANVAS: (f32, f32) = (450., 880.);
 
 // The unexpired profile effect in a `collectibles[]` list, `{sku_id, type, expires_at}`.
 pub(super) fn effect_sku(collectibles: &Value) -> Option<String> {
@@ -331,6 +333,7 @@ pub(super) fn collectible_sku(collectibles: &Value, kind: u64) -> Option<String>
 // Not verified: that the product carries the effect's config (`effects[]` of `{src, width, height, position,
 // zIndex, randomizedSources}`) on one of its `items`; a body without it gives no layers and the card draws none.
 // GAP: Discord picks one random `randomizedSources` entry per open; this takes the first.
+// Newer effects (2026-11) leave out each layer's `width`/`height`; their pictures are the full canvas.
 pub(super) fn parse_profile_effect(body: &Value) -> Vec<EffectLayer> {
     let item = body["items"].as_array().into_iter().flatten().find(|i| i["effects"].is_array());
     let Some(effects) = item.and_then(|i| i["effects"].as_array()) else { return Vec::new() };
@@ -339,12 +342,13 @@ pub(super) fn parse_profile_effect(body: &Value) -> Vec<EffectLayer> {
         .filter_map(|e| {
             let src = e["randomizedSources"][0]["src"].as_str().or(e["src"].as_str())?.to_owned();
             let num = |v: &Value| v.as_f64().unwrap_or(0.) as f32;
+            let size = |v: &Value, canvas: f32| v.as_f64().map_or(canvas, |n| n as f32);
             Some(EffectLayer {
                 src,
                 x: num(&e["position"]["x"]),
                 y: num(&e["position"]["y"]),
-                width: num(&e["width"]),
-                height: num(&e["height"]),
+                width: size(&e["width"], EFFECT_CANVAS.0),
+                height: size(&e["height"], EFFECT_CANVAS.1),
                 z: e["zIndex"].as_i64().unwrap_or(0),
                 start: num(&e["start"]),
                 duration: num(&e["duration"]),

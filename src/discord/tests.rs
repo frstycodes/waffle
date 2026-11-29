@@ -842,12 +842,22 @@ fn parses_profile_effect() {
     let body = json!({ "items": [{ "type": 1, "effects": [
         { "src": "https://x/top.png", "width": 450, "height": 880, "position": { "x": 0, "y": 0 }, "zIndex": 2 },
         { "src": "https://x/base.png", "randomizedSources": [{ "src": "https://x/a.png" }], "width": 450, "height": 200, "position": { "x": 0, "y": 40 }, "zIndex": 1 },
-        { "src": "https://x/empty.png" },
+        { "width": 450, "height": 880, "zIndex": 0 },
     ]}]});
     let layers = parse_profile_effect(&body);
     assert_eq!(layers.iter().map(|l| l.src.as_str()).collect::<Vec<_>>(), ["https://x/a.png", "https://x/top.png"]);
     assert_eq!((layers[0].y, layers[0].height), (40., 200.));
     assert!(parse_profile_effect(&json!({ "items": [] })).is_empty());
+}
+
+#[test]
+fn an_effect_without_layer_sizes_fills_the_canvas() {
+    // The shape of a live answer for a newer effect (2026-11-29): no width or height on its layers.
+    let body = json!({ "items": [{ "type": 1, "animationType": 2, "effects": [
+        { "src": "https://cdn/intro", "loop": false, "duration": 4980, "start": 0, "loopDelay": 0, "position": { "x": 0, "y": 0 }, "zIndex": 110 },
+    ] }] });
+    let layers = parse_profile_effect(&body);
+    assert_eq!(layers.iter().map(|l| (l.width, l.height)).collect::<Vec<_>>(), [(450., 880.)]);
 }
 
 #[test]
