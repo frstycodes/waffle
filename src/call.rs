@@ -19,7 +19,7 @@ mod previews;
 mod layouts;
 mod dock;
 mod menus;
-mod tiles;
+pub(crate) mod tiles;
 mod header;
 use dock::*;
 pub(crate) use dock::VoicePopover;
@@ -60,6 +60,7 @@ pub(crate) const STAGE_PAD: f32 = 16.;
 pub(crate) const CONTROLS_HEIGHT: f32 = 48.;
 // A group's inset around its buttons.
 pub(crate) const DOCK_PAD: f32 = 4.;
+pub(crate) const CONTROL_RADIUS: f32 = 10.;
 // .filmstrip under a focused activity.
 const STRIP_TILE: f32 = 148.;
 const STRIP_GAP: f32 = 8.;
@@ -550,7 +551,7 @@ pub(crate) fn control(id: &'static str, glyph: Glyph, tip: &'static str, state: 
         .w(px(if chevron { 20. } else { side }))
         .h(px(side))
         .flex_none()
-        .squircle(10.)
+        .squircle(CONTROL_RADIUS)
         .flex()
         .items_center()
         .justify_center()
@@ -567,10 +568,14 @@ pub(crate) fn mirrored<E: Styled>(mut el: E) -> E {
     el
 }
 
-// .csplit: the main button with its caret a hairline beside it; in a narrow window the caret goes (right-click
-// still opens the menu).
-fn split_control(main: impl IntoElement, caret: Option<impl IntoElement>) -> ui::ButtonGroup {
-    ui::ButtonGroup::new().seam(None).child(main).children(caret)
+// .csplit: the main button with its caret a hairline beside it, one pill whose corners the group sets; in a narrow
+// window the caret goes (right-click still opens the menu).
+fn split_control(main: ui::Pressable, caret: Option<ui::Pressable>) -> ui::ButtonGroup {
+    let group = ui::ButtonGroup::new().outer(CONTROL_RADIUS).item(main);
+    match caret {
+        Some(caret) => group.item(caret),
+        None => group,
+    }
 }
 
 // .cgroup: related controls on one opaque plate with a hairline, so they read over any picture.
@@ -579,7 +584,7 @@ pub(crate) fn control_group() -> Div {
         .h(px(CONTROLS_HEIGHT))
         .gap_2()
         .p(px(DOCK_PAD))
-        .squircle(10. + DOCK_PAD)
+        .squircle(CONTROL_RADIUS + DOCK_PAD)
         .bg(stage::dock())
         .border_1()
         .border_color(stage::wash(0.08))
