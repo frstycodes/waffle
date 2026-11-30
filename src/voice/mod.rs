@@ -463,6 +463,10 @@ struct Shared {
     // slot was empty, so frames the UI hasn't drawn are replaced, never queued behind each other
     // (and ahead of every other voice event).
     frames: Mutex<HashMap<(String, VideoSource), Arc<VideoFrame>>>,
+    // Others whose voice state says their camera is off. Their camera frames still in flight (the
+    // reorder buffer, the decode queue) would otherwise land after the UI dropped the tile's picture
+    // and freeze it there; one per person who turned theirs off, removed when it comes back on.
+    cameras_off: Mutex<std::collections::HashSet<String>>,
 }
 
 // A volume slider's value (0..=2) as the gain it plays at, on Discord's loudness curve (see `audio`).
@@ -576,8 +580,23 @@ impl Shared {
         }
     }
 
+    // Under the frames lock, so a decode thread can't publish between the check and the clear.
+    fn note_camera(&self, user_id: &str, on: bool) {
+        let Ok(mut frames) = self.frames.lock() else { return };
+        let Ok(mut off) = self.cameras_off.lock() else { return };
+        if on {
+            off.remove(user_id);
+            return;
+        }
+        off.insert(user_id.to_owned());
+        frames.remove(&(user_id.to_owned(), VideoSource::Camera));
+    }
+
     fn publish_frame(&self, user_id: &str, source: VideoSource, frame: Arc<VideoFrame>) {
         let Ok(mut frames) = self.frames.lock() else { return };
+        if source == VideoSource::Camera && self.cameras_off.lock().is_ok_and(|off| off.contains(user_id)) {
+            return;
+        }
         if frames.insert((user_id.to_owned(), source), frame).is_none() {
             self.emit(VoiceEvent::StreamFrame { user_id: user_id.to_owned(), source });
         }
@@ -628,6 +647,7 @@ pub fn join(
         superseded: AtomicBool::new(false),
         taken_elsewhere: AtomicBool::new(false),
         frames: Mutex::default(),
+        cameras_off: Mutex::default(),
     });
     if ATTENUATION_SUPPORTED {
         let weak = Arc::downgrade(&shared);
@@ -979,6 +999,7 @@ mod tests {
             superseded: AtomicBool::new(false),
             taken_elsewhere: AtomicBool::new(false),
             frames: Mutex::default(),
+            cameras_off: Mutex::default(),
         };
         (shared, rx)
     }
@@ -1005,6 +1026,20 @@ mod tests {
         let Ok(VoiceEvent::VideoState { user_id, streaming: true, camera: false }) = rx.try_recv() else { panic!() };
         assert_eq!(user_id, "u");
         assert!(voice_dispatch(&shared, "VOICE_STATE_UPDATE", &json!({ "user_id": "me", "channel_id": null })).is_some());
+    }
+
+    #[test]
+    fn camera_frames_after_camera_off_are_dropped() {
+        let (shared, mut rx) = shared();
+        let frame = || Arc::new(VideoFrame { width: 2, height: 2, bgra: vec![0; 16] });
+        shared.publish_frame("u", VideoSource::Camera, frame());
+        let _ = voice_dispatch(&shared, "VOICE_STATE_UPDATE", &json!({ "user_id": "u", "channel_id": "c", "self_video": false }));
+        shared.publish_frame("u", VideoSource::Camera, frame());
+        assert!(shared.frames.lock().unwrap().is_empty(), "the pending frame went with the camera, and a late one never lands");
+        let _ = voice_dispatch(&shared, "VOICE_STATE_UPDATE", &json!({ "user_id": "u", "channel_id": "c", "self_video": true }));
+        shared.publish_frame("u", VideoSource::Camera, frame());
+        assert_eq!(shared.frames.lock().unwrap().len(), 1);
+        while rx.try_recv().is_ok() {}
     }
 
     #[test]

@@ -149,6 +149,9 @@ pub(super) fn voice_dispatch(shared: &Shared, kind: &str, d: &Value) -> Option<S
     }
     let streaming = in_channel && d["self_stream"].as_bool().unwrap_or(false);
     let camera = in_channel && d["self_video"].as_bool().unwrap_or(false);
+    if user_id != shared.user_id {
+        shared.note_camera(user_id, camera);
+    }
     shared.emit(VoiceEvent::VideoState { user_id: user_id.to_owned(), streaming, camera });
     None
 }
