@@ -10,14 +10,16 @@ use crate::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum MenuTarget {
     Image(String),
+    Video(String),
     Link(String),
 }
 
 impl Waffle {
     // Discord's G7 (Copy Image, Save Image) and G8 (copy and open the link) for the target.
-    pub(super) fn target_entries(&self, target: &MenuTarget) -> Vec<Entry> {
+    pub(crate) fn target_entries(&self, target: &MenuTarget) -> Vec<Entry> {
         let (url, link_kind) = match target {
             MenuTarget::Image(url) => (url.clone(), "Image Link"),
+            MenuTarget::Video(url) => (url.clone(), "Media Link"),
             MenuTarget::Link(url) => (url.clone(), "Link"),
         };
         let mut out = Vec::new();
@@ -25,6 +27,11 @@ impl Waffle {
             let (copy, save) = (url.clone(), url.clone());
             out.push(item("Copy Image", move |this, _, cx| this.copy_image(copy.clone(), cx)).entry());
             out.push(item("Save Image", move |this, _, cx| this.save_image(save.clone(), cx)).entry());
+            out.push(Entry::Separator);
+        }
+        if matches!(target, MenuTarget::Video(_)) {
+            let save = url.clone();
+            out.push(item("Save Video", move |this, _, cx| this.save_image(save.clone(), cx)).entry());
             out.push(Entry::Separator);
         }
         let (copy, open) = (url.clone(), url);
@@ -94,7 +101,7 @@ async fn fetch(url: String) -> Result<(Vec<u8>, ImageFormat), String> {
 // The file name in the URL's path, without its query.
 fn file_name(url: &str) -> String {
     let path = url.split(['?', '#']).next().unwrap_or(url);
-    path.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or("image.png").to_owned()
+    path.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or("download").to_owned()
 }
 
 #[cfg(test)]
@@ -102,6 +109,6 @@ mod tests {
     #[test]
     fn file_name_drops_the_query() {
         assert_eq!(super::file_name("https://cdn.discordapp.com/attachments/1/2/cat.png?ex=1&is=2"), "cat.png");
-        assert_eq!(super::file_name("https://x/"), "image.png");
+        assert_eq!(super::file_name("https://x/"), "download");
     }
 }

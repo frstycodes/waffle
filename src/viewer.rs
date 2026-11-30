@@ -13,6 +13,7 @@ use crate::{
     discord::{self, Media, MediaKind},
     icons::Glyph,
     layout::TITLE_HEIGHT,
+    message_menu::MenuTarget,
     ui::{self, Squircle},
 };
 
@@ -138,10 +139,18 @@ impl Waffle {
             MediaKind::Gif { poster } => div().w(px(w)).h(px(h)).squircle(ui::RADIUS_MD).overflow_hidden().child(crate::gif::top_tile(format!("viewer-{}", item.url), &item.url, poster, gpui_kit::size(px(w), px(h)), ui::all(ui::RADIUS_MD), cx)).into_any_element(),
             MediaKind::Video { poster } => div().w(px(w)).h(px(h)).child(crate::video::tile(video_key(&item), &item.url, poster, cx)).into_any_element(),
         };
+        let target = match item.kind {
+            MediaKind::Video { .. } => MenuTarget::Video(item.url.clone()),
+            _ => MenuTarget::Image(item.url.clone()),
+        };
         let stage = div()
             .id("viewer-stage")
             .relative()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &gpui_kit::MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                this.open_menu(event.position, this.target_entries(&target), cx);
+            }))
             .child(stage)
             .children(neighbours(viewer, viewport))
             .with_animation(SharedString::from(format!("viewer-{index}")), Animation::new(Duration::from_millis(140)), |el, t| el.opacity(t));
