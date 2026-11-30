@@ -1493,6 +1493,33 @@
         ],
         "createdAt": "2026-11-23T21:35:21.572Z",
         "reason": "Claude: radial gradients draw stand-in image thumbnails and custom-emoji faces inside message attachments, not a page background glow"
+      },
+      {
+        "rule": "clipped-overflow-container",
+        "value": "*",
+        "files": [
+          "design/voice-tiles.html"
+        ],
+        "createdAt": "2026-11-30T17:11:50.544Z",
+        "reason": "Claude: call tiles clip their media by design; overlays are inset inside the tile and menus float outside it in the app"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "design/voice-tiles.html"
+        ],
+        "createdAt": "2026-11-30T17:14:18.115Z",
+        "reason": "Claude: tiles are full-bleed video/avatar media and chips centre content in a fixed 28px height; no inset is intended"
+      },
+      {
+        "rule": "radial-halo",
+        "value": "*",
+        "files": [
+          "design/voice-tiles.html"
+        ],
+        "createdAt": "2026-11-30T17:42:13.168Z",
+        "reason": "Claude: the radial gradients draw the mock camera's head and shoulders (hard-stop circles), not a decorative glow"
       }
     ]
   }

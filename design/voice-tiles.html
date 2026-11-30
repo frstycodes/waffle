@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice tiles</title>
+<meta name="description" content="Every call-stage tile variant, Waffle as built next to a proposed redesign, with the UX changes it proposes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..800&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/@phosphor-icons/web@2.1.1"></script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="site.css">
+<script>try{const p=JSON.parse(localStorage.getItem("waffle-ds")||"{}"),r=document.documentElement;if(p.theme)r.dataset.theme=p.theme}catch{}</script>
+<style>
+  main { max-width: 1480px; }
+  .changes { display: grid; gap: var(--space-2); margin: 0; padding-left: 22px; font-size: var(--text-sm); line-height: 1.5; color: var(--text); }
+  .src { font-size: var(--text-xs); color: var(--text-muted); margin-top: var(--space-3); max-width: 80ch; }
+  .changes b { color: var(--text-strong); }
+  .changes li::marker { color: var(--text-faint); font-variant-numeric: tabular-nums; }
+  .note-field { display: grid; gap: var(--space-1); margin-top: var(--space-2); max-width: 80ch; }
+  .note-field > span { font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--text-muted); }
+  .note-field textarea { width: 100%; box-sizing: border-box; min-height: 36px; padding: 8px 12px; border-radius: var(--radius-sm); corner-shape: superellipse(1.4); border: 1px solid var(--line-strong); background: var(--bg-raised); color: var(--text-strong); font: inherit; font-size: var(--text-sm); line-height: 1.4; resize: vertical; field-sizing: content; }
+  .note-field textarea::placeholder { color: var(--text-muted); }
+  .note-field textarea:focus { outline: none; border-color: var(--accent); }
+  .note-field.wide { grid-column: 1 / -1; max-width: none; margin-top: var(--space-1); }
+  .copybar { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-4) 0 var(--space-3); }
+  .copy { display: inline-flex; align-items: center; gap: var(--space-2); height: 36px; padding: 0 16px; border: 0; border-radius: var(--radius-sm); corner-shape: superellipse(1.4); background: var(--accent); color: #2A1C00; font: inherit; font-size: var(--text-sm); font-weight: var(--weight-semibold); cursor: pointer; }
+  .copy:hover { background: var(--accent-hover); } .copy:active { transform: scale(.97); }
+  .copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #copied { font-size: var(--text-sm); color: var(--text-muted); }
+  .prompt { margin: 0; padding: var(--space-4); border-radius: var(--radius-md); corner-shape: superellipse(1.4); background: var(--bg-raised); border: 1px solid var(--line); color: var(--text); font: 13px/1.5 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .cases { display: grid; }
+  .case { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2) var(--space-5); padding: var(--space-5) 0; border-top: 1px solid var(--line); }
+  .case > header { grid-column: 1 / -1; display: grid; gap: 2px; }
+  .case h3 { margin: 0; font-size: var(--text-sm); color: var(--text-strong); }
+  .case header p { margin: 0; font-size: var(--text-xs); line-height: 1.45; color: var(--text-muted); text-wrap: pretty; max-width: 80ch; }
+  .case .ref { color: var(--accent-ink); font-weight: var(--weight-semibold); }
+  .side { display: grid; gap: var(--space-2); align-content: start; min-width: 0; }
+  .side > span { font-size: var(--text-xs); color: var(--text-faint); }
+  .tiles { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-start; min-width: 0; }
+  .cap { display: grid; gap: 6px; min-width: 0; width: min-content; max-width: 100%; }
+  .cap > small { font-size: var(--text-xs); color: var(--s-muted); }
+  @media (max-width: 900px) { .case { grid-template-columns: minmax(0, 1fr); } }
+
+  /* The stage is dark in both themes (palette::stage reads the dark tokens), so every tile sits on its own dark bed. */
+  .bed, .scene { --s-bg: #0A0B0D; --s-ended: #111213; --s-dock: #17181A; --s-pop: #26282A; --s-strong: #F3F5F8; --s-text: #D4D8DD; --s-muted: #A0A5AC; --s-faint: #8B8F97;
+         --s-online: #3EC87D; --s-idle: #F2B036; --s-red: #C21F3A; --s-red-ink: #FF7A8C; --s-honey: #EFA831; --s-honey-ink: #2A1C00; --s-wash: 255 255 255;
+         padding: 12px; border-radius: var(--radius-md); corner-shape: superellipse(1.4); background: var(--s-bg); font: 500 14px/1.25 var(--font-ui); color: var(--s-strong); min-width: 0; max-width: 100%; box-sizing: border-box; }
+  .tile { --w: 248px; position: relative; width: var(--w); max-width: 100%; aspect-ratio: 16 / 9; border-radius: 20px; corner-shape: superellipse(1.4); overflow: hidden; display: grid; place-items: center; background: var(--fill, oklch(0.24 0.02 var(--h, 30))); cursor: pointer; flex: none; isolation: isolate; }
+  .tile.strip { --w: 148px; }
+  .tile.tiny { --w: 120px; }
+  .av { position: relative; flex: none; width: var(--s, 80px); height: var(--s, 80px); border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 calc(var(--s, 80px) * .4)/1 "Figtree", sans-serif; background: linear-gradient(135deg, hsl(var(--h) 55% 38%), hsl(calc(var(--h) + 40) 55% 28%)); }
+  .strip .av { --s: 40px; }
+  .cam { position: absolute; inset: 0; background: radial-gradient(circle at 50% 120%, hsl(var(--h) 25% 34%) 0 34%, transparent 35%), radial-gradient(circle at 50% 44%, hsl(var(--h) 20% 48%) 0 13%, transparent 13.5%), linear-gradient(170deg, hsl(calc(var(--h) + 30) 18% 26%), hsl(var(--h) 22% 14%)); }
+  .cam.mirror { transform: scaleX(-1); }
+  .portrait { position: absolute; top: 0; bottom: 0; left: 50%; aspect-ratio: 9 / 16; transform: translateX(-50%); }
+  .portrait .cam { background: radial-gradient(circle at 50% 110%, hsl(var(--h) 25% 34%) 0 30%, transparent 31%), radial-gradient(circle at 50% 40%, hsl(var(--h) 20% 48%) 0 20%, transparent 20.5%), linear-gradient(170deg, hsl(calc(var(--h) + 30) 18% 26%), hsl(var(--h) 22% 14%)); }
+  .shot { position: absolute; inset: 0; background: linear-gradient(160deg, hsl(var(--h) 40% 24%), hsl(calc(var(--h) + 60) 40% 12%)); }
+  .shot::before { content: ""; position: absolute; left: 10%; right: 10%; top: 12%; bottom: 14%; border-radius: 6px; background: linear-gradient(hsl(0 0% 100% / .1) 0 12%, hsl(0 0% 100% / .04) 12%); box-shadow: inset 0 0 0 1px hsl(0 0% 100% / .08); }
+  .shot.faint { opacity: .15; }
+  .shot.blur { filter: blur(10px) brightness(.45); transform: scale(1.08); }
+  .shot.frozen { filter: blur(14px) grayscale(.6) brightness(.35); transform: scale(1.1); }
+  i.ph, i.ph-fill, i.ph-bold { line-height: 1; }
+
+  /* ── Current: src/call/tiles.rs, call_issues.rs, layouts.rs as on main ── */
+  .c .rg { position: absolute; inset: 0; border-radius: inherit; corner-shape: inherit; pointer-events: none; z-index: 5; }
+  .c.speak .rg { box-shadow: inset 0 0 0 3px var(--s-online), inset 0 0 0 4px #000; }
+  .c.sb .rg { box-shadow: inset 0 0 0 3px var(--s-honey), inset 0 0 0 4px #000; }
+  .c.lm.speak .rg { box-shadow: inset 0 0 0 3px rgb(var(--s-wash) / .42), inset 0 0 0 4px #000; }
+  .c .foot { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 3; display: flex; align-items: flex-end; justify-content: space-between; gap: 4px; }
+  .c.strip .foot { left: 4px; right: 4px; bottom: 4px; }
+  .c .chip { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 6px 8px; border-radius: 8px; corner-shape: superellipse(1.4); background: rgb(0 0 0 / .56); color: #fff; font-size: 14px; line-height: 20px; }
+  .c.strip .chip { font-size: 12px; line-height: 16px; padding: 2px 6px; }
+  .c .chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .c .chip i { flex: none; font-size: 16px; } .c .chip i.r { color: var(--s-red-ink); } .c .chip i.mod { color: var(--s-honey); }
+  .c .obs { display: flex; gap: 8px; flex: none; opacity: 0; }
+  .c:hover .obs, .c.hov .obs { opacity: 1; }
+  .c .ob { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 11px; corner-shape: superellipse(1.4); background: rgb(0 0 0 / .56); color: #fff; }
+  .c .ob:hover { background: rgb(0 0 0 / .64); } .c .ob i { font-size: 18px; }
+  .c .tr { position: absolute; top: 8px; right: 8px; z-index: 3; display: flex; gap: 4px; align-items: center; }
+  .c .live { height: 20px; padding: 0 7px; border-radius: 6px; background: var(--s-red); color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; letter-spacing: .02em; }
+  .c .viewers { height: 20px; padding: 0 4px 0 8px; border-radius: 999px; background: var(--s-dock); color: var(--s-muted); display: flex; gap: 6px; align-items: center; font-size: 12px; }
+  .c .viewers .av { --s: 14px; font-size: 7px; }
+  .c .issue { position: absolute; top: 8px; left: 8px; z-index: 3; width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center; background: rgb(0 0 0 / .56); color: var(--s-idle); font-size: 14px; }
+  .c .center { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 12px; text-align: center; }
+  .c .center b { font-size: 16px; font-weight: 500; } .c .center small { font-size: 12px; color: var(--s-muted); }
+  .sbtn { height: 30px; padding: 0 12px; border: 0; border-radius: 11px; corner-shape: superellipse(1.4); background: rgb(var(--s-wash) / .12); color: var(--s-strong); font: 600 12px/30px var(--font-ui); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .sbtn:hover { background: rgb(var(--s-wash) / .18); }
+  .sbtn.p { background: var(--s-honey); color: var(--s-honey-ink); } .sbtn.p:hover { background: #E29A1D; }
+  .sbtn.d { background: var(--s-red); color: #fff; }
+  .sbtn i { font-size: 15px; }
+  .c .sel { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; background: rgb(0 0 0 / .6); color: #fff; font-size: 24px; }
+  .c.dim .av { opacity: .5; }
+
+  /* ── Proposed ── */
+  .p .rg { position: absolute; inset: 0; border-radius: inherit; corner-shape: inherit; pointer-events: none; z-index: 5; transition: box-shadow .12s ease-out; }
+  .p.speak .rg { box-shadow: inset 0 0 0 2px var(--s-online), inset 0 0 0 3px rgb(0 0 0 / .7); }
+  .p.sb .rg { box-shadow: inset 0 0 0 2px var(--s-honey), inset 0 0 0 3px rgb(0 0 0 / .7); }
+  .p.lm.speak .rg { box-shadow: inset 0 0 0 2px rgb(var(--s-wash) / .42), inset 0 0 0 3px rgb(0 0 0 / .7); }
+  .p .foot { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 3; display: flex; align-items: flex-end; justify-content: space-between; gap: 6px; min-width: 0; }
+  .p .lead { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .p .obs { display: flex; gap: 6px; flex: none; opacity: 0; transition: opacity .15s; }
+  .p:hover .obs, .p.hov .obs { opacity: 1; }
+  .p .ob { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 10px; corner-shape: superellipse(1.4); background: rgb(0 0 0 / .56); backdrop-filter: blur(12px); color: #fff; cursor: pointer; }
+  .p .ob:hover { background: rgb(0 0 0 / .72); } .p .ob i { font-size: 16px; }
+  .p .ob.lbl { display: flex; gap: 5px; width: auto; padding: 0 10px 0 8px; font: 600 12px var(--font-ui); }
+  .p .ob.danger { background: var(--s-red); } .p .ob.danger:hover { background: #A81A32; }
+  .p .tr { position: absolute; top: 8px; right: 8px; z-index: 4; display: flex; gap: 4px; align-items: center; }
+  .p .tr .ob { display: none; }
+  .p:hover .tr .ob, .p.hov .tr .ob { display: grid; } .p:hover .tr .ob.lbl, .p.hov .tr .ob.lbl { display: flex; }
+  .p .viewers { height: 22px; padding: 0 4px 0 8px; border-radius: 999px; background: var(--s-dock); color: var(--s-muted); display: flex; gap: 6px; align-items: center; font-size: 12px; }
+  .p .viewers .av { --s: 14px; font-size: 7px; }
+  .p .sel { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; background: rgb(0 0 0 / .6); color: #fff; font-size: 24px; }
+  .p.strip .foot { left: 6px; right: 6px; bottom: 6px; }
+  .p.tiny .foot { left: 4px; bottom: 4px; }
+  .p.tiny .chip { height: 20px; padding: 0 4px; border-radius: 7px; }
+  .p .chip { display: flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 10px 0 8px; border-radius: 11px; corner-shape: superellipse(1.4); background: rgb(0 0 0 / .56); backdrop-filter: blur(12px); color: #fff; font-size: 14px; }
+  .p.strip .chip { height: 22px; font-size: 12px; padding: 0 6px; gap: 4px; border-radius: 8px; }
+  .p .chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity .2s; }
+  .p .chip i { flex: none; font-size: 16px; }
+  .p.strip .chip i { font-size: 13px; }
+  .p .chip .you { color: var(--s-text); }
+  .p .mark { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 12px; }
+  .p .mark.self { color: var(--s-red-ink); width: auto; }
+  .p .mark.self i { font-size: 16px; }
+  .p .mark.server { background: var(--s-red); color: #fff; }
+  .p .mark.server i { font-size: 12px; }
+  .p .host { flex: none; height: 18px; padding: 0 6px; border-radius: 6px; display: flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; background: rgb(239 168 49 / .2); color: #F6B84D; }
+  .p .host i { font-size: 11px; }
+  .p .livepill { flex: none; height: 18px; padding: 0 6px; border-radius: 6px; background: var(--s-red); color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; letter-spacing: .02em; }
+  .ic-off { display: inline-block; width: 1em; height: 1em; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22currentColor%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cmask id=%22x%22 maskUnits=%22userSpaceOnUse%22 x=%22-2%22 y=%22-2%22 width=%2228%22 height=%2228%22%3E%3Crect x=%22-2%22 y=%22-2%22 width=%2228%22 height=%2228%22 fill=%22%23fff%22/%3E%3Cpath d=%22M9.75 5 14.25 9.5M14.25 5 9.75 9.5%22 stroke=%22%23000%22 stroke-width=%222%22/%3E%3C/mask%3E%3Cg mask=%22url%28%23x%29%22%3E%3Cg stroke=%22none%22%3E%3Cpath fill=%22currentColor%22 d=%22M8 17c-2.828 0-4.243 0-5.121-.879c-.57-.569-.77-1.363-.84-2.621h19.923c-.07 1.258-.271 2.052-.84 2.621C20.241 17 18.827 17 16 17h-3.25v4H16a.75.75 0 0 1 0 1.5H8A.75.75 0 0 1 8 21h3.25v-4zm2-15h4c3.771 0 5.657 0 6.828 1.172S22 6.229 22 10v1q.002.827-.006 1.5H2.007Q1.998 11.827 2 11v-1c0-3.771 0-5.657 1.172-6.828S6.229 2 10 2%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22currentColor%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cmask id=%22x%22 maskUnits=%22userSpaceOnUse%22 x=%22-2%22 y=%22-2%22 width=%2228%22 height=%2228%22%3E%3Crect x=%22-2%22 y=%22-2%22 width=%2228%22 height=%2228%22 fill=%22%23fff%22/%3E%3Cpath d=%22M9.75 5 14.25 9.5M14.25 5 9.75 9.5%22 stroke=%22%23000%22 stroke-width=%222%22/%3E%3C/mask%3E%3Cg mask=%22url%28%23x%29%22%3E%3Cg stroke=%22none%22%3E%3Cpath fill=%22currentColor%22 d=%22M8 17c-2.828 0-4.243 0-5.121-.879c-.57-.569-.77-1.363-.84-2.621h19.923c-.07 1.258-.271 2.052-.84 2.621C20.241 17 18.827 17 16 17h-3.25v4H16a.75.75 0 0 1 0 1.5H8A.75.75 0 0 1 8 21h3.25v-4zm2-15h4c3.771 0 5.657 0 6.828 1.172S22 6.229 22 10v1q.002.827-.006 1.5H2.007Q1.998 11.827 2 11v-1c0-3.771 0-5.657 1.172-6.828S6.229 2 10 2%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; }
+  .p .warn { color: var(--s-idle); }
+  .p .chip i.turn { animation: spin 1s linear infinite; color: var(--s-muted); }
+  /* Video tiles get a bottom fade (with the chrome) and a top one (on hover); text and buttons drop their
+     own backing. The 56px bottom fade holds 65% black from halfway down, so white text over a white picture
+     stays near 5:1 at the name's top edge and 7:1 at its baseline (a fade still ramping at 50% gives ~4:1, under AA).
+     Badges (LIVE, viewers, Mod, quality, Stop Streaming) keep their fills. */
+  .fade-t, .fade-b { display: none; position: absolute; left: 0; right: 0; z-index: 2; pointer-events: none; }
+  .p.video .fade-b { display: block; bottom: 0; height: 56px; background: linear-gradient(transparent, rgb(0 0 0 / .45) 30%, rgb(0 0 0 / .65) 50%); }
+  .p.video.strip .fade-b { height: 40px; }
+  .p.video .fade-t { display: block; top: 0; height: 44px; background: linear-gradient(rgb(0 0 0 / .65) 40%, transparent); opacity: 0; transition: opacity .15s; }
+  .p.video:hover .fade-t, .p.video.hov .fade-t { opacity: 1; }
+  .p.video.idle .fade-b { display: none; }
+  /* One inset for everything on a faded tile: text and badge edges sit --edge from the sides, and the 28px rows
+     (name line, bare buttons, top-right row) share one centre line --edge + 6px from the top and bottom. A bare
+     button's glyph is inset 6px inside its 28px box, so the button row sits 6px further out to land its glyph on
+     the same edge as the text opposite it. */
+  .p { --edge: 12px; }
+  .p.strip { --edge: 8px; }
+  .p .foot { left: var(--edge); right: calc(var(--edge) - 6px); bottom: calc(var(--edge) - 6px); align-items: center; }
+  .p .tr { top: calc(var(--edge) - 6px); right: calc(var(--edge) - 6px); }
+  .p .tr .viewers, .p .tr .ob.lbl, .p .tr .ob.danger { margin-right: 6px; }
+  .p:not(.tiny) .chip { height: 28px; background: none; backdrop-filter: none; padding: 0; text-shadow: 0 1px 2px rgb(0 0 0 / .6), 0 0 8px rgb(0 0 0 / .35); }
+  .p.strip:not(.tiny) .chip { height: 22px; padding: 0; }
+  .p .ob:not(.danger) { background: none; backdrop-filter: none; }
+  .p .ob:not(.danger):hover { background: rgb(var(--s-wash) / .14); }
+  .p .ob i, .p .ob .ic-off { filter: drop-shadow(0 1px 2px rgb(0 0 0 / .6)); }
+  .p .ob.lbl:not(.danger) { text-shadow: 0 1px 2px rgb(0 0 0 / .6); }
+  .p .quality { margin-left: 2px; }
+  .p.idle .chip .mark { width: 24px; height: 24px; border-radius: 50%; background: rgb(0 0 0 / .56); }
+  .p.idle .chip .mark.server { background: var(--s-red); }
+  /* Voice-only tiles: no fade, the name on the avatar colour, on the same edge. */
+  .p:not(.video) .chip { text-shadow: none; }
+
+  /* Pictures: stress the overlays with a bright scene (white wall, white canvas) or a busy one (bookshelf, spreadsheet). */
+  .pic-bright .cam { background: radial-gradient(circle at 50% 120%, #c9c2b8 0 34%, transparent 35%), radial-gradient(circle at 50% 44%, #e9d9c8 0 13%, transparent 13.5%), linear-gradient(170deg, #ffffff, #f2efea); }
+  .pic-bright .portrait .cam { background: radial-gradient(circle at 50% 110%, #c9c2b8 0 30%, transparent 31%), radial-gradient(circle at 50% 40%, #e9d9c8 0 20%, transparent 20.5%), linear-gradient(170deg, #ffffff, #f2efea); }
+  .pic-bright .shot { background: linear-gradient(#eef0f3 0 9%, #ffffff 9%); }
+  .pic-bright .shot::before { left: 6%; right: 6%; top: 18%; bottom: 4%; background: repeating-linear-gradient(#ffffff 0 14px, #e6e8ec 14px 15px), #fff; box-shadow: inset 0 0 0 1px #dfe2e6; }
+  .pic-busy .cam { background: radial-gradient(circle at 50% 120%, #6f5a48 0 34%, transparent 35%), radial-gradient(circle at 50% 44%, #c79f7e 0 13%, transparent 13.5%), repeating-linear-gradient(transparent 0 26px, #3b2a1a 26px 30px), repeating-linear-gradient(90deg, #d23c2f 0 7px, #f6e7b4 7px 11px, #1f8f55 11px 17px, #ffffff 17px 20px, #23305e 20px 27px, #f2b036 27px 31px); }
+  .pic-busy .portrait .cam { background: radial-gradient(circle at 50% 110%, #6f5a48 0 30%, transparent 31%), radial-gradient(circle at 50% 40%, #c79f7e 0 20%, transparent 20.5%), repeating-linear-gradient(transparent 0 26px, #3b2a1a 26px 30px), repeating-linear-gradient(90deg, #d23c2f 0 7px, #f6e7b4 7px 11px, #1f8f55 11px 17px, #ffffff 17px 20px, #23305e 20px 27px, #f2b036 27px 31px); }
+  .pic-busy .shot { background: repeating-linear-gradient(90deg, transparent 0 46px, #c9ccd2 46px 47px), repeating-linear-gradient(#ffffff 0 10px, #f3f4f6 10px 11px, #ffffff 11px 21px, #c9ccd2 21px 22px); }
+  .pic-busy .shot::before { left: 0; right: 0; top: 0; bottom: 0; border-radius: 0; box-shadow: none; background: repeating-linear-gradient(90deg, transparent 0 4px, #1d1f24 4px 22px, transparent 22px 26px, #c21f3a 26px 31px, transparent 31px 34px, #1d1f24 34px 40px, transparent 40px 47px); -webkit-mask: repeating-linear-gradient(transparent 0 3px, #000 3px 7px, transparent 7px 11px); mask: repeating-linear-gradient(transparent 0 3px, #000 3px 7px, transparent 7px 11px); }
+
+  .modes { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: grid; gap: 2px; padding: 3px; border-radius: var(--radius-md); corner-shape: superellipse(1.4); background: var(--bg-raised); border: 1px solid var(--line-strong); box-shadow: var(--shadow-pop, 0 8px 24px rgb(0 0 0 / .2)); font-size: var(--text-sm); }
+  .modes > div { display: flex; gap: 2px; align-items: center; }
+  .modes span { flex: 1; padding: 0 8px; color: var(--text-muted); font-size: var(--text-xs); }
+  .modes button { height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-sm); corner-shape: superellipse(1.4); background: none; color: var(--text); font: inherit; font-weight: var(--weight-medium); cursor: pointer; }
+  .modes button:hover { background: var(--hover); }
+  .modes button[aria-pressed="true"] { background: var(--accent); color: #2A1C00; }
+  .modes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .p .center { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 8px 16px 40px; text-align: center; }
+  .p .center b { font-size: 15px; font-weight: 600; } .p .center small { font-size: 12px; color: var(--s-text); max-width: 32ch; }
+  .p .center .who { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--s-text); }
+  .p .center .who .av { --s: 24px; font-size: 10px; }
+  .p .center .acts { display: flex; gap: 8px; margin-top: 4px; }
+  .p .quality { height: 22px; padding: 0 8px; border-radius: 8px; background: rgb(0 0 0 / .56); display: flex; align-items: center; font-size: 11px; font-weight: 600; color: var(--s-text); font-variant-numeric: tabular-nums; }
+  .p .spin { position: absolute; inset: -6px; border-radius: 50%; border: 2px solid rgb(var(--s-wash) / .15); border-top-color: var(--s-strong); animation: spin 1s linear infinite; }
+  .p.connecting .av { opacity: .55; }
+  .p.idle .chip > span:not(.keep):not(.mark) { display: none; }
+  .p.idle .chip { padding: 0 6px; }
+  @keyframes spin { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) { .p .spin { animation-duration: 3s; } }
+
+  /* Scenes: a stage drawn at a fixed size */
+  .scene { position: relative; width: 100%; height: 360px; border-radius: var(--radius-md); corner-shape: superellipse(1.4); overflow: hidden; background: #0A0B0D; color: #F3F5F8; font: 500 14px/1.25 var(--font-ui); }
+  .scene .big { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); --w: 340px; }
+  /* Proposed: the focused tile fills the stage edge to edge, square, down to the strip when it shows. */
+  .scene .p.big { left: 0; top: 0; transform: none; width: 100%; max-width: none; height: 100%; aspect-ratio: auto; border-radius: 0; }
+  .scene .p.big.over-strip { height: 204px; }
+  .scene .striprow { position: absolute; left: 0; right: 0; bottom: 64px; display: flex; justify-content: center; gap: 8px; }
+  .scene .striprow .tile { --w: 104px; }
+  .scene .striprow .tile .av { --s: 28px; }
+  .scene .dock { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 2px; height: 40px; padding: 3px; box-sizing: border-box; border-radius: 14px; corner-shape: superellipse(1.4); background: #17181A; border: 1px solid rgb(255 255 255 / .08); }
+  .scene .dock span { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: #fff; font-size: 16px; }
+  .scene .dock span.leave { width: 44px; background: #C21F3A; }
+  .scene .mem { position: absolute; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px; border-radius: 10px; background: #17181A; color: #D4D8DD; font-size: 12px; border: 1px solid rgb(255 255 255 / .08); }
+  .scene .selfprev { position: absolute; right: 12px; bottom: 60px; --w: 128px; box-shadow: 0 12px 28px rgb(0 0 0 / .5); z-index: 6; }
+  .scene .selfprev .av { --s: 32px; }
+  .scene .tgrid { position: absolute; inset: 14px 14px 64px; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 8px; }
+  .scene .tgrid .tile { --w: 150px; }
+  .scene .tgrid .tile .av { --s: 40px; }
+  .scene .hello { position: absolute; inset: 0 0 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 16px; }
+  .scene .hello .art { width: 132px; height: auto; }
+  .scene .hello h3 { margin: 0; font-size: 18px; font-weight: 700; color: #F3F5F8; }
+  .scene .hello p { margin: 0; font-size: 13px; color: #A0A5AC; max-width: 40ch; }
+  .scene .entry { position: relative; --w: 260px; background: linear-gradient(rgb(239 168 49 / .22), transparent 80%), #111213; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px; text-align: center; }
+  .scene .entry p { margin: 0; font-size: 12px; color: #A0A5AC; }
+  .scene .entry i { font-size: 28px; color: #EFA831; }
+  .scene .row2 { position: absolute; inset: 14px 14px 64px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .scene .row2 .tile { --w: 260px; }
+  .scene .row2 .tile .av { --s: 56px; }
+  .scene .wavecta { position: absolute; left: 50%; transform: translateX(-50%); bottom: 64px; display: flex; gap: 8px; }
+</style>
+</head>
+<body>
+<header id="top"></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Design system"></nav>
+<main>
+<section id="voice-tiles">
+  <h1>Voice tiles</h1>
+  <p class="lede">Every tile the call stage draws, Waffle as built (<code>src/call/tiles.rs</code>, <code>layouts.rs</code>, <code>call_issues.rs</code> on main after #154) on the left, a proposal on the right. The stage is dark in both page themes, as the app's is; flip the theme to check the chrome around it. Hover any tile for its controls; tiles marked "hovered" are pinned open.</p>
+</section>
+
+<section id="changes">
+  <h2>What the proposal changes</h2>
+  <ol class="changes">
+    <li id="c1"><b>Mute state never fades.</b> Today the name chip, mute mark included, fades with the stage chrome after 2s idle. Proposed: the name fades, the mark stays as an icon-only chip, down to the smallest strip tile.</li>
+    <li id="c2"><b>Server mute reads apart from self mute.</b> Both are the same coral mic today. Proposed: self mute keeps the coral glyph; server mute is a solid red disc.</li>
+    <li id="c3"><b>Moderator is a labelled chip.</b> A "Mod" chip after the name, kept when a long name truncates.</li>
+    <li id="c4"><b>LIVE joins the name chip.</b> On every stream tile, watched or not, yours included. The viewers chip stays top right, as today.</li>
+    <li id="c5"><b>Pop Out on hover, top right.</b> On any video you could pop out (someone's camera, a stream you watch). Today it's only in Options.</li>
+    <li id="c6"><b>Stopping is a labelled button, top right on hover.</b> Stop Watching on a watched stream; Stop Streaming, in red, on yours; both with the app's own stop icon, the one PiP uses. Today both live only in the menu.</li>
+    <li id="c7"><b>Hover controls otherwise stay as today.</b> Options bottom right, with the tile's one action beside it: Mute on a watched stream, Turn Off Camera on yours, Hide Preview on your stream. Volume stays in the menu.</li>
+    <li id="c8"><b>Reconnecting and paused streams keep their last frame.</b> Blurred and grey behind the message, instead of a black card.</li>
+    <li id="c9"><b>Ended streams too.</b> The frozen frame, "Rafa stopped sharing Figma" and Close Stream.</li>
+    <li id="c10"><b>You are labelled.</b> "Sandy (you)" on your tile; your stream reads "Your stream" with its quality beside it.</li>
+    <li id="c11"><b>Self camera preview moves and folds.</b> Drag it to any corner; Minimize, top right on hover, folds it to a face chip.</li>
+    <li id="c12"><b>Connection state in the name chip.</b> Today a bare amber glyph sits alone top left. Proposed: the amber warning moves into the name chip (ping and loss on hover); a turning notch and "Reconnecting…" while the link drops; a ring spinner round the avatar while connecting.</li>
+    <li id="c13"><b>Speaking ring is thinner.</b> 2px over a 1px shade instead of 3px over 1px.</li>
+    <li id="c14"><b>The alone stage leads with spot art.</b> Your tile, spot art (to generate), "No one's around" and Invite to Voice as the primary action.</li>
+    <li id="c15"><b>Fades instead of chips.</b> Camera and stream tiles get a bottom fade, 0 to 65% black over 56px (40px on strip tiles), holding 65% from halfway down, that comes and goes with the stage chrome, and a top fade on hover. The name and buttons sit on them bare, on one 12px edge (8px on strip tiles). Voice-only tiles have no fade and no chip: the name sits on the avatar colour. Idle, the fade goes and the mute mark keeps a small disc. LIVE, viewers, Mod, quality and Stop Streaming keep their fills. Flip "Pictures" (bottom right) to see it over bright and busy video.</li>
+  </ol>
+  <p class="src">Kept as today, from round 1: hover Options bottom right, volume in the menu, portrait phones on black bars, an unwatched stream's 15% preview with Watch Stream, the focused strip tile's scrim and glyph.</p>
+</section>
+
+<section id="voice-only">
+  <h2>Voice only</h2>
+  <div class="cases">
+
+    <article class="case">
+      <header><h3>At rest, speaking, soundboard</h3><p><span class="ref">13</span> Ring 2px over a 1px shade.</p></header>
+      <div class="side"><span>Current</span><div class="bed tiles">
+        <div class="cap"><div class="tile c" style="--h:20"><span class="av" style="--h:20">M</span><div class="foot"><div class="chip"><span>Mira</span></div><div class="obs"><span class="ob"><i class="ph-bold ph-dots-three"></i></span></div></div><span class="rg"></span></div><small>At rest</small></div>
+        <div class="cap"><div class="tile c speak" style="--h:200"><span class="av" style="--h:200">J</span><div class="foot"><div class="chip"><span>Jun</span></div><div class="obs"><span class="ob"><i class="ph-bold ph-dots-three"></i></span></div></div><span class="rg"></span></div><small>Speaking</small></div>
+        <div class="cap"><div class="tile c sb" style="--h:110"><span class="av" style="--h:110">T</span><div class="foot"><div class="chip"><span>Tobi</span></div><div class="obs"><span class="ob"><i class="ph-bold ph-dots-three"></i></span></div></div><span class="rg"></span></div><small>Playing a soundboard sound</small></div>
+      </div></div>
+      <div class="side"><span>Proposed</span><div class="bed tiles" data-p="rest"></div></div>
+    </article>
+
+    <article class="case">
+      <header><h3>Muted, deafened, server muted, muted by you</h3><p><span class="ref">2</span> Server mute apart from self mute.</p></header>
+      <div class="side"><span>Current</span><div class="bed tiles">
+        <div class="cap"><div class="tile c" style="--h:20"><span class="av" style="--h:20">M</span><div class="foot"><div class="chip"><i class="ph-fill ph-microphone-slash r"></i><span>Mira</span></div><div class="obs"><span class="ob"><i class="ph-bold ph-dots-three"></i></span></div></div><span class="rg"></span></div><small>Muted</small></div>
+        <div class="cap"><div class="tile c" style="--h:280"><span class="av" style="--h:280">R</span><div class="foot"><div class="chip"><i class="ph-fill ph-speaker-slash r"></i><span>Rafa</span></div><div class="obs"><span class="ob"><i class="ph-bold ph-dots-three"></i></span></div></div><span class="rg"></span></div><small>Deafened</small></div>
+        <div class="cap"><div class="tile c" style="--h:60"><span class="av" style="--h:60">K</span><div class="foot"><div class="chip"><i class="ph-fill ph-microphone-slash r"></i><span>Kit</span></div><div class="obs"><span class="ob"><i class="ph-bold ph-dots-three"></i></span></div></div><span class="rg"></span></div><small>Server muted (same glyph)</small></div>
+        <div class="cap"><div class="tile c lm speak dim" style="--h:160"><span class="av" style="--h:160">O</span><div class="foot"><div class="chip"><i class="ph-fill ph-speaker-x r"></i><span>Oona</span></div><div class="obs"><span class="ob"><i class="ph-bold ph-dots-three"></i></span></div></div><span class="rg"></span></div><small>Muted by you, speaking</small></div>
+      </div></div>
+      <div class="side"><span>Proposed</span><div class="bed tiles" data-p="muted"></div></div>
+    </article>
+
+    <article class="case">
+      <header><h3>Stage chrome idle</h3><p><span class="ref">1</span> After 2s without the pointer moving the header, dock and names fade. Today the whole chip goes, mute mark with it.</p></header>
+      <div class="side"><span>Current</span><div class="bed tiles">
+        <div class="cap"><div class="tile c" style="--h:20"><span class="av" style="--h:20">M</span><span class="rg"></span></div><small>Muted Mira, idle: nothing says so</small></div>
+      </div></div>
+      <div class="side"><span>Proposed</span><div class="bed tiles" data-p="idle"></div></div>
+    </article>
+
+    <article class="case">
+      <header><h3>Host and moderator marks</h3><p><span class="ref">3</span> Stage moderators carry a mark in the chip today; proposed, a labelled chip after the name.</p></header>
+      <div class="side"><span>Current</span><div class="bed tiles">
+        <div class="cap"><div class="tile c" style="--h:330"><span class="av" style="--h:330">A</span><div class="foot"><div class="chip"><i class="ph-fill ph-shield-star mod"></i><span>Ana Lucía Fernández-Whitmore</span></div><div class="obs"><span class="ob"><i class="ph-bold ph-dots-three"></i></span></div></div><span class="rg"></span></div><small>Moderator, long name</small></div>
+      </div></div>
+      <div class="side"><span>Proposed</span><div class="bed tiles" data-p="mod"></div></div>
+    </article>
+
+    <article class="case">
+      <header><h3>Hovered: options and volume</h3><p>Kept as today: Options bottom right, volume in the menu.</p></header>
+      <div class="side"><span>Current</span><div class="bed tiles">
+        <div class="cap"><div class="tile c hov" style="--h:200"><span class="av" style="--h:200">J</span><div class="foot"><div class="chip"><span>Jun</span></div><div class="obs"><span class="ob"><i class="ph-bold ph-dots-three"></i></span></div></div><span class="rg"></span></div><small>Hovered</small></div>
+      </div></div>
+      <div class="side"><span>Proposed</span><div class="bed tiles" data-p="hover"></div></div>
+    </article>
+  </div>
+</section>
+
+<section id="camera">
+  <h2>Camera on</h2>
+  <div class="cases">
+    <article class="case">
+      <header><h3>Landscape and portrait</h3><p>Kept as today: portrait phones upright on black bars (#154).</p></header>
+      <div class="side"><span>Current</span><div class="bed tiles">
+        <div class="cap"><div class="tile c speak" style="--h:200"><span class="cam"></span><div class="foot"><div class="chip"><span>Jun</span></div><div class="obs"><span class="ob"><i class="ph-bold ph-dots-three"></i></span></div></div><span class="rg"></span></div><small>Landscape, speaking</small></div>
+        <div class="cap"><div class="tile c" style="--h:30;--fill:#000"><span class="portrait"><span class="cam"></span></span><div class="foot"><div class="chip"><i class="ph-fill ph-microphone-slash r"></i><span>Mira</span></div><div class="obs"><span class="ob"><i class="ph-bold ph-dots-three"></i></span></div></div><span class="rg"></span></div><small>Portrait phone</small></div>
+      </div></div>
+      <div class="side"><span>Proposed</span><div class="bed tiles" data-p="cam"></div></div>
+    </article>
+
+    <article class="case">
+      <header><h3>Hovered: pop out and focus</h3><p><span class="ref">5</span> Pop out top right on hover; Options stays bottom right.</p></header>
+      <div class="side"><span>Current</span><div class="bed tiles">
+        <div class="cap"><div class="tile c hov" style="--h:200"><span class="cam"></span><div class="foot"><div class="chip"><span>Jun</span></div><div class="obs"><span class="ob"><i class="ph-bold ph-dots-three"></i></span></div></div><span class="rg"></span></div><small>Hovered (pop out is in Options)</small></div>
+      </div></div>
+      <div class="side"><span>Proposed</span><div class="bed tiles" data-p="camhover"></div></div>
+    </article>
+  </div>
+</section>
+
+<section id="stream">
+  <h2>Screen share and Go Live</h2>
+  <div class="cases">
+    <article class="case">
+      <header><h3>Not watching</h3><p><span class="ref">4</span> LIVE moves into the chip; the preview at 15% and Watch Stream stay as today. Shift-click Watch adds the stream beside the ones playing.</p></header>
+      <div class="side"><span>Current</span><div class="bed tiles">
+        <div class="cap"><div class="tile c" style="--h:250;--fill:linear-gradient(160deg,#1c2433,#0d0f14)"><span class="shot faint" style="--h:250"></span><div class="tr"><span class="viewers"><i class="ph-bold ph-eye"></i><span class="av" style="--h:20">M</span><span class="av" style="--h:200">J</span></span><span class="live">LIVE</span></div><div class="center"><button class="sbtn">Watch Stream</button></div><div class="foot"><div class="chip"><i class="ph-fill ph-monitor"></i><span>Rafa · Figma</span></div><div class="obs"><span class="ob"><i class="ph-bold ph-dots-three"></i></span></div></div><span class="rg"></span></div><small>Preview at 15%</small></div>
+      </div></div>
+      <div class="side"><span>Proposed</span><div class="bed tiles" data-p="notwatch"></div></div>
+    </article>
+
+    <article class="case">
+      <header><h3>Watching, hovered</h3><p><span class="ref">4</span> <span class="ref">5</span> <span class="ref">6</span> Viewers stay top right; on hover Pop out and Stop Watching join them. Mute and Options stay bottom right.</p></header>
+      <div class="side"><span>Current</span><div class="bed tiles">
+        <div class="cap"><div class="tile c hov" style="--h:250;--fill:#000;--w:352px"><span class="shot" style="--h:250"></span><div class="tr"><span class="viewers"><i class="ph-bold ph-eye"></i><span class="av" style="--h:20">M</span><span class="av" style="--h:200">J</span></span><span class="live">LIVE</span></div><div class="foot"><div class="chip"><i class="ph-fill ph-monitor"></i><span>Rafa · Figma</span></div><div class="obs"><span class="ob"><i class="ph-fill ph-speaker-high"></i></span><span class="ob"><i class="ph-bold ph-dots-three"></i></span></div></div><span class="rg"></span></div><small>Watching, hovered</small></div>
+      </div></div>
+      <div class="side"><span>Proposed</span><div class="bed tiles" data-p="watching"></div></div>
+    </article>
+
+    <article class="case">
+      <header><h3>Loading, reconnecting, paused</h3><p><span class="ref">8</span> Waffle's loader and Discord's paused copy, over the last frame.</p></header>
+      <div class="side"><span>Current</span><div class="bed tiles">
+        <div class="cap"><div class="tile c" style="--fill:#000"><div class="center"><i class="ph-bold ph-circle-notch" style="font-size:32px;color:#EFA831"></i><small>Reconnecting… Error code: 2001</small></div><div class="tr"><span class="live">LIVE</span></div><div class="foot"><div class="chip"><i class="ph-fill ph-monitor"></i><span>Rafa</span></div></div><span class="rg"></span></div><small>Reconnecting</small></div>
+        <div class="cap"><div class="tile c" style="--fill:#000;--h:250"><span class="shot" style="--h:250"></span><div class="center" style="background:rgb(17 18 19 / .85)"><b>Stream Paused</b><small>Rafa has minimized their application... sit tight!</small></div><div class="foot"><div class="chip"><i class="ph-fill ph-monitor"></i><span>Rafa</span></div></div><span class="rg"></span></div><small>Paused</small></div>
+      </div></div>
+      <div class="side"><span>Proposed</span><div class="bed tiles" data-p="loading"></div></div>
+    </article>
+
+    <article class="case">
+      <header><h3>Ended</h3><p><span class="ref">9</span> Stays in its place until closed, both sides.</p></header>
+      <div class="side"><span>Current</span><div class="bed tiles">
+        <div class="cap"><div class="tile c" style="--fill:#111213"><div class="center"><b>Stream ended</b><small>Rafa stopped sharing Figma</small><button class="sbtn" style="margin-top:6px">Close stream</button></div><span class="rg"></span></div><small>Ended</small></div>
+      </div></div>
+      <div class="side"><span>Proposed</span><div class="bed tiles" data-p="ended"></div></div>
+    </article>
+  </div>
+</section>
+
+<section id="you">
+  <h2>You</h2>
+  <div class="cases">
+    <article class="case">
+      <header><h3>Your tile, camera on, live</h3><p><span class="ref">10</span> Your camera is mirrored; your own stream preview can be hidden.</p></header>
+      <div class="side"><span>Current</span><div class="bed tiles">
+        <div class="cap"><div class="tile c hov" style="--h:40"><span class="cam mirror"></span><div class="foot"><div class="chip"><span>Sandy</span></div><div class="obs"><span class="ob"><i class="ph-bold ph-dots-three"></i></span></div></div><span class="rg"></span></div><small>Your camera, hovered</small></div>
+        <div class="cap"><div class="tile c hov" style="--h:140;--fill:#000;--w:352px"><span class="shot" style="--h:140"></span><div class="tr"><span class="live">LIVE</span></div><div class="foot"><div class="chip"><i class="ph-fill ph-monitor"></i><span>Sandy</span></div><div class="obs"><span class="ob"><i class="ph-bold ph-dots-three"></i></span></div></div><span class="rg"></span></div><small>Your stream, hovered</small></div>
+      </div></div>
+      <div class="side"><span>Proposed</span><div class="bed tiles" data-p="you"></div></div>
+    </article>
+
+    <article class="case">
+      <header><h3>Self camera preview, strip hidden</h3><p><span class="ref">11</span> Today a fixed 160px card bottom right while someone else is focused and the strip is folded.</p></header>
+      <div class="side"><span>Current</span>
+        <div class="scene"><div class="tile c big" style="--h:250;--fill:#000"><span class="shot" style="--h:250"></span><div class="foot"><div class="chip"><i class="ph-fill ph-monitor"></i><span>Rafa · Figma</span></div></div><div class="tr"><span class="live">LIVE</span></div><span class="rg"></span></div><div class="tile c selfprev" style="--h:40"><span class="cam mirror"></span><span class="rg"></span></div><div class="mem" style="bottom:64px"><i class="ph-bold ph-caret-up"></i>Show Members</div><div class="dock"><span><i class="ph-fill ph-microphone"></i></span><span><i class="ph-fill ph-video-camera"></i></span><span><i class="ph-fill ph-monitor-arrow-up"></i></span><span class="leave"><i class="ph-fill ph-phone-x"></i></span></div></div>
+      </div>
+      <div class="side"><span>Proposed</span><div data-scene="selfprev"></div></div>
+    </article>
+  </div>
+</section>
+
+<section id="connection">
+  <h2>Connection</h2>
+  <div class="cases">
+    <article class="case">
+      <header><h3>Connecting, poor, reconnecting</h3><p><span class="ref">12</span> Today a tile shows nothing while someone connects, and an amber glyph for any issue.</p></header>
+      <div class="side"><span>Current</span><div class="bed tiles">
+        <div class="cap"><div class="tile c" style="--h:330"><span class="av" style="--h:330">A</span><div class="foot"><div class="chip"><span>Ana</span></div></div><span class="rg"></span></div><small>Connecting (no sign)</small></div>
+        <div class="cap"><div class="tile c" style="--h:200"><span class="cam"></span><span class="issue"><i class="ph-fill ph-warning"></i></span><div class="foot"><div class="chip"><span>Jun</span></div></div><span class="rg"></span></div><small>Poor connection</small></div>
+      </div></div>
+      <div class="side"><span>Proposed</span><div class="bed tiles" data-p="conn"></div></div>
+    </article>
+  </div>
+</section>
+
+<section id="sizes">
+  <h2>Sizes: grid, focused, filmstrip</h2>
+  <div class="cases">
+    <article class="case">
+      <header><h3>Filmstrip tiles (148px, compact chip)</h3><p>Under 220px the chip is compact and hover buttons hide; under 124px there's no foot, only a status mark. Focused keeps today's scrim and glyph.</p></header>
+      <div class="side"><span>Current</span><div class="bed tiles">
+        <div class="cap"><div class="tile c strip speak" style="--h:200"><span class="av" style="--h:200">J</span><div class="foot"><div class="chip"><span>Jun</span></div></div><span class="rg"></span></div><small>Speaking</small></div>
+        <div class="cap"><div class="tile c strip" style="--h:20"><span class="av" style="--h:20">M</span><div class="foot"><div class="chip"><i class="ph-fill ph-microphone-slash r"></i><span>Mira</span></div></div><span class="rg"></span></div><small>Muted</small></div>
+        <div class="cap"><div class="tile c strip" style="--h:250;--fill:#000"><span class="shot" style="--h:250"></span><span class="sel"><i class="ph-fill ph-monitor"></i></span><span class="rg"></span></div><small>Focused</small></div>
+      </div></div>
+      <div class="side"><span>Proposed</span><div class="bed tiles" data-p="strip"></div></div>
+    </article>
+
+    <article class="case">
+      <header><h3>Focused over the strip</h3><p>Every rule above, at stage size.</p></header>
+      <div class="side"><span>Current</span>
+        <div class="scene"><div class="tile c big" style="--h:250;--fill:#000"><span class="shot" style="--h:250"></span><div class="tr"><span class="live">LIVE</span></div><div class="foot"><div class="chip"><i class="ph-fill ph-monitor"></i><span>Rafa · Figma</span></div></div><span class="rg"></span></div><div class="mem" style="top:211px"><i class="ph-bold ph-caret-down"></i>Hide Members</div><div class="striprow"><div class="tile c strip" style="--h:250;--fill:#000"><span class="shot" style="--h:250"></span><span class="sel"><i class="ph-fill ph-monitor"></i></span></div><div class="tile c strip speak" style="--h:200"><span class="av" style="--h:200">J</span><span class="rg"></span></div><div class="tile c strip" style="--h:20"><span class="av" style="--h:20">M</span></div><div class="tile c strip" style="--h:40"><span class="cam mirror"></span></div></div><div class="dock"><span><i class="ph-fill ph-microphone"></i></span><span><i class="ph-fill ph-video-camera"></i></span><span><i class="ph-fill ph-monitor-arrow-up"></i></span><span class="leave"><i class="ph-fill ph-phone-x"></i></span></div></div>
+      </div>
+      <div class="side"><span>Proposed</span><div data-scene="focus"></div></div>
+    </article>
+
+    <article class="case">
+      <header><h3>Grid</h3><p>Rows of the biggest 16:9 tiles, 8px apart, centred; unchanged except the tiles themselves.</p></header>
+      <div class="side"><span>Current</span>
+        <div class="scene"><div class="tgrid">
+          <div class="tile c speak" style="--h:200"><span class="cam"></span><div class="foot" style="left:6px;bottom:6px"><div class="chip" style="font-size:12px;padding:2px 6px;line-height:16px"><span>Jun</span></div></div><span class="rg"></span></div>
+          <div class="tile c" style="--h:40"><span class="cam mirror"></span><div class="foot" style="left:6px;bottom:6px"><div class="chip" style="font-size:12px;padding:2px 6px;line-height:16px"><span>Sandy</span></div></div></div>
+          <div class="tile c" style="--h:20"><span class="av" style="--h:20">M</span><div class="foot" style="left:6px;bottom:6px"><div class="chip" style="font-size:12px;padding:2px 6px;line-height:16px"><i class="ph-fill ph-microphone-slash r"></i><span>Mira</span></div></div></div>
+          <div class="tile c" style="--h:280"><span class="av" style="--h:280">R</span><div class="foot" style="left:6px;bottom:6px"><div class="chip" style="font-size:12px;padding:2px 6px;line-height:16px"><i class="ph-fill ph-speaker-slash r"></i><span>Rafa</span></div></div></div>
+          <div class="tile c" style="--h:330"><span class="av" style="--h:330">A</span><div class="foot" style="left:6px;bottom:6px"><div class="chip" style="font-size:12px;padding:2px 6px;line-height:16px"><span>Ana</span></div></div></div>
+          <div class="tile c" style="--h:60"><span class="av" style="--h:60">K</span><div class="foot" style="left:6px;bottom:6px"><div class="chip" style="font-size:12px;padding:2px 6px;line-height:16px"><i class="ph-fill ph-microphone-slash r"></i><span>Kit</span></div></div></div>
+        </div><div class="dock"><span><i class="ph-fill ph-microphone"></i></span><span><i class="ph-fill ph-video-camera"></i></span><span><i class="ph-fill ph-monitor-arrow-up"></i></span><span class="leave"><i class="ph-fill ph-phone-x"></i></span></div></div>
+      </div>
+      <div class="side"><span>Proposed</span><div data-scene="grid"></div></div>
+    </article>
+  </div>
+</section>
+
+<section id="alone">
+  <h2>Alone and empty</h2>
+  <div class="cases">
+    <article class="case">
+      <header><h3>Only you in the channel</h3><p><span class="ref">14</span> Copy stays Discord's. The art is the friends list's "No one's around" piece standing in; a voice-specific one isn't drawn yet.</p></header>
+      <div class="side"><span>Current</span>
+        <div class="scene" style="height:440px"><div class="row2"><div class="tile c" style="--h:40"><span class="av" style="--h:40">S</span><div class="foot"><div class="chip"><span>Sandy</span></div></div></div><div class="tile entry"><i class="ph-fill ph-game-controller"></i><p>Looking for something to do? Start a game or video playlist instantly.</p><div style="display:flex;gap:8px"><button class="sbtn p">Invite to Voice</button><button class="sbtn">Choose Activity</button></div></div></div><div class="dock"><span><i class="ph-fill ph-microphone"></i></span><span><i class="ph-fill ph-video-camera"></i></span><span><i class="ph-fill ph-monitor-arrow-up"></i></span><span class="leave"><i class="ph-fill ph-phone-x"></i></span></div></div>
+      </div>
+      <div class="side"><span>Proposed</span>
+        <div class="scene" style="height:440px"><div class="hello"><div class="tile p" style="--h:40;--w:200px"><span class="av" style="--h:40;--s:48px">S</span><div class="foot"><div class="chip" style="height:22px;font-size:12px"><span>Sandy <span class="you">(you)</span></span></div></div></div><img class="art" src="../assets/illustrations/friends-online.png" alt=""><h3>No one's around to hang out with</h3><p>Invite friends in, or start an activity while you wait.</p><div style="display:flex;gap:8px"><button class="sbtn p"><i class="ph-bold ph-user-plus"></i>Invite to Voice</button><button class="sbtn"><i class="ph-fill ph-game-controller"></i>Choose Activity</button></div></div><div class="dock"><span><i class="ph-fill ph-microphone"></i></span><span><i class="ph-fill ph-video-camera"></i></span><span><i class="ph-fill ph-monitor-arrow-up"></i></span><span class="leave"><i class="ph-fill ph-phone-x"></i></span></div></div>
+      </div>
+    </article>
+  </div>
+</section>
+
+<section id="feedback">
+  <h2>Your feedback</h2>
+  <p class="lede">Notes from the comment box under each example, plus anything general here. Copy prompt puts them all on the clipboard, ready to paste into the session.</p>
+  <label class="note-field"><span>Anything else</span><textarea id="general" rows="3" placeholder="General notes, things the page misses…"></textarea></label>
+  <div class="copybar"><button type="button" class="copy" id="copy"><i class="ph-bold ph-copy" aria-hidden="true"></i>Copy prompt</button><span id="copied" role="status"></span></div>
+  <pre class="prompt" id="prompt"></pre>
+</section>
+</main>
+</div>
+<script>
+  // The proposal's rules live here once, so every variant follows them.
+  const MARKS = { mute: "microphone-slash", deaf: "speaker-slash", local: "speaker-x" };
+  // "off" is the app's own stop glyph (Glyph::ScreenOff, assets/icons/reicon/monitor-off.svg); the rest are Phosphor stand-ins.
+  const glyph = (icon) => icon === "off" ? '<i class="ic-off" aria-hidden="true"></i>' : `<i class="ph-${icon.startsWith("fill:") ? "fill" : "bold"} ph-${icon.replace("fill:", "")}" aria-hidden="true"></i>`;
+  const btn = (icon, label, extra = "") => `<span class="ob ${extra}" role="button" aria-label="${label}" title="${label}">${glyph(icon)}${extra.includes("lbl") ? label : ""}</span>`;
+  const av = (h, name, size) => `<span class="av" style="--h:${h}${size ? `;--s:${size}` : ""}">${name[0]}</span>`;
+
+  function face(t) {
+    const frozen = `<span class="shot frozen" style="--h:${t.h}"></span>`;
+    switch (t.kind) {
+      case "voice": return `<span class="av" style="--h:${t.h}${t.mark === "local" ? ";opacity:.5" : ""}">${t.name[0]}${t.state === "connecting" ? '<span class="spin"></span>' : ""}</span>`;
+      case "cam": return `<span class="cam${t.you ? " mirror" : ""}"${t.state === "reconnecting" ? ' style="filter:grayscale(.6) brightness(.5)"' : ""}></span>`;
+      case "portrait": return `<span class="portrait"><span class="cam"></span></span>`;
+      case "ended": return `${frozen}<div class="center"><span class="who">${av(t.h, t.name)}${t.name} stopped sharing ${t.app}</span><div class="acts"><button class="sbtn">Close Stream</button></div></div>`;
+    }
+    if (t.state === "reconnecting") return `${frozen}<div class="center"><span style="position:relative;width:28px;height:28px"><span class="spin" style="inset:0"></span></span><b>Reconnecting…</b><small>Error code: 2001</small></div>`;
+    if (t.state === "paused") return `${frozen}<div class="center"><i class="ph-fill ph-pause-circle" style="font-size:28px" aria-hidden="true"></i><b>Stream Paused</b><small>${t.name} has minimized their application... sit tight!</small></div>`;
+    if (!t.watched && !t.mine) return `<span class="shot faint" style="--h:${t.h}"></span><div class="center" style="padding:16px"><button class="sbtn">Watch Stream</button></div>`;
+    return `<span class="shot" style="--h:${t.h}"></span>`;
+  }
+
+  function chip(t, tiny) {
+    if (t.kind === "ended") return "";
+    const stream = t.kind === "stream";
+    const mark = t.mark === "server"
+      ? `<span class="mark server" title="Server muted"><i class="ph-fill ph-microphone-slash" aria-hidden="true"></i></span>`
+      : t.mark ? `<span class="mark self"><i class="ph-fill ph-${MARKS[t.mark]}" aria-hidden="true"></i></span>` : "";
+    if (tiny) return mark && `<div class="chip">${mark}</div>`;
+    const name = t.state === "connecting" ? "Connecting…" : t.mine ? "Your stream" : `${t.name}${t.you ? ' <span class="you">(you)</span>' : ""}${stream && t.app && t.roomy ? ` · ${t.app}` : ""}`;
+    const poor = t.state === "poor", lost = t.state === "reconnecting" && t.kind !== "stream";
+    return `<div class="chip"${poor ? ' title="Poor connection: 340 ms ping, 8% packet loss"' : ""}>${mark}${poor ? '<i class="ph-fill ph-warning warn" aria-label="Poor connection"></i>' : ""}${lost ? '<i class="ph-bold ph-circle-notch turn" aria-hidden="true"></i>' : ""}${stream ? '<span class="livepill">LIVE</span>' : ""}<span>${name}</span>${t.mod ? '<span class="host"><i class="ph-fill ph-shield-star" aria-hidden="true"></i>Mod</span>' : ""}${lost ? '<span class="keep" style="color:var(--s-muted)">Reconnecting…</span>' : ""}</div>`;
+  }
+
+  // Bottom right, as today: Options, plus the one action that belongs to this tile.
+  function bottomButtons(t) {
+    if (t.kind === "ended") return "";
+    const extra = t.mine ? btn("eye-slash", "Hide Preview") : t.you ? btn("fill:video-camera-slash", "Turn Off Camera") : t.watched ? btn("fill:speaker-high", "Mute") : "";
+    return `<div class="obs">${extra}${btn("dots-three", "Options")}</div>`;
+  }
+
+  // Top right: who's watching at rest; on hover, Pop out and stopping.
+  function topRight(t) {
+    const stream = t.kind === "stream" && t.state !== "reconnecting" && t.state !== "paused";
+    const viewers = stream && t.viewers ? `<span class="viewers"><i class="ph-bold ph-eye" aria-hidden="true"></i>${t.viewers.map((h, i) => av(h, "MJTRK"[i])).join("")}</span>` : "";
+    const video = (t.kind === "cam" || t.kind === "portrait") && !t.you || stream && t.watched;
+    const hover = (t.minimize ? btn("minus", "Minimize") : "") + (video ? btn("picture-in-picture", "Pop Out") : "") + (stream && t.watched ? btn("off", "Stop Watching", t.roomy ? "lbl" : "") : "") + (stream && t.mine ? btn("off", "Stop Streaming", "lbl danger") : "");
+    return viewers || hover ? `<div class="tr">${viewers}${hover}</div>` : "";
+  }
+
+  function tile(t) {
+    const w = parseInt(t.w || "248");
+    t.compact = w <= 220;
+    t.roomy = w > 320 || t.cls === "big";
+    const tiny = w < 124;
+    const black = ["stream", "ended", "portrait"].includes(t.kind);
+    const video = ["cam", "portrait", "stream"].includes(t.kind);
+    const cls = ["tile", "p", video && "video", t.compact && "strip", tiny && "tiny", t.speak && "speak", t.sb && "sb", t.mark === "local" && "lm", t.hov && "hov", t.idle && "idle", t.state === "connecting" && "connecting", t.cls].filter(Boolean).join(" ");
+    const style = `--h:${t.h};${black ? "--fill:#000;" : ""}${t.w ? `--w:${t.w};` : ""}`;
+    const chipHtml = chip(t, tiny);
+    const foot = chipHtml || (!tiny && !t.compact) ? `<div class="foot"><div class="lead">${chipHtml}${t.quality ? `<span class="quality">${t.quality}</span>` : ""}</div>${t.compact ? "" : bottomButtons(t)}</div>` : "";
+    const sel = t.focused ? `<span class="sel"><i class="ph-fill ph-${t.kind === "stream" ? "monitor" : "video-camera"}" aria-hidden="true"></i></span>` : "";
+    const fades = video ? '<span class="fade-t"></span><span class="fade-b"></span>' : "";
+    return `<div class="${cls}" style="${style}">${face(t)}${fades}${t.compact && !t.minimize ? "" : topRight(t)}${foot}${sel}<span class="rg"></span></div>`;
+  }
+  const cap = (t) => `<div class="cap">${tile(t)}<small>${t.cap}</small></div>`;
+
+  const rafa = { kind: "stream", name: "Rafa", app: "Figma", h: 250 };
+  const PROPOSED = {
+    rest: [{ kind: "voice", name: "Mira", h: 20, cap: "At rest" }, { kind: "voice", name: "Jun", h: 200, speak: 1, cap: "Speaking" }, { kind: "voice", name: "Tobi", h: 110, sb: 1, cap: "Playing a soundboard sound" }],
+    muted: [{ kind: "voice", name: "Mira", h: 20, mark: "mute", cap: "Muted" }, { kind: "voice", name: "Rafa", h: 280, mark: "deaf", cap: "Deafened" }, { kind: "voice", name: "Kit", h: 60, mark: "server", cap: "Server muted (red disc)" }, { kind: "voice", name: "Oona", h: 160, mark: "local", speak: 1, cap: "Muted by you, speaking" }],
+    idle: [{ kind: "voice", name: "Mira", h: 20, mark: "mute", idle: 1, cap: "Idle: the mark stays, the name goes" }],
+    mod: [{ kind: "voice", name: "Ana Lucía Fernández-Whitmore", h: 330, mod: 1, cap: "Moderator: labelled chip, kept when the name truncates" }],
+    hover: [{ kind: "voice", name: "Jun", h: 200, hov: 1, cap: "Hovered" }],
+    cam: [{ kind: "cam", name: "Jun", h: 200, speak: 1, cap: "Landscape, speaking" }, { kind: "portrait", name: "Mira", h: 30, mark: "mute", cap: "Portrait phone" }],
+    camhover: [{ kind: "cam", name: "Jun", h: 200, hov: 1, cap: "Hovered: Pop Out top right" }],
+    notwatch: [{ ...rafa, viewers: [20, 200], cap: "Not watching" }],
+    watching: [{ ...rafa, watched: 1, hov: 1, w: "352px", viewers: [20, 200, 110], cap: "Watching, hovered" }, { ...rafa, watched: 1, hov: 1, viewers: [20, 200, 110], cap: "At 320px and under: Stop Watching goes icon-only, the name drops the app" }],
+    loading: [{ ...rafa, watched: 1, state: "reconnecting", cap: "Reconnecting, last frame behind" }, { ...rafa, watched: 1, state: "paused", cap: "Paused" }],
+    ended: [{ ...rafa, kind: "ended", cap: "Ended, last frame behind" }],
+    you: [{ kind: "cam", name: "Sandy", you: 1, h: 40, hov: 1, cap: "Your camera, hovered" }, { kind: "stream", name: "Sandy", h: 140, mine: 1, hov: 1, w: "352px", viewers: [20, 200, 110, 280], quality: "1080p 60", cap: "Your stream, hovered" }],
+    conn: [{ kind: "voice", name: "Ana", h: 330, state: "connecting", cap: "Connecting" }, { kind: "cam", name: "Jun", h: 200, state: "poor", cap: "Poor connection: ping and loss on hover" }, { kind: "cam", name: "Jun", h: 200, state: "reconnecting", cap: "Reconnecting, frame held grey" }],
+    strip: [{ kind: "voice", name: "Jun", h: 200, speak: 1, w: "148px", cap: "Speaking" }, { kind: "voice", name: "Mira", h: 20, mark: "mute", w: "148px", cap: "Muted" }, { ...rafa, watched: 1, focused: 1, w: "148px", cap: "Focused, as today" }],
+  };
+  const dock = `<div class="dock"><span><i class="ph-fill ph-microphone"></i></span><span><i class="ph-fill ph-video-camera"></i></span><span><i class="ph-fill ph-monitor-arrow-up"></i></span><span class="leave"><i class="ph-fill ph-phone-x"></i></span></div>`;
+  const mem = (pos, open) => `<div class="mem" style="${pos}"><i class="ph-bold ph-caret-${open ? "down" : "up"}"></i>${open ? "Hide" : "Show"} Members</div>`;
+  const SCENES = {
+    selfprev: () => `<div class="scene">${tile({ ...rafa, watched: 1, cls: "big" })}${tile({ kind: "cam", name: "Sandy", you: 1, h: 40, w: "128px", cls: "selfprev", hov: 1, minimize: 1 })}${mem("bottom:64px")}${dock}</div><small style="font-size:var(--text-xs);color:var(--text-muted)">Drag it to any corner; Minimize folds it to a small face chip.</small>`,
+    focus: () => `<div class="scene">${tile({ ...rafa, watched: 1, hov: 1, cls: "big over-strip", w: "340px", viewers: [20, 200, 110] })}${mem("top:208px", 1)}<div class="striprow">${[{ ...rafa, watched: 1, focused: 1 }, { kind: "voice", name: "Jun", h: 200, speak: 1 }, { kind: "voice", name: "Mira", h: 20, mark: "mute" }, { kind: "cam", name: "Sandy", you: 1, h: 40 }].map((t) => tile({ ...t, w: "104px" })).join("")}</div>${dock}</div>`,
+    grid: () => `<div class="scene"><div class="tgrid">${[{ kind: "cam", name: "Jun", h: 200, speak: 1 }, { kind: "cam", name: "Sandy", you: 1, h: 40 }, { kind: "voice", name: "Mira", h: 20, mark: "mute" }, { kind: "voice", name: "Rafa", h: 280, mark: "deaf" }, { kind: "voice", name: "Ana", h: 330, state: "connecting" }, { kind: "voice", name: "Kit", h: 60, mark: "server" }].map((t) => tile({ ...t, w: "150px" })).join("")}</div>${dock}</div>`,
+  };
+  // Page switches: each group sets one body class ("" = none) and remembers it.
+  const SWITCHES = [
+    { key: "picture", label: "Pictures", options: [["dark", "Dark", ""], ["bright", "Bright", "pic-bright"], ["busy", "Busy", "pic-busy"]] },
+  ];
+  const modes = document.createElement("div");
+  modes.className = "modes";
+  modes.innerHTML = SWITCHES.map((g) => `<div role="group" aria-label="${g.label}" data-key="${g.key}"><span>${g.label}</span>${g.options.map(([v, n]) => `<button type="button" data-v="${v}">${n}</button>`).join("")}</div>`).join("");
+  const setSwitch = (g, value) => {
+    for (const [v, , cls] of g.options) if (cls) document.body.classList.toggle(cls, v === value);
+    modes.querySelectorAll(`[data-key="${g.key}"] button`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === value)));
+    try { localStorage.setItem(`voice-tiles:${g.key}`, value); } catch {}
+  };
+  // site.js flips any [aria-pressed] it sees clicked; this switch keeps its own state.
+  modes.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const b = e.target.closest("button");
+    if (b) setSwitch(SWITCHES.find((g) => g.key === b.parentElement.dataset.key), b.dataset.v);
+  });
+  document.body.append(modes);
+  for (const g of SWITCHES) {
+    let saved = g.options[0][0];
+    try { saved = localStorage.getItem(`voice-tiles:${g.key}`) || saved; } catch {}
+    setSwitch(g, saved);
+  }
+  document.querySelectorAll("[data-p]").forEach((el) => { el.innerHTML = PROPOSED[el.dataset.p].map(cap).join(""); });
+  document.querySelectorAll("[data-scene]").forEach((el) => { el.outerHTML = SCENES[el.dataset.scene](); });
+</script>
+<script>
+  const store = { get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+  const items = [...document.querySelectorAll(".case")];
+  const general = document.getElementById("general");
+  const titleOf = (c) => `${c.closest("section").querySelector("h2").textContent} › ${c.querySelector("h3").textContent}`;
+  items.forEach((c) => {
+    const key = `voice-tiles-r3:${titleOf(c)}`;
+    const label = document.createElement("label");
+    label.className = "note-field wide";
+    label.innerHTML = `<span>Comment</span><textarea rows="1" placeholder="Blank keeps it as proposed"></textarea>`;
+    const box = label.querySelector("textarea");
+    box.value = store.get(key);
+    box.addEventListener("input", () => { store.set(key, box.value); render(); });
+    c.append(label);
+  });
+  general.value = store.get("voice-tiles-r3:general");
+  general.addEventListener("input", () => { store.set("voice-tiles-r3:general", general.value); render(); });
+
+  function prompt() {
+    const lines = items.map((c) => `- ${titleOf(c)}: ${c.querySelector("textarea").value.trim() || "keep as proposed"}`);
+    const extra = general.value.trim();
+    return ["Feedback on round 3 of the voice tile proposal (design/voice-tiles.html), still HTML only:", "", ...lines, ...(extra ? ["", `General: ${extra}`] : [])].join("\n");
+  }
+  function render() { document.getElementById("prompt").textContent = prompt(); }
+  document.getElementById("copy").addEventListener("click", async () => {
+    const status = document.getElementById("copied");
+    try { await navigator.clipboard.writeText(prompt()); status.textContent = "Copied"; }
+    catch { status.textContent = "Couldn't reach the clipboard; copy the text below"; }
+    setTimeout(() => { status.textContent = ""; }, 2000);
+  });
+  render();
+</script>
+<script src="site.js"></script>
+</body>
+</html>
