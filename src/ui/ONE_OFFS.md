@@ -28,6 +28,7 @@ _Floating surface: ui::Popover::floating / ui::Popover::floating_at. They occlud
 - `src/chat.rs` — hangs at absolute offsets from the field, not anchored; the card occludes itself.
 - `src/drag.rs` — a drag ghost must not occlude the drop targets under it.
 - `src/layout.rs` — a transparent full-window layer must not occlude; each overlay in it occludes itself
+- `src/pip/stack.rs` — a transparent full-window layer must not occlude; each card in it occludes itself
 - `src/profile.rs` — placed inside the overlay backdrop, with a measured top margin floating_at can't take.
 - `src/role_popout.rs` — placed inside the overlay backdrop, with a measured top margin floating_at can't take.
 - `src/search_results.rs` — hangs at absolute offsets under the header, not anchored; the card occludes itself.
@@ -563,6 +564,7 @@ _Floating or raised surface: ui::PopoverContent, ui::Popover, ui::Sonner, ui::Di
 - `src/chat/composer.rs` — ui::PopoverContent::new isn't positioned off its parent's top edge; ui::Popover::floating_at anchors to a window point, not to the composer card
 - `src/chat/media.rs` — ui::PopoverContent::new sits in the flow; this popout hangs absolutely over a gallery tile and sizes itself
 - `src/command_picker/render.rs` — ui::PopoverContent::new lacks an anchored composer popup that rises from the field
+- `src/design_system/pip_stack.rs` — the stage stands in for the app window behind the stack; ui::Card would add its own padding and fill rules
 - `src/drag.rs` — ui::PopoverContent::new has a fixed fill and shadow; this one's fill and shadow fade with the lift.
 - `src/joining/rules.rs` — ui::PopoverContent::new is a floating menu surface; this bar is a raised card matching the composer
 - `src/login.rs` — ui::PopoverContent::new is the theme's overlay fill; the code sits on white in both themes so phones can read it.
@@ -635,6 +637,7 @@ _A mark on a face's or control's corner: ui::badged with a Spot (it places the m
 - `src/go_live.rs` — ui::speaking_ring is a shadow ring that would paint over the still from above, and this one springs out from its edge
 - `src/group_dm.rs` — ui::badged marks a face's corner with a count or a status; this is the Edit pen, a 28px button ringed in the dialog's surface.
 - `src/login.rs` — ui::badged marks a corner with a count or a status; this is the 32px phone chip, ringed by a hairline.
+- `src/pip/card.rs` — ui::pip_shaped takes this as its picture layer; it fills the card as the letterbox ground, it marks no corner
 - `src/settings/meter.rs` — ui::badged marks a face's corner, this is a ring around a whole control, which it can't wrap
 - `src/settings/profiles.rs` — ui::badged places marks on a face's corner but can't reveal one on hover, and ui::Button has no corner placement
 - `src/sidebar/channels.rs` — ui::Button fills on hover and takes a Glyph; this action only strengthens its ink and sits at the head's end.
@@ -788,6 +791,7 @@ _Work on the render path runs on every redraw: sort, parse, read files or build 
 - `src/part.rs` — made once, on the column's first draw (get_or_insert_with), then kept.
 - `src/part.rs` — made once, on the first draw (get_or_insert_with), then kept.
 - `src/part.rs` — subscribed once with the part, which notifies itself, following the app.
+- `src/pip.rs` — made once, on the first draw (get_or_insert_with), then kept.
 - `src/profile/actions.rs` — one member's roles in this server, a few dozen at most.
 - `src/reactions.rs` — sorts at most four runs (three names and a link) of one small card
 - `src/server_settings/members.rs` — one member's roles, a few dozen at most, sorted per visible row

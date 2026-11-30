@@ -17,6 +17,8 @@ mod identity;
 mod inputs;
 mod overlays;
 mod pages;
+
+mod pip_stack;
 mod players;
 mod selection;
 mod timings;
@@ -96,7 +98,9 @@ pub fn view(on_back: impl Fn(&mut Window, &mut App) + 'static, window: &mut Wind
 
 fn build(page: Page, on_back: Option<Back>, window: &mut Window, cx: &mut App) -> Entity<DesignSystem> {
     let fields = Fields::new(window, cx);
+    let pip_stack = pip_stack::PipStacks::new(cx);
     cx.new(|_| DesignSystem {
+        pip_stack,
         page,
         view: None,
         flow: Default::default(),
@@ -164,6 +168,7 @@ pub struct DesignSystem {
     flow: flows::Flows,
     on_back: Option<Back>,
     fields: Fields,
+    pip_stack: pip_stack::PipStacks,
     // Buttons
     muted: bool,
     members: bool,
@@ -266,7 +271,7 @@ impl DesignSystem {
             Page::DropdownMenu => overlays::menu_frames(cx),
             Page::Popover => overlays::popover_frames(cx),
             Page::HoverCard => overlays::hover_card_frames(window, cx),
-            Page::Pip => players::pip_frames(window, cx),
+            Page::Pip => pip_stack::pip_stack_frames(&self.pip_stack, cx).into_iter().chain(players::pip_frames(window, cx)).collect(),
             Page::Dialog => vec![variants(self.dialogs(window, cx).into_any_element())],
             Page::Sonner => overlays::toast_frames(cx),
             Page::Alert => overlays::callout_frames(cx),

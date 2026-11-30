@@ -1,7 +1,7 @@
 // A picture-in-picture player: a 16:9 picture with a header and a foot over it that ease in on hover.
-use gpui_kit::{AnyElement, App, Div, ElementId, FontWeight, InteractiveElement, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, component::Icon, div, px};
+use gpui_kit::{AnyElement, App, Div, ElementId, FontWeight, InteractiveElement, ParentElement, SharedString, Stateful, Styled, Window, component::Icon, div, px};
 
-use super::{Button, ButtonScope, ButtonSize, ButtonVariant, DUR_POP, ICON_LG, RADIUS_MD, Squircle, TEXT_SM, col, hover_state, line, row, shadow_pop};
+use super::{Button, ButtonScope, ButtonSize, ButtonVariant, DUR_POP, ICON_LG, Squircle, TEXT_SM, col, line, row, shadow_pop};
 use crate::{icons::Glyph, motion};
 
 // The player's size: 320 wide at 16:9.
@@ -18,16 +18,6 @@ pub struct PipChrome {
     pub bottom_right: Option<AnyElement>,
 }
 
-// A floating 16:9 player whose header and foot fade in and slide 8px from their edges while it's hovered, and
-// back out when the pointer leaves.
-// Keywords: pip, picture in picture, floating player, mini player, video overlay, stream window, hover chrome
-pub fn pip(id: impl Into<ElementId>, picture: AnyElement, chrome: PipChrome, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-    let id = id.into();
-    let (hovered, on_hover) = hover_state(id.clone(), window, cx);
-    let shown = pip_reveal(&id, hovered, window, cx);
-    pip_at(id, picture, chrome, shown, cx).on_hover(on_hover)
-}
-
 // How far over a player's picture its controls are shown (0 hidden, 1 shown), easing toward `shown` over 200ms.
 // Keywords: pip reveal, hover fade, controls fade
 pub fn pip_reveal(id: &ElementId, shown: bool, window: &mut Window, cx: &mut App) -> f32 {
@@ -40,9 +30,10 @@ pub fn pip_shade(angle: f32) -> gpui_kit::Background {
     gpui_kit::linear_gradient(angle, gpui_kit::linear_color_stop(gpui_kit::black().opacity(0.7), 0.), gpui_kit::linear_color_stop(gpui_kit::transparent_black(), 0.4))
 }
 
-// The player with its chrome held at `shown` (0 hidden, 1 shown), for a still of any point in the hover.
-// Keywords: pip still, picture in picture state
-pub fn pip_at(id: impl Into<ElementId>, picture: AnyElement, chrome: PipChrome, shown: f32, cx: &App) -> Stateful<Div> {
+// The player with every layer cut to the squircle itself and nothing clipped, so no fill shows at the
+// corners; the picture must carry the same `radius`.
+// Keywords: pip shaped, picture in picture radius, squircle player
+pub fn pip_shaped(id: impl Into<ElementId>, picture: AnyElement, chrome: PipChrome, shown: f32, radius: f32, cx: &App) -> Stateful<Div> {
     let drift = CHROME_DRIFT * (1. - shown);
     let edge = |start: Option<AnyElement>, end: Option<AnyElement>, offset: f32| row().relative().top(px(offset)).gap_2().child(row().flex_1().children(start)).children(end.map(|e| div().flex_none().child(e)));
     let PipChrome { top_left, top_right, bottom_left, bottom_right } = chrome;
@@ -51,11 +42,12 @@ pub fn pip_at(id: impl Into<ElementId>, picture: AnyElement, chrome: PipChrome, 
         .inset_0()
         .p_2()
         .justify_between()
+        .squircle(radius)
         .bg(pip_shade(180.))
         .opacity(shown)
         .child(edge(top_left, top_right, -drift))
         .child(edge(bottom_left, bottom_right, drift));
-    let foot = div().absolute().left_0().right_0().bottom_0().h_1_2().bg(pip_shade(0.)).opacity(shown);
+    let foot = div().absolute().left_0().right_0().bottom_0().h_1_2().squircle(radius).bg(pip_shade(0.)).opacity(shown);
     div()
         .id(id)
         // Floats over the app: what's under it must not take the hover or the click.
@@ -64,9 +56,7 @@ pub fn pip_at(id: impl Into<ElementId>, picture: AnyElement, chrome: PipChrome, 
         .w(px(PIP_SIZE.0))
         .h(px(PIP_SIZE.1))
         .flex_none()
-        .squircle(RADIUS_MD)
-        .overflow_hidden()
-        .bg(gpui_kit::black())
+        .squircle(radius)
         .shadow(shadow_pop(cx))
         .cursor_pointer()
         .child(picture)
@@ -78,12 +68,6 @@ pub fn pip_at(id: impl Into<ElementId>, picture: AnyElement, chrome: PipChrome, 
 // Keywords: pip title, back to call
 pub fn pip_title(text: impl Into<SharedString>) -> Div {
     row().gap_1p5().text_size(TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(gpui_kit::white()).child(Icon::new(Glyph::ChevronLeft).size(ICON_LG)).child(line(text.into()))
-}
-
-// A name over the picture, in white, cut short before it reaches the foot's controls.
-// Keywords: pip label, pip name
-pub fn pip_label(text: impl Into<SharedString>) -> Div {
-    line(text.into()).text_size(TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(gpui_kit::white())
 }
 
 // A control over the picture with no fill of its own: white ink that brightens under the pointer.

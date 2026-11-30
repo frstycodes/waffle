@@ -316,7 +316,7 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         // Text chat in the voice channel we're in: the sidebar's rows, the stage's message previews (with a
         // mention, or unread only) and the chat open beside the call.
         "sidebar-voice-chat" | "call-previews" | "call-previews-unread" | "call-chat" => demo_voice_chat(waffle, scene, window, cx),
-        "call" | "call-info" | "call-noise" | "call-devices" | "call-watch" | "call-focus" | "call-person" | "call-alone" | "call-join" | "call-muted" | "call-idle" | "pip" | "pip-own" => {
+        "call" | "call-info" | "call-noise" | "call-devices" | "call-watch" | "call-focus" | "call-person" | "call-alone" | "call-join" | "call-muted" | "call-idle" | "pip" | "pip-own" | "pip-stack" => {
             demo_call(waffle);
             // As if the pointer just moved on the stage, so its chrome shows for the first half minute.
             waffle.call_pointer_inside = scene != "call-idle";
@@ -368,6 +368,16 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
                     }
                     let viewers = ["8388608", "16777216", "20971520", "12582912", "25165824", "33554432", "41943040"].map(String::from).to_vec();
                     waffle.on_event(Event::StreamUpdate { key: "guild:1:lounge:4194304".into(), viewers, paused: false }, cx);
+                    waffle.call_view = false;
+                }
+                // Reading #general with our camera on and two Go Lives watched: the PiP stacks all three.
+                "pip-stack" => {
+                    if let Some(call) = waffle.call.as_mut() {
+                        call.watching.push(crate::Watching::new("12582912".into(), Some(demo_frame(1440, 1080, 40)), None));
+                        call.watching.push(crate::Watching::new("16777216".into(), Some(demo_frame(1280, 720, 90)), None));
+                        call.camera_on = true;
+                        call.cameras.insert("4194304".into(), demo_frame(640, 360, 200));
+                    }
                     waffle.call_view = false;
                 }
                 "call-devices" => waffle.open_device_menu(crate::call::DeviceKind::Input, demo_at(260., 760.), cx),

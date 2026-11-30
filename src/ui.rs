@@ -102,7 +102,7 @@ pub use input::{Input};
 pub use input_group::{InputGroup};
 pub use input_otp::{InputOTP};
 pub use item::{Item, ItemMedia};
-pub use pip::{PIP_SIZE, CHROME_DRIFT, PipChrome, pip, pip_at, pip_button, pip_label, pip_reveal, pip_shade, pip_title};
+pub use pip::{PIP_SIZE, CHROME_DRIFT, PipChrome, pip_button, pip_reveal, pip_shade, pip_shaped, pip_title};
 pub use popover::{Popover, PopoverContent};
 pub use scroll_area::{ScrollArea};
 pub use select::{Select};
