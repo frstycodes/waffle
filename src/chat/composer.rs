@@ -539,7 +539,10 @@ impl Waffle {
     fn composer_action(&mut self, action: &dyn gpui_kit::Action, window: &mut Window, cx: &mut Context<Self>) {
         let focus = self.composer.read(cx).focus_handle(cx);
         focus.focus(window, cx);
-        focus.dispatch_action(action, window, cx);
+        // Deferred: a menu row runs inside Waffle's update, and the composer's own capture listeners
+        // (Paste's) update Waffle again, which gpui panics on.
+        let action = action.boxed_clone();
+        window.defer(cx, move |window, cx| focus.dispatch_action(action.as_ref(), window, cx));
     }
 }
 
