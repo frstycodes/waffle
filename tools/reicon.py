@@ -140,7 +140,7 @@ MAP = [
     ("user-circle-gear", "People", "Edit profile", "user-edit"),
     ("user-circle-plus", "People", "Add account", "user-cirlce-add"),
     ("user-circle-dashed", "People", "Unknown person", "profile-circle"),
-    ("user-plus", "People", "Invite", "user-add"),
+    ("user-plus", "People", "Invite", "CUSTOM:user-add"),
     ("user-minus", "People", "Remove member", "user-minus"),
     ("user-check", "People", "Friend", "user-check"),
     ("user-switch", "People", "Switch account", "arrow-swap-horizontal"),
@@ -484,6 +484,8 @@ def custom(reicon, name):
         "arrow-down-line": lambda: f'<g transform="rotate(180 12 12)">{glyph(reicon, "arrow-up5")}</g>',
         "arrow-left-line": lambda: f'<g transform="rotate(-90 12 12)">{glyph(reicon, "arrow-up5")}</g>',
         "arrow-up-right-line": lambda: f'<g transform="rotate(45 12 12)">{glyph(reicon, "arrow-up5")}</g>',
+        # Reicon's filled person with its plus badge swapped for a stroked plus, as Discord's invite.
+        "user-add": lambda: '<g stroke="none"><g fill="currentColor"><circle cx="12" cy="6" r="4"/><path d="M15.678 13.503c-.473.005-.914.023-1.298.074c-.643.087-1.347.293-1.928.875c-.582.581-.788 1.285-.874 1.928c-.078.578-.078 1.284-.078 2.034v.172c0 .75 0 1.456.078 2.034c.06.451.18.932.447 1.38H12c-8 0-8-2.015-8-4.5S7.582 13 12 13c1.326 0 2.577.181 3.678.503"/></g></g><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M17.5 16v5M15 18.5h5"/>',
         "collapse-all": lambda: '<path d="M8 3.5 12 7.5 16 3.5M8 20.5 12 16.5 16 20.5M4.5 12h15"/>',
         "win-max": lambda: f'<path d="{sq(5, 5, 14, 14, 3)}"/>',
         "win-restore": lambda: (f'<mask id="front" maskUnits="userSpaceOnUse" x="-2" y="-2" width="28" height="28"><rect x="-2" y="-2" width="28" height="28" fill="#fff"/>'
