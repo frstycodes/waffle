@@ -94,6 +94,15 @@ pub fn media_label() -> Div {
     div().h(px(20.)).px(px(7.)).flex_none().squircle(RADIUS_XS).bg(palette::media_scrim().opacity(0.72)).text_color(gpui_kit::white()).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).flex().items_center().gap_1()
 }
 
+// A fade along a box's top or bottom edge: `ink` at the edge, held for `hold` of the way in, then clear. It
+// grounds labels over a picture, or shows where clipped content runs on.
+// Keywords: edge fade, fade, scrim, gradient, text over video, label over media, more below, clipped
+pub fn edge_fade(top: bool, height: f32, ink: Hsla, hold: f32) -> Div {
+    let ground = gpui_kit::linear_gradient(if top { 180. } else { 0. }, gpui_kit::linear_color_stop(ink, hold), gpui_kit::linear_color_stop(ink.opacity(0.), 1.));
+    let strip = div().absolute().left_0().right_0().h(px(height)).bg(ground);
+    if top { strip.top_0() } else { strip.bottom_0() }
+}
+
 // How tall a list row is: dense (36, a picker), default (48, a member), tall (60, a friend with a status line),
 // fitted to its content (a message, a template; pad it yourself) or an exact height (a density-scaled row).
 #[derive(Clone, Copy, Debug, PartialEq, Default)]

@@ -1,7 +1,7 @@
 // Discord's ways into a voice channel's stage: the entry tile at the grid's end (Start An Activity with company,
 // Invite to Voice alone) and the join screen of a voice channel you're looking at but not in.
 use super::*;
-use crate::ui;
+use crate::{illustration::Illustration, ui};
 
 // Under this width the entry tile is just its one button.
 const ENTRY_FULL: f32 = 250.;
@@ -9,6 +9,10 @@ const ENTRY_FULL: f32 = 250.;
 const JOIN_FACES: usize = 5;
 // A face on the join screen: the avatar inside its speaking ring's room.
 const JOIN_FACE: f32 = 48.;
+// The alone stage: our tile, the art under it, and room above the control bar.
+const ALONE_TILE: f32 = 240.;
+const ALONE_ART: f32 = 160.;
+const ALONE_FOOT: f32 = 88.;
 
 impl Waffle {
     // Which entry tile the grid ends with: `Some(true)` alone (Invite to Voice), `Some(false)` with company and no
@@ -66,6 +70,32 @@ impl Waffle {
             .child(pitch)
             .child(choose(ui::ButtonScope::Art, cx))
             .child(ui::Button::new("entry-never").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).scope(ui::ButtonScope::Stage).child("Don't show again").on_click(cx.listener(move |this, _, _, cx| dismiss(this, cx))))
+            .into_any_element()
+    }
+
+    // Alone in a server's voice channel: our tile, the spot art, and the ways to company (Invite to Voice leads).
+    pub(super) fn alone_stage(&self, own: &Tile, shown: f32, cx: &mut Context<Self>) -> AnyElement {
+        let invite = self.call.as_ref().and_then(|c| Some((c.guild_id.clone()?, c.channel.id.clone())));
+        let invite_button = ui::Button::new("alone-invite").icon(Glyph::GroupPlus).child("Invite to Voice").on_click(cx.listener(move |this, _, window, cx| {
+            if let Some((guild, channel)) = invite.clone() {
+                this.show_invite(guild, channel, window, cx);
+            }
+        }));
+        let choose = ui::Button::new("alone-activity").scope(ui::ButtonScope::Stage).icon(Glyph::ActivitiesFill).child("Choose Activity").on_click(cx.listener(|this, e: &gpui_kit::ClickEvent, window, cx| this.toggle_launcher(e.position(), window, cx)));
+        ui::col()
+            .id("call-alone")
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .p_6()
+            .pb(px(ALONE_FOOT))
+            .text_center()
+            .child(self.tile(own, TileSize::Card(ALONE_TILE), shown, cx))
+            .child(gpui_kit::img(Illustration::FriendsOnline.path()).w(px(ALONE_ART)).h(px(ALONE_ART * 3. / 4.)).flex_none())
+            .child(div().text_size(ui::TEXT_LG).font_weight(FontWeight::BOLD).text_color(stage::strong()).child("No one's around to hang out with"))
+            .child(div().text_size(ui::TEXT_SM).text_color(stage::muted()).child("Invite friends in, or start an activity while you wait."))
+            .child(ui::row().gap_2().child(invite_button).child(choose))
             .into_any_element()
     }
 

@@ -184,6 +184,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::Heading` — How much a section label stands out: the usual muted small caps-weight label, a fainter one in dense lists, or a strong one that heads a for
 - `ui::section_label` — A small heading over a group of things (a list section, a form group, a picker's category); the caller can add a lead glyph or a trailing co
 - `ui::media_label` — A label over an image or video (a duration, GIF, a muted mark): white on the media scrim, whatever the theme.
+- `ui::edge_fade` — A fade along a box's top or bottom edge: `ink` at the edge, held for `hold` of the way in, then clear.
 - `ui::RowHeight` — How tall a list row is: dense (36, a picker), default (48, a member), tall (60, a friend with a status line), fitted to its content (a messa
 - `ui::toolbar` — A small floating bar of icon buttons (a message's hover actions, an image's tools): the overlay surface, tight around its buttons.
 

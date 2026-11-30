@@ -1,9 +1,9 @@
 use crate::ui;
-use super::*;
+use super::{overlay::{Mark, Overlay, bare_button}, *};
 
 // Discord's tile overlay thresholds: compact chips at this width and under, no foot at all at the second.
-const COMPACT: f32 = 220.;
-const NO_FOOT: f32 = 124.;
+pub(super) const COMPACT: f32 = 220.;
+pub(super) const NO_FOOT: f32 = 124.;
 // A narrower tile's Watch button says only "Watch", and goes small under the second width.
 const WATCH_SHORT: f32 = 175.;
 const WATCH_SMALL: f32 = 195.;
@@ -11,13 +11,14 @@ const WATCH_SMALL: f32 = 195.;
 // where Discord's 80 would overflow) takes the 40px avatar.
 const TILE_AVATAR: f32 = 80.;
 const TILE_AVATAR_FROM: f32 = 1.5 * TILE_AVATAR * 16. / 9.;
-// The speaking ring: 3px of green with a 1px dark line inside it.
-const RING: f32 = 3.;
+// The speaking ring: 2px of green with a 1px dark line inside it.
+const RING: f32 = 2.;
 // An unwatched stream's preview shows faintly behind its Watch button.
 const UNWATCHED_PREVIEW: f32 = 0.15;
-// Discord's overlay black, at rest and hovered.
-const OVERLAY: f32 = 0.56;
-const OVERLAY_HOVER: f32 = 0.64;
+// A stream that stopped delivering, or ended, keeps its last picture this faint and grey behind what happened.
+const HELD_PICTURE: f32 = 0.35;
+// Our own tile while our voice connection is still being made.
+const CONNECTING_FACE: f32 = 0.55;
 
 impl TileSize {
     fn width(self) -> f32 {
@@ -27,11 +28,11 @@ impl TileSize {
         }
     }
 
-    // A focused tile that fills the stage on an axis loses its corners, as Discord's.
+    // A focused tile fills the stage edge to edge, so it has no corners.
     fn radius(self) -> f32 {
         match self {
-            TileSize::Card(_) | TileSize::Focus { flush: false, .. } => RADIUS_LG,
-            TileSize::Focus { flush: true, .. } | TileSize::Fill => 0.,
+            TileSize::Card(_) => RADIUS_LG,
+            TileSize::Focus { .. } | TileSize::Fill => 0.,
         }
     }
 
@@ -57,7 +58,8 @@ impl Waffle {
             (true, None) => format!("{name} stopped streaming"),
         };
         let close = streamer.to_owned();
-        self.stage_notice(format!("ended-{streamer}"), size, ("Stream ended", line, "Close stream"), move |this, cx| this.close_ended_stream(&close, cx), cx)
+        let held = self.stream_preview(streamer).map(|url| held_picture(url.into(), size.radius()).into_any_element());
+        self.notice_over(format!("ended-{streamer}"), size, ("Stream ended", line, "Close Stream"), held, move |this, cx| this.close_ended_stream(&close, cx), cx)
     }
 
     // Discord's failed-stream screen: what went wrong, its error code, and Close, which stops watching.
@@ -74,8 +76,13 @@ impl Waffle {
 
     // `text`: the heading, the line under it, and the button's label.
     pub(super) fn stage_notice(&self, key: String, size: TileSize, text: (&'static str, String, &'static str), close: impl Fn(&mut Self, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> AnyElement {
+        self.notice_over(key, size, text, None, close, cx)
+    }
+
+    // A notice over what the tile last showed (`held`, faint and grey), or over the plain ground.
+    fn notice_over(&self, key: String, size: TileSize, text: (&'static str, String, &'static str), held: Option<AnyElement>, close: impl Fn(&mut Self, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> AnyElement {
         let (heading, line, button) = text;
-        let card = size.shape(ui::col().id(SharedString::from(key.clone()))).relative().squircle(size.radius()).bg(stage::ended()).items_center().justify_center().gap_1().p_3().text_center();
+        let card = size.shape(ui::col().id(SharedString::from(key.clone()))).relative().squircle(size.radius()).bg(stage::ended()).items_center().justify_center().gap_1().p_3().text_center().children(held);
         if size.width() <= COMPACT {
             return card.child(Icon::new(Glyph::ScreenOff).size_6().text_color(stage::muted())).into_any_element();
         }
@@ -165,11 +172,13 @@ impl Waffle {
             true => call.self_view.as_ref().map(|(frame, _)| frame.clone()),
             false => call.watched(&state.user_id).and_then(|w| w.frame.clone()).filter(|_| !stalled),
         };
+        let held = (stalled || watch_state == Some(crate::WatchState::Reconnecting)).then(|| call.watched(&state.user_id).and_then(|w| w.frame.clone())).flatten();
         let watching = call.watched(&state.user_id).is_some();
         let watchable = is_stream && !watching && !me;
         let loading = is_stream && live_frame.is_none() && (me || watching);
         // Focused, the picture keeps its whole frame (bars on the axis that doesn't fit); a card is cropped to fill.
         let fit = if big { gpui_kit::ObjectFit::Contain } else { gpui_kit::ObjectFit::Cover };
+        let connecting = me && !is_stream && Link::of(call.stage, call.stats.as_ref()) == Link::Connecting;
         let face: AnyElement = match (is_stream, camera) {
             // Playing, the picture letterboxes on black; the gradient only holds the place before it.
             (true, _) => match big || live_frame.is_some() || loading {
@@ -180,6 +189,7 @@ impl Waffle {
                 Some(frame) => f.child(ui::media(ImageSource::Render(frame), ui::all(radius)).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Contain)),
                 // Discord's preview is a stale, soft still: once we're waiting on the real picture, say so.
                 None if loading => f
+                    .children(held.map(|frame| held_picture(ImageSource::Render(frame), radius)))
                     .flex()
                     .flex_col()
                     .items_center()
@@ -200,48 +210,44 @@ impl Waffle {
                 .squircle(radius)
                 .bg(self.tile_fill(&state.user_id))
                 .justify_center()
-                .child(ui::Avatar::new(user.avatar.clone(), if w < TILE_AVATAR_FROM { ui::AVATAR_XL } else { TILE_AVATAR }).when(local_muted, |a| a.opacity(0.5)))
+                .child(ui::Avatar::new(user.avatar.clone(), if w < TILE_AVATAR_FROM { ui::AVATAR_XL } else { TILE_AVATAR }).when(local_muted, |a| a.opacity(0.5)).when(connecting, |a| a.opacity(CONNECTING_FACE)))
                 .into_any_element(),
-        };
-        let compact = w <= COMPACT;
-        let label = match (is_stream, self.activity_name(&state.user_id)) {
-            (true, Some(app)) => format!("{} · {app}", user.name),
-            _ => user.name.clone(),
         };
         let mark = match () {
             _ if is_stream => None,
-            _ if state.server_muted => Some(Glyph::MicOff),
-            _ if deafened => Some(Glyph::HeadphonesOff),
-            _ if muted => Some(Glyph::MicOff),
+            _ if state.server_muted => Some(Mark::ServerMuted),
+            _ if deafened => Some(Mark::Deafened),
+            _ if muted => Some(Mark::Muted),
             _ => None,
         };
         let group = SharedString::from(format!("tile-{}-{is_stream}-{}", state.user_id, w.min(9999.) as u32));
-        let chip = name_label(compact)
-            .when(is_stream, |d| d.child(Icon::new(Glyph::Screen).size(ui::ICON_MD)))
-            .when(!is_stream && self.stage_moderator(&state.user_id), |d| d.child(crate::stage_view::moderator_mark(&state.user_id)))
-            .children(mark.map(|glyph| Icon::new(glyph).size(ui::ICON_MD).text_color(stage::muted_ink())))
-            .when(local_muted, |d| d.child(Icon::new(Glyph::VolumeOff).size(ui::ICON_MD).text_color(stage::muted_ink())))
-            .child(ui::line(label));
-        let buttons = ui::row().flex_none().gap_2().opacity(0.).group_hover(group.clone(), |s| s.opacity(1.)).children((is_stream && watching && !me).then(|| self.stream_mute_button(&state.user_id, cx))).child(self.tile_options(&state.user_id, is_stream, cx));
-        let foot = (w > NO_FOOT).then(|| {
-            let foot = ui::row().absolute().items_end().justify_between().gap_1().opacity(shown).child(chip).child(buttons);
-            if compact { foot.left_1().right_1().bottom_1() } else { foot.left_3().right_3().bottom_3() }
-        });
-        let issues = self.tile_issues(&state.user_id, is_stream, me);
-        let issue_chip = (!issues.is_empty() && !compact).then(|| issue_chip(SharedString::from(format!("issues-{}-{is_stream}", state.user_id)), issues).absolute().top_2().left_2());
-        let paused = (is_stream && (me || watching) && !compact && self.stream_paused(&state.user_id)).then(|| paused_notice(me, &user.name, radius));
-        let viewers = if is_stream && !compact { self.viewers(&state.user_id) } else { Vec::new() };
-        let live = is_stream.then(|| ui::row().absolute().top_2().right_2().gap_1().when(!viewers.is_empty(), |d| d.child(viewer_chip(viewers, &state.user_id))).child(ui::Badge::live()));
+        let overlay = Overlay {
+            user_id: state.user_id.clone(),
+            name: user.name.clone(),
+            app: is_stream.then(|| self.activity_name(&state.user_id)).flatten(),
+            me,
+            is_stream,
+            watching,
+            picture: is_stream || camera.is_some(),
+            w,
+            radius,
+            shown,
+            mark,
+            local_muted,
+            issues: self.tile_issues(&state.user_id, is_stream, me),
+            moderator: !is_stream && self.stage_moderator(&state.user_id),
+            connecting,
+            group: group.clone(),
+        };
+        let paused = (is_stream && (me || watching) && w > COMPACT && self.stream_paused(&state.user_id)).then(|| paused_notice(me, &user.name, radius));
         let (card, double, menu_user) = (tile.clone(), tile.clone(), state.user_id.clone());
         size.shape(div().id(group.clone()))
             .group(group.clone())
             .relative()
             .child(face)
             .children(paused)
-            .children(issue_chip)
-            .children(live)
             .when(watchable, |d| d.child(ui::row().absolute().inset_0().justify_center().child(self.watch_cta(tile, w, cx))))
-            .children(foot)
+            .children(self.tile_overlay(&overlay, cx))
             .children((!is_stream).then(|| self.soundboard_tile_effect(&state.user_id, effect_area(size), cx)).flatten())
             .cursor_pointer()
             .on_click(cx.listener(move |this, e: &gpui_kit::ClickEvent, window, cx| match e.click_count() {
@@ -257,9 +263,9 @@ impl Waffle {
     }
 
     // Options, bottom right on hover: the person's menu, or the stream's.
-    fn tile_options(&self, user_id: &str, is_stream: bool, cx: &mut Context<Self>) -> ui::Button {
+    pub(super) fn tile_options(&self, user_id: &str, is_stream: bool, cx: &mut Context<Self>) -> ui::Button {
         let id = user_id.to_owned();
-        overlay_button(SharedString::from(format!("tile-options-{user_id}-{is_stream}")), Glyph::More, "Options", cx).on_mouse_down(
+        bare_button(SharedString::from(format!("tile-options-{user_id}-{is_stream}")), Glyph::More, "Options").on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
@@ -272,11 +278,11 @@ impl Waffle {
     }
 
     // Mute on a stream we watch: its sound off, and back to where it was.
-    fn stream_mute_button(&self, streamer_id: &str, cx: &mut Context<Self>) -> ui::Button {
+    pub(super) fn stream_mute_button(&self, streamer_id: &str, cx: &mut Context<Self>) -> ui::Button {
         let volume = self.stream_volumes.get(streamer_id).copied().unwrap_or(1.);
         let (glyph, tip) = if volume == 0. { (Glyph::VolumeOff, "Unmute") } else { (Glyph::VolumeHigh, "Mute") };
         let id = streamer_id.to_owned();
-        overlay_button(SharedString::from(format!("tile-mute-{streamer_id}")), glyph, tip, cx).on_click(cx.listener(move |this, _, _, cx| {
+        bare_button(SharedString::from(format!("tile-mute-{streamer_id}")), glyph, tip).on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             this.set_stream_volume(&id, if volume == 0. { 1. } else { 0. }, cx);
         }))
@@ -308,19 +314,9 @@ pub(crate) fn picture_fit(frame: &gpui_kit::RenderImage, crop: bool) -> gpui_kit
     if crop && size.width >= size.height { gpui_kit::ObjectFit::Cover } else { gpui_kit::ObjectFit::Contain }
 }
 
-// .tile's name chip: Discord's overlay black, its state icon first; 12px in a compact tile.
-fn name_label(compact: bool) -> Div {
-    let chip = ui::row().min_w_0().gap_1().squircle(RADIUS_XS).bg(gpui_kit::black().opacity(OVERLAY)).text_color(gpui_kit::white());
-    match compact {
-        true => chip.px_1p5().py_0p5().text_size(ui::TEXT_XS),
-        false => chip.px_2().py_1p5().text_size(ui::TEXT_SM),
-    }
-}
-
-// The 32px buttons over a tile's foot, on the overlay black.
-fn overlay_button(id: SharedString, glyph: Glyph, tip: &'static str, _cx: &App) -> ui::Button {
-    let black = gpui_kit::black();
-    ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).scope(ui::ButtonScope::Themed { rest: black.opacity(OVERLAY), hover: black.opacity(OVERLAY_HOVER), ink: gpui_kit::white(), ink_hover: gpui_kit::white() }).icon(glyph).tooltip_text(tip)
+// A stream's last picture, faint and grey, behind what happened to it (reconnecting, ended).
+fn held_picture(source: ImageSource, radius: f32) -> gpui_kit::Img {
+    ui::media(source, ui::all(radius)).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Contain).grayscale(true).opacity(HELD_PICTURE)
 }
 
 // The tile a soundboard effect plays across.
@@ -333,7 +329,7 @@ pub(super) fn effect_area(size: TileSize) -> (f32, f32) {
     }
 }
 
-// Speaking, inset as Discord's: 3px of green with a 1px dark line inside it (neutral when they're muted for you).
+// Speaking: 2px of green with a 1px dark line inside it (neutral when they're muted for you).
 // A soundboard sound gets honey instead, the colour the picker marks a playing sound with, so it never reads as
 // someone talking; it outranks the green while it plays.
 pub(super) fn tile_ring(sounding: bool, local_muted: bool, radius: f32) -> Div {

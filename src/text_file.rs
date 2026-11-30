@@ -8,7 +8,7 @@ use std::{
 use gpui_kit::{
     AnyElement, App, Context, Div, FontWeight, MouseButton, Overflow, SharedString, Stateful, StyleRefinement, WeakEntity, Window,
     component::text::{TextView, TextViewStyle},
-    div, linear_color_stop, linear_gradient, prelude::*, px, relative,
+    div, prelude::*, px, relative,
 };
 
 use crate::{
@@ -237,8 +237,7 @@ fn card(card: Card, cx: &App) -> Stateful<Div> {
                 .relative()
                 .size_full()
                 .child(TextView::markdown(SharedString::from(format!("{id}-text")), source).selectable(true).style(TextViewStyle::default().code_block(block)))
-                // lint-allow(custom-mark): ui::more_below follows a scroll handle, and this preview never scrolls while clipped; its fade is always on
-                .when(clipped, |d| d.child(div().absolute().left_0().right_0().bottom_0().h(px(FADE)).squircle(RADIUS_MD).bg(linear_gradient(180., linear_color_stop(well.opacity(0.), 0.), linear_color_stop(well, 1.)))))
+                .when(clipped, |d| d.child(ui::edge_fade(false, FADE, well, 0.).squircle(RADIUS_MD)))
                 .into_any_element()
         }
         None => div().h_16().into_any_element(),

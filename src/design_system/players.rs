@@ -39,13 +39,39 @@ pub(super) fn pip_frames(window: &mut Window, cx: &mut App) -> Vec<Frame> {
         .child(still("ds-pip-long", long, 1., "Long names · both cut short", cx))
         .child(still("ds-pip-live-wait", Card { waiting: Some("You're live".into()), ..Card::new(Feed::OwnStream, "me", "kiwi", "Lounge") }, 1., "Ours before its preview", cx))
         .child(still("ds-pip-joining", Card { waiting: Some("Joining moss lantern's stream…".into()), ..Card::new(Feed::Stream, "moss", "moss lantern", "Lounge") }, 1., "Theirs while joining", cx));
+    // A call tile's foot and head fades over the pictures that test them hardest: a white one, a busy one.
+    let faded = |id: &'static str, ground: gpui_kit::Hsla, caption: &'static str, cx: &App| {
+        let ink = gpui_kit::black().opacity(0.65);
+        let tile = div()
+            .id(id)
+            .relative()
+            .w(px(FADE_TILE.0))
+            .h(px(FADE_TILE.1))
+            .squircle(ui::RADIUS_LG)
+            .bg(ground)
+            .child(ui::edge_fade(true, FADE_HEAD, ink, 0.5).squircle(ui::RADIUS_LG))
+            .child(ui::edge_fade(false, FADE_FOOT, ink, 0.5).squircle(ui::RADIUS_LG))
+            .child(ui::row().absolute().left_3().bottom_1().h_8().text_size(ui::TEXT_SM).text_color(gpui_kit::white()).child(ui::line("toma reed")));
+        captioned(tile, caption, cx)
+    };
+    let fades = row()
+        .gap_6()
+        .flex_wrap()
+        .child(faded("ds-fade-white", gpui_kit::white(), "Over white · the name holds ~5:1", cx))
+        .child(faded("ds-fade-ground", palette::stage::ended(), "Over the stage's ground", cx));
     vec![
+        frame(Kind::Variants, "Edge fade", "ui::edge_fade: ink at a box's edge, held part of the way in, then clear. A call tile's name and buttons sit bare on a 56px foot and a 44px head of 65% black held halfway, so white text holds AA even over a white picture.", fades, cx),
         frame(Kind::Variants, "Picture-in-picture / Owner", "One card for everything, alone or stacked. Hovered, whose it is shows top left (yours the honey You badge), the way back to the call bottom left, who's watching a stream top right. Bottom right ends only what the card shows: Stream Settings and Stop Streaming on your stream, Turn Off Camera on your camera, Stop Watching on someone's stream, Hide Video on their camera. Never the call.", owners, cx),
         frame(Kind::States, "Picture-in-picture / Chrome", "Hovered, the header and foot fade in over 200ms on the ease-out curve while sliding 8px in from their edges, and leave the same way, whose it is with them.", chrome, cx),
         frame(Kind::States, "Picture-in-picture / Viewers", "The call stage's stack of faces, capped at four with +n, the full list on hover.", viewer_counts, cx),
         frame(Kind::Edges, "Picture-in-picture / Worst case", "Names never push the corners off; 99 viewers still fit one slot.", edges, cx),
     ]
 }
+
+// The edge-fade sample: a 248px call tile, and the fades the stage gives it.
+const FADE_TILE: (f32, f32) = (248., 140.);
+const FADE_FOOT: f32 = 56.;
+const FADE_HEAD: f32 = 44.;
 
 // A card whose chrome eases in while it's hovered.
 fn live(id: &'static str, c: Card, window: &mut Window, cx: &mut App) -> Stateful<Div> {
