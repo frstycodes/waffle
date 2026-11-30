@@ -158,6 +158,12 @@ pub struct SharePicker {
     picked: bool,
 }
 
+// Our Go Live as the voice panel shows it: the source's name and, for an app or window, the app's icon.
+pub(crate) struct ShareFace {
+    pub(crate) label: String,
+    pub(crate) icon: Option<Arc<RenderImage>>,
+}
+
 impl SharePicker {
     fn thumb(&self, source: ShareSource) -> Option<Arc<RenderImage>> {
         self.thumbs.iter().find(|(s, _)| *s == source).map(|(_, image)| image.clone())
@@ -244,6 +250,14 @@ impl Waffle {
     }
 
     // Closes the picker and frees its thumbnails; true when it was open.
+    // The picked source's app icon, taken out of the picker so closing it doesn't drop the image.
+    pub(crate) fn take_share_icon(&mut self, source: ShareSource) -> Option<Arc<RenderImage>> {
+        let picker = self.share_picker.as_mut()?;
+        let icon = picker.icon(source)?;
+        picker.icons.retain(|(_, image)| !Arc::ptr_eq(image, &icon));
+        Some(icon)
+    }
+
     pub(crate) fn close_share_picker(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(picker) = self.share_picker.take() else { return false };
         for image in picker.thumbs.into_iter().map(|(_, i)| i).chain(picker.icons.into_iter().map(|(_, i)| i)) {

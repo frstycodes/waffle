@@ -363,7 +363,7 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
                 "pip-own" => {
                     if let Some(call) = waffle.call.as_mut() {
                         call.sharing = Some(crate::voice::GoLive::demo());
-                        call.share_label = Some("Entire Screen".into());
+                        call.share_face = Some(crate::go_live::ShareFace { label: "Entire Screen".into(), icon: None });
                         call.self_view = Some((demo_frame(1280, 720, 200), std::time::Instant::now()));
                     }
                     let viewers = ["8388608", "16777216", "20971520", "12582912", "25165824", "33554432", "41943040"].map(String::from).to_vec();

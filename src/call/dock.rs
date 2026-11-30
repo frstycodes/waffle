@@ -162,9 +162,13 @@ impl Waffle {
     // Streaming.
     fn stream_panel_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let call = self.call.as_ref().filter(|c| c.sharing.is_some())?;
-        let label = call.share_label.clone().unwrap_or_else(|| "Your Screen".into());
-        let tile = ui::app_tile(None, &label, &label, ui::AVATAR_XL, cx);
-        let face = ui::badged(tile, ui::AVATAR_XL, ui::Shape::Tile, crate::material::card(cx)).icon(ui::Spot::BottomRight, Icon::new(Glyph::Video), ui::MarkFill::Surface);
+        let face = call.share_face.as_ref();
+        let label = face.map_or_else(|| "Your Screen".into(), |face| face.label.clone());
+        let tile = match face.and_then(|face| face.icon.clone()) {
+            Some(icon) => gpui_kit::img(icon).size(px(ui::AVATAR_XL)).flex_none().into_any_element(),
+            None => ui::app_tile(None, &label, &label, ui::AVATAR_XL, cx),
+        };
+        let face = ui::badged(tile, ui::AVATAR_XL, ui::Shape::Tile, crate::material::card(cx)).icon(ui::Spot::BottomRight, Icon::new(Glyph::Screen), ui::MarkFill::Surface);
         let stop = ui::Button::new("panel-stop-stream").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::ScreenOff).tooltip_text("Stop Streaming").flex_none()
             .on_click(cx.listener(|this, _, _, cx| this.toggle_screen_share(cx)));
         Some(
