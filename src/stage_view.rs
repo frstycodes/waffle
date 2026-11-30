@@ -447,15 +447,6 @@ impl Waffle {
     }
 }
 
-// The shield on a moderator's name chip.
-pub(crate) fn moderator_mark(user_id: &str) -> Stateful<Div> {
-    div()
-        .id(SharedString::from(format!("stage-moderator-{user_id}")))
-        .flex_none()
-        .child(Icon::new(Glyph::Shield).size(ui::ICON_SM).text_color(gpui_kit::white()))
-        .tooltip(ui::Tooltip::text("Stage Moderator"))
-}
-
 // A section's label over its people, sentence case, counts in tabular figures.
 fn section(glyph: Glyph, label: String) -> Div {
     ui::col().gap_3p5().child(

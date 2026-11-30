@@ -145,7 +145,7 @@ pub use tokens::*;
 pub use roll::{hover_roll};
 pub use notice::{StripFill, number_mark, panel, thought_bubble};
 use notice::{strip, surface_in, toast_text};
-pub use kit::{Heading, RowHeight, dialog_header, media_label, section_label, toolbar};
+pub use kit::{Heading, RowHeight, dialog_header, edge_fade, media_label, section_label, toolbar};
 use kit::{list_row};
 pub use face::{AvatarBadge, Badged, MarkFill, Shape, Spot, app_tile, avatar_badge, badged, dm_face, gap, name_hue, server_tile};
 use face::{avatar, monogram};

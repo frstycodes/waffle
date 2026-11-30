@@ -579,6 +579,7 @@ _Floating or raised surface: ui::PopoverContent, ui::Popover, ui::Sonner, ui::Di
 _Divider: ui::Separator (`.orientation`, `.label`, `.inset`)._
 
 - `src/call/dock.rs` — ui::Progress lacks a ping graph; these are data-sized bars, not dividers
+- `src/call/self_preview.rs` — ui::Separator draws a line, not a box's outline; a drag ghost, so it must not occlude
 - `src/command_picker/render.rs` — ui::Separator lacks a short centred rule in a rail; the margin is its optical gap
 - `src/components/parts.rs` — ui::Separator lacks a bare hairline with its own padding that follows a component's size
 - `src/soundboard/picker.rs` — ui::Separator lacks a short rule between the unlocked and locked tabs
@@ -648,7 +649,6 @@ _A mark on a face's or control's corner: ui::badged with a Spot (it places the m
 - `src/sidebar/voice.rs` — ui::speaking_ring cuts its gap in the surface colour; this one leaves the gap clear over the sidebar's material.
 - `src/soundboard/picker.rs` — ui::PopoverContent::new lacks an in-picker popover card anchored under the speaker
 - `src/stickers.rs` — ui::badged hangs a mark past a tile's corner; this play mark sits 4px inside the cell's
-- `src/text_file.rs` — ui::more_below follows a scroll handle, and this preview never scrolls while clipped; its fade is always on
 - `src/user_panel.rs` — ui::PopoverContent::new adds a ring and shadow this docked card doesn't draw
 - `src/user_panel.rs` — ui::status_mark's ring is presence grey; this is push to talk's red or green ring
 - `src/viewer.rs` — ui::badged marks a face's corner; this is the selection ring sliding along the strip

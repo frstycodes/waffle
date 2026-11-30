@@ -33,16 +33,10 @@ pub(crate) fn issue_line(code: u16) -> &'static str {
     }
 }
 
-// A warning mark for a tile's corner; hovering lists each issue with its code.
-pub(crate) fn issue_chip(id: SharedString, codes: Vec<u16>) -> gpui_kit::Stateful<Div> {
-    ui::media_label()
-        .id(id)
-        .size_6()
-        .px_0()
-        .justify_center()
-        .child(Icon::new(Glyph::Warning).size(ui::ICON_SM).text_color(stage::idle()))
-        .tooltip(move |window, cx| {
-            let tip = codes.iter().map(|code| format!("{} Error code: {code}", issue_line(*code))).collect::<Vec<_>>().join("\n");
-            ui::Tooltip::new(tip).build(window, cx)
-        })
+// A tile's warning mark, bare in its name line (which sits on its fade); hovering lists each issue with its code.
+pub(crate) fn issue_mark(id: SharedString, codes: Vec<u16>, size: gpui_kit::Pixels) -> gpui_kit::Stateful<Div> {
+    ui::row().id(id).flex_none().child(Icon::new(Glyph::Warning).size(size).text_color(stage::idle())).tooltip(move |window, cx| {
+        let tip = codes.iter().map(|code| format!("{} Error code: {code}", issue_line(*code))).collect::<Vec<_>>().join("\n");
+        ui::Tooltip::new(tip).build(window, cx)
+    })
 }

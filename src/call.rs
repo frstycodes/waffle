@@ -20,13 +20,16 @@ mod layouts;
 mod dock;
 mod menus;
 pub(crate) mod tiles;
+mod overlay;
+mod popout;
+mod self_preview;
 mod header;
 use dock::*;
 pub(crate) use dock::VoicePopover;
 pub(crate) use layouts::StageUi;
 
 use crate::{
-    call_issues::{failure_line, issue_chip},
+    call_issues::failure_line,
     Waffle,
     discord::{self, User, VoiceState},
     icons::Glyph,
@@ -37,7 +40,7 @@ use crate::{
     palette::{self, stage},
     settings::Page,
     soundboard,
-    ui::{self, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XS, Squircle},
+    ui::{self, RADIUS_LG, RADIUS_MD, RADIUS_SM, Squircle},
     voice::{self, Stage},
 };
 
@@ -104,12 +107,12 @@ enum Tile {
     Activity(String),
 }
 
-// How a tile is drawn: a 16:9 card of this width, the focused tile at its fitted size (flush when it fills the
-// stage on an axis, so it loses its corners), or a focused activity filling the stage edge to edge.
+// How a tile is drawn: a 16:9 card of this width, the focused tile filling its area edge to edge (square, its
+// picture letterboxed inside), or a focused activity filling the stage edge to edge.
 #[derive(Clone, Copy)]
 enum TileSize {
     Card(f32),
-    Focus { w: f32, h: f32, flush: bool },
+    Focus { w: f32, h: f32 },
     Fill,
 }
 
