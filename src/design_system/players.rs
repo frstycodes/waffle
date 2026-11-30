@@ -1,71 +1,60 @@
-// Picture-in-picture: the call's floating player, as each kind of stream and camera shows it.
-use super::*;
-use crate::call::Viewer;
+// Picture-in-picture: the call's card on its own, the same one the stack holds, for every kind of stream and camera.
+use gpui_kit::{ElementId, Stateful};
 
-const NAMES: [&str; 7] = ["Wren", "toma reed", "moss lantern", "kiwi", "ferris", "juniper", "pip"];
+use super::pip_stack::{LONG_NAME, viewers};
+use super::*;
+use crate::pip::card::{Card, Feed, card};
 
 fn frame(kind: Kind, title: &'static str, lede_text: &'static str, content: Div, cx: &App) -> Frame {
     (kind, section(title, lede_text, cx).child(board(cx).child(content)).into_any_element())
 }
 
 pub(super) fn pip_frames(window: &mut Window, cx: &mut App) -> Vec<Frame> {
+    let your_stream = || Card { viewers: viewers(3), ..Card::new(Feed::OwnStream, "me", "kiwi", "Lounge") };
+    let still = |id: &'static str, c: Card, shown: f32, caption: &'static str, cx: &App| captioned(card(id.into(), &c, shown, shown, false, None, cx), caption, cx);
     let owners = row()
         .gap_6()
         .flex_wrap()
-        .child(captioned(ui::pip_at("ds-pip-own", picture(None), own(3, "Lounge", "kiwi"), 1., cx), "Your stream", cx))
-        .child(captioned(ui::pip_at("ds-pip-theirs", picture(None), theirs("Lounge"), 1., cx), "Someone else's stream", cx));
+        .child(still("ds-pip-own-stream", your_stream(), 1., "Your stream", cx))
+        .child(still("ds-pip-own-camera", Card::new(Feed::OwnCamera, "me", "kiwi", "Lounge"), 1., "Your camera", cx))
+        .child(still("ds-pip-their-stream", Card { viewers: viewers(3), ..Card::new(Feed::Stream, "moss", "moss lantern", "Lounge") }, 1., "Someone else's stream", cx))
+        .child(still("ds-pip-their-camera", Card::new(Feed::Camera, "toma", "toma reed", "Lounge"), 1., "Someone else's camera", cx));
     let chrome = row()
         .gap_6()
         .flex_wrap()
-        .child(captioned(ui::pip_at("ds-pip-hidden", picture(None), own(3, "Lounge", "kiwi"), 0., cx), "Hidden · at rest", cx))
-        .child(captioned(ui::pip_at("ds-pip-easing", picture(None), own(3, "Lounge", "kiwi"), 0.5, cx), "Easing · header and foot 4px from home", cx))
-        .child(captioned(ui::pip("ds-pip-live", picture(None), own(3, "Lounge", "kiwi"), window, cx), "Live · hover it", cx));
-    let viewers = row()
+        .child(still("ds-pip-hidden", your_stream(), 0., "Hidden · at rest", cx))
+        .child(still("ds-pip-easing", your_stream(), 0.5, "Easing · header and foot 4px from home", cx))
+        .child(captioned(live("ds-pip-live", your_stream(), window, cx), "Live · hover it", cx));
+    let watched = |count| Card { viewers: viewers(count), ..your_stream() };
+    let viewer_counts = row()
         .gap_6()
         .flex_wrap()
-        .child(captioned(ui::pip_at("ds-pip-none", picture(None), own(0, "Lounge", "kiwi"), 1., cx), "No one watching · no stack", cx))
-        .child(captioned(ui::pip_at("ds-pip-few", picture(None), own(3, "Lounge", "kiwi"), 1., cx), "Three · every face", cx))
-        .child(captioned(ui::pip_at("ds-pip-many", picture(None), own(7, "Lounge", "kiwi"), 1., cx), "Seven · three faces and +4", cx));
+        .child(still("ds-pip-none", watched(0), 1., "No one watching · no stack", cx))
+        .child(still("ds-pip-few", watched(3), 1., "Three · every face", cx))
+        .child(still("ds-pip-many", watched(7), 1., "Seven · three faces and +4", cx));
+    let long = Card { viewers: viewers(99), ..Card::new(Feed::Stream, "long", LONG_NAME, "a-channel-name-long-enough-to-run-out-of-room") };
     let edges = row()
         .gap_6()
         .flex_wrap()
-        .child(captioned(ui::pip_at("ds-pip-long", picture(None), own(99, "a-channel-name-long-enough-to-run-out-of-room", "a member whose display name never ends"), 1., cx), "Long names · both cut short", cx))
-        .child(captioned(ui::pip_at("ds-pip-live-wait", picture(Some("You're live")), own(0, "Lounge", "kiwi"), 1., cx), "Ours before its preview", cx))
-        .child(captioned(ui::pip_at("ds-pip-joining", picture(Some("Joining moss lantern's stream…")), theirs("Lounge"), 1., cx), "Theirs while joining", cx));
+        .child(still("ds-pip-long", long, 1., "Long names · both cut short", cx))
+        .child(still("ds-pip-live-wait", Card { waiting: Some("You're live".into()), ..Card::new(Feed::OwnStream, "me", "kiwi", "Lounge") }, 1., "Ours before its preview", cx))
+        .child(still("ds-pip-joining", Card { waiting: Some("Joining moss lantern's stream…".into()), ..Card::new(Feed::Stream, "moss", "moss lantern", "Lounge") }, 1., "Theirs while joining", cx));
     vec![
-        frame(Kind::Variants, "Picture-in-picture / Owner", "Our own stream leads back to the call, shows who's watching and our name, and holds Stream Settings and Stop Streaming. Anyone else's stream shows the same, with Stop Watching in place of both buttons; a camera has Disconnect.", owners, cx),
-        frame(Kind::States, "Picture-in-picture / Chrome", "Hovered, the header and foot fade in over 200ms on the ease-out curve while sliding 8px in from their edges, and leave the same way.", chrome, cx),
-        frame(Kind::States, "Picture-in-picture / Viewers", "The call stage's stack of faces, capped at four with +n, the full list on hover.", viewers, cx),
+        frame(Kind::Variants, "Picture-in-picture / Owner", "One card for everything, alone or stacked. Hovered, whose it is shows top left (yours the honey You badge), the way back to the call bottom left, who's watching a stream top right. Bottom right ends only what the card shows: Stream Settings and Stop Streaming on your stream, Turn Off Camera on your camera, Stop Watching on someone's stream, Hide Video on their camera. Never the call.", owners, cx),
+        frame(Kind::States, "Picture-in-picture / Chrome", "Hovered, the header and foot fade in over 200ms on the ease-out curve while sliding 8px in from their edges, and leave the same way, whose it is with them.", chrome, cx),
+        frame(Kind::States, "Picture-in-picture / Viewers", "The call stage's stack of faces, capped at four with +n, the full list on hover.", viewer_counts, cx),
         frame(Kind::Edges, "Picture-in-picture / Worst case", "Names never push the corners off; 99 viewers still fit one slot.", edges, cx),
     ]
 }
 
+// A card whose chrome eases in while it's hovered.
+fn live(id: &'static str, c: Card, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+    let id = ElementId::from(id);
+    let (hovered, on_hover) = ui::hover_state(id.clone(), window, cx);
+    let shown = ui::pip_reveal(&id, hovered, window, cx);
+    card(id, &c, shown, shown, false, None, cx).on_hover(on_hover)
+}
+
 fn captioned(player: impl IntoElement, caption: &'static str, cx: &App) -> Div {
     ui::col().gap_2().child(player).child(note(caption, cx))
-}
-
-// The stream's ground, or a line over it while there's no picture yet.
-fn picture(waiting: Option<&'static str>) -> AnyElement {
-    crate::call::stream_fill(0.).absolute().inset_0().flex().items_center().justify_center().text_size(ui::TEXT_XS).text_color(gpui_kit::white().opacity(0.7)).children(waiting).into_any_element()
-}
-
-fn own(viewers: usize, channel: &'static str, name: &'static str) -> ui::PipChrome {
-    let viewers = (0..viewers).map(|i| Viewer { name: NAMES[i % NAMES.len()].into(), avatar: String::new() }).collect();
-    let controls = row().gap_1().child(ui::pip_button("ds-pip-settings", Glyph::StreamSettings, "Stream Settings")).child(ui::pip_button("ds-pip-stop", Glyph::ScreenOff, "Stop Streaming"));
-    ui::PipChrome {
-        top_left: Some(ui::pip_title(channel).into_any_element()),
-        top_right: crate::pip::spectators(viewers).map(IntoElement::into_any_element),
-        bottom_left: Some(ui::pip_label(name).into_any_element()),
-        bottom_right: Some(controls.into_any_element()),
-    }
-}
-
-fn theirs(channel: &'static str) -> ui::PipChrome {
-    let viewers = NAMES[..3].iter().map(|n| Viewer { name: (*n).into(), avatar: String::new() }).collect();
-    ui::PipChrome {
-        top_left: Some(ui::pip_title(channel).into_any_element()),
-        top_right: crate::pip::spectators(viewers).map(IntoElement::into_any_element),
-        bottom_left: Some(ui::pip_label("moss lantern").into_any_element()),
-        bottom_right: Some(ui::pip_button("ds-pip-stop-watching", Glyph::ScreenOff, "Stop Watching").into_any_element()),
-    }
 }

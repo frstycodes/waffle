@@ -106,7 +106,7 @@ impl RenderOnce for Badge {
                     .squircle(RADIUS_XS)
                     .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .when(accent, |b| b.gap(px(3.)))
+                    .when(accent || self.glyph.is_some(), |b| b.gap(px(3.)))
                     .when(self.variant == BadgeVariant::Outline, |b| b.border(HAIRLINE).border_color(palette::line_strong(cx)))
                     .when_some(self.glyph, |b, glyph| b.child(Icon::new(glyph).size(px(11.))))
                     .children(self.text.map(|t| if accent { SharedString::from(t.to_uppercase()) } else { t }))

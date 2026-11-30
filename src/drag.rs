@@ -71,6 +71,8 @@ pub struct Carry {
     // How far it swells while held, and the tilt it rests at (rail tiles hang at -4°, .srv.dragging).
     lifted: f32,
     lean: f32,
+    // The spring that lands it.
+    land: (f32, f32),
     landing: bool,
     stepped_at: Instant,
 }
@@ -109,9 +111,21 @@ impl Carry {
             target: origin,
             lifted,
             lean,
+            land: LAND,
             landing: false,
             stepped_at: Instant::now(),
         }
+    }
+
+    // Lands on `(stiffness, damping ratio)` instead of the row's near-critical spring.
+    pub fn landing_spring(mut self, spring: (f32, f32)) -> Self {
+        self.land = spring;
+        self
+    }
+
+    // Taken up again mid-landing: back to following, keeping its speed.
+    pub fn hold(&mut self) {
+        self.landing = false;
     }
 
     pub fn follow(&mut self, target: Point<Pixels>) {
@@ -132,7 +146,7 @@ impl Carry {
 
     fn advance(&mut self, dt: f32) -> bool {
         let (travel, turn) = match self.landing {
-            true => (spring(LAND), spring(LAND_TILT)),
+            true => (spring(self.land), spring(LAND_TILT)),
             false => (spring(FOLLOW), spring(FOLLOW_TILT)),
         };
         self.x = travel.step(self.x, self.target.x.into(), dt);
@@ -151,12 +165,16 @@ impl Carry {
         dx.hypot(dy) < 1. && self.x.velocity.hypot(self.y.velocity) < 90. && self.tilt.position.abs() < 0.6 && (self.lift.position - 1.).abs() < 0.008
     }
 
-    fn at(&self) -> Point<Pixels> {
+    pub fn velocity(&self) -> (f32, f32) {
+        (self.x.velocity, self.y.velocity)
+    }
+
+    pub fn at(&self) -> Point<Pixels> {
         point(px(self.x.position), px(self.y.position))
     }
 
     // Squashed by vertical speed: narrower and taller while it drops or rises fast.
-    fn scale(&self) -> (f32, f32) {
+    pub fn scale(&self) -> (f32, f32) {
         let squash = (self.y.velocity.abs() / SQUASH_SPEED).min(MAX_SQUASH);
         (self.lift.position * (1. - squash), self.lift.position * (1. + squash))
     }

@@ -1,15 +1,15 @@
 // The floating windows over the whole app (design/voice-stage.html .pip, design/dm-call-panel.html): the call's
-// stream or camera while we look away from it, and a DM call's own window (dm_call.rs). Each rests in a
-// corner of the window; dragged, it follows the pointer and on release springs to the nearest corner.
+// streams and cameras while we look away from it (a stack of its own, stack.rs), and a DM call's or an
+// activity's own window. Those rest in a corner of the window; dragged, they follow the pointer and on release
+// spring to the nearest corner.
 use std::{cell::Cell, time::Duration};
 
 use gpui_kit::{Animation, AnimationExt, AnyElement, Context, MouseButton, Pixels, Point, SharedString, Window, div, prelude::*, px};
 
-use crate::{
-    Waffle,
-    icons::Glyph,
-    ui,
-};
+use crate::{Waffle, ui};
+
+pub(crate) mod card;
+pub(crate) mod stack;
 
 
 type Size = (f32, f32);
@@ -38,6 +38,8 @@ pub(crate) struct Pip {
     landed: Option<((f32, f32), usize)>,
     // The size of whichever window is floating, from its last render: the drag clamps and snaps by it.
     size: Cell<Size>,
+    // The call's stack of streams and cameras, made on first draw.
+    stack: Option<gpui_kit::Entity<stack::PipStack>>,
 }
 
 // The player being carried; the real one follows the pointer, so this draws nothing.
@@ -92,78 +94,103 @@ fn pin_to<E: Styled>(d: E, corner: Corner, insets: Insets) -> E {
 }
 
 impl Waffle {
-    // The call PiP, while looking away from the call: the focused stream or camera (else the first stream we
-    // watch, else our own Go Live, else someone's camera), 16:9. Hovered, the call's name leads back to it, who's
-    // watching and the streamer's name show, and the foot holds Stream Settings and Stop Streaming on ours, Stop
-    // Watching on someone else's stream, Disconnect on a camera, as Discord's.
-    pub(crate) fn stream_pip(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let call = self.call.as_ref()?;
+    // The call's PiP, while looking away from the call: a stack of every stream and camera it shows (stack.rs),
+    // its own view so its springs redraw it alone.
+    pub(crate) fn stream_pip(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.call.as_ref()?;
+        let (waffle, app) = (cx.weak_entity(), cx.entity());
+        let area = stack::Area { size: None, top: INSETS.0, bottom: INSETS.1 };
+        let view = self.pip.stack.get_or_insert_with(|| {
+            let (source, act) = (waffle.clone(), waffle);
+            // lint-allow(render-work): made once, on the first draw (get_or_insert_with), then kept.
+            cx.new(|cx| {
+                let mut stack = stack::PipStack::new(
+                    "call",
+                    area,
+                    move |cx| source.upgrade().map(|w| w.read(cx).pip_cards()).unwrap_or_default(),
+                    move |a, window, cx| {
+                        act.update(cx, |this, cx| this.pip_act(a, window, cx)).ok();
+                    },
+                );
+                stack.watch(&app, cx);
+                stack
+            })
+        });
+        Some(view.clone().into_any_element())
+    }
+
+    // What the PiP shows, front first: the focused stream or camera, then every stream we watch, our own Go
+    // Live and our camera; someone's camera only when it's focused or there's nothing else.
+    fn pip_cards(&self) -> Vec<card::Card> {
+        use card::{Card, Feed};
+        let Some(call) = self.call.as_ref() else { return Vec::new() };
         let me = self.me.as_ref().map(|m| m.id.as_str());
-        let focus = self.call_focus.as_deref().and_then(|k| k.split_once(':'));
-        let camera = |id: &str| (me != Some(id)).then(|| call.cameras.get(id)).flatten().map(|f| (id.to_owned(), Some(f.clone()), false));
-        let stream = |id: &str| (me != Some(id)).then(|| call.watched(id)).flatten().map(|w| (w.streamer_id.clone(), w.frame.clone(), true));
-        let own = || call.sharing.as_ref().and(me).map(|id| (id.to_owned(), call.self_view.as_ref().map(|(frame, _)| frame.clone()), true));
-        let (who, frame, is_stream) = match focus {
-            Some(("stream", id)) if me == Some(id) => own(),
+        let channel = call.channel.name.clone();
+        // Everyone we know, gathered once: `user_name` gathers them again on every call.
+        let users = self.known_users();
+        let mut known: std::collections::HashMap<&str, &crate::discord::User> = std::collections::HashMap::new();
+        for u in &users {
+            known.entry(u.id.as_str()).or_insert(u);
+        }
+        let name = |id: &str| known.get(id).map_or_else(|| "Someone".to_owned(), |u| u.name.clone());
+        let viewers = |id: &str| -> Vec<crate::call::Viewer> {
+            let suffix = format!(":{id}");
+            let ids = self.stream_viewers.iter().find(|(key, _)| key.ends_with(&suffix)).map(|(_, v)| v.as_slice()).unwrap_or_default();
+            let viewer = |v: &String| crate::call::Viewer { name: name(v).into(), avatar: known.get(v.as_str()).map_or_else(|| crate::discord::avatar_url(v, None), |u| u.avatar.clone()) };
+            ids.iter().filter(|v| *v != id).map(viewer).collect()
+        };
+        let stream = |id: &str| {
+            let w = (me != Some(id)).then(|| call.watched(id)).flatten()?;
+            let name = name(id);
+            let waiting = w.frame.is_none().then(|| format!("Joining {name}'s stream…").into());
+            Some(Card { viewers: viewers(id), frame: w.frame.clone(), waiting, ..Card::new(Feed::Stream, id.to_owned(), name, channel.clone()) })
+        };
+        let camera = |id: &str| {
+            let frame = (me != Some(id)).then(|| call.cameras.get(id)).flatten()?;
+            Some(Card { frame: Some(frame.clone()), ..Card::new(Feed::Camera, id.to_owned(), name(id), channel.clone()) })
+        };
+        let own_stream = || {
+            let id = call.sharing.as_ref().and(me)?;
+            let frame = call.self_view.as_ref().map(|(frame, _)| frame.clone());
+            let waiting = frame.is_none().then(|| "You're live".into());
+            Some(Card { viewers: viewers(id), frame, waiting, ..Card::new(Feed::OwnStream, id.to_owned(), name(id), channel.clone()) })
+        };
+        let own_camera = || {
+            let id = call.camera_on.then_some(me).flatten()?;
+            Some(Card { frame: call.cameras.get(id).cloned(), ..Card::new(Feed::OwnCamera, id.to_owned(), name(id), channel.clone()) })
+        };
+        let focused = match self.call_focus.as_deref().and_then(|k| k.split_once(':')) {
+            Some(("stream", id)) if me == Some(id) => own_stream(),
             Some(("stream", id)) => stream(id),
+            Some(("user", id)) if me == Some(id) => own_camera(),
             Some(("user", id)) => camera(id),
             _ => None,
+        };
+        let mut cards: Vec<Card> = focused.into_iter().chain(call.watching.iter().filter_map(|w| stream(&w.streamer_id))).chain(own_stream()).chain(own_camera()).collect();
+        if cards.is_empty() {
+            cards.extend(call.cameras.keys().find_map(|id| camera(id)));
         }
-        .or_else(|| call.watching.iter().find_map(|w| stream(&w.streamer_id)))
-        .or_else(own)
-        .or_else(|| call.cameras.keys().find_map(|id| camera(id)))?;
-        let mine = me == Some(who.as_str());
-        let channel = call.channel.clone();
-        let name = self.user_name(&who);
-        // Inset absolutely, so a 4:3 picture letterboxes inside the frame instead of growing past it; square,
-        // only the frame is rounded.
-        let picture: AnyElement = match frame {
-            Some(frame) => ui::media(gpui_kit::ImageSource::Render(frame), ui::all(0.)).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Contain).into_any_element(),
-            None => crate::call::stream_fill(0.).absolute().inset_0().flex().items_center().justify_center().text_size(ui::TEXT_XS).text_color(gpui_kit::white().opacity(0.7)).child(if mine { "You're live".to_owned() } else { format!("Joining {name}'s stream…") }).into_any_element(),
-        };
-        let chrome = ui::PipChrome {
-            top_left: Some(ui::pip_title(channel.name.clone()).into_any_element()),
-            top_right: spectators(self.viewers(&who)).map(IntoElement::into_any_element),
-            bottom_left: Some(ui::pip_label(name).into_any_element()),
-            bottom_right: Some(match (mine, is_stream) {
-                (true, _) => self.own_stream_controls(cx).into_any_element(),
-                (false, true) => self.watched_stream_control(who, cx).into_any_element(),
-                (false, false) => self.pip_disconnect(cx).into_any_element(),
-            }),
-        };
-        let player = self
-            .floating_drag(ui::pip("stream-pip", picture, chrome, window, cx), cx)
-            .absolute()
-            .on_click(cx.listener(move |this, _, window, cx| this.show_call(channel.clone(), window, cx)));
-        Some(self.place_floating(player, ui::PIP_SIZE))
+        let mut seen = std::collections::HashSet::new();
+        cards.retain(|c| seen.insert(c.key.clone()));
+        cards
     }
 
-    // Our own stream's foot: its settings menu and the way to end it, bare icons as Discord's.
-    fn own_stream_controls(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
-        let settings = ui::pip_button("pip-stream-settings", Glyph::StreamSettings, "Stream Settings")
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &gpui_kit::MouseDownEvent, _, cx| this.open_stream_menu(e.position, cx)))
-            .on_click(|_, _, cx| cx.stop_propagation());
-        let stop = ui::pip_button("pip-stop-stream", Glyph::ScreenOff, "Stop Streaming").on_click(cx.listener(|this, _, _, cx| {
-            cx.stop_propagation();
-            this.toggle_screen_share(cx);
-        }));
-        ui::row().flex_none().gap_1().child(settings).child(stop)
-    }
-
-    // Someone else's stream: the way to stop watching it, keeping the call.
-    fn watched_stream_control(&self, streamer_id: String, cx: &mut Context<Self>) -> ui::Button {
-        ui::pip_button("pip-stop-watching", Glyph::ScreenOff, "Stop Watching").on_click(cx.listener(move |this, _, _, cx| {
-            cx.stop_propagation();
-            this.unwatch_stream(&streamer_id, cx);
-        }))
-    }
-
-    // Someone's camera: there's no stream to leave, so the way out is the call.
-    fn pip_disconnect(&self, cx: &mut Context<Self>) -> ui::Button {
-        ui::pip_button("pip-disconnect", Glyph::CallEnd, "Disconnect").on_click(cx.listener(|this, _, _, cx| {
-            cx.stop_propagation();
-            this.leave_voice(cx);
-        }))
+    // A PiP card's controls: the card leads back to the call; stopping ends our stream or camera, or stops
+    // watching theirs. Someone's camera has nothing to end: the stack just hides it.
+    fn pip_act(&mut self, act: card::Act, window: &mut Window, cx: &mut Context<Self>) {
+        use card::{Act, Feed};
+        match act {
+            Act::Open => {
+                if let Some(channel) = self.call.as_ref().map(|c| c.channel.clone()) {
+                    self.show_call(channel, window, cx);
+                }
+            }
+            Act::Stop(Feed::OwnStream, _) => self.toggle_screen_share(cx),
+            Act::Stop(Feed::OwnCamera, _) => self.toggle_camera(cx),
+            Act::Stop(Feed::Stream, who) => self.unwatch_stream(&who, cx),
+            Act::Stop(Feed::Camera, _) => {}
+            Act::Settings(at) => self.open_stream_menu(at, cx),
+        }
     }
 
     // Puts a floating window where it rests, follows the pointer while carried, or springs into its corner.
