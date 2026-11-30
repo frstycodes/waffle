@@ -177,6 +177,7 @@ impl Waffle {
         let (glyph, tip) = if shown { (Glyph::ChevronDown, "Hide Members") } else { (Glyph::ChevronUp, "Show Members") };
         ui::row() // lint-allow(custom-button): ui::round_button lacks a stage toggle with a corner badge
             .id("strip-toggle")
+            .occlude()
             .h(px(STRIP_TOGGLE))
             .px_2p5()
             .gap_1p5()

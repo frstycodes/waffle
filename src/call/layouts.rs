@@ -18,9 +18,8 @@ const STRIP_ROOM: f32 = 68.;
 // The strip's foot sits this far above the stage's foot, and lifts the focused tile by this much.
 const STRIP_BOTTOM: f32 = 76.;
 const STRIP_LIFT: f32 = 60.;
-// The members pill's offset under the focused tile, and its bottom without the strip.
+// The members pill's offset under the focused tile.
 const MEMBERS_BELOW: f32 = 2.;
-const MEMBERS_BOTTOM: f32 = 40.;
 // Your camera floating over the stage while the strip is hidden.
 const SELF_PREVIEW: f32 = 160.;
 const SELF_PREVIEW_BOTTOM: f32 = 50.;
@@ -126,7 +125,7 @@ impl Waffle {
             let at = ui::row().absolute().left_0().right_0().justify_center().opacity(shown);
             let at = match strip_on {
                 true => at.top(px(top + h + MEMBERS_BELOW)),
-                false => at.bottom(px(MEMBERS_BOTTOM + (FOCUS_KEEP - (height - h) / 2.).max(0.))),
+                false => at.bottom(px(CONTROLS_HEIGHT + STAGE_PAD * 2. + STRIP_GAP)),
             };
             self.above_game(at.child(self.strip_toggle(strip_on, cx)))
         });
