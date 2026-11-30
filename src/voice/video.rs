@@ -41,6 +41,27 @@ impl VideoFrame {
             .collect();
         VideoFrame { width: w, height: h, bgra }
     }
+
+    // Turned clockwise by `quarter_turns` x 90°, CVO's rotation bits (libwebrtc's `VideoRotation` is
+    // clockwise; not verified against a live phone).
+    pub fn rotated(self, quarter_turns: u8) -> VideoFrame {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let turns = quarter_turns % 4;
+        if turns == 0 {
+            return self;
+        }
+        let (width, height) = if turns == 2 { (w, h) } else { (h, w) };
+        let source = |x: usize, y: usize| match turns {
+            1 => (y, h - 1 - x),
+            2 => (w - 1 - x, h - 1 - y),
+            _ => (w - 1 - y, x),
+        };
+        let bgra = (0..height)
+            .flat_map(|y| (0..width).map(move |x| source(x, y)))
+            .flat_map(|(sx, sy)| self.bgra.get((sy * w + sx) * 4..(sy * w + sx) * 4 + 4).unwrap_or(&[0; 4]).to_owned())
+            .collect();
+        VideoFrame { width: width as u32, height: height as u32, bgra }
+    }
 }
 
 // How long a frame with a missing packet waits for its retransmission (RTX, after a NACK) before it
@@ -341,6 +362,18 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn rotation_turns_clockwise() {
+        // A 2x1 row [a b]: clockwise stands it up with a on top, counter-clockwise with b on top.
+        let frame = || VideoFrame { width: 2, height: 1, bgra: vec![1, 1, 1, 1, 2, 2, 2, 2] };
+        let turned = frame().rotated(1);
+        assert_eq!((turned.width, turned.height, turned.bgra[0], turned.bgra[4]), (1, 2, 1, 2));
+        let back = frame().rotated(3);
+        assert_eq!((back.width, back.height, back.bgra[0], back.bgra[4]), (1, 2, 2, 1));
+        assert_eq!(frame().rotated(2).bgra[0], 2);
+        assert_eq!(frame().rotated(4).bgra[0], 1);
+    }
 
     #[test]
     fn drops_delimiter_and_filler_nals() {
