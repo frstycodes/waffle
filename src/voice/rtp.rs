@@ -5,6 +5,10 @@ pub const HEADER_LEN: usize = 12;
 pub const OPUS_PAYLOAD_TYPE: u8 = 120;
 pub const H264_PAYLOAD_TYPE: u8 = 101;
 pub const H264_RTX_PAYLOAD_TYPE: u8 = 102;
+// urn:3gpp:video-orientation (CVO): a phone's camera turned sideways is sent unrotated with this.
+// Not verified: Discord's native UDP protocol never negotiates extmap ids; 13 is libwebrtc's default,
+// which Discord's own SDP keeps. `WAFFLE_VOICE_DEBUG` logs the ids a video stream carries.
+pub const VIDEO_ORIENTATION_ID: u8 = 13;
 const NONCE_SUFFIX_LEN: usize = 4;
 const DISCOVERY_LEN: usize = 74;
 
@@ -96,15 +100,22 @@ impl Cipher {
             let padding = *plain.last()? as usize;
             plain.truncate(plain.len().checked_sub(padding)?);
         }
+        let mut extensions = Vec::new();
         if has_extension {
             let words = u16::from_be_bytes([packet[aad_len - 2], packet[aad_len - 1]]) as usize;
             if words * 4 > plain.len() {
                 return None;
             }
+            if packet[aad_len - 4..aad_len - 2] == [0xbe, 0xde] {
+                extensions = one_byte_extensions(&plain[..words * 4]);
+            }
             plain.drain(..words * 4);
         }
         let header = ::rtp::header::Header {
             version: 2,
+            extension: !extensions.is_empty(),
+            extension_profile: ::rtp::header::EXTENSION_PROFILE_ONE_BYTE,
+            extensions,
             marker: packet[1] & 0x80 != 0,
             payload_type: packet[1] & 0x7f,
             sequence_number: u16::from_be_bytes([packet[2], packet[3]]),
@@ -142,6 +153,24 @@ impl Cipher {
             }
         }
     }
+}
+
+// RFC 8285 one-byte header elements. The rtp crate's own parser panics on an element that runs past
+// the packet, so untrusted bytes go through this bounds-checked one.
+fn one_byte_extensions(block: &[u8]) -> Vec<::rtp::header::Extension> {
+    let mut extensions = Vec::new();
+    let mut at = 0;
+    while let Some(&b) = block.get(at) {
+        at += 1;
+        if b == 0 {
+            continue;
+        }
+        let (id, len) = (b >> 4, (b & 0x0f) as usize + 1);
+        let Some(payload) = block.get(at..at + len).filter(|_| id != 15) else { break };
+        extensions.push(::rtp::header::Extension { id, payload: bytes::Bytes::copy_from_slice(payload) });
+        at += len;
+    }
+    extensions
 }
 
 #[cfg(test)]
@@ -214,5 +243,20 @@ mod tests {
         aad.extend_from_slice(&[0xbe, 0xde, 0, 1]);
         let packet = cipher.seal(&aad, &[0xaa, 0xbb, 0xcc, 0xdd, b'h', b'i'], 0).unwrap();
         assert_eq!(&cipher.open(&packet).unwrap().payload[..], b"hi");
+    }
+
+    #[test]
+    fn open_reads_video_orientation() {
+        let cipher = Cipher::new(MODES[0], &[1u8; 32]).unwrap();
+        let mut aad = header(H264_PAYLOAD_TYPE, true, 1, 2, 3).to_vec();
+        aad[0] |= 0x10;
+        aad.extend_from_slice(&[0xbe, 0xde, 0, 2]);
+        // abs-send-time (id 3, 3 bytes), padding, then CVO (id 13, 1 byte) saying 90°, padding.
+        let body = [0x32, 9, 9, 9, 0, VIDEO_ORIENTATION_ID << 4, 0b01, 0, b'h', b'i'];
+        let opened = cipher.open(&cipher.seal(&aad, &body, 0).unwrap()).unwrap();
+        assert_eq!(&opened.payload[..], b"hi");
+        assert_eq!(opened.header.get_extension(VIDEO_ORIENTATION_ID).as_deref(), Some(&[0b01][..]));
+        assert_eq!(opened.header.get_extension(3).as_deref(), Some(&[9, 9, 9][..]));
+        assert!(one_byte_extensions(&[0x35, 1]).is_empty(), "an element past the block is dropped, not read");
     }
 }

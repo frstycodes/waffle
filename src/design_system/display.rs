@@ -73,7 +73,11 @@ impl DesignSystem {
         let level = self.meter_level();
         // lint-allow(endless-animation): drawn only on the design-system page, which exists to show it moving.
         window.request_animation_frame();
-        vec![variant("Mic meter / Level", "Equal bars that light up to the level, turning amber then red near the top. Here it follows a random level every 90ms.", ui::col().w_80().child(ui::meter(level, 24, cx)), cx)]
+        let signal = row().gap_4().children((1..=4).map(|strength| ui::signal_bars(strength, palette::positive_ink(cx), ui::ICON_XS))).child(ui::signal_bars(1, palette::danger_ink(cx), ui::ICON_XS));
+        vec![
+            variant("Mic meter / Level", "Equal bars that light up to the level, turning amber then red near the top. Here it follows a random level every 90ms.", ui::col().w_80().child(ui::meter(level, 24, cx)), cx),
+            variant("Signal bars / Strength", "A connection's quality as a phone shows it: four rising bars, as many lit as the link is good, in its quality's colour.", signal, cx),
+        ]
     }
 
     // The page's meter script: every 90ms the level decays and takes a random kick.

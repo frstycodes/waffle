@@ -333,8 +333,8 @@ struct Call {
     ended: Vec<String>,
     // Our own Go Live; dropping it ends the stream.
     sharing: Option<voice::GoLive>,
-    // What we're sharing, as the Go Live panel names it ("Screen 1", an app, a window).
-    share_label: Option<String>,
+    // What we're sharing, as the Go Live panel names it ("Screen 1", an app, a window), with the app's icon.
+    share_face: Option<go_live::ShareFace>,
     // The source behind `sharing`, kept so a quality change can restart the same stream.
     share_source: Option<voice::ShareSource>,
     live_since: Option<Instant>,
@@ -1016,7 +1016,7 @@ fn mention_order(users: impl Iterator<Item = User>, me: Option<&str>) -> Vec<Use
 // A finished call's video frames, handed back: each is a texture in gpui's atlas until dropped, so a
 // call that ended without this kept every last stream, camera and self-view frame on the GPU.
 fn release_frames(mut call: Call, cx: &mut gpui_kit::App) {
-    let frames = call.watching.drain(..).filter_map(|w| w.frame).chain(call.cameras.drain().map(|(_, frame)| frame)).chain(call.self_view.take().map(|(frame, _)| frame));
+    let frames = call.watching.drain(..).filter_map(|w| w.frame).chain(call.cameras.drain().map(|(_, frame)| frame)).chain(call.self_view.take().map(|(frame, _)| frame)).chain(call.share_face.take().and_then(|face| face.icon));
     for frame in frames {
         cx.drop_image(frame, None);
     }

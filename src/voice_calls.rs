@@ -118,7 +118,7 @@ impl Waffle {
         if guild_id.is_some() {
             self.prefetch(&channel.id, cx);
         }
-        self.call = Some(Call { session, guild_id, channel, connected: false, stage: voice::Stage::AwaitingEndpoint, stats: None, level: (SILENCE_DB, false), speaking: HashSet::new(), last_spoke: HashMap::new(), cameras: HashMap::new(), camera_on: false, watching: Vec::new(), focus: None, ended: Vec::new(), sharing: None, share_label: None, share_source: None, live_since: None, self_view: None, issues: HashSet::new(), joined: Instant::now(), _events: task });
+        self.call = Some(Call { session, guild_id, channel, connected: false, stage: voice::Stage::AwaitingEndpoint, stats: None, level: (SILENCE_DB, false), speaking: HashSet::new(), last_spoke: HashMap::new(), cameras: HashMap::new(), camera_on: false, watching: Vec::new(), focus: None, ended: Vec::new(), sharing: None, share_face: None, share_source: None, live_since: None, self_view: None, issues: HashSet::new(), joined: Instant::now(), _events: task });
         // lint-allow(global-notify): joining changes the dock, the rail and the participant list as well as the main column
         cx.notify();
     }
@@ -691,6 +691,9 @@ impl Waffle {
         call.sharing = None;
         call.share_source = None;
         call.live_since = None;
+        if let Some(icon) = call.share_face.take().and_then(|face| face.icon) {
+            cx.drop_image(icon, None);
+        }
         if let Some((frame, _)) = call.self_view.take() {
             cx.drop_image(frame, None);
         }
@@ -702,11 +705,12 @@ impl Waffle {
         cx.notify();
     }
     pub(crate) fn start_share(&mut self, source: voice::ShareSource, cx: &mut Context<Self>) {
+        let icon = self.take_share_icon(source);
         self.close_share_picker(cx);
         let label = self.share_choice_label.take();
         if self.go_live(source, cx) {
             if let Some(call) = &mut self.call {
-                call.share_label = label;
+                call.share_face = label.map(|label| crate::go_live::ShareFace { label, icon });
                 call.live_since = Some(Instant::now());
             }
             sounds::play(sounds::Cue::StreamStarted);

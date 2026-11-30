@@ -250,7 +250,18 @@ pub(super) fn media_tile(message: &Message, i: usize, (w, h): (f32, f32), corner
     let cover = (item.spoiler && !ctx.spoilers_revealed(&spoiler_key(message, i))).then(|| reveal_veil(message, i, corners, ctx));
     // A video plays where it is; clicks on it belong to its player.
     if let MediaKind::Video { poster } = &item.kind {
-        return div().relative().size_full().child(crate::video::tile(format!("{}-{i}", message.id), &item.url, poster, cx)).children(cover).into_any_element();
+        let (this, message, url) = (ctx.this.clone(), message.clone(), item.url.clone());
+        return div()
+            .relative()
+            .size_full()
+            .child(crate::video::tile(format!("{}-{i}", message.id), &item.url, poster, cx))
+            .children(cover)
+            .on_mouse_down(gpui_kit::MouseButton::Right, move |event, _, cx| {
+                cx.stop_propagation();
+                let target = Some(crate::message_menu::MenuTarget::Video(url.clone()));
+                this.update(cx, |this, cx| this.open_message_menu_on(message.clone(), target, event.position, cx)).ok();
+            })
+            .into_any_element();
     }
     // Not verified: with autoplay off Discord plays a GIF while it's hovered. GAP: Waffle plays it while
     // its message is hovered, the only hover state rows keep.

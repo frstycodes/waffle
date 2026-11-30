@@ -112,7 +112,7 @@ impl Waffle {
             .items_center()
             .gap_3()
             .child(control_group().child(self.mic_control(carets, cx)).child(self.camera_control(carets, cx)))
-            .when(tray != Tray::Minimal, |bar| bar.child(control_group().child(self.share_control(cx)).child(activities).children(soundboard).child(more)))
+            .when(tray != Tray::Minimal, |bar| bar.child(control_group().child(self.share_control(carets, cx)).child(activities).children(soundboard).child(more)))
             .child(self.leave_control(cx))
             .child(ui::row().absolute().left_0().top_0().h(px(CONTROLS_HEIGHT)).children(invite))
             .child(ui::row().absolute().right_0().top_0().h(px(CONTROLS_HEIGHT)).gap_2().children(volume).child(fullscreen))

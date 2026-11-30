@@ -194,7 +194,7 @@ impl Waffle {
             })
             .into_any_element(),
             // Our own camera reads as a mirror, as every call app shows it; others see it unflipped.
-            (false, Some(frame)) => ui::media(ImageSource::Render(frame.clone()), ui::all(radius)).absolute().inset_0().size_full().object_fit(fit).when(me, mirrored).into_any_element(),
+            (false, Some(frame)) => ui::media(ImageSource::Render(frame.clone()), ui::all(radius)).absolute().inset_0().size_full().object_fit(picture_fit(frame, !big)).when(me, mirrored).into_any_element(),
             (false, None) => ui::row()
                 .size_full()
                 .squircle(radius)
@@ -299,6 +299,13 @@ impl Waffle {
         let hue = user_id.bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32)) as f32 % 360.;
         palette::oklch(0.24, 0.02, hue)
     }
+}
+
+// A camera cropped to fill its card, unless it's portrait (a phone held upright): that one keeps its
+// whole frame, with bars beside it, rather than lose two thirds of it to a landscape card.
+pub(crate) fn picture_fit(frame: &gpui_kit::RenderImage, crop: bool) -> gpui_kit::ObjectFit {
+    let size = frame.size(0);
+    if crop && size.width >= size.height { gpui_kit::ObjectFit::Cover } else { gpui_kit::ObjectFit::Contain }
 }
 
 // .tile's name chip: Discord's overlay black, its state icon first; 12px in a compact tile.

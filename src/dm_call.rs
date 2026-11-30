@@ -644,7 +644,8 @@ fn framed(content: Div) -> Div {
 
 // gpui clips children to the box, not its corners, so the picture carries its own radius.
 fn video(frame: Arc<RenderImage>, radius: f32) -> AnyElement {
-    ui::media(ImageSource::Render(frame), ui::all(radius)).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Cover).into_any_element()
+    let fit = crate::call::tiles::picture_fit(&frame, true);
+    ui::media(ImageSource::Render(frame), ui::all(radius)).absolute().inset_0().size_full().object_fit(fit).into_any_element()
 }
 
 // A small picture in the corner: our own camera over theirs, or the sharer's camera over their screen.

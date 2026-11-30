@@ -365,7 +365,12 @@ impl Waffle {
 
     /// The room a header running to the window's right edge leaves for Windows' caption buttons.
     pub(crate) fn caption_clearance(&self, clear: bool) -> Div {
-        div().flex_none().when(clear, |d| d.w(px(crate::window_controls::WIDTH)))
+        div().flex_none().w(px(if clear { self.caption_width() } else { 0. }))
+    }
+
+    // Windows' caption buttons' width, or none over the fullscreen call, which `render` draws without them.
+    pub(crate) fn caption_width(&self) -> f32 {
+        if self.call_fullscreen && self.call_view { 0. } else { crate::window_controls::WIDTH }
     }
 
     // The rail and the channel list, with the user area floating across the foot of both.

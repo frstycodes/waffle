@@ -266,7 +266,7 @@ pub(super) fn demo_call_in(waffle: &mut Waffle, channel_id: &str) {
         focus: None,
         ended: Vec::new(),
         sharing: None,
-        share_source: None, live_since: None, self_view: None, issues: Default::default(), share_label: None,
+        share_source: None, live_since: None, self_view: None, issues: Default::default(), share_face: None,
         joined: std::time::Instant::now().checked_sub(std::time::Duration::from_secs(5047)).unwrap_or_else(std::time::Instant::now),
         _events: gpui_kit::Task::ready(()),
     });
@@ -451,7 +451,7 @@ pub(super) fn demo_dm_call(waffle: &mut Waffle, scene: &str, window: &mut Window
             focus: None,
             ended: Vec::new(),
             sharing: None,
-            share_source: None, live_since: None, self_view: None, issues: Default::default(), share_label: None,
+            share_source: None, live_since: None, self_view: None, issues: Default::default(), share_face: None,
             joined: std::time::Instant::now().checked_sub(std::time::Duration::from_secs(724)).unwrap_or_else(std::time::Instant::now),
             _events: gpui_kit::Task::ready(()),
         });

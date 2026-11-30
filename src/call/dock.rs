@@ -86,10 +86,7 @@ impl Waffle {
         };
         // The ping mark shows only once connected, in its quality's colour; it says the ping under the pointer.
         let mark = ping.filter(|_| connected).map(|ms| {
-            let bars = match ms {
-                ms if ms > PING_BAD => ui::Spinner::weak(ping_color(ms, cx), 12.),
-                ms => ui::Spinner::still(ping_color(ms, cx), 12.),
-            };
+            let bars = ui::signal_bars(ping_strength(ms), ping_color(ms, cx), ui::ICON_XS);
             div().id("voice-ping").flex_none().child(bars).tooltip(move |window, cx| ui::Tooltip::new(format!("{ms} ms")).build(window, cx))
         });
         let (hovered, on_hover) = ui::hover_state("voice-status-hover", window, cx);
@@ -162,9 +159,13 @@ impl Waffle {
     // Streaming.
     fn stream_panel_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let call = self.call.as_ref().filter(|c| c.sharing.is_some())?;
-        let label = call.share_label.clone().unwrap_or_else(|| "Your Screen".into());
-        let tile = ui::app_tile(None, &label, &label, ui::AVATAR_XL, cx);
-        let face = ui::badged(tile, ui::AVATAR_XL, ui::Shape::Tile, crate::material::card(cx)).icon(ui::Spot::BottomRight, Icon::new(Glyph::Video), ui::MarkFill::Surface);
+        let face = call.share_face.as_ref();
+        let label = face.map_or_else(|| "Your Screen".into(), |face| face.label.clone());
+        let tile = match face.and_then(|face| face.icon.clone()) {
+            Some(icon) => gpui_kit::img(icon).size(px(ui::AVATAR_XL)).flex_none().into_any_element(),
+            None => ui::app_tile(None, &label, &label, ui::AVATAR_XL, cx),
+        };
+        let face = ui::badged(tile, ui::AVATAR_XL, ui::Shape::Tile, crate::material::card(cx)).icon(ui::Spot::BottomRight, Icon::new(Glyph::Screen), ui::MarkFill::Surface);
         let stop = ui::Button::new("panel-stop-stream").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::ScreenOff).tooltip_text("Stop Streaming").flex_none()
             .on_click(cx.listener(|this, _, _, cx| this.toggle_screen_share(cx)));
         Some(
@@ -375,6 +376,16 @@ pub(super) fn ping_color(ping: u32, cx: &App) -> Hsla {
         p if p < PING_FAIR => palette::status_in(discord::Status::Online, cx),
         p if p <= PING_BAD => palette::status_in(discord::Status::Idle, cx),
         _ => palette::status_in(discord::Status::Dnd, cx),
+    }
+}
+
+// Bars lit on the connection's signal mark: all four under the fair ping, one past twice the bad one.
+fn ping_strength(ping: u32) -> u8 {
+    match ping {
+        p if p < PING_FAIR => 4,
+        p if p <= PING_BAD => 3,
+        p if p <= PING_BAD * 2 => 2,
+        _ => 1,
     }
 }
 

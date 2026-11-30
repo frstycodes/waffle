@@ -44,14 +44,29 @@ impl Waffle {
         )
     }
 
-    // Share Your Screen, or Stop Streaming while live; right-click holds the stream's options, as Discord's.
-    pub(crate) fn share_control(&self, cx: &mut Context<Self>) -> ui::Pressable {
+    // Share Your Screen, or Stop Streaming while live, split like the mic: its caret opens the stream's options
+    // while live, else the picker of what to share; right-click holds the stream's options, as Discord's.
+    pub(crate) fn share_control(&self, carets: bool, cx: &mut Context<Self>) -> ui::ButtonGroup {
         let call = self.call.as_ref().expect("in a call");
         let connected = call.stage == Stage::Connected;
         let sharing = call.sharing.is_some();
-        control("call-share", Glyph::ShareScreenFill, if sharing { "Stop Streaming" } else { "Share Your Screen" }, if sharing { Control::On } else { Control::Rest }, connected)
-            .when(connected, |b| b.on_click(cx.listener(|this, _, _, cx| this.toggle_screen_share(cx))))
-            .when(sharing, |b| b.on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| this.open_stream_menu(e.position, cx))))
+        let state = if sharing { Control::On } else { Control::Rest };
+        split_control(
+            control("call-share", Glyph::ShareScreenFill, if sharing { "Stop Streaming" } else { "Share Your Screen" }, state, connected)
+                .when(connected, |b| b.on_click(cx.listener(|this, _, _, cx| this.toggle_screen_share(cx))))
+                .when(sharing, |b| b.on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| this.open_stream_menu(e.position, cx)))),
+            carets.then(|| {
+                control("call-share-options", Glyph::ChevronUpBold, "More Stream Options", state, connected).when(connected, |b| {
+                    b.on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, e: &MouseDownEvent, _, cx| match this.call.as_ref().is_some_and(|c| c.sharing.is_some()) {
+                            true => this.open_stream_menu(e.position, cx),
+                            false => this.open_share_picker(cx),
+                        }),
+                    )
+                })
+            }),
+        )
     }
 
     // A stream tile's Options (and its right-click): watch or stop, its volume, focus, then the streamer.

@@ -64,6 +64,7 @@ mod popover;
 mod scroll_area;
 mod select;
 mod sonner;
+mod signal_bars;
 mod spinner;
 mod textarea;
 mod kbd;
@@ -107,6 +108,7 @@ pub use popover::{Popover, PopoverContent};
 pub use scroll_area::{ScrollArea};
 pub use select::{Select};
 pub use sonner::{Sonner};
+pub use signal_bars::{signal_bars};
 pub use spinner::{Spinner};
 pub use table::{Table};
 pub use textarea::{Textarea};
@@ -631,23 +633,6 @@ fn bars(id: impl Into<ElementId>, color: Hsla, height: f32) -> AnyElement {
         }))
     };
     frame(0.).with_animation(id, Animation::new(Duration::from_millis(900)).repeat(), move |_, t| frame(t)).into_any_element()
-}
-
-// The mini wave at rest (`.bars.still`): connected, in a call.
-fn bars_still(color: Hsla, height: f32) -> Div {
-    still_wave(color, height, false)
-}
-
-// The resting wave with all but its first bar dimmed (`.bars.weak`): connected, on a poor link.
-fn bars_weak(color: Hsla, height: f32) -> Div {
-    still_wave(color, height, true)
-}
-
-fn still_wave(color: Hsla, height: f32, weak: bool) -> Div {
-    div().h(px(height)).flex_none().flex().items_center().gap(px(2.)).children([0.55_f32, 1., 0.7].into_iter().enumerate().map(move |(i, base)| {
-        let ink = if weak && i > 0 { color.opacity(0.3) } else { color };
-        div().w(px(3.)).h(px(height * base)).rounded_full().bg(ink)
-    }))
 }
 
 // An image placed against a rounded container's edge, rounded to `corners` itself because gpui

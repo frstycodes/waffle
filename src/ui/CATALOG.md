@@ -252,6 +252,10 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::Orientation` — Which way a separator runs.
 - `ui::Separator` — A hairline between groups: horizontal runs as long as its parent gives it (`.w_full()`, `.flex_1()`, `.w_5()`); vertical is 20px tall with 2
 
+## src/ui/signal_bars.rs
+
+- `ui::signal_bars` — A phone's signal mark: four rising bars, `strength` of them lit in `color` and the rest faint.
+
 ## src/ui/skeleton.rs
 
 - `ui::Skeleton` — A loading placeholder: the selected fill with a shimmer that sweeps across, then rests.
