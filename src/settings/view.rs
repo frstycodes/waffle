@@ -9,7 +9,12 @@ use super::{
     RoleStyle, Section, Spoilers,
     registry::{self, Choice, Control, Setting, Toggle},
 };
-use crate::{Waffle, icons::Glyph, palette, ui};
+use crate::{
+    Waffle,
+    game_overlay::{Corner, RosterView},
+    icons::Glyph,
+    palette, ui,
+};
 
 // How long a jumped-to row keeps its highlight.
 const HIGHLIGHT_FOR: Duration = Duration::from_millis(1600);
@@ -106,6 +111,9 @@ impl Waffle {
             Toggle::SwitchIcons => self.prefs.switch_icons,
             Toggle::ShowFps => self.prefs.show_fps,
             Toggle::NativeCamera => self.prefs.native_camera,
+            Toggle::GameOverlay => self.prefs.game_overlay.enabled,
+            Toggle::OverlayChatToasts => self.prefs.game_overlay.chat_toasts,
+            Toggle::OverlayOnlyTalking => self.prefs.game_overlay.only_talking,
             Toggle::ReduceMotion => self.prefs.reduces_motion(),
             Toggle::ReduceMotionSync => self.prefs.reduce_motion_sync,
             // Reduced motion turns these off without touching what's stored, as Discord does.
@@ -151,6 +159,9 @@ impl Waffle {
             Toggle::SwitchIcons => return self.update_prefs(cx, |p| p.switch_icons = on),
             Toggle::ShowFps => return self.update_prefs(cx, |p| p.show_fps = on),
             Toggle::NativeCamera => return self.update_prefs(cx, |p| p.native_camera = on),
+            Toggle::GameOverlay => return self.update_prefs(cx, |p| p.game_overlay.enabled = on),
+            Toggle::OverlayChatToasts => return self.update_prefs(cx, |p| p.game_overlay.chat_toasts = on),
+            Toggle::OverlayOnlyTalking => return self.update_prefs(cx, |p| p.game_overlay.only_talking = on),
             Toggle::ReduceMotion => return self.update_prefs(cx, |p| p.reduce_motion = on),
             // Turning sync off keeps what the computer had, as Discord copies the OS value.
             Toggle::ReduceMotionSync => {
@@ -239,6 +250,8 @@ impl Waffle {
                 0 => super::proto::SPAM_FILTER_NON_FRIENDS,
                 set => set,
             },
+            Choice::OverlayCorner => Corner::ALL.iter().position(|c| *c == self.prefs.game_overlay.corner).unwrap_or(0) as u8,
+            Choice::OverlayRoster => RosterView::ALL.iter().position(|r| *r == self.prefs.game_overlay.roster).unwrap_or(0) as u8,
         }
     }
 
@@ -260,6 +273,14 @@ impl Waffle {
             Choice::StickerAnimation => {
                 self.account_settings.animate_stickers = value;
                 json!({ "animate_stickers": value })
+            }
+            Choice::OverlayCorner => {
+                let Some(&corner) = Corner::ALL.get(value as usize) else { return };
+                return self.update_prefs(cx, |p| p.game_overlay.corner = corner);
+            }
+            Choice::OverlayRoster => {
+                let Some(&roster) = RosterView::ALL.get(value as usize) else { return };
+                return self.update_prefs(cx, |p| p.game_overlay.roster = roster);
             }
             Choice::SpamFilter => {
                 self.account_settings.dm_spam_filter = value;

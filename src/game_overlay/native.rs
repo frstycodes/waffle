@@ -1,0 +1,67 @@
+// The overlay window lets the pointer through to the game while it's locked, and takes it while open.
+use gpui_kit::Window;
+
+#[cfg(target_os = "macos")]
+pub fn pass_pointer(window: &Window, through: bool) {
+    use objc2::{msg_send, runtime::AnyObject};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
+    let view = handle.ns_view.as_ptr() as *mut AnyObject;
+    // SAFETY: gpui's live content view, on the main thread; its window outlives this call.
+    unsafe {
+        let ns_window: *mut AnyObject = msg_send![view, window];
+        if !ns_window.is_null() {
+            let _: () = msg_send![ns_window, setIgnoresMouseEvents: through];
+        }
+    }
+}
+
+// Not verified: WS_EX_TRANSPARENT needs WS_EX_LAYERED to pass clicks through, and whether gpui's composited
+// swap chain still draws on a layered window wasn't run on Windows.
+#[cfg(target_os = "windows")]
+pub fn pass_pointer(window: &Window, through: bool) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::{
+        Foundation::HWND,
+        UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_LAYERED, WS_EX_TRANSPARENT},
+    };
+    let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else { return };
+    let hwnd = HWND(handle.hwnd.get() as *mut _);
+    let flags = (WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0) as isize;
+    // SAFETY: the window's own handle, on the thread that owns it.
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let next = if through { style | flags } else { style & !flags };
+        if next != style {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub fn pass_pointer(_: &Window, _: bool) {}
+
+// Hands the keyboard back to the game. The overlay is a non-activating panel, so the game stays the active app;
+// ordering the panel out and back in drops its key status without raising Waffle.
+#[cfg(target_os = "macos")]
+pub fn release_keyboard(window: &Window) {
+    use objc2::{msg_send, runtime::AnyObject};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
+    let view = handle.ns_view.as_ptr() as *mut AnyObject;
+    // SAFETY: gpui's live content view, on the main thread; its window outlives this call.
+    unsafe {
+        let ns_window: *mut AnyObject = msg_send![view, window];
+        if !ns_window.is_null() {
+            let _: () = msg_send![ns_window, orderOut: std::ptr::null_mut::<AnyObject>()];
+            let _: () = msg_send![ns_window, orderFrontRegardless];
+        }
+    }
+}
+
+// GAP: on Windows the overlay keeps the keyboard until you click the game.
+#[cfg(not(target_os = "macos"))]
+pub fn release_keyboard(_: &Window) {}

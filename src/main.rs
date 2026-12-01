@@ -79,6 +79,7 @@ mod reactions;
 mod requests;
 mod gif;
 mod games;
+mod game_overlay;
 mod go_live;
 mod h264;
 mod hidden;

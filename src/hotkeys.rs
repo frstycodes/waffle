@@ -15,14 +15,17 @@ pub enum Action {
     Disconnect,
     ToggleScreenShare,
     ToggleVoiceChannelChat,
+    ToggleGameOverlay,
     Unassigned,
 }
 
 // Toggle Screen Share's default: ⌘⇧L on macOS, Ctrl+Shift+L elsewhere.
 pub const SHARE_KEYS: &str = if cfg!(target_os = "macos") { "shift+cmd+l" } else { "ctrl+shift+l" };
+// Toggle Overlay's default, Discord's Shift + `.
+pub const OVERLAY_KEYS: &str = "shift+`";
 
 impl Action {
-    pub const ALL: [Action; 9] = [
+    pub const ALL: [Action; 10] = [
         Action::Unassigned,
         Action::PushToTalk,
         Action::PushToMute,
@@ -32,6 +35,7 @@ impl Action {
         Action::Disconnect,
         Action::ToggleScreenShare,
         Action::ToggleVoiceChannelChat,
+        Action::ToggleGameOverlay,
     ];
 
     pub fn label(self) -> &'static str {
@@ -44,6 +48,7 @@ impl Action {
             Action::Disconnect => "Disconnect From Voice",
             Action::ToggleScreenShare => "Toggle Screen Share",
             Action::ToggleVoiceChannelChat => "Toggle Voice Channel Chat",
+            Action::ToggleGameOverlay => "Toggle Overlay",
             Action::Unassigned => "Unassigned",
         }
     }

@@ -73,6 +73,9 @@ pub enum Toggle {
     GifAutoPlay,
     AnimateEmoji,
     NativeCamera,
+    GameOverlay,
+    OverlayChatToasts,
+    OverlayOnlyTalking,
 }
 
 // One of several, drawn as radio rows filling its group.
@@ -83,6 +86,8 @@ pub enum Choice {
     RoleStyle,
     StickerAnimation,
     SpamFilter,
+    OverlayCorner,
+    OverlayRoster,
 }
 
 impl Choice {
@@ -103,6 +108,9 @@ impl Choice {
             ],
             // DmSpamFilterV2's values (settings::proto).
             Choice::SpamFilter => &[(3, "Filter all spam", None), (2, "Filter messages from non-friends (Recommended)", None), (1, "Don't filter spam", None)],
+            // Indexes into game_overlay::Corner::ALL and RosterView::ALL.
+            Choice::OverlayCorner => &[(0, "Top left", None), (1, "Top right", None), (2, "Bottom left", None), (3, "Bottom right", None)],
+            Choice::OverlayRoster => &[(0, "Avatars and names", None), (1, "Avatars only", None), (2, "Names only", Some("The speaking ring wraps the name"))],
         }
     }
 }
@@ -235,6 +243,13 @@ pub static SETTINGS: &[Setting] = &[
     // Activity privacy
     s("share-activity", ActivityPrivacy, "Activity status", "Share your activity status", Some("What you're playing or listening to, as Discord's apps detect it"), &["game", "playing", "spotify", "rich presence", "status", "activity"], Switch(Toggle::ShareActivity)),
     s("activity-join-default", ActivityPrivacy, "Where I share activity", "When joining a server", Some("Whether new servers see your activity, then a switch for each server you're in"), &["server", "guild", "per server", "activity", "privacy", "hide", "200 members"], Custom),
+    // Game overlay
+    s("game-overlay", GameOverlay, "Game overlay", "Enable in-game overlay", Some("Over a game running in a window or borderless full screen. Toggle Overlay (in Keybinds) opens it."), &["overlay", "in game", "hud", "game", "shift tab"], Switch(Toggle::GameOverlay)),
+    s("overlay-chat-toasts", GameOverlay, "Game overlay", "Show text chat notifications", Some("Messages that would notify you also show over the game"), &["overlay", "notification", "toast", "message"], Switch(Toggle::OverlayChatToasts)),
+    s("overlay-only-talking", GameOverlay, "Game overlay", "Show only who's talking", Some("Everyone else in voice is counted"), &["overlay", "voice", "speaking", "roster"], Switch(Toggle::OverlayOnlyTalking)),
+    s("overlay-corner", GameOverlay, "Notification position", "Notification position", Some("Where toasts land over the game"), &["overlay", "corner", "position", "notification"], Control::Choice(Choice::OverlayCorner)),
+    s("overlay-roster", GameOverlay, "Voice roster while playing", "Voice roster while playing", Some("What the pinned voice widget shows of each person"), &["overlay", "voice", "avatar", "names", "roster"], Control::Choice(Choice::OverlayRoster)),
+    s("overlay-games", GameOverlay, "Games", "Games", Some("A switch for each game played here"), &["overlay", "game", "per game", "disable"], Custom),
     s("registered-games", ActivityPrivacy, "Registered games", "Registered games", Some("Games detected here, each with its own switch, and Add it! for one that isn't"), &["game", "detect", "detection", "add it", "registered", "playing"], Custom),
 ];
 
@@ -303,7 +318,7 @@ fn word_score<P: Scope>(setting: &Setting<P>, word: &str) -> Option<u32> {
 mod tests {
     use super::*;
 
-    const ALL: [Page; 13] = [Account, Profiles, ContentSocial, Appearance, Accessibility, VoiceVideo, Chat, Notifications, Keybinds, Advanced, Updates, ActivityPrivacy, Experiments];
+    const ALL: [Page; 14] = [Account, Profiles, ContentSocial, Appearance, Accessibility, VoiceVideo, Chat, Notifications, Keybinds, Advanced, Updates, ActivityPrivacy, GameOverlay, Experiments];
 
     #[test]
     fn ids_and_rows_are_unique() {

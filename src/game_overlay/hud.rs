@@ -1,0 +1,202 @@
+// What the overlay draws while you play: the pinned roster and chat, bare over the game, and the toasts in
+// their corner. Nothing here takes the pointer; the window lets it through.
+use gpui_kit::{AnyElement, App, Context, IntoElement, ParentElement, SharedString, Styled, component::Icon, div, prelude::*, px, transparent_black};
+
+use super::{Corner, GameOverlay, Line, Member, RosterView, Toast, Voice};
+use crate::{palette::stage, ui::prelude::*};
+
+// Past this many, whoever's talking comes first and the rest are counted in the last slot.
+const ROSTER_CAP: usize = 6;
+// A quiet member dims so the talkers stand out.
+const QUIET: f32 = 0.62;
+const NAME_MAX: f32 = 220.;
+const PINNED_WIDTH: f32 = 340.;
+const TOAST_WIDTH: f32 = 340.;
+// Toasts in a top corner sit under the toolbar while the overlay is open.
+const UNDER_TOOLBAR: f32 = 64.;
+
+impl GameOverlay {
+    pub(super) fn locked_layers(&self, cx: &App) -> Vec<AnyElement> {
+        let prefs = &self.snap.prefs;
+        let roster = self.snap.voice.as_ref().filter(|_| prefs.pin_voice).map(|voice| roster(voice, prefs.roster, prefs.only_talking, cx));
+        let chat = (prefs.pin_chat && !self.snap.chat.is_empty()).then(|| pinned_chat(&self.snap.chat));
+        roster.into_iter().chain(chat).collect()
+    }
+
+    pub(super) fn toasts_layer(&self, cx: &mut Context<Self>) -> AnyElement {
+        let corner = self.snap.prefs.corner;
+        let top = matches!(corner, Corner::TopLeft | Corner::TopRight);
+        let left = matches!(corner, Corner::TopLeft | Corner::BottomLeft);
+        let ringing = self.snap.ringing.as_ref().map(|r| self.call_toast(r.channel_id.clone(), r.caller.clone(), cx));
+        let toasts = self.toasts.iter().map(|(toast, _)| self.toast(toast, cx));
+        ui::col()
+            .absolute()
+            .w(px(TOAST_WIDTH))
+            .p_3()
+            .gap_2()
+            .map(|d| match top {
+                true if self.open => d.top(px(UNDER_TOOLBAR)),
+                true => d.top_0(),
+                false => d.bottom_0(),
+            })
+            .map(|d| if left { d.left_0().items_start() } else { d.right_0().items_end() })
+            .children(ringing)
+            .children(toasts)
+            .into_any_element()
+    }
+
+    fn toast(&self, toast: &Toast, cx: &App) -> AnyElement {
+        match toast {
+            Toast::Ready => {
+                let detail = match self.snap.keys.is_empty() {
+                    true => "Set a Toggle Overlay keybind to open it".to_owned(),
+                    false => format!("Press {} to open the overlay", self.snap.keys),
+                };
+                ui::Sonner::toast("overlay-ready", Glyph::Game, palette::muted(cx), "Waffle is ready", Some(detail.into()), cx)
+            }
+            Toast::Message { id, author, line, .. } => ui::Sonner::toast(SharedString::from(format!("overlay-msg-{id}")), Glyph::ChatRound, palette::muted(cx), author.clone(), Some(line.clone()), cx),
+        }
+    }
+
+    // A call stays until it's answered; its buttons work once the overlay is open, which the detail says while it's locked.
+    fn call_toast(&self, channel_id: String, caller: SharedString, cx: &mut Context<Self>) -> AnyElement {
+        let detail: SharedString = match (self.open, self.snap.keys.is_empty()) {
+            (false, false) => format!("Incoming call · press {} to answer", self.snap.keys).into(),
+            _ => "Incoming call".into(),
+        };
+        let (accept_id, decline_id) = (channel_id.clone(), channel_id);
+        let decline = ui::Button::new("overlay-call-decline")
+            .variant(ui::ButtonVariant::Ghost)
+            .size(ui::ButtonSize::IconSm)
+            .icon(Glyph::CallEnd)
+            .tooltip_text("Decline")
+            .text_color(palette::danger_ink(cx))
+            .on_click(cx.listener(move |this, _, _, cx| this.with_waffle(cx, |w, cx| w.decline_dm_call(decline_id.clone(), cx))));
+        let accept = ui::Button::new("overlay-call-accept").size(ui::ButtonSize::Sm).child("Accept").on_click(cx.listener(move |this, _, _, cx| this.with_waffle(cx, |w, cx| w.answer_dm_call(&accept_id, cx))));
+        let actions = ui::row().flex_none().gap_1().child(decline).child(accept).into_any_element();
+        ui::Sonner::toast_with("overlay-call", Glyph::Phone, palette::status_in(crate::discord::Status::Online, cx), format!("{caller} is calling"), Some(detail), Some(actions), cx)
+    }
+}
+
+// Who's in voice, top left: speakers ringed, quiet members dimmed, mute and deafen on the avatar's corner.
+fn roster(voice: &Voice, view: RosterView, only_talking: bool, cx: &App) -> AnyElement {
+    let (members, hidden) = shown(&voice.members, only_talking);
+    let more = (hidden > 0).then(|| ui::Badge::new(format!("+{hidden}")).variant(ui::BadgeVariant::Secondary));
+    ui::col()
+        .absolute()
+        .top_0()
+        .left_0()
+        .p_3()
+        .gap_1p5()
+        .children(members.into_iter().map(|m| member_row(m, view, cx)))
+        .children(more)
+        .into_any_element()
+}
+
+// Join order while everyone fits; past the cap, or when only talkers show, talkers first (in join order).
+fn shown(members: &[Member], only_talking: bool) -> (Vec<&Member>, usize) {
+    let overflow = members.len() > ROSTER_CAP;
+    let mut order: Vec<&Member> = members.iter().collect();
+    if overflow || only_talking {
+        order.sort_by_key(|m| !m.talking);
+    }
+    let keep = match (only_talking, overflow) {
+        (true, _) => order.iter().filter(|m| m.talking).count(),
+        (false, true) => ROSTER_CAP - 1,
+        (false, false) => order.len(),
+    };
+    order.truncate(keep);
+    let hidden = members.len() - order.len();
+    (order, hidden)
+}
+
+fn member_row(m: &Member, view: RosterView, cx: &App) -> AnyElement {
+    let face = (view != RosterView::Names).then(|| face(m, cx));
+    let name = (view != RosterView::Avatars).then(|| name(m, view == RosterView::Names, cx));
+    ui::row().gap_2().max_w(px(NAME_MAX)).when(!m.talking, |r| r.opacity(QUIET)).children(face).children(name).into_any_element()
+}
+
+fn off_glyph(m: &Member) -> Option<Glyph> {
+    match (m.ears_off, m.mic_off) {
+        (true, _) => Some(Glyph::HeadphonesOff),
+        (false, true) => Some(Glyph::MicOffFill),
+        _ => None,
+    }
+}
+
+fn face(m: &Member, cx: &App) -> AnyElement {
+    let avatar = ui::Avatar::new(m.avatar.clone(), ui::AVATAR_MD);
+    let mut face = ui::badged(avatar, ui::AVATAR_MD, ui::Shape::Round, stage::bg());
+    if let Some(glyph) = off_glyph(m) {
+        face = face.icon(ui::Spot::BottomRight, Icon::new(glyph), ui::MarkFill::Solid(palette::danger()));
+    }
+    let ring = m.talking.then(|| ui::speaking_ring(ui::AVATAR_MD, palette::status_in(crate::discord::Status::Online, cx)));
+    div().relative().flex_none().size(px(ui::AVATAR_MD)).child(face).children(ring).into_any_element()
+}
+
+// With avatars hidden, the ring wraps the name and the mute mark sits beside it.
+fn name(m: &Member, ringed: bool, cx: &App) -> AnyElement {
+    let label = ui::line(m.name.clone()).text_color(stage::strong()).font_weight(gpui_kit::FontWeight::SEMIBOLD);
+    if !ringed {
+        return label.flex_1().into_any_element();
+    }
+    let online = palette::status_in(crate::discord::Status::Online, cx);
+    let pill = label.px_2().rounded_full().border_2().border_color(if m.talking { online } else { transparent_black() });
+    let mark = off_glyph(m).map(|g| Icon::new(g).size(ui::ICON_MD).text_color(palette::danger_ink(cx)));
+    ui::row().gap_1().min_w_0().child(pill).children(mark).into_any_element()
+}
+
+// The last few lines of the call's chat, bottom left, older ones fading.
+fn pinned_chat(lines: &[Line]) -> AnyElement {
+    let start = lines.len().saturating_sub(super::PINNED_LINES);
+    let fade = [0.55, 0.8, 1.];
+    let shown = lines[start..].iter().rev().zip(fade.iter().rev()).collect::<Vec<_>>();
+    ui::col()
+        .absolute()
+        .bottom_0()
+        .left_0()
+        .w(px(PINNED_WIDTH))
+        .p_3()
+        .gap_1()
+        .children(shown.into_iter().rev().map(|(line, &alpha)| {
+            div()
+                .opacity(alpha)
+                .text_color(stage::strong())
+                .child(div().font_weight(gpui_kit::FontWeight::SEMIBOLD).child(line.author.clone()))
+                .child(div().text_color(stage::text()).child(line.text.clone()))
+        }))
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn member(id: &str, talking: bool) -> Member {
+        Member { id: id.into(), name: id.to_owned().into(), avatar: SharedString::default(), talking, mic_off: false, ears_off: false }
+    }
+
+    #[test]
+    fn everyone_in_join_order_while_they_fit() {
+        let members: Vec<Member> = (0..ROSTER_CAP).map(|i| member(&i.to_string(), i == 3)).collect();
+        let (shown, hidden) = shown(&members, false);
+        assert_eq!(shown.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["0", "1", "2", "3", "4", "5"]);
+        assert_eq!(hidden, 0);
+    }
+
+    #[test]
+    fn talkers_first_and_the_rest_counted_past_the_cap() {
+        let members: Vec<Member> = (0..9).map(|i| member(&i.to_string(), i == 5 || i == 7)).collect();
+        let (shown, hidden) = shown(&members, false);
+        assert_eq!(shown.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["5", "7", "0", "1", "2"]);
+        assert_eq!(hidden, 4);
+    }
+
+    #[test]
+    fn only_talkers_counts_everyone_else() {
+        let members: Vec<Member> = (0..4).map(|i| member(&i.to_string(), i == 2)).collect();
+        let (shown, hidden) = shown(&members, true);
+        assert_eq!(shown.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["2"]);
+        assert_eq!(hidden, 3);
+    }
+}

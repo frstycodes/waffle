@@ -192,7 +192,7 @@ impl Waffle {
         self.dm_voice.iter().filter(|v| v.channel_id.as_deref() == Some(channel_id) && v.user_id != me).collect()
     }
 
-    fn dm_caller(&self, channel_id: &str) -> String {
+    pub(crate) fn dm_caller(&self, channel_id: &str) -> String {
         match self.dm_others(channel_id).first() {
             Some(v) => v.user.as_ref().map_or_else(|| self.user_name(&v.user_id), |u| u.name.clone()),
             None => self.dms.iter().find(|d| d.id == channel_id).map(|d| d.name.clone()).unwrap_or_else(|| "Someone".into()),

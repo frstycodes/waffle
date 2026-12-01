@@ -2,6 +2,7 @@ use super::*;
 
 pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Context<Waffle>) {
     match scene {
+        s if OVERLAY_SCENES.contains(&s) => demo_overlay_scene(waffle, s, window, cx),
         "active-now" | "active-now-empty" => demo_active_now(waffle, scene == "active-now-empty", cx),
         // The illustrated empty states (docs/illustrations.md), one scene each.
         "friends-empty" | "friends-all-empty" | "friends-pending-empty" | "friends-blocked-empty" => {

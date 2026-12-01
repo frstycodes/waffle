@@ -14,6 +14,7 @@ pub enum Page {
     Advanced,
     Updates,
     ActivityPrivacy,
+    GameOverlay,
     Experiments,
 }
 
@@ -32,6 +33,7 @@ impl Page {
             Page::Advanced => "Advanced",
             Page::Updates => "Updates",
             Page::ActivityPrivacy => "Activity privacy",
+            Page::GameOverlay => "Game overlay",
             Page::Experiments => "Experiments",
         }
     }
@@ -50,6 +52,7 @@ impl Page {
             Page::Advanced => Glyph::Settings,
             Page::Updates => Glyph::Download,
             Page::ActivityPrivacy => Glyph::Game,
+            Page::GameOverlay => Glyph::AppWindow,
             Page::Experiments => Glyph::Lightbulb,
         }
     }
@@ -68,7 +71,7 @@ impl Page {
 pub(super) const NAV: [(&str, &[Page]); 4] = [
     ("User settings", &[Page::Profiles, Page::ContentSocial]),
     ("App settings", &[Page::Appearance, Page::Accessibility, Page::VoiceVideo, Page::Chat, Page::Notifications, Page::Keybinds, Page::Advanced, Page::Updates]),
-    ("Activity settings", &[Page::ActivityPrivacy]),
+    ("Activity settings", &[Page::ActivityPrivacy, Page::GameOverlay]),
     (DEVELOPER_ONLY, &[Page::Experiments]),
 ];
 
