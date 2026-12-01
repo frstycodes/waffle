@@ -19,8 +19,7 @@ pub(super) fn audience_row(count: usize, cx: &App) -> Div {
 // while their soundboard sound plays it takes the accent, as their call tile does.
 pub(super) fn speaking_avatar(avatar: &str, talking: bool, sounding: bool, cx: &App) -> Div {
     let ring = if sounding { Some(palette::accent()) } else { talking.then(|| palette::status_in(crate::discord::Status::Online, cx)) };
-    // lint-allow(custom-mark): ui::speaking_ring cuts its gap in the surface colour; this one leaves the gap clear over the sidebar's material.
-    let mark = ring.map(|color| div().absolute().top(px(-RING_CLEARANCE)).left(px(-RING_CLEARANCE)).size(px(VOICE_RING)).rounded_full().border_2().border_color(color));
+    let mark = ring.map(|color| ui::speaking_ring(VOICE_AVATAR, color));
     div().relative().flex_none().size(px(VOICE_AVATAR)).child(ui::Avatar::new(avatar.to_owned(), VOICE_AVATAR)).children(mark)
 }
 

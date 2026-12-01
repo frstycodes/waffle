@@ -30,7 +30,7 @@ pub(super) fn presence_frames(window: &mut Window, cx: &mut App) -> Vec<Frame> {
     let person = |name: &'static str, label: &'static str, status: Option<Mark>| {
         let avatar = match status {
             Some(status) => ui::badged(ui::AvatarFallback::new(name, 40.), 40., ui::Shape::Round, ring).status(Some(status)).into_any_element(),
-            None => ui::AvatarFallback::new(name, 40.).shadow(ui::speaking_ring(ring)).into_any_element(),
+            None => div().relative().child(ui::AvatarFallback::new(name, 40.)).child(ui::speaking_ring(40., palette::status_in(Status::Online, cx))).into_any_element(),
         };
         row().child(avatar).child(div().text_color(palette::muted(cx)).child(label))
     };
