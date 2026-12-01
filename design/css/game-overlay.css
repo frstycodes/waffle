@@ -1,0 +1,138 @@
+/* In-game overlay: what Waffle draws over a running game.
+   Locked (playing): pinned widgets only, bare white ink on a corner scrim, never taking the pointer.
+   Open (⇧`): the game dims, a toolbar drops in at the top, widgets become the app's own solid surfaces
+   and can be moved, resized and pinned. */
+
+.game { --ink: #fff; --ink-muted: oklch(1 0 0 / 0.72); position: relative; aspect-ratio: 16 / 9; width: 100%; border-radius: var(--radius-lg); overflow: hidden; background: #1d1f24 url(/assets/demo/stream.jpg) center / cover; isolation: isolate; user-select: none; container-type: inline-size; }
+.game:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
+.game::before { content: ""; position: absolute; inset: 0; z-index: 1; background: oklch(0 0 0 / 0.32); opacity: 0; transition: opacity var(--dur-pop) var(--ease-out); pointer-events: none; }
+.game.is-open::before { opacity: 1; }
+.game--crop { aspect-ratio: 4 / 3; background-position: 30% 20%; }
+/* A phone-width page can't fit a 16:9 screen's widgets; the demo frame stands taller there. */
+@media (max-width: 600px) { .game:not(.game--crop) { aspect-ratio: 3 / 4; background-position: 35% center; } }
+
+
+/* HUD: the pinned voice roster while playing. Compact avatars, ring on whoever talks, quiet members dimmed. */
+/* Bare over the game: no scrim or background behind it. */
+.go-hud { position: absolute; z-index: 3; left: 0; top: 0; display: grid; gap: 6px; padding: 12px; pointer-events: none; transition: opacity var(--dur-pop) var(--ease-out), translate var(--dur-pop) var(--ease-out); }
+.game.is-open .go-hud, .go-hud[hidden] { opacity: 0; translate: -8px 0; }
+.go-hud.is-row { grid-auto-flow: column; justify-content: start; gap: 8px; }
+.go-mem { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 220px; color: var(--ink); text-shadow: 0 1px 2px oklch(0 0 0 / 0.6); }
+.go-mem.quiet { opacity: 0.62; }
+.go-mem .av { --size: 24px; --bg-ring: oklch(0.15 0.004 260); text-shadow: none; }
+.go-mem b { font-weight: var(--weight-semibold); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.av.speaking { box-shadow: 0 0 0 2px oklch(0.15 0.004 260 / 0.9), 0 0 0 4px var(--online); }
+/* Mute and deafen sit on the avatar's corner as one dark chip; the glyph carries the colour. */
+.go-chip { position: absolute; right: -5px; bottom: -5px; display: grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; corner-shape: round; background: oklch(0.15 0.004 260); box-shadow: 0 0 0 1.5px oklch(0.15 0.004 260); color: var(--danger-ink); }
+.go-chip i.ph-fill { font-size: 10px; }
+:root[data-theme="light"] .go-chip { color: #ff7a8c; }
+/* Names only: the ring wraps the name, marks sit beside it. */
+.go-hud.names-only .av { display: none; }
+.go-hud.names-only .go-mem b { padding: 1px 8px; border-radius: var(--radius-full); }
+.go-hud.names-only .go-mem.talking b { box-shadow: inset 0 0 0 2px var(--online); }
+.go-hud.names-only .go-mem .side { display: inline-flex; color: #ff7a8c; }
+.go-mem .side { display: none; }
+.go-mem .side i { font-size: 14px; }
+.go-hud.avatars-only .go-mem b { display: none; }
+.go-more { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: var(--radius-full); background: oklch(0.15 0.004 260 / 0.72); color: var(--ink); font-size: var(--text-xs); font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; text-shadow: none; }
+
+/* Pinned chat while playing: the last few messages, bare, fading as they age. */
+.go-pinchat { position: absolute; z-index: 3; left: 12px; bottom: 12px; width: min(340px, 42%); display: grid; gap: 4px; pointer-events: none; transition: opacity var(--dur-pop) var(--ease-out); }
+.game.is-open .go-pinchat, .go-pinchat[hidden] { opacity: 0; }
+.go-pinchat p { color: var(--ink); text-shadow: 0 1px 2px oklch(0 0 0 / 0.7); overflow-wrap: anywhere; }
+.go-pinchat p b { font-weight: var(--weight-semibold); margin-right: 6px; }
+.go-pinchat p:nth-last-child(3) { opacity: 0.55; }
+.go-pinchat p:nth-last-child(2) { opacity: 0.8; }
+
+/* Locked toast: where the notification corner says, solid, the app's own surface. */
+.go-toasts { position: absolute; z-index: 4; right: 12px; top: 12px; display: grid; gap: 8px; justify-items: end; width: min(340px, 44%); pointer-events: none; }
+.game.is-open .go-toasts { top: 64px; z-index: 7; }
+.go-toasts .toast { pointer-events: auto; max-width: 100%; animation: go-in 240ms var(--ease-out) backwards; }
+.go-toasts .toast.out { animation: go-out 160ms var(--ease-out) forwards; }
+.go-toasts .toast .av { --size: 28px; --bg-ring: var(--bg-overlay); }
+@keyframes go-in { from { opacity: 0; transform: translateY(-8px) scale(0.97); } }
+@keyframes go-out { to { opacity: 0; transform: scale(0.97); } }
+.toast kbd { font: inherit; }
+
+/* Toolbar: drops in at the top centre when the overlay opens. */
+.go-bar { position: absolute; z-index: 6; left: 50%; top: 12px; translate: -50% -12px; opacity: 0; pointer-events: none; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: var(--radius-lg); background: var(--bg-overlay); box-shadow: var(--shadow-pop); transition: opacity var(--dur-pop) var(--ease-out), translate var(--dur-pop) var(--ease-out); white-space: nowrap; }
+.game.is-open .go-bar { translate: -50% 0; opacity: 1; pointer-events: auto; }
+.go-bar .game-id { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 6px; color: var(--text-strong); font-weight: var(--weight-semibold); }
+.go-bar .game-id img { width: 24px; height: 24px; border-radius: 6px; object-fit: cover; }
+.go-bar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+.go-bar .iconbtn[aria-pressed="true"] { color: var(--text-strong); background: var(--selected); }
+.go-bar .keys { padding: 0 6px 0 2px; color: var(--text-faint); font-size: var(--text-xs); gap: 6px; }
+
+/* Widgets: the app's surfaces over the game, only while open. Drag the header, pull the corner. */
+.go-w { position: absolute; z-index: 5; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: min(220px, calc(100% - 24px)); min-height: 160px; max-width: calc(100% - 24px); max-height: calc(100% - 76px); border-radius: var(--radius-lg); background: var(--bg-overlay); box-shadow: var(--shadow-pop); color: var(--text); overflow: hidden; resize: both; opacity: 0; scale: 0.97; pointer-events: none; transition: opacity var(--dur-pop) var(--ease-out), scale var(--dur-pop) var(--ease-out); }
+.game.is-open .go-w:not([hidden]) { opacity: 1; scale: 1; pointer-events: auto; }
+.go-w[hidden] { display: grid !important; }
+.go-w.is-drag { transition: none; box-shadow: 0 18px 40px oklch(0 0 0 / 0.55), 0 0 0 1px var(--line-strong); }
+.go-w header { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 6px 0 12px; cursor: grab; }
+.go-w.is-drag header { cursor: grabbing; }
+.go-w header > div { flex: 1; min-width: 0; display: grid; line-height: 1.25; }
+.go-w header b { color: var(--text-strong); font-weight: var(--weight-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.go-w header small { color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.go-w header .iconbtn { flex: none; }
+.go-w .pin[aria-pressed="true"] { color: var(--accent-ink); background: var(--accent-soft); }
+.go-w .body { overflow: auto; padding: 0 6px; scrollbar-width: thin; mask-image: linear-gradient(transparent, #000 6px, #000 calc(100% - 10px), transparent); }
+.go-w footer { display: flex; align-items: center; gap: 4px; padding: 6px; }
+
+.go-voice { left: 12px; top: 64px; width: 260px; }
+.go-vrow { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px; border-radius: var(--radius-sm); transition: background var(--dur-hover); }
+.go-vrow:hover { background: var(--hover); }
+.go-vrow .av { --size: 28px; --bg-ring: var(--bg-overlay); }
+.go-vrow .av.speaking { box-shadow: 0 0 0 2px var(--bg-overlay), 0 0 0 4px var(--online); }
+.go-vrow b { flex: 1; min-width: 0; color: var(--text-strong); font-weight: var(--weight-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.go-vrow > i { color: var(--danger-ink); font-size: 16px; }
+.go-voice footer .iconbtn[aria-pressed="true"] { color: var(--danger-ink); background: color-mix(in oklch, var(--danger) 14%, transparent); }
+.go-voice footer .leave { margin-left: auto; color: var(--danger-ink); }
+.go-voice footer .leave:hover { background: var(--danger); color: #fff; }
+
+.go-chat { right: 12px; bottom: 12px; width: 340px; height: 320px; }
+.go-msg { display: flex; gap: 10px; padding: 6px 8px; border-radius: var(--radius-sm); }
+.go-msg:hover { background: var(--hover); }
+.go-msg .av { --size: 28px; }
+.go-msg > div { min-width: 0; }
+.go-msg b { color: var(--text-strong); font-weight: var(--weight-semibold); margin-right: 6px; }
+.go-msg time { color: var(--text-faint); font-size: var(--text-xs); }
+.go-msg p { color: var(--text); overflow-wrap: anywhere; }
+.go-chat footer .input { flex: 1; height: 36px; }
+.go-chat footer .input input { font-size: var(--text-sm); }
+
+/* On this page the shared popover fade stayed at its @starting-style (opacity 0, cause not found); the keyframe rise plays instead. */
+#go-view { position: fixed; transition: none; }
+#go-view:popover-open { animation: rise var(--dur-pop) var(--ease-out) backwards; }
+
+/* Edit hint at the bottom while open */
+.go-hint { position: absolute; z-index: 6; left: 50%; bottom: 12px; translate: -50% 8px; opacity: 0; display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-radius: var(--radius-full); background: oklch(0.15 0.004 260 / 0.72); color: #fff; font-size: var(--text-xs); white-space: nowrap; pointer-events: none; transition: opacity var(--dur-pop) var(--ease-out), translate var(--dur-pop) var(--ease-out); }
+.game.is-open .go-hint { opacity: 1; translate: -50% 0; }
+
+/* View variants and notification gallery */
+.go-variants { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+.go-variants figure { display: grid; gap: 8px; }
+.go-variants figcaption { color: var(--text-muted); font-size: var(--text-xs); }
+.go-variants .go-hud { pointer-events: none; }
+.go-toastset { display: grid; gap: var(--space-3); justify-items: start; max-width: 380px; }
+.go-toastset .toast .av { --size: 28px; --bg-ring: var(--bg-overlay); }
+
+/* Corner picker in settings: the screen, with a dot for each corner. */
+.go-corners { position: relative; width: 88px; height: 52px; border-radius: var(--radius-xs); background: var(--seg-track); flex: none; }
+.go-corners button { position: absolute; width: 28px; height: 18px; border-radius: 5px; background: var(--line-strong); transition: background var(--dur-hover); }
+.go-corners button:hover { background: var(--text-faint); }
+.go-corners button[aria-pressed="true"] { background: var(--accent); }
+.go-corners [data-c="tl"] { left: 4px; top: 4px; } .go-corners [data-c="tr"] { right: 4px; top: 4px; }
+.go-corners [data-c="bl"] { left: 4px; bottom: 4px; } .go-corners [data-c="br"] { right: 4px; bottom: 4px; }
+.go-gamerow img { width: 32px; height: 32px; border-radius: var(--radius-xs); object-fit: cover; flex: none; }
+
+/* A small window sheds the extras first: the hint, then the game's name; the widgets keep the rest. */
+@container (max-width: 560px) {
+  .go-hint, .go-bar .keys, .go-bar .keys + .sep { display: none; }
+  .go-bar .game-id { font-size: 0; gap: 0; padding: 0 4px; }
+  .go-chat { right: 12px; bottom: 12px; left: 12px; width: auto; height: 40%; }
+  .go-voice { height: 40%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .go-bar, .go-hud, .go-w, .go-hint { translate: none !important; scale: none !important; }
+}

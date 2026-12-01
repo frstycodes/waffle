@@ -18,6 +18,7 @@ const PAGES = [
   ["voice.html", "Voice and streams"],
   ["voice-tiles.html", "Voice tiles"],
   ["activities.html", "Activities"],
+  ["game-overlay.html", "Game overlay"],
   ["overlays.html", "Overlays"],
   ["menus.html", "Context menus"],
   ["panels.html", "Panels and views"],
