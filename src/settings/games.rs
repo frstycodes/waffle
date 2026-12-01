@@ -16,19 +16,18 @@ impl Waffle {
     pub(super) fn games_page(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Section> {
         let now = chrono::Utc::now().timestamp_millis();
         let mut card = ui::Card::new(cx);
-        let playing = match &self.games.mine {
-            Some(game) => ui::Item::setting("registered-games", false, cx).child(ui::settings_text(format!("Now playing: {}", game.name), Some("Shown on your profile while Activity status is on"), cx)),
-            None => {
-                let add = ui::Button::new("game-add-it").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Add it!").on_click(cx.listener(|this, _, _, cx| {
-                    let open = this.settings.as_ref().is_some_and(|s| s.adding_game.is_some());
-                    if let Some(view) = &mut this.settings {
-                        view.adding_game = (!open).then(crate::games::addable);
-                    }
-                    // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-                    cx.notify();
-                }));
-                ui::Item::setting("registered-games", false, cx).child(ui::settings_text("No game detected", Some("Not seeing your game?"), cx)).child(add)
+        // Add it! stays offered while a game runs, for a second program the scan doesn't know.
+        let add = ui::Button::new("game-add-it").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Add it!").on_click(cx.listener(|this, _, _, cx| {
+            let open = this.settings.as_ref().is_some_and(|s| s.adding_game.is_some());
+            if let Some(view) = &mut this.settings {
+                view.adding_game = (!open).then(crate::games::addable);
             }
+            // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
+            cx.notify();
+        }));
+        let playing = match &self.games.mine {
+            Some(game) => ui::Item::setting("registered-games", false, cx).child(ui::settings_text(format!("Now playing: {}", game.name), Some("Not your game? Add the one you're playing."), cx)).child(add),
+            None => ui::Item::setting("registered-games", false, cx).child(ui::settings_text("No game detected", Some("Not seeing your game?"), cx)).child(add),
         };
         card = card.child(playing);
         if let Some(programs) = self.settings.as_ref().and_then(|s| s.adding_game.clone()) {
