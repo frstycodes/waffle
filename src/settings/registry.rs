@@ -249,6 +249,7 @@ pub static SETTINGS: &[Setting] = &[
     s("overlay-only-talking", GameOverlay, "Game overlay", "Show only who's talking", Some("Everyone else in voice is counted"), &["overlay", "voice", "speaking", "roster"], Switch(Toggle::OverlayOnlyTalking)),
     s("overlay-corner", GameOverlay, "Notification position", "Notification position", Some("Where toasts land over the game"), &["overlay", "corner", "position", "notification"], Control::Choice(Choice::OverlayCorner)),
     s("overlay-roster", GameOverlay, "Voice roster while playing", "Voice roster while playing", Some("What the pinned voice widget shows of each person"), &["overlay", "voice", "avatar", "names", "roster"], Control::Choice(Choice::OverlayRoster)),
+    s("overlay-voice-scale", GameOverlay, "Voice roster size", "Voice roster size", Some("How big the pinned voice roster draws over the game. Toasts and the open overlay keep their size."), &["overlay", "scale", "size", "zoom", "bigger", "smaller", "roster", "voice"], Custom),
     s("overlay-games", GameOverlay, "Games", "Games", Some("A switch for each game played here"), &["overlay", "game", "per game", "disable"], Custom),
     s("registered-games", ActivityPrivacy, "Registered games", "Registered games", Some("Games detected here, each with its own switch, and Add it! for one that isn't"), &["game", "detect", "detection", "add it", "registered", "playing"], Custom),
 ];

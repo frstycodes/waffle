@@ -223,7 +223,7 @@ fn nearest<const N: usize>(stops: [f32; N], value: f32) -> usize {
 }
 
 // A slider row: title, caption and value over the track, labelled stops under it.
-fn slider_row(setting: &'static Setting, caption: Option<&'static str>, value: String, slider: AnyElement, marks: Div, line: bool, cx: &mut Context<Waffle>) -> Stateful<Div> {
+pub(super) fn slider_row(setting: &'static Setting, caption: Option<&'static str>, value: String, slider: AnyElement, marks: Div, line: bool, cx: &mut Context<Waffle>) -> Stateful<Div> {
     let caption = caption.or(setting.caption).unwrap_or_default();
     stack_row(setting.id, line, cx).child(numbered(setting.title, caption, &value, cx)).child(slider).child(marks)
 }
@@ -237,7 +237,7 @@ fn value_marks<T: std::fmt::Display>(values: &[T], unit: &str, at: usize, cx: &m
     marks(values.iter().enumerate().map(|(i, v)| (SharedString::from(format!("{v}{unit}")), i == at)), cx)
 }
 
-fn marks(labels: impl IntoIterator<Item = (SharedString, bool)>, cx: &mut Context<Waffle>) -> Div {
+pub(super) fn marks(labels: impl IntoIterator<Item = (SharedString, bool)>, cx: &mut Context<Waffle>) -> Div {
     let (muted, on) = (palette::muted(cx), palette::accent_ink(cx));
     ui::row().items_stretch().justify_between().text_size(ui::TEXT_XS).text_color(muted).children(
         labels.into_iter().map(|(label, chosen)| div().when(chosen, |d| d.text_color(on).font_weight(FontWeight::SEMIBOLD)).child(label)),

@@ -39,6 +39,8 @@ pub struct OverlayPrefs {
     pub roster: RosterView,
     // Only who's talking shows while playing; everyone else is counted.
     pub only_talking: bool,
+    // How big the pinned roster draws, VOICE_SCALE_MIN to VOICE_SCALE_MAX; the rest of the overlay keeps its size.
+    pub voice_scale: f32,
     pub pin_voice: bool,
     pub pin_chat: bool,
     // Games the overlay stays off for, by application id (or path, for an added program).
@@ -50,9 +52,12 @@ pub struct OverlayPrefs {
 
 impl Default for OverlayPrefs {
     fn default() -> Self {
-        Self { enabled: true, chat_toasts: true, corner: Corner::TopRight, roster: RosterView::Both, only_talking: false, pin_voice: true, pin_chat: false, off: Vec::new(), voice_at: None, chat_at: None }
+        Self { enabled: true, chat_toasts: true, corner: Corner::TopRight, roster: RosterView::Both, only_talking: false, voice_scale: 1., pin_voice: true, pin_chat: false, off: Vec::new(), voice_at: None, chat_at: None }
     }
 }
+
+pub const VOICE_SCALE_MIN: f32 = 0.5;
+pub const VOICE_SCALE_MAX: f32 = 2.;
 
 // Where toasts land over the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

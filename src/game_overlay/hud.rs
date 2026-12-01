@@ -9,7 +9,11 @@ use crate::{palette::stage, ui::prelude::*};
 const ROSTER_CAP: usize = 6;
 // A quiet member dims so the talkers stand out.
 const QUIET: f32 = 0.62;
+// The roster's sizes at 100%; the Voice roster size setting multiplies them.
 const NAME_MAX: f32 = 220.;
+const ROW_GAP: f32 = 6.;
+const FACE_GAP: f32 = 8.;
+const NAME_PAD: f32 = 8.;
 const PINNED_WIDTH: f32 = 340.;
 const TOAST_WIDTH: f32 = 340.;
 // Toasts in a top corner sit under the toolbar while the overlay is open.
@@ -18,7 +22,8 @@ const UNDER_TOOLBAR: f32 = 64.;
 impl GameOverlay {
     pub(super) fn locked_layers(&self, cx: &App) -> Vec<AnyElement> {
         let prefs = &self.snap.prefs;
-        let roster = self.snap.voice.as_ref().filter(|_| prefs.pin_voice).map(|voice| roster(voice, prefs.roster, prefs.only_talking, cx));
+        let scale = prefs.voice_scale.clamp(super::VOICE_SCALE_MIN, super::VOICE_SCALE_MAX);
+        let roster = self.snap.voice.as_ref().filter(|_| prefs.pin_voice).map(|voice| roster(voice, prefs.roster, prefs.only_talking, scale, cx));
         let chat = (prefs.pin_chat && !self.snap.chat.is_empty()).then(|| pinned_chat(&self.snap.chat));
         roster.into_iter().chain(chat).collect()
     }
@@ -79,16 +84,17 @@ impl GameOverlay {
 }
 
 // Who's in voice, top left: speakers ringed, quiet members dimmed, mute and deafen on the avatar's corner.
-fn roster(voice: &Voice, view: RosterView, only_talking: bool, cx: &App) -> AnyElement {
+fn roster(voice: &Voice, view: RosterView, only_talking: bool, scale: f32, cx: &App) -> AnyElement {
     let (members, hidden) = shown(&voice.members, only_talking);
-    let more = (hidden > 0).then(|| ui::Badge::new(format!("+{hidden}")).variant(ui::BadgeVariant::Secondary));
+    let more = (hidden > 0).then(|| ui::Badge::new(format!("+{hidden}")).variant(ui::BadgeVariant::Secondary).text_size(ui::TEXT_XS * scale));
     ui::col()
         .absolute()
         .top_0()
         .left_0()
         .p_3()
-        .gap_1p5()
-        .children(members.into_iter().map(|m| member_row(m, view, cx)))
+        .gap(px(ROW_GAP * scale))
+        .text_size(ui::TEXT_SM * scale)
+        .children(members.into_iter().map(|m| member_row(m, view, scale, cx)))
         .children(more)
         .into_any_element()
 }
@@ -110,10 +116,10 @@ fn shown(members: &[Member], only_talking: bool) -> (Vec<&Member>, usize) {
     (order, hidden)
 }
 
-fn member_row(m: &Member, view: RosterView, cx: &App) -> AnyElement {
-    let face = (view != RosterView::Names).then(|| face(m, cx));
-    let name = (view != RosterView::Avatars).then(|| name(m, view == RosterView::Names, cx));
-    ui::row().gap_2().max_w(px(NAME_MAX)).when(!m.talking, |r| r.opacity(QUIET)).children(face).children(name).into_any_element()
+fn member_row(m: &Member, view: RosterView, scale: f32, cx: &App) -> AnyElement {
+    let face = (view != RosterView::Names).then(|| face(m, ui::AVATAR_MD * scale, cx));
+    let name = (view != RosterView::Avatars).then(|| name(m, view == RosterView::Names, scale, cx));
+    ui::row().gap(px(FACE_GAP * scale)).max_w(px(NAME_MAX * scale)).when(!m.talking, |r| r.opacity(QUIET)).children(face).children(name).into_any_element()
 }
 
 fn off_glyph(m: &Member) -> Option<Glyph> {
@@ -124,25 +130,25 @@ fn off_glyph(m: &Member) -> Option<Glyph> {
     }
 }
 
-fn face(m: &Member, cx: &App) -> AnyElement {
-    let avatar = ui::Avatar::new(m.avatar.clone(), ui::AVATAR_MD);
-    let mut face = ui::badged(avatar, ui::AVATAR_MD, ui::Shape::Round, stage::bg());
+fn face(m: &Member, size: f32, cx: &App) -> AnyElement {
+    let avatar = ui::Avatar::new(m.avatar.clone(), size);
+    let mut face = ui::badged(avatar, size, ui::Shape::Round, stage::bg());
     if let Some(glyph) = off_glyph(m) {
         face = face.icon(ui::Spot::BottomRight, Icon::new(glyph), ui::MarkFill::Solid(palette::danger()));
     }
-    let ring = m.talking.then(|| ui::speaking_ring(ui::AVATAR_MD, palette::status_in(crate::discord::Status::Online, cx)));
-    div().relative().flex_none().size(px(ui::AVATAR_MD)).child(face).children(ring).into_any_element()
+    let ring = m.talking.then(|| ui::speaking_ring(size, palette::status_in(crate::discord::Status::Online, cx)));
+    div().relative().flex_none().size(px(size)).child(face).children(ring).into_any_element()
 }
 
 // With avatars hidden, the ring wraps the name and the mute mark sits beside it.
-fn name(m: &Member, ringed: bool, cx: &App) -> AnyElement {
+fn name(m: &Member, ringed: bool, scale: f32, cx: &App) -> AnyElement {
     let label = ui::line(m.name.clone()).text_color(stage::strong()).font_weight(gpui_kit::FontWeight::SEMIBOLD);
     if !ringed {
         return label.flex_1().into_any_element();
     }
     let online = palette::status_in(crate::discord::Status::Online, cx);
-    let pill = label.px_2().rounded_full().border_2().border_color(if m.talking { online } else { transparent_black() });
-    let mark = off_glyph(m).map(|g| Icon::new(g).size(ui::ICON_MD).text_color(palette::danger_ink(cx)));
+    let pill = label.px(px(NAME_PAD * scale)).rounded_full().border_2().border_color(if m.talking { online } else { transparent_black() });
+    let mark = off_glyph(m).map(|g| Icon::new(g).size(ui::ICON_MD * scale).text_color(palette::danger_ink(cx)));
     ui::row().gap_1().min_w_0().child(pill).children(mark).into_any_element()
 }
 

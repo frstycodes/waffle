@@ -147,6 +147,14 @@
         </div>
       </div>
       <div class="set-group">
+        <h5>Voice roster size</h5>
+        <div class="set-card">
+          <div class="set-row" style="display: grid; gap: var(--space-2)"><div class="t"><b>Voice roster size <span class="muted" id="go-scale-v">100%</span></b><span>How big the pinned voice roster draws over the game. Toasts and the open overlay keep their size.</span></div>
+            <input class="range" id="go-scale" type="range" min="50" max="200" value="100" aria-label="Voice roster size">
+          </div>
+        </div>
+      </div>
+      <div class="set-group">
         <h5>Games</h5>
         <div class="set-card">
           <button class="set-row choice go-gamerow"><img src="/assets/demo/stream.jpg" alt=""><div class="t"><b>Skyreach</b><span>Played 2 hours ago</span></div><span class="switch" role="switch" aria-checked="true"></span></button>
@@ -317,6 +325,13 @@ $("#go-call").onclick = () => toast("call");
 toast("hint");
 $("#toastset").innerHTML = ["message", "call", "live", "hint"].map(k => TOASTS[k]()).join("");
 paintAvatars($("#toastset"));
+
+// Voice roster size: any value, the pinned roster alone.
+$("#go-scale").addEventListener("input", e => {
+  const v = +e.target.value;
+  $("#go-scale-v").textContent = v + "%";
+  for (const h of [hud, ...$$("[data-demo]")]) h.style.zoom = v / 100;
+});
 
 // Notification corner
 $(".go-corners").addEventListener("click", e => {
