@@ -371,10 +371,16 @@ fn choice_text(title: impl IntoElement, detail: Option<SharedString>, cx: &App) 
         .when_some(detail, |d, detail| d.child(div().text_size(px(12.)).text_color(palette::muted(cx)).child(detail)))
 }
 
-// Speaking: a gap in the surface's colour, then the ring in presence green (never the accent).
-pub fn speaking_ring(ring: Hsla) -> Vec<BoxShadow> {
-    vec![shadow(palette::status(crate::discord::Status::Online), 0., 0., 0., 4., false), shadow(ring, 0., 0., 0., 2., false)]
+// Speaking: a 2px ring in `color` (presence green; the accent while a soundboard sound plays) 1px clear of a face
+// `size` across, its gap left clear so it reads over any surface, a sidebar's material included. Lay it over the
+// face inside a relative parent.
+// Keywords: speaking ring, talking, voice, avatar ring, soundboard
+pub fn speaking_ring(size: f32, color: Hsla) -> Div {
+    div().absolute().top(px(-SPEAKING_CLEARANCE)).left(px(-SPEAKING_CLEARANCE)).size(px(size + 2. * SPEAKING_CLEARANCE)).rounded_full().border_2().border_color(color)
 }
+
+// How far a speaking ring's outer edge sits from the face: its 2px stroke and a 1px clear gap.
+const SPEAKING_CLEARANCE: f32 = 3.;
 
 // Overlapping avatars, each ringed in `ring` (the surface colour) so they read apart.
 fn avatar_stack(urls: impl IntoIterator<Item = String>, size: f32, ring: Hsla) -> Div {

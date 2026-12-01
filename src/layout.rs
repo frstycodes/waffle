@@ -97,7 +97,7 @@ impl Waffle {
             return root.child(video).into_any_element();
         }
         self.sync_activity_frame(cx);
-        if self.call_fullscreen && self.call_view
+        if self.call_fullscreen && self.call_view && self.stage_ui.popout.is_none()
             && let Some(call) = self.render_call_with_chat(window, cx)
         {
             let (overlays, call_overlays) = (self.overlays(cx), self.render_call_overlays(window, cx));
@@ -118,8 +118,10 @@ impl Waffle {
             body.child(self.above_game(nav)).child(main)
         };
         // Anything drawn over the chat pauses its GIFs (the GIF layer paints above the whole app).
-        let (overlays, call_overlays) = (self.overlays(cx), self.render_call_overlays(window, cx));
-        let (menu, dialog) = (self.render_menu(window, cx), self.render_dialog(window, cx).or_else(|| self.render_create_channel(window, cx)).or_else(|| self.render_create_server(window, cx)).or_else(|| self.render_invite(window, cx)).or_else(|| self.render_stage_topic(window, cx)).or_else(|| self.render_modify_attachment(window, cx)).or_else(|| self.render_notification_settings(window, cx)).or_else(|| self.render_new_post(window, cx)));
+        // While the popped-out stage's window is in front, it draws the menus and call popovers its controls open.
+        let here = !self.call_popout_active(cx);
+        let (overlays, call_overlays) = (self.overlays(cx), if here { self.render_call_overlays(window, cx) } else { Vec::new() });
+        let (menu, dialog) = (here.then(|| self.render_menu(window, cx)).flatten(), self.render_dialog(window, cx).or_else(|| self.render_create_channel(window, cx)).or_else(|| self.render_create_server(window, cx)).or_else(|| self.render_invite(window, cx)).or_else(|| self.render_stage_topic(window, cx)).or_else(|| self.render_modify_attachment(window, cx)).or_else(|| self.render_notification_settings(window, cx)).or_else(|| self.render_new_post(window, cx)));
         let (viewer, settings) = (self.viewer_overlay(window, cx), self.render_settings(window, cx));
         let channel_settings = self.render_channel_settings(window, cx);
         let server_settings = self.render_server_settings(window, cx);

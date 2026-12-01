@@ -23,6 +23,8 @@ use crate::{
 };
 
 const USER_ROW: f32 = 40.;
+// Your face in the panel.
+const PANEL_FACE: f32 = 32.;
 // The user area's narrow controls: its chevrons' and buttons' height.
 const ME_CONTROL: f32 = 30.;
 // Discord's "You are currently muted!": up for 2.5s when you talk while muted, at most every 2 minutes.
@@ -92,12 +94,18 @@ impl Waffle {
             true => Some(discord::Mark::Streaming),
             false => self.my_mark().map(Into::into),
         };
-        let speaking = !muted && self.call.is_some() && self.speaking(&me.id);
-        let face = match animate {
-            true => playing_avatar("me", &me.avatar, me.decoration.as_deref(), 32., mark, ring),
-            false => decorated_avatar(&me.avatar, me.decoration.as_deref(), 32., mark, ring),
+        // Speaking rings your face as it rings your row in the voice channel; your soundboard sound takes the accent.
+        let ring_color = match (self.call.is_some(), self.soundboard_playing(&me.id), !muted && self.speaking(&me.id)) {
+            (true, true, _) => Some(palette::accent()),
+            (true, false, true) => Some(palette::status_in(discord::Status::Online, cx)),
+            _ => None,
         };
-        let face = div().flex_none().rounded_full().when(speaking, |d| d.shadow(ui::speaking_ring(card))).child(face.morph("me-presence"));
+        let face = match animate {
+            true => playing_avatar("me", &me.avatar, me.decoration.as_deref(), PANEL_FACE, mark, ring),
+            false => decorated_avatar(&me.avatar, me.decoration.as_deref(), PANEL_FACE, mark, ring),
+        };
+        // The ring goes under the face, so the status badge (cut out in the panel's colour) sits over it.
+        let face = div().relative().flex_none().children(ring_color.map(|color| ui::speaking_ring(PANEL_FACE, color))).child(face.morph("me-presence"));
         let username = if me.username.is_empty() { me.name.clone() } else { me.username.clone() };
         let second = ui::hover_roll("me-roll", self.my_status_line(&me, cx), ui::line(username), hovered, ui::LINE_XS, window, cx);
         let who = ui::Item::new("me", me.name.clone(), cx)

@@ -646,7 +646,6 @@ _A mark on a face's or control's corner: ui::badged with a Spot (it places the m
 - `src/sidebar/rail.rs` — ui::badged marks a face's corner; this is the folder's tinted backdrop behind its servers.
 - `src/sidebar/tiles.rs` — ui::badged marks a face's corner; this ring surrounds the whole tile.
 - `src/sidebar/voice.rs` — ui::media_label is a label over media; this is a hover scrim over the thumbnail holding the watch button.
-- `src/sidebar/voice.rs` — ui::speaking_ring cuts its gap in the surface colour; this one leaves the gap clear over the sidebar's material.
 - `src/soundboard/picker.rs` — ui::PopoverContent::new lacks an in-picker popover card anchored under the speaker
 - `src/stickers.rs` — ui::badged hangs a mark past a tile's corner; this play mark sits 4px inside the cell's
 - `src/user_panel.rs` — ui::PopoverContent::new adds a ring and shadow this docked card doesn't draw

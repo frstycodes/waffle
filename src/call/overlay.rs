@@ -12,10 +12,10 @@ const FADE_FOOT_COMPACT: f32 = 40.;
 const FADE_HEAD: f32 = 44.;
 const FADE_INK: f32 = 0.65;
 const FADE_HOLD: f32 = 0.5;
-// From this width Stop Watching carries its label; narrower, its glyph alone.
+// From this width the name line also names the app being shared, and our stream its quality.
 const LABELLED_FROM: f32 = 320.;
-// What a status mark keeps behind it once the name beside it has faded with the chrome.
-const MARK_DISC: f32 = 0.56;
+// Our stream's quality chip, on the overlay black.
+const QUALITY_FILL: f32 = 0.56;
 // The wave beside "Connecting…", as tall as the name's capitals.
 const CONNECTING_WAVE: f32 = 12.;
 // A bare button under the pointer.
@@ -58,16 +58,16 @@ impl Waffle {
         if o.picture {
             let foot = if compact { FADE_FOOT_COMPACT } else { FADE_FOOT };
             let ink = gpui_kit::black().opacity(FADE_INK);
-            layers.push(ui::edge_fade(false, foot, ink, FADE_HOLD).squircle(o.radius).opacity(o.shown).into_any_element());
+                        layers.push(ui::edge_fade(false, foot, ink, FADE_HOLD).squircle(o.radius).opacity(o.shown).into_any_element());
             if !compact {
                 layers.push(ui::edge_fade(true, FADE_HEAD, ink, FADE_HOLD).squircle(o.radius).opacity(0.).group_hover(o.group.clone(), |s| s.opacity(1.)).into_any_element());
             }
         }
         if o.w <= NO_FOOT {
-            layers.extend(self.status_marks(o, true).map(|marks| ui::row().absolute().left_1().bottom_1().child(marks).into_any_element()));
+            layers.extend(self.status_marks(o).map(|marks| ui::row().absolute().left_1().bottom_1().child(marks).into_any_element()));
             return layers;
         }
-        let lead = ui::row().min_w_0().gap_1p5().children(self.status_marks(o, o.shown < 1.)).child(self.name_line(o).opacity(o.shown));
+        let lead = ui::row().min_w_0().gap_1p5().children(self.status_marks(o)).child(self.name_line(o).opacity(o.shown));
         let foot = ui::row().absolute().justify_between().gap_1().child(lead);
         let foot = match compact {
             true => foot.left_2().right_2().bottom_1().h_6(),
@@ -80,9 +80,8 @@ impl Waffle {
         layers
     }
 
-    // Muted, deafened, muted by us, a connection issue: shown whatever the chrome does, on a disc once the
-    // fade behind them is gone.
-    fn status_marks(&self, o: &Overlay, disc: bool) -> Option<Div> {
+    // Muted, deafened, muted by us, a connection issue: shown whatever the chrome does, the same at rest and hovered.
+    fn status_marks(&self, o: &Overlay) -> Option<Div> {
         let size = if o.w <= COMPACT { ui::ICON_SM } else { ui::ICON_MD };
         let mark = o.mark.map(|m| match m {
             Mark::ServerMuted => ui::row().size_5().flex_none().justify_center().rounded_full().bg(palette::danger()).child(Icon::new(Glyph::MicOff).size(ui::ICON_XS).text_color(gpui_kit::white())),
@@ -95,7 +94,7 @@ impl Waffle {
             return None;
         }
         let marks = ui::row().flex_none().gap_1().children(mark).children(local).children(issue);
-        Some(if disc { marks.p_1().rounded_full().bg(gpui_kit::black().opacity(MARK_DISC)) } else { marks })
+        Some(marks)
     }
 
     // LIVE, the name (with "(you)", or "Your stream"), the app they're sharing, Mod, and our stream's quality.
@@ -108,7 +107,7 @@ impl Waffle {
             _ => o.name.clone(),
         };
         let you = o.me && !o.is_stream && !o.connecting;
-        let quality = (o.is_stream && o.me && roomy).then(|| ui::Badge::new(quality_label(self.prefs.stream_resolution, self.prefs.stream_fps)).colors(gpui_kit::black().opacity(MARK_DISC), stage::text()));
+        let quality = (o.is_stream && o.me && roomy).then(|| ui::Badge::new(quality_label(self.prefs.stream_resolution, self.prefs.stream_fps)).colors(gpui_kit::black().opacity(QUALITY_FILL), stage::text()));
         let moderator = o.moderator.then(|| ui::Badge::new("Mod").icon(Glyph::Shield).colors(palette::accent().opacity(0.2), palette::accent()));
         ui::row()
             .min_w_0()
@@ -142,24 +141,14 @@ impl Waffle {
         ui::row().flex_none().gap_0p5().opacity(0.).group_hover(o.group.clone(), |s| s.opacity(1.)).children(action).child(self.tile_options(&o.user_id, o.is_stream, cx))
     }
 
-    // Top right: who's watching a stream, always; on hover Pop Out on a picture we could pop out, and stopping it.
+    // Top right: who's watching a stream, always; on hover, stopping it.
     fn head_actions(&self, o: &Overlay, cx: &mut Context<Self>) -> Div {
         let viewers = if o.is_stream { self.viewers(&o.user_id) } else { Vec::new() };
         let viewers = (!viewers.is_empty()).then(|| div().pr_1p5().child(viewer_chip(viewers, &o.user_id)));
-        let poppable = o.picture && !o.me && (!o.is_stream || o.watching);
-        let key = if o.is_stream { format!("stream:{}", o.user_id) } else { format!("user:{}", o.user_id) };
-        let pop = poppable.then(|| {
-            bare_button(SharedString::from(format!("tile-pop-{key}")), Glyph::Open, "Pop Out").on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.pop_out_feed(&key, cx);
-            }))
-        });
         let streamer = o.user_id.clone();
         let stop = match (o.is_stream, o.me) {
             (true, false) if o.watching => {
-                let button = bare_button(SharedString::from(format!("tile-stop-{streamer}")), Glyph::ScreenOff, "Stop Watching");
-                let button = if o.w >= LABELLED_FROM { button.size(ui::ButtonSize::Sm).child("Stop Watching") } else { button };
-                Some(button.on_click(cx.listener(move |this, _, _, cx| {
+                Some(bare_button(SharedString::from(format!("tile-stop-{streamer}")), Glyph::ScreenOff, "Stop Watching").on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.unwatch_stream(&streamer, cx);
                 })))
@@ -170,7 +159,7 @@ impl Waffle {
             }))),
             _ => None,
         };
-        let hover = ui::row().gap_0p5().opacity(0.).group_hover(o.group.clone(), |s| s.opacity(1.)).children(pop).children(stop);
+        let hover = ui::row().gap_0p5().opacity(0.).group_hover(o.group.clone(), |s| s.opacity(1.)).children(stop);
         ui::row().absolute().top_1().right_1().h_8().children(viewers).child(hover)
     }
 }
@@ -180,3 +169,4 @@ pub(super) fn bare_button(id: SharedString, glyph: Glyph, tip: &'static str) -> 
     let scope = ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: stage::wash(BARE_HOVER), ink: gpui_kit::white(), ink_hover: gpui_kit::white() };
     ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).scope(scope).icon(glyph).tooltip_text(tip)
 }
+

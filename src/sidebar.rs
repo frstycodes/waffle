@@ -79,11 +79,8 @@ const AUDIENCE_INDENT: f32 = 37.;
 // A thread row's indent, and the 1.5px line of its branch or a drop slot's outline.
 const THREAD_INDENT: f32 = 34.;
 const THICK_LINE: f32 = 1.5;
-// A speaking ring sits this far clear of an avatar, and the avatar's own size in a voice row.
-const RING_CLEARANCE: f32 = 3.;
+// An avatar's size in a voice row.
 const VOICE_AVATAR: f32 = 24.;
-// The speaking ring around it, `RING_CLEARANCE` out on every side.
-const VOICE_RING: f32 = 30.;
 
 
 // Hover and state changes: --dur-hover on --ease-out.

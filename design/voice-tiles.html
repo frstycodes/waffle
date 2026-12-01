@@ -44,7 +44,7 @@
   @media (max-width: 900px) { .case { grid-template-columns: minmax(0, 1fr); } }
 
   /* The stage is dark in both themes (palette::stage reads the dark tokens), so every tile sits on its own dark bed. */
-  .bed, .scene { --s-bg: #0A0B0D; --s-ended: #111213; --s-dock: #17181A; --s-pop: #26282A; --s-strong: #F3F5F8; --s-text: #D4D8DD; --s-muted: #A0A5AC; --s-faint: #8B8F97;
+  .bed, .scene { --s-bg: #000; --s-ended: #111213; --s-dock: #17181A; --s-pop: #26282A; --s-strong: #F3F5F8; --s-text: #D4D8DD; --s-muted: #A0A5AC; --s-faint: #8B8F97;
          --s-online: #3EC87D; --s-idle: #F2B036; --s-red: #C21F3A; --s-red-ink: #FF7A8C; --s-honey: #EFA831; --s-honey-ink: #2A1C00; --s-wash: 255 255 255;
          padding: 12px; border-radius: var(--radius-md); corner-shape: superellipse(1.4); background: var(--s-bg); font: 500 14px/1.25 var(--font-ui); color: var(--s-strong); min-width: 0; max-width: 100%; box-sizing: border-box; }
   .tile { --w: 248px; position: relative; width: var(--w); max-width: 100%; aspect-ratio: 16 / 9; border-radius: 20px; corner-shape: superellipse(1.4); overflow: hidden; display: grid; place-items: center; background: var(--fill, oklch(0.24 0.02 var(--h, 30))); cursor: pointer; flex: none; isolation: isolate; }
@@ -194,7 +194,7 @@
   @media (prefers-reduced-motion: reduce) { .p .spin { animation-duration: 3s; } }
 
   /* Scenes: a stage drawn at a fixed size */
-  .scene { position: relative; width: 100%; height: 360px; border-radius: var(--radius-md); corner-shape: superellipse(1.4); overflow: hidden; background: #0A0B0D; color: #F3F5F8; font: 500 14px/1.25 var(--font-ui); }
+  .scene { position: relative; width: 100%; height: 360px; border-radius: var(--radius-md); corner-shape: superellipse(1.4); overflow: hidden; background: #000; color: #F3F5F8; font: 500 14px/1.25 var(--font-ui); }
   .scene .big { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); --w: 340px; }
   /* Proposed: the focused tile fills the stage edge to edge, square, down to the strip when it shows. */
   .scene .p.big { left: 0; top: 0; transform: none; width: 100%; max-width: none; height: 100%; aspect-ratio: auto; border-radius: 0; }
@@ -241,8 +241,7 @@
     <li id="c2"><b>Server mute reads apart from self mute.</b> Both are the same coral mic today. Proposed: self mute keeps the coral glyph; server mute is a solid red disc.</li>
     <li id="c3"><b>Moderator is a labelled chip.</b> A "Mod" chip after the name, kept when a long name truncates.</li>
     <li id="c4"><b>LIVE joins the name chip.</b> On every stream tile, watched or not, yours included. The viewers chip stays top right, as today.</li>
-    <li id="c5"><b>Pop Out on hover, top right.</b> On any video you could pop out (someone's camera, a stream you watch). Today it's only in Options.</li>
-    <li id="c6"><b>Stopping is a labelled button, top right on hover.</b> Stop Watching on a watched stream; Stop Streaming, in red, on yours; both with the app's own stop icon, the one PiP uses. Today both live only in the menu.</li>
+        <li id="c6"><b>Stopping is a labelled button, top right on hover.</b> Stop Watching on a watched stream; Stop Streaming, in red, on yours; both with the app's own stop icon, the one PiP uses. Today both live only in the menu.</li>
     <li id="c7"><b>Hover controls otherwise stay as today.</b> Options bottom right, with the tile's one action beside it: Mute on a watched stream, Turn Off Camera on yours, Hide Preview on your stream. Volume stays in the menu.</li>
     <li id="c8"><b>Reconnecting and paused streams keep their last frame.</b> Blurred and grey behind the message, instead of a black card.</li>
     <li id="c9"><b>Ended streams too.</b> The frozen frame, "Rafa stopped sharing Figma" and Close Stream.</li>
@@ -252,6 +251,7 @@
     <li id="c13"><b>Speaking ring is thinner.</b> 2px over a 1px shade instead of 3px over 1px.</li>
     <li id="c14"><b>The alone stage leads with spot art.</b> Your tile, spot art (to generate), "No one's around" and Invite to Voice as the primary action.</li>
     <li id="c15"><b>Fades instead of chips.</b> Camera and stream tiles get a bottom fade, 0 to 65% black over 56px (40px on strip tiles), holding 65% from halfway down, that comes and goes with the stage chrome, and a top fade on hover. The name and buttons sit on them bare, on one 12px edge (8px on strip tiles). Voice-only tiles have no fade and no chip: the name sits on the avatar colour. Idle, the fade goes and the mute mark keeps a small disc. LIVE, viewers, Mod, quality and Stop Streaming keep their fills. Flip "Pictures" (bottom right) to see it over bright and busy video.</li>
+    <li id="c16"><b>Pop Out the whole stage.</b> A Pop Out button in the control bar, left of Full Screen, moves the call (stage, header, control bar and the menus they open) into a window of its own, as Discord's does; the main window shows "Your call is popped out" with Pop In, and closing the window brings it back.</li>
   </ol>
   <p class="src">Kept as today, from round 1: hover Options bottom right, volume in the menu, portrait phones on black bars, an unwatched stream's 15% preview with Watch Stream, the focused strip tile's scrim and glyph.</p>
 </section>
@@ -320,7 +320,7 @@
     </article>
 
     <article class="case">
-      <header><h3>Hovered: pop out and focus</h3><p><span class="ref">5</span> Pop out top right on hover; Options stays bottom right.</p></header>
+      <header><h3>Hovered: pop out and focus</h3><p>Options bottom right, as before; Pop Out was dropped.</p></header>
       <div class="side"><span>Current</span><div class="bed tiles">
         <div class="cap"><div class="tile c hov" style="--h:200"><span class="cam"></span><div class="foot"><div class="chip"><span>Jun</span></div><div class="obs"><span class="ob"><i class="ph-bold ph-dots-three"></i></span></div></div><span class="rg"></span></div><small>Hovered (pop out is in Options)</small></div>
       </div></div>
@@ -341,7 +341,7 @@
     </article>
 
     <article class="case">
-      <header><h3>Watching, hovered</h3><p><span class="ref">4</span> <span class="ref">5</span> <span class="ref">6</span> Viewers stay top right; on hover Pop out and Stop Watching join them. Mute and Options stay bottom right.</p></header>
+      <header><h3>Watching, hovered</h3><p><span class="ref">4</span> <span class="ref">6</span> Viewers stay top right; on hover Stop Watching joins them. Mute and Options stay bottom right. A focused stream draws none of this: the header names it, the bar acts on it.</p></header>
       <div class="side"><span>Current</span><div class="bed tiles">
         <div class="cap"><div class="tile c hov" style="--h:250;--fill:#000;--w:352px"><span class="shot" style="--h:250"></span><div class="tr"><span class="viewers"><i class="ph-bold ph-eye"></i><span class="av" style="--h:20">M</span><span class="av" style="--h:200">J</span></span><span class="live">LIVE</span></div><div class="foot"><div class="chip"><i class="ph-fill ph-monitor"></i><span>Rafa · Figma</span></div><div class="obs"><span class="ob"><i class="ph-fill ph-speaker-high"></i></span><span class="ob"><i class="ph-bold ph-dots-three"></i></span></div></div><span class="rg"></span></div><small>Watching, hovered</small></div>
       </div></div>
@@ -506,12 +506,11 @@
     return `<div class="obs">${extra}${btn("dots-three", "Options")}</div>`;
   }
 
-  // Top right: who's watching at rest; on hover, Pop out and stopping.
+  // Top right: who's watching at rest; on hover, stopping.
   function topRight(t) {
     const stream = t.kind === "stream" && t.state !== "reconnecting" && t.state !== "paused";
     const viewers = stream && t.viewers ? `<span class="viewers"><i class="ph-bold ph-eye" aria-hidden="true"></i>${t.viewers.map((h, i) => av(h, "MJTRK"[i])).join("")}</span>` : "";
-    const video = (t.kind === "cam" || t.kind === "portrait") && !t.you || stream && t.watched;
-    const hover = (t.minimize ? btn("minus", "Minimize") : "") + (video ? btn("picture-in-picture", "Pop Out") : "") + (stream && t.watched ? btn("off", "Stop Watching", t.roomy ? "lbl" : "") : "") + (stream && t.mine ? btn("off", "Stop Streaming", "lbl danger") : "");
+    const hover = (t.minimize ? btn("minus", "Minimize") : "") + (stream && t.watched ? btn("off", "Stop Watching") : "") + (stream && t.mine ? btn("off", "Stop Streaming", "lbl danger") : "");
     return viewers || hover ? `<div class="tr">${viewers}${hover}</div>` : "";
   }
 
@@ -528,6 +527,8 @@
     const foot = chipHtml || (!tiny && !t.compact) ? `<div class="foot"><div class="lead">${chipHtml}${t.quality ? `<span class="quality">${t.quality}</span>` : ""}</div>${t.compact ? "" : bottomButtons(t)}</div>` : "";
     const sel = t.focused ? `<span class="sel"><i class="ph-fill ph-${t.kind === "stream" ? "monitor" : "video-camera"}" aria-hidden="true"></i></span>` : "";
     const fades = video ? '<span class="fade-t"></span><span class="fade-b"></span>' : "";
+    // A focused tile draws nothing over its picture: the stage header names it, the bar and the right-click menu act on it.
+    if (t.bare) return `<div class="${cls}" style="${style}">${face(t)}<span class="rg"></span></div>`;
     return `<div class="${cls}" style="${style}">${face(t)}${fades}${t.compact && !t.minimize ? "" : topRight(t)}${foot}${sel}<span class="rg"></span></div>`;
   }
   const cap = (t) => `<div class="cap">${tile(t)}<small>${t.cap}</small></div>`;
@@ -540,7 +541,7 @@
     mod: [{ kind: "voice", name: "Ana Lucía Fernández-Whitmore", h: 330, mod: 1, cap: "Moderator: labelled chip, kept when the name truncates" }],
     hover: [{ kind: "voice", name: "Jun", h: 200, hov: 1, cap: "Hovered" }],
     cam: [{ kind: "cam", name: "Jun", h: 200, speak: 1, cap: "Landscape, speaking" }, { kind: "portrait", name: "Mira", h: 30, mark: "mute", cap: "Portrait phone" }],
-    camhover: [{ kind: "cam", name: "Jun", h: 200, hov: 1, cap: "Hovered: Pop Out top right" }],
+    camhover: [{ kind: "cam", name: "Jun", h: 200, hov: 1, cap: "Hovered" }],
     notwatch: [{ ...rafa, viewers: [20, 200], cap: "Not watching" }],
     watching: [{ ...rafa, watched: 1, hov: 1, w: "352px", viewers: [20, 200, 110], cap: "Watching, hovered" }, { ...rafa, watched: 1, hov: 1, viewers: [20, 200, 110], cap: "At 320px and under: Stop Watching goes icon-only, the name drops the app" }],
     loading: [{ ...rafa, watched: 1, state: "reconnecting", cap: "Reconnecting, last frame behind" }, { ...rafa, watched: 1, state: "paused", cap: "Paused" }],
@@ -552,8 +553,8 @@
   const dock = `<div class="dock"><span><i class="ph-fill ph-microphone"></i></span><span><i class="ph-fill ph-video-camera"></i></span><span><i class="ph-fill ph-monitor-arrow-up"></i></span><span class="leave"><i class="ph-fill ph-phone-x"></i></span></div>`;
   const mem = (pos, open) => `<div class="mem" style="${pos}"><i class="ph-bold ph-caret-${open ? "down" : "up"}"></i>${open ? "Hide" : "Show"} Members</div>`;
   const SCENES = {
-    selfprev: () => `<div class="scene">${tile({ ...rafa, watched: 1, cls: "big" })}${tile({ kind: "cam", name: "Sandy", you: 1, h: 40, w: "128px", cls: "selfprev", hov: 1, minimize: 1 })}${mem("bottom:64px")}${dock}</div><small style="font-size:var(--text-xs);color:var(--text-muted)">Drag it to any corner; Minimize folds it to a small face chip.</small>`,
-    focus: () => `<div class="scene">${tile({ ...rafa, watched: 1, hov: 1, cls: "big over-strip", w: "340px", viewers: [20, 200, 110] })}${mem("top:208px", 1)}<div class="striprow">${[{ ...rafa, watched: 1, focused: 1 }, { kind: "voice", name: "Jun", h: 200, speak: 1 }, { kind: "voice", name: "Mira", h: 20, mark: "mute" }, { kind: "cam", name: "Sandy", you: 1, h: 40 }].map((t) => tile({ ...t, w: "104px" })).join("")}</div>${dock}</div>`,
+    selfprev: () => `<div class="scene">${tile({ ...rafa, watched: 1, cls: "big", bare: 1 })}${tile({ kind: "cam", name: "Sandy", you: 1, h: 40, w: "128px", cls: "selfprev", hov: 1, minimize: 1 })}${mem("bottom:64px")}${dock}</div><small style="font-size:var(--text-xs);color:var(--text-muted)">Drag it to any corner; Minimize folds it to a small face chip.</small>`,
+    focus: () => `<div class="scene">${tile({ ...rafa, watched: 1, cls: "big over-strip", w: "340px", bare: 1 })}${mem("top:208px", 1)}<div class="striprow">${[{ ...rafa, watched: 1, focused: 1 }, { kind: "voice", name: "Jun", h: 200, speak: 1 }, { kind: "voice", name: "Mira", h: 20, mark: "mute" }, { kind: "cam", name: "Sandy", you: 1, h: 40 }].map((t) => tile({ ...t, w: "104px" })).join("")}</div>${dock}</div>`,
     grid: () => `<div class="scene"><div class="tgrid">${[{ kind: "cam", name: "Jun", h: 200, speak: 1 }, { kind: "cam", name: "Sandy", you: 1, h: 40 }, { kind: "voice", name: "Mira", h: 20, mark: "mute" }, { kind: "voice", name: "Rafa", h: 280, mark: "deaf" }, { kind: "voice", name: "Ana", h: 330, state: "connecting" }, { kind: "voice", name: "Kit", h: 60, mark: "server" }].map((t) => tile({ ...t, w: "150px" })).join("")}</div>${dock}</div>`,
   };
   // Page switches: each group sets one body class ("" = none) and remembers it.

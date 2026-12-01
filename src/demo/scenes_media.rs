@@ -75,6 +75,16 @@ pub(super) fn demo_frame(width: u32, height: u32, tint: u8) -> std::sync::Arc<gp
     std::sync::Arc::new(gpui_kit::RenderImage::new([image::Frame::new(buffer)]))
 }
 
+// A real picture for a stream in the demo: an original game capture (assets/demo/stream.prompt.txt), turned into
+// the BGRA render image a live frame would be.
+pub(super) fn demo_stream_picture() -> Option<std::sync::Arc<gpui_kit::RenderImage>> {
+    let mut buffer = image::load_from_memory(include_bytes!("../../assets/demo/stream.jpg")).ok()?.to_rgba8();
+    for pixel in buffer.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+    Some(std::sync::Arc::new(gpui_kit::RenderImage::new([image::Frame::new(buffer)])))
+}
+
 // The viewer scene's items: (width, height, is a clip), every fourth a clip.
 pub(super) const DEMO_SIZES: [(f32, f32); 20] = [
     (1600., 1067.), (1080., 1350.), (2048., 1152.), (1280., 720.), (1200., 1200.), (900., 1600.), (2400., 1600.), (1280., 720.), (1500., 1000.), (1920., 1080.),
