@@ -169,7 +169,10 @@ impl Waffle {
                 let opened = this.update_in(cx, |this, window, cx| {
                     cx.activate(true);
                     window.activate_window();
-                    this.open_link(&link, window, cx);
+                    // A notice about Waffle itself (the overlay's) has no message to open.
+                    if !link.is_empty() {
+                        this.open_link(&link, window, cx);
+                    }
                 });
                 if opened.is_err() {
                     return;
