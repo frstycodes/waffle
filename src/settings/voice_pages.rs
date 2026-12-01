@@ -65,6 +65,7 @@ impl Waffle {
             Action::ToggleScreenShare => self.toggle_share_keybind(cx),
             Action::Disconnect => self.leave_voice(cx),
             Action::ToggleVoiceChannelChat => self.toggle_call_chat_keybind(cx),
+            Action::ToggleGameOverlay => return self.toggle_game_overlay(cx),
             Action::Unassigned => {}
         }
         // lint-allow(global-notify): a hotkey can toggle mute, deafen, sharing or the call chat, which the nav's voice bar, the call stage and the open page each draw

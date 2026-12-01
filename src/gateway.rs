@@ -585,6 +585,7 @@ impl Waffle {
         self.speak_tts(&message, is_open, mine);
         let kind = self.notify_kind(&message, is_open && self.window_active);
         if kind != notify::Notify::None {
+            self.overlay_message(&message, cx);
             sounds::play(if is_dm { sounds::Cue::Message } else { sounds::Cue::Mention });
             if !self.window_active || !is_open {
                 self.notify(&message);

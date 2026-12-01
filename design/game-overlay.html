@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waffle Game Overlay</title>
+<meta name="description" content="What Waffle draws over a running game: the pinned roster, toasts, and the overlay you open with a shortcut.">
+<link rel="icon" href="/assets/brand/icons/paper.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gabarito:wght@400..800&family=Onest:wght@400..800&family=Figtree:wght@400..800&family=Rubik:wght@400..800&family=Fragment+Mono&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/@phosphor-icons/web@2.1.1"></script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="css/primitives.css">
+<link rel="stylesheet" href="css/overlays.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="stylesheet" href="css/game-overlay.css">
+<script>try{const p=JSON.parse(localStorage.getItem("waffle-ds")||"{}"),r=document.documentElement;if(p.theme)r.dataset.theme=p.theme;if(p.font)r.style.setProperty("--font-ui",`"${p.font}", system-ui, sans-serif`)}catch{}</script>
+</head>
+<body>
+<header id="top"></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Design system"></nav>
+<main>
+<section id="live">
+  <h1>Game overlay</h1>
+  <p class="lede">While you play, only what you pinned stays on screen: the voice roster in its corner and the last lines of chat, bare over the game, never taking a click. <span class="kbd">⇧</span> <span class="kbd">`</span> opens the overlay: the game dims, the toolbar drops in, and widgets become Waffle's own surfaces you can move, resize, pin and talk in. Esc, the shortcut again, or a click on the game closes it.</p>
+  <div class="row" style="margin-bottom: var(--space-3)">
+    <button class="btn btn--sm" id="go-toggle"><i class="ph-bold ph-stack"></i>Open overlay</button>
+    <button class="btn btn--sm btn--ghost" id="go-ping"><i class="ph ph-bell"></i>Send a message</button>
+    <button class="btn btn--sm btn--ghost" id="go-call"><i class="ph ph-phone"></i>Ring me</button>
+  </div>
+
+  <div class="game" id="game" tabindex="0" aria-label="Game with the Waffle overlay">
+    
+
+    <div class="go-hud" id="hud" aria-label="Lounge, 5 in voice"></div>
+
+    <div class="go-pinchat" id="pinchat" hidden>
+      <p><b>Theo</b>left side is clear, push now</p>
+      <p><b>Mira</b>wait for my ult</p>
+      <p><b>Juno</b>gg that was clean</p>
+    </div>
+
+    <div class="go-toasts" id="toasts" role="status" aria-live="polite"></div>
+
+    <div class="go-bar" role="toolbar" aria-label="Overlay">
+      <div class="game-id"><img src="/assets/demo/stream.jpg" alt="">Skyreach</div>
+      <span class="sep"></span>
+      <button class="iconbtn" aria-pressed="true" data-w="voice" aria-label="Voice" title="Voice"><i class="ph-fill ph-speaker-high"></i></button>
+      <button class="iconbtn" aria-pressed="true" data-w="chat" aria-label="Text chat" title="Text chat"><i class="ph-fill ph-chat-circle-text"></i></button>
+      <button class="iconbtn" aria-label="Overlay settings" title="Overlay settings"><i class="ph-fill ph-gear-six"></i></button>
+      <span class="sep"></span>
+      <span class="keys"><span class="kbd">⇧</span><span class="kbd">`</span></span>
+      <button class="iconbtn" id="go-close" aria-label="Close overlay" title="Close overlay"><i class="ph ph-x"></i></button>
+    </div>
+
+    <div class="go-w go-voice" data-w="voice" role="group" aria-label="Voice">
+      <header>
+        <div><b>Lounge</b><small>Night Shift</small></div>
+        <button class="iconbtn iconbtn--sm" aria-label="Roster view" title="Roster view" popovertarget="go-view"><i class="ph-bold ph-dots-three"></i></button>
+        <button class="iconbtn iconbtn--sm pin" aria-pressed="true" aria-label="Pin while playing" title="Pin while playing"><i class="ph-fill ph-push-pin"></i></button>
+      </header>
+      <div class="body" id="vlist"></div>
+      <footer>
+        <button class="iconbtn" id="go-mute" aria-pressed="false" aria-label="Mute" title="Mute"><i class="ph-fill ph-microphone"></i></button>
+        <button class="iconbtn" aria-pressed="false" aria-label="Deafen" title="Deafen"><i class="ph-fill ph-headphones"></i></button>
+        <button class="iconbtn leave" aria-label="Disconnect" title="Disconnect"><i class="ph-fill ph-phone-x"></i></button>
+      </footer>
+    </div>
+
+    <div class="go-w go-chat" data-w="chat" role="group" aria-label="Text chat">
+      <header>
+        <div><b># squad-up</b><small>Night Shift</small></div>
+        <button class="iconbtn iconbtn--sm pin" aria-pressed="false" aria-label="Pin while playing" title="Pin while playing"><i class="ph-fill ph-push-pin"></i></button>
+      </header>
+      <div class="body" id="chatlog">
+        <div class="go-msg"><span class="av" data-av="Theo"></span><div><b>Theo</b><time>9:41 PM</time><p>left side is clear, push now</p></div></div>
+        <div class="go-msg"><span class="av" data-av="Mira"></span><div><b>Mira</b><time>9:41 PM</time><p>wait for my ult</p></div></div>
+        <div class="go-msg"><span class="av" data-av="Juno"></span><div><b>Juno</b><time>9:42 PM</time><p>gg that was clean</p></div></div>
+      </div>
+      <footer><label class="input"><input id="go-input" placeholder="Message #squad-up" autocomplete="off"></label></footer>
+    </div>
+
+    <div class="go-hint"><i class="ph ph-hand-grabbing"></i>Drag a header to move, pull a corner to resize</div>
+  </div>
+
+  <div class="menu" id="go-view" popover role="menu" aria-label="Roster view">
+    <div class="mhead" style="padding: 6px 10px; color: var(--text-muted); font-size: var(--text-xs); font-weight: var(--weight-semibold)">While playing, show</div>
+    <button class="mi" role="menuitemradio" aria-checked="true" data-view="both"><i class="ph ph-identification-badge"></i><div>Avatars and names</div></button>
+    <button class="mi" role="menuitemradio" aria-checked="false" data-view="avatars-only"><i class="ph ph-user-circle"></i><div>Avatars only</div></button>
+    <button class="mi" role="menuitemradio" aria-checked="false" data-view="names-only"><i class="ph ph-text-aa"></i><div>Names only</div></button>
+    <hr>
+    <button class="mi" role="menuitemcheckbox" aria-checked="false" data-speakers><i class="ph ph-waveform"></i><div>Only who's talking<small>Everyone else is counted</small></div></button>
+  </div>
+  <p class="note" style="margin-top: var(--space-3)">Pinned: the roster (on), chat (off, pin it to keep its last three lines over the game). The toast corner and the shortcut come from Settings below. Everything the overlay draws while locked lets clicks through to the game; only toasts with an action take the pointer.</p>
+</section>
+
+<section id="perf">
+  <h2>Cost while playing</h2>
+  <p class="lede">The overlay shares the GPU with a game running flat out, so while you play it draws as little as it can, as rarely as it can.</p>
+  <div class="board set-sheet"><div class="set-page"><div class="set-group"><div class="set-card">
+    <div class="set-row"><div class="t"><b>Idle means zero frames</b><span>No endless animation, no ticking clock, no shimmer. A still roster draws nothing until something changes.</span></div></div>
+    <div class="set-row"><div class="t"><b>Redraw on change, not on events</b><span>Voice levels arrive constantly; the roster redraws only when the set of who's talking changes. Rings and dimming snap, so a change costs one frame instead of a 200ms transition.</span></div></div>
+    <div class="set-row"><div class="t"><b>Draw only the corner you use</b><span>Nothing drawn behind the roster or chat while playing: no scrim, no background. The dimmer exists only while the overlay is open.</span></div></div>
+    <div class="set-row"><div class="t"><b>No blur, few shadows</b><span>No backdrop blur anywhere: it re-reads the game's pixels every frame. Shadows only on surfaces shown while the overlay is open, and on toasts.</span></div></div>
+    <div class="set-row"><div class="t"><b>Unpinned means unmounted</b><span>Widgets you didn't pin aren't built while you play. Locked, the overlay has no hit areas, so the pointer never reaches it.</span></div></div>
+  </div></div></div></div>
+</section>
+
+<section id="roster">
+  <h2>Roster while playing</h2>
+  <p class="lede">The whole roster shows when it fits. The speaking ring sits on the avatar, quiet members dim, and mute or deafen ride the avatar's corner. Past six, whoever's talking comes first and the rest are counted, in the same flow as the faces.</p>
+  <div class="go-variants">
+    <figure><div class="game game--crop"><div class="go-hud" data-demo="both"></div></div><figcaption>Avatars and names (default)</figcaption></figure>
+    <figure><div class="game game--crop"><div class="go-hud avatars-only" data-demo="avatars-only"></div></div><figcaption>Avatars only</figcaption></figure>
+    <figure><div class="game game--crop"><div class="go-hud names-only" data-demo="names-only"></div></div><figcaption>Names only: the ring wraps the name</figcaption></figure>
+    <figure><div class="game game--crop"><div class="go-hud" data-demo="crowd"></div></div><figcaption>14 in voice: speakers first, +9 counted</figcaption></figure>
+    <figure><div class="game game--crop"><div class="go-hud is-row avatars-only" data-demo="row"></div></div><figcaption>Row layout along the top edge</figcaption></figure>
+  </div>
+</section>
+
+<section id="toasts-sec">
+  <h2>Notifications in game</h2>
+  <p class="lede">Toasts land in the corner you chose, solid, never covering the roster's corner. A message shows its sender and first line; a call and a stream carry the one action that answers them. Messages leave after 5s, calls stay until answered.</p>
+  <div class="go-toastset" id="toastset"></div>
+</section>
+
+<section id="settings">
+  <h2>Settings</h2>
+  <p class="lede">A page in Settings, under App Settings. Per-game switches list what you've played; a game known to fight overlays says so and starts off.</p>
+  <div class="board set-sheet">
+    <div class="set-page">
+      <div class="set-group">
+        <h5>Game overlay</h5>
+        <div class="set-card">
+          <button class="set-row choice"><div class="t"><b>Enable in-game overlay</b></div><span class="switch" role="switch" aria-checked="true"></span></button>
+          <div class="set-row"><div class="t"><b>Toggle overlay</b><span>Opens and closes the overlay while you play</span></div><span class="keys"><span class="kbd">⇧</span><span class="kbd">`</span></span></div>
+          <div class="set-row"><div class="t"><b>Notification position</b><span>Where toasts land over the game</span></div>
+            <div class="go-corners" role="group" aria-label="Notification position">
+              <button data-c="tl" aria-pressed="false" aria-label="Top left"></button><button data-c="tr" aria-pressed="true" aria-label="Top right"></button>
+              <button data-c="bl" aria-pressed="false" aria-label="Bottom left"></button><button data-c="br" aria-pressed="false" aria-label="Bottom right"></button>
+            </div>
+          </div>
+          <button class="set-row choice"><div class="t"><b>Show text chat notifications</b><span>Messages from servers and DMs while you play</span></div><span class="switch" role="switch" aria-checked="true"></span></button>
+        </div>
+      </div>
+      <div class="set-group">
+        <h5>Voice roster size</h5>
+        <div class="set-card">
+          <div class="set-row" style="display: grid; gap: var(--space-2)"><div class="t"><b>Voice roster size <span class="muted" id="go-scale-v">100%</span></b><span>How big the pinned voice roster draws over the game. Toasts and the open overlay keep their size.</span></div>
+            <input class="range" id="go-scale" type="range" min="50" max="200" value="100" aria-label="Voice roster size">
+          </div>
+        </div>
+      </div>
+      <div class="set-group">
+        <h5>Games</h5>
+        <div class="set-card">
+          <button class="set-row choice go-gamerow"><img src="/assets/demo/stream.jpg" alt=""><div class="t"><b>Skyreach</b><span>Played 2 hours ago</span></div><span class="switch" role="switch" aria-checked="true"></span></button>
+          <button class="set-row choice go-gamerow"><img src="/assets/demo/stream.jpg" alt="" style="object-position: 80% 70%; filter: hue-rotate(160deg)"><div class="t"><b>Ironclad Tactics: The Extremely Long Definitive Anniversary Edition</b><span>Played yesterday</span></div><span class="switch" role="switch" aria-checked="true"></span></button>
+          <button class="set-row choice go-gamerow"><img src="/assets/demo/stream.jpg" alt="" style="object-position: 20% 90%; filter: grayscale(0.6)"><div class="t"><b>Orbit Racer</b><span class="why"><i class="ph ph-warning"></i>The overlay is known to cause problems with this game</span></div><span class="switch" role="switch" aria-checked="false"></span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+</div>
+<script src="site.js"></script>
+<script>
+const PEOPLE = [
+  { name: "You", self: true },
+  { name: "Mira" },
+  { name: "Theo", mute: true },
+  { name: "Bartholomew Featherstonehaugh-Wright" },
+  { name: "Juno", deaf: true },
+];
+const CROWD = ["Ada", "Basil", "Cleo", "Dex", "Eli", "Fern", "Gus", "Hana", "Ivo"].map(name => ({ name }));
+const MAX_HUD = 6;
+const game = $("#game"), hud = $("#hud");
+const esc = s => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+
+function chip(p) {
+  if (p.deaf) return `<span class="go-chip"><i class="ph-fill ph-headphones" aria-label="Deafened"></i></span>`;
+  if (p.mute) return `<span class="go-chip"><i class="ph-fill ph-microphone-slash" aria-label="Muted"></i></span>`;
+  return "";
+}
+function side(p) {
+  if (p.deaf) return `<span class="side"><i class="ph-fill ph-headphones" aria-label="Deafened"></i></span>`;
+  if (p.mute) return `<span class="side"><i class="ph-fill ph-microphone-slash" aria-label="Muted"></i></span>`;
+  return "";
+}
+function hudRow(p, talking) {
+  return `<div class="go-mem ${talking ? "talking" : "quiet"}"><span class="av${talking ? " speaking" : ""}" data-av="${esc(p.name)}">${chip(p)}</span><b>${esc(p.name)}</b>${side(p)}</div>`;
+}
+// Speakers first once the roster overflows; otherwise join order.
+function renderHud(el, people, talking, onlyTalking) {
+  const order = people.length > MAX_HUD || onlyTalking ? [...people].sort((a, b) => talking.has(b.name) - talking.has(a.name)) : people;
+  const cap = onlyTalking ? order.filter(p => talking.has(p.name)) : order.slice(0, MAX_HUD - 1 + (people.length <= MAX_HUD));
+  const hidden = people.length - cap.length;
+  el.innerHTML = cap.map(p => hudRow(p, talking.has(p.name))).join("") + (hidden > 0 ? `<span class="go-more" aria-label="${hidden} more in voice">+${hidden}</span>` : "");
+  paintAvatars(el);
+}
+
+// Live roster: someone new talks every so often.
+let talking = new Set(["Mira"]), onlyTalking = false;
+function tick() {
+  const pool = PEOPLE.filter(p => !p.mute && !p.deaf);
+  const next = new Set(pool.filter(() => Math.random() < 0.35).map(p => p.name));
+  // Redraw only when who's talking actually changed.
+  if (next.size === talking.size && [...next].every(n => talking.has(n))) return;
+  talking = next;
+  draw();
+}
+function draw() {
+  renderHud(hud, PEOPLE, talking, onlyTalking);
+  $("#vlist").innerHTML = PEOPLE.map(p => `<div class="go-vrow"><span class="av${talking.has(p.name) ? " speaking" : ""}" data-av="${esc(p.name)}"></span><b>${esc(p.name)}</b>${p.deaf ? '<i class="ph-fill ph-headphones" aria-label="Deafened"></i>' : p.mute ? '<i class="ph-fill ph-microphone-slash" aria-label="Muted"></i>' : ""}</div>`).join("");
+  paintAvatars($("#vlist"));
+}
+draw();
+setInterval(tick, 1600);
+
+// Static variants
+const demo = { both: [PEOPLE, new Set(["Mira"])], "avatars-only": [PEOPLE, new Set(["Mira"])], "names-only": [PEOPLE, new Set(["Mira"])], crowd: [[...PEOPLE, ...CROWD], new Set(["Fern", "Dex"])], row: [PEOPLE, new Set(["You"])] };
+for (const el of $$("[data-demo]")) renderHud(el, ...demo[el.dataset.demo], false);
+
+// Open and close
+function setOpen(open) {
+  game.classList.toggle("is-open", open);
+  $("#go-toggle").innerHTML = open ? '<i class="ph-bold ph-stack"></i>Close overlay' : '<i class="ph-bold ph-stack"></i>Open overlay';
+  if (!open) $("#go-view").hidePopover?.();
+}
+const isOpen = () => game.classList.contains("is-open");
+$("#go-toggle").onclick = () => setOpen(!isOpen());
+$("#go-close").onclick = () => setOpen(false);
+document.addEventListener("keydown", e => {
+  if (e.key === "`" && e.shiftKey || e.key === "~") { e.preventDefault(); setOpen(!isOpen()); }
+  else if (e.key === "Escape" && isOpen() && !$("#go-view").matches(":popover-open")) setOpen(false);
+});
+// A click on the game itself closes; clicks on the overlay's content never do.
+game.addEventListener("click", e => { if (isOpen() && !e.target.closest(".go-w, .go-bar, .toast")) setOpen(false); });
+
+// Toolbar shows and hides widgets; pins decide what stays while playing.
+for (const b of $$(".go-bar [data-w]")) b.addEventListener("click", () => {
+  const w = $(`.go-w[data-w="${b.dataset.w}"]`);
+  w.hidden = b.getAttribute("aria-pressed") !== "true";
+});
+function syncPins() {
+  hud.hidden = $(".go-voice .pin").getAttribute("aria-pressed") !== "true";
+  $("#pinchat").hidden = $(".go-chat .pin").getAttribute("aria-pressed") !== "true";
+}
+for (const p of $$(".go-w .pin")) p.addEventListener("click", () => queueMicrotask(syncPins));
+syncPins();
+
+// Roster view menu opens under its trigger, from its corner.
+$("#go-view").addEventListener("toggle", e => {
+  if (e.newState !== "open") return;
+  const r = $('[popovertarget="go-view"]').getBoundingClientRect();
+  Object.assign(e.target.style, { left: r.left + "px", top: r.bottom + 6 + "px", "--origin": "top left" });
+});
+$("#go-view").addEventListener("click", e => {
+  const mi = e.target.closest(".mi"); if (!mi) return;
+  if ("speakers" in mi.dataset) { onlyTalking = mi.getAttribute("aria-checked") !== "true"; mi.setAttribute("aria-checked", onlyTalking); draw(); return; }
+  for (const x of $$("[data-view]", $("#go-view"))) x.setAttribute("aria-checked", x === mi);
+  hud.classList.remove("avatars-only", "names-only");
+  if (mi.dataset.view !== "both") hud.classList.add(mi.dataset.view);
+});
+
+// Mute mirrors onto your own roster entry.
+$("#go-mute").addEventListener("click", () => queueMicrotask(() => {
+  PEOPLE[0].mute = $("#go-mute").getAttribute("aria-pressed") === "true";
+  $("#go-mute i").className = PEOPLE[0].mute ? "ph-fill ph-microphone-slash" : "ph-fill ph-microphone";
+  draw();
+}));
+
+// Drag widgets by their header, kept inside the game.
+for (const w of $$(".go-w")) {
+  $("header", w).addEventListener("pointerdown", e => {
+    if (e.target.closest("button")) return;
+    const box = game.getBoundingClientRect(), start = w.getBoundingClientRect();
+    const dx = e.clientX - start.left, dy = e.clientY - start.top;
+    w.classList.add("is-drag"); w.setPointerCapture(e.pointerId);
+    const move = ev => {
+      const x = Math.max(8, Math.min(box.width - start.width - 8, ev.clientX - box.left - dx));
+      const y = Math.max(8, Math.min(box.height - start.height - 8, ev.clientY - box.top - dy));
+      Object.assign(w.style, { left: x + "px", top: y + "px", right: "auto", bottom: "auto" });
+    };
+    const up = () => { w.classList.remove("is-drag"); w.removeEventListener("pointermove", move); };
+    w.addEventListener("pointermove", move);
+    w.addEventListener("pointerup", up, { once: true });
+  });
+}
+
+// Chat composer
+$("#go-input").addEventListener("keydown", e => {
+  if (e.key !== "Enter" || !e.target.value.trim()) return;
+  const text = esc(e.target.value.trim()); e.target.value = "";
+  $("#chatlog").insertAdjacentHTML("beforeend", `<div class="go-msg"><span class="av" data-av="You"></span><div><b>You</b><time>now</time><p>${text}</p></div></div>`);
+  paintAvatars($("#chatlog"));
+  $("#chatlog").scrollTop = 1e6;
+  const lines = $$("#pinchat p");
+  lines[0].remove();
+  $("#pinchat").insertAdjacentHTML("beforeend", `<p><b>You</b>${text}</p>`);
+});
+
+// Toasts
+const TOASTS = {
+  message: () => `<div class="toast" data-tone="info"><span class="av" data-av="Mira"></span><p>Mira<small>#squad-up: wait for my ult, I'll call it</small></p></div>`,
+  call: () => `<div class="toast" data-tone="info" data-sticky><span class="av" data-av="Theo"></span><p>Theo is calling<small>Incoming call</small></p><button class="iconbtn" aria-label="Decline" title="Decline" style="color: var(--danger-ink)"><i class="ph-fill ph-phone-x"></i></button><button class="btn btn--sm btn--primary">Accept</button></div>`,
+  live: () => `<div class="toast" data-tone="info"><span class="av" data-av="Juno"></span><p>Juno went live<small>Skyreach in Lounge</small></p><button class="btn btn--sm">Watch</button></div>`,
+  hint: () => `<div class="toast" data-tone="info"><i class="ph-fill ph-stack"></i><p>Waffle is ready<small>Press <kbd>⇧ \`</kbd> to open the overlay</small></p></div>`,
+};
+function toast(kind) {
+  const host = $("#toasts");
+  host.insertAdjacentHTML("afterbegin", TOASTS[kind]());
+  const t = host.firstElementChild; paintAvatars(t);
+  while (host.children.length > 3) host.lastElementChild.remove();
+  const leave = () => { t.classList.add("out"); setTimeout(() => t.remove(), 160); };
+  if (!("sticky" in t.dataset)) setTimeout(leave, 5000);
+  else for (const b of $$("button", t)) b.addEventListener("click", leave);
+}
+$("#go-ping").onclick = () => toast("message");
+$("#go-call").onclick = () => toast("call");
+toast("hint");
+$("#toastset").innerHTML = ["message", "call", "live", "hint"].map(k => TOASTS[k]()).join("");
+paintAvatars($("#toastset"));
+
+// Voice roster size: any value, the pinned roster alone.
+$("#go-scale").addEventListener("input", e => {
+  const v = +e.target.value;
+  $("#go-scale-v").textContent = v + "%";
+  for (const h of [hud, ...$$("[data-demo]")]) h.style.zoom = v / 100;
+});
+
+// Notification corner
+$(".go-corners").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  for (const x of $$(".go-corners button")) x.setAttribute("aria-pressed", x === b);
+  const host = $("#toasts");
+  host.style.cssText = { tl: "left:12px;right:auto;top:12px;justify-items:start", tr: "", bl: "left:12px;right:auto;top:auto;bottom:12px;justify-items:start", br: "top:auto;bottom:12px" }[b.dataset.c];
+  // The roster owns the top-left corner; toasts there sit under it.
+  if (b.dataset.c === "tl") host.style.top = "200px";
+  toast("message");
+  game.scrollIntoView({ behavior: "smooth", block: "center" });
+});
+</script>
+</body>
+</html>

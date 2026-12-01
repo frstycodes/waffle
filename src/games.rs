@@ -157,6 +157,8 @@ pub fn running_pid() -> Option<u32> {
 /// What the app keeps: the game detected here, and other people's games' icons by application id.
 pub struct Games {
     pub mine: Option<Game>,
+    // The overlay window over `mine`, while one is open.
+    pub overlay: Option<gpui_kit::WindowHandle<crate::game_overlay::GameOverlay>>,
     // An application's icon URL, or None when it has no icon.
     icons: Rc<RefCell<Query<Option<String>>>>,
     watching: bool,
@@ -164,7 +166,7 @@ pub struct Games {
 
 impl Default for Games {
     fn default() -> Self {
-        Self { mine: None, icons: Rc::new(RefCell::new(Query::new("app-icons", Duration::from_secs(24 * 60 * 60)))), watching: false }
+        Self { mine: None, overlay: None, icons: Rc::new(RefCell::new(Query::new("app-icons", Duration::from_secs(24 * 60 * 60)))), watching: false }
     }
 }
 
@@ -193,6 +195,7 @@ impl Waffle {
                         });
                     }
                     this.games.mine = game;
+                    this.sync_game_overlay(cx);
                     this.publish_presence();
                     cx.notify(); // lint-allow(global-notify): your game shows in the user panel (nav), the member list and profile cards
                 });

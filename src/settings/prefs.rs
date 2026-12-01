@@ -155,6 +155,7 @@ pub struct Prefs {
     pub games_off: Vec<String>,
     pub games_added: Vec<crate::games::Added>,
     pub games_seen: Vec<crate::games::Seen>,
+    pub game_overlay: crate::game_overlay::OverlayPrefs,
     // How often we've reacted with each emoji, for the "frequently used" rows.
     // lint-allow(unbounded-growth): one entry per distinct emoji you have sent, a few hundred in practice
     pub emoji_uses: Vec<(crate::discord::Emoji, u32)>,
@@ -207,7 +208,7 @@ pub struct Prefs {
     pub voice_resume: Vec<(String, f32)>,
 }
 
-pub(super) const KEYBINDS_VERSION: u32 = 1;
+pub(super) const KEYBINDS_VERSION: u32 = 2;
 pub(super) const STUDIO_THRESHOLD_DB: f32 = -84.;
 
 impl Default for Prefs {
@@ -258,7 +259,7 @@ impl Default for Prefs {
             push_to_talk: false,
             ptt_release_ms: 20,
             silenced_cues: Vec::new(),
-            keybinds: vec![Keybind { action: Action::PushToTalk, keys: Some("`".into()) }, share_keybind()],
+            keybinds: vec![Keybind { action: Action::PushToTalk, keys: Some("`".into()) }, share_keybind(), overlay_keybind()],
             user_volumes: HashMap::new(),
             local_mutes: Vec::new(),
             recent_activities: Vec::new(),
@@ -274,6 +275,7 @@ impl Default for Prefs {
             games_off: Vec::new(),
             games_added: Vec::new(),
             games_seen: Vec::new(),
+            game_overlay: Default::default(),
             emoji_uses: Vec::new(),
             emoji_times: Vec::new(),
             sticker_uses: Vec::new(),
@@ -307,6 +309,10 @@ pub(super) fn share_keybind() -> Keybind {
     Keybind { action: Action::ToggleScreenShare, keys: Some(hotkeys::SHARE_KEYS.into()) }
 }
 
+pub(super) fn overlay_keybind() -> Keybind {
+    Keybind { action: Action::ToggleGameOverlay, keys: Some(hotkeys::OVERLAY_KEYS.into()) }
+}
+
 impl Prefs {
     pub fn load() -> Self {
         let text = prefs_file().and_then(|path| std::fs::read_to_string(path).ok()).unwrap_or_default();
@@ -325,6 +331,9 @@ impl Prefs {
         }
         if !self.keybinds.iter().any(|k| k.action == Action::ToggleScreenShare) {
             self.keybinds.push(share_keybind());
+        }
+        if !self.keybinds.iter().any(|k| k.action == Action::ToggleGameOverlay) {
+            self.keybinds.push(overlay_keybind());
         }
         self.keybinds_version = KEYBINDS_VERSION;
     }

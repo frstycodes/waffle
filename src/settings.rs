@@ -15,6 +15,7 @@ mod advanced;
 mod mini;
 use mini::{MINI_DARK, MINI_LIGHT, mini_sync, mini_window};
 mod games;
+mod overlay;
 pub(crate) mod profile;
 mod profile_draft;
 mod profile_preview;
@@ -242,6 +243,7 @@ impl Waffle {
         self.prefs.save();
         let restyled = palette::set_look(&self.prefs);
         self.apply_prefs();
+        self.sync_game_overlay(cx);
         if restyled {
             palette::apply(cx);
         }
@@ -302,6 +304,7 @@ impl Waffle {
             Page::Advanced => self.advanced_page(cx),
             Page::Accessibility => self.accessibility_page(window, cx),
             Page::ActivityPrivacy => [self.activity_sharing_page(window, cx), self.games_page(window, cx)].into_iter().flatten().collect(),
+            Page::GameOverlay => self.overlay_games_page(cx),
             Page::ContentSocial | Page::Chat | Page::Experiments => Vec::new(),
         };
         sections.extend(self.registry_sections(page, window, cx));

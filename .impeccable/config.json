@@ -1520,6 +1520,24 @@
         ],
         "createdAt": "2026-11-30T17:42:13.168Z",
         "reason": "Claude: the radial gradients draw the mock camera's head and shoulders (hard-stop circles), not a decorative glow"
+      },
+      {
+        "rule": "skipped-heading",
+        "value": "*",
+        "files": [
+          "design/game-overlay.html"
+        ],
+        "createdAt": "2026-12-01T16:38:18.501Z",
+        "reason": "agent: settings groups use h5, the shared .set-group > h5 convention from settings.html"
+      },
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "design/game-overlay.html"
+        ],
+        "createdAt": "2026-12-01T16:38:18.522Z",
+        "reason": "agent: no marquee; the only timed motion is the simulated speaking ring in a voice roster, domain motion"
       }
     ]
   }

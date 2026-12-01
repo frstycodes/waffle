@@ -196,6 +196,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/forward.rs` — the forward dialog is drawn by the root's overlays, over every column
 - `src/forward.rs` — the forward dialog is drawn by the root's overlays, over every column
 - `src/forward.rs` — the forward dialog is drawn by the root's overlays, over every column
+- `src/game_overlay.rs` — this cx is the overlay window's view (GameOverlay), not Waffle, and only when its snapshot changed
 - `src/games.rs` — game icons show in the user panel (nav), the member list and profile cards
 - `src/games.rs` — your game shows in the user panel (nav), the member list and profile cards
 - `src/gateway.rs` — a gateway event can change the servers, channels, feed, members and calls that every column draws
@@ -775,6 +776,8 @@ _A scrolling list that builds every row: list/uniform_list with a ListState draw
 - `src/create_channel.rs` — at most 100 members plus the server's roles, a few hundred rows
 - `src/design_system.rs` — the page tree, about fifty rows at most
 - `src/events/views.rs` — one server's scheduled events, at most 100
+- `src/game_overlay/widgets.rs` — a voice channel's people, a few dozen at most
+- `src/game_overlay/widgets.rs` — the call chat's last lines, CHAT_LINES (30) at most
 - `src/overlays/emoji.rs` — the Unicode groups hold under 2,000 emoji and a server adds a few hundred at most.
 - `src/profile/popovers.rs` — a server's assignable roles, a few dozen at most (Discord caps a server at 250).
 - `src/soundboard/picker.rs` — a guild's soundboard, a few dozen sounds at most (the server's sound slots)
@@ -924,6 +927,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/demo/scenes_chat.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_files.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_media.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
+- `src/demo/scenes_overlay.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_panels.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_panels.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_people.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
@@ -950,6 +954,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/forum/composer.rs` — the subscription ends when the input, held in ForumState, drops; the new post dialog is drawn by the app's own render
 - `src/forum/tags.rs` — ends itself once its request or timer resolves, and holds only a weak handle
 - `src/forward.rs` — one batch of sends: ends when the last returns, or when Waffle is dropped
+- `src/game_overlay.rs` — ends when the send returns, and holds no entity.
 - `src/games.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
 - `src/games.rs` — ends when the window is gone, holding a WeakEntity
 - `src/gateway.rs` — one REST check of the token, then it ends
