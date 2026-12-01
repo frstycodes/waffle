@@ -247,7 +247,7 @@ impl Waffle {
             .child(face)
             .children(paused)
             .when(watchable, |d| d.child(ui::row().absolute().inset_0().justify_center().child(self.watch_cta(tile, w, cx))))
-            .children(self.tile_overlay(&overlay, cx))
+            .when(!matches!(size, TileSize::Focus { .. }), |d| d.children(self.tile_overlay(&overlay, cx)))
             .children((!is_stream).then(|| self.soundboard_tile_effect(&state.user_id, effect_area(size), cx)).flatten())
             .cursor_pointer()
             .on_click(cx.listener(move |this, e: &gpui_kit::ClickEvent, window, cx| match e.click_count() {

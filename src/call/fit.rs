@@ -85,6 +85,9 @@ impl Waffle {
         let fullscreen = self.call_fullscreen;
         let fullscreen = stage_icon_button("call-fullscreen", if fullscreen { Glyph::FullscreenExit } else { Glyph::Fullscreen }, if fullscreen { "Exit Full Screen" } else { "Full Screen" }, false, cx)
             .on_click(cx.listener(move |this, _, window, cx| this.set_call_fullscreen(!fullscreen, window, cx)));
+        // Discord's Pop Out, left of Full Screen: the stage in a window of its own; there, it brings it back.
+        let popped = self.stage_ui.popout.is_some();
+        let pop = stage_icon_button("call-popout", Glyph::Open, if popped { "Pop In" } else { "Pop Out" }, false, cx).on_click(cx.listener(|this, _, _, cx| this.toggle_call_popout(cx)));
         // A focused stream's volume (or a focused person's) sits beside it, as Discord's.
         let me = self.me.as_ref().map(|m| m.id.clone());
         let volume = self.call_focus.as_deref().and_then(|key| match key.split_once(':') {
@@ -115,7 +118,7 @@ impl Waffle {
             .when(tray != Tray::Minimal, |bar| bar.child(control_group().child(self.share_control(carets, cx)).child(activities).children(soundboard).child(more)))
             .child(self.leave_control(cx))
             .child(ui::row().absolute().left_0().top_0().h(px(CONTROLS_HEIGHT)).children(invite))
-            .child(ui::row().absolute().right_0().top_0().h(px(CONTROLS_HEIGHT)).gap_2().children(volume).child(fullscreen))
+            .child(ui::row().absolute().right_0().top_0().h(px(CONTROLS_HEIGHT)).gap_2().children(volume).child(pop).child(fullscreen))
     }
 
     // The one red button. Watching the stream shown big, it stops watching it rather than leaving, as

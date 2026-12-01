@@ -460,8 +460,9 @@ pub fn shimmer(cx: &App) -> Hsla {
 pub mod stage {
     use super::{DARK, DND, Hsla, LIGHT, hex};
 
+    // The stage is black, as video players are: a picture's letterbox bars and the stage around it are one.
     pub fn bg() -> Hsla {
-        hex(DARK.rail)
+        hex(DARK.shade)
     }
 
     pub fn overlay() -> Hsla {

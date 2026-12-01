@@ -21,7 +21,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::toggle_row` — A setting that applies at once: its title and a line of detail, the switch at the end.
 - `ui::pick_row` — One of a set to pick from: the check or radio first, then its title and detail.
 - `ui::pick_row_icon` — A choice whose kind has an icon (a channel type, a place): the icon leads the title, as in Create Channel.
-- `ui::speaking_ring` — Speaking: a gap in the surface's colour, then the ring in presence green (never the accent).
+- `ui::speaking_ring` — Speaking: a 2px ring in `color` (presence green; the accent while a soundboard sound plays) 1px clear of a face `size` across, its gap left 
 - `ui::foot_dock` — Docks a floating bar 16px above the foot of the nearest relative parent, centred, rising in.
 - `ui::rise` — The one entrance of every floating surface (selects, menus, popovers, pickers, hover cards, tooltips): a fade with a slight grow from 0.97 o
 - `ui::corner` — A transform origin at one of an element's corners: where a floating surface rises from, toward its trigger.

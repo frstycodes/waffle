@@ -84,6 +84,10 @@ impl Waffle {
         {
             rail.update(cx, |_, cx| cx.notify()); // lint-allow(global-notify): notifies the rail part alone
         }
+        // The stage draws in the main column, or in its own window while popped out: that window redraws with it.
+        if matches!(column, Column::Main) {
+            self.redraw_call_popout(cx);
+        }
         let part = match column {
             Column::Nav => &self.parts.nav,
             Column::Rail => &self.parts.rail,

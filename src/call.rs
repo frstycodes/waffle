@@ -21,8 +21,8 @@ mod dock;
 mod menus;
 pub(crate) mod tiles;
 mod overlay;
-mod popout;
 mod self_preview;
+mod popout;
 mod header;
 use dock::*;
 pub(crate) use dock::VoicePopover;
@@ -108,7 +108,8 @@ enum Tile {
 }
 
 // How a tile is drawn: a 16:9 card of this width, the focused tile filling its area edge to edge (square, its
-// picture letterboxed inside), or a focused activity filling the stage edge to edge.
+// picture letterboxed inside; under the stage's header and bar when the strip is folded), or a focused activity
+// filling the stage edge to edge.
 #[derive(Clone, Copy)]
 enum TileSize {
     Card(f32),

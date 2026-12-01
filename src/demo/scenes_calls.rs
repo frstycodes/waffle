@@ -316,7 +316,7 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         // Text chat in the voice channel we're in: the sidebar's rows, the stage's message previews (with a
         // mention, or unread only) and the chat open beside the call.
         "sidebar-voice-chat" | "call-previews" | "call-previews-unread" | "call-chat" => demo_voice_chat(waffle, scene, window, cx),
-        "call" | "call-info" | "call-noise" | "call-devices" | "call-watch" | "call-focus" | "call-person" | "call-alone" | "call-join" | "call-muted" | "call-idle" | "pip" | "pip-own" | "pip-stack" => {
+        "call" | "call-info" | "call-noise" | "call-devices" | "call-watch" | "call-focus" | "call-popout" | "call-person" | "call-alone" | "call-join" | "call-muted" | "call-idle" | "pip" | "pip-own" | "pip-stack" => {
             demo_call(waffle);
             // As if the pointer just moved on the stage, so its chrome shows for the first half minute.
             waffle.call_pointer_inside = scene != "call-idle";
@@ -346,10 +346,22 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
                 "call-info" => waffle.voice_popover = Some(crate::call::VoicePopover::Connection),
                 "call-noise" => waffle.voice_popover = Some(crate::call::VoicePopover::Noise),
                 // Watching moss lantern's Go Live: the stream over the filmstrip.
+                // The focused stream's stage popped out into its own window (the header's Pop Out).
+                "call-popout" => {
+                    if let Some(call) = waffle.call.as_mut() {
+                        call.watching.push(crate::Watching::new("12582912".into(), demo_stream_picture(), None));
+                    }
+                    waffle.call_focus = Some("stream:12582912".into());
+                    waffle.toggle_call_popout(cx);
+                }
                 "call-watch" | "call-focus" | "pip" => {
                     if let Some(call) = waffle.call.as_mut() {
-                        // The PiP plays a 4:3 picture, to show it letterboxed inside its 16:9 frame.
-                        let frame = (scene == "pip").then(|| demo_frame(1440, 1080, 40));
+                        // The PiP plays a 4:3 picture, to show it letterboxed inside its 16:9 frame; the stage plays a
+                        // real capture.
+                        let frame = match scene {
+                            "pip" => Some(demo_frame(1440, 1080, 40)),
+                            _ => demo_stream_picture(),
+                        };
                         call.watching.push(crate::Watching::new("12582912".into(), frame, None));
                     }
                     // Reading #general meanwhile: the stream floats as a picture-in-picture.

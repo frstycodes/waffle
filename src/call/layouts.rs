@@ -12,14 +12,8 @@ const CHROME_FADE: f32 = 160.;
 const CHROME_DRIFT: f32 = 8.;
 // The grid's foot below its last row, clear of the bar.
 const GRID_FOOT: f32 = 56.;
-// The focused tile keeps this much clear above and below it for the header, the strip and the bar.
-const FOCUS_KEEP: f32 = 72.;
-const STRIP_ROOM: f32 = 68.;
-// The strip's foot sits this far above the stage's foot, and lifts the focused tile by this much.
+// The strip's foot sits this far above the stage's foot.
 const STRIP_BOTTOM: f32 = 76.;
-const STRIP_LIFT: f32 = 60.;
-// The members pill's offset under the focused tile.
-const MEMBERS_BELOW: f32 = 2.;
 // People who spoke this recently still rank above the quiet in the strip.
 const SPOKE_RECENTLY: Duration = Duration::from_secs(10);
 
@@ -32,8 +26,8 @@ pub struct StageUi {
     pub(crate) join: Option<discord::Channel>,
     // The "Start An Activity" tile dismissed for this session.
     pub(crate) entry_hidden: bool,
-    // Pictures popped out into their own windows, by tile key; each leaves when its window closes.
-    pub(crate) popouts: Vec<(String, gpui_kit::AnyWindowHandle)>,
+    // The stage popped out into its own window (Pop Out); the main window shows where it went.
+    pub(crate) popout: Option<gpui_kit::AnyWindowHandle>,
     // Our camera over the stage while the strip is folded: its corner, and whether it's folded to our face.
     pub(crate) self_preview: super::self_preview::SelfPreview,
 }
@@ -107,30 +101,33 @@ impl Waffle {
     fn focus_layout(&self, big: &Tile, tiles: Vec<Tile>, (width, height): (f32, f32), shown: f32, cx: &mut Context<Self>) -> AnyElement {
         let tall = height > STRIP_FROM_HEIGHT;
         let strip_on = tall && !self.stage_ui.strip_hidden && tiles.len() > 1;
-        // The focused tile fills the stage edge to edge, down to the strip when it shows; its picture letterboxes on
-        // black inside it. The header and the bar float over it.
-        let (w, top) = (width, 0.);
-        let h = if strip_on { height - FOCUS_KEEP - STRIP_ROOM - STRIP_LIFT } else { height };
         let key = tile_key(big);
-        let focused = div().absolute().top_0().left_0().child(self.tile(big, TileSize::Focus { w, h }, shown, cx));
         let own = self.own_camera_tile(&tiles);
+        // The strip of everyone along the foot, then Show/Hide Members just above it (or just above the control
+        // bar when it's folded), then the focused tile: square, its picture letterboxed on black inside it.
+        let mut strip_top = CONTROLS_HEIGHT + STAGE_PAD * 2.;
         let strip = strip_on.then(|| {
             let strip = strip_fit(width, tiles.clone(), |t| self.strip_rank(t), |t| own.as_ref().is_some_and(|o| tile_key(o) == tile_key(t)));
+            let tallest = if strip.own.is_some() { STRIP_MAX.max(strip.w) } else { strip.w };
+            strip_top = STRIP_BOTTOM + tallest * 9. / 16. + STRIP_GAP;
             let mut cards: Vec<AnyElement> = strip.tiles.iter().map(|t| self.strip_item(t, strip.w, tile_key(t) == key, shown, cx)).collect();
             cards.extend(strip.own.as_ref().map(|t| self.strip_item(t, STRIP_MAX, tile_key(t) == key, shown, cx)));
             ui::row().absolute().left_0().right_0().bottom(px(STRIP_BOTTOM)).px(px(GRID_GAP)).justify_center().items_end().gap(px(GRID_GAP)).children(cards)
         });
+        let has_members = tall && tiles.len() > 1;
+        let members = has_members.then(|| self.above_game(ui::row().absolute().left_0().right_0().bottom(px(strip_top)).justify_center().opacity(shown).child(self.strip_toggle(strip_on, cx))));
+        let above_toggle = if has_members { strip_top + STRIP_TOGGLE + STRIP_GAP } else { strip_top };
+        // With the strip folded the tile fills the whole stage, as a player does, under the header and the bar
+        // (they fade on idle, leaving only the picture). With the strip, it sits between the header and Show/Hide
+        // Members. It draws nothing over its picture: the header names it, the bar and the right-click menu act on it.
+        let (top, size) = match strip_on {
+            false => (0., TileSize::Focus { w: width, h: height }),
+            true => (FOCUS_HEAD, TileSize::Focus { w: width, h: (height - FOCUS_HEAD - above_toggle).max(0.) }),
+        };
+        let focused = div().absolute().top(px(top)).left_0().child(self.tile(big, size, shown, cx));
         let preview = (!strip_on).then_some(own).flatten().filter(|t| tile_key(t) != key).map(|t| self.self_preview(&t, shown, cx));
         let corners = preview.is_some().then(|| self.preview_corners(cx));
-        let members = (tall && tiles.len() > 1).then(|| {
-            let at = ui::row().absolute().left_0().right_0().justify_center().opacity(shown);
-            let at = match strip_on {
-                true => at.top(px(top + h + MEMBERS_BELOW)),
-                false => at.bottom(px(CONTROLS_HEIGHT + STAGE_PAD * 2. + STRIP_GAP)),
-            };
-            self.above_game(at.child(self.strip_toggle(strip_on, cx)))
-        });
-        div().relative().size_full().child(focused).children(strip).children(corners).children(preview).children(members).into_any_element()
+        div().relative().size_full().child(focused).children(strip).children(members).children(corners).children(preview).into_any_element()
     }
 
     // A strip tile; the focused one is dimmed under the glyph of what it is.

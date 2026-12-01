@@ -9,6 +9,9 @@ impl Waffle {
     // it is. The panel keeps its full width inside a clip that grows from the right.
     pub(crate) fn render_call_with_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Some(call) = self.call.as_ref() else { return self.join_screen(cx) };
+        if self.stage_ui.popout.is_some() {
+            return Some(self.popped_out_stage(cx));
+        }
         let call_channel = call.channel.clone();
         let reveal = self.call_chat_reveal(window, cx);
         // Leaving shows another channel's messages, so only the call's own chat slides out.
@@ -115,9 +118,14 @@ impl Waffle {
         let me = self.me.as_ref().map(|m| m.id.as_str());
         let streamer = self.focused_stream();
         let connecting = call.stage != Stage::Connected;
-        let screen = streamer.as_ref().map(|id| {
-            let name = self.user_name(id);
-            ui::row().gap_2().min_w_0().child(ui::Separator::new().orientation(ui::Orientation::Vertical).bg(stage::wash(0.24))).child(ui::Avatar::new(self.user_avatar(id), ui::AVATAR_MD)).child(ui::line(format!("{name}’s Screen")).font_weight(FontWeight::MEDIUM))
+        let screen = streamer.clone().map(|id| {
+            let name = self.user_name(&id);
+            // What they're sharing, when their presence says: the app's icon and name after whose screen it is.
+            let app = self.activity_name(&id).map(|app| {
+                let icon = self.playing(&id, cx).map(|p| p.icon);
+                ui::row().gap_1p5().min_w_0().text_color(stage::muted()).child(ui::app_tile(icon.as_deref(), &app, &app, ui::AVATAR_SM, cx)).child(ui::line(app))
+            });
+            ui::row().gap_2().min_w_0().child(ui::Separator::new().orientation(ui::Orientation::Vertical).bg(stage::wash(0.24))).child(ui::Avatar::new(self.user_avatar(&id), ui::AVATAR_MD)).child(ui::line(format!("{name}’s Screen")).font_weight(FontWeight::MEDIUM)).children(app)
         });
         let quality = streamer.as_ref().and_then(|id| match me == Some(id.as_str()) {
             true => Some(quality_label(self.prefs.stream_resolution, self.prefs.stream_fps)),
@@ -175,8 +183,8 @@ impl Waffle {
     // The chevron above the filmstrip that folds it away and back, as Discord's.
     pub(super) fn strip_toggle(&self, shown: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> { // lint-allow(custom-component): ui::Button lacks a stage tone with a corner badge; this wraps it for the call header
         let (glyph, tip) = if shown { (Glyph::ChevronDown, "Hide Members") } else { (Glyph::ChevronUp, "Show Members") };
-        ui::row() // lint-allow(custom-button): ui::round_button lacks a stage toggle with a corner badge
-            .id("strip-toggle")
+        // It occludes, so it counts as the stage's chrome: hovering it keeps the header and the bar up.
+        keeps_chrome(ui::row().id("strip-toggle"), cx) // lint-allow(custom-button): ui::round_button lacks a stage toggle with a corner badge
             .occlude()
             .h(px(STRIP_TOGGLE))
             .px_2p5()
