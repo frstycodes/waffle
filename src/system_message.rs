@@ -225,8 +225,9 @@ pub(crate) fn row(messages: &[Message], ix: usize, ctx: &Rc<RowContext>, cx: &mu
     }
     // Discord groups a run of system messages: the gap comes before the first only.
     let starts = ix == 0 || !is_notice(&messages[ix - 1]);
-    // lint-allow(raw-margin): the gap between groups is the reader's setting, and rows are list items with no parent gap to carry it
-    div().when(starts, |d| d.mt(px(chat::group_gap(ctx)))).child(notice(messages, ix, ctx, cx)).into_any_element()
+    // Padding, not margin: the list measures a row without its own margin but paints with it, so a margin here
+    // overlaps the next row and pushes the last one into the fade above the composer.
+    div().when(starts, |d| d.pt(px(chat::group_gap(ctx)))).child(notice(messages, ix, ctx, cx)).into_any_element()
 }
 
 fn notice(messages: &[Message], ix: usize, ctx: &Rc<RowContext>, cx: &mut App) -> AnyElement {
