@@ -6,6 +6,7 @@ use tokio::runtime::Runtime;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
 mod activity;
+mod call_log;
 pub use activity::*;
 use activity::{launch_error, parse_message_activity};
 #[cfg(test)]
