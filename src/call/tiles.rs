@@ -1,5 +1,6 @@
 use crate::ui;
-use super::{overlay::{Mark, Overlay, bare_button}, *};
+use super::{overlay::{Overlay, bare_button}, *};
+use crate::sidebar::VoiceMark;
 
 // Discord's tile overlay thresholds: compact chips at this width and under, no foot at all at the second.
 pub(super) const COMPACT: f32 = 220.;
@@ -142,7 +143,8 @@ impl Waffle {
             ..Default::default()
         });
         let me = self.me.as_ref().is_some_and(|m| m.id == state.user_id);
-        let (muted, deafened) = if me { (self.muted || self.deafened, self.deafened) } else { (state.muted, state.deafened) };
+        // Our own flags are local the moment we toggle them; the voice state catches up later.
+        let own = me.then(|| discord::VoiceState { muted: self.muted || self.deafened, deafened: self.deafened, ..state.clone() });
         let local_muted = !me && self.prefs.local_mutes.contains(&state.user_id);
         let is_stream = matches!(tile, Tile::Stream(_));
         let watch_state = call.watched(&state.user_id).map(|w| w.state);
@@ -213,12 +215,9 @@ impl Waffle {
                 .child(ui::Avatar::new(user.avatar.clone(), if w < TILE_AVATAR_FROM { ui::AVATAR_XL } else { TILE_AVATAR }).when(local_muted, |a| a.opacity(0.5)).when(connecting, |a| a.opacity(CONNECTING_FACE)))
                 .into_any_element(),
         };
-        let mark = match () {
-            _ if is_stream => None,
-            _ if state.server_muted => Some(Mark::ServerMuted),
-            _ if deafened => Some(Mark::Deafened),
-            _ if muted => Some(Mark::Muted),
-            _ => None,
+        let marks = match is_stream {
+            true => Vec::new(),
+            false => crate::sidebar::voice_marks(own.as_ref().unwrap_or(state)).into_iter().filter(|m| !matches!(m, VoiceMark::Camera | VoiceMark::Live)).collect(),
         };
         let group = SharedString::from(format!("tile-{}-{is_stream}-{}", state.user_id, w.min(9999.) as u32));
         let overlay = Overlay {
@@ -232,7 +231,7 @@ impl Waffle {
             w,
             radius,
             shown,
-            mark,
+            marks,
             local_muted,
             issues: self.tile_issues(&state.user_id, is_stream, me),
             moderator: !is_stream && self.stage_moderator(&state.user_id),
@@ -257,7 +256,7 @@ impl Waffle {
             .when(talking || sounding, |d| d.child(tile_ring(sounding, local_muted, radius)))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| match is_stream {
                 true => this.open_stream_tile_menu(menu_user.clone(), e.position, cx),
-                false => this.voice_user_menu(&menu_user, e.position, cx),
+                false => this.voice_user_menu(&menu_user, None, e.position, cx),
             }))
             .into_any_element()
     }
@@ -271,7 +270,7 @@ impl Waffle {
                 cx.stop_propagation();
                 match is_stream {
                     true => this.open_stream_tile_menu(id.clone(), e.position, cx),
-                    false => this.voice_user_menu(&id, e.position, cx),
+                    false => this.voice_user_menu(&id, None, e.position, cx),
                 }
             }),
         )

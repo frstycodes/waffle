@@ -197,7 +197,7 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         "user-menu" => {
             demo_call(waffle);
             waffle.call_view = false;
-            waffle.voice_user_menu("8388608", demo_at(300., 160.), cx);
+            waffle.voice_user_menu("8388608", None, demo_at(300., 160.), cx);
         }
         "server-menu" => waffle.open_server_menu("1".into(), demo_at(60., 130.), false, cx),
         // Move server is entry 14 (the header and separators count); Folder is its first child.
