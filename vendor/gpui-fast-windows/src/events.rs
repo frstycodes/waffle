@@ -297,13 +297,16 @@ impl WindowsWindowInner {
         None
     }
 
-    fn handle_timer_msg(&self, handle: HWND, wparam: WPARAM) -> Option<isize> {
+    fn handle_timer_msg(&self, _handle: HWND, wparam: WPARAM) -> Option<isize> {
         if wparam.0 == SIZE_MOVE_LOOP_TIMER_ID {
             let mut runnables = self.main_receiver.clone().try_iter();
             while let Some(Ok(runnable)) = runnables.next() {
                 WindowsDispatcher::execute_runnable(runnable);
             }
-            self.handle_paint_msg(handle)
+            // Waffle patch: no forced paint here. The move/size loop still dispatches the `WM_PAINT`
+            // the vsync thread invalidates, so frames stay on vsync and on demand; painting on this
+            // ~15.6 ms timer drew extra frames that beat against the display's refresh.
+            Some(0)
         } else {
             None
         }
