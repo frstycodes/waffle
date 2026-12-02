@@ -25,6 +25,8 @@ use crate::{Waffle, images::Images};
 const TOAST_FOR: Duration = Duration::from_secs(5);
 // At most this many toasts stack in the corner; older ones leave first.
 const MAX_TOASTS: usize = 3;
+// How often, on Windows, the overlay checks it's still on top and that the game isn't in exclusive full screen.
+const TOP_CHECK_EVERY: Duration = Duration::from_secs(2);
 // Lines of chat a pinned chat keeps over the game, and the open chat widget shows.
 const PINNED_LINES: usize = 3;
 const CHAT_LINES: usize = 30;
@@ -162,6 +164,8 @@ pub struct GameOverlay {
     images: Entity<Images>,
     voice_scroll: ScrollHandle,
     expiry: Option<Task<()>>,
+    // Windows only: keeps the overlay on top and notices exclusive full screen; ends with the overlay.
+    on_top: Option<Task<()>>,
     _observe: Subscription,
     _input: Subscription,
 }
@@ -304,11 +308,38 @@ impl GameOverlay {
             images: crate::images::new_cache(cx),
             voice_scroll: ScrollHandle::new(),
             expiry: None,
+            on_top: None,
             _observe,
             _input,
         };
         overlay.push(Toast::Ready, cx);
+        if cfg!(target_os = "windows") {
+            overlay.on_top = Some(Self::keep_on_top(window, cx));
+        }
         overlay
+    }
+
+    // Re-raises the overlay every few seconds, and says once, as a desktop notification, when the game is in
+    // exclusive full screen, where nothing can draw over it (as Discord asks for borderless).
+    // GAP: polled; a foreground-change hook would re-raise the moment the game takes focus.
+    fn keep_on_top(window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn_in(window, async move |this, cx| {
+            let mut warned = false;
+            loop {
+                cx.background_executor().timer(TOP_CHECK_EVERY).await;
+                let alive = this.update_in(cx, |this, window, _| {
+                    native::raise(window);
+                    if !warned && native::exclusive_fullscreen() {
+                        warned = true;
+                        let game = this.snap.game.clone().unwrap_or_else(|| "your game".into());
+                        crate::notify::post("The overlay can't show over this game", &format!("{game} is in exclusive full screen. Switch it to borderless or windowed in its display settings to see the overlay."), String::new());
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
     }
 
     fn set_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {

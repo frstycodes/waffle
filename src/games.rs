@@ -134,6 +134,8 @@ pub fn addable() -> Vec<(String, String)> {
 fn looks_like_an_app(path: &str) -> bool {
     let lower = path.to_lowercase().replace('\\', "/");
     match std::env::consts::OS {
+        // A Wine process reads as the Windows path of the .exe it runs.
+        "macos" if lower.ends_with(".exe") => !lower.contains("/windows/"),
         "macos" => lower.contains(".app/contents/macos/") && !lower.starts_with("/system/") && !lower.contains("/library/") && !lower.contains("helper"),
         _ => lower.ends_with(".exe") && !lower.contains("/windows/"),
     }
@@ -257,7 +259,7 @@ fn watch() -> mpsc::UnboundedReceiver<Option<Game>> {
         .spawn(move || {
             let matcher = loop {
                 if let Some(apps) = detectable() {
-                    break Matcher::new(apps, os());
+                    break Matcher::new(apps, oses());
                 }
                 std::thread::sleep(LIST_RETRY);
             };
@@ -294,15 +296,19 @@ fn scan(matcher: &Matcher, rules: &Rules, known: &mut HashMap<u32, (String, Opti
             *entry = (path.clone(), None);
         }
         if entry.1.is_none() {
-            entry.1 = Some(matcher.find(&path, || command_line(pid)).unwrap_or(usize::MAX));
+            entry.1 = Some(matcher.identify(&path, || command_line(pid)).unwrap_or(usize::MAX));
         }
         let game = match entry.1 {
             Some(i) if i != usize::MAX => {
                 let app = &matcher.apps[i];
                 Game { pid, app_id: app.id.clone(), name: app.name.clone(), icon: app.icon_hash.clone(), started: 0 }
             }
-            _ => match rules.added.iter().find(|a| a.path == path) {
-                Some(added) => Game { pid, app_id: added.path.clone(), name: added.name.clone(), icon: None, started: 0 },
+            _ => match rules.added.iter().find(|a| same_program(&a.path, &path)) {
+                // An added program Discord knows by its file name shows as that game, icon and all.
+                Some(added) => match matcher.by_file(&added.path).map(|i| &matcher.apps[i]) {
+                    Some(app) => Game { pid, app_id: app.id.clone(), name: app.name.clone(), icon: app.icon_hash.clone(), started: 0 },
+                    None => Game { pid, app_id: added.path.clone(), name: added.name.clone(), icon: None, started: 0 },
+                },
                 None => continue,
             },
         };
@@ -331,6 +337,16 @@ struct Executable {
     is_launcher: bool,
     #[serde(default)]
     arguments: Option<String>,
+}
+
+// The `executables` a process here can match: a Mac also runs Windows games through Wine (CrossOver, Whisky,
+// Game Porting Toolkit), whose processes are read as the .exe they run.
+fn oses() -> &'static [&'static str] {
+    match std::env::consts::OS {
+        "macos" => &["darwin", "win32"],
+        "windows" => &["win32"],
+        _ => &[],
+    }
 }
 
 // Discord's name for this OS in `executables`.
@@ -378,7 +394,7 @@ fn non_games() -> Vec<String> {
 }
 
 fn detectable_games() -> Option<Vec<Detectable>> {
-    let file = crate::data_dir()?.join("cache").join(format!("detectable-{}.json", os()));
+    let file = crate::data_dir()?.join("cache").join(format!("detectable-{}-wine.json", os()));
     let age = std::fs::metadata(&file).and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok());
     let cached = || serde_json::from_slice::<Vec<Detectable>>(&std::fs::read(&file).ok()?).ok();
     if age.is_some_and(|age| age < LIST_FRESH_FOR)
@@ -388,7 +404,7 @@ fn detectable_games() -> Option<Vec<Detectable>> {
     }
     let fetched = crate::discord::runtime().block_on(async { reqwest::get(format!("{CDN}/detectables/games.json")).await?.json::<Vec<Detectable>>().await });
     let Ok(apps) = fetched else { return cached() };
-    let apps: Vec<Detectable> = apps.into_iter().filter_map(|app| only_on(app, os())).collect();
+    let apps: Vec<Detectable> = apps.into_iter().filter_map(|app| only_on(app, oses())).collect();
     if let Ok(text) = serde_json::to_vec(&apps) {
         let _ = std::fs::create_dir_all(file.parent()?);
         let _ = std::fs::write(&file, text);
@@ -396,8 +412,8 @@ fn detectable_games() -> Option<Vec<Detectable>> {
     Some(apps)
 }
 
-fn only_on(mut app: Detectable, os: &str) -> Option<Detectable> {
-    app.executables.retain(|e| e.os == os && !e.is_launcher);
+fn only_on(mut app: Detectable, oses: &[&str]) -> Option<Detectable> {
+    app.executables.retain(|e| oses.contains(&e.os.as_str()) && !e.is_launcher);
     (!app.executables.is_empty()).then_some(app)
 }
 
@@ -405,6 +421,10 @@ fn only_on(mut app: Detectable, os: &str) -> Option<Detectable> {
 struct Matcher {
     apps: Vec<Detectable>,
     rules: HashMap<String, Vec<Rule>>,
+    // Each executable's own file name ("fc26.exe"), for a process whose folders can't be read.
+    files: HashMap<String, Vec<usize>>,
+    // Every path here is a Windows one; elsewhere only a Wine process's path is.
+    windows_host: bool,
 }
 
 struct Rule {
@@ -412,30 +432,66 @@ struct Rule {
     // `>name`: the process's own file only, never a folder above it.
     own_file: bool,
     arguments: Option<String>,
+    windows: bool,
 }
 
 impl Matcher {
-    fn new(apps: Vec<Detectable>, os: &str) -> Self {
+    fn new(apps: Vec<Detectable>, oses: &[&str]) -> Self {
         let mut rules: HashMap<String, Vec<Rule>> = HashMap::new();
+        let mut files: HashMap<String, Vec<usize>> = HashMap::new();
         for (i, app) in apps.iter().enumerate() {
-            for exe in app.executables.iter().filter(|e| e.os == os && !e.is_launcher) {
+            for exe in app.executables.iter().filter(|e| oses.contains(&e.os.as_str()) && !e.is_launcher) {
                 let (name, own_file) = exe.name.strip_prefix('>').map_or((exe.name.as_str(), false), |n| (n, true));
-                rules.entry(name.to_owned()).or_default().push(Rule { app: i, own_file, arguments: exe.arguments.clone() });
+                let windows = exe.os == "win32";
+                rules.entry(name.to_owned()).or_default().push(Rule { app: i, own_file, arguments: exe.arguments.clone(), windows });
+                if exe.arguments.is_none()
+                    && let Some(file) = name.rsplit('/').next()
+                {
+                    let apps = files.entry(file.to_owned()).or_default();
+                    if !apps.contains(&i) {
+                        apps.push(i);
+                    }
+                }
             }
         }
-        Self { apps, rules }
+        Self { apps, rules, files, windows_host: oses == ["win32"] }
     }
 
     // The app `path` belongs to. `command_line` is read only when a rule needs arguments; unknown
-    // arguments never match.
+    // arguments never match. A Windows path matches only Windows executables, and the other way round.
     fn find(&self, path: &str, command_line: impl Fn() -> Option<String>) -> Option<usize> {
         let line = OnceCell::new();
         let has = |needle: &str| line.get_or_init(&command_line).as_deref().is_some_and(|l| l.contains(needle));
+        let windows = self.windows_host || path.contains('\\');
         candidates(path).into_iter().find_map(|(candidate, own_file)| {
-            let rule = self.rules.get(&candidate)?.iter().find(|r| (own_file || !r.own_file) && r.arguments.as_deref().is_none_or(has))?;
+            let rule = self.rules.get(&candidate)?.iter().find(|r| r.windows == windows && (own_file || !r.own_file) && r.arguments.as_deref().is_none_or(has))?;
             Some(rule.app)
         })
     }
+
+    // The one game shipping a file of this name, for a process seen only by its name ("FC26.exe") or a
+    // program you added. A name several games share ("game.exe") names none of them.
+    fn by_file(&self, path: &str) -> Option<usize> {
+        let file = path.to_lowercase().replace('\\', "/");
+        match self.files.get(file.rsplit('/').next()?)?.as_slice() {
+            [only] => Some(*only),
+            _ => None,
+        }
+    }
+
+    // A process's game: by its path, or by its name alone when its folders couldn't be read.
+    fn identify(&self, path: &str, command_line: impl Fn() -> Option<String>) -> Option<usize> {
+        let bare = !path.contains(['/', '\\']);
+        self.find(path, command_line).or_else(|| bare.then(|| self.by_file(path)).flatten())
+    }
+}
+
+// An added program is the same one running when the path matches, or, where a path couldn't be read in full
+// (a Windows process behind anti-cheat), its file name does.
+fn same_program(added: &str, running: &str) -> bool {
+    let norm = |p: &str| p.to_lowercase().replace('\\', "/");
+    let (added, running) = (norm(added), norm(running));
+    added == running || added.rsplit('/').next() == running.rsplit('/').next()
 }
 
 // Every path suffix, the file itself first ("cs2.exe", "win64/cs2.exe", …), and for a macOS bundle the
@@ -466,14 +522,29 @@ fn processes() -> Vec<(u32, String)> {
         .filter(|&pid| pid > 0)
         .filter_map(|pid| {
             let len = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast::<c_void>(), buf.len() as u32) };
-            (len > 0).then(|| (pid as u32, String::from_utf8_lossy(&buf[..len as usize]).into_owned()))
+            let path = (len > 0).then(|| String::from_utf8_lossy(&buf[..len as usize]).into_owned())?;
+            let path = if is_wine(&path) { argv(pid as u32).and_then(|args| wine_exe(&args)).unwrap_or(path) } else { path };
+            Some((pid as u32, path))
         })
         .collect()
 }
 
+// Wine's loader runs every Windows program (CrossOver, Whisky and the Game Porting Toolkit bundle it).
+#[cfg(target_os = "macos")]
+fn is_wine(path: &str) -> bool {
+    path.rsplit('/').next().is_some_and(|file| file.starts_with("wine"))
+}
+
+#[cfg(any(target_os = "macos", test))]
+// The Windows program a Wine process runs: the first argument naming an .exe ("C:\Games\FC26.exe").
+// Not verified: argv's shape under each Wine build; CrossOver's loader passes the .exe as its first argument.
+fn wine_exe(args: &[String]) -> Option<String> {
+    args.iter().find(|a| a.to_lowercase().ends_with(".exe")).cloned()
+}
+
 // KERN_PROCARGS2: argc, the executable path, padding, then argv, each NUL-terminated.
 #[cfg(target_os = "macos")]
-fn command_line(pid: u32) -> Option<String> {
+fn argv(pid: u32) -> Option<Vec<String>> {
     let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid as i32];
     let mut size = 0usize;
     unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0) };
@@ -482,8 +553,12 @@ fn command_line(pid: u32) -> Option<String> {
         return None;
     }
     let argc = i32::from_ne_bytes(buf[..4].try_into().ok()?) as usize;
-    let args: Vec<String> = buf[4..size].split(|&b| b == 0).filter(|s| !s.is_empty()).skip(1).take(argc).map(|s| String::from_utf8_lossy(s).into_owned()).collect();
-    Some(args.join(" "))
+    Some(buf[4..size].split(|&b| b == 0).filter(|s| !s.is_empty()).skip(1).take(argc).map(|s| String::from_utf8_lossy(s).into_owned()).collect())
+}
+
+#[cfg(target_os = "macos")]
+fn command_line(pid: u32) -> Option<String> {
+    argv(pid).map(|args| args.join(" "))
 }
 
 #[cfg(target_os = "windows")]
@@ -505,16 +580,42 @@ fn processes() -> Vec<(u32, String)> {
     }
     pids.truncate(bytes as usize / size_of::<u32>());
     let mut buf = vec![0u16; 1024];
+    let mut names: Option<HashMap<u32, String>> = None;
     pids.into_iter()
         .filter(|&pid| pid > 4)
         .filter_map(|pid| {
-            let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
-            let mut len = buf.len() as u32;
-            let named = unsafe { QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len) };
-            let _ = unsafe { CloseHandle(process) };
-            named.ok().map(|_| (pid, String::from_utf16_lossy(&buf[..len as usize])))
+            let path = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok().and_then(|process| {
+                let mut len = buf.len() as u32;
+                let named = unsafe { QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len) };
+                let _ = unsafe { CloseHandle(process) };
+                named.ok().map(|_| String::from_utf16_lossy(&buf[..len as usize]))
+            });
+            // Anti-cheat (EA's Javelin, Vanguard) can refuse the path; the snapshot still has the file's name.
+            let path = path.or_else(|| names.get_or_insert_with(process_names).get(&pid).cloned())?;
+            Some((pid, path))
         })
         .collect()
+}
+
+// Every process's file name ("FC26.exe"), from a Toolhelp snapshot, which names even processes that refuse to
+// be opened. Not verified on Windows: whether the snapshot names an anti-cheat-protected game.
+#[cfg(target_os = "windows")]
+fn process_names() -> HashMap<u32, String> {
+    use windows::Win32::{
+        Foundation::CloseHandle,
+        System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
+    };
+    let mut out = HashMap::new();
+    let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else { return out };
+    let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+    let mut more = unsafe { Process32FirstW(snapshot, &mut entry) }.is_ok();
+    while more {
+        let end = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+        out.insert(entry.th32ProcessID, String::from_utf16_lossy(&entry.szExeFile[..end]));
+        more = unsafe { Process32NextW(snapshot, &mut entry) }.is_ok();
+    }
+    let _ = unsafe { CloseHandle(snapshot) };
+    out
 }
 
 // Another process's command line, for the `>` rules with arguments (Minecraft Java, Source mods), from
@@ -582,14 +683,19 @@ mod tests {
     }
 
     fn matcher(os: &str) -> Matcher {
+        // A Mac reads Windows executables too, for games run through Wine.
+        let oses: &[&str] = if os == "darwin" { &["darwin", "win32"] } else { &["win32"] };
         let apps = vec![
             app("cs2", &[("win32", "win64/cs2.exe", false, None)]),
             app("factorio", &[("darwin", "factorio.app", false, None), ("win32", "factorio.exe", false, None)]),
             app("wow", &[("darwin", "_retail_/world of warcraft.app", false, None)]),
             app("minecraft", &[("darwin", ">java", false, Some("net.minecraft.client.main.Main")), ("win32", ">javaw.exe", false, Some("net.minecraft.client.main.Main"))]),
             app("league", &[("win32", "leagueclientux.exe", true, None), ("win32", "league of legends.exe", false, None)]),
+            app("fc26", &[("win32", "ea sports fc 26/fc26.exe", false, None)]),
+            app("generic-a", &[("win32", "a/game.exe", false, None)]),
+            app("generic-b", &[("win32", "b/game.exe", false, None)]),
         ];
-        Matcher::new(apps.into_iter().filter_map(|a| only_on(a, os)).collect(), os)
+        Matcher::new(apps.into_iter().filter_map(|a| only_on(a, oses)).collect(), oses)
     }
 
     fn found(m: &Matcher, path: &str, line: Option<&str>) -> Option<String> {
@@ -624,6 +730,35 @@ mod tests {
         assert_eq!(found(&m, java, None), None, "unreadable arguments never match");
         assert_eq!(found(&m, "/opt/java/bin/javafx", Some("net.minecraft.client.main.Main")), None);
         assert_eq!(found(&m, "/opt/java/bin/java/helper", Some("net.minecraft.client.main.Main")), None, "`>` names the file, never a folder");
+    }
+
+    #[test]
+    fn a_wine_game_on_a_mac_matches_its_windows_executable() {
+        let m = matcher("darwin");
+        let args = ["C:\\Program Files\\EA Games\\EA SPORTS FC 26\\FC26.exe".to_owned(), "-dx12".to_owned()];
+        let exe = wine_exe(&args).expect("the .exe argument");
+        assert_eq!(found(&m, &exe, None).as_deref(), Some("fc26"));
+        assert_eq!(wine_exe(&["/usr/bin/true".to_owned()]), None);
+    }
+
+    #[test]
+    fn a_process_known_only_by_name_matches_a_name_one_game_ships() {
+        let m = matcher("win32");
+        let identify = |path: &str| m.identify(path, || None).map(|i| m.apps[i].id.clone());
+        assert_eq!(identify("FC26.exe").as_deref(), Some("fc26"), "anti-cheat hid the folders");
+        assert_eq!(identify("game.exe"), None, "two games ship game.exe");
+        assert_eq!(identify(r"C:\Other\FC26.exe"), None, "a readable path still needs its folder");
+    }
+
+    #[test]
+    fn an_added_program_matches_by_name_and_takes_discords_identity() {
+        let m = matcher("win32");
+        let rules = Rules { off: HashSet::new(), added: vec![Added { path: r"D:\EA\FC26.exe".into(), name: "FC26".into() }, Added { path: r"C:\Tools\mygame.exe".into(), name: "mygame".into() }] };
+        let game = |path: &str| scan(&m, &rules, &mut HashMap::new(), None, vec![(9, path.to_owned())]).map(|g| (g.app_id, g.name));
+        assert_eq!(game(r"E:\Elsewhere\FC26.exe"), Some(("fc26".to_owned(), "fc26".to_owned())), "Discord knows the file, so it's that game");
+        assert_eq!(game("MYGAME.EXE"), Some((r"C:\Tools\mygame.exe".to_owned(), "mygame".to_owned())));
+        assert!(same_program(r"C:\Tools\mygame.exe", "c:/tools/MyGame.exe"));
+        assert!(!same_program(r"C:\Tools\mygame.exe", r"C:\Tools\other.exe"));
     }
 
     #[cfg(target_os = "macos")]

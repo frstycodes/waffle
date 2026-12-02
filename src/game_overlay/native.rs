@@ -65,3 +65,36 @@ pub fn release_keyboard(window: &Window) {
 // GAP: on Windows the overlay keeps the keyboard until you click the game.
 #[cfg(not(target_os = "macos"))]
 pub fn release_keyboard(_: &Window) {}
+
+// Puts the overlay back above a borderless game that took the top of the stack when it was focused, without
+// taking focus itself.
+#[cfg(target_os = "windows")]
+pub fn raise(window: &Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::{
+        Foundation::HWND,
+        UI::WindowsAndMessaging::{HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos},
+    };
+    let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else { return };
+    let hwnd = HWND(handle.hwnd.get() as *mut _);
+    // SAFETY: the window's own handle, on the thread that owns it.
+    let _ = unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn raise(_: &Window) {}
+
+// A game in exclusive full screen owns the display: no window, this one included, draws over it. Windows says
+// so as the "running Direct3D full screen" notification state.
+#[cfg(target_os = "windows")]
+pub fn exclusive_fullscreen() -> bool {
+    use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
+    // SAFETY: a plain query with no arguments.
+    unsafe { SHQueryUserNotificationState() }.is_ok_and(|state| state == QUNS_RUNNING_D3D_FULL_SCREEN)
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn exclusive_fullscreen() -> bool {
+    false
+}
