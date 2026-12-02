@@ -3175,13 +3175,24 @@ impl Window {
     /// the platform window, then notifies observers. Normally called automatically
     /// by the platform's resize callback, but exposed publicly for test infrastructure.
     pub fn bounds_changed(&mut self, cx: &mut App) {
-        self.scale_factor = self.platform_window.scale_factor() * self.zoom;
-        self.viewport_size = self.platform_window.content_size().map(|v| v / self.zoom);
-        self.last_window_bounds = self.platform_window.window_bounds();
+        let scale_factor = self.platform_window.scale_factor() * self.zoom;
+        let viewport_size = self.platform_window.content_size().map(|v| v / self.zoom);
+        let window_bounds = self.platform_window.window_bounds();
+        // Waffle patch: a plain move changes nothing the window draws, and the compositor moves the
+        // last frame. Re-rendering every view on each move notification made dragging stutter on
+        // Windows, which sends one per step. Redraw only when the size, scale or window state changed.
+        let changed = scale_factor != self.scale_factor
+            || viewport_size != self.viewport_size
+            || std::mem::discriminant(&window_bounds) != std::mem::discriminant(&self.last_window_bounds);
+        self.scale_factor = scale_factor;
+        self.viewport_size = viewport_size;
+        self.last_window_bounds = window_bounds;
         cx.sync_window_update_entry(self);
         self.mouse_position = self.platform_window.mouse_position().map(|v| v / self.zoom);
 
-        self.refresh();
+        if changed {
+            self.refresh();
+        }
 
         self.bounds_observers
             .clone()
