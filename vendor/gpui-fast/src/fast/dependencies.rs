@@ -836,6 +836,16 @@ pub(crate) fn query<T: 'static, R>(
     result
 }
 
+// Waffle patch: `query` as a public method, so a view can render content held by another entity (Waffle's
+// columns render from the app's one state entity) without the lease counting as a write to it. Counted as a
+// write, it rebuilt every retained view that reads that entity one frame after any column drew.
+impl<T: 'static> Entity<T> {
+    /// Updates the entity without that counting as changing what it holds, unless it notifies meanwhile.
+    pub fn query<R>(&self, cx: &mut App, query: impl FnOnce(&mut T, &mut Context<T>) -> R) -> R {
+        self::query(self, cx, query)
+    }
+}
+
 /// Where a recording started by [`App::begin_recording_dependencies`] begins.
 #[derive(Clone, Copy)]
 pub(crate) struct DependencyRecording {
