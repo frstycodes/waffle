@@ -756,8 +756,8 @@ _A function named like a component (a split, a joined pair of controls is ui::Bu
 - `src/drag.rs` — ui::Card::interactive is a clickable raised card; the ghost is a lifted overlay surface that fades into its row's look as it lands.
 - `src/events/views.rs` — ui::Tabs switches between views; this is a numbered progress of steps done, current and next
 - `src/forum/helpers.rs` — ui::Toggle is a pressable filter; this is a static file label with its size
-- `src/gif.rs` — ui::media rounds an image, but a GIF's slot is a placeholder the layer paints into; there is nothing to wrap
-- `src/gif.rs` — ui::media rounds an image, but a GIF's slot is a placeholder the layer paints into; there is nothing to wrap
+- `src/gif.rs` — ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
+- `src/gif.rs` — ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
 - `src/joining/guide.rs` — ui::ItemMedia::icon only holds a glyph, not an emoji's image or text
 - `src/login.rs` — ui::Card::interactive is a clickable raised card; this is the sign-in QR code painted on white in both themes.
 - `src/profile/actions.rs` — ui::Input::new is the settings field frame; this one wears the card's themed fill.
@@ -790,6 +790,7 @@ _Work on the render path runs on every redraw: sort, parse, read files or build 
 
 - `src/audio_player.rs` — built once per attachment, then every later render takes it from the map above
 - `src/design_system.rs` — sorts the current page's handful of frames (a dozen at most)
+- `src/gif.rs` — made once per place a GIF is drawn, then taken from TILES
 - `src/joining/browse.rs` — sorts one server's onboarding questions, a dozen at most
 - `src/part.rs` — made once, on the column's first draw (get_or_insert_with), then kept.
 - `src/part.rs` — made once, on the first draw (get_or_insert_with), then kept.
@@ -962,8 +963,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/games.rs` — ends when the window is gone, holding a WeakEntity
 - `src/gateway.rs` — one REST check of the token, then it ends
 - `src/gateway.rs` — one TYPING_TTL timer, then it ends
-- `src/gif.rs` — one fetch: ends when the request returns, or when the view is dropped
-- `src/gif.rs` — the tick loop ends when tick says stop or the view is dropped
+- `src/gif.rs` — one fetch: ends when the request returns, or when the tile is dropped
+- `src/gif.rs` — the tick loop ends when tick says stop or the tile is dropped
 - `src/go_live.rs` — a one-shot lookup that ends when it returns, holding a WeakEntity
 - `src/go_live.rs` — ends when the thumbnails are all captured or the picker is closed, holding a WeakEntity
 - `src/group_dm.rs` — ends after the last person is added (or the first refusal), and holds only a WeakEntity.
@@ -1141,7 +1142,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/forum.rs` — bounded by the posts loaded from one forum, 25 per page of scrolling
 - `src/forum.rs` — bounded by the posts loaded from one forum, 25 per page of scrolling
 - `src/forum.rs` — bounded by the posts loaded from one forum, 25 per page of scrolling
-- `src/gif.rs` — one player per GIF slot drawn this session, a few hundred at most, each holding one decoded clip
+- `src/gif.rs` — one tile per place a GIF was drawn this session, a few hundred at most; a stopped tile holds only its URLs
 - `src/go_live.rs` — one per app with a shareable window, a few dozen at most, dropped with the picker
 - `src/go_live.rs` — one per shareable screen or window, a few dozen at most, dropped with the picker
 - `src/images.rs` — one weak handle per image cache, one for each part of the window that draws apart, a handful at most

@@ -425,11 +425,6 @@ impl Waffle {
         // Clear of the typing line and the fade at the feed's foot, so the last message rests above both.
         .pb(px(feed_edge::FEED_FOOT))
         ;
-        // The visible message area, which inline GIFs are clipped to (see gif.rs): the list between the header and the
-        // fade above the composer, which GIFs must not paint over. Pinned to the top left: an absolute element without
-        // offsets sits where it would flow, after the list.
-        // The Jump to Present capsule floats 44px above the composer; GIFs stop short of it too.
-        let jump = if self.shows_jump_to_present() { 44. } else { 0. };
         div()
             .id("feed")
             .track_focus(&self.feed_focus)
@@ -438,17 +433,6 @@ impl Waffle {
             .size_full()
             .child(messages)
             .child(gpui_kit::component::scroll::Scrollbar::vertical(&self.list))
-            .child(
-                gpui_kit::canvas(|_, _, _| {}, move |bounds, _, _, _| {
-                    let top = px(top).min(bounds.size.height);
-                    let covered = (px(feed_edge::FEED_FOOT + jump) + top).min(bounds.size.height);
-                    crate::gif::set_chat_clip(gpui_kit::Bounds { origin: gpui_kit::point(bounds.origin.x, bounds.origin.y + top), size: gpui_kit::size(bounds.size.width, bounds.size.height - covered) });
-                })
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
             .into_any_element()
     }
 

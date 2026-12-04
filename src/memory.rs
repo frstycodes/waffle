@@ -406,9 +406,8 @@ pub fn report() -> String {
     });
     let gifs = crate::gif::stats();
     let images = crate::images::last_stats();
-    let (renders, layer) = crate::gif::draws_since_last();
     format!(
-        "{process}rust heap {:.1} MB (peak {:.1}); images {} decoded {:.1} MB, downloads {:.1} MB; {}; gifs playing {}, clip cache {:.1} MB; app renders {renders}, gif layer draws {layer}",
+        "{process}rust heap {:.1} MB (peak {:.1}); images {} decoded {:.1} MB, downloads {:.1} MB; {}; gifs playing {}, clip cache {:.1} MB",
         heap_bytes() as f64 / MB,
         heap_peak() as f64 / MB,
         images.images,

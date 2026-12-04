@@ -139,10 +139,6 @@ impl Render for Overlays {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::perf::probe("Overlays");
         let overlays = self.waffle.upgrade().map(|waffle| waffle.query(cx, |waffle, cx| waffle.render_overlays(window, cx))).unwrap_or_default();
-        // After the app's render set the rest of this layout's covering.
-        if !overlays.is_empty() {
-            crate::gif::set_covered(true);
-        }
         div().absolute().inset_0().children(overlays)
     }
 }

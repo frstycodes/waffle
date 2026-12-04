@@ -1,18 +1,16 @@
 // Discord's GIFs (Tenor, Klipy, Giphy) arrive as silent looping MP4s, which Discord plays inline.
 //
-// Drawing: gpui redraws a view together with every view above it, so a GIF animating inside the app
-// would rebuild the whole window for every frame. Instead the app draws a placeholder (`tile`): the
-// still, plus a note of where it landed and how it's clipped. The moving frames are painted by
-// `GifLayer`, a view beside the app (see shell.rs) whose redraws leave the app's cached drawing to
-// be replayed. Menus, dialogs and the like are part of the app and would sit under the layer, so
-// while one is open inline GIFs pause and show their still; the media viewer's own GIF keeps going.
+// Drawing: each place a GIF is shown is a small view of its own (`GifTile`), drawn cached at the size its
+// caller laid it out at. A new frame notifies that view alone, and gpui-fast draws it again inside the
+// views around it from their last frame, so a playing GIF costs its own tile, not the chat. Painted in the
+// app's own pass, it sits under whatever the app draws over it: fades, shadows, toolbars and popovers.
 //
-// Playing: each GIF on screen gets a player whose decoder thread runs a few pictures ahead of the
-// clock and loops the clip (short clips are decoded once and replayed). Players stop and free their
-// pictures when their GIF scrolls away, is covered by another window or an overlay, or the window
-// loses focus. The downloaded clips (small, compressed) sit in a shared cache with a size cap.
+// Playing: a tile on screen gets a player whose decoder thread runs a few pictures ahead of the clock and
+// loops the clip (short clips are decoded once and replayed). Players stop and free their pictures when
+// their tile scrolls away, is covered by another window, or the window loses focus. The downloaded clips
+// (small, compressed) sit in a shared cache with a size cap.
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{HashMap, VecDeque},
     ops::ControlFlow,
     rc::Rc,
@@ -21,8 +19,8 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Corners, ObjectFit, Pixels, Render, RenderImage, WeakEntity, Window, canvas, div, img, point, prelude::*,
-    px, size,
+    AnyElement, App, Bounds, Context, Corners, Entity, ImageSource, ObjectFit, Pixels, Render, RenderImage, StyleRefinement, Window, canvas, div, img,
+    prelude::*,
 };
 
 use crate::h264::{Track, bgra};
@@ -43,178 +41,194 @@ const REPLAY_BYTES: usize = 12 << 20;
 const MIN_FRAME: Duration = Duration::from_millis(66);
 // A broken clip that reports no length would otherwise loop as fast as it decodes.
 const MIN_LOOP: Duration = Duration::from_millis(100);
-
-// Where the app's last layout put each GIF. Rebuilt whenever the part holding them renders; kept while
-// gpui replays its cached drawing, which means the layout didn't change.
-#[derive(Clone)]
-struct Slot {
-    url: String,
-    bounds: Bounds<Pixels>,
-    // What gpui clips the slot to where it's painted (the scrolling chat, the viewer).
-    mask: Bounds<Pixels>,
-    corners: Corners<Pixels>,
-    // Drawn above the overlays (the media viewer), so it plays while one is open; clipped to its own
-    // frame rather than the chat.
-    top: bool,
-    // Off holds the still: GIF autoplay is off and the GIF isn't hovered.
-    moving: bool,
-}
-
-#[derive(Default)]
-struct Layout {
-    slots: HashMap<String, Slot>,
-    // A menu, dialog, popover or settings is open over the app.
-    covered: bool,
-    // The visible message area, which inline GIFs are clipped to.
-    chat: Option<Bounds<Pixels>>,
-    // What floats over the message area (a message's hover toolbar): inline GIFs are clipped around it.
-    above: Vec<Bounds<Pixels>>,
-}
-
-impl Layout {
-    // What a slot is clipped to, in window coordinates: its own clip, and inline ones the message area.
-    fn clip(&self, slot: &Slot) -> Bounds<Pixels> {
-        match (slot.top, self.chat) {
-            (false, Some(chat)) => slot.mask.intersect(&chat),
-            _ => slot.mask,
-        }
-    }
-}
-
-// The decode thread's last time per picture (decode, convert, scale), for the debug log.
-static DECODE_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-// Times the app rendered and the GIF layer drew, for the memory report (see `draws_since_last`).
-static APP_RENDERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-static LAYER_DRAWS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// (app renders, GIF layer draws) since the last call.
-pub fn draws_since_last() -> (usize, usize) {
-    use std::sync::atomic::Ordering::Relaxed;
-    (APP_RENDERS.swap(0, Relaxed), LAYER_DRAWS.swap(0, Relaxed))
-}
+// A tile is drawn again at least this often while it plays, so where it is (scrolled away or not) stays known
+// when its clip has a long frame; one not drawn for `GONE` has left the screen.
+const HEARTBEAT: Duration = Duration::from_millis(250);
+const GONE: Duration = Duration::from_secs(1);
 
 // WAFFLE_GIF_FORCE=1 (debugging): GIFs play and the window draws even when unfocused or covered.
 pub fn forced() -> bool {
     std::env::var_os("WAFFLE_GIF_FORCE").is_some()
 }
 
-fn debug() -> bool {
-    std::env::var_os("WAFFLE_GIF_DEBUG").is_some()
+// What a place's tile was last drawn with, kept beside the tile so the view drawing it never reads the tile:
+// a read would redraw that view on every frame the GIF plays.
+struct Placed {
+    tile: Entity<GifTile>,
+    props: Props,
+    ticking: Rc<Cell<bool>>,
+}
+
+#[derive(Clone, PartialEq)]
+struct Props {
+    url: String,
+    poster: String,
+    corners: Corners<Pixels>,
+    // Off holds the still: GIF autoplay is off and the GIF isn't hovered.
+    moving: bool,
 }
 
 thread_local! {
-    static DEBUG_AT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
-    // Frames the layer painted last time it drew, for the debug log.
-    static PAINTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-
-    static LAYOUT: RefCell<Layout> = RefCell::new(Layout::default());
-    static LAYER: RefCell<Option<WeakEntity<GifLayer>>> = const { RefCell::new(None) };
+    // lint-allow(unbounded-growth): one tile per place a GIF was drawn this session, a few hundred at most; a stopped tile holds only its URLs
+    static TILES: RefCell<HashMap<String, Placed>> = RefCell::default();
 }
 
-/// The app is about to lay itself out again: forget where its overlays' GIFs were.
-pub fn begin_layout() {
-    APP_RENDERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    LAYOUT.with(|l| l.borrow_mut().slots.retain(|_, slot| !slot.top));
-}
-
-/// The main column (part.rs) is about to lay itself out again: forget where its GIFs were. It draws
-/// apart from the app, so each forgets only its own; a replayed drawing keeps its slots.
-pub fn begin_inline_layout() {
-    LAYOUT.with(|l| {
-        let mut layout = l.borrow_mut();
-        layout.slots.retain(|_, slot| slot.top);
-        layout.chat = None;
-        layout.above.clear();
+// The GIF for `url` where the app shows it: the still (`poster`) until a frame is in, playing while `moving`.
+// `key` must be unique to where it's shown; `cell` is the size the caller laid it out at.
+// lint-allow(custom-component): ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
+pub fn rounded_tile(key: String, url: &str, poster: &str, cell: gpui_kit::Size<Pixels>, corners: Corners<Pixels>, moving: bool, cx: &mut App) -> AnyElement {
+    let props = Props { url: url.to_owned(), poster: poster.to_owned(), corners, moving };
+    let tile = TILES.with(|tiles| {
+        let mut tiles = tiles.borrow_mut();
+        let placed = tiles.entry(key).or_insert_with(|| {
+            let ticking = Rc::new(Cell::new(false));
+            // lint-allow(render-work): made once per place a GIF is drawn, then taken from TILES
+            let tile = cx.new(|_| GifTile::new(props.clone(), ticking.clone()));
+            Placed { tile, props: props.clone(), ticking }
+        });
+        let changed = placed.props != props;
+        placed.props = props.clone();
+        let wake = props.moving && !placed.ticking.get();
+        let tile = placed.tile.clone();
+        if changed || wake {
+            let tile = tile.clone();
+            cx.defer(move |cx| tile.update(cx, |tile, cx| tile.set(props, cx)));
+        }
+        tile
     });
+    tile.cached(StyleRefinement::default().w(cell.width).h(cell.height)).into_any_element()
 }
 
-/// Marks its parent as floating over the message area, so inline GIFs never paint over it. The layer
-/// paints above the app, so without this a GIF under a hover toolbar would cover the toolbar.
-pub fn above_gifs() -> impl IntoElement {
-    canvas(|bounds, _, _| LAYOUT.with(|l| l.borrow_mut().above.push(bounds)), |_, _, _, _| {}).absolute().inset_0()
+// The media viewer's GIF: always playing.
+// lint-allow(custom-component): ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
+pub fn top_tile(key: String, url: &str, poster: &str, cell: gpui_kit::Size<Pixels>, corners: Corners<Pixels>, cx: &mut App) -> AnyElement {
+    rounded_tile(key, url, poster, cell, corners, true, cx)
 }
 
-/// Where the message area is on screen this layout.
-pub fn set_chat_clip(bounds: Bounds<Pixels>) {
-    LAYOUT.with(|l| l.borrow_mut().chat = Some(bounds));
+// When a tile was painted, and the part of it on screen then.
+type Painted = (Instant, Bounds<Pixels>);
+
+pub struct GifTile {
+    props: Props,
+    player: Option<Player>,
+    // When it was last painted, and the part of it on screen then (what gpui clipped it to).
+    painted: Rc<Cell<Option<Painted>>>,
+    // When the view drawing it last asked it to play; a paint older than that says nothing about where it is now.
+    woke_at: Instant,
+    ticking: Rc<Cell<bool>>,
 }
 
-/// Whether an overlay is open over the app this layout.
-pub fn set_covered(covered: bool) {
-    LAYOUT.with(|l| l.borrow_mut().covered = covered);
+impl GifTile {
+    fn new(props: Props, ticking: Rc<Cell<bool>>) -> Self {
+        Self { props, player: None, painted: Rc::default(), woke_at: Instant::now(), ticking }
+    }
+
+    fn set(&mut self, props: Props, cx: &mut Context<Self>) {
+        if self.props != props {
+            if self.props.url != props.url
+                && let Some(player) = self.player.take()
+            {
+                player.stop(cx);
+            }
+            self.props = props;
+            cx.notify();
+        }
+        let failed = matches!(self.player.as_ref().map(|p| &p.state), Some(State::Failed));
+        if !self.ticking.get() && self.props.moving && !failed {
+            // A stopped tile is replayed, not painted, so where it is now is learned by drawing it once.
+            self.woke_at = Instant::now();
+            cx.notify();
+        }
+        if !failed {
+            self.ensure_ticking(cx);
+        }
+    }
+
+    fn ensure_ticking(&mut self, cx: &mut Context<Self>) {
+        if self.ticking.get() || !self.props.moving {
+            return;
+        }
+        self.ticking.set(true);
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(TICK).await;
+                let Ok(true) = this.update(cx, |this, cx| this.tick(cx)) else { break };
+            }
+        })
+        .detach(); // lint-allow(detached-task): the tick loop ends when tick says stop or the tile is dropped
+    }
+
+    // Starts the player while the tile should move, stops it when it shouldn't, and advances it. Returns
+    // whether to keep ticking.
+    fn tick(&mut self, cx: &mut Context<Self>) -> bool {
+        let keep = self.tick_once(cx);
+        self.ticking.set(keep);
+        keep
+    }
+
+    fn tick_once(&mut self, cx: &mut Context<Self>) -> bool {
+        // Loading: where it is gets checked once its clip is in and it draws again.
+        if matches!(self.player.as_ref().map(|p| &p.state), Some(State::Loading)) {
+            return true;
+        }
+        let Some(plays) = self.plays() else { return self.woke_at.elapsed() < GONE };
+        if !plays {
+            if let Some(player) = self.player.take() {
+                player.stop(cx);
+                cx.notify();
+            }
+            return false;
+        }
+        let player = match &mut self.player {
+            Some(player) => player,
+            None => self.player.insert(start(self.props.url.clone(), cx)),
+        };
+        if matches!(player.state, State::Failed) {
+            return false;
+        }
+        let painted_ago = self.painted.get().map_or(Duration::MAX, |(at, _)| at.elapsed());
+        if player.advance(cx) || painted_ago > HEARTBEAT {
+            cx.notify();
+        }
+        true
+    }
+
+    // Whether it should be moving: allowed to, its window focused, and drawn lately with some of it on screen.
+    // None until it has been painted since it was last asked to play.
+    fn plays(&self) -> Option<bool> {
+        let (at, visible) = self.painted.get().filter(|(at, _)| *at >= self.woke_at)?;
+        let on_screen = at.elapsed() < GONE && visible.size.width > Pixels::ZERO && visible.size.height > Pixels::ZERO;
+        if forced() {
+            return Some(self.props.moving && on_screen);
+        }
+        Some(self.props.moving && on_screen && crate::presence::may_animate() && crate::presence::is_visible(visible))
+    }
 }
 
-// The GIF for `url` where the app shows it: the still (`poster`), and a slot the layer plays the clip
-// over while `moving`. `key` must be unique to where it's shown. gpui can't clip pictures to a rounded
-// parent, so the still and the layer's frames are both rounded to `corners`.
-// lint-allow(custom-component): ui::media rounds an image, but a GIF's slot is a placeholder the layer paints into; there is nothing to wrap
-pub fn rounded_tile(key: String, url: &str, poster: &str, cell: gpui_kit::Size<Pixels>, corners: Corners<Pixels>, moving: bool, _cx: &mut App) -> AnyElement {
-    placeholder(key, url, poster, cell, corners, false, moving)
-}
-
-// A tile drawn above every overlay (the media viewer): it keeps playing while one is open, and is
-// clipped to its own frame rather than the chat.
-// lint-allow(custom-component): ui::media rounds an image, but a GIF's slot is a placeholder the layer paints into; there is nothing to wrap
-pub fn top_tile(key: String, url: &str, poster: &str, cell: gpui_kit::Size<Pixels>, corners: Corners<Pixels>, _cx: &mut App) -> AnyElement {
-    placeholder(key, url, poster, cell, corners, true, true)
-}
-
-// `cell` is the size the caller laid the tile out at; a slot never paints past it.
-fn placeholder(key: String, url: &str, poster: &str, cell: gpui_kit::Size<Pixels>, corners: Corners<Pixels>, top: bool, moving: bool) -> AnyElement {
-    let url = url.to_owned();
-    div()
-        .relative()
-        .size_full()
-        .child(crate::ui::edge(img(poster.to_owned()).size_full().object_fit(ObjectFit::Cover), corners))
-        .child(
-            // Pinned to the top left: an absolute element without offsets sits where it would flow,
-            // which here is below the still. Recorded while painting, where positions are final.
-            canvas(
-                |_, _, _| {},
-                move |bounds, _, window, cx| {
-                    // GAP: in a gallery the measured bounds have come out taller than the cell (the layer
-                    // then painted over the next message), cause not found; the cell's size bounds it.
-                    let bounds = Bounds { origin: bounds.origin, size: bounds.size.min(&cell) };
-                    let slot = Slot { url: url.clone(), bounds, mask: window.content_mask().bounds.intersect(&bounds), corners, top, moving };
-                    let moved = LAYOUT.with(|l| l.borrow_mut().slots.insert(key.clone(), slot).is_none_or(|old| old.bounds != bounds || old.mask != window.content_mask().bounds.intersect(&bounds)));
-                    wake(cx);
-                    // The layer is a view of its own, drawn again from its last frame unless it changed; a
-                    // slot that moved (the feed scrolled) must repaint it, or its GIF stays where it was.
-                    if moved {
-                        follow(cx);
-                    }
-                },
+impl Render for GifTile {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        crate::perf::probe("GifTile");
+        let source = match self.player.as_ref().and_then(|p| p.frame.clone()) {
+            Some(frame) => img(ImageSource::Render(frame)),
+            None => img(self.props.poster.clone()),
+        };
+        let painted = self.painted.clone();
+        div()
+            .relative()
+            .size_full()
+            .child(crate::ui::edge(source.size_full().object_fit(ObjectFit::Cover), self.props.corners))
+            // Where it landed and what of it shows, recorded as it paints, where positions are final.
+            .child(
+                canvas(|_, _, _| {}, move |bounds, _, window, _| painted.set(Some((Instant::now(), window.content_mask().bounds.intersect(&bounds)))))
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
             )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full(),
-        )
-        .into_any_element()
-}
-
-// Redraws the layer on the next frame, so its GIFs follow slots that moved this one.
-fn follow(cx: &mut App) {
-    let Some(layer) = LAYER.with(|l| l.borrow().as_ref().and_then(WeakEntity::upgrade)) else { return };
-    cx.defer(move |cx| layer.update(cx, |_, cx| cx.notify()));
-}
-
-// Starts the layer's ticker if it's idle (a new slot may want playing).
-fn wake(cx: &mut App) {
-    let Some(layer) = LAYER.with(|l| l.borrow().as_ref().and_then(WeakEntity::upgrade)) else { return };
-    cx.defer(move |cx| layer.update(cx, |layer, cx| layer.ensure_ticking(cx)));
-}
-
-pub struct GifLayer {
-    // Shared with the paint closure, which runs after the app has placed this frame's slots.
-    // lint-allow(unbounded-growth): one player per GIF slot drawn this session, a few hundred at most, each holding one decoded clip
-    players: Rc<RefCell<HashMap<String, Player>>>,
-    ticking: bool,
+    }
 }
 
 struct Player {
-    url: String,
     state: State,
     frame: Option<Arc<RenderImage>>,
 }
@@ -243,142 +257,42 @@ struct Picture {
     kept: bool,
 }
 
-impl GifLayer {
-    pub fn new(cx: &mut Context<Self>) -> Self {
-        let layer = cx.entity().downgrade();
-        LAYER.with(|l| *l.borrow_mut() = Some(layer));
-        Self { players: Rc::default(), ticking: false }
-    }
-
-    fn ensure_ticking(&mut self, cx: &mut Context<Self>) {
-        if self.ticking {
-            return;
-        }
-        self.ticking = true;
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(TICK).await;
-                let Ok(true) = this.update(cx, |this, cx| this.tick(cx)) else { break };
-            }
-        })
-        .detach(); // lint-allow(detached-task): the tick loop ends when tick says stop or the view is dropped
-    }
-
-    // Starts players for the slots that should move, stops the rest, and advances the playing ones.
-    // Returns whether to keep ticking.
-    fn tick(&mut self, cx: &mut Context<Self>) -> bool {
-        let wanted: HashMap<String, String> = LAYOUT.with(|l| {
-            let layout = l.borrow();
-            layout.slots.iter().filter(|(_, slot)| plays(slot, &layout)).map(|(key, slot)| (key.clone(), slot.url.clone())).collect()
-        });
-        let mut players = self.players.borrow_mut();
-        let gone: Vec<String> = players.keys().filter(|key| wanted.get(*key).is_none_or(|url| *url != players[*key].url)).cloned().collect();
-        let mut changed = !gone.is_empty();
-        for key in gone {
-            if let Some(player) = players.remove(&key) {
-                player.stop(cx);
-            }
-        }
-        for (key, url) in wanted {
-            players.entry(key.clone()).or_insert_with(|| start(key, url, cx));
-        }
-        for player in players.values_mut() {
-            changed |= player.advance(cx);
-        }
-        let keep = !players.is_empty();
-        if debug() && DEBUG_AT.with(|at| at.get().is_none_or(|t: Instant| t.elapsed() > Duration::from_secs(1))) {
-            DEBUG_AT.with(|at| at.set(Some(Instant::now())));
-            let (slots, covered) = LAYOUT.with(|l| (l.borrow().slots.len(), l.borrow().covered));
-            LAYOUT.with(|l| {
-                let layout = l.borrow();
-                for slot in layout.slots.values() {
-                    let (b, c) = (slot.bounds, layout.clip(slot));
-                    eprintln!(
-                        "gif slot: y {:.0}..{:.0}, clip y {:.0}..{:.0}, chat {:?}",
-                        f32::from(b.top()), f32::from(b.bottom()), f32::from(c.top()), f32::from(c.bottom()),
-                        layout.chat.map(|ch| (f32::from(ch.top()).round(), f32::from(ch.bottom()).round()))
-                    );
-                }
-            });
-            let states: Vec<&str> = players.values().map(|p| match (&p.state, p.frame.is_some()) {
-                (State::Loading, _) => "loading",
-                (State::Playing(run), true) if !run.kept.is_empty() => "playing (replay)",
-                (State::Playing(_), true) => "playing (decoding)",
-                (State::Playing(_), false) => "starting",
-                (State::Failed, _) => "failed",
-            }).collect();
-            eprintln!(
-                "gif: {slots} slots, covered {covered}, focused {}, players {states:?}, painted {}, decode {:.1} ms/frame",
-                crate::presence::may_animate(),
-                PAINTED.with(std::cell::Cell::get),
-                DECODE_US.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1000.
-            );
-        }
-        drop(players);
-        if changed {
-            cx.notify();
-        }
-        self.ticking = keep;
-        keep
-    }
-}
-
-// Whether a slot's GIF should be moving: allowed to, its window focused, the slot on screen, uncovered
-// by other windows and, unless it sits above them, by the app's overlays.
-fn plays(slot: &Slot, layout: &Layout) -> bool {
-    if !slot.moving {
-        return false;
-    }
-    let visible = slot.bounds.intersect(&layout.clip(slot));
-    if forced() {
-        return visible.size.width > Pixels::ZERO && visible.size.height > Pixels::ZERO;
-    }
-    crate::presence::may_animate()
-        && (!layout.covered || slot.top)
-        && visible.size.width > Pixels::ZERO
-        && visible.size.height > Pixels::ZERO
-        && crate::presence::is_visible(visible)
-}
-
-fn start(key: String, url: String, cx: &mut Context<GifLayer>) -> Player {
+fn start(url: String, cx: &mut Context<GifTile>) -> Player {
     if let Some(clip) = cached_clip(&url) {
-        return Player::playing(url, clip);
+        return Player::playing(clip);
     }
-    let fetch_url = url.clone();
     cx.spawn(async move |this, cx| {
+        let fetch_url = url.clone();
         let fetch = crate::discord::runtime().spawn(async move {
             let res = reqwest::get(&fetch_url).await.ok()?;
             res.status().is_success().then_some(())?;
-            Some((fetch_url, res.bytes().await.ok()?))
+            res.bytes().await.ok()
         });
-        let fetched = fetch.await.ok().flatten();
+        let fetched = fetch.await.ok().flatten().map(|bytes| Arc::<[u8]>::from(bytes.as_ref()));
+        if let Some(clip) = &fetched {
+            cache_clip(url.clone(), clip.clone());
+        }
         this.update(cx, |this, cx| {
-            let mut players = this.players.borrow_mut();
-            let Some(player) = players.get_mut(&key).filter(|p| matches!(p.state, State::Loading)) else { return };
-            match fetched {
-                Some((url, bytes)) => {
-                    let clip: Arc<[u8]> = Arc::from(bytes.as_ref());
-                    cache_clip(url.clone(), clip.clone());
-                    *player = Player::playing(url, clip);
-                }
-                None => player.state = State::Failed,
-            }
-            drop(players);
-            this.ensure_ticking(cx);
+            let Some(player) = this.player.as_mut().filter(|p| matches!(p.state, State::Loading)) else { return };
+            *player = match fetched {
+                Some(clip) if this.props.url == url => Player::playing(clip),
+                _ => Player { state: State::Failed, frame: None },
+            };
+            // Drawn again so it learns where it is before the tick decides whether it plays.
+            cx.notify();
         })
         .ok();
     })
-    .detach(); // lint-allow(detached-task): one fetch: ends when the request returns, or when the view is dropped
-    Player { url, state: State::Loading, frame: None }
+    .detach(); // lint-allow(detached-task): one fetch: ends when the request returns, or when the tile is dropped
+    Player { state: State::Loading, frame: None }
 }
 
 impl Player {
-    fn playing(url: String, clip: Arc<[u8]>) -> Self {
+    fn playing(clip: Arc<[u8]>) -> Self {
         PLAYING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let run = Run { pictures: decode_looping(clip), next: None, started: Instant::now(), shown_at: None, kept: Vec::new() };
-        Self { url, state: State::Playing(run), frame: None }
+        Self { state: State::Playing(run), frame: None }
     }
-
     // Shows the picture that's due, if any; returns whether the frame changed.
     fn advance(&mut self, cx: &mut App) -> bool {
         let State::Playing(run) = &mut self.state else { return false };
@@ -452,80 +366,6 @@ impl Player {
     }
 }
 
-impl Render for GifLayer {
-    // Paints the current frame of every playing GIF over its slot, clipped like the slot. Paint runs
-    // after the app has placed this frame's slots, so positions are always current.
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        crate::perf::probe("GifLayer");
-        let players = self.players.clone();
-        canvas(
-            |_, _, _| {},
-            move |_, _, window, _| {
-                let players = players.borrow();
-                LAYOUT.with(|l| {
-                    let layout = l.borrow();
-                    let mut painted = 0;
-                    for (key, slot) in &layout.slots {
-                        let Some(frame) = players.get(key).and_then(|p| p.frame.clone()) else { continue };
-                        if !plays(slot, &layout) {
-                            continue;
-                        }
-                        let image = cover(slot.bounds, frame.size(0));
-                        let holes: &[Bounds<Pixels>] = if slot.top { &[] } else { &layout.above };
-                        for piece in subtract(layout.clip(slot), holes) {
-                            window.with_content_mask(Some(gpui_kit::ContentMask { bounds: piece }), |window| {
-                                let _ = window.paint_image(slot.bounds, image, slot.corners, frame.clone(), 0, false);
-                            });
-                        }
-                        painted += 1;
-                    }
-                    PAINTED.with(|p| p.set(painted));
-                    LAYER_DRAWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                });
-            },
-        )
-        // Over the whole window: pinned, since it follows the app in the shell's layout.
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-    }
-}
-
-// `area` less every rectangle in `holes`, as up to four bands per hole (above, below, left, right).
-fn subtract(area: Bounds<Pixels>, holes: &[Bounds<Pixels>]) -> Vec<Bounds<Pixels>> {
-    let mut pieces = vec![area];
-    for hole in holes {
-        pieces = pieces
-            .into_iter()
-            .flat_map(|r| {
-                if !r.intersects(hole) {
-                    return vec![r];
-                }
-                let (top, bottom) = (hole.top().max(r.top()), hole.bottom().min(r.bottom()));
-                [
-                    Bounds::from_corners(r.origin, point(r.right(), top)),
-                    Bounds::from_corners(point(r.left(), bottom), point(r.right(), r.bottom())),
-                    Bounds::from_corners(point(r.left(), top), point(hole.left().max(r.left()), bottom)),
-                    Bounds::from_corners(point(hole.right().min(r.right()), top), point(r.right(), bottom)),
-                ]
-                .into_iter()
-                .filter(|b| b.size.width > Pixels::ZERO && b.size.height > Pixels::ZERO)
-                .collect()
-            })
-            .collect();
-    }
-    pieces
-}
-
-// The image's bounds when it covers `bounds` (centred, cropped), as object-fit: cover draws it.
-fn cover(bounds: Bounds<Pixels>, image: gpui_kit::Size<gpui_kit::DevicePixels>) -> Bounds<Pixels> {
-    let (iw, ih) = (image.width.0.max(1) as f32, image.height.0.max(1) as f32);
-    let (bw, bh) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-    let scale = (bw / iw).max(bh / ih);
-    let (w, h) = (iw * scale, ih * scale);
-    Bounds { origin: point(bounds.origin.x + px((bw - w) / 2.), bounds.origin.y + px((bh - h) / 2.)), size: size(px(w), px(h)) }
-}
 
 // Plays the clip in a loop on its own thread, each loop's times following on from the last, staying
 // `AHEAD` pictures in front. The first loop is decoded; if its pictures fit in `REPLAY_BYTES` they're
@@ -556,7 +396,6 @@ fn decode_looping(clip: Arc<[u8]>) -> mpsc::Receiver<Picture> {
             let (mut shown, mut receiver_gone) = (0usize, false);
             let (mut kept, mut kept_bytes) = (first_loop.then(Vec::new), 0usize);
             first_loop = false;
-            let mut since = Instant::now();
             let mut last_sent: Option<Duration> = None;
             let _ = track.decode(0, |at, yuv| {
                 // Every picture has to be decoded (each builds on the last), but one shown sooner
@@ -567,7 +406,6 @@ fn decode_looping(clip: Arc<[u8]>) -> mpsc::Receiver<Picture> {
                 }
                 last_sent = Some(at);
                 let Some(picture) = bgra(yuv, MAX_WIDTH) else { return ControlFlow::Continue(()) };
-                DECODE_US.store(since.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
                 kept_bytes += picture.as_raw().len();
                 let image = Arc::new(RenderImage::new([image::Frame::new(picture)]));
                 if kept_bytes > REPLAY_BYTES {
@@ -580,7 +418,6 @@ fn decode_looping(clip: Arc<[u8]>) -> mpsc::Receiver<Picture> {
                     receiver_gone = true;
                     return ControlFlow::Break(());
                 }
-                since = Instant::now();
                 shown += 1;
                 ControlFlow::Continue(())
             });
@@ -639,17 +476,25 @@ mod tests {
         (0..count).map(|_| pictures.recv_timeout(Duration::from_secs(5)).expect("a picture")).collect()
     }
 
-    // A Discord-style GIF: H.264 in MP4, 480 wide, 15 frames over one second; it loops seamlessly.
+    // A tile plays only once a paint after it was asked to says it is on screen.
     #[test]
-    fn gifs_clip_around_what_floats_over_them() {
-        let b = |x: f32, y: f32, w: f32, h: f32| Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
-        let area = |pieces: &[Bounds<Pixels>]| pieces.iter().map(|p| f32::from(p.size.width) * f32::from(p.size.height)).sum::<f32>();
-        // A toolbar over the top-right corner of a 100x100 GIF takes its 40x20 out and nothing else.
-        let pieces = subtract(b(0., 0., 100., 100.), &[b(70., -10., 40., 30.)]);
-        assert_eq!(area(&pieces), 100. * 100. - 30. * 20.);
-        assert!(pieces.iter().all(|p| !p.intersects(&b(70., -10., 40., 30.))));
-        // Nothing over it: whole.
-        assert_eq!(subtract(b(0., 0., 10., 10.), &[b(20., 20., 5., 5.)]), vec![b(0., 0., 10., 10.)]);
+    fn a_tile_plays_only_where_its_last_paint_shows_it() {
+        let props = Props { url: "u".into(), poster: "p".into(), corners: Corners::default(), moving: true };
+        let mut tile = GifTile::new(props, Rc::default());
+        let shown = Bounds::new(Default::default(), gpui_kit::size(Pixels::from(10.), Pixels::from(10.)));
+        assert_eq!(tile.plays(), None, "never painted: not known yet");
+        tile.painted.set(Some((Instant::now(), shown)));
+        assert_eq!(tile.plays(), Some(true));
+        tile.woke_at = Instant::now() + Duration::from_millis(1);
+        assert_eq!(tile.plays(), None, "painted before it was asked again: not known");
+        tile.woke_at = Instant::now() - Duration::from_secs(5);
+        tile.painted.set(Some((Instant::now(), Bounds::default())));
+        assert_eq!(tile.plays(), Some(false), "clipped away entirely");
+        tile.painted.set(Some((Instant::now() - GONE * 2, shown)));
+        assert_eq!(tile.plays(), Some(false), "not painted lately: scrolled off");
+        tile.props.moving = false;
+        tile.painted.set(Some((Instant::now(), shown)));
+        assert_eq!(tile.plays(), Some(false), "autoplay off and not hovered");
     }
 
     #[test]
