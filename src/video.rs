@@ -12,7 +12,7 @@ use std::{
 
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Bounds, Context, Entity, FocusHandle, FontFeatures, Global, ImageSource, KeyDownEvent, MouseButton,
-    ObjectFit, Pixels, Render, RenderImage, SharedString, WeakEntity, Window, canvas,
+    ObjectFit, Pixels, Render, RenderImage, SharedString, StyleRefinement, WeakEntity, Window, canvas,
     component::Icon,
     div, img, linear_color_stop, linear_gradient, prelude::*, px, relative,
 };
@@ -76,17 +76,19 @@ impl Level {
     }
 }
 
-// The inline player for one video attachment, kept across renders so it remembers where it was.
+// The inline player for one video attachment, kept across renders so it remembers where it was. It fills a
+// parent of fixed size, drawn cached: a new frame redraws the player alone, not the chat around it (gpui-fast
+// draws only cached views again on their own inside a view drawn from its last frame).
 // lint-allow(custom-component): ui::media is an image, not a player; this wraps a cached VideoPlayer entity and builds no design-system piece itself
 pub fn tile(key: String, url: &str, poster: &str, cx: &mut App) -> AnyElement {
     if let Some(player) = cx.try_global::<Videos>().and_then(|v| v.players.get(&key)).cloned() {
-        return player.into_any_element();
+        return player.cached(StyleRefinement::default().size_full()).into_any_element();
     }
     let (url, poster) = (url.to_owned(), poster.to_owned());
     // lint-allow(render-work): built once per attachment, then every later render takes it from the map above
     let player = cx.new(|cx| VideoPlayer::new(url, poster, cx));
     cx.default_global::<Videos>().players.insert(key, player.clone());
-    player.into_any_element()
+    player.cached(StyleRefinement::default().size_full()).into_any_element()
 }
 
 // The shared volume and mute, for the audio players.
@@ -174,6 +176,8 @@ enum Control {
     Scrubber,
     Knob,
     Bar,
+    // The centre button's fade; its press spring is `Center`, and one key can't hold both motions.
+    CenterFade,
 }
 
 struct Scrub {
@@ -497,7 +501,7 @@ impl Render for VideoPlayer {
         let bar_shown = self.bar_shown();
         let [center, bar] = self.motions.frame(
             [
-                (Control::Center, Motion::new(Target::default()).initial(Target::default().opacity(0.)).exit(Target::default().opacity(0.)).present(center_shown).transition(fade())),
+                (Control::CenterFade, Motion::new(Target::default()).initial(Target::default().opacity(0.)).exit(Target::default().opacity(0.)).present(center_shown).transition(fade())),
                 (Control::Bar, Motion::new(Target::default().opacity(if bar_shown { 1. } else { 0. })).transition(fade())),
             ],
             window,
