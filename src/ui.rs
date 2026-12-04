@@ -671,11 +671,17 @@ fn dark(cx: &App) -> bool {
     cx.theme().is_dark()
 }
 
-// CSS `color-mix` in sRGB: `t` of `to` over `from`, for fills that follow a transition.
+// CSS `color-mix` in sRGB: `t` of `to` over `from`, for fills that follow a transition. Premultiplied, as CSS
+// is: straight channels would carry an opaque fill fading to a faint white wash through a bright half-white grey.
 pub fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
     let (a, b) = (gpui_kit::Rgba::from(from), gpui_kit::Rgba::from(to));
     let lerp = |x: f32, y: f32| x + (y - x) * t;
-    gpui_kit::Rgba { r: lerp(a.r, b.r), g: lerp(a.g, b.g), b: lerp(a.b, b.b), a: lerp(a.a, b.a) }.into()
+    let alpha = lerp(a.a, b.a);
+    if alpha <= 0. {
+        return gpui_kit::Rgba { r: 0., g: 0., b: 0., a: 0. }.into();
+    }
+    let channel = |x: f32, y: f32| lerp(x * a.a, y * b.a) / alpha;
+    gpui_kit::Rgba { r: channel(a.r, b.r), g: channel(a.g, b.g), b: channel(a.b, b.b), a: alpha }.into()
 }
 
 // `wash` (a translucent hover, selected or card fill) laid solid over `surface`: the colour a row shows in that
@@ -689,4 +695,17 @@ pub fn over(surface: Hsla, wash: Hsla) -> Hsla {
 fn stretch<E: Styled>(mut el: E, x: f32, y: f32) -> E {
     el.style().scale = SizeRefinement { width: Some(x), height: Some(y) };
     el
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn mix_fades_an_opaque_fill_to_a_faint_wash_without_brightening() {
+        let (fill, wash) = (gpui_kit::Rgba { r: 0.2, g: 0.2, b: 0.2, a: 1. }, gpui_kit::Rgba { r: 1., g: 1., b: 1., a: 0.06 });
+        let half = gpui_kit::Rgba::from(super::mix(fill.into(), wash.into(), 0.5));
+        // Over a 0.15 grey page: straight channels gave ~0.39 at the halfway point, a visible flash.
+        let shown = half.r * half.a + 0.15 * (1. - half.a);
+        assert!((shown - 0.2).abs() < 0.02, "halfway shows {shown}");
+        assert_eq!(super::mix(fill.into(), fill.into(), 0.3), gpui_kit::Hsla::from(fill));
+    }
 }
