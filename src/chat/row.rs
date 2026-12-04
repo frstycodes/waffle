@@ -183,23 +183,46 @@ pub(super) fn fold_line(first_id: &str, run: &Run, ctx: &Rc<RowContext>, cx: &Ap
 // A search result: the message as the feed draws it (head, text, media, embeds, files), without the
 // toolbar, reactions or reply chrome, on a card that jumps to it.
 pub(crate) fn search_hit(message: &Message, ctx: &Rc<RowContext>, cx: &mut App) -> Div {
-    let media = hit_media(message, ctx, cx);
     let body = ui::col().min_h_0()
         .flex_1()
         .text_size(ui::TEXT_LEAD)
         .line_height(gpui_kit::relative(1.375))
         .text_color(palette::text(cx))
         .child(message_head(message, ctx, cx))
-        .children(content(message, ctx, cx))
-        .children(message.forward.as_ref().map(|original| forward_quote(original, ctx, cx)))
-        .children(media.map(|m| div().flex_none().child(m)))
-        .children(message.embeds.iter().enumerate().map(|(i, e)| embed_card(e, None, message.reply_to.as_deref(), format!("hit-embed-{}-{i}", message.id), ctx, cx)))
-        .children(files(message, ctx, cx));
+        .children(hit_parts(message, ctx, cx));
     ui::row().items_stretch()
         .gap_3()
         // lint-allow(raw-margin): optical, lines the avatar's top with the name's cap height
         .child(ui::Avatar::new(message.author.avatar.clone(), 36.).flex_none().mt_0p5())
         .child(body)
+}
+
+// A message as a pin or an Inbox card draws it: the face, the name over the date and `actions` in one head, then the
+// message across the card's whole width.
+pub(crate) fn card_hit(message: &Message, ctx: &Rc<RowContext>, actions: impl IntoElement, cx: &mut App) -> Div {
+    let who = ui::col()
+        .flex_1()
+        .child(author(message, ctx, cx))
+        .child(div().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(format_stamp(&message.timestamp)));
+    let head = ui::row().gap_2p5().child(ui::Avatar::new(message.author.avatar.clone(), ui::AVATAR_LG).flex_none()).child(who).child(actions);
+    ui::col()
+        .gap_2()
+        .text_size(ui::TEXT_SM)
+        .line_height(gpui_kit::relative(ui::LEADING_BODY))
+        .text_color(palette::text(cx))
+        .child(head)
+        .child(ui::col().children(hit_parts(message, ctx, cx)))
+}
+
+// What a search hit or a pin shows of a message under its head: the text, a forward, pictures, previews and files.
+fn hit_parts(message: &Message, ctx: &Rc<RowContext>, cx: &mut App) -> Vec<AnyElement> {
+    let mut parts: Vec<AnyElement> = Vec::new();
+    parts.extend(content(message, ctx, cx));
+    parts.extend(message.forward.as_ref().map(|original| forward_quote(original, ctx, cx).into_any_element()));
+    parts.extend(hit_media(message, ctx, cx).map(|m| div().flex_none().child(m).into_any_element()));
+    parts.extend(message.embeds.iter().enumerate().map(|(i, e)| embed_card(e, None, message.reply_to.as_deref(), format!("hit-embed-{}-{i}", message.id), ctx, cx).into_any_element()));
+    parts.extend(files(message, ctx, cx).into_iter().map(IntoElement::into_any_element));
+    parts
 }
 
 // Result pictures: each in its own frame at its own shape, smaller than the feed's, side by side when

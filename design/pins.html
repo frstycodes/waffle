@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pinned Messages</title>
+<meta name="description" content="The pins popover and its pin card: the face beside the name over the date, the message at the card's full width.">
+<link rel="icon" href="/assets/brand/icons/paper.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..800&family=Fragment+Mono&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/@phosphor-icons/web@2.1.1"></script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="css/primitives.css">
+<link rel="stylesheet" href="css/messages.css">
+<link rel="stylesheet" href="css/overlays.css">
+<script>try{const p=JSON.parse(localStorage.getItem("waffle-ds")||"{}"),r=document.documentElement;if(p.theme)r.dataset.theme=p.theme;if(p.font)r.style.setProperty("--font-ui",`"${p.font}", system-ui, sans-serif`)}catch{}</script>
+<style>
+  /* The popover: 420 wide, capped at 500. Cards sit the surface's 6px inset from its edge, concentric with it; the
+     title lines up with the cards' content. The list fades at whichever edge has more. */
+  .pins { width: 420px; max-width: 100%; max-height: 500px; display: flex; flex-direction: column; padding: 6px; border-radius: var(--radius-lg); background: var(--bg-overlay); box-shadow: var(--shadow-pop); }
+  .pins-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 12px 8px; color: var(--text-strong); font-weight: var(--weight-semibold); }
+  .pins-head i { font-size: 18px; }
+  .pins-scroll { position: relative; min-height: 0; display: flex; }
+  .pins-scroll::after { content: ""; position: absolute; inset: auto 0 0 0; height: 32px; background: linear-gradient(to top, var(--bg-overlay), transparent); pointer-events: none; }
+  .pins-list { min-height: 0; overflow-y: auto; display: grid; gap: 6px; }
+
+  .pin { display: grid; gap: 8px; padding: 12px; border-radius: var(--radius-md); background: var(--bg-page); min-width: 0; }
+  .head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .head .av { --size: 32px; font-size: 12px; }
+  .who { flex: 1; display: grid; min-width: 0; line-height: 1.25; }
+  .who b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-strong); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+  .who time { color: var(--text-faint); font-size: var(--text-xs); white-space: nowrap; }
+  /* Jump and Unpin hold the head's last slot and show on hover, so nothing reflows. */
+  .acts { flex: none; display: flex; align-items: center; gap: 4px; opacity: 0; transition: opacity var(--dur-hover); }
+  .pin:is(:hover, .is-hover, :focus-within) .acts { opacity: 1; }
+  .txt { color: var(--text); font-size: var(--text-sm); line-height: var(--line-sm); overflow-wrap: anywhere; }
+  .txt a { color: var(--accent-ink); }
+  .txt .edited { color: var(--text-faint); font-size: var(--text-2xs); }
+  .onepic { width: fit-content; max-width: 100%; border-radius: var(--radius-sm); overflow: hidden; outline: 1px solid var(--line); outline-offset: -1px; }
+  .onepic .pic { border-radius: 0; width: var(--w); max-width: 100%; aspect-ratio: var(--ar); max-height: 220px; }
+</style>
+</head>
+<body>
+<header id="top"></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Design system"></nav>
+<main>
+
+<section id="pin-card">
+  <h1>Pinned Messages</h1>
+  <p class="lede">The pins popover under the header's pin button. Each pin is a card: the face beside the name over the date, Jump and Unpin held at the head's end and shown on hover, then the message across the card's whole width. URLs and hashes break anywhere. The Inbox's mention cards share the same head under their place line.</p>
+
+  <div class="pins" role="dialog" aria-label="Pinned Messages">
+    <div class="pins-head"><i class="ph-fill ph-push-pin"></i>Pinned Messages</div>
+    <div class="pins-scroll"><div class="pins-list">
+      <article class="pin is-hover"><div class="head"><span class="av" data-av="Pujan"></span><div class="who"><b>Pujan Maharjan</b><time>Mar 27, 2025</time></div><span class="acts"><button class="btn btn--sm">Jump</button><button class="iconbtn iconbtn--sm" aria-label="Unpin message" title="Unpin"><i class="ph ph-x"></i></button></span></div><p class="txt">official announcement: maile game khelna chodechu <span class="edited">(edited)</span></p></article>
+      <article class="pin"><div class="head"><span class="av" data-av="got"></span><div class="who"><b>got peeled by a banana in ranked again lol</b><time>Mar 3, 2025</time></div><span class="acts"><button class="btn btn--sm">Jump</button><button class="iconbtn iconbtn--sm" aria-label="Unpin message" title="Unpin"><i class="ph ph-x"></i></button></span></div><p class="txt"><a href="#">https://www.youtube.com/shorts/LG353ftHtOMqzT8xQ2v9pLk7aZ0bN4cR1sW6dY3eF5gH</a></p></article>
+      <article class="pin"><div class="head"><span class="av" data-av="Aeron"></span><div class="who"><b>Aeron</b><time>Feb 14, 2025</time></div><span class="acts"><button class="btn btn--sm">Jump</button><button class="iconbtn iconbtn--sm" aria-label="Unpin message" title="Unpin"><i class="ph ph-x"></i></button></span></div><div class="onepic"><span class="pic" style="--h: 330; --w: 200px; --ar: 3 / 4"></span></div></article>
+      <article class="pin"><div class="head"><span class="av" data-av="Bartholomew"></span><div class="who"><b>Bartholomew Featherstonehaugh-Wright</b><time>Jan 30, 2025</time></div><span class="acts"><button class="btn btn--sm">Jump</button><button class="iconbtn iconbtn--sm" aria-label="Unpin message" title="Unpin"><i class="ph ph-x"></i></button></span></div><p class="txt">Montage export settings, for anyone who asks again: 1080p60, CRF 18, AAC 320, and name the file with the date first so they sort. Hash: 0x1F9C0D5E2A3B4C6D7E8F90A1B2C3D4E5F60718293A4B5C6D7E8F9012345678</p></article>
+    </div></div>
+  </div>
+  <p class="note">The first card shows the hover state.</p>
+</section>
+
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

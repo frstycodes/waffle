@@ -22,6 +22,7 @@ const PAGES = [
   ["overlays.html", "Overlays"],
   ["menus.html", "Context menus"],
   ["panels.html", "Panels and views"],
+  ["pins.html", "Pinned messages"],
   ["media.html", "Media and drag"],
   ["auth.html", "Sign in and states"],
   ["settings.html", "Settings"],
