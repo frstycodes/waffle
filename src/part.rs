@@ -40,6 +40,7 @@ pub struct Parts {
     main: Option<Entity<Part>>,
     panel: Option<Entity<Part>>,
     overlays: Option<Entity<Overlays>>,
+    dialogs: Option<Entity<Overlays>>,
 }
 
 #[derive(Clone, Copy)]
@@ -109,14 +110,18 @@ impl Waffle {
         }
     }
 
-    // Re-renders the popovers and pickers (`Overlays`) alone, for state only they draw. The menu and the
-    // dialogs are built by the root, so they still take the app's redraw.
+    // Re-renders what draws over the columns, not the columns: the popovers and pickers, the dialogs, and the root
+    // (the menu, the toasts). Notifying an overlay view marks the views above it dirty, the root among them, while
+    // the cached columns replay.
     pub fn redraw_overlays(&mut self, cx: &mut Context<Self>) {
         self.table_cache.invalidate();
-        match self.parts.overlays.clone() {
-            Some(overlays) => overlays.update(cx, |_, cx| cx.notify()), // lint-allow(global-notify): notifies the overlay layer alone
-            // Not drawn yet: nothing to keep, so the app's redraw draws it.
-            None => cx.notify(), // lint-allow(global-notify): the overlay layer doesn't exist yet
+        let views: Vec<Entity<Overlays>> = self.parts.overlays.iter().chain(&self.parts.dialogs).cloned().collect();
+        if views.is_empty() {
+            // Not drawn yet: nothing to keep, so the app's redraw draws them.
+            return cx.notify(); // lint-allow(global-notify): no overlay view exists yet
+        }
+        for view in views {
+            view.update(cx, |_, cx| cx.notify()); // lint-allow(global-notify): notifies an overlay view alone
         }
     }
 
@@ -125,7 +130,19 @@ impl Waffle {
     pub fn overlays(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let waffle = cx.entity().downgrade();
         // lint-allow(render-work): made once, on the first draw (get_or_insert_with), then kept.
-        self.parts.overlays.get_or_insert_with(|| cx.new(|_| Overlays { waffle })).clone().into_any_element()
+        self.parts.overlays.get_or_insert_with(|| cx.new(|_| Overlays { waffle, render: Waffle::render_overlays, name: "Overlays" })).clone().into_any_element()
+    }
+
+    // The open dialog as a view of its own, for the same reason: built by the app's render, its hover fades asked
+    // the app for frames, and every column redrew with them. None while no dialog is open, so the layer above the
+    // columns stays empty and isn't deferred.
+    pub fn dialogs(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.dialog_open() {
+            return None;
+        }
+        let waffle = cx.entity().downgrade();
+        // lint-allow(render-work): made once, on the first draw (get_or_insert_with), then kept.
+        Some(self.parts.dialogs.get_or_insert_with(|| cx.new(|_| Overlays { waffle, render: Waffle::render_dialogs, name: "Dialogs" })).clone().into_any_element())
     }
 }
 
@@ -133,12 +150,16 @@ impl Waffle {
 // something inside it notifies.
 pub struct Overlays {
     waffle: WeakEntity<Waffle>,
+    render: fn(&mut Waffle, &mut Window, &mut Context<Waffle>) -> Vec<AnyElement>,
+    // Which layer, for the render counters (perf.rs).
+    name: &'static str,
 }
 
 impl Render for Overlays {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crate::perf::probe("Overlays");
-        let overlays = self.waffle.upgrade().map(|waffle| waffle.query(cx, |waffle, cx| waffle.render_overlays(window, cx))).unwrap_or_default();
+        crate::perf::probe(self.name);
+        let render = self.render;
+        let overlays = self.waffle.upgrade().map(|waffle| waffle.query(cx, |waffle, cx| render(waffle, window, cx))).unwrap_or_default();
         div().absolute().inset_0().children(overlays)
     }
 }

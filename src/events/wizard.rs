@@ -46,7 +46,7 @@ impl Waffle {
             link: None,
             busy: false,
         });
-        cx.notify(); // lint-allow(global-notify): the events dialogs are drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     // "Edit this Event": the wizard on one occurrence's times, saved as its exception.
@@ -151,7 +151,7 @@ impl Waffle {
             return;
         }
         w.step = next;
-        cx.notify(); // lint-allow(global-notify): the events dialogs are drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     pub(super) fn wizard_submit(&mut self, cx: &mut Context<Self>) {
@@ -203,7 +203,7 @@ impl Waffle {
         if let Some(w) = self.events.wizard.as_mut() {
             w.busy = true;
         }
-        cx.notify(); // lint-allow(global-notify): the events dialogs are drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
         cx.spawn(async move |this, cx| {
             let result = client.call(method, path, Some(body)).await;
             this.update(cx, |this, cx| {
@@ -225,7 +225,7 @@ impl Waffle {
                     Ok(None) => this.events.wizard = None,
                     Err(error) => this.show_toast(error, cx),
                 }
-                cx.notify(); // lint-allow(global-notify): the events dialogs are drawn by the Overlays view, which re-renders only with the app
+                this.redraw_overlays(cx);
             })
             .ok();
         })
@@ -250,7 +250,7 @@ impl Waffle {
         if let Some(w) = self.events.wizard.as_mut() {
             change(w);
         }
-        cx.notify(); // lint-allow(global-notify): the events dialogs are drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     pub(super) fn open_frequency_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {

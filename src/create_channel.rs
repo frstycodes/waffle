@@ -120,22 +120,22 @@ impl Waffle {
                     this.shape_channel_name(window, cx);
                 }
             }),
-            cx.subscribe_in(&search, window, |_, _, _: &InputEvent, _, cx| cx.notify()), // lint-allow(global-notify): the create-channel dialog is drawn by the app's own render, outside the columns
+            cx.subscribe_in(&search, window, |this, _, _: &InputEvent, _, cx| this.redraw_overlays(cx)),
         ];
         self.create_channel = Some(CreateChannel { guild_id, parent, category, kind, private: false, picked: Vec::new(), choosing_access: false, search, _subscriptions: subscriptions });
-        cx.notify(); // lint-allow(global-notify): the create-channel dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     fn close_create_channel(&mut self, cx: &mut Context<Self>) {
         self.create_channel = None;
-        cx.notify(); // lint-allow(global-notify): the create-channel dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     // Normalizes the name as typed, as Discord does on every keystroke.
     fn shape_channel_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(kind) = self.create_channel.as_ref().map(|f| f.kind) else { return };
         self.dialog_input.update(cx, |state, cx| reshape(state, kind, window, cx));
-        cx.notify(); // lint-allow(global-notify): the create-channel dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     fn set_channel_kind(&mut self, kind: u64, window: &mut Window, cx: &mut Context<Self>) {
@@ -148,7 +148,7 @@ impl Waffle {
             state.set_placeholder(placeholder(kind), window, cx);
             reshape(state, kind, window, cx);
         });
-        cx.notify(); // lint-allow(global-notify): the create-channel dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     fn toggle_create_private(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -158,7 +158,7 @@ impl Waffle {
         if to_text {
             return self.set_channel_kind(TEXT, window, cx);
         }
-        cx.notify(); // lint-allow(global-notify): the create-channel dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     fn toggle_access(&mut self, pick: Pick, cx: &mut Context<Self>) {
@@ -167,7 +167,7 @@ impl Waffle {
             Some(at) => _ = form.picked.remove(at),
             None => form.picked.push(pick),
         }
-        cx.notify(); // lint-allow(global-notify): the create-channel dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     // The first step's primary action: Next into the access step for a private channel or a Stage,
@@ -180,14 +180,14 @@ impl Waffle {
         }
         form.choosing_access = true;
         form.search.update(cx, |state, cx| state.focus(window, cx));
-        cx.notify(); // lint-allow(global-notify): the create-channel dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     fn back_to_channel_info(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(form) = self.create_channel.as_mut() else { return };
         form.choosing_access = false;
         self.dialog_input.update(cx, |state, cx| state.focus(window, cx));
-        cx.notify(); // lint-allow(global-notify): the create-channel dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     pub(crate) fn submit_create_channel(&mut self, cx: &mut Context<Self>) {

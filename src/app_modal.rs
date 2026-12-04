@@ -83,7 +83,7 @@ impl Waffle {
         let initial: Vec<FieldValue> = modal.fields().iter().map(|f| self.field_initial(&modal.channel_id, f, cx)).collect();
         let count = initial.len();
         self.app_modal = Some(AppModal { modal, editors: Vec::new(), built: false, values: initial.clone(), initial, problems: vec![None; count], sent: None, files: HashMap::new(), staging: false });
-        cx.notify(); // lint-allow(global-notify): the app modal is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     fn build_app_modal_editors(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -115,7 +115,7 @@ impl Waffle {
                 m.problems = problems;
             }
         }
-        cx.notify(); // lint-allow(global-notify): the app modal is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     // A field's starting value; a user, role, channel or mentionable select starts at its `default_values`
@@ -194,14 +194,14 @@ impl Waffle {
                     Err(_) => {
                         let failed = PendingInteraction { channel_id, app: modal.application.clone(), id: None, kind: InteractionKind::Modal, failure: Some(MODAL_FAILED.to_owned()) };
                         this.interactions.insert(nonce, failed);
-                        cx.notify(); // lint-allow(global-notify): the app modal is drawn by the Overlays view, which re-renders only with the app
+                        this.redraw_overlays(cx);
                     }
                 }
             })
             .ok();
         })
         .detach(); // lint-allow(detached-task): ends itself once its upload or file prompt resolves, and holds only a weak handle
-        cx.notify(); // lint-allow(global-notify): the app modal is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     fn send_app_modal(&mut self, modal: &Modal, values: &[FieldValue], uploads: &[app_commands::CommandAttachment], nonce: String, cx: &mut Context<Self>) {
@@ -276,7 +276,7 @@ impl Waffle {
 
     fn close_app_modal(&mut self, cx: &mut Context<Self>) {
         self.take_app_modal();
-        cx.notify(); // lint-allow(global-notify): the app modal is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     // Not verified: whether Discord's modal closes on a click outside (its generic modal layer wasn't

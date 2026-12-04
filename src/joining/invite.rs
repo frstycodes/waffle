@@ -68,7 +68,7 @@ impl Waffle {
     // An invite link was opened: show the server before joining.
     pub(crate) fn open_invite(&mut self, code: String, cx: &mut Context<Self>) {
         self.join.invite = Some(InviteView::new(code.clone(), Preview::Loading, &self.account_settings));
-        cx.notify(); // lint-allow(global-notify): the invite dialog is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
         self.server_call(api::invite(&code), move |this, result, _| {
             let Some(view) = this.join.invite.as_mut().filter(|v| v.code == code) else { return };
             view.preview = preview(result);
@@ -100,19 +100,19 @@ impl Waffle {
         let typed = view.nickname.map(|n| n.read(cx).value().to_string()).unwrap_or_default();
         self.join.invite_settings.insert(invite.guild_id, Picked { nickname: picked_nickname(&typed), allow_dms: view.allow_dms, show_activity: view.show_activity });
         self.join_invite(view.code, cx);
-        cx.notify(); // lint-allow(global-notify): the invite dialog is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     fn close_invite(&mut self, cx: &mut Context<Self>) {
         self.join.invite = None;
-        cx.notify(); // lint-allow(global-notify): the invite dialog is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     fn edit_invite(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut InviteView)) {
         if let Some(view) = self.join.invite.as_mut() {
             f(view);
         }
-        cx.notify(); // lint-allow(global-notify): the invite dialog is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     pub(crate) fn invite_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {

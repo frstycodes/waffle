@@ -53,7 +53,7 @@ impl Waffle {
         self.menu = None;
         self.events.list = Some(guild_id.clone());
         self.fetch_event_counts(&guild_id, cx);
-        cx.notify(); // lint-allow(global-notify): the events dialogs are drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     // On open, as Discord's list does: each event's Interested count, then which of them you marked.
@@ -147,7 +147,7 @@ impl Waffle {
     pub(crate) fn open_event_details(&mut self, guild_id: String, event_id: String, cx: &mut Context<Self>) {
         self.menu = None;
         self.events.details = Some(Details { guild_id, event_id, tab: 0, users: None });
-        cx.notify(); // lint-allow(global-notify): the events dialogs are drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     pub(super) fn set_details_tab(&mut self, tab: usize, cx: &mut Context<Self>) {
@@ -156,7 +156,7 @@ impl Waffle {
         let load = tab == 1 && details.users.is_none();
         let path = format!("/guilds/{}/scheduled-events/{}/users?limit=100&with_member=true", details.guild_id, details.event_id);
         let (guild_id, event_id) = (details.guild_id.clone(), details.event_id.clone());
-        cx.notify(); // lint-allow(global-notify): the events dialogs are drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
         if !load {
             return;
         }
@@ -361,7 +361,7 @@ impl Waffle {
     pub(super) fn open_start_event(&mut self, guild_id: String, event_id: String, cx: &mut Context<Self>) {
         self.menu = None;
         self.events.start = Some(Start { guild_id, event_id, notify: true });
-        cx.notify(); // lint-allow(global-notify): the events dialogs are drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     // Starting (`163765`): a stage event opens its stage, made first when it's gone; the rest switch to live.
@@ -486,7 +486,7 @@ impl Waffle {
 
     pub(super) fn close_event_layer(&mut self, cx: &mut Context<Self>) {
         self.close_events();
-        cx.notify(); // lint-allow(global-notify): the events dialogs are drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     // Every layer closes, for a jump elsewhere; your occurrence answers stay.

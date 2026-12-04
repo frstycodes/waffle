@@ -102,8 +102,7 @@ impl Waffle {
             }
             // Modify Attachment locks its spoiler box while the name starts with SPOILER_.
             if matches!(event, InputEvent::Change) && this.modify_attachment.is_some() {
-                // lint-allow(global-notify): the Modify Attachment dialog is drawn by the root's overlays, outside the columns
-                cx.notify();
+                this.redraw_overlays(cx);
             }
             if !matches!(event, InputEvent::PressEnter { .. }) {
                 return;
@@ -130,8 +129,8 @@ impl Waffle {
         // lint-allow(detached-task): the subscription ends with the add-friend input it watches
         cx.subscribe_in(&add_friend_input, window, Self::on_add_friend_input).detach();
         let add_friend_note = cx.new(|cx| TextareaState::new(window, cx).placeholder("Say hi, or how you know each other"));
-        // lint-allow(global-notify, detached-task): the add-friend dialog is drawn by the root's overlays, outside the columns; the observer ends with the note it watches
-        cx.observe(&add_friend_note, |_, _, cx| cx.notify()).detach();
+        // lint-allow(detached-task): the observer ends with the note it watches
+        cx.observe(&add_friend_note, |this, _, cx| this.redraw_overlays(cx)).detach();
         cx.subscribe(&settings_search, |this: &mut Self, _, _: &InputEvent, cx| {
             // A new query starts at its best result.
             if let Some(view) = this.settings.as_mut() {

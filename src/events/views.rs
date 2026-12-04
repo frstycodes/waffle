@@ -451,7 +451,7 @@ impl Waffle {
                 if let Some(start) = this.events.start.as_mut() {
                     start.notify = !start.notify;
                 }
-                cx.notify(); // lint-allow(global-notify): the Start dialog is drawn by the Overlays view, which re-renders only with the app
+                this.redraw_overlays(cx);
             }))
         });
         let foot = ui::row().items_stretch()

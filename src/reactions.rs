@@ -229,7 +229,7 @@ impl Waffle {
                     }
                     Err(_) => entry.failed = true,
                 }
-                cx.notify(); // lint-allow(global-notify): the reactions dialog is drawn by the root's overlays, over every column
+                this.redraw_overlays(cx);
             })
             .ok();
         })
@@ -261,7 +261,7 @@ impl Waffle {
             hovered: None,
             scroll: ScrollHandle::new(),
         });
-        cx.notify(); // lint-allow(global-notify): the reactions dialog is drawn by the root's overlays, over every column
+        self.redraw_overlays(cx);
     }
 
     fn select_reaction(&mut self, emoji: Emoji, cx: &mut Context<Self>) {
@@ -270,12 +270,12 @@ impl Waffle {
         dialog.scroll = ScrollHandle::new();
         let (channel_id, message_id) = (dialog.channel_id.clone(), dialog.message_id.clone());
         self.load_reactors(&channel_id, &message_id, &emoji, cx);
-        cx.notify(); // lint-allow(global-notify): the reactions dialog is drawn by the root's overlays, over every column
+        self.redraw_overlays(cx);
     }
 
     fn close_reactions(&mut self, cx: &mut Context<Self>) {
         self.reactions_dialog = None;
-        cx.notify(); // lint-allow(global-notify): the reactions dialog is drawn by the root's overlays, over every column
+        self.redraw_overlays(cx);
     }
 
     fn reactions_scrolled(&mut self, cx: &mut Context<Self>) {
@@ -335,7 +335,7 @@ impl Waffle {
         } else if dialog.hovered.as_deref() == Some(user_id) {
             dialog.hovered = None;
         }
-        cx.notify(); // lint-allow(global-notify): the reactions dialog is drawn by the root's overlays, over every column
+        self.redraw_overlays(cx);
     }
 
     // Header, then the reactions down the left by count and the selected one's people on the right.

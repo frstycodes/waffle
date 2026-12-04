@@ -9,10 +9,10 @@ impl Waffle {
         let (template, has_guidelines) = self.forum_channel(&forum_id).map_or((String::new(), false), |f| (f.props.template.trim().to_owned(), guidelines_text(f).is_some()));
         let title = cx.new(|cx| InputState::new(window, cx).placeholder("Title").validate(|text, _| text.chars().count() <= MAX_TITLE));
         let body = cx.new(|cx| TextareaState::new(window, cx).placeholder("Message").default_value(template));
-        // lint-allow(detached-task, global-notify): the subscription ends when the input, held in ForumState, drops; the new post dialog is drawn by the app's own render
-        cx.subscribe(&title, |_, _, _: &InputEvent, cx| cx.notify()).detach();
-        // lint-allow(detached-task, global-notify): the subscription ends when the input, held in ForumState, drops; the new post dialog is drawn by the app's own render
-        cx.subscribe(&body, |_, _, _: &InputEvent, cx| cx.notify()).detach();
+        // lint-allow(detached-task): the subscription ends when the input, held in ForumState, drops
+        cx.subscribe(&title, |this, _, _: &InputEvent, cx| this.redraw_overlays(cx)).detach();
+        // lint-allow(detached-task): the subscription ends when the input, held in ForumState, drops
+        cx.subscribe(&body, |this, _, _: &InputEvent, cx| this.redraw_overlays(cx)).detach();
         title.update(cx, |s, cx| s.focus(window, cx));
         self.menu = None;
         for state in self.forums.values_mut() {
@@ -22,7 +22,7 @@ impl Waffle {
         let guidelines = has_guidelines && !state.guidelines_seen;
         state.guidelines_seen = true;
         state.composer = Some(Composer { title, body, tags: Vec::new(), files: Vec::new(), guidelines, guidelines_full: false, previewing: false, error: None, sending: false });
-        cx.notify(); // lint-allow(global-notify): the new post dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     pub(super) fn open_guidelines(&mut self, forum_id: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -30,7 +30,7 @@ impl Waffle {
         self.change_composer(|c| c.guidelines = true, cx);
     }
 
-    pub(super) fn open_composer(&self) -> Option<(&str, &Composer)> {
+    pub(crate) fn open_composer(&self) -> Option<(&str, &Composer)> {
         self.forums.iter().find_map(|(id, s)| Some((id.as_str(), s.composer.as_ref()?)))
     }
 
@@ -42,14 +42,14 @@ impl Waffle {
         if let Some(composer) = self.composer_mut() {
             change(composer);
         }
-        cx.notify(); // lint-allow(global-notify): the new post dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     pub(super) fn close_new_post(&mut self, cx: &mut Context<Self>) {
         for state in self.forums.values_mut() {
             state.composer = None;
         }
-        cx.notify(); // lint-allow(global-notify): the new post dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     pub(super) fn toggle_post_draft_tag(&mut self, tag_id: &str, cx: &mut Context<Self>) {
@@ -60,7 +60,7 @@ impl Waffle {
             None => {}
         }
         composer.error = None;
-        cx.notify(); // lint-allow(global-notify): the new post dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     pub(super) fn pick_post_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -101,7 +101,7 @@ impl Waffle {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let ticking = this.update(cx, |this, cx| {
-                    cx.notify(); // lint-allow(hot-notify, global-notify): ticks once a second only while a post slowmode runs down, redrawing the app-level dialog's clock, and stops when it ends
+                    this.redraw_overlays(cx); // lint-allow(hot-notify): ticks once a second only while a post slowmode runs down, redrawing the dialog's clock, and stops when it ends
                     this.cooldown_left(&id).is_some()
                 });
                 if !ticking.unwrap_or(false) {

@@ -98,7 +98,7 @@ impl Waffle {
             && let Some(call) = self.render_call_with_chat(window, cx)
         {
             let (overlays, call_overlays) = (self.overlays(cx), self.render_call_overlays(window, cx));
-            let (menu, dialog) = (self.render_menu(window, cx), self.render_dialog(window, cx).or_else(|| self.render_create_channel(window, cx)).or_else(|| self.render_create_server(window, cx)).or_else(|| self.render_invite(window, cx)).or_else(|| self.render_stage_topic(window, cx)).or_else(|| self.render_modify_attachment(window, cx)).or_else(|| self.render_notification_settings(window, cx)).or_else(|| self.render_new_post(window, cx)));
+            let (menu, dialog) = (self.render_menu(window, cx), self.dialogs(cx));
             let combos = self.render_keyboard_combos(window, cx);
             let layer = std::iter::once(overlays).chain(call_overlays).chain(self.render_toast(cx)).chain(menu).chain(dialog).chain(combos);
             return root.child(call).children(self.call_window(cx)).child(over_the_game(layer)).into_any_element();
@@ -116,7 +116,7 @@ impl Waffle {
         // While the popped-out stage's window is in front, it draws the menus and call popovers its controls open.
         let here = !self.call_popout_active(cx);
         let (overlays, call_overlays) = (self.overlays(cx), if here { self.render_call_overlays(window, cx) } else { Vec::new() });
-        let (menu, dialog) = (here.then(|| self.render_menu(window, cx)).flatten(), self.render_dialog(window, cx).or_else(|| self.render_create_channel(window, cx)).or_else(|| self.render_create_server(window, cx)).or_else(|| self.render_invite(window, cx)).or_else(|| self.render_stage_topic(window, cx)).or_else(|| self.render_modify_attachment(window, cx)).or_else(|| self.render_notification_settings(window, cx)).or_else(|| self.render_new_post(window, cx)));
+        let (menu, dialog) = (here.then(|| self.render_menu(window, cx)).flatten(), self.dialogs(cx));
         let (viewer, settings) = (self.viewer_overlay(window, cx), self.render_settings(window, cx));
         let channel_settings = self.render_channel_settings(window, cx);
         let server_settings = self.render_server_settings(window, cx);
@@ -293,6 +293,23 @@ impl Waffle {
         if self.on_viewer_key(&event.keystroke, cx) {
             cx.stop_propagation();
         }
+    }
+
+    // A dialog drawn by the dialogs view (part.rs) is open.
+    pub(crate) fn dialog_open(&self) -> bool {
+        self.dialog.is_some()
+            || self.create_channel.is_some()
+            || self.create_server.is_some()
+            || self.invite.is_some()
+            || self.stage_topic.is_some()
+            || self.modify_attachment.is_some()
+            || self.notification_settings.is_some()
+            || self.open_composer().is_some()
+    }
+
+    // The open dialog, at most one.
+    pub(crate) fn render_dialogs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        self.render_dialog(window, cx).or_else(|| self.render_create_channel(window, cx)).or_else(|| self.render_create_server(window, cx)).or_else(|| self.render_invite(window, cx)).or_else(|| self.render_stage_topic(window, cx)).or_else(|| self.render_modify_attachment(window, cx)).or_else(|| self.render_notification_settings(window, cx)).or_else(|| self.render_new_post(window, cx)).into_iter().collect()
     }
 
     pub(crate) fn settings_open(&self) -> bool {

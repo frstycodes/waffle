@@ -122,7 +122,7 @@ impl Waffle {
     pub(crate) fn open_report(&mut self, target: ReportTarget, cx: &mut Context<Self>) {
         let name = target.name();
         self.report_dialog = Some(ReportDialog { target, menu: Load::Loading, node: String::new(), history: Vec::new(), picks: HashMap::new(), also_block: false, sending: false, error: None, done: HashSet::new() });
-        cx.notify(); // lint-allow(global-notify): the report dialog is drawn by render_root, not by a column
+        self.redraw_overlays(cx);
         let Some(client) = self.client.clone() else { return };
         cx.spawn(async move |this, cx| {
             let menu = client.call(Method::GET, format!("/reporting/menu/{name}"), None).await.ok().and_then(|v| ReportMenu::parse(&v));
@@ -140,12 +140,12 @@ impl Waffle {
             }
             None => Load::Failed,
         };
-        cx.notify(); // lint-allow(global-notify): the report dialog is drawn by render_root, not by a column
+        self.redraw_overlays(cx);
     }
 
     fn close_report(&mut self, cx: &mut Context<Self>) {
         self.report_dialog = None;
-        cx.notify(); // lint-allow(global-notify): the report dialog is drawn by render_root, not by a column
+        self.redraw_overlays(cx);
     }
 
     // A reason or Next: on to `to`, past any node marked to skip. A node that isn't in the menu goes nowhere, as in
@@ -160,7 +160,7 @@ impl Waffle {
         if auto {
             self.submit_report(cx);
         }
-        cx.notify(); // lint-allow(global-notify): the report dialog is drawn by render_root, not by a column
+        self.redraw_overlays(cx);
     }
 
     fn report_back(&mut self, cx: &mut Context<Self>) {
@@ -168,7 +168,7 @@ impl Waffle {
         let Some((node, _)) = dialog.history.pop() else { return };
         dialog.node = node;
         dialog.error = None;
-        cx.notify(); // lint-allow(global-notify): the report dialog is drawn by render_root, not by a column
+        self.redraw_overlays(cx);
     }
 
     fn report_pick(&mut self, name: String, value: String, many: bool, cx: &mut Context<Self>) {
@@ -181,7 +181,7 @@ impl Waffle {
                 None => values.push(value.into()),
             }
         }
-        cx.notify(); // lint-allow(global-notify): the report dialog is drawn by render_root, not by a column
+        self.redraw_overlays(cx);
     }
 
     fn submit_report(&mut self, cx: &mut Context<Self>) {
@@ -194,7 +194,7 @@ impl Waffle {
         let name = dialog.target.name();
         dialog.sending = true;
         dialog.error = None;
-        cx.notify(); // lint-allow(global-notify): the report dialog is drawn by render_root, not by a column
+        self.redraw_overlays(cx);
         // Signed out, as in demo scenes: nothing is sent, and the flow carries on as if Discord took it.
         let Some(client) = self.client.clone() else { return self.report_sent(true, cx) };
         cx.spawn(async move |this, cx| {
@@ -211,7 +211,7 @@ impl Waffle {
         dialog.sending = false;
         if !sent {
             dialog.error = Some(SUBMIT_FAILED);
-            return cx.notify(); // lint-allow(global-notify): the report dialog is drawn by render_root, not by a column
+            return self.redraw_overlays(cx);
         }
         let success = menu.success.clone();
         dialog.history.push((std::mem::replace(&mut dialog.node, success), None));
@@ -219,7 +219,7 @@ impl Waffle {
         if let Some(user) = block {
             self.report_follow_up("block", user, cx);
         }
-        cx.notify(); // lint-allow(global-notify): the report dialog is drawn by render_root, not by a column
+        self.redraw_overlays(cx);
     }
 
     fn report_follow_up(&mut self, action: &'static str, user: User, cx: &mut Context<Self>) {
@@ -246,7 +246,7 @@ impl Waffle {
             }
             _ => {}
         }
-        cx.notify(); // lint-allow(global-notify): the report dialog is drawn by render_root, not by a column
+        self.redraw_overlays(cx);
     }
 
     pub(crate) fn report_overlay(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -367,7 +367,7 @@ impl Waffle {
                 if let Some(dialog) = this.report_dialog.as_mut() {
                     dialog.also_block = !dialog.also_block;
                 }
-                cx.notify(); // lint-allow(global-notify): the report dialog is drawn by render_root, not by a column
+                this.redraw_overlays(cx);
             }))
             .into_any_element()
     }
