@@ -1142,6 +1142,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/go_live.rs` — one per shareable screen or window, a few dozen at most, dropped with the picker
 - `src/images.rs` — one weak handle per image cache, one for each part of the window that draws apart, a handful at most
 - `src/joining/mod.rs` — one entry per joined server, a few dozen at most
+- `src/joining/mod.rs` — parsed whole from one response, a server guide holds five actions at most
 - `src/joining/onboarding.rs` — the ids of one server's onboarding questions, a dozen at most
 - `src/link_preview.rs` — a borrow of the open server's channel names, which this struct never grows
 - `src/main.rs` — one colour per person seen in a call, a few dozen at most
@@ -1168,6 +1169,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/search.rs` — the filters of one parsed query, a handful at most, dropped with the query
 - `src/search.rs` — the tokens of one parsed query that named no filter, a handful at most, dropped with the query
 - `src/search_results.rs` — the filters of one search query, a handful at most, replaced with each new search
+- `src/server_settings/api.rs` — parsed whole from one rule, one per action type (block, alert, timeout)
 - `src/server_settings/audit.rs` — one fetched page of at most 50 entries, replaced by the next fetch
 - `src/server_settings/audit.rs` — the changes of one audit entry, a handful at most
 - `src/server_settings/lists.rs` — pages of 50 loaded on demand while the window is open, dropped when it closes
