@@ -134,6 +134,8 @@ impl Waffle {
         let text_viewer = self.text_files.borrow_mut().viewer.take().is_some();
         let open = text_viewer
             | self.role_popout.close()
+            | self.dismiss_feed_popout(cx)
+            | self.dismiss_activity_about()
             | self.close_profile_card()
             | std::mem::take(&mut self.status_menu)
             | self.status_editor.take().is_some()
@@ -166,6 +168,8 @@ impl Waffle {
         let mut out = Vec::new();
         // Under the profile, which its rows open.
         out.extend(self.role_popout_overlay(window, cx));
+        out.extend(self.feed_popout_overlay(window, cx));
+        out.extend(self.activity_about_overlay(window, cx));
         out.extend(self.profile_overlay(window, cx));
         out.extend(self.text_viewer_overlay(window, cx));
         out.extend(self.status_menu_overlay(cx));

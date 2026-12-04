@@ -18,6 +18,7 @@ impl Waffle {
         self.guild_page = None;
         self.refresh_stream_previews(cx);
         self.request_channel_info();
+        self.request_feed_authors();
         let remembered = self.last_channel.get(&guild_id).cloned();
         // In sidebar order, and only channels we can open (Discord also lists hidden ones).
         let channels: Vec<Channel> = match &guild_id {

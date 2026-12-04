@@ -500,41 +500,6 @@ pub(super) fn permission(v: &Value) -> u64 {
     v.as_str().and_then(|s| s.parse().ok()).or(v.as_u64()).unwrap_or(0)
 }
 
-// `GET /content-inventory/users/@me` answers `{ entries: [{ content }] }`; each content is a Content
-// Inventory Entry as discord-userdoccers documents it (resources/components). Not verified against a
-// live response: Waffle never signs in for development.
-pub fn parse_activity_feed(body: &Value) -> Vec<FeedEntry> {
-    body["entries"].as_array().into_iter().flatten().filter_map(|e| parse_feed_entry(&e["content"])).collect()
-}
-
-pub(super) fn parse_feed_entry(c: &Value) -> Option<FeedEntry> {
-    let extra = &c["extra"];
-    let text = |v: &Value| v.as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned);
-    let url = |v: &Value| text(v).filter(|u| u.starts_with("https://"));
-    let media = if extra["entries"][0]["media"].is_object() { &extra["entries"][0]["media"] } else { extra };
-    let (kind, title, image) = match c["content_type"].as_u64()? {
-        1 | 3 => (ActivityKind::Playing, text(&extra["game_name"])?, None),
-        2 => (ActivityKind::Watching, text(&extra["media_title"])?, url(&extra["media_assets_large_image"])),
-        4 | 5 => (ActivityKind::Listening, text(&media["title"])?, url(&media["image_url"])),
-        8 => (ActivityKind::Playing, text(&extra["activity_name"])?, None),
-        _ => return None,
-    };
-    let traits = c["traits"].as_array().cloned().unwrap_or_default();
-    let trait_of = |kind: u64| traits.iter().find(|t| t["type"].as_u64() == Some(kind)).cloned();
-    let time = |v: &Value| v.as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| t.timestamp_millis());
-    let made = (snowflake(&c["id"]) >> 22) as i64 + 1_420_070_400_000;
-    Some(FeedEntry {
-        author_id: text(&c["author_id"])?,
-        kind,
-        title,
-        image,
-        app_id: text(&extra["application_id"]),
-        live: trait_of(3).is_some_and(|t| t["is_live"].as_bool() == Some(true)),
-        at: time(&c["ended_at"]).or_else(|| time(&c["started_at"])).unwrap_or(made),
-        streak_days: trait_of(8).and_then(|t| t["streak_count_days"].as_u64()).filter(|&d| d > 1),
-    })
-}
-
 pub fn snowflake(v: &Value) -> u64 {
     v.as_str().and_then(|s| s.parse().ok()).unwrap_or(0)
 }

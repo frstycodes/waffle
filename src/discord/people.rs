@@ -205,21 +205,6 @@ pub struct RichPresence {
     pub joinable: bool,
 }
 
-// One card of the member list's Activity section: what someone played, watched or heard lately.
-#[derive(Clone, Debug, PartialEq)]
-pub struct FeedEntry {
-    pub author_id: String,
-    pub kind: ActivityKind,
-    pub title: String,
-    // Album art or a show's poster; a game has none here, only its application (for its icon).
-    pub image: Option<String>,
-    pub app_id: Option<String>,
-    pub live: bool,
-    // Unix milliseconds: when it ended, else when it started, else when the entry was made.
-    pub at: i64,
-    pub streak_days: Option<u64>,
-}
-
 // What Discord's member list shows under a name: an icon by kind, the text, and "+N" for more.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Activity {

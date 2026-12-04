@@ -23,6 +23,7 @@ src/frame_rate.rs	waffle-notify	1
 src/group_dm.rs	render-scan	1
 src/invite.rs	render-scan	1
 src/joining/invite.rs	render-scan	1
+src/joining/mod.rs	unbounded-growth	1
 src/joining/onboarding.rs	render-scan	1
 src/joining/rules.rs	render-scan	2
 src/mod_view.rs	render-scan	1
@@ -31,6 +32,7 @@ src/profile.rs	render-scan	2
 src/profile/actions.rs	render-scan	1
 src/profile/popovers.rs	render-scan	2
 src/role_popout.rs	render-scan	1
+src/server_settings/api.rs	unbounded-growth	1
 src/server_settings/demo.rs	waffle-notify	1
 src/server_settings/lists.rs	waffle-notify	1
 src/server_settings/member_dates.rs	waffle-notify	1

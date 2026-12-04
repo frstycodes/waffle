@@ -23,6 +23,7 @@ _Spacing: gpui's scale (gap_2, p_1p5, mt_3 … see ui/tokens.rs). Sizes: a ui to
 _Floating surface: ui::Popover::floating / ui::Popover::floating_at. They occlude, so nothing under them takes the pointer._
 
 - `src/activities.rs` — drawn in its own place; its elements take the pointer themselves
+- `src/activity_feed/popout.rs` — placed beside the card, inside the pinned backdrop when there is one; floating_at can't take the backdrop.
 - `src/announcements.rs` — placed inside the overlay backdrop, which already occludes; the card occludes itself.
 - `src/audio_player/view.rs` — rises from its bottom-left at the parent's position, which floating/floating_at can't express; the card occludes itself.
 - `src/chat.rs` — hangs at absolute offsets from the field, not anchored; the card occludes itself.
@@ -307,7 +308,6 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/overlays/read.rs` — the unread marks draw in the rail, the channel list and the chat
 - `src/overlays/read.rs` — the unread marks draw in the rail, the channel list and the chat
 - `src/overlays/read.rs` — the unread marks draw in the rail, the channel list and the chat
-- `src/panel.rs` — the panel's width and header follow which panel is open
 - `src/panel.rs` — the panel's width and header follow which panel is open
 - `src/part.rs` — notifies the overlay layer alone
 - `src/part.rs` — notifies the part alone
@@ -819,6 +819,7 @@ _A notify in a pointer-move, hover or scroll handler, or a timer loop, runs doze
 
 - `src/demo/scenes_calls.rs` — one step per 1.5 s, and each step changes a rail unread badge
 - `src/forum/composer.rs` — ticks once a second only while a post slowmode runs down, redrawing the app-level dialog's clock, and stops when it ends
+- `src/ui/elapsed.rs` — the label is whole seconds, so it changes on every tick; the view is just this text.
 
 ## endless-animation
 
@@ -853,6 +854,9 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/activities/bridge.rs` — a one-shot send that ends when the request returns, holding a WeakEntity
 - `src/activities/bridge.rs` — a one-shot upload that ends when the request returns, holding a WeakEntity
 - `src/activities/invite.rs` — a one-shot icon load that ends when it returns, holding a WeakEntity
+- `src/activity_feed/popout.rs` — ends when the send returns, and holds only a WeakEntity.
+- `src/activity_feed/popout.rs` — the subscription lives as long as the field, dropped with the popout.
+- `src/activity_feed/popout.rs` — two requests that end when they return, holding only a WeakEntity.
 - `src/activity_frame.rs` — a one-shot turn of the main thread that ends when it runs, holding no entity
 - `src/activity_launcher.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
 - `src/announcements.rs` — ends itself once its request resolves, and holds only a weak handle
@@ -1009,7 +1013,6 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/notify.rs` — ends when Waffle is dropped (the update fails) or the click channel closes.
 - `src/overlays.rs` — ends when the DM request returns, and holds only a WeakEntity.
 - `src/overlays/read.rs` — ends when Discord answers the delete, and holds only a WeakEntity.
-- `src/panel.rs` — ends when the feed request returns, and holds only a WeakEntity.
 - `src/poll.rs` — one send: ends when the request returns, or when Waffle is dropped
 - `src/poll.rs` — the subscription ends when the input or Waffle is dropped
 - `src/profile.rs` — ends itself when the card closes, and holds only a WeakEntity.
