@@ -230,6 +230,7 @@ pub(super) async fn session(token: &str, tx: &mpsc::UnboundedSender<Event>, outb
                             }
                             _ => {}
                         }
+                        crate::perf::event(kind);
                         outbound.voice.dispatch(kind, &payload["d"]);
                         let Some(event) = dispatch(kind, &payload["d"]) else { continue };
                         if tx.unbounded_send(event).is_err() {
