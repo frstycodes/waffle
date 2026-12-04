@@ -1,0 +1,75 @@
+// Where the gateway's frequent events show. Typing, reactions, votes, edits, deletes and read marks each change one
+// corner of the app; redrawing only that corner keeps a busy server from redrawing every column many times a second.
+use crate::{part::Column, *};
+
+// The views an event changes. The Nav column's redraw reaches the server rail inside it.
+#[derive(Default, Debug, PartialEq)]
+pub(super) struct Spots {
+    main: bool,
+    nav: bool,
+    panel: bool,
+    overlays: bool,
+}
+
+impl Waffle {
+    // What `event` will change, read before it applies; `None` for an event that redraws the whole app.
+    pub(super) fn spots(&self, event: &Event) -> Option<Spots> {
+        match event {
+            Event::Typing { channel_id, .. } => Some(self.typing_spots(channel_id)),
+            Event::Reaction { channel_id, message_id, .. } | Event::PollVote { channel_id, message_id, .. } | Event::MessageDelete { channel_id, id: message_id } => self.feed_spots(channel_id, message_id),
+            Event::MessageUpdate(patch) => self.feed_spots(patch["channel_id"].as_str()?, patch["id"].as_str()?),
+            // The NEW line in the open channel, unread channels and servers, and the inbox.
+            Event::Ack { .. } => Some(Spots { main: true, nav: true, panel: false, overlays: true }),
+            _ => None,
+        }
+    }
+
+    // The typing line under the open channel's feed, and the dots on a DM's row.
+    pub(super) fn typing_spots(&self, channel_id: &str) -> Spots {
+        let main = self.channel.as_ref().is_some_and(|c| c.id == channel_id);
+        let nav = self.dms.iter().any(|d| d.id == channel_id);
+        Spots { main, nav, ..Default::default() }
+    }
+
+    // A change to one loaded message: the feed, the thread panel and the reaction pickers. Nothing shows a message
+    // that isn't loaded. The call's chat also shows in the game overlay, which follows only the app's own redraw.
+    fn feed_spots(&self, channel_id: &str, message_id: &str) -> Option<Spots> {
+        let call_chat = self.call.as_ref().is_some_and(|c| c.channel.id == channel_id);
+        let loaded = self.feeds.get(channel_id).is_some_and(|f| f.messages.iter().any(|m| m.id == message_id));
+        message_spots(call_chat, loaded)
+    }
+
+    pub(super) fn redraw_spots(&mut self, spots: Spots, cx: &mut Context<Self>) {
+        if spots.main {
+            self.redraw_main(cx);
+        }
+        if spots.nav {
+            self.redraw(Column::Nav, cx);
+        }
+        if spots.panel {
+            self.redraw(Column::Panel, cx);
+        }
+        if spots.overlays {
+            self.redraw_overlays(cx);
+        }
+    }
+}
+
+fn message_spots(call_chat: bool, loaded: bool) -> Option<Spots> {
+    if call_chat {
+        return None;
+    }
+    Some(Spots { main: loaded, nav: false, panel: loaded, overlays: loaded })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_change_redraws_only_where_the_message_shows() {
+        assert_eq!(message_spots(true, true), None, "the call's chat is also in the game overlay");
+        assert_eq!(message_spots(false, false), Some(Spots::default()), "a message not loaded shows nowhere");
+        assert_eq!(message_spots(false, true), Some(Spots { main: true, nav: false, panel: true, overlays: true }));
+    }
+}

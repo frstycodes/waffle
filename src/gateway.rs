@@ -2,6 +2,8 @@
 
 use crate::*;
 
+mod redraw;
+
 impl Waffle {
     pub(crate) fn connect(&mut self, token: String, cx: &mut Context<Self>) {
         self.splash_stage(0, "Signing in…", cx);
@@ -110,8 +112,15 @@ impl Waffle {
             self.apply_event(event, cx);
             return self.after_member_change(cx);
         }
-        self.apply_event(event, cx);
-        self.after_events(cx);
+        let spots = self.spots(&event);
+        crate::perf::timed("gateway apply", || self.apply_event(event, cx));
+        match spots {
+            Some(spots) => {
+                self.update_badge();
+                self.redraw_spots(spots, cx);
+            }
+            None => crate::perf::timed("gateway full redraw", || self.after_events(cx)),
+        }
     }
     // One event's change to the app's state. A batch applies all of its events before the catch-up and the redraw
     // run once, in after_events.
@@ -663,13 +672,12 @@ impl Waffle {
             return;
         }
         let name = name.unwrap_or_else(|| self.user_name(&user_id, cx));
-        let typers = self.typing.entry(channel_id).or_default();
+        let typers = self.typing.entry(channel_id.clone()).or_default();
         typers.retain(|t| t.user_id != user_id);
         typers.push(Typer { user_id, name, until: Instant::now() + TYPING_TTL });
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(TYPING_TTL).await;
-            // lint-allow(global-notify): the typing line shows in the main column, the call chat and the sidebar's DM rows
-            this.update(cx, |_, cx| cx.notify()).ok();
+            this.update(cx, |this, cx| this.redraw_spots(this.typing_spots(&channel_id), cx)).ok();
         })
         // lint-allow(detached-task): one TYPING_TTL timer, then it ends
         .detach();
