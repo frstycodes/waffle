@@ -267,7 +267,7 @@ pub struct Welcome {
     pub enabled: bool,
     pub message: Option<String>,
     pub author_ids: Vec<String>,
-    pub actions: Vec<MemberAction>,
+    pub actions: Vec<MemberAction>, // lint-allow(unbounded-growth): parsed whole from one response, a server guide holds five actions at most
     pub resources: Vec<Resource>,
 }
 

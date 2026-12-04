@@ -20,6 +20,7 @@ mod components;
 mod interactions;
 mod active_now;
 mod activities;
+mod activity_feed;
 mod activity_launcher;
 mod toast;
 mod activity_frame;
@@ -259,8 +260,6 @@ struct Feed {
 
 enum RightPanel {
     Members,
-    // Every Activity card, from the section's chevron.
-    Activity,
     Search(Box<search_results::Results>),
     ModView(Box<mod_view::ModView>),
     Hidden,
@@ -640,7 +639,7 @@ pub struct Waffle {
     stream_card_bounds: Rc<std::cell::Cell<gpui_kit::Bounds<gpui_kit::Pixels>>>,
     stream_tunnel: ui::Tunnel,
     stream_hold: Option<String>,
-    activity_feed: Vec<discord::FeedEntry>,
+    activity_feed: activity_feed::ActivityFeed,
     // A stream to start watching as soon as the call we're joining connects.
     watch_on_connect: Option<String>,
     // The window is in front; notifications for the open channel are skipped then.

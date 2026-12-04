@@ -1538,6 +1538,24 @@
         ],
         "createdAt": "2026-12-01T16:38:18.522Z",
         "reason": "agent: no marquee; the only timed motion is the simulated speaking ring in a voice roster, domain motion"
+      },
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "design/feed-cards.html"
+        ],
+        "createdAt": "2026-12-04T08:03:03.756Z",
+        "reason": "agent: no auto-scrolling element exists; the only animations are the popout's one-shot 160ms entrance and once-a-second clock text"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "design/feed-cards.html"
+        ],
+        "createdAt": "2026-12-04T08:03:03.780Z",
+        "reason": "agent: the +N and fact-overflow pills copy Discord's 10px pill (2px 4px padding) for the side-by-side compare"
       }
     ]
   }

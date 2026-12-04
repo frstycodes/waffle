@@ -82,6 +82,7 @@ pages! {
     Meter, WaffleOwn, "Mic meter", "Bars that light up to a level, amber then red near the top.", [("Level", "0 to 1")];
     Swatch, WaffleOwn, "Swatch", "A colour choice, ringed and ticked when chosen.", [("State", "Off · Chosen")];
     DropZone, WaffleOwn, "Drop zone", "Where files land.", [("State", "Rest · Dragging over")];
+    FeedCard, WaffleOwn, "Feed card", "What someone played, watched or heard: their faces and name, the title, a row of facts and the art. The member list's Activity section, and the popout a card opens.", [("Popout", "Listening · Game · Worst case"), ("Kind", "Played game · Watched media · Top game · Top artist · Listening session · Launched activity"), ("Fact", "Time · Live · Party · Voice · New Release · New Player · Streak · Trending · Returning · Marathon · Episode · Most played · Tracks"), ("State", "Rest · Hover · Selected")];
     Pip, WaffleOwn, "Picture-in-picture", "The call's floating player: a 16:9 picture whose header and foot ease in on hover.", [("Owner", "Your stream · Someone's stream or camera"), ("Chrome", "Hidden · Easing · Shown"), ("Viewers", "None · Few · Capped +n"), ("Picture", "Frame · Waiting"), ("Stack", "At rest · Fanned · Thrown (mock)")];
 
     DoDont, Guidance, "Do and Don't", "Rendered pairs for the rules that are easiest to break.", [("Rule","One primary per group · Icon buttons carry a tooltip · Destructive only for the destructive step · One accent per surface")];

@@ -374,7 +374,7 @@ pub struct AutomodRule {
     pub name: String,
     pub enabled: bool,
     pub trigger: Trigger,
-    pub actions: Vec<AutomodAction>,
+    pub actions: Vec<AutomodAction>, // lint-allow(unbounded-growth): parsed whole from one rule, one per action type (block, alert, timeout)
     pub exempt_roles: Vec<String>,
     pub exempt_channels: Vec<String>,
 }
