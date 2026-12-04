@@ -34,7 +34,8 @@ pub fn probe(view: &'static str) {
     busiest.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
     let line: Vec<String> = busiest.iter().map(|(view, n)| format!("{view} {n}")).collect();
     eprintln!("[perf] renders in the last second: {}", line.join(", "));
-    for (view, n) in busiest.iter().filter(|(_, n)| *n > STORM) {
+    // An endless animation's own view (ui::Looping) is meant to draw every frame.
+    for (view, n) in busiest.iter().filter(|(view, n)| *n > STORM && *view != "Looping") {
         eprintln!("[perf] redraw storm: {view} rendered {n} times; look for a notify that fires without a change");
     }
     *since = Instant::now();

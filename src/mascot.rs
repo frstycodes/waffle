@@ -4,9 +4,9 @@ use std::{
     time::Duration,
 };
 
-use gpui_kit::{Animation, AnimationExt, AnyElement, App, Bounds, ElementId, Hsla, PathBuilder, Pixels, Window, canvas, div, point, prelude::*, px};
+use gpui_kit::{AnyElement, App, Bounds, ElementId, Hsla, PathBuilder, Pixels, Window, canvas, point, prelude::*, px};
 
-use crate::palette;
+use crate::{palette, ui};
 
 // The mascot is the mark come alive (assets/brand/waffle-mark.svg, drawn in design/waffle.html): a tilted waffle
 // with honey coating its bottom edge in three drips, moving with the mood.
@@ -35,12 +35,8 @@ pub fn mascot_at(id: impl Into<ElementId>, mood: Mood, scale: f32, cx: &App) -> 
         Mood::Waiting => 1.6,
         Mood::Happy => 1.2,
     };
-    div()
-        .size(px(size))
-        .flex_none()
-        // lint-allow(endless-animation): plays only while the mascot is drawn, and reduce-motion gets the still mark above.
-        .with_animation(id, Animation::new(Duration::from_secs_f32(period)).repeat(), move |el, t| el.child(mark(size, ink, pose(mood, t))))
-        .into_any_element()
+    let period = Duration::from_secs_f32(period);
+    ui::Looping::new(id, box_of(size), period, (size, ink, mood), |&(size, ink, mood), t| mark(size, ink, pose(mood, t)).into_any_element()).into_any_element()
 }
 
 // The loader: the mark as it ships, its drips forming and falling one after another, a drop about every second.
@@ -49,12 +45,12 @@ pub fn loader(id: impl Into<ElementId>, size: f32, ink: Hsla, cx: &App) -> AnyEl
     if cx.reduce_motion() {
         return mark(size, ink, Pose::REST).into_any_element();
     }
-    div()
-        .size(px(size))
-        .flex_none()
-        // lint-allow(endless-animation): plays only while a loader is drawn, and reduce-motion gets the still mark above.
-        .with_animation(id, Animation::new(DRIP_CYCLE).repeat(), move |el, t| el.child(mark(size, ink, Pose { drips: loader_drips(t), ..Pose::REST })))
-        .into_any_element()
+    ui::Looping::new(id, box_of(size), DRIP_CYCLE, (size, ink), |&(size, ink), t| mark(size, ink, Pose { drips: loader_drips(t), ..Pose::REST }).into_any_element()).into_any_element()
+}
+
+// The square the mark animates in.
+fn box_of(size: f32) -> gpui_kit::StyleRefinement {
+    gpui_kit::StyleRefinement::default().size(px(size)).flex_none()
 }
 
 // How the mark is posed in one frame.
