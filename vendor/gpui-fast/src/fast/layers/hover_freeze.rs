@@ -211,7 +211,8 @@ pub(crate) fn note_wheel(window: &mut Window, cx: &mut App, event: &ScrollEvent)
     if !freeze.enabled {
         return;
     }
-    freeze.last_wheel = Some((Instant::now(), window.mouse_position));
+    let at = Instant::now();
+    freeze.last_wheel = Some((at, window.mouse_position));
     freeze.fingers = freeze.fingers.after(event.touch_phase, event.delta);
     window
         .spawn(cx, async move |cx| {
@@ -219,7 +220,10 @@ pub(crate) fn note_wheel(window: &mut Window, cx: &mut App, event: &ScrollEvent)
                 .timer(HOVER_FREEZE + Duration::from_millis(10))
                 .await;
             cx.update(|window, _| {
-                if !frozen(window) {
+                // Waffle patch: only the last wheel event's timer refreshes. Each event's own timer refreshed the
+                // window once the freeze lifted, rebuilding every view once per wheel event of a scroll.
+                let latest = window.fast_layers.hover_freeze.last_wheel.is_some_and(|(last, _)| last == at);
+                if latest && !frozen(window) {
                     window.refresh();
                 }
             })
