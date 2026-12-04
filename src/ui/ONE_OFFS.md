@@ -710,8 +710,6 @@ _Space between siblings is the parent's gap (gap_*, gap_x_*, gap_y_*) on a ui::r
 - `src/joining/rows.rs` — spaces the card from the neighbouring channel rows, whose list (sidebar.rs) owns no gap
 - `src/joining/rules.rs` — optical 1px lift that centres the number on the rule's first line
 - `src/link_preview.rs` — the gap under the message text, whose parent is the feed row in chat.rs outside this module
-- `src/overlays.rs` — the 30px buttons reach past the 24px author row so they don't stretch it, which padding can't do.
-- `src/overlays.rs` — the actions pull into the card's corner past its padding, which padding can't do.
 - `src/profile.rs` — the avatar row pulls up over the banner's foot, which padding can't do.
 - `src/profile/full.rs` — the avatar pulls up over the banner's foot by half its size, which padding can't do.
 - `src/report.rs` — a negative margin lets the row's hover fill reach the dialog's text edge, which ui::pick_row has no option for

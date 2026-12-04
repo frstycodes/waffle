@@ -119,7 +119,7 @@ pub use checkbox::{Check, Checkbox};
 pub use radio_group::{RadioGroupItem};
 pub use switch::{Switch, set_switch_icons};
 pub use separator::{Orientation, Separator};
-pub use toggle::{Toggle};
+pub use toggle::{Toggle, ToggleSize};
 pub use tooltip::{Tooltip};
 pub use button::{Button, ButtonScope, ButtonSize, ButtonVariant};
 pub use control::{Control, Pressable, REMOVE_GLYPH_SM, chip_remove, icon_slot, hover_fade, hover_state, pressable, round_button, swatch};
@@ -232,11 +232,14 @@ fn scroll_area(list: Stateful<Div>, scroll: &gpui_kit::ScrollHandle) -> Div {
 
 /// A list that scrolls inside a fixed box, its top and bottom edges fading into `surface` wherever there is
 /// more to scroll to: a short box of rows doesn't look scrollable on its own, and the fade says it is.
+// How far a scroll area's edge fade reaches in.
+const FADE_EDGE: f32 = 32.;
+
 fn scroll_fade(list: Stateful<Div>, scroll: &gpui_kit::ScrollHandle, surface: Hsla) -> Div {
     // gpui's offset runs negative as you scroll down; max_offset is positive.
     let (scrolled, max) = (-f32::from(scroll.offset().y), f32::from(scroll.max_offset().y));
     let edge = |top: bool| {
-        let fade = div().absolute().left_0().right_0().h(px(32.)).bg(linear_gradient(if top { 180. } else { 0. }, linear_color_stop(surface, 0.), linear_color_stop(surface.opacity(0.), 1.)));
+        let fade = div().absolute().left_0().right_0().h(px(FADE_EDGE)).bg(linear_gradient(if top { 180. } else { 0. }, linear_color_stop(surface, 0.), linear_color_stop(surface.opacity(0.), 1.)));
         if top { fade.top_0() } else { fade.bottom_0() }
     };
     div()
@@ -245,6 +248,19 @@ fn scroll_fade(list: Stateful<Div>, scroll: &gpui_kit::ScrollHandle, surface: Hs
         .children((scrolled > 1.).then(|| edge(true)))
         .children((scrolled < max - 1.).then(|| edge(false)))
         .vertical_scrollbar(scroll)
+}
+
+fn list_fade(list: impl IntoElement, state: &gpui_kit::ListState, surface: Hsla) -> Div {
+    let top = state.logical_scroll_top();
+    let scrolled = top.item_ix > 0 || top.offset_in_item > Pixels::ZERO;
+    // `None` until laid out, or when it all fits: no fade either way.
+    let more_below = state.is_scrolled_to_end() == Some(false);
+    div()
+        .relative()
+        .child(list)
+        .when(scrolled, |d| d.child(edge_fade(true, FADE_EDGE, surface, 0.)))
+        .when(more_below, |d| d.child(edge_fade(false, FADE_EDGE, surface, 0.)))
+        .child(gpui_kit::component::scroll::Scrollbar::vertical(state))
 }
 
 thread_local! {
@@ -671,11 +687,17 @@ fn dark(cx: &App) -> bool {
     cx.theme().is_dark()
 }
 
-// CSS `color-mix` in sRGB: `t` of `to` over `from`, for fills that follow a transition.
+// CSS `color-mix` in sRGB: `t` of `to` over `from`, for fills that follow a transition. Premultiplied, as CSS
+// is: straight channels would carry an opaque fill fading to a faint white wash through a bright half-white grey.
 pub fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
     let (a, b) = (gpui_kit::Rgba::from(from), gpui_kit::Rgba::from(to));
     let lerp = |x: f32, y: f32| x + (y - x) * t;
-    gpui_kit::Rgba { r: lerp(a.r, b.r), g: lerp(a.g, b.g), b: lerp(a.b, b.b), a: lerp(a.a, b.a) }.into()
+    let alpha = lerp(a.a, b.a);
+    if alpha <= 0. {
+        return gpui_kit::Rgba { r: 0., g: 0., b: 0., a: 0. }.into();
+    }
+    let channel = |x: f32, y: f32| lerp(x * a.a, y * b.a) / alpha;
+    gpui_kit::Rgba { r: channel(a.r, b.r), g: channel(a.g, b.g), b: channel(a.b, b.b), a: alpha }.into()
 }
 
 // `wash` (a translucent hover, selected or card fill) laid solid over `surface`: the colour a row shows in that
@@ -689,4 +711,17 @@ pub fn over(surface: Hsla, wash: Hsla) -> Hsla {
 fn stretch<E: Styled>(mut el: E, x: f32, y: f32) -> E {
     el.style().scale = SizeRefinement { width: Some(x), height: Some(y) };
     el
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn mix_fades_an_opaque_fill_to_a_faint_wash_without_brightening() {
+        let (fill, wash) = (gpui_kit::Rgba { r: 0.2, g: 0.2, b: 0.2, a: 1. }, gpui_kit::Rgba { r: 1., g: 1., b: 1., a: 0.06 });
+        let half = gpui_kit::Rgba::from(super::mix(fill.into(), wash.into(), 0.5));
+        // Over a 0.15 grey page: straight channels gave ~0.39 at the halfway point, a visible flash.
+        let shown = half.r * half.a + 0.15 * (1. - half.a);
+        assert!((shown - 0.2).abs() < 0.02, "halfway shows {shown}");
+        assert_eq!(super::mix(fill.into(), fill.into(), 0.3), gpui_kit::Hsla::from(fill));
+    }
 }

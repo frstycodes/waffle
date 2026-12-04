@@ -175,13 +175,13 @@ impl Waffle {
     // Visible chips, as the design asks, instead of Discord's settings menu.
     fn mention_filters(&self, cx: &mut Context<Self>) -> Div {
         let filters = self.prefs.mention_filters;
-        let everyone = ui::Toggle::new("mentions-everyone").pressed(filters.everyone).icon(Glyph::At).child("Include @everyone").on_click(cx.listener(|this, _, _, cx| this.set_mention_filters(|f| f.everyone = !f.everyone, cx)));
-        let roles = ui::Toggle::new("mentions-roles").pressed(filters.roles).icon(Glyph::Users).child("Include roles").on_click(cx.listener(|this, _, _, cx| this.set_mention_filters(|f| f.roles = !f.roles, cx)));
+        let everyone = ui::Toggle::new("mentions-everyone").size(ui::ToggleSize::Sm).pressed(filters.everyone).icon(Glyph::At).child("Include @everyone").on_click(cx.listener(|this, _, _, cx| this.set_mention_filters(|f| f.everyone = !f.everyone, cx)));
+        let roles = ui::Toggle::new("mentions-roles").size(ui::ToggleSize::Sm).pressed(filters.roles).icon(Glyph::Users).child("Include roles").on_click(cx.listener(|this, _, _, cx| this.set_mention_filters(|f| f.roles = !f.roles, cx)));
         // Only meaningful with a server open.
         let here = self.guild_id.is_some().then(|| {
-            ui::Toggle::new("mentions-here").pressed(filters.this_server).icon(Glyph::Filter).child("This server only").on_click(cx.listener(|this, _, _, cx| this.set_mention_filters(|f| f.this_server = !f.this_server, cx)))
+            ui::Toggle::new("mentions-here").size(ui::ToggleSize::Sm).pressed(filters.this_server).icon(Glyph::Filter).child("This server only").on_click(cx.listener(|this, _, _, cx| this.set_mention_filters(|f| f.this_server = !f.this_server, cx)))
         });
-        ui::row().items_stretch().flex_wrap().gap_1p5().child(everyone).child(roles).children(here)
+        ui::row().items_stretch().flex_wrap().gap_1().child(everyone).child(roles).children(here)
     }
 
     fn unread_list(&self, cx: &mut Context<Self>) -> AnyElement {

@@ -106,7 +106,8 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         }
         // "-unpin": the pins up, then the first one's unpin confirm over them.
         "pins" | "pins-unpin" => {
-            let pinned: Vec<Message> = waffle.feeds.get("general").map(|f| f.messages.iter().rev().filter(|m| m.pinned).cloned().collect()).unwrap_or_default();
+            let mut pinned: Vec<Message> = waffle.feeds.get("general").map(|f| f.messages.iter().rev().filter(|m| m.pinned).cloned().collect()).unwrap_or_default();
+            pinned.extend(pinned.first().map(worst_case_pins).unwrap_or_default());
             if let Some(first) = pinned.first().filter(|_| scene == "pins-unpin") {
                 waffle.run_message_action(crate::message_menu::MessageAction::Pin, first, false, window, cx);
             }
@@ -340,4 +341,26 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         }
         _ => {}
     }
+}
+
+// Pins that broke the card once: a short edited line, a long name over a bare long URL, a wall of text ending in
+// an unbroken hash.
+fn worst_case_pins(base: &Message) -> Vec<Message> {
+    let pin = |id: &str, name: &str, content: &str, edited: bool| Message {
+        id: id.into(),
+        author: crate::discord::User { name: name.into(), ..base.author.clone() },
+        content: content.into(),
+        edited,
+        media: Vec::new(),
+        embeds: Vec::new(),
+        forward: None,
+        reply_to: None,
+        reply: None,
+        ..base.clone()
+    };
+    vec![
+        pin("9001", "Pujan Maharjan", "official announcement: maile game khelna chodechu", true),
+        pin("9002", "got peeled by a banana in ranked again lol", "https://www.youtube.com/shorts/LG353ftHtOMqzT8xQ2v9pLk7aZ0bN4cR1sW6dY3eF5gH", false),
+        pin("9003", "Bartholomew Featherstonehaugh-Wright", "Montage export settings, for anyone who asks again: 1080p60, CRF 18, AAC 320, and name the file with the date first so they sort. Hash: 0x1F9C0D5E2A3B4C6D7E8F90A1B2C3D4E5F60718293A4B5C6D7E8F9012345678", false),
+    ]
 }
