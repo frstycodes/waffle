@@ -145,12 +145,13 @@ fn badges(badges: &[Badge], ink: Ink) -> Option<Div> {
             .when_some(link, |b, url| b.cursor_pointer().on_click(move |_, _, cx| cx.open_url(&url)))
     });
     let more = badges.len().saturating_sub(MAX_BADGES);
+    // "+N" alone opens the full list: on the whole pill it opened over each badge's own tooltip.
+    let rest = (more > 0).then(|| {
+        let count = div().id("profile-badges-more").px_0p5().text_size(ui::TEXT_XS).text_color(ink.text).child(format!("+{more}"));
+        ui::HoverCard::new(count, "Badges", badges.iter().map(|b| ui::Entry::item(b.icon.clone(), b.description.clone())).collect())
+    });
     // Discord holds them in a pill of the card's tint, "+N" at its end.
-    let row = ui::row().id("profile-badges").flex_none().h(px(BADGE_PILL)).px_1().gap_0p5().squircle(RADIUS_XS).bg(ink.tile).children(shown).when(more > 0, |p| p.child(div().px_0p5().text_size(ui::TEXT_XS).text_color(ink.text).child(format!("+{more}"))));
-    let row = match more > 0 {
-        true => ui::HoverCard::new(row, "Badges", badges.iter().map(|b| ui::Entry::item(b.icon.clone(), b.description.clone())).collect()),
-        false => row,
-    };
+    let row = ui::row().flex_none().h(px(BADGE_PILL)).px_1().gap_0p5().squircle(RADIUS_XS).bg(ink.tile).children(shown).children(rest);
     Some(ui::row().flex_none().child(row))
 }
 
