@@ -119,7 +119,7 @@ pub use checkbox::{Check, Checkbox};
 pub use radio_group::{RadioGroupItem};
 pub use switch::{Switch, set_switch_icons};
 pub use separator::{Orientation, Separator};
-pub use toggle::{Toggle};
+pub use toggle::{Toggle, ToggleSize};
 pub use tooltip::{Tooltip};
 pub use button::{Button, ButtonScope, ButtonSize, ButtonVariant};
 pub use control::{Control, Pressable, REMOVE_GLYPH_SM, chip_remove, icon_slot, hover_fade, hover_state, pressable, round_button, swatch};
@@ -232,11 +232,14 @@ fn scroll_area(list: Stateful<Div>, scroll: &gpui_kit::ScrollHandle) -> Div {
 
 /// A list that scrolls inside a fixed box, its top and bottom edges fading into `surface` wherever there is
 /// more to scroll to: a short box of rows doesn't look scrollable on its own, and the fade says it is.
+// How far a scroll area's edge fade reaches in.
+const FADE_EDGE: f32 = 32.;
+
 fn scroll_fade(list: Stateful<Div>, scroll: &gpui_kit::ScrollHandle, surface: Hsla) -> Div {
     // gpui's offset runs negative as you scroll down; max_offset is positive.
     let (scrolled, max) = (-f32::from(scroll.offset().y), f32::from(scroll.max_offset().y));
     let edge = |top: bool| {
-        let fade = div().absolute().left_0().right_0().h(px(32.)).bg(linear_gradient(if top { 180. } else { 0. }, linear_color_stop(surface, 0.), linear_color_stop(surface.opacity(0.), 1.)));
+        let fade = div().absolute().left_0().right_0().h(px(FADE_EDGE)).bg(linear_gradient(if top { 180. } else { 0. }, linear_color_stop(surface, 0.), linear_color_stop(surface.opacity(0.), 1.)));
         if top { fade.top_0() } else { fade.bottom_0() }
     };
     div()
@@ -245,6 +248,19 @@ fn scroll_fade(list: Stateful<Div>, scroll: &gpui_kit::ScrollHandle, surface: Hs
         .children((scrolled > 1.).then(|| edge(true)))
         .children((scrolled < max - 1.).then(|| edge(false)))
         .vertical_scrollbar(scroll)
+}
+
+fn list_fade(list: impl IntoElement, state: &gpui_kit::ListState, surface: Hsla) -> Div {
+    let top = state.logical_scroll_top();
+    let scrolled = top.item_ix > 0 || top.offset_in_item > Pixels::ZERO;
+    // `None` until laid out, or when it all fits: no fade either way.
+    let more_below = state.is_scrolled_to_end() == Some(false);
+    div()
+        .relative()
+        .child(list)
+        .when(scrolled, |d| d.child(edge_fade(true, FADE_EDGE, surface, 0.)))
+        .when(more_below, |d| d.child(edge_fade(false, FADE_EDGE, surface, 0.)))
+        .child(gpui_kit::component::scroll::Scrollbar::vertical(state))
 }
 
 thread_local! {

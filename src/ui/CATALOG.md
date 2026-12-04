@@ -303,6 +303,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 ## src/ui/toggle.rs
 
+- `ui::ToggleSize` — A toggle's size, as shadcn's: sm 24 for filters inside a popover or a dense header, default 30, lg 36 beside default buttons.
 - `ui::Toggle` — A filter or option that is on or off; pressed takes the accent tint.
 
 ## src/ui/tooltip.rs
