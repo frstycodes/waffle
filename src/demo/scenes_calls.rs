@@ -48,7 +48,7 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
                 dm.name = name.into();
                 dm.recipient = Some(user(id, name));
                 waffle.dms.push(dm);
-                waffle.presences.insert(id.into(), Presence { status, streaming, ..Default::default() });
+                waffle.presences.update(cx, |p, cx| p.set(id.into(), Presence { status, streaming, ..Default::default() }, cx));
             }
             // Every presence mark the DM list draws, typing included.
             let until = std::time::Instant::now() + std::time::Duration::from_secs(3600);
@@ -63,7 +63,7 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
             let ago = |hours: i64| chrono::Utc::now().timestamp_millis() - hours * 3_600_000;
             let entry = |author: &str, kind, title: &str, image: Option<&str>, live, at, streak_days| crate::discord::FeedEntry { author_id: author.into(), kind, title: title.into(), image: image.map(Into::into), app_id: None, live, at, streak_days };
             let game = |author: &str, (name, app_id): (&str, &str), at, streak_days| crate::discord::FeedEntry { app_id: Some(app_id.into()), ..entry(author, ActivityKind::Playing, name, None, false, at, streak_days) };
-            demo_games(waffle);
+            demo_games(waffle, cx);
             waffle.activity_feed = vec![
                 game("12582912", HADES, ago(26), Some(6)),
                 entry("16777216", ActivityKind::Listening, "Too Sweet", Some("demo/banner.png"), true, ago(0), None),
@@ -146,7 +146,7 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
                 "sidebar-voice" | "sidebar-voice-solid" | "sidebar-voice-fullscreen" => demo_call(waffle),
                 _ => waffle.voice_error = Some("Moved to a voice channel Waffle can't show".into()),
             }
-            demo_games(waffle);
+            demo_games(waffle, cx);
             if let Some(guild) = waffle.guilds.iter_mut().find(|g| g.id == "1") {
                 guild.channels.extend((1..=16).map(|n| channel(&format!("filler-{n}"), &format!("filler-{n}"), ChannelKind::Text, Some("c0"))));
             }
@@ -186,7 +186,7 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         "stream-card" => {
             let key = "guild:1:lounge:12582912".to_owned();
             let blender = Activity { kind: ActivityKind::Playing, text: "Blender".into(), rest: Vec::new() };
-            waffle.presences.insert("12582912".into(), Presence { status: Presence_::Online, custom: None, activity: Some(blender), ..Default::default() });
+            waffle.presences.update(cx, |p, cx| p.set("12582912".into(), Presence { status: Presence_::Online, custom: None, activity: Some(blender), ..Default::default() }, cx));
             let since = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(24 * 60)).unwrap_or_else(std::time::Instant::now);
             waffle.stream_live_since.insert(key.clone(), since);
             waffle.on_event(Event::StreamUpdate { key, viewers: vec!["8388608".into(), "16777216".into(), "20971520".into(), "4194304".into()], paused: false }, cx);
@@ -418,7 +418,7 @@ fn demo_presence_morph(window: &mut Window, cx: &mut Context<Waffle>) {
             let alive = this.update(cx, |this, cx| {
                 let until = std::time::Instant::now() + std::time::Duration::from_secs(if typing.is_some() { 3600 } else { 0 });
                 this.typing.insert("dm-41943040".into(), vec![crate::Typer { user_id: "41943040".into(), name: "juniper".into(), until }]);
-                this.presences.insert("41943040".into(), Presence { status, mobile_only, streaming, ..Default::default() });
+                this.presences.update(cx, |p, cx| p.set("41943040".into(), Presence { status, mobile_only, streaming, ..Default::default() }, cx));
                 this.redraw(crate::part::Column::Nav, cx);
             });
             if alive.is_err() {

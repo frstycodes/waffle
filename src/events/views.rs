@@ -174,7 +174,7 @@ impl Waffle {
 
     // The creator's avatar and the Interested count, with the tooltip naming both.
     pub(super) fn who(&self, event: &ScheduledEvent, cx: &mut Context<Self>) -> AnyElement {
-        let creator = self.event_creator(event);
+        let creator = self.event_creator(event, cx);
         let tip = match &creator {
             Some(user) => format!("Created by {} · {} people are interested", user.name, event.interested),
             None => format!("{} people are interested", event.interested),
@@ -368,7 +368,7 @@ impl Waffle {
         let dates = start.map(|s| range_line(&s, end.as_ref(), &now)).unwrap_or_default();
         let location = self.event_location(event, true, cx);
         let fact = |icon: AnyElement, text: String| ui::row().gap_2p5().child(ui::row().items_stretch().flex_none().w_5().justify_center().text_color(palette::muted(cx)).child(icon)).child(div().min_w_0().child(text));
-        let creator = self.event_creator(event);
+        let creator = self.event_creator(event, cx);
         ui::col()
             .gap_3()
             .child(ui::row().items_start().gap_2().child(div().pt_px().text_color(ink).child(Icon::new(Glyph::Calendar).size(ui::ICON_LG))).child(when_column(&when, repeat_label(event), ink, cx)))

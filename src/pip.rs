@@ -107,7 +107,7 @@ impl Waffle {
                 let mut stack = stack::PipStack::new(
                     "call",
                     area,
-                    move |cx| source.upgrade().map(|w| w.read(cx).pip_cards()).unwrap_or_default(),
+                    move |cx| source.upgrade().map(|w| w.read(cx).pip_cards(cx)).unwrap_or_default(),
                     move |a, window, cx| {
                         act.update(cx, |this, cx| this.pip_act(a, window, cx)).ok();
                     },
@@ -121,13 +121,13 @@ impl Waffle {
 
     // What the PiP shows, front first: the focused stream or camera, then every stream we watch, our own Go
     // Live and our camera; someone's camera only when it's focused or there's nothing else.
-    fn pip_cards(&self) -> Vec<card::Card> {
+    fn pip_cards(&self, cx: &gpui_kit::App) -> Vec<card::Card> {
         use card::{Card, Feed};
         let Some(call) = self.call.as_ref() else { return Vec::new() };
         let me = self.me.as_ref().map(|m| m.id.as_str());
         let channel = call.channel.name.clone();
         // Everyone we know, gathered once: `user_name` gathers them again on every call.
-        let users = self.known_users();
+        let users = self.known_users(cx);
         let mut known: std::collections::HashMap<&str, &crate::discord::User> = std::collections::HashMap::new();
         for u in &users {
             known.entry(u.id.as_str()).or_insert(u);

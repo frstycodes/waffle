@@ -66,7 +66,7 @@ impl Waffle {
         if self.call.is_none() {
             return;
         }
-        let wanted: Vec<(String, String)> = self.participants().into_iter().filter(|p| !self.avatar_colors.contains_key(&p.user_id)).map(|p| (p.user_id.clone(), p.user.map(|u| u.avatar).unwrap_or_else(|| self.user_avatar(&p.user_id)))).collect();
+        let wanted: Vec<(String, String)> = self.participants().into_iter().filter(|p| !self.avatar_colors.contains_key(&p.user_id)).map(|p| (p.user_id.clone(), p.user.map(|u| u.avatar).unwrap_or_else(|| self.user_avatar(&p.user_id, cx)))).collect();
         for (user_id, avatar) in wanted {
             self.avatar_colors.insert(user_id.clone(), None);
             let url = small_png(&avatar);

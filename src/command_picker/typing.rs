@@ -39,7 +39,7 @@ impl Waffle {
 
     // What an option's value holds: a chip's id, a picked choice, an attached file, or typed text, with a
     // typed @name, #name or @everyone resolved to its id.
-    pub(super) fn arg_value(&self, typed: &Typed, arg: &Arg) -> ArgValue {
+    pub(super) fn arg_value(&self, typed: &Typed, arg: &Arg, cx: &gpui_kit::App) -> ArgValue {
         let option = typed.option(arg);
         let token = typed.value_token(arg);
         let text = typed.text()[arg.value.clone()].to_owned();
@@ -53,14 +53,14 @@ impl Waffle {
             return ArgValue { channel_type: self.channel_type(&id), text: id, ..Default::default() };
         }
         let picked = self.command_picker.picked.iter().find(|p| p.option == option.name && p.label == text).map(|p| p.value.clone());
-        let resolved = picked.is_none().then(|| self.resolve_name(option.kind, text.trim())).flatten();
+        let resolved = picked.is_none().then(|| self.resolve_name(option.kind, text.trim(), cx)).flatten();
         let text = resolved.unwrap_or(text);
         ArgValue { channel_type: self.channel_type(&text), text, picked, file: None }
     }
 
     // Discord resolves typed text to a mention for people, channels and roles.
     // Not verified: its matching rules; this takes an exact name, ignoring case.
-    pub(super) fn resolve_name(&self, kind: OptionKind, text: &str) -> Option<String> {
+    pub(super) fn resolve_name(&self, kind: OptionKind, text: &str, cx: &gpui_kit::App) -> Option<String> {
         let guild = self.guild();
         let roles = || guild.into_iter().flat_map(|g| g.roles.iter());
         let role = |name: &str| match name {
@@ -69,7 +69,7 @@ impl Waffle {
         };
         let user = |name: &str| {
             let name = name.trim_start_matches('@');
-            let members = self.guild_id.as_ref().and_then(|g| self.members.get(g)).into_iter().flat_map(|m| m.values());
+            let members = self.guild_id.as_ref().and_then(|g| self.members.read(cx).by_guild.get(g)).into_iter().flat_map(|m| m.values());
             let mut people = members.chain(self.channel.iter().flat_map(|c| c.recipients.iter()));
             people.find(|u| u.username.eq_ignore_ascii_case(name) || u.name.eq_ignore_ascii_case(name)).map(|u| u.id.clone())
         };
@@ -103,7 +103,7 @@ impl Waffle {
         let focused = typed.arg().map(|(_, a)| a.option);
         if self.command_picker.focused != focused {
             let left = self.command_picker.focused.and_then(|o| typed.line.args.iter().find(|a| a.option == o));
-            if let Some(left) = left.filter(|a| matches!(command_line::resolve(typed.option(a), &self.arg_value(&typed, a)), Ok(None)))
+            if let Some(left) = left.filter(|a| matches!(command_line::resolve(typed.option(a), &self.arg_value(&typed, a, cx)), Ok(None)))
                 && !self.command_picker.errored.contains(&left.option)
             {
                 self.command_picker.errored.push(left.option);
@@ -130,7 +130,7 @@ impl Waffle {
         if self.activate(&typed, window, cx) {
             return true;
         }
-        self.keep_errors(&typed);
+        self.keep_errors(&typed, cx);
         self.schedule_autocomplete(cx);
         true
     }
@@ -205,19 +205,19 @@ impl Waffle {
     }
 
     // An errored box stays red until its value would send.
-    pub(super) fn keep_errors(&mut self, typed: &Typed) {
-        let still: Vec<usize> = typed.line.args.iter().filter(|a| self.command_picker.errored.contains(&a.option) && !self.value_sends(typed, a)).map(|a| a.option).collect();
+    pub(super) fn keep_errors(&mut self, typed: &Typed, cx: &gpui_kit::App) {
+        let still: Vec<usize> = typed.line.args.iter().filter(|a| self.command_picker.errored.contains(&a.option) && !self.value_sends(typed, a, cx)).map(|a| a.option).collect();
         self.command_picker.errored = still;
     }
 
-    pub(super) fn value_sends(&self, typed: &Typed, arg: &Arg) -> bool {
-        matches!(command_line::resolve(typed.option(arg), &self.arg_value(typed, arg)), Ok(Some(_)))
+    pub(super) fn value_sends(&self, typed: &Typed, arg: &Arg, cx: &gpui_kit::App) -> bool {
+        matches!(command_line::resolve(typed.option(arg), &self.arg_value(typed, arg, cx)), Ok(Some(_)))
     }
 
     // Why the caret's box can't send, as Discord's header says it in place of the description: checked
     // live once it has a value, or, empty, since the caret left it or the last Enter marked it.
-    pub(super) fn box_problem(&self, typed: &Typed, arg: &Arg) -> Option<String> {
-        let resolved = command_line::resolve(typed.option(arg), &self.arg_value(typed, arg));
+    pub(super) fn box_problem(&self, typed: &Typed, arg: &Arg, cx: &gpui_kit::App) -> Option<String> {
+        let resolved = command_line::resolve(typed.option(arg), &self.arg_value(typed, arg, cx));
         match resolved {
             Err(why) => Some(why),
             Ok(None) if self.command_picker.errored.contains(&arg.option) => Some(command_line::empty_message(typed.option(arg))),
@@ -228,7 +228,7 @@ impl Waffle {
     pub(super) fn move_highlight(&mut self, typed: &Typed, delta: isize, cx: &mut Context<Self>) -> bool {
         let (count, unchosen) = match typed.naming() {
             Some((_, query)) => (typed.open_options(query).len(), !self.names_on(query)),
-            None => (self.option_choices(typed).len(), false),
+            None => (self.option_choices(typed, cx).len(), false),
         };
         if count == 0 {
             return false;
@@ -308,7 +308,7 @@ impl Waffle {
     pub(super) fn pick_choice(&mut self, choice: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(typed) = self.typed_command(cx) else { return };
         let Some((n, arg)) = typed.arg() else { return };
-        let Some(choice) = self.option_choices(&typed).into_iter().nth(choice) else { return };
+        let Some(choice) = self.option_choices(&typed, cx).into_iter().nth(choice) else { return };
         let name = typed.option(arg).name.clone();
         if choice.attach {
             return self.choose_command_file(name, window, cx);
@@ -417,12 +417,12 @@ impl Waffle {
     }
 
     /// What the caret's option offers under the hint bar, filtered by what's typed.
-    pub(super) fn option_choices(&self, typed: &Typed) -> Vec<OptionChoice> {
+    pub(super) fn option_choices(&self, typed: &Typed, cx: &gpui_kit::App) -> Vec<OptionChoice> {
         let Some((_, arg)) = typed.arg() else { return Vec::new() };
         let option = typed.option(arg);
         let typed_text = typed.text()[arg.value.clone()].trim();
         if option.kind == OptionKind::Attachment {
-            return match self.arg_value(typed, arg).file {
+            return match self.arg_value(typed, arg, cx).file {
                 Some(_) => Vec::new(),
                 None => vec![OptionChoice { attach: true, lead: ChoiceLead::Glyph(Glyph::Upload), ..OptionChoice::plain(ATTACH_FILE, Value::Null) }],
             };
@@ -438,18 +438,18 @@ impl Waffle {
         }
         match option.kind {
             OptionKind::Boolean => [("True", true), ("False", false)].into_iter().filter(|(name, _)| find_ci(name, typed_text).is_some_and(|r| r.start == 0)).map(|(name, v)| OptionChoice::plain(name, json!(v))).collect(),
-            OptionKind::User => self.mention_choices('@', typed_text),
-            OptionKind::Channel => self.channel_choices(option, typed_text),
+            OptionKind::User => self.mention_choices('@', typed_text, cx),
+            OptionKind::Channel => self.channel_choices(option, typed_text, cx),
             OptionKind::Role => self.role_choices(typed_text),
-            OptionKind::Mentionable => self.mention_choices('@', typed_text).into_iter().chain(self.role_choices(typed_text)).collect(),
+            OptionKind::Mentionable => self.mention_choices('@', typed_text, cx).into_iter().chain(self.role_choices(typed_text)).collect(),
             _ => Vec::new(),
         }
     }
 
     // The composer's own @ and # suggestions, picked as the same mention chips.
-    pub(super) fn mention_choices(&self, lead: char, typed: &str) -> Vec<OptionChoice> {
+    pub(super) fn mention_choices(&self, lead: char, typed: &str, cx: &gpui_kit::App) -> Vec<OptionChoice> {
         let token = typed.rsplit(char::is_whitespace).next().unwrap_or_default().trim_start_matches(lead);
-        let Some(auto) = self.suggest(&format!("{lead}{token}")) else { return Vec::new() };
+        let Some(auto) = self.suggest(&format!("{lead}{token}"), cx) else { return Vec::new() };
         auto.items
             .into_iter()
             .map(|s| {
@@ -460,8 +460,8 @@ impl Waffle {
     }
 
     // Channels the option takes (`channel_types`), as # suggestions.
-    pub(super) fn channel_choices(&self, option: &CommandOption, typed: &str) -> Vec<OptionChoice> {
-        let mut channels = self.mention_choices('#', typed);
+    pub(super) fn channel_choices(&self, option: &CommandOption, typed: &str, cx: &gpui_kit::App) -> Vec<OptionChoice> {
+        let mut channels = self.mention_choices('#', typed, cx);
         if !option.channel_types.is_empty() {
             channels.retain(|c| c.value.as_str().and_then(|id| self.channel_type(id)).is_none_or(|t| option.channel_types.contains(&t)));
         }
@@ -488,7 +488,7 @@ impl Waffle {
     pub(super) fn run_command(&mut self, typed: Typed, window: &mut Window, cx: &mut Context<Self>) {
         let Some((_, channel_id, _)) = self.command_scope() else { return };
         let command = typed.command().clone();
-        let values = match command_line::validate(&command, &typed.line, |a| self.arg_value(&typed, a)) {
+        let values = match command_line::validate(&command, &typed.line, |a| self.arg_value(&typed, a, cx)) {
             Ok(values) => values,
             Err(problems) => return self.block_command(&typed, problems, window, cx),
         };

@@ -164,7 +164,7 @@ struct Place<'a> {
 }
 
 impl Waffle {
-    pub(crate) fn component_view(&self, messages: &[Message]) -> ComponentView {
+    pub(crate) fn component_view(&self, messages: &[Message], cx: &gpui_kit::App) -> ComponentView {
         let calls = self
             .interactions
             .values()
@@ -184,7 +184,7 @@ impl Waffle {
         let defaults = messages
             .iter()
             .flat_map(|m| selects(&m.components).into_iter().filter(|s| !s.default_values.is_empty()).map(move |s| (m, s)))
-            .map(|(m, s)| ((m.id.clone(), s.custom_id.clone()), self.select_defaults(self.message_place(m), s)))
+            .map(|(m, s)| ((m.id.clone(), s.custom_id.clone()), self.select_defaults(self.message_place(m), s, cx)))
             .collect();
         let state = &self.component_state;
         ComponentView {
@@ -243,7 +243,7 @@ impl Waffle {
         let at = anchor.map_or(fallback, |b| point(b.left(), b.bottom() + px(SELECT_GAP)));
         self.component_state.open = Some(OpenSelect { host: host.clone(), select: select.clone() });
         let search = (select.kind != SelectKind::String).then(|| self.reset_select_search(&host, &select, window, cx));
-        self.open_live_menu(at, move |this| this.select_entries(&host, &select, search.clone()), cx);
+        self.open_live_menu(at, move |this, cx| this.select_entries(&host, &select, search.clone(), cx), cx);
         if let Some(bounds) = anchor {
             self.set_menu_width(f32::from(bounds.size.width));
         }
@@ -257,7 +257,7 @@ impl Waffle {
         }
         let Some(OpenSelect { host: SelectHost::Message(message), select }) = self.component_state.open.take() else { return };
         let key = (message.id.clone(), select.custom_id.clone());
-        let defaults: Vec<String> = self.select_defaults(self.message_place(&message), &select).into_iter().map(|o| o.value).collect();
+        let defaults: Vec<String> = self.select_defaults(self.message_place(&message), &select, cx).into_iter().map(|o| o.value).collect();
         let picks = self.component_state.picks.get(&key).cloned().unwrap_or_else(|| defaults.clone());
         let sent = self.component_state.sent.get(&key).cloned().unwrap_or(defaults);
         if !should_send(&picks, &sent, &select) {
@@ -321,13 +321,13 @@ impl Waffle {
 
     // Options with their emoji and description, under the search when there is one. A multi-select
     // checks its picks and, at `max_values`, disables the rest; it has no Done: closing the menu sends.
-    fn select_entries(&self, host: &SelectHost, select: &Select, search: Option<Entity<InputState>>) -> Vec<Entry> {
-        let picks = self.host_picks(host, select);
+    fn select_entries(&self, host: &SelectHost, select: &Select, search: Option<Entity<InputState>>, cx: &gpui_kit::App) -> Vec<Entry> {
+        let picks = self.host_picks(host, select, cx);
         let multi = is_multi(select);
         let full = picks.len() >= select.max as usize;
         let place = self.host_place(host);
         let mut entries: Vec<Entry> = self
-            .select_choices(place, select)
+            .select_choices(place, select, cx)
             .into_iter()
             .map(|option| {
                 let picked = picks.contains(&option.value);
@@ -358,18 +358,18 @@ impl Waffle {
     }
 
     // A user, role, channel or mentionable select's choices that match the search, at most 25.
-    fn select_choices(&self, place: Place, select: &Select) -> Vec<SelectOption> {
+    fn select_choices(&self, place: Place, select: &Select, cx: &gpui_kit::App) -> Vec<SelectOption> {
         if select.kind == SelectKind::String {
             return select.options.clone();
         }
         let query = self.component_state.query.to_lowercase();
-        self.all_choices(place, select).into_iter().filter(|c| c.matches.contains(&query)).take(MAX_CHOICES).map(|c| c.option).collect()
+        self.all_choices(place, select, cx).into_iter().filter(|c| c.matches.contains(&query)).take(MAX_CHOICES).map(|c| c.option).collect()
     }
 
-    fn all_choices(&self, place: Place, select: &Select) -> Vec<Choice> {
+    fn all_choices(&self, place: Place, select: &Select, cx: &gpui_kit::App) -> Vec<Choice> {
         match (place.dm, place.guild) {
             (Some(dm), _) => self.dm_choices(dm, select),
-            (None, Some(guild)) => self.server_choices(guild, select),
+            (None, Some(guild)) => self.server_choices(guild, select, cx),
             (None, None) => Vec::new(),
         }
     }
@@ -395,8 +395,8 @@ impl Waffle {
     }
 
     // GAP: members come from what this server has cached (the member list's, and what a search fetched).
-    fn server_choices(&self, guild: &Guild, select: &Select) -> Vec<Choice> {
-        let users = sorted(self.members.get(&guild.id).into_iter().flat_map(|m| m.values()).map(Choice::member).collect());
+    fn server_choices(&self, guild: &Guild, select: &Select, cx: &gpui_kit::App) -> Vec<Choice> {
+        let users = sorted(self.members.read(cx).by_guild.get(&guild.id).into_iter().flat_map(|m| m.values()).map(Choice::member).collect());
         // The @everyone role shares the server's id.
         let roles = guild.roles.iter().filter(|r| r.id != guild.id).map(|r| Choice::named(&r.name, &r.id));
         let channels = guild.channels.iter().filter(|c| channel_listed(c, &select.channel_types)).map(|c| Choice::named(&c.name, &c.id));
@@ -413,17 +413,17 @@ impl Waffle {
     // resolve here, as Discord's `er` does (a user it doesn't know, a role or channel outside this server,
     // or a channel of a type the select doesn't list, is dropped).
     // GAP: Waffle knows only the members it has cached, fewer than Discord's user store.
-    fn select_defaults(&self, place: Place, select: &Select) -> Vec<SelectOption> {
+    fn select_defaults(&self, place: Place, select: &Select, cx: &gpui_kit::App) -> Vec<SelectOption> {
         if select.kind == SelectKind::String {
             return select.options.iter().filter(|o| o.default).cloned().collect();
         }
-        select.default_values.iter().filter_map(|d| self.default_choice(place, d, &select.channel_types)).collect()
+        select.default_values.iter().filter_map(|d| self.default_choice(place, d, &select.channel_types, cx)).collect()
     }
 
-    fn default_choice(&self, place: Place, d: &DefaultValue, channel_types: &[u8]) -> Option<SelectOption> {
+    fn default_choice(&self, place: Place, d: &DefaultValue, channel_types: &[u8], cx: &gpui_kit::App) -> Option<SelectOption> {
         match d.kind.as_str() {
             "user" => {
-                let members = place.guild.and_then(|g| self.members.get(&g.id)).into_iter().flat_map(|m| m.values());
+                let members = place.guild.and_then(|g| self.members.read(cx).by_guild.get(&g.id)).into_iter().flat_map(|m| m.values());
                 let dm = place.dm.into_iter().flat_map(|c| &c.recipients);
                 let user = members.chain(dm).chain(self.me.as_ref()).find(|u| u.id == d.id)?;
                 Some(choice(&user.name, &user.id))
@@ -457,19 +457,19 @@ impl Waffle {
     }
 
     // A select's picks as they stand: a message select's, else its defaults; a form field's value.
-    fn host_picks(&self, host: &SelectHost, select: &Select) -> Vec<String> {
+    fn host_picks(&self, host: &SelectHost, select: &Select, cx: &gpui_kit::App) -> Vec<String> {
         match host {
             SelectHost::Message(m) => {
                 let key = host.key(select);
-                self.component_state.picks.get(&key).cloned().unwrap_or_else(|| self.select_defaults(self.message_place(m), select).into_iter().map(|o| o.value).collect())
+                self.component_state.picks.get(&key).cloned().unwrap_or_else(|| self.select_defaults(self.message_place(m), select, cx).into_iter().map(|o| o.value).collect())
             }
             SelectHost::Modal(ix) => self.app_modal_picks(*ix),
         }
     }
 
     // What a form's select field holds now: the open app form's defaults resolved here.
-    pub(crate) fn modal_select_defaults(&self, channel_id: &str, select: &Select) -> Vec<String> {
-        self.select_defaults(self.place(channel_id, None), select).into_iter().map(|o| o.value).collect()
+    pub(crate) fn modal_select_defaults(&self, channel_id: &str, select: &Select, cx: &gpui_kit::App) -> Vec<String> {
+        self.select_defaults(self.place(channel_id, None), select, cx).into_iter().map(|o| o.value).collect()
     }
 
     // Demo scenes: `picks` checked and the select's menu open, once its field has painted.
@@ -500,7 +500,7 @@ impl Waffle {
             return;
         }
         let key = host.key(select);
-        let picks = if multi { toggle_pick(&self.host_picks(host, select), value, select.max) } else { vec![value.to_owned()] };
+        let picks = if multi { toggle_pick(&self.host_picks(host, select, cx), value, select.max) } else { vec![value.to_owned()] };
         self.component_state.picks.insert(key, picks);
         if multi {
             return cx.notify(); // lint-allow(global-notify): the open select's list is drawn by the root's overlays, over every column
@@ -538,7 +538,7 @@ impl Waffle {
         let key = host.key(select);
         let open = self.open_select_key().as_ref() == Some(&key);
         let place = self.host_place(&host);
-        let all = if select.kind == SelectKind::String { Vec::new() } else { self.all_choices(place, select) };
+        let all = if select.kind == SelectKind::String { Vec::new() } else { self.all_choices(place, select, cx) };
         let known: Vec<SelectOption> = select.options.iter().cloned().chain(all.into_iter().map(|c| c.option)).collect();
         let picked = labels(picks, &known, |_| None);
         let anchors = self.component_state.anchors.clone();

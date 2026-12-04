@@ -120,7 +120,7 @@ impl Waffle {
             self.ringing_in = Some(channel_id.clone());
             sounds::ring(sounds::Cue::CallRinging);
             if !self.window_active {
-                let caller = self.dm_caller(&channel_id);
+                let caller = self.dm_caller(&channel_id, cx);
                 crate::notify::post(&caller, "Incoming call", format!("https://discord.com/channels/@me/{channel_id}"));
             }
         } else if was_ringing_me && (!rings_me || in_it) {
@@ -192,9 +192,9 @@ impl Waffle {
         self.dm_voice.iter().filter(|v| v.channel_id.as_deref() == Some(channel_id) && v.user_id != me).collect()
     }
 
-    pub(crate) fn dm_caller(&self, channel_id: &str) -> String {
+    pub(crate) fn dm_caller(&self, channel_id: &str, cx: &gpui_kit::App) -> String {
         match self.dm_others(channel_id).first() {
-            Some(v) => v.user.as_ref().map_or_else(|| self.user_name(&v.user_id), |u| u.name.clone()),
+            Some(v) => v.user.as_ref().map_or_else(|| self.user_name(&v.user_id, cx), |u| u.name.clone()),
             None => self.dms.iter().find(|d| d.id == channel_id).map(|d| d.name.clone()).unwrap_or_else(|| "Someone".into()),
         }
     }
@@ -289,7 +289,7 @@ impl Waffle {
     fn ring_window(&self, channel_id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
         let dm = self.dms.iter().find(|d| d.id == channel_id)?;
         let face = match self.dm_others(channel_id).first() {
-            Some(v) => ui::Avatar::new(v.user.as_ref().map_or_else(|| self.user_avatar(&v.user_id), |u| u.avatar.clone()), 52.).into_any_element(),
+            Some(v) => ui::Avatar::new(v.user.as_ref().map_or_else(|| self.user_avatar(&v.user_id, cx), |u| u.avatar.clone()), 52.).into_any_element(),
             None => ui::dm_face(&dm.face(), 52., stage::bg()),
         };
         let line = if dm.recipient.is_some() { "Incoming call".to_owned() } else { format!("Calling {}", dm.name) };
@@ -312,7 +312,7 @@ impl Waffle {
                 ui::col().min_h_0()
                     .flex_1()
                     .gap_0p5()
-                    .child(ui::line(self.dm_caller(channel_id)).text_size(ui::TEXT_LEAD).font_weight(FontWeight::SEMIBOLD))
+                    .child(ui::line(self.dm_caller(channel_id, cx)).text_size(ui::TEXT_LEAD).font_weight(FontWeight::SEMIBOLD))
                     .child(ui::line(line).text_size(ui::TEXT_XS).font_weight(FontWeight::SEMIBOLD).text_color(palette::accent())),
             )
             .child(
@@ -364,7 +364,7 @@ impl Waffle {
             _ if group => (channel.name.clone(), format!("{} in call · {clock}", others.len() + 1)),
             _ => (channel.name.clone(), format!("In call · {clock}")),
         };
-        let (body, note) = self.window_body(channel, state, &others);
+        let (body, note) = self.window_body(channel, state, &others, cx);
         let (width, middle) = match &body {
             Body::Stream { .. } => (LANDSCAPE, (LANDSCAPE - 2. * INSET) * 9. / 16.),
             Body::Camera { .. } => (PORTRAIT, (PORTRAIT - 2. * INSET) * 4. / 3.),
@@ -409,11 +409,11 @@ impl Waffle {
 
     // A watched stream outranks a camera; with neither, the faces. Someone sharing that we aren't watching
     // gets a Watch under the faces.
-    fn window_body(&self, channel: &Channel, state: DmCallState, others: &[&VoiceState]) -> (Body, Option<Note>) {
+    fn window_body(&self, channel: &Channel, state: DmCallState, others: &[&VoiceState], cx: &gpui_kit::App) -> (Body, Option<Note>) {
         let call = self.call.as_ref().expect("in a DM call");
         let me = self.my_id();
         if let Some(watching) = call.focused() {
-            let body = Body::Stream { name: self.user_name(&watching.streamer_id), frame: watching.frame.clone(), camera: call.cameras.get(&watching.streamer_id).cloned() };
+            let body = Body::Stream { name: self.user_name(&watching.streamer_id, cx), frame: watching.frame.clone(), camera: call.cameras.get(&watching.streamer_id).cloned() };
             return (body, None);
         }
         if let Some(frame) = others.iter().find_map(|v| call.cameras.get(&v.user_id)) {
@@ -423,19 +423,19 @@ impl Waffle {
         let mut faces: Vec<Face> = others
             .iter()
             .map(|v| Face {
-                avatar: v.user.as_ref().map_or_else(|| self.user_avatar(&v.user_id), |u| u.avatar.clone()),
-                name: first(v.user.as_ref().map_or_else(|| self.user_name(&v.user_id), |u| u.name.clone())),
+                avatar: v.user.as_ref().map_or_else(|| self.user_avatar(&v.user_id, cx), |u| u.avatar.clone()),
+                name: first(v.user.as_ref().map_or_else(|| self.user_name(&v.user_id, cx), |u| u.name.clone())),
                 speaking: self.speaking(&v.user_id),
                 muted: v.muted || v.deafened,
                 pending: false,
                 gone: false,
             })
             .collect();
-        faces.push(Face { avatar: self.user_avatar(me), name: "You".into(), speaking: self.speaking(me), muted: self.muted || self.deafened, pending: false, gone: false });
+        faces.push(Face { avatar: self.user_avatar(me, cx), name: "You".into(), speaking: self.speaking(me), muted: self.muted || self.deafened, pending: false, gone: false });
         if matches!(state, DmCallState::Ringing | DmCallState::Alone) {
             let rung = self.dm_rung(channel).into_iter().filter(|id| others.iter().all(|v| &v.user_id != id));
             faces.extend(rung.map(|id| Face {
-                avatar: self.user_avatar(&id),
+                avatar: self.user_avatar(&id, cx),
                 name: if state == DmCallState::Alone { "No answer".into() } else { "Ringing…".into() },
                 speaking: false,
                 muted: false,
@@ -445,7 +445,7 @@ impl Waffle {
         }
         let note = match state {
             DmCallState::Alone => Some(Note::RingAgain),
-            _ => others.iter().find(|v| v.streaming).map(|v| Note::Watch { streamer: v.user_id.clone(), name: first(self.user_name(&v.user_id)) }),
+            _ => others.iter().find(|v| v.streaming).map(|v| Note::Watch { streamer: v.user_id.clone(), name: first(self.user_name(&v.user_id, cx)) }),
         };
         (Body::Faces(faces), note)
     }
@@ -497,9 +497,9 @@ impl Waffle {
         }
         let others = self.dm_others(&channel.id);
         let video = others.iter().any(|v| v.camera || v.streaming);
-        let faces: Vec<String> = others.iter().take(3).map(|v| v.user.as_ref().map_or_else(|| self.user_avatar(&v.user_id), |u| u.avatar.clone())).collect();
+        let faces: Vec<String> = others.iter().take(3).map(|v| v.user.as_ref().map_or_else(|| self.user_avatar(&v.user_id, cx), |u| u.avatar.clone())).collect();
         let id = channel.id.clone();
-        let names = others.iter().map(|v| v.user.as_ref().map_or_else(|| self.user_name(&v.user_id), |u| u.name.clone())).collect::<Vec<_>>().join(", ");
+        let names = others.iter().map(|v| v.user.as_ref().map_or_else(|| self.user_name(&v.user_id, cx), |u| u.name.clone())).collect::<Vec<_>>().join(", ");
         Some(
             ui::row() // lint-allow(custom-badge): ui::pill is a label, and this holds a face stack and the Join button
                 .id("dm-join-pill")

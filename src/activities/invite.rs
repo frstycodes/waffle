@@ -36,7 +36,7 @@ impl Waffle {
         let mut live = HashMap::new();
         for instance in &self.activities.instances {
             let card = || LiveCard {
-                players: instance.participants.iter().map(|p| self.player(&p.user_id)).collect(),
+                players: instance.participants.iter().map(|p| self.player(&p.user_id, cx)).collect(),
                 me_in: playing.as_ref() == Some(&instance.application_id) && instance.participants.iter().any(|p| Some(&p.user_id) == me.as_ref()),
                 max: self.activities.apps.get(&instance.application_id).and_then(|a| a.max_players),
             };

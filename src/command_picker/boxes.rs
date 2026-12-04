@@ -39,7 +39,7 @@ impl Waffle {
             .enumerate()
             .map(|(n, arg)| {
                 let option = typed.option(arg);
-                let value = self.arg_value(&typed, arg);
+                let value = self.arg_value(&typed, arg, cx);
                 // Discord shows an error only on a box that isn't selected.
                 let invalid = active != Some(n) && match command_line::resolve(option, &value) {
                     Err(_) => true,

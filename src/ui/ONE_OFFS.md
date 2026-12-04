@@ -205,6 +205,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/gateway.rs` — connecting changes the status every column and the splash draw
 - `src/gateway.rs` — starting a sign-in swaps the whole window to the login screen
 - `src/gateway.rs` — the typing line shows in the main column, the call chat and the sidebar's DM rows
+- `src/gateway.rs` — voice rows and call tiles draw in the sidebar, the main column and the call window
 - `src/go_live.rs` — the share picker is an overlay, which only follows the app
 - `src/go_live.rs` — the share picker is an overlay, which only follows the app
 - `src/go_live.rs` — the share picker is an overlay, which only follows the app
@@ -870,6 +871,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/audio_player.rs` — one download: ends when it returns, or when the player is dropped
 - `src/audio_player.rs` — the tick loop ends when tick says stop or the player is dropped
 - `src/autoscroll.rs` — ends itself after RUN, or as soon as the app is gone.
+- `src/boot.rs` — observes Waffle itself, so it ends with it
+- `src/boot.rs` — observes Waffle's own members store, so it ends with Waffle
 - `src/boot.rs` — one SPLASH_LIMIT timer, then it ends
 - `src/boot.rs` — the activation observer ends with the window
 - `src/boot.rs` — the add-friend dialog is drawn by the root's overlays, outside the columns; the observer ends with the note it watches
@@ -1121,10 +1124,13 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/announcements.rs` — one entry per announcement channel you publish in, a few dozen at most
 - `src/announcements.rs` — one entry per server whose Integrations page was opened, a few dozen at most
 - `src/audio_player.rs` — one small player per audio attachment shown this session, a few hundred at most
-- `src/chat.rs` — a per-frame snapshot of the visible messages' authors
-- `src/chat.rs` — a per-frame snapshot of this server's channels
-- `src/chat.rs` — a per-frame snapshot of this server's roles
 - `src/chat.rs` — a snapshot cloned per frame, one entry per pending upload
+- `src/chat.rs` — a snapshot of the visible messages' authors and the server's members
+- `src/chat.rs` — a snapshot of this server's channels
+- `src/chat.rs` — a snapshot of this server's roles
+- `src/chat/tables.rs` — a snapshot of the messages' authors and the server's members, rebuilt on each data change
+- `src/chat/tables.rs` — a snapshot of this server's channels, rebuilt on each data change
+- `src/chat/tables.rs` — a snapshot of this server's roles, rebuilt on each data change
 - `src/command_picker.rs` — one index per server or DM the user opened the picker in, a few dozen at most
 - `src/components.rs` — a copy of the picks above for one render, dropped with the frame; it holds the same few dozen at most
 - `src/components.rs` — one entry per select the user changed, a few dozen at most
@@ -1148,15 +1154,17 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/main.rs` — one entry per mention or emoji picked in the composer this session, a few hundred at most
 - `src/main.rs` — one entry per person who spoke in a call, a few dozen at most; replaced on each speak
 - `src/main.rs` — one entry per server visited, bounded by the servers the user is in
-- `src/main.rs` — one entry per server whose member list was opened, bounded by the user's server count
 - `src/main.rs` — one f32 per streamer the user adjusted, a few dozen at most
 - `src/main.rs` — one forum state per forum channel opened, bounded by the user's forum channels
-- `src/main.rs` — one group-count map per server opened, bounded by the user's server count
-- `src/main.rs` — one member list per server opened, bounded by the user's server count
 - `src/main.rs` — one pair per (server, channel) member range asked for, bounded by the user's channel count
 - `src/main.rs` — one thumbnail url per streamer seen, a handful of live streams at a time
 - `src/main.rs` — one u64 per channel the gateway reported, bounded by the user's channel count
 - `src/main.rs` — pruned to the call's cameras on every sync (`sync_video_wants`)
+- `src/members.rs` — one list per server opened this session
+- `src/members.rs` — one per member Discord has sent this session, as when it lived on Waffle
+- `src/members.rs` — one per member Discord has sent this session, as when it lived on Waffle
+- `src/members.rs` — one per server opened this session
+- `src/presences.rs` — one per user Discord has told us about this session, as when it lived on Waffle
 - `src/profile.rs` — one entry per profile effect sku seen, a catalogue of a few hundred at most
 - `src/query.rs` — a key leaves once its cooldown is over and it's asked for again, or once it's stored
 - `src/reactions.rs` — the name spans of one card sentence, three at most, rebuilt for each card

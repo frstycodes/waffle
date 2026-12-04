@@ -114,13 +114,13 @@ impl Waffle {
     }
 
     // Whether someone on this stage's call moderates it, for the mark on their card.
-    pub(crate) fn stage_moderator(&self, user_id: &str) -> bool {
+    pub(crate) fn stage_moderator(&self, user_id: &str, cx: &gpui_kit::App) -> bool {
         let Some((guild, channel)) = self.stage_call() else { return false };
         if self.me.as_ref().is_some_and(|m| m.id == user_id) {
             return guild.is_stage_moderator(user_id, channel);
         }
         // GAP: someone the member list hasn't loaded yet reads as holding no roles.
-        let roles = self.member_roles.get(&guild.id).and_then(|r| r.get(user_id)).map_or(&[][..], Vec::as_slice);
+        let roles = self.members.read(cx).roles.get(&guild.id).and_then(|r| r.get(user_id)).map_or(&[][..], Vec::as_slice);
         guild.is_stage_moderator_with(user_id, roles, channel)
     }
 
@@ -191,7 +191,7 @@ impl Waffle {
         let id = state.user_id.clone();
         let (name, avatar) = match &state.user {
             Some(user) => (user.name.clone(), user.avatar.clone()),
-            None => (self.user_name(&id), self.user_avatar(&id)),
+            None => (self.user_name(&id, cx), self.user_avatar(&id, cx)),
         };
         let why = match (place, state.on_stage()) {
             (Some(n), _) => Some(format!("{} in line", ordinal(n))),
@@ -366,7 +366,7 @@ impl Waffle {
         let id = state.user_id.clone();
         let (name, avatar) = match &state.user {
             Some(user) => (user.name.clone(), user.avatar.clone()),
-            None => (self.user_name(&id), self.user_avatar(&id)),
+            None => (self.user_name(&id, cx), self.user_avatar(&id, cx)),
         };
         let invited = place.is_none();
         let detail = match invited {

@@ -51,8 +51,8 @@ impl Waffle {
     // A watched stream that ended, in its card's place: that it ended and why, and Close stream to clear
     // it. While it's up, the streamer going live again brings us back in as a viewer, as Discord's does.
     pub(super) fn ended_tile(&self, streamer: &str, size: TileSize, cx: &mut Context<Self>) -> AnyElement { // lint-allow(custom-component): ui::Empty::new lacks a compact stage tile with a close action
-        let name = self.user_name(streamer);
-        let line = match (self.participants().iter().any(|s| s.user_id == streamer), self.activity_name(streamer)) {
+        let name = self.user_name(streamer, cx);
+        let line = match (self.participants().iter().any(|s| s.user_id == streamer), self.activity_name(streamer, cx)) {
             (false, _) => format!("{name} left the call"),
             (true, Some(app)) => format!("{name} stopped sharing {app}"),
             (true, None) => format!("{name} stopped streaming"),
@@ -137,7 +137,7 @@ impl Waffle {
         };
         let user = state.user.clone().unwrap_or_else(|| User {
             id: state.user_id.clone(),
-            name: self.user_name(&state.user_id),
+            name: self.user_name(&state.user_id, cx),
             avatar: discord::avatar_url(&state.user_id, None),
             ..Default::default()
         });
@@ -224,7 +224,7 @@ impl Waffle {
         let overlay = Overlay {
             user_id: state.user_id.clone(),
             name: user.name.clone(),
-            app: is_stream.then(|| self.activity_name(&state.user_id)).flatten(),
+            app: is_stream.then(|| self.activity_name(&state.user_id, cx)).flatten(),
             me,
             is_stream,
             watching,
@@ -234,8 +234,8 @@ impl Waffle {
             shown,
             mark,
             local_muted,
-            issues: self.tile_issues(&state.user_id, is_stream, me),
-            moderator: !is_stream && self.stage_moderator(&state.user_id),
+            issues: self.tile_issues(&state.user_id, is_stream, me, cx),
+            moderator: !is_stream && self.stage_moderator(&state.user_id, cx),
             connecting,
             group: group.clone(),
         };

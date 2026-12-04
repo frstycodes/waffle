@@ -208,13 +208,13 @@ impl Waffle {
 
     // Discord's timeout lengths, each applied to every picked member.
     fn open_bulk_timeout(&mut self, event: &ClickEvent, cx: &mut Context<Self>) {
-        self.open_live_menu(event.position(), |_| TIMEOUTS.iter().map(|&(label, seconds)| item(label, move |this, _, cx| this.bulk_timeout(seconds, cx)).entry()).collect(), cx);
+        self.open_live_menu(event.position(), |_, _| TIMEOUTS.iter().map(|&(label, seconds)| item(label, move |this, _, cx| this.bulk_timeout(seconds, cx)).entry()).collect(), cx);
     }
 
     // The roles we can hand out: below our highest role.
     fn open_bulk_roles(&mut self, event: &ClickEvent, cx: &mut Context<Self>) {
         let Some(guild_id) = self.server_settings.as_ref().map(|v| v.guild_id.clone()) else { return };
-        self.open_live_menu(event.position(), move |this| {
+        self.open_live_menu(event.position(), move |this, _| {
             let (Some(me), Some(guild)) = (this.me.as_ref(), this.guilds.iter().find(|g| g.id == guild_id)) else { return Vec::new() };
             let top = guild.top_position(&me.id);
             role_choices(guild)

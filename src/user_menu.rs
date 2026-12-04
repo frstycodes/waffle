@@ -35,15 +35,15 @@ pub(crate) const TIMEOUTS: [(&str, i64); 6] = [("60 seconds", 60), ("5 minutes",
 
 impl Waffle {
     pub(crate) fn open_user_menu(&mut self, user: User, guild_id: Option<String>, surface: Surface, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.open_live_menu(at, move |this| this.user_menu(&user, guild_id.as_deref(), surface), cx);
+        self.open_live_menu(at, move |this, cx| this.user_menu(&user, guild_id.as_deref(), surface, cx), cx);
     }
 
     // Discord's DM row menu: read state, the DM user's items, then Close DM and the channel's ID.
     pub(crate) fn open_dm_menu(&mut self, channel: crate::discord::Channel, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.open_live_menu(at, move |this| this.dm_menu(&channel), cx);
+        self.open_live_menu(at, move |this, cx| this.dm_menu(&channel, cx), cx);
     }
 
-    fn dm_menu(&self, channel: &crate::discord::Channel) -> Vec<Entry> {
+    fn dm_menu(&self, channel: &crate::discord::Channel, cx: &gpui_kit::App) -> Vec<Entry> {
         let mut entries = Vec::new();
         let unread = self.unread(&channel.id);
         let id = channel.id.clone();
@@ -54,7 +54,7 @@ impl Waffle {
         entries.extend(self.favorite_add_entry(channel));
         entries.push(Entry::Separator);
         if let Some(user) = channel.recipient.clone() {
-            entries.extend(self.user_menu(&user, None, Surface::Dm).into_iter().filter(|e| !e.is_copy_id()));
+            entries.extend(self.user_menu(&user, None, Surface::Dm, cx).into_iter().filter(|e| !e.is_copy_id()));
         }
         let id = channel.id.clone();
         if channel.raw_type == 3 {
@@ -133,12 +133,12 @@ impl Waffle {
     }
 
     // Discord's canManageUser: the permission, and my highest role above theirs (or I own the server).
-    pub(crate) fn can_manage(&self, guild_id: &str, target: &str, bit: u64) -> bool {
+    pub(crate) fn can_manage(&self, guild_id: &str, target: &str, bit: u64, cx: &gpui_kit::App) -> bool {
         let (Some(guild), Some(me)) = (self.guilds.iter().find(|g| g.id == guild_id), self.me.as_ref()) else { return false };
         if !guild.can(&me.id, bit) || guild.owner_id.as_deref() == Some(target) {
             return false;
         }
-        let theirs = self.member_roles.get(guild_id).and_then(|r| r.get(target)).map(|roles| guild.roles.iter().filter(|r| roles.contains(&r.id)).map(|r| r.position).max().unwrap_or(0)).unwrap_or(0);
+        let theirs = self.members.read(cx).roles.get(guild_id).and_then(|r| r.get(target)).map(|roles| guild.roles.iter().filter(|r| roles.contains(&r.id)).map(|r| r.position).max().unwrap_or(0)).unwrap_or(0);
         guild.top_position(&me.id) > theirs
     }
 
@@ -159,7 +159,7 @@ impl Waffle {
         Some(row.entry())
     }
 
-    pub(crate) fn user_menu(&self, user: &User, guild_id: Option<&str>, surface: Surface) -> Vec<Entry> {
+    pub(crate) fn user_menu(&self, user: &User, guild_id: Option<&str>, surface: Surface, cx: &gpui_kit::App) -> Vec<Entry> {
         let Some(me) = self.me.clone() else { return Vec::new() };
         let target = user.id.clone();
         let is_me = target == me.id;
@@ -170,7 +170,7 @@ impl Waffle {
         let (friend, blocked) = (relation == Some(Relation::Friend), relation == Some(Relation::Blocked));
         let ignored = self.ignored.contains(&target);
         let name = user.name.clone();
-        let mut out: Vec<Entry> = vec![self.user_header(user, guild)];
+        let mut out: Vec<Entry> = vec![self.user_header(user, guild, cx)];
 
         // G2: profile and social.
         let profile_user = user.clone();
@@ -246,9 +246,9 @@ impl Waffle {
         if let Some(guild) = guild {
             let gid = guild.id.clone();
             if is_me {
-                let current = self.members.get(&gid).and_then(|m| m.get(&me.id)).map(|u| u.name.clone()).unwrap_or_default();
+                let current = self.members.read(cx).by_guild.get(&gid).and_then(|m| m.get(&me.id)).map(|u| u.name.clone()).unwrap_or_default();
                 out.push(item("Edit per-server profile", move |this, window, cx| this.edit_nickname(gid.clone(), "@me".into(), current.clone(), window, cx)).icon(Glyph::UserGear).entry());
-            } else if self.can_manage(&guild.id, &target, perm::MANAGE_NICKNAMES) {
+            } else if self.can_manage(&guild.id, &target, perm::MANAGE_NICKNAMES, cx) {
                 let (id, current) = (target.clone(), name.clone());
                 out.push(item("Change nickname", move |this, window, cx| this.edit_nickname(gid.clone(), id.clone(), current.clone(), window, cx)).icon(Glyph::Signature).entry());
             }
@@ -317,10 +317,10 @@ impl Waffle {
         // G6: roles and voice moves.
         let voice = guild.and_then(|g| g.voice_states.iter().find(|v| v.user_id == target).map(|v| (g, v.clone())));
         if let Some(guild) = guild {
-            let rows = self.role_entries(guild, &target);
+            let rows = self.role_entries(guild, &target, cx);
             if !rows.is_empty() {
                 let label = if rows.len() == 1 { "Role" } else { "Roles" };
-                let theirs = self.member_roles.get(&guild.id).and_then(|r| r.get(&target)).cloned().unwrap_or_default();
+                let theirs = self.members.read(cx).roles.get(&guild.id).and_then(|r| r.get(&target)).cloned().unwrap_or_default();
                 let mut held: Vec<_> = guild.roles.iter().filter(|r| theirs.contains(&r.id)).collect();
                 held.sort_by_key(|r| std::cmp::Reverse(r.position));
                 let names = held.iter().map(|r| r.name.as_str()).collect::<Vec<_>>().join(", ");
@@ -378,14 +378,14 @@ impl Waffle {
             }
         }
         if let Some(guild) = guild.filter(|_| !is_me) {
-            if self.can_timeout(&guild.id, &target) {
+            if self.can_timeout(&guild.id, &target, cx) {
                 out.push(submenu(format!("Timeout {name}"), self.timeout_entries(&guild.id, &target)).danger().icon(Glyph::Timer).entry());
             }
-            if self.can_manage(&guild.id, &target, perm::KICK_MEMBERS) {
+            if self.can_manage(&guild.id, &target, perm::KICK_MEMBERS, cx) {
                 let (gid, uid, who) = (guild.id.clone(), target.clone(), name.clone());
                 out.push(item(format!("Kick {name}"), move |this, _, cx| this.ask_kick(gid.clone(), uid.clone(), who.clone(), cx)).danger().icon(Glyph::DoorOpen).entry());
             }
-            if !user.bot && self.can_manage(&guild.id, &target, perm::BAN_MEMBERS) {
+            if !user.bot && self.can_manage(&guild.id, &target, perm::BAN_MEMBERS, cx) {
                 let (gid, uid, who) = (guild.id.clone(), target.clone(), name.clone());
                 out.push(item(format!("Ban {name}"), move |this, _, cx| this.ask_ban(gid.clone(), uid.clone(), who.clone(), cx)).danger().icon(Glyph::Gavel).entry());
             }
@@ -401,11 +401,11 @@ impl Waffle {
     }
 
     // Discord's timeout gate: canManageUser(MODERATE_MEMBERS), and the target isn't an administrator.
-    pub(crate) fn can_timeout(&self, guild_id: &str, target: &str) -> bool {
+    pub(crate) fn can_timeout(&self, guild_id: &str, target: &str, cx: &gpui_kit::App) -> bool {
         let Some(guild) = self.guilds.iter().find(|g| g.id == guild_id) else { return false };
-        let theirs = self.member_roles.get(guild_id).and_then(|r| r.get(target)).cloned().unwrap_or_default();
+        let theirs = self.members.read(cx).roles.get(guild_id).and_then(|r| r.get(target)).cloned().unwrap_or_default();
         let admin = guild.roles.iter().any(|r| theirs.contains(&r.id) && r.permissions & perm::ADMINISTRATOR != 0);
-        !admin && self.can_manage(guild_id, target, perm::MODERATE_MEMBERS)
+        !admin && self.can_manage(guild_id, target, perm::MODERATE_MEMBERS, cx)
     }
 
     // The timeout lengths, each setting `communication_disabled_until` that far from now.
@@ -439,9 +439,9 @@ impl Waffle {
     }
 
     // Discord's role toggles: the roles they hold, and with Manage roles every role below ours to add.
-    pub(crate) fn role_entries(&self, guild: &crate::discord::Guild, target: &str) -> Vec<Entry> {
+    pub(crate) fn role_entries(&self, guild: &crate::discord::Guild, target: &str, cx: &gpui_kit::App) -> Vec<Entry> {
         let Some(me) = self.me.as_ref() else { return Vec::new() };
-        let theirs = self.member_roles.get(&guild.id).and_then(|r| r.get(target)).cloned().unwrap_or_default();
+        let theirs = self.members.read(cx).roles.get(&guild.id).and_then(|r| r.get(target)).cloned().unwrap_or_default();
         let manage = guild.can(&me.id, perm::MANAGE_ROLES);
         let top = guild.top_position(&me.id);
         role_choices(guild)
@@ -461,8 +461,8 @@ impl Waffle {
                         method,
                         format!("/guilds/{gid}/members/{uid}/roles/{rid}"),
                         None,
-                        move |this| this.set_role(&g1, &u1, &r1, !has),
-                        move |this| this.set_role(&g2, &u2, &r2, has),
+                        move |this, cx| this.set_role(&g1, &u1, &r1, !has, cx),
+                        move |this, cx| this.set_role(&g2, &u2, &r2, has, cx),
                         cx,
                     );
                 })
@@ -474,8 +474,8 @@ impl Waffle {
     }
 
     // Who the menu is about: their avatar and presence, their name, and in a call where they are.
-    fn user_header(&self, user: &User, guild: Option<&crate::discord::Guild>) -> Entry {
-        let status = self.presences.get(&user.id).map(|p| p.mark()).or(self.my_mark().filter(|_| self.my_id() == user.id).map(Into::into));
+    fn user_header(&self, user: &User, guild: Option<&crate::discord::Guild>, cx: &gpui_kit::App) -> Entry {
+        let status = self.presences.read(cx).get(&user.id).map(|p| p.mark()).or(self.my_mark().filter(|_| self.my_id() == user.id).map(Into::into));
         let voice = guild.and_then(|g| g.voice_states.iter().find(|v| v.user_id == user.id).and_then(|v| g.channels.iter().find(|c| v.channel_id.as_ref() == Some(&c.id))));
         let speaking = self.call.as_ref().is_some_and(|c| c.speaking.contains(&user.id));
         let subtitle = voice.map(|c| if speaking { format!("In {} · speaking", c.name) } else { format!("In {}", c.name) });
@@ -510,13 +510,13 @@ impl Waffle {
             method,
             format!("/users/@me/relationships/{user_id}"),
             body,
-            move |this| {
+            move |this, _| {
                 this.relationships.retain(|r| r.user.id != a);
                 if let Some((user, kind)) = next {
                     this.relationships.push(crate::discord::Relationship { user, kind, since: None });
                 }
             },
-            move |this| {
+            move |this, _| {
                 this.relationships.retain(|r| r.user.id != b);
                 this.relationships.extend(before);
             },
@@ -524,17 +524,19 @@ impl Waffle {
         );
     }
 
-    pub(crate) fn set_role(&mut self, guild_id: &str, user_id: &str, role_id: &str, has: bool) {
-        let roles = self.member_roles.entry(guild_id.to_owned()).or_default().entry(user_id.to_owned()).or_default();
-        roles.retain(|r| r != role_id);
-        if has {
-            roles.push(role_id.to_owned());
-        }
-        if self.me.as_ref().is_some_and(|m| m.id == user_id) {
-            let roles = roles.clone();
-            if let Some(guild) = self.guilds.iter_mut().find(|g| g.id == guild_id) {
-                guild.my_roles = roles;
+    pub(crate) fn set_role(&mut self, guild_id: &str, user_id: &str, role_id: &str, has: bool, cx: &mut Context<Self>) {
+        let roles = crate::members::Members::write(&self.members, cx, |m| {
+            let roles = m.roles.entry(guild_id.to_owned()).or_default().entry(user_id.to_owned()).or_default();
+            roles.retain(|r| r != role_id);
+            if has {
+                roles.push(role_id.to_owned());
             }
+            roles.clone()
+        });
+        if self.me.as_ref().is_some_and(|m| m.id == user_id)
+            && let Some(guild) = self.guilds.iter_mut().find(|g| g.id == guild_id)
+        {
+            guild.my_roles = roles;
         }
     }
 
@@ -546,12 +548,12 @@ impl Waffle {
             Method::PATCH,
             format!("/guilds/{guild_id}/members/{user_id}"),
             Some(body),
-            move |this| {
+            move |this, _| {
                 if let Some(state) = this.guilds.iter_mut().find(|g| g.id == g1).and_then(|g| g.voice_states.iter_mut().find(|v| v.user_id == u1)) {
                     change(state);
                 }
             },
-            move |this| {
+            move |this, _| {
                 if let (Some(before), Some(state)) = (before, this.guilds.iter_mut().find(|g| g.id == g2).and_then(|g| g.voice_states.iter_mut().find(|v| v.user_id == u2))) {
                     *state = before;
                 }
@@ -564,24 +566,28 @@ impl Waffle {
     pub(crate) fn nickname_optimistic(&mut self, guild_id: &str, user_id: &str, nick: Option<String>, cx: &mut Context<Self>) {
         let real_id = if user_id == "@me" { self.me.as_ref().map(|m| m.id.clone()).unwrap_or_default() } else { user_id.to_owned() };
         let account = self.relationships.iter().map(|r| &r.user).chain(self.me.iter()).find(|u| u.id == real_id).map(|u| u.name.clone());
-        let before = self.members.get(guild_id).and_then(|m| m.get(&real_id)).cloned();
+        let before = self.members.read(cx).by_guild.get(guild_id).and_then(|m| m.get(&real_id)).cloned();
         let shown = nick.clone().or(account).or_else(|| before.as_ref().map(|u| u.name.clone())).unwrap_or_default();
         let (g1, u1, g2) = (guild_id.to_owned(), real_id.clone(), guild_id.to_owned());
         self.rest_optimistic(
             Method::PATCH,
             format!("/guilds/{guild_id}/members/{user_id}"),
             Some(json!({ "nick": nick })),
-            move |this| {
-                if let Some(member) = this.members.get_mut(&g1).and_then(|m| m.get_mut(&u1)) {
-                    member.name = shown;
-                }
-                this.apply_members(&g1);
+            move |this, cx| {
+                crate::members::Members::write(&this.members, cx, |m| {
+                    if let Some(member) = m.by_guild.get_mut(&g1).and_then(|m| m.get_mut(&u1)) {
+                        member.name = shown;
+                    }
+                });
+                this.apply_members(&g1, cx);
             },
-            move |this| {
+            move |this, cx| {
                 if let Some(before) = before {
-                    this.members.entry(g2.clone()).or_default().insert(before.id.clone(), before);
+                    crate::members::Members::write(&this.members, cx, |m| {
+                        m.by_guild.entry(g2.clone()).or_default().insert(before.id.clone(), before);
+                    });
                 }
-                this.apply_members(&g2);
+                this.apply_members(&g2, cx);
             },
             cx,
         );
@@ -617,7 +623,7 @@ impl Waffle {
                 false => this.ignored.remove(&id),
             };
         };
-        self.rest_optimistic(method, format!("/users/@me/relationships/{user_id}/ignore"), None, move |this| flip(this, a, ignore), move |this| flip(this, b, !ignore), cx);
+        self.rest_optimistic(method, format!("/users/@me/relationships/{user_id}/ignore"), None, move |this, _| flip(this, a, ignore), move |this, _| flip(this, b, !ignore), cx);
     }
 
     pub(crate) fn ask_remove_friend(&mut self, user: &User, cx: &mut Context<Self>) {

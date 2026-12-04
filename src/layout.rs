@@ -131,8 +131,8 @@ impl Waffle {
         // An activity away from its call outranks the DM call's window (it carries the way back); a ring outranks both.
         let activity = (!self.call_view && self.ringing_in.is_none()).then(|| self.activity_pip(cx)).flatten();
         let pip = activity.or_else(|| self.call_window(cx)).or_else(|| (!self.call_view).then(|| self.stream_pip(cx)).flatten());
-        let layer = std::iter::once(overlays)
-            .chain(call_overlays)
+        let above: Vec<AnyElement> = call_overlays
+            .into_iter()
             .chain(viewer)
             .chain(settings)
             .chain(channel_settings)
@@ -141,13 +141,24 @@ impl Waffle {
             .chain(self.render_toast(cx))
             .chain(menu)
             .chain(dialog)
-            .chain(combos);
+            .chain(combos)
+            .collect();
+        // Deferred only when it has to be: a deferred draw beside the main column stops gpui-fast redrawing the
+        // column on its own (splice_cached), so every scroll frame would rebuild this whole view. With no webview
+        // to cover and nothing open but the overlays view (whose popovers float themselves), it draws inline, last.
+        let defer = self.activities.frame.is_some() || !above.is_empty();
+        let layer = std::iter::once(overlays).chain(above);
+        let (deferred, inline) = match defer {
+            true => (Some(over_the_game(layer)), None),
+            false => (None, Some(div().absolute().inset_0().children(layer))),
+        };
         self.pip_drop_zone(root, cx)
             .child(body)
             .children(pip)
-            .child(over_the_game(layer))
+            .children(deferred)
             .children(crate::window_controls::render(window, cx))
             .children(self.render_landing(window, cx))
+            .children(inline)
             .into_any_element()
     }
 }

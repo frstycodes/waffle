@@ -518,8 +518,8 @@ impl Waffle {
             Method::PATCH,
             format!("/guilds/{guild_id}/members/{user_id}"),
             Some(json!({ "channel_id": target })),
-            move |this| this.set_voice_channel(&g1, &u1, Some(target)),
-            move |this| this.set_voice_channel(&g2, &u2, previous),
+            move |this, _| this.set_voice_channel(&g1, &u1, Some(target)),
+            move |this, _| this.set_voice_channel(&g2, &u2, previous),
             cx,
         );
     }
@@ -606,7 +606,7 @@ impl Waffle {
             Method::PATCH,
             format!("/guilds/{guild_id}/channels"),
             Some(json!(body)),
-            move |this| {
+            move |this, _| {
                 let Some(guild) = this.guilds.iter_mut().find(|g| g.id == g1) else { return };
                 for channel in guild.channels.iter_mut() {
                     if let Some((_, position)) = order.iter().find(|(id, _)| *id == channel.id) {
@@ -618,7 +618,7 @@ impl Waffle {
                 }
                 guild.channels.sort_by_key(|c| c.position);
             },
-            move |this| {
+            move |this, _| {
                 let Some(guild) = this.guilds.iter_mut().find(|g| g.id == g2) else { return };
                 for channel in guild.channels.iter_mut() {
                     if let Some((_, position, parent)) = before.iter().find(|(id, _, _)| *id == channel.id) {

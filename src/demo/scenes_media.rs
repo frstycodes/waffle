@@ -263,7 +263,7 @@ pub(super) fn demo_send_options(waffle: &mut Waffle, scene: &str, window: &mut W
         this.update(cx, |this, cx| {
             // "/tts" opened the command picker as it was typed.
             if !typed.starts_with('/') {
-                this.hold_up = this.hold_up_for(typed);
+                this.hold_up = this.hold_up_for(typed, cx);
             }
             cx.notify();
         })
@@ -314,7 +314,7 @@ pub(super) fn reactors(count: usize) -> Vec<Reactor> {
 // Mod View on Wren: timed out for 42 minutes, flagged for unusual DMs three days ago, two roles, joined
 // through an invite, with a short action log.
 pub(super) fn demo_mod_view(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
-    mod_view_fixture(waffle);
+    mod_view_fixture(waffle, cx);
     let audit = serde_json::json!({
         "audit_log_entries": [
             { "id": "1441000000000000000", "action_type": 24, "user_id": "12582912", "target_id": "8388608", "reason": "spam in #media", "changes": [{ "key": "communication_disabled_until", "new_value": "2026-11-22T21:30:00+00:00" }] },
@@ -342,7 +342,7 @@ pub(super) fn demo_role_popout(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
         member("31000001", "Dhalon", &["r2"], false),
     ];
     waffle.on_event(Event::MembersChunk { guild_id: "1".into(), members, facts: Vec::new() }, cx);
-    waffle.presences.insert("31000001".into(), Presence { status: Presence_::Online, ..Default::default() });
+    waffle.presences.update(cx, |p, cx| p.set("31000001".into(), Presence { status: Presence_::Online, ..Default::default() }, cx));
     if let Some(feed) = waffle.feeds.get_mut("general") {
         let mut messages = feed.messages.as_ref().clone();
         let at = chrono::Utc::now().to_rfc3339();

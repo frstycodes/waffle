@@ -202,7 +202,7 @@ impl Waffle {
             Some(Suggestions::Failed) => Some(list_note("Loading options failed", cx).into_any_element()),
             Some(Suggestions::Ready([])) => Some(list_note("No options match your search", cx).into_any_element()),
             _ => {
-                let choices = self.option_choices(typed);
+                let choices = self.option_choices(typed, cx);
                 (!choices.is_empty()).then(|| {
                     let rows = choices.into_iter().enumerate().map(|(i, choice)| self.choice_row(i, choice, i == highlighted, cx));
                     ui::col().id("command-choices").max_h(px(CHOICE_LIST_MAX)).p_1p5().gap_0p5().overflow_y_scroll().children(rows).into_any_element()
@@ -212,7 +212,7 @@ impl Waffle {
         let app = typed.index.apps.iter().find(|a| a.id == typed.command().application_id).map(|a| a.name.clone()).unwrap_or_default();
         let suggesting = matches!(self.suggestions(typed), Some(Suggestions::Ready([_, ..])));
         let from = suggesting.then(|| ui::line(format!("Suggestions from {app}")).flex_1());
-        let pick = self.wants_pick(typed);
+        let pick = self.wants_pick(typed, cx);
         let foot = popup_foot(cx)
             .children(from)
             .child(div().flex_1())
@@ -282,7 +282,7 @@ impl Waffle {
         let head = match typed.arg() {
             Some((_, arg)) => {
                 let option = typed.option(arg);
-                let problem = self.box_problem(typed, arg);
+                let problem = self.box_problem(typed, arg, cx);
                 let detail = match &problem {
                     Some(why) => ui::row().flex_1().gap_1p5().text_color(danger).child(Icon::new(Glyph::WarningCircle).size(ui::ICON_MD)).child(ui::line(why.clone())),
                     None => ui::line(option.description.clone()).flex_1().text_color(muted),

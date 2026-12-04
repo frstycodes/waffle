@@ -80,7 +80,7 @@ impl Waffle {
     pub(crate) fn open_app_modal(&mut self, modal: Modal, cx: &mut Context<Self>) {
         self.answered_by_modal(modal.nonce.as_deref(), &modal.id, cx);
         self.take_app_modal();
-        let initial: Vec<FieldValue> = modal.fields().iter().map(|f| self.field_initial(&modal.channel_id, f)).collect();
+        let initial: Vec<FieldValue> = modal.fields().iter().map(|f| self.field_initial(&modal.channel_id, f, cx)).collect();
         let count = initial.len();
         self.app_modal = Some(AppModal { modal, editors: Vec::new(), built: false, values: initial.clone(), initial, problems: vec![None; count], sent: None, files: HashMap::new(), staging: false });
         cx.notify(); // lint-allow(global-notify): the app modal is drawn by the Overlays view, which re-renders only with the app
@@ -120,10 +120,10 @@ impl Waffle {
 
     // A field's starting value; a user, role, channel or mentionable select starts at its `default_values`
     // that resolve here, as Discord's does.
-    fn field_initial(&self, channel_id: &str, field: &Field) -> FieldValue {
+    fn field_initial(&self, channel_id: &str, field: &Field, cx: &gpui_kit::App) -> FieldValue {
         match field.component {
             ModalComponent::Select(s) if s.kind != SelectKind::String => {
-                let picks = self.modal_select_defaults(channel_id, s);
+                let picks = self.modal_select_defaults(channel_id, s, cx);
                 if picks.is_empty() { FieldValue::Unset } else { FieldValue::Picks(picks) }
             }
             _ => field.initial(),

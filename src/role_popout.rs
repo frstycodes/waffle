@@ -76,7 +76,7 @@ impl Waffle {
             this.update(cx, |this, cx| {
                 if let Ok(ids) = ids {
                     this.role_popout.ids_fetched.insert(key.clone(), Instant::now());
-                    this.request_unknown_members(&guild_id, ids);
+                    this.request_unknown_members(&guild_id, ids, cx);
                 }
                 if this.role_popout.pending.as_ref() == Some(&key) {
                     this.role_popout.pending = None;
@@ -94,9 +94,9 @@ impl Waffle {
     }
 
     // Members land through GUILD_MEMBERS_CHUNK, which re-renders the open card.
-    fn request_unknown_members(&mut self, guild_id: &str, ids: Vec<String>) {
+    fn request_unknown_members(&mut self, guild_id: &str, ids: Vec<String>, cx: &gpui_kit::App) {
         let Some(client) = &self.client else { return };
-        let known = self.member_roles.get(guild_id);
+        let known = self.members.read(cx).roles.get(guild_id);
         let missing: Vec<String> = ids
             .into_iter()
             .filter(|id| !known.is_some_and(|k| k.contains_key(id)))
@@ -132,27 +132,28 @@ impl Waffle {
             None => None,
         };
         let count = role.and_then(|r| self.role_popout.counts.get(&guild.id)?.1.get(&r.id).copied());
-        let roles = self.member_roles.get(&guild.id);
+        let store = self.members.read(cx);
+        let roles = store.roles.get(&guild.id);
         // Members and their presence come with READY; before it, listing them would claim they're offline.
-        let users = role_rows(self.members.get(&guild.id).filter(|_| self.live()), roles, role.map(|r| r.id.as_str()));
-        let shown = &users[..users.len().min(MAX_ROWS)];
-        let more = more_count(count, shown.len());
+        let users = role_rows(store.by_guild.get(&guild.id).filter(|_| self.live()), roles, role.map(|r| r.id.as_str()));
+        let presences = self.presences.read(cx);
+        let members: Vec<Member> = users[..users.len().min(MAX_ROWS)]
+            .iter()
+            .map(|user| Member {
+                user: (*user).clone(),
+                roles: roles.and_then(|r| r.get(&user.id)).cloned().unwrap_or_default(),
+                presence: presences.get(&user.id).cloned().unwrap_or_default(),
+                boosting_since: user.boosting_since.clone(),
+            })
+            .collect();
+        let more = more_count(count, members.len());
         let title = role.map_or("@everyone", |r| r.name.as_str());
         let spot = RowSpot {
             width: WIDTH - 2. * SURFACE_INSET,
             surface: palette::surface(palette::Level::Overlay, cx),
             profile_x: Some(open.at.x + px(WIDTH + PROFILE_GAP)),
         };
-        let rows = shown.iter().map(|user| {
-            let member = Member {
-                user: (*user).clone(),
-                roles: roles.and_then(|r| r.get(&user.id)).cloned().unwrap_or_default(),
-                presence: self.presences.get(&user.id).cloned().unwrap_or_default(),
-                boosting_since: user.boosting_since.clone(),
-            };
-            self.member_row(&member, spot, cx)
-        });
-        let rows: Vec<AnyElement> = rows.collect();
+        let rows: Vec<AnyElement> = members.iter().map(|member| self.member_row(member, spot, cx)).collect();
         let head = ui::row()
             .gap_1p5()
             .px_2()

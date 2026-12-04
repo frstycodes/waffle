@@ -166,10 +166,10 @@ pub(crate) fn now_ms() -> i64 {
 }
 
 impl Waffle {
-    fn active_parties(&self) -> Vec<Party> {
+    fn active_parties(&self, cx: &gpui_kit::App) -> Vec<Party> {
         let friends: Vec<User> = self.relationships.iter().filter(|r| r.kind == Relation::Friend).map(|r| r.user.clone()).collect();
         let blocked: HashSet<&str> = self.relationships.iter().filter(|r| r.kind == Relation::Blocked).map(|r| r.user.id.as_str()).collect();
-        parties(&friends, &blocked, &self.presences, &voice_seats(&self.guilds))
+        parties(&friends, &blocked, self.presences.read(cx).all(), &voice_seats(&self.guilds))
     }
 
     // The column right of the friends list: every tab but Add Friend, in windows wider than Discord's breakpoint.
@@ -177,7 +177,7 @@ impl Waffle {
         if self.friends_tab == FriendsTab::AddFriend || window.viewport_size().width <= px(BREAKPOINT) {
             return None;
         }
-        let parties = self.active_parties();
+        let parties = self.active_parties(cx);
         if parties.iter().any(|p| p.activities.iter().any(|a| a.started.is_some())) {
             self.tick_active_now(cx);
         }

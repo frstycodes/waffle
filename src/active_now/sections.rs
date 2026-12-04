@@ -26,7 +26,7 @@ impl Waffle {
         let raised = palette::surface(palette::Level::Raised, cx);
         let lead = &party.members[0];
         let names: Vec<&str> = party.members.iter().map(|m| m.name.as_str()).collect();
-        let face = ui::badged(ui::Avatar::new(lead.avatar.clone(), ui::AVATAR_LG), ui::AVATAR_LG, ui::Shape::Round, header_fill(cx)).status(self.presences.get(&lead.id).map(|p| p.mark()));
+        let face = ui::badged(ui::Avatar::new(lead.avatar.clone(), ui::AVATAR_LG), ui::AVATAR_LG, ui::Shape::Round, header_fill(cx)).status(self.presences.read(cx).get(&lead.id).map(|p| p.mark()));
         let who = ui::col()
             .flex_1()
             .child(ui::line(title(&names)).text_size(ui::TEXT_MD).line_height(ui::LINE_SM).font_weight(FontWeight::SEMIBOLD).text_color(palette::text(cx)))
@@ -49,7 +49,7 @@ impl Waffle {
             .child(head)
             .children(sections.into_iter().map(|s| div().border_t_1().border_color(palette::line(cx)).p_4().child(s)))
             .on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| {
-                let entries = this.active_parties().into_iter().find(|p| p.key == key).map(|p| this.party_menu(&p)).unwrap_or_default();
+                let entries = this.active_parties(cx).into_iter().find(|p| p.key == key).map(|p| this.party_menu(&p, cx)).unwrap_or_default();
                 this.open_menu(event.position(), entries, cx);
             }))
             .into_any_element()
@@ -73,7 +73,7 @@ impl Waffle {
         let channel = guild.channels.iter().find(|c| c.id == channel_id)?.clone();
         let tile = ui::badged(ui::server_tile(guild.icon.as_deref(), &guild.name, ui::AVATAR_LG, cx), ui::AVATAR_LG, ui::Shape::Round, palette::surface(palette::Level::Raised, cx))
             .icon(ui::Spot::BottomRight, Icon::new(Glyph::VolumeHigh).size(px(SPEAKER)), ui::MarkFill::Surface);
-        let occupants: Vec<ui::Entry> = party.occupants.iter().map(|id| ui::Entry::person(self.user_avatar(id), self.user_name(id))).collect();
+        let occupants: Vec<ui::Entry> = party.occupants.iter().map(|id| ui::Entry::person(self.user_avatar(id, cx), self.user_name(id, cx))).collect();
         let joined = self.call.as_ref().is_some_and(|c| c.channel.id == channel.id);
         // Waffle's own: Discord joins from the menu or the channel's name; a button says it plainly.
         let join = ui::Button::new(SharedString::from(format!("active-now-join-{channel_id}"))).variant(ui::ButtonVariant::Secondary)
@@ -91,7 +91,7 @@ impl Waffle {
     // Someone on Go Live: who and what, LIVE, then the stream's preview.
     fn party_stream(&self, party: &Party, user_id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
         let user = party.members.iter().find(|m| m.id == user_id)?;
-        let doing = self.presences.get(user_id).and_then(|p| p.activity.as_ref()).map(|a| a.text.clone()).unwrap_or_else(|| "Sharing their screen".into());
+        let doing = self.presences.read(cx).get(user_id).and_then(|p| p.activity.as_ref()).map(|a| a.text.clone()).unwrap_or_else(|| "Sharing their screen".into());
         let row = ui::row().gap_3().child(ui::Avatar::new(user.avatar.clone(), ui::AVATAR_LG)).child(two_lines(user.name.clone(), Some(doing), cx)).child(ui::Badge::live());
         let group = SharedString::from(format!("active-now-stream-{user_id}"));
         let preview = div()
@@ -107,7 +107,7 @@ impl Waffle {
 
     // A game (its art, details, state and how long), several friends in one game, or a Spotify track.
     fn party_activity(&self, party: &Party, rich: &RichPresence, cx: &mut Context<Self>) -> AnyElement {
-        let holders: Vec<&User> = party.members.iter().filter(|m| self.presences.get(&m.id).is_some_and(|p| p.activities.iter().any(|a| app_key(a) == app_key(rich)))).collect();
+        let holders: Vec<&User> = party.members.iter().filter(|m| self.presences.read(cx).get(&m.id).is_some_and(|p| p.activities.iter().any(|a| app_key(a) == app_key(rich)))).collect();
         let people: Vec<ui::Entry> = holders.iter().map(|m| ui::Entry::person(m.avatar.clone(), m.name.clone())).collect();
         let faces = (holders.len() > 1).then(|| faces(&format!("active-now-{}-{}", party.key, app_key(rich)), people, cx));
         if is_spotify(rich) {
@@ -144,7 +144,7 @@ impl Waffle {
     }
 
     // Discord's card menu: Message for one person, the voice channel's and stream's ways in, Spotify's, then who.
-    fn party_menu(&self, party: &Party) -> Vec<Entry> {
+    fn party_menu(&self, party: &Party, cx: &gpui_kit::App) -> Vec<Entry> {
         let mut entries = Vec::new();
         if let [one] = party.members.as_slice() {
             let id = one.id.clone();
@@ -158,7 +158,7 @@ impl Waffle {
             entries.push(item("Go to Server", move |this, window, cx| this.open_guild(Some(guild_id.clone()), window, cx)).entry());
             for id in &party.streamers {
                 let (watch, watch_channel) = (id.clone(), channel.clone());
-                entries.push(item(format!("Watch {}'s Stream", self.user_name(id)), move |this, window, cx| {
+                entries.push(item(format!("Watch {}'s Stream", self.user_name(id, cx)), move |this, window, cx| {
                     this.watch_on_connect = Some(watch.clone());
                     this.show_call(watch_channel.clone(), window, cx);
                 }).icon(Glyph::Stream).entry());

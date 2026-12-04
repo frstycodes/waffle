@@ -342,7 +342,7 @@ impl Waffle {
         let surface = palette::surface(palette::Level::Raised, cx);
         let face = match &row.group {
             Some(group) => ui::dm_face(&group.face(), FACE, surface),
-            None => avatar_with_status(&row.avatar, FACE, row.user_id.as_ref().and_then(|id| self.presences.get(id)).map(|p| p.mark()), surface),
+            None => avatar_with_status(&row.avatar, FACE, row.user_id.as_ref().and_then(|id| self.presences.read(cx).get(id)).map(|p| p.mark()), surface),
         };
         let detail = match &row.group {
             Some(group) => Some(members(group.recipients.len() + 1)),

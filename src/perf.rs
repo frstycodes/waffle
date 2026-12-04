@@ -5,7 +5,7 @@
 use std::{
     collections::HashMap,
     sync::{Mutex, OnceLock},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 // More redraws a second than a 60Hz animation needs half of: something notifies without a change.
@@ -13,6 +13,7 @@ const STORM: u32 = 30;
 
 static ON: OnceLock<bool> = OnceLock::new();
 static COUNTS: Mutex<Option<(Instant, HashMap<&'static str, u32>)>> = Mutex::new(None);
+static TIMES: Mutex<Option<HashMap<&'static str, (u32, Duration)>>> = Mutex::new(None);
 
 fn on() -> bool {
     *ON.get_or_init(|| std::env::var_os("WAFFLE_PERF").is_some())
@@ -37,4 +38,22 @@ pub fn probe(view: &'static str) {
         eprintln!("[perf] redraw storm: {view} rendered {n} times; look for a notify that fires without a change");
     }
     *since = Instant::now();
+    let Ok(mut times) = TIMES.lock() else { return };
+    let Some(times) = times.as_mut().filter(|t| !t.is_empty()) else { return };
+    let line: Vec<String> = times.drain().map(|(work, (n, total))| format!("{work} {n}× {:.1}ms", total.as_secs_f64() * 1e3)).collect();
+    eprintln!("[perf] time in the last second: {}", line.join(", "));
+}
+
+// Runs `work`, adding its time to `label`'s total for the second, printed with the render counts.
+pub fn timed<R>(label: &'static str, work: impl FnOnce() -> R) -> R {
+    if !on() {
+        return work();
+    }
+    let start = Instant::now();
+    let result = work();
+    let Ok(mut times) = TIMES.lock() else { return result };
+    let entry = times.get_or_insert_with(HashMap::new).entry(label).or_default();
+    entry.0 += 1;
+    entry.1 += start.elapsed();
+    result
 }

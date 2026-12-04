@@ -205,17 +205,17 @@ impl Waffle {
     // Roles you can hand access to (not @everyone, not a bot's), highest first, then the members Waffle
     // has seen here, by name. GAP: `User` keeps only the display name, so a member's line says "Member"
     // where Discord shows the username.
-    fn access_candidates(&self, guild: &Guild, query: &str) -> Vec<Candidate> {
+    fn access_candidates(&self, guild: &Guild, query: &str, cx: &gpui_kit::App) -> Vec<Candidate> {
         let query = query.trim().to_lowercase();
         let hit = |name: &str| query.is_empty() || name.to_lowercase().contains(&query);
         let me = self.my_id();
         let mut roles: Vec<_> = guild.roles.iter().filter(|r| r.id != guild.id && !r.managed && hit(&r.name)).collect();
         roles.sort_by_key(|r| Reverse(r.position));
-        let listed = self.member_lists.get(&guild.id).into_iter().flatten().filter_map(|item| match item {
+        let listed = self.members.read(cx).lists.get(&guild.id).into_iter().flatten().filter_map(|item| match item {
             ListItem::Member(m) => Some(&m.user),
             ListItem::Group { .. } => None,
         });
-        let known = self.members.get(&guild.id).into_iter().flat_map(|m| m.values());
+        let known = self.members.read(cx).by_guild.get(&guild.id).into_iter().flat_map(|m| m.values());
         let mut seen = HashSet::new();
         let mut users: Vec<&User> = listed.chain(known).filter(|u| u.id != me && hit(&u.name) && seen.insert(u.id.as_str())).collect();
         users.sort_by_cached_key(|u| u.name.to_lowercase());
@@ -291,7 +291,7 @@ impl Waffle {
     fn access_picker(&self, form: &CreateChannel, guild: &Guild, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let stage = form.kind == STAGE;
         let query = form.search.read(cx).value().to_string();
-        let candidates = self.access_candidates(guild, &query);
+        let candidates = self.access_candidates(guild, &query, cx);
         let muted = palette::muted(cx);
         let head = section_label(if stage { "Moderators" } else { "Members and roles" }, cx)
             .flex()
@@ -565,7 +565,7 @@ pub(crate) fn demo(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &m
     waffle.open_create_channel("1".into(), kind, Some("c0".into()), window, cx);
     waffle.dialog_input.update(cx, |state, cx| state.set_value(name, window, cx));
     let Some(guild) = waffle.guilds.iter().find(|g| g.id == "1") else { return };
-    let candidates = waffle.access_candidates(guild, "");
+    let candidates = waffle.access_candidates(guild, "", cx);
     let role = candidates.iter().find(|c| c.pick.target == Target::Role).map(|c| c.pick.clone());
     let member = candidates.iter().find(|c| c.pick.target == Target::Member).map(|c| c.pick.clone());
     let Some(form) = waffle.create_channel.as_mut() else { return };

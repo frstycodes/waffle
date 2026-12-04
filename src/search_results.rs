@@ -259,7 +259,7 @@ impl Waffle {
     // list their tokens (× removes) and Add types the filter into the field to pick from its values.
     fn filters_popover(&self, cx: &mut Context<Self>) -> AnyElement {
         let content = self.search_input.read(cx).content();
-        let avatars = self.search_avatars();
+        let avatars = self.search_avatars(cx);
         let (muted, strong) = (palette::muted(cx), palette::strong(cx));
         let keys = self.search_keys(&Key::MAIN.into_iter().chain(Key::MORE).collect::<Vec<_>>());
         let rows = keys.into_iter().map(|key| {

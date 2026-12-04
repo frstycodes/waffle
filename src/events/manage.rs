@@ -26,9 +26,9 @@ impl Waffle {
         }
     }
 
-    pub(super) fn event_creator(&self, event: &ScheduledEvent) -> Option<User> {
+    pub(super) fn event_creator(&self, event: &ScheduledEvent, cx: &gpui_kit::App) -> Option<User> {
         let id = event.creator_id.as_deref()?;
-        event.creator.clone().or_else(|| self.members.get(&event.guild_id)?.get(id).cloned())
+        event.creator.clone().or_else(|| self.members.read(cx).by_guild.get(&event.guild_id)?.get(id).cloned())
     }
 
     // A GET whose body the caller wants; a failure comes back as the error text.
@@ -108,13 +108,13 @@ impl Waffle {
             method,
             path,
             body,
-            move |this| {
+            move |this, _| {
                 match on == series {
                     true => this.events.rsvps.remove(&key),
                     false => this.events.rsvps.insert(key, on),
                 };
             },
-            move |this| {
+            move |this, _| {
                 match before {
                     Some(was) => this.events.rsvps.insert(undo, was),
                     None => this.events.rsvps.remove(&undo),
@@ -127,7 +127,7 @@ impl Waffle {
     // A series' Interested asks which: all of it or the next occurrence.
     pub(super) fn open_series_interested(&mut self, guild_id: String, event_id: String, window: &mut Window, cx: &mut Context<Self>) {
         let at = window.mouse_position();
-        self.open_live_menu(at, move |this| this.interested_entries(&guild_id, &event_id, None), cx);
+        self.open_live_menu(at, move |this, _| this.interested_entries(&guild_id, &event_id, None), cx);
     }
 
     // "All events in this series" / "Only this event", ticked as they stand. `recurrence_id` picks the
@@ -182,7 +182,7 @@ impl Waffle {
         let path = format!("/guilds/{guild_id}/scheduled-events/{event_id}/users/@me");
         let (method, body) = if on { (Method::DELETE, None) } else { (Method::PUT, Some(json!({ "response": 1 }))) };
         let (g, e) = (guild_id.clone(), event_id.clone());
-        self.rest_optimistic(method, path, body, move |this| this.set_interested(&guild_id, &event_id, !on), move |this| this.set_interested(&g, &e, on), cx);
+        self.rest_optimistic(method, path, body, move |this, _| this.set_interested(&guild_id, &event_id, !on), move |this, _| this.set_interested(&g, &e, on), cx);
     }
 
     pub(super) fn event_menu(&self, guild_id: &str, event_id: &str) -> Vec<Entry> {
@@ -274,7 +274,7 @@ impl Waffle {
 
     pub(super) fn open_occurrence_menu(&mut self, guild_id: String, event_id: String, recurrence_id: String, window: &mut Window, cx: &mut Context<Self>) {
         let at = window.mouse_position();
-        self.open_live_menu(at, move |this| this.occurrence_menu(&guild_id, &event_id, &recurrence_id), cx);
+        self.open_live_menu(at, move |this, _| this.occurrence_menu(&guild_id, &event_id, &recurrence_id), cx);
     }
 
     pub(super) fn find_occurrence(&self, guild_id: &str, event_id: &str, recurrence_id: &str) -> Option<(ScheduledEvent, Occurrence)> {
@@ -294,7 +294,7 @@ impl Waffle {
             event.exceptions.retain(|x| x.id != id);
             event.exceptions.extend(exception);
         };
-        self.rest_optimistic(method, path, body, move |this| swap(this, &g, &e, &recurrence_id, after), move |this| swap(this, &g2, &e2, &r2, before), cx);
+        self.rest_optimistic(method, path, body, move |this, _| swap(this, &g, &e, &recurrence_id, after), move |this, _| swap(this, &g2, &e2, &r2, before), cx);
     }
 
     pub(super) fn confirm_cancel_occurrence(&mut self, guild_id: String, event_id: String, recurrence_id: String, cx: &mut Context<Self>) {
@@ -327,7 +327,7 @@ impl Waffle {
 
     pub(super) fn open_event_menu(&mut self, guild_id: String, event_id: String, window: &mut Window, cx: &mut Context<Self>) {
         let at = window.mouse_position();
-        self.open_live_menu(at, move |this| this.event_menu(&guild_id, &event_id), cx);
+        self.open_live_menu(at, move |this, _| this.event_menu(&guild_id, &event_id), cx);
     }
 
     pub(super) fn copy_event_link(&mut self, link: String, cx: &mut Context<Self>) {
@@ -464,12 +464,12 @@ impl Waffle {
             Method::DELETE,
             path,
             None,
-            move |this| {
+            move |this, _| {
                 if let Some(guild) = this.guilds.iter_mut().find(|x| x.id == g) {
                     guild.events.retain(|x| x.id != e);
                 }
             },
-            move |this| {
+            move |this, _| {
                 if let Some(guild) = this.guilds.iter_mut().find(|x| x.id == event.guild_id) {
                     guild.events.push(event);
                 }

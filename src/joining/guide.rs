@@ -97,7 +97,7 @@ impl Waffle {
     fn welcome_card(&self, guild: &Guild, welcome: &Welcome, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let message = welcome.message.clone()?;
         let author = welcome.author_ids.first()?;
-        let (name, avatar) = self.guide_author(&guild.id, author);
+        let (name, avatar) = self.guide_author(&guild.id, author, cx);
         // Not the chat's markdown: that renderer needs a message row's context. Mentions and formatting show raw.
         Some(
             ui::row().items_stretch()
@@ -117,9 +117,9 @@ impl Waffle {
     }
 
     // A welcome author's server name and avatar, as the member list or recent messages know them.
-    fn guide_author(&self, guild_id: &str, user_id: &str) -> (String, String) {
-        let member = self.members.get(guild_id).and_then(|m| m.get(user_id)).cloned();
-        match member.or_else(|| self.known_users().into_iter().find(|u| u.id == user_id)) {
+    fn guide_author(&self, guild_id: &str, user_id: &str, cx: &gpui_kit::App) -> (String, String) {
+        let member = self.members.read(cx).by_guild.get(guild_id).and_then(|m| m.get(user_id)).cloned();
+        match member.or_else(|| self.known_users(cx).into_iter().find(|u| u.id == user_id)) {
             Some(user) => (user.name, user.avatar),
             None => (user_id.to_owned(), crate::discord::avatar_url(user_id, None)),
         }

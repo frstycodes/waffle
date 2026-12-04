@@ -167,7 +167,7 @@ impl Waffle {
         cx.stop_propagation();
         self.open_live_menu(
             at,
-            move |this| {
+            move |this, _| {
                 let Some(call) = &this.call else { return Vec::new() };
                 let mut entries = Vec::new();
                 if let Some(guild) = call.guild_id.clone() {

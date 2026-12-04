@@ -25,7 +25,7 @@ impl Waffle {
 
     // The menu with Discord's items for the image or link that was right-clicked.
     pub(crate) fn open_message_menu_on(&mut self, message: Message, target: Option<MenuTarget>, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.open_live_menu(at, move |this| this.message_menu(&message, target.as_ref()), cx);
+        self.open_live_menu(at, move |this, _| this.message_menu(&message, target.as_ref()), cx);
     }
 
     pub(crate) fn message_menu(&self, message: &Message, target: Option<&MenuTarget>) -> Vec<Entry> {
@@ -306,7 +306,7 @@ impl Waffle {
             method,
             path,
             body,
-            move |this| {
+            move |this, _| {
                 match saved {
                     true => {
                         std::rc::Rc::make_mut(&mut this.saved_ids).insert(id1.clone());
@@ -322,7 +322,7 @@ impl Waffle {
                     }
                 }
             },
-            move |this| {
+            move |this, _| {
                 match saved {
                     true => std::rc::Rc::make_mut(&mut this.saved_ids).remove(&id2),
                     false => std::rc::Rc::make_mut(&mut this.saved_ids).insert(id2.clone()),
@@ -340,7 +340,7 @@ impl Waffle {
             method,
             path,
             None,
-            move |this| {
+            move |this, _| {
                 if let Some(m) = this.message_mut(&c1, &i1) {
                     m.pinned = pinned;
                 }
@@ -351,7 +351,7 @@ impl Waffle {
                     pins.retain(|p| p.id != i1);
                 }
             },
-            move |this| {
+            move |this, _| {
                 if let Some(m) = this.message_mut(&c2, &i2) {
                     m.pinned = !pinned;
                 }
@@ -384,12 +384,12 @@ impl Waffle {
             Method::DELETE,
             path,
             None,
-            move |this| {
+            move |this, _| {
                 if let Some(m) = this.message_mut(&c1, &i1) {
                     m.reactions.retain(|r| keep(r));
                 }
             },
-            move |this| {
+            move |this, _| {
                 if let Some(m) = this.message_mut(&c2, &i2) {
                     m.reactions = before;
                 }

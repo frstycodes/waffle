@@ -259,7 +259,7 @@ impl Waffle {
         let at = window.mouse_position();
         self.open_live_menu(
             at,
-            move |this| {
+            move |this, _| {
                 let chosen = this.events.wizard.as_ref().map(|w| w.frequency);
                 Frequency::options(day)
                     .into_iter()

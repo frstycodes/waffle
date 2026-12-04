@@ -52,7 +52,7 @@ impl Waffle {
     pub(crate) fn mark_unread(&mut self, message: &Message, cx: &mut Context<Self>) {
         let Ok(id) = message.id.parse::<u64>() else { return };
         let loaded = self.feeds.get(&message.channel_id).map(|f| f.messages.clone()).unwrap_or_default();
-        let (ack_id, mentions) = manual_ack(&loaded, id, |m| self.counts_as_mention(m));
+        let (ack_id, mentions) = manual_ack(&loaded, id, |m| self.counts_as_mention(m, cx));
         let read = self.read_states.entry(message.channel_id.clone()).or_default();
         read.last_read = id - 1;
         read.mentions = mentions;

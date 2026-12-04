@@ -32,8 +32,8 @@ pub(crate) struct ChannelStart {
 }
 
 impl Waffle {
-    pub(crate) fn history_start(&self, channel: &Channel, has_more: bool) -> Option<HistoryStart> {
-        if let Some(dm) = self.dm_start(channel, has_more) {
+    pub(crate) fn history_start(&self, channel: &Channel, has_more: bool, cx: &gpui_kit::App) -> Option<HistoryStart> {
+        if let Some(dm) = self.dm_start(channel, has_more, cx) {
             return Some(HistoryStart::Dm(dm));
         }
         if channel.kind != ChannelKind::Text || has_more {

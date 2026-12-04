@@ -24,7 +24,7 @@ impl Waffle {
     }
 
     pub(crate) fn open_activity_menu(&mut self, user: User, rich: RichPresence, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.open_live_menu(at, move |this| this.activity_menu(&user, &rich), cx);
+        self.open_live_menu(at, move |this, _| this.activity_menu(&user, &rich), cx);
     }
 
     // GAP: Discord sends this only as an analytics event (GAME_PROFILE_FEEDBACK); Waffle sends no

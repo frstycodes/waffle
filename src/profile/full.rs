@@ -335,7 +335,7 @@ impl Waffle {
         if profile.mutual_friends.is_empty() {
             return ui::col().justify_center().child(ui::Empty::new("full-profile-no-friends", Mood::Idle, "You don't have any friends in common", pick(NO_FRIENDS, &card.user.id), cx));
         }
-        let people: Vec<(User, Option<crate::discord::Mark>, Option<String>)> = profile.mutual_friends.iter().map(|u| (u.clone(), self.presences.get(&u.id).map(|p| p.mark()), self.presence_line(u))).collect();
+        let people: Vec<(User, Option<crate::discord::Mark>, Option<String>)> = profile.mutual_friends.iter().map(|u| (u.clone(), self.presences.read(cx).get(&u.id).map(|p| p.mark()), self.presence_line(u, cx))).collect();
         let surface = palette::surface(palette::Level::Page, cx);
         let this = cx.weak_entity();
         let list = uniform_list("full-profile-mutual-friends", people.len(), move |range, _, cx| {

@@ -25,7 +25,9 @@ impl Render for Part {
         crate::perf::probe(self.name);
         self.images.update(cx, |images, cx| images.next_frame(cx));
         let render = self.render;
-        let content = self.waffle.update(cx, |waffle, cx| render(waffle, window, cx)).unwrap_or_else(|_| div().into_any_element());
+        // `query`, not `update`: drawing from Waffle isn't a change to it. Counted as one, it rebuilt the app view
+        // and the overlays a frame after any column drew.
+        let content = self.waffle.upgrade().map_or_else(|| div().into_any_element(), |waffle| waffle.query(cx, |waffle, cx| render(waffle, window, cx)));
         image_cache(self.images.clone()).size_full().child(content)
     }
 }
@@ -77,6 +79,12 @@ impl Waffle {
     // Re-renders `column` alone, for state only it draws (a hover): notifying the app re-renders every
     // column, since each part observes it.
     pub fn redraw(&mut self, column: Column, cx: &mut Context<Self>) {
+        self.table_cache.invalidate();
+        self.redraw_hover(column, cx);
+    }
+
+    // A redraw for hover state alone, which changes no data: the feed keeps its lookup tables.
+    pub fn redraw_hover(&mut self, column: Column, cx: &mut Context<Self>) {
         // The Nav column holds the rail, so its redraws reach the rail too; only the rail's own state and the framework's
         // scroll notifications (which name the view being drawn) stay apart.
         if matches!(column, Column::Nav)
@@ -104,6 +112,7 @@ impl Waffle {
     // Re-renders the popovers and pickers (`Overlays`) alone, for state only they draw. The menu and the
     // dialogs are built by the root, so they still take the app's redraw.
     pub fn redraw_overlays(&mut self, cx: &mut Context<Self>) {
+        self.table_cache.invalidate();
         match self.parts.overlays.clone() {
             Some(overlays) => overlays.update(cx, |_, cx| cx.notify()), // lint-allow(global-notify): notifies the overlay layer alone
             // Not drawn yet: nothing to keep, so the app's redraw draws it.
@@ -129,7 +138,7 @@ pub struct Overlays {
 impl Render for Overlays {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::perf::probe("Overlays");
-        let overlays = self.waffle.update(cx, |waffle, cx| waffle.render_overlays(window, cx)).unwrap_or_default();
+        let overlays = self.waffle.upgrade().map(|waffle| waffle.query(cx, |waffle, cx| waffle.render_overlays(window, cx))).unwrap_or_default();
         // After the app's render set the rest of this layout's covering.
         if !overlays.is_empty() {
             crate::gif::set_covered(true);

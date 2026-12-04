@@ -119,13 +119,13 @@ impl Waffle {
         let streamer = self.focused_stream();
         let connecting = call.stage != Stage::Connected;
         let screen = streamer.clone().map(|id| {
-            let name = self.user_name(&id);
+            let name = self.user_name(&id, cx);
             // What they're sharing, when their presence says: the app's icon and name after whose screen it is.
-            let app = self.activity_name(&id).map(|app| {
+            let app = self.activity_name(&id, cx).map(|app| {
                 let icon = self.playing(&id, cx).map(|p| p.icon);
                 ui::row().gap_1p5().min_w_0().text_color(stage::muted()).child(ui::app_tile(icon.as_deref(), &app, &app, ui::AVATAR_SM, cx)).child(ui::line(app))
             });
-            ui::row().gap_2().min_w_0().child(ui::Separator::new().orientation(ui::Orientation::Vertical).bg(stage::wash(0.24))).child(ui::Avatar::new(self.user_avatar(&id), ui::AVATAR_MD)).child(ui::line(format!("{name}’s Screen")).font_weight(FontWeight::MEDIUM)).children(app)
+            ui::row().gap_2().min_w_0().child(ui::Separator::new().orientation(ui::Orientation::Vertical).bg(stage::wash(0.24))).child(ui::Avatar::new(self.user_avatar(&id, cx), ui::AVATAR_MD)).child(ui::line(format!("{name}’s Screen")).font_weight(FontWeight::MEDIUM)).children(app)
         });
         let quality = streamer.as_ref().and_then(|id| match me == Some(id.as_str()) {
             true => Some(quality_label(self.prefs.stream_resolution, self.prefs.stream_fps)),

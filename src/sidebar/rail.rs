@@ -225,10 +225,10 @@ impl Waffle {
     }
 
     // Who's in the server's voice channels and who's live there, by avatar, for its hover card.
-    pub(super) fn server_preview(&self, guild_id: &str, name: SharedString) -> ServerPreview {
+    pub(super) fn server_preview(&self, guild_id: &str, name: SharedString, cx: &gpui_kit::App) -> ServerPreview {
         let muted = self.guild_settings.get(guild_id).is_some_and(|s| s.is_muted());
         let Some(guild) = self.guilds.iter().find(|g| g.id == guild_id) else { return ServerPreview { name, voice: Vec::new(), live: Vec::new(), muted } };
-        let members = self.members.get(guild_id);
+        let members = self.members.read(cx).by_guild.get(guild_id);
         // Someone whose member hasn't loaded yet still shows, with Discord's default avatar for their id.
         let avatar = |state: &crate::discord::VoiceState| match state.user.as_ref().or_else(|| members.and_then(|m| m.get(&state.user_id))) {
             Some(u) => ui::Entry::person(u.avatar.clone(), u.name.clone()),
@@ -394,7 +394,7 @@ impl Waffle {
         };
         let hover_key = key.clone();
         let preview = match guild_id.as_deref() {
-            Some(id) => self.server_preview(id, name.clone()),
+            Some(id) => self.server_preview(id, name.clone(), cx),
             None => ServerPreview { name: name.clone(), voice: Vec::new(), live: Vec::new(), muted: false },
         };
         let item = ui::pressable(div().id(item_id.clone()), 0.97)

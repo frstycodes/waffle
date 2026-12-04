@@ -178,7 +178,7 @@ impl Waffle {
             role_board: Default::default(),
             favorite_board: Default::default(),
             drag_motion: Default::default(),
-            members: HashMap::new(),
+            members: cx.new(|_| members::Members::default()),
             dms: Vec::new(),
             dm_requests: Vec::new(),
             guild_id: None,
@@ -189,10 +189,7 @@ impl Waffle {
             scroll_anchors: HashMap::new(),
             read_states: HashMap::new(),
             last_message: HashMap::new(),
-            presences: HashMap::new(),
-            member_roles: HashMap::new(),
-            member_lists: HashMap::new(),
-            member_groups: HashMap::new(),
+            presences: cx.new(|_| presences::Presences::default()),
             requested_members: HashSet::new(),
             typing: HashMap::new(),
             last_typing_sent: None,
@@ -237,6 +234,7 @@ impl Waffle {
             ignored: HashSet::new(),
             shown_folds: HashSet::new(),
             fold_layout: Default::default(),
+            table_cache: Default::default(),
             ring_on_connect: None,
             ringing_out: None,
             dm_calls: HashMap::new(),
@@ -389,6 +387,12 @@ impl Waffle {
             arrivals: Rc::default(),
             parts: part::Parts::default(),
         };
+        // Any app-wide redraw may carry new data: the feed's lookup tables are built again on next use.
+        // lint-allow(detached-task): observes Waffle itself, so it ends with it
+        cx.observe_self(|this, _| this.table_cache.invalidate()).detach();
+        // The tables carry member names and role colours, so a member update makes them stale too.
+        // lint-allow(detached-task): observes Waffle's own members store, so it ends with Waffle
+        cx.observe(&waffle.members, |this, _, _| this.table_cache.invalidate()).detach();
         let weak = cx.weak_entity();
         waffle.list.set_scroll_handler(move |event, _, cx| {
             let away = chat::away_from_present(event.visible_range.end, event.count);

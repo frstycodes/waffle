@@ -169,19 +169,19 @@ impl Waffle {
         self.prefs.tts_command && self.can_in_open_channel(perm::SEND_TTS_MESSAGES)
     }
 
-    pub(crate) fn hold_up_for(&self, content: &str) -> Option<HoldUp> {
+    pub(crate) fn hold_up_for(&self, content: &str, cx: &gpui_kit::App) -> Option<HoldUp> {
         let (guild, channel) = (self.guild()?, self.channel.as_ref()?);
-        let groups = self.member_groups.get(&guild.id)?.iter().map(|(id, n)| (id.as_str(), *n));
+        let groups = self.members.read(cx).groups.get(&guild.id)?.iter().map(|(id, n)| (id.as_str(), *n));
         HoldUp::check(content, groups, self.can_in_open_channel(perm::MENTION_EVERYONE), channel.kind == ChannelKind::Thread)
     }
 
     /// Reads a /tts message aloud when it lands in the open channel from someone else, with the setting on.
-    pub(crate) fn speak_tts(&self, message: &Message, is_open: bool, mine: bool) {
+    pub(crate) fn speak_tts(&self, message: &Message, is_open: bool, mine: bool, cx: &gpui_kit::App) {
         if !message.tts || !is_open || mine || !self.prefs.tts_command {
             return;
         }
-        let name = self.member_name(&message.author);
-        let names = |id: &str| message.mentions.iter().find(|u| u.id == id).map(|u| self.member_name(u));
+        let name = self.member_name(&message.author, cx);
+        let names = |id: &str| message.mentions.iter().find(|u| u.id == id).map(|u| self.member_name(u, cx));
         speak(utterance(&name, &message.content, names));
     }
 }

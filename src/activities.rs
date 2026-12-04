@@ -199,7 +199,7 @@ impl Waffle {
         if let Some(frame) = &self.activities.frame
             && framed
         {
-            let participants = self.sdk_participants(&instance);
+            let participants = self.sdk_participants(&instance, cx);
             frame.read(cx).dispatch("ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE", json!({ "participants": participants }));
         }
         // The channel list and chat cards show every channel's activities.
@@ -455,24 +455,24 @@ impl Waffle {
         self.game_place().filter(|p| p.voice)?;
         let app_id = self.activities.frame.as_ref()?.read(cx).app_id.clone();
         let me = self.me.as_ref().map(|m| m.id.clone());
-        let others: Vec<User> = self.players(&app_id).into_iter().filter(|u| Some(&u.id) != me.as_ref()).collect();
+        let others: Vec<User> = self.players(&app_id, cx).into_iter().filter(|u| Some(&u.id) != me.as_ref()).collect();
         (!others.is_empty()).then(|| (self.app_name(&app_id), others))
     }
 
     // Everyone in `app_id`'s game where ours runs (or the call), you included.
-    pub(crate) fn players(&self, app_id: &str) -> Vec<User> {
-        self.game_place().map(|p| self.players_in(&p.channel.id, app_id)).unwrap_or_default()
+    pub(crate) fn players(&self, app_id: &str, cx: &gpui_kit::App) -> Vec<User> {
+        self.game_place().map(|p| self.players_in(&p.channel.id, app_id, cx)).unwrap_or_default()
     }
 
-    pub(crate) fn players_in(&self, channel_id: &str, app_id: &str) -> Vec<User> {
-        self.activities.in_channel(channel_id).find(|i| i.application_id == app_id).map(|i| i.participants.iter().map(|p| self.player(&p.user_id)).collect()).unwrap_or_default()
+    pub(crate) fn players_in(&self, channel_id: &str, app_id: &str, cx: &gpui_kit::App) -> Vec<User> {
+        self.activities.in_channel(channel_id).find(|i| i.application_id == app_id).map(|i| i.participants.iter().map(|p| self.player(&p.user_id, cx)).collect()).unwrap_or_default()
     }
 
     // Leaving by choice: the toast holds Rejoin for a few seconds, naming who's still playing.
     pub(crate) fn leave_with_rejoin(&mut self, cx: &mut Context<Self>) {
         let Some(app_id) = self.activities.frame.as_ref().map(|f| f.read(cx).app_id.clone()) else { return };
         let me = self.me.as_ref().map(|m| m.id.clone());
-        let others: Vec<User> = self.players(&app_id).into_iter().filter(|u| Some(&u.id) != me.as_ref()).collect();
+        let others: Vec<User> = self.players(&app_id, cx).into_iter().filter(|u| Some(&u.id) != me.as_ref()).collect();
         self.leave_activity(cx);
         let detail = (!others.is_empty()).then(|| SharedString::from(format!("{} still playing", names_line(&others))));
         let rejoin = app_id.clone();

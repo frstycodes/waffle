@@ -617,7 +617,7 @@ impl Waffle {
         }
         let drag = crate::drag::ChannelDrag { channel_id: channel.id.clone(), guild_id: guild.id.clone() };
         let people = match channel.kind {
-            ChannelKind::Voice => self.voice_people(channel, guild),
+            ChannelKind::Voice => self.voice_people(channel, guild, cx),
             _ => Vec::new(),
         };
         // The ghost is the row and its people, 30px each under it 1px apart.

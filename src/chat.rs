@@ -9,7 +9,7 @@ use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Bounds, Context, Corners, Div, Focusable, FontWeight, HighlightStyle, Hsla, KeyDownEvent, Pixels, SharedString, Stateful, StyledText, WeakEntity, Window,
     WindowControlArea,
     component::{
-        ActiveTheme, Icon, Sizable, Size,
+        Icon, Sizable, Size,
         input::{Input, Textarea},
         text::{InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode, MarkdownParseContext, MarkdownPlugin, TextView, markdown_ast},
     },
@@ -43,6 +43,9 @@ mod markdown;
 mod media;
 mod parts;
 mod row;
+mod tables;
+
+pub(crate) use tables::TableCache;
 
 pub(crate) use attachments::*;
 pub(crate) use embeds::*;
@@ -93,7 +96,7 @@ impl Waffle {
         // the NEW line sits just under the bar.
         let top = if unread_bar.is_some() { UNREAD_BAR_SPACE } else { 0. };
         let body = match self.feeds.get(&channel.id) {
-            Some(Feed { loaded: true, messages, .. }) if messages.is_empty() => match self.history_start(&channel, false) {
+            Some(Feed { loaded: true, messages, .. }) if messages.is_empty() => match self.history_start(&channel, false, cx) {
                 // Nothing said yet: the header rests at the foot of the feed, where the first message will land.
                 Some(start) => ui::col().size_full().justify_end().pt(px(top)).pb(px(feed_edge::FEED_FOOT)).child(crate::dm_start::channel_start::history_start_header(&start, cx.weak_entity(), cx)).into_any_element(),
                 None => empty_state("empty", Mood::Happy, "No messages yet", "Be the first to say something.", cx),
@@ -247,7 +250,7 @@ impl Waffle {
         }
         let changes = state.read(cx).1;
         let hover = palette::hover(cx);
-        let avatars = self.search_avatars();
+        let avatars = self.search_avatars(cx);
         let el = div()
             .id("search-field")
             .w(px(if open { OPEN } else { CLOSED }))
@@ -368,7 +371,7 @@ impl Waffle {
         let folds = self.folds(&messages);
         self.refold(&channel.id, &messages, &folds);
         let arrivals = self.arrivals.clone();
-        let messages = list(self.list.clone(), move |ix, window, cx| {
+        let messages = list(self.list.clone(), move |ix, window, cx| crate::perf::timed("message rows built", || {
             // Near the oldest loaded message, the next page loads; `load_older` keeps it to one at a time.
             if ix < PREFETCH_ROWS && ctx.has_more {
                 let this = ctx.this.clone();
@@ -416,7 +419,7 @@ impl Waffle {
                 arrivals.motions.remove(&message.id);
             }
             frame.apply(div().w_full().child(row)).into_any_element()
-        })
+        }))
         .size_full()
         .pt(px(top + 12.))
         // Clear of the typing line and the fade at the feed's foot, so the last message rests above both.
@@ -458,15 +461,16 @@ impl Waffle {
         let mut ctx = self.row_context(messages, None, false, column, cx);
         if let Some(ctx) = Rc::get_mut(&mut ctx) {
             for guild in &self.guilds {
-                ctx.channel_names.extend(guild.channels.iter().map(|c| (c.id.clone(), c.name.clone())));
-                ctx.role_names.extend(guild.roles.iter().map(|r| (r.id.clone(), r.name.clone())));
-                ctx.names.extend(self.members.get(&guild.id).into_iter().flat_map(|m| m.values()).map(|u| (u.id.clone(), u.name.clone())));
+                Rc::make_mut(&mut ctx.channel_names).extend(guild.channels.iter().map(|c| (c.id.clone(), c.name.clone())));
+                Rc::make_mut(&mut ctx.role_names).extend(guild.roles.iter().map(|r| (r.id.clone(), r.name.clone())));
+                Rc::make_mut(&mut ctx.names).extend(self.members.read(cx).by_guild.get(&guild.id).into_iter().flat_map(|m| m.values()).map(|u| (u.id.clone(), u.name.clone())));
             }
         }
         ctx
     }
 
     pub(crate) fn row_context(&self, messages: &[Message], channel: Option<&Channel>, has_more: bool, column: f32, cx: &mut Context<Self>) -> Rc<RowContext> {
+        let tables = self.feed_tables(messages, cx);
         Rc::new(RowContext {
             activity_cards: Rc::new(self.chat_cards(messages, cx)),
             me: self.me.clone(),
@@ -482,23 +486,15 @@ impl Waffle {
             underline_links: self.prefs.underline_links,
             name_styles: self.prefs.display_name_styles,
             media: self.media_prefs(),
-            // Later entries win: the server's member cache last, so nicknames beat the account names
-            // that history loaded over REST carries (it has no member objects).
-            names: messages
-                .iter()
-                .flat_map(|m| std::iter::once(&m.author).chain(&m.mentions))
-                .chain(self.me.iter())
-                .chain(self.guild_id.as_ref().and_then(|g| self.members.get(g)).into_iter().flat_map(|m| m.values()))
-                .map(|u| (u.id.clone(), u.name.clone()))
-                .collect(),
+            names: tables.names,
             // In a server Discord keeps the role colour and draws only the style's font.
             style_ground: self.guild_id.is_none().then(|| palette::surface(palette::Level::Page, cx)),
-            colors: messages.iter().filter_map(|m| Some((m.author.id.clone(), self.role_color(m.guild_id.as_ref().or(self.guild_id.as_ref()), &m.author.id, m.roles.as_ref(), cx.theme().is_dark())?))).collect(),
-            mentions_me: messages.iter().filter(|m| self.mentions_me(m)).map(|m| m.id.clone()).collect(),
-            hidden_replies: messages.iter().filter_map(|m| m.reply.as_deref()).filter_map(|r| Some((r.id.clone(), self.hidden_author(&r.author.id)?))).collect(),
-            channel_names: self.guild().into_iter().flat_map(|g| &g.channels).map(|c| (c.id.clone(), c.name.clone())).chain(self.forward_sources(messages)).collect(),
-            role_names: self.guild().map(|g| g.roles.iter().map(|r| (r.id.clone(), r.name.clone())).collect()).unwrap_or_default(),
-            role_inks: std::sync::Arc::new(self.guild().map(|g| g.roles.iter().filter(|r| r.color != 0).map(|r| (r.id.clone(), palette::role_ink(r.color, cx.theme().is_dark()))).collect()).unwrap_or_default()),
+            colors: tables.colors,
+            mentions_me: tables.mentions_me,
+            hidden_replies: tables.hidden_replies,
+            channel_names: tables.channel_names,
+            role_names: tables.role_names,
+            role_inks: tables.role_inks,
             mention_fill: palette::accent_soft(cx),
             mention_hover: palette::accent().opacity(0.26),
             mention_ink: palette::accent_ink(cx),
@@ -513,11 +509,11 @@ impl Waffle {
             revealed: self.revealed.clone(),
             text_files: self.text_files.clone(),
             link_previews: self.link_previews.clone(),
-            joined: self.guilds.iter().map(|g| g.id.clone()).collect(),
+            joined: tables.joined,
             unread_marker: self.unread_marker,
             this: cx.weak_entity(),
             has_more,
-            history_start: channel.and_then(|c| self.history_start(c, has_more)),
+            history_start: channel.and_then(|c| self.history_start(c, has_more, cx)),
             column,
             quick_reactions: self.prefs.frequent_emojis(3, &["💯", "😆", "💖"]),
             shift: self.shift_held,
@@ -534,7 +530,7 @@ impl Waffle {
             saved_ids: self.saved_ids.clone(),
             poll_picks: self.poll_picks.clone(),
             poll_peek: self.poll_peek.clone(),
-            components: self.component_view(messages),
+            components: self.component_view(messages, cx),
             announce: self.newsroom(channel),
             notices: self.notice_facts(messages, channel),
         })
@@ -618,15 +614,15 @@ pub(crate) struct RowContext {
     underline_links: bool,
     name_styles: bool,
     media: MediaPrefs,
-    names: HashMap<String, String>, // lint-allow(unbounded-growth): a per-frame snapshot of the visible messages' authors
+    names: Rc<HashMap<String, String>>, // lint-allow(unbounded-growth): a snapshot of the visible messages' authors and the server's members
     // The chat's surface, for drawing authors' display-name styles on; None in a server.
     style_ground: Option<Hsla>,
-    colors: HashMap<String, Hsla>,
-    mentions_me: std::collections::HashSet<String>,
+    colors: Rc<HashMap<String, Hsla>>,
+    mentions_me: Rc<std::collections::HashSet<String>>,
     // Replied-to messages by someone blocked or ignored, by id: the reply bar doesn't quote them.
-    hidden_replies: HashMap<String, Hidden>,
-    pub(crate) channel_names: HashMap<String, String>, // lint-allow(unbounded-growth): a per-frame snapshot of this server's channels
-    role_names: HashMap<String, String>, // lint-allow(unbounded-growth): a per-frame snapshot of this server's roles
+    hidden_replies: Rc<HashMap<String, Hidden>>,
+    pub(crate) channel_names: Rc<HashMap<String, String>>, // lint-allow(unbounded-growth): a snapshot of this server's channels
+    role_names: Rc<HashMap<String, String>>, // lint-allow(unbounded-growth): a snapshot of this server's roles
     // A role mention wears its role's colour, as Discord's; roles without one keep the mention badge.
     role_inks: std::sync::Arc<HashMap<String, Hsla>>,
     mention_fill: Hsla,
@@ -646,7 +642,7 @@ pub(crate) struct RowContext {
     text_files: Rc<std::cell::RefCell<crate::text_file::TextFiles>>,
     link_previews: crate::link_preview::Previews,
     // Servers you're in, so an invite to one reads "Joined".
-    joined: std::collections::HashSet<String>,
+    joined: Rc<std::collections::HashSet<String>>,
     unread_marker: Option<u64>,
     this: WeakEntity<Waffle>,
     // What each activity a message posts is doing now, for its live card.

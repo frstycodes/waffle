@@ -476,7 +476,7 @@ impl Waffle {
         let text = ui::col().min_h_0().flex_1().child(ui::line(user.name.clone()).text_color(palette::strong(cx))).children(detail);
         let row = ui::DropdownMenuItem::new(SharedString::from(format!("group-pick-{}", user.id)), cx)
             .disabled(matches!(state, RowState::Member | RowState::Full))
-            .child(avatar_with_status(&user.avatar, ROW_AVATAR, self.presences.get(&user.id).map(|p| p.mark()), surface))
+            .child(avatar_with_status(&user.avatar, ROW_AVATAR, self.presences.read(cx).get(&user.id).map(|p| p.mark()), surface))
             .child(text)
             .child(ui::Checkbox::new(SharedString::from(format!("group-pick-check-{}", user.id))).checked(check));
         if matches!(state, RowState::Member | RowState::Full) {
