@@ -97,7 +97,7 @@ pub(super) fn embed_card(embed: &Embed, row: Option<&Message>, poll_message: Opt
             .text_size(ui::TEXT_MD)
             .line_height(gpui_kit::relative(1.2))
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(if embed.url.is_some() { palette::accent_ink(cx) } else { strong })
+            .text_color(if embed.url.is_some() { palette::link(cx) } else { strong })
             .when_some(embed.url.clone(), |t, url| t.cursor_pointer().hover(|s| s.underline()).on_mouse_down(gpui_kit::MouseButton::Right, link_menu(url.clone())).on_click(open(url)))
             .child(title)
     });

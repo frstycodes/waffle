@@ -40,7 +40,10 @@ impl Waffle {
         // lint-allow(custom-surface): ui::PopoverContent::new is a floating menu surface; the composer is a raised card in the flow of the chat
         let card = ui::col()
             .relative()
-            .squircle(RADIUS_LG)
+            // The user panel's height and corners, so the two cards at the window's foot match; the input row centred.
+            .min_h(px(crate::layout::PANEL_HEIGHT))
+            .justify_center()
+            .squircle(RADIUS_MD)
             .bg(palette::surface(Level::Raised, cx))
             // The ring-less elevation: the hairline below is the edge, and the pop shadow's own 1px ring
             // on top of it drew a line three times as heavy as the design's.

@@ -1096,6 +1096,7 @@ fn set_leaf_key(state: &mut Arc<Mutex<InlineState>>, key: u64) {
         editor_key: Some(key),
         selection_rows: None,
         cleanup_senders: Vec::new(),
+        hovered_link: None,
         ..Default::default()
     }));
 }
@@ -3435,7 +3436,12 @@ fn block_element_id(kind: &'static str, span: Option<Span>, ix: usize) -> Elemen
 /// links reads as text first and as links second.
 fn link_underline(style: &TextViewStyle) -> gpui::UnderlineStyle {
     gpui::UnderlineStyle {
-        thickness: if super::style::link_underlined() { px(1.) } else { px(0.) },
+        // Waffle patch: under `Hover` the hairline is laid out at zero width,
+        // and `Inline` widens it on the link under the pointer.
+        thickness: match super::style::link_underline_mode() {
+            super::style::LinkUnderline::Always => px(1.),
+            super::style::LinkUnderline::Hover | super::style::LinkUnderline::Never => px(0.),
+        },
         color: Some(style.link().opacity(0.4)),
         ..Default::default()
     }

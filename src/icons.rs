@@ -5,9 +5,10 @@ use gpui_kit::{AssetSource, Result, SharedString, assets::IconNamed};
 // Waffle's own mark: a tilted waffle with honey dripping off its edge, one colour, tinted where it's drawn.
 // Written by tools/app_icons.py from design/waffle.html.
 pub const MARK: &str = "brand/waffle-mark.svg";
-// The unread line's NEW tag as one shape (design/unread-line.html): a point that the rule runs into, then a
-// body with squircle corners. 40x16; tinted, with NEW laid over its body.
-pub const NEW_TAG: &str = "shapes/new-tag.svg";
+// The unread line's "New" sticker (design/squiggle-line.html) as two layers the app tints and stacks: the pill,
+// and the word outlined, both tilted in the art itself. 48x26; written by tools/new_sticker.py.
+pub const NEW_STICKER: &str = "shapes/new-sticker.svg";
+pub const NEW_STICKER_WORD: &str = "shapes/new-sticker-word.svg";
 
 // Reicon (MIT, github.com/dqev/reicon) in its filled weight, like Discord's chrome, plus Waffle's own glyphs
 // (muted, deafened, camera off, GIF...), all written to assets/icons/reicon/ by tools/reicon.py, which also
@@ -193,9 +194,10 @@ const GLYPHS: [(&str, &[u8]); 171] = [
     ("icons/trophy.svg", include_bytes!("../assets/icons/reicon/cup-trophy.svg")),
 ];
 
-const BRAND: [(&str, &[u8]); 9] = [
+const BRAND: [(&str, &[u8]); 10] = [
     (MARK, include_bytes!("../assets/brand/waffle-mark.svg")),
-    (NEW_TAG, include_bytes!("../assets/icons/new-tag.svg")),
+    (NEW_STICKER, include_bytes!("../assets/icons/new-sticker.svg")),
+    (NEW_STICKER_WORD, include_bytes!("../assets/icons/new-sticker-word.svg")),
     // Stand-in art for the demo's profile scene, which stays offline.
     ("demo/decoration.png", include_bytes!("../assets/demo/decoration.png")),
     ("demo/banner.png", include_bytes!("../assets/demo/banner.png")),

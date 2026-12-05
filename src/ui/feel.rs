@@ -48,6 +48,6 @@ pub fn install() {
         rebound_period: 1.6,
         velocity_zeroing_timeout: 0.1,
     });
-    // Links are told apart by their colour alone, never underlined.
-    gpui_kit::base::text::set_link_underline(false);
+    // Links are told apart by their colour, underlined only under the pointer.
+    gpui_kit::base::text::set_link_underline(gpui_kit::base::text::LinkUnderline::Hover);
 }

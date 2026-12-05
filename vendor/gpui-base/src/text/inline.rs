@@ -274,6 +274,27 @@ pub(super) fn fade_highlights(
 /// Builds the [`TextRun`]s for `text_len` bytes of inline text: each
 /// highlight refines `default_style` over its range, and a highlight that
 /// names a font family shapes its run in that family.
+/// Waffle patch: the highlights with the hovered link's hairline widened to
+/// 1px, when links underline on hover. Links carry their underline at zero
+/// width under `LinkUnderline::Hover` (`node::link_underline`).
+fn underline_hovered(
+    highlights: &[(Range<usize>, InlineHighlight)],
+    hovered: Option<Range<usize>>,
+) -> std::borrow::Cow<'_, [(Range<usize>, InlineHighlight)]> {
+    let Some(hovered) = hovered else {
+        return std::borrow::Cow::Borrowed(highlights);
+    };
+    let mut highlights = highlights.to_vec();
+    for (range, highlight) in &mut highlights {
+        if range.start >= hovered.start && range.end <= hovered.end
+            && let Some(underline) = &mut highlight.style.underline
+        {
+            underline.thickness = px(1.);
+        }
+    }
+    std::borrow::Cow::Owned(highlights)
+}
+
 pub(super) fn text_runs(
     text_len: usize,
     default_style: &TextStyle,
@@ -408,6 +429,9 @@ pub(crate) struct InlineState {
     pub(crate) editor_key: Option<u64>,
     /// UI owners of retained layouts; cleanup metadata is not document state.
     pub(super) cleanup_senders: Vec<Sender<()>>,
+    /// Waffle patch: the link under the pointer, underlined at the next
+    /// layout when links underline on hover. Pointer state, not document state.
+    pub(super) hovered_link: Option<Range<usize>>,
 }
 
 impl PartialEq for InlineState {
@@ -1190,7 +1214,8 @@ impl Element for Inline {
             .text_style
             .clone()
             .unwrap_or_else(|| window.text_style());
-        let runs = text_runs(self.text.len(), &text_style, &self.highlights);
+        let hovered = self.state.lock().ok().and_then(|state| state.hovered_link.clone());
+        let runs = text_runs(self.text.len(), &text_style, &underline_hovered(&self.highlights, hovered));
 
         // Reuse the previous frame's shaped text when it was shaped from the
         // same text, runs and style; `StyledText` consumes its runs on every
@@ -1500,13 +1525,25 @@ impl Element for Inline {
                 let text_layout = text_layout.clone();
                 let links = self.links.clone();
                 let link_tooltip = self.link_tooltip;
+                // Waffle patch: remember the hovered link for `underline_hovered`.
+                let hover_underline =
+                    super::style::link_underline_mode() == super::style::LinkUnderline::Hover;
+                let state = self.state.clone();
+                let remember = move |link: Option<Range<usize>>| {
+                    if let Ok(mut state) = state.lock() {
+                        state.hovered_link = link;
+                    }
+                };
                 let mut hovered_link = hovered_link;
                 move |event: &MouseMoveEvent, phase, window, cx| {
                     if !phase.bubble() {
                         return;
                     }
                     if !hitbox.is_hovered(window) {
-                        if link_tooltip && hovered_link.take().is_some() {
+                        if hovered_link.take().is_some() && (link_tooltip || hover_underline) {
+                            if hover_underline {
+                                remember(None);
+                            }
                             cx.notify(current_view);
                         }
                         return;
@@ -1515,6 +1552,9 @@ impl Element for Inline {
                     let updated =
                         Self::link_range_for_position(&text_layout, &links, event.position);
                     if hovered_link != updated || (link_tooltip && updated.is_some()) {
+                        if hover_underline && hovered_link != updated {
+                            remember(updated.clone());
+                        }
                         hovered_link = updated;
                         cx.notify(current_view);
                     }
@@ -2550,6 +2590,29 @@ mod tests {
             font_size_scale: None,
             code_style: None,
         }
+    }
+
+    #[test]
+    fn hover_widens_only_the_hovered_links_hairline() {
+        let link = || {
+            InlineHighlight::from(HighlightStyle {
+                underline: Some(gpui::UnderlineStyle::default()),
+                ..Default::default()
+            })
+        };
+        let highlights = vec![
+            (0..4, InlineHighlight::from(HighlightStyle::default())),
+            (4..8, link()),
+            (8..12, link()),
+        ];
+        let thickness = |hovered| {
+            super::underline_hovered(&highlights, hovered)
+                .iter()
+                .map(|(_, h)| h.style.underline.map(|u| u.thickness))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(thickness(None), [None, Some(px(0.)), Some(px(0.))]);
+        assert_eq!(thickness(Some(4..8)), [None, Some(px(1.)), Some(px(0.))]);
     }
 
     #[test]

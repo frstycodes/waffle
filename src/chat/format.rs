@@ -221,9 +221,10 @@ pub(crate) fn suggest_lead(lead: &crate::SuggestLead, cx: &App) -> AnyElement {
 // A placeholder name bar's width and the bars' corner.
 const SKELETON_NAME: f32 = 120.;
 const SKELETON_RADIUS: f32 = 6.;
-// The unread rule's stub under the NEW tag: how far it runs and where it sits down the tag.
-const UNREAD_STUB: f32 = 9.;
-const UNREAD_STUB_TOP: f32 = 7.5;
+// The "New" sticker's art, tilt included (tools/new_sticker.py).
+const STICKER_SIZE: (f32, f32) = (48., 26.);
+// Space either side of the unread line, before the gap the next message brings.
+const UNREAD_PAD: f32 = 8.;
 
 // Placeholders shaped like the real transcript.
 pub(super) fn skeleton(_cx: &App) -> AnyElement {
@@ -252,21 +253,19 @@ pub(super) fn skeleton(_cx: &App) -> AnyElement {
 }
 
 // One accent line where unread starts, ending in a New badge.
-// Discord's unread divider (design/unread-line.html): a red rule into a NEW tag whose point runs back along
-// it. The tag is one shape (`icons::NEW_TAG`), NEW centred on its body, clear of the point.
-pub(super) fn unread_line() -> AnyElement {
-    let alert = palette::alert();
-    let tag = div()
-        .relative()
-        .flex_none()
-        .w_10()
-        .h_4()
-        // The rule runs on under the tag to its body, so it meets the sharp tip at full thickness.
-        .child(ui::Separator::new().color(alert).absolute().left_neg_px().w(px(UNREAD_STUB)).top(px(UNREAD_STUB_TOP)))
-        .child(gpui_kit::svg().path(crate::icons::NEW_TAG).absolute().inset_0().size_full().text_color(alert))
-        .child(ui::row().absolute().top_0().bottom_0().left_2().right_0().justify_center().text_color(gpui_kit::white()).text_size(ui::TEXT_XXS).font_weight(FontWeight::BOLD).child("NEW"));
-    let row = ui::row().w_full().px_4().child(ui::Separator::new().color(alert).flex_1()).child(tag);
-    div().py_2().child(row).into_any_element()
+// The unread line (design/squiggle-line.html): a fine red wave either side of a tilted "New" sticker, each
+// wave growing from the sticker so both meet it flat. `gap_below` is the space the next row adds above itself (a
+// new group's gap), added on top so the line sits midway between the two messages.
+pub(super) fn unread_line(gap_below: f32) -> AnyElement {
+    let wave = |from| ui::Separator::new().wavy(from).color(palette::alert()).flex_1();
+    let row = ui::row().w_full().px_4().gap_3().child(wave(ui::WaveFrom::End)).child(new_sticker()).child(wave(ui::WaveFrom::Start));
+    div().pt(px(UNREAD_PAD + gap_below)).pb(px(UNREAD_PAD)).child(row).into_any_element()
+}
+
+// "New" on a red pill, tilted like a sticker slapped on the line: the pill and the word, stacked.
+fn new_sticker() -> Div {
+    let layer = |path, color| gpui_kit::svg().path(path).absolute().inset_0().size_full().text_color(color);
+    div().relative().flex_none().w(px(STICKER_SIZE.0)).h(px(STICKER_SIZE.1)).child(layer(crate::icons::NEW_STICKER, palette::alert())).child(layer(crate::icons::NEW_STICKER_WORD, gpui_kit::white()))
 }
 
 // Between dates, inside the feed's gutters, never edge to edge.
@@ -316,15 +315,21 @@ pub(super) fn time_format(gutter: bool) -> &'static str {
     }
 }
 
-// Discord's cozy header stamp (its message timestamp calls the calendar formatter with "today as time"):
-// "9:41 PM" today, "Yesterday at 11:58 PM", else "11/14/2026 9:41 PM".
+// A message's header stamp: "9:41 PM" today and "Yesterday at 11:58 PM" as Discord has them; older ones name the
+// month in words instead of Discord's "11/14/2026 9:41 PM": "Nov 14 at 9:41 PM", with the year only once it
+// isn't this one ("Nov 14, 2025 at 9:41 PM").
 pub(crate) fn format_stamp(timestamp: &str) -> String {
     let Some(time) = local(timestamp) else { return String::new() };
+    stamp_on(time, Local::now().date_naive())
+}
+
+pub(super) fn stamp_on(time: chrono::DateTime<Local>, today: chrono::NaiveDate) -> String {
     let clock = time.format(time_format(false));
-    match (Local::now().date_naive() - time.date_naive()).num_days() {
+    match (today - time.date_naive()).num_days() {
         0 => clock.to_string(),
         1 => format!("Yesterday at {clock}"),
-        _ => format!("{} {clock}", time.format("%m/%d/%Y")),
+        _ if chrono::Datelike::year(&time) == chrono::Datelike::year(&today) => format!("{} at {clock}", time.format("%b %-d")),
+        _ => format!("{} at {clock}", time.format("%b %-d, %Y")),
     }
 }
 
