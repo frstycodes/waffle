@@ -855,8 +855,10 @@ mod tests {
         let now = Local::now();
         assert_eq!(format_stamp(&now.to_rfc3339()), clock(&now.to_rfc3339()));
         assert!(format_stamp(&(now - chrono::TimeDelta::days(1)).to_rfc3339()).starts_with("Yesterday at "));
-        let old = now - chrono::TimeDelta::days(30);
-        assert_eq!(format_stamp(&old.to_rfc3339()), format!("{} {}", old.format("%m/%d/%Y"), clock(&old.to_rfc3339())));
+        let at = |y, m, d| chrono::TimeZone::with_ymd_and_hms(&chrono::Local, y, m, d, 22, 28, 0).single().expect("a plain evening exists in every zone");
+        let today = at(2026, 12, 4).date_naive();
+        assert_eq!(format::stamp_on(at(2026, 12, 2), today), format!("Dec 2 at {}", at(2026, 12, 2).format(format::time_format(false))));
+        assert_eq!(format::stamp_on(at(2025, 12, 30), today), format!("Dec 30, 2025 at {}", at(2025, 12, 30).format(format::time_format(false))));
         assert!(!gutter_clock(&now.to_rfc3339()).contains('M'));
     }
 

@@ -316,15 +316,21 @@ pub(super) fn time_format(gutter: bool) -> &'static str {
     }
 }
 
-// Discord's cozy header stamp (its message timestamp calls the calendar formatter with "today as time"):
-// "9:41 PM" today, "Yesterday at 11:58 PM", else "11/14/2026 9:41 PM".
+// A message's header stamp: "9:41 PM" today and "Yesterday at 11:58 PM" as Discord has them; older ones name the
+// month in words instead of Discord's "11/14/2026 9:41 PM": "Nov 14 at 9:41 PM", with the year only once it
+// isn't this one ("Nov 14, 2025 at 9:41 PM").
 pub(crate) fn format_stamp(timestamp: &str) -> String {
     let Some(time) = local(timestamp) else { return String::new() };
+    stamp_on(time, Local::now().date_naive())
+}
+
+pub(super) fn stamp_on(time: chrono::DateTime<Local>, today: chrono::NaiveDate) -> String {
     let clock = time.format(time_format(false));
-    match (Local::now().date_naive() - time.date_naive()).num_days() {
+    match (today - time.date_naive()).num_days() {
         0 => clock.to_string(),
         1 => format!("Yesterday at {clock}"),
-        _ => format!("{} {clock}", time.format("%m/%d/%Y")),
+        _ if chrono::Datelike::year(&time) == chrono::Datelike::year(&today) => format!("{} at {clock}", time.format("%b %-d")),
+        _ => format!("{} at {clock}", time.format("%b %-d, %Y")),
     }
 }
 
