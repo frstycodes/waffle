@@ -166,7 +166,7 @@ pub(crate) fn call_line(message: &Message, call: &crate::discord::CallRecord, ct
     let sentence = match action {
         Some(label) => {
             let (this, channel_id) = (ctx.this.clone(), message.channel_id.clone());
-            let link = sentence.link(label).text_color(palette::accent_ink(cx)).on_click(move |_, _, cx| { cx.stop_propagation();
+            let link = sentence.link(label).on_click(move |_, _, cx| { cx.stop_propagation();
                 this.update(cx, |this, cx| this.answer_dm_call(&channel_id, cx)).ok();
             });
             sentence.text(" \u{2014} ").part(link)

@@ -33,6 +33,8 @@ const FOLD_AT: usize = 3;
 const POLL_TITLE_CHARS: usize = 50;
 // Space between a sentence's words; a piece glued to the one before it (a full stop after a name) pulls back by it.
 const WORD_GAP: f32 = 4.;
+// Twice a message row's padding: stacked notices' icons crowded each other at Discord's 2px.
+const NOTICE_PAD: f32 = 4.;
 
 // Discord's 13 welcome lines, around the joiner's name, picked by the message's timestamp.
 const JOIN_LINES: [(&str, &str); 13] = [
@@ -260,12 +262,13 @@ pub(crate) struct Sentence {
     parts: Vec<AnyElement>,
     trailing_space: bool,
     strong: Hsla,
+    link: Hsla,
 }
 
 impl Sentence {
     // `key` keeps the ids of its names and links apart from other sentences in the same row.
     pub(crate) fn new(key: &str, cx: &App) -> Self {
-        Sentence { key: key.to_owned(), parts: Vec::new(), trailing_space: false, strong: palette::strong(cx) }
+        Sentence { key: key.to_owned(), parts: Vec::new(), trailing_space: false, strong: palette::strong(cx), link: palette::link(cx) }
     }
 
     pub(crate) fn text(self, text: &str) -> Self {
@@ -286,7 +289,7 @@ impl Sentence {
 
     pub(crate) fn link(&self, label: impl Into<SharedString>) -> Stateful<Div> {
         let id = self.id("link");
-        div().id(SharedString::from(id)).cursor_pointer().font_weight(FontWeight::SEMIBOLD).text_color(self.strong).hover(|s| s.underline()).child(label.into())
+        div().id(SharedString::from(id)).cursor_pointer().font_weight(FontWeight::SEMIBOLD).text_color(self.link).hover(|s| s.underline()).child(label.into())
     }
 
     pub(crate) fn part(mut self, part: impl IntoElement) -> Self {
@@ -324,7 +327,7 @@ pub(crate) fn notice_line(id: &str, glyph: Glyph, ink: Hsla, sentence: Sentence,
         .id(SharedString::from(format!("msg-{id}")))
         .w_full()
         .px(px(chat::GUTTER))
-        .py(px(chat::ROW_PAD))
+        .py(px(NOTICE_PAD))
         .gap(px(chat::GUTTER))
         .text_size(ui::TEXT_MD)
         .child(ui::row().w(px(AVATAR)).h(ui::LINE_LEAD).flex_none().justify_center().child(Icon::new(glyph).size(ui::ICON_LG).text_color(ink)))
@@ -460,7 +463,7 @@ fn discovery_line(message: &Message, ctx: &Rc<RowContext>, cx: &mut App) -> AnyE
             let settings = match ctx.notices.server_settings.clone() {
                 Some(guild_id) => {
                     let this = ctx.this();
-                    let link = s.link("Server Settings").text_color(palette::accent_ink(cx)).on_click(move |_, window, cx| {
+                    let link = s.link("Server Settings").on_click(move |_, window, cx| {
                         cx.stop_propagation();
                         this.update(cx, |this, cx| this.open_server_settings(guild_id.clone(), window, cx)).ok();
                     });
@@ -537,7 +540,7 @@ fn fold_line(run: &[Message], ctx: &Rc<RowContext>, cx: &mut App) -> AnyElement 
     let open = ctx.notices.open_runs.contains(&first.id);
     let s = Sentence::new(&first.id, cx).name(&first.author, ctx).text(", ").name(&run[1].author, ctx).text(" and ");
     let (this, id) = (ctx.this(), first.id.clone());
-    let toggle = s.link(if others == 1 { "1 other".to_owned() } else { format!("{others} others") }).text_color(palette::accent_ink(cx)).on_click(move |_, _, cx| {
+    let toggle = s.link(if others == 1 { "1 other".to_owned() } else { format!("{others} others") }).on_click(move |_, _, cx| {
         cx.stop_propagation();
         this.update(cx, |this, cx| this.toggle_join_run(id.clone(), cx)).ok();
     });

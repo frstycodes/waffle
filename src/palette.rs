@@ -58,6 +58,8 @@ struct Tokens {
     idle: u32,
     info_ink: u32,
     warning_ink: u32,
+    // Web links in messages: a soft blue, apart from the honey accent that marks actions and selection.
+    link: u32,
     // The unfilled part of sliders, progress and switches; opaque so overlapping pieces never double up.
     track: u32,
     // Translucent fills over any surface: white in the dark theme, ink in the light one.
@@ -94,6 +96,7 @@ const DARK: Tokens = Tokens {
     idle: 0xF2B036,
     info_ink: 0x65B4E9,
     warning_ink: 0xF3B94C,
+    link: 0x6AABF1,
     track: 0x33353A,
     ink_wash: 0xFFFFFF,
     hover: 0.05,
@@ -128,6 +131,7 @@ const LIGHT: Tokens = Tokens {
     idle: 0xDA950B,
     info_ink: 0x0068A7,
     warning_ink: 0x975800,
+    link: 0x1F6BBF,
     track: 0xD1D4DA,
     ink_wash: 0x2B2E32,
     hover: 0.06,
@@ -366,7 +370,7 @@ pub fn apply(cx: &mut App) {
         theme.primary_foreground = on_accent();
         theme.ring = hex(t.accent_ink);
         theme.selection = accent().opacity(0.3);
-        theme.link = hex(t.accent_ink);
+        theme.link = hex(t.link);
         theme.link_hover = theme.link;
         theme.danger = danger();
         theme.danger_hover = danger_hover();
@@ -666,6 +670,10 @@ pub fn accent_ink(cx: &App) -> Hsla {
     hex(tokens(cx).accent_ink)
 }
 
+pub fn link(cx: &App) -> Hsla {
+    hex(tokens(cx).link)
+}
+
 pub fn positive_ink(cx: &App) -> Hsla {
     hex(tokens(cx).online_ink)
 }
@@ -811,7 +819,7 @@ mod tests {
                     assert!(ratio >= 4.5, "{ink:06X} on {surface:06X} is {ratio:.2}:1");
                 }
             }
-            for ink in [t.accent_ink, t.online_ink, t.streaming_ink, t.danger_ink, t.info_ink, t.warning_ink] {
+            for ink in [t.accent_ink, t.online_ink, t.streaming_ink, t.danger_ink, t.info_ink, t.warning_ink, t.link] {
                 for surface in [t.sidebar, t.page, t.raised] {
                     let ratio = contrast(ink, surface);
                     assert!(ratio >= 4.5, "{ink:06X} on {surface:06X} is {ratio:.2}:1");
