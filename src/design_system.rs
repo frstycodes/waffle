@@ -9,6 +9,7 @@ mod colour;
 mod dialogs;
 mod display;
 mod edges;
+mod feed_cards;
 mod flows;
 mod foundations;
 mod guidance;
@@ -271,6 +272,7 @@ impl DesignSystem {
             Page::DropdownMenu => overlays::menu_frames(cx),
             Page::Popover => overlays::popover_frames(cx),
             Page::HoverCard => overlays::hover_card_frames(window, cx),
+            Page::FeedCard => feed_cards::feed_card_frames(window, cx),
             Page::Pip => pip_stack::pip_stack_frames(&self.pip_stack, cx).into_iter().chain(players::pip_frames(window, cx)).collect(),
             Page::Dialog => vec![variants(self.dialogs(window, cx).into_any_element())],
             Page::Sonner => overlays::toast_frames(cx),

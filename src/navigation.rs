@@ -18,6 +18,7 @@ impl Waffle {
         self.guild_page = None;
         self.refresh_stream_previews(cx);
         self.request_channel_info();
+        self.request_feed_authors(cx);
         let remembered = self.last_channel.get(&guild_id).cloned();
         // In sidebar order, and only channels we can open (Discord also lists hidden ones).
         let channels: Vec<Channel> = match &guild_id {
@@ -135,6 +136,7 @@ impl Waffle {
         if self.unread_marker.is_none() {
             self.ack_open(cx);
         }
+        self.ack_once_shown(cx);
         // lint-allow(global-notify): opening a channel changes the channel list, the feed, the composer and the panel together
         cx.notify();
     }
@@ -203,7 +205,8 @@ impl Waffle {
         };
         let newest = fetched.last().map(|m| order(&m.id)).unwrap_or(0);
         let kept: Vec<Message> = feed.messages.iter().filter(|m| m.state != SendState::Sent || order(&m.id) > newest).cloned().collect();
-        let unchanged = kept.is_empty() && feed.loaded && feed.messages.len() == fetched.len();
+        let same_newest = feed.messages.last().map(|m| &m.id) == fetched.last().map(|m| &m.id);
+        let unchanged = kept.is_empty() && feed.loaded && feed.messages.len() == fetched.len() && same_newest;
         let reached_start = feed.has_more && fetched.len() < 50;
         feed.has_more = fetched.len() == 50;
         feed.messages = Arc::new(fetched.into_iter().chain(kept).collect());
@@ -218,11 +221,14 @@ impl Waffle {
                 self.scroll_to_anchor(anchor);
             }
             self.scroll_to_first_unread();
-            // Tried once the messages are in: a first unread that never loads mustn't hold off reading.
-            self.unread_scroll_pending = false;
         } else if is_open && reached_start {
             // The first row now carries the DM's start header.
             self.list.remeasure_items(0..1.min(count));
+        }
+        if is_open {
+            // Tried once the messages are in: a first unread that never loads mustn't hold off reading.
+            self.unread_scroll_pending = false;
+            self.ack_once_shown(cx);
         }
         self.request_missing_roles(authors, cx);
         if self.pending_jump.as_ref().is_some_and(|(channel, _)| channel == channel_id)
@@ -380,7 +386,32 @@ impl Waffle {
         read.last_read = last;
         read.mentions = 0;
         client.ack_soon(&channel.id, &last.to_string(), mentioned);
-        let _ = cx;
+        // The channel list's unread pill and the feed's unread bar both go.
+        self.redraw(part::Column::Nav, cx);
+        self.redraw_main(cx);
+    }
+    // Reads the open channel once its feed is laid out with the newest message in view. The list's scroll handler
+    // runs only on a wheel or drag, so a feed that opens at the bottom, or fits without scrolling, needs this.
+    pub(crate) fn ack_once_shown(&mut self, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        // Two hops: next-frame callbacks run before that frame draws, so only the second sees the new rows laid out.
+        let _ = self.main_window.update(cx, |_, window, _| {
+            window.on_next_frame(move |window, _| {
+                window.on_next_frame(move |_, cx| {
+                    this.update(cx, |this, cx| this.ack_if_newest_shown(cx)).ok();
+                });
+            });
+        });
+    }
+    fn ack_if_newest_shown(&mut self, cx: &mut Context<Self>) {
+        let Some(newest) = self.list.item_count().checked_sub(1) else { return };
+        let Some(below) = self.list.item_is_below_viewport(newest) else { return };
+        // A jump to the first unread moves the list without a scroll event, so this is also where it learns it's away.
+        if self.scrolled_up != below {
+            self.scrolled_up = below;
+            self.redraw_main(cx);
+        }
+        self.ack_open(cx);
     }
     pub(crate) fn open_pins(&mut self, cx: &mut Context<Self>) {
         let (Some(client), Some(channel)) = (self.client.clone(), self.channel.clone()) else { return };

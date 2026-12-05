@@ -129,9 +129,11 @@ impl DesignSystem {
                 cx.notify();
             }))
         }));
+        let sizes = row().children([(ui::ToggleSize::Sm, "Sm"), (ui::ToggleSize::Default, "Default"), (ui::ToggleSize::Lg, "Lg")].into_iter().enumerate().map(|(i, (size, name))| ui::Toggle::new(("chip-size", i)).size(size).pressed(i == 0).icon(Glyph::At).child(name)));
         let removable = row().child(ui::Toggle::new("ds-chip-x").pressed(false).child("Mira").removable(|_, _, _| {})).child(ui::Toggle::new("ds-chip-plain").pressed(true).child("No icon"));
         vec![
             variant("Toggle / State", "A filter or toggle: pressed takes the accent tint and a half-accent edge. Click to toggle.", ui::col().gap_4().child(toggles), cx),
+            variant("Toggle / Sizes", "Sm 24 for filters in a popover (the Inbox's), default 30, Lg 36 beside default buttons.", ui::col().child(sizes), cx),
             variant("Toggle / Removable", "The × takes the chip away, in the chip's own ink.", ui::col().child(removable), cx),
         ]
     }

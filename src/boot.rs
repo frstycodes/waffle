@@ -247,7 +247,7 @@ impl Waffle {
             stream_card_bounds: Rc::default(),
             stream_tunnel: ui::Tunnel::default(),
             stream_hold: None,
-            activity_feed: Vec::new(),
+            activity_feed: Default::default(),
             watch_on_connect: None,
             window_active: true,
             window_hidden_since: None,

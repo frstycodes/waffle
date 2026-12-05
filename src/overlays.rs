@@ -39,8 +39,6 @@ const INBOX_MAX_HEIGHT: f32 = 560.;
 const PINS_MAX_HEIGHT: f32 = 500.;
 // The pins popover opens this far right of the click, so its corner sits by the header's pin button.
 const PINS_NUDGE: f32 = 16.;
-// How far a mention card's actions reach past the author row, so their buttons don't stretch it.
-const ACTION_BLEED: f32 = 3.;
 // The emoji picker's glyph size, and the foot that names the hovered emoji.
 const EMOJI_GLYPH: f32 = 26.;
 const EMOJI_FOOT_HEIGHT: f32 = 52.;
@@ -134,6 +132,8 @@ impl Waffle {
         let text_viewer = self.text_files.borrow_mut().viewer.take().is_some();
         let open = text_viewer
             | self.role_popout.close()
+            | self.dismiss_feed_popout(cx)
+            | self.dismiss_activity_about()
             | self.close_profile_card()
             | std::mem::take(&mut self.status_menu)
             | self.status_editor.take().is_some()
@@ -166,6 +166,8 @@ impl Waffle {
         let mut out = Vec::new();
         // Under the profile, which its rows open.
         out.extend(self.role_popout_overlay(window, cx));
+        out.extend(self.feed_popout_overlay(window, cx));
+        out.extend(self.activity_about_overlay(window, cx));
         out.extend(self.profile_overlay(window, cx));
         out.extend(self.text_viewer_overlay(window, cx));
         out.extend(self.status_menu_overlay(cx));
@@ -197,6 +199,7 @@ impl Waffle {
             return None;
         }
         const PREVIEW: usize = 6;
+        let scroll = window.use_keyed_state("inbox-scroll", cx, |_, _| ScrollHandle::new()).read(cx).clone();
         let more = self.inbox_tab == crate::inbox::InboxTab::Mentions && matches!(&self.inbox, Some(Some(Ok(list))) if list.len() > PREVIEW);
         let see_all = ui::Button::new("inbox-see-all").variant(ui::ButtonVariant::Secondary)
             .w_full()
@@ -213,9 +216,11 @@ impl Waffle {
                         .w(px(LIST_POPOVER_WIDTH))
                         .max_h(px(INBOX_MAX_HEIGHT.min(crate::ui::room_above(window, f32::from(self.user_panel_clearance()) + 4.))))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(div().px_3().pt_2().pb_2().child(self.inbox_head(true, window, cx)))
-                        .child(div().id("inbox-list").flex_shrink(1.).min_h_0().overflow_y_scroll().px_3().pb_3().child(self.inbox_body(Some(PREVIEW), cx)))
-                        .child(div().px_3().pb_3().child(see_all)),
+                        // As the pins popover: the head lines up with the cards' content, the cards and the foot sit the
+                        // surface's own inset from its edge.
+                        .child(div().px_3().pt_1p5().pb_2().child(self.inbox_head(true, window, cx)))
+                        .child(ui::ScrollArea::faded(div().id("inbox-list").child(self.inbox_body(Some(PREVIEW), cx)), &scroll, crate::ui::theme::popover(cx)).flex_shrink(1.).min_h_0())
+                        .child(div().pt_1p5().child(see_all)),
                 )
                 .into_any_element(),
         )
@@ -236,13 +241,13 @@ impl Waffle {
                 let ctx = self.row_context_everywhere(&shown, 380., cx);
                 // The demo shows the first card as hovered, its actions up.
                 let demo = cfg!(debug_assertions) && std::env::var("WAFFLE_DEMO").as_deref() == Ok("inbox-mark-read");
-                ui::col().gap_2().children(shown.iter().enumerate().map(|(i, m)| self.mention_card(m, &ctx, demo && i == 0, cx))).into_any_element()
+                ui::col().gap_1p5().children(shown.iter().enumerate().map(|(i, m)| self.mention_card(m, &ctx, demo && i == 0, cx))).into_any_element()
             }
         }
     }
 
-    // A mention, opening its message on click; on hover Jump and Discord's checkmark, Mark As Read, sit in a
-    // slot of their own beside the author.
+    // A mention, opening its message on click; on hover Jump and Discord's checkmark, Mark As Read, show in a
+    // slot held for them at the end of its head.
     fn mention_card(&self, m: &Message, ctx: &std::rc::Rc<crate::chat::RowContext>, revealed: bool, cx: &mut Context<Self>) -> ui::Control {
         let place = match self.place_of(m.guild_id.as_deref(), &m.channel_id) {
             Some((Some(guild_id), channel)) => self.guilds.iter().find(|g| g.id == guild_id).map(|g| format!("#{} · {}", channel.name, g.name)).unwrap_or_default(),
@@ -264,18 +269,15 @@ impl Waffle {
             cx.stop_propagation();
             this.mark_mention_read(message_id.clone(), cx);
         }));
-        // lint-allow(raw-margin): the 30px buttons reach past the 24px author row so they don't stretch it, which padding can't do.
-        let actions = ui::row().flex_none().my(px(-ACTION_BLEED)).gap_0p5().child(jump).child(read);
+        let actions = ui::row().flex_none().gap_1().child(jump).child(read);
         let actions = if revealed { actions } else { actions.opacity(0.).group_hover(group.clone(), |s| s.opacity(1.)) };
-        let author = ui::row().gap_2().child(ui::Avatar::new(m.author.avatar.clone(), 24.)).child(ui::line(m.author.name.clone()).flex_1().font_weight(FontWeight::NORMAL)).child(actions);
         ui::Card::interactive(group.clone(), cx)
             .group(group)
             .stacked()
-            .squircle(RADIUS_XS)
-            .gap_1()
-            .child(div().text_size(ui::TEXT_XS).text_color(cx.theme().muted_foreground).child(place))
-            .child(author)
-            .child(div().text_size(ui::TEXT_SM).line_clamp(3).children(crate::chat::content(m, ctx, cx)))
+            .squircle(RADIUS_MD)
+            .gap_2()
+            .child(ui::line(place).text_size(ui::TEXT_XS).text_color(palette::faint(cx)))
+            .child(crate::chat::card_hit(m, ctx, actions, cx))
             .on_click(cx.listener(move |this, _, window, cx| open(this, window, cx)))
     }
 
@@ -408,18 +410,18 @@ impl Waffle {
                 }
                 let ctx = self.row_context(list, None, false, PIN_COLUMN, cx);
                 let pins: std::rc::Rc<[Message]> = list.iter().cloned().collect();
-                let rows = gpui_kit::list(self.pins_list.clone(), move |ix, _, cx| div().pb_2().child(pin_card(&pins[ix], &ctx, cx)).into_any_element())
+                let rows = gpui_kit::list(self.pins_list.clone(), move |ix, _, cx| div().pb_1p5().child(pin_card(&pins[ix], &ctx, cx)).into_any_element())
                     .with_sizing_behavior(gpui_kit::ListSizingBehavior::Infer)
-                    .max_h(px(PINS_MAX_HEIGHT))
-                    .px_3();
-                div().relative().child(rows).child(gpui_kit::component::scroll::Scrollbar::vertical(&self.pins_list)).into_any_element()
+                    .max_h(px(PINS_MAX_HEIGHT));
+                ui::ScrollArea::faded_list(rows, &self.pins_list, crate::ui::theme::popover(cx)).into_any_element()
             }
         };
         let card = crate::ui::PopoverContent::new(cx)
             .id("pins")
             .w(px(LIST_POPOVER_WIDTH))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(ui::row().px_4().py_3().gap_2().child(Icon::new(Glyph::Pin).size(ui::ICON_XL)).child(div().font_weight(FontWeight::SEMIBOLD).child("Pinned Messages")))
+                        // The title lines up with the cards' content; the cards sit the surface's own inset from its edge, concentric with it.
+            .child(ui::row().px_3().pt_1p5().pb_2().gap_2().child(Icon::new(Glyph::Pin).size(ui::ICON_LG)).child(div().font_weight(FontWeight::SEMIBOLD).child("Pinned Messages")))
             .child(body);
         // Under the header's pin button: its top-right corner just right of the click, kept in the window.
         let at = point(self.popover_at.x + px(PINS_NUDGE), px(crate::layout::HEADER_HEIGHT - 2.));
@@ -431,19 +433,20 @@ impl Waffle {
 // What someone's up to, as the popout's status line says it.
 // A full-window catcher: clicking outside the floating surface closes it.
 /// A popover placed with one corner at `at` (in window coordinates), shifted to stay 8px inside the window.
-// The mention cards' shape while they load: the place line, avatar and name, two lines of text.
+// The mention cards' shape while they load: the place line, the face beside name and date, a line of text.
 fn mention_skeletons(cx: &App) -> AnyElement {
     let card = |i: usize, widths: (f32, f32, f32)| {
+        let who = ui::col().gap_1p5().child(ui::Skeleton::new(("mention-skel-name", i)).radius(RADIUS_XS).h_3().w(px(widths.1))).child(ui::Skeleton::new(("mention-skel-date", i)).radius(RADIUS_XS).h_2p5().w_16());
         ui::col()
             .p_3()
-            .squircle(RADIUS_XS)
+            .squircle(RADIUS_MD)
             .bg(palette::surface(palette::Level::Raised, cx))
             .gap_2()
             .child(ui::Skeleton::new(("mention-skel-place", i)).radius(RADIUS_XS).h_2p5().w(px(widths.0)))
-            .child(ui::row().gap_2().child(ui::Skeleton::circle(("mention-skel-avatar", i), 24.)).child(ui::Skeleton::new(("mention-skel-name", i)).radius(RADIUS_XS).h_3().w(px(widths.1))))
+            .child(ui::row().gap_2p5().child(ui::Skeleton::circle(("mention-skel-avatar", i), ui::AVATAR_LG)).child(who))
             .child(ui::Skeleton::new(("mention-skel-text", i)).radius(RADIUS_XS).h_3().w(gpui_kit::relative(widths.2)))
     };
-    ui::col().gap_2().child(card(0, (140., 90., 0.85))).child(card(1, (110., 70., 0.6))).child(card(2, (160., 100., 0.75))).into_any_element()
+    ui::col().gap_1p5().child(card(0, (140., 90., 0.85))).child(card(1, (110., 70., 0.6))).child(card(2, (160., 100., 0.75))).into_any_element()
 }
 
 // A picker's floating card: the overlay surface, rounded and shadowed, its content laid out top to bottom.
@@ -487,11 +490,11 @@ fn pass_through_dismiss(id: &'static str, cx: &mut Context<Waffle>) -> gpui_kit:
     }))
 }
 
-// Search's hit column less the pin card's Jump and Unpin slot.
-const PIN_COLUMN: f32 = crate::search_results::HIT_COLUMN - 100.;
+// The width a pin's message gets: the popover less its inset and the card's padding.
+const PIN_COLUMN: f32 = LIST_POPOVER_WIDTH - 2. * ui::SURFACE_INSET - 24.;
 
-// A pin, with Jump and Unpin at its top right on hover, as Discord's, in a slot of their own so the head never
-// runs under them. Unpin asks first unless Shift is held.
+// A pin card: Jump and Unpin hold a slot at the end of its head and show on hover, so the name never runs under
+// them. Unpin asks first unless Shift is held.
 fn pin_card(m: &Message, ctx: &std::rc::Rc<crate::chat::RowContext>, cx: &mut App) -> AnyElement {
     let group = SharedString::from(format!("pin-{}", m.id));
     let (this, id) = (ctx.this(), m.id.clone());
@@ -506,20 +509,8 @@ fn pin_card(m: &Message, ctx: &std::rc::Rc<crate::chat::RowContext>, cx: &mut Ap
     let unpin = ui::Button::new(SharedString::from(format!("pin-unpin-{}", m.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Unpin").on_click(move |_, window, cx| {
         this.update(cx, |this, cx| this.run_message_action(crate::message_menu::MessageAction::Pin, &pinned, false, window, cx)).ok();
     });
-    ui::row()
-        .id(group.clone())
-        .group(group.clone())
-        .items_start()
-        .gap_2()
-        .p_3()
-        .squircle(RADIUS_MD)
-        .bg(palette::surface(palette::Level::Page, cx))
-        .border_1()
-        .border_color(palette::line(cx))
-        .child(crate::chat::search_hit(m, ctx, cx).flex_1().min_w_0())
-        // lint-allow(raw-margin): the actions pull into the card's corner past its padding, which padding can't do.
-        .child(ui::row().items_stretch().flex_none().mt_neg_1().mr_neg_1().gap_1().opacity(0.).group_hover(group, |s| s.opacity(1.)).child(jump).child(unpin))
-        .into_any_element()
+    let actions = ui::row().flex_none().gap_1().opacity(0.).group_hover(group.clone(), |s| s.opacity(1.)).child(jump).child(unpin);
+    div().id(group.clone()).group(group).p_3().squircle(RADIUS_MD).bg(palette::surface(palette::Level::Page, cx)).child(crate::chat::card_hit(m, ctx, actions, cx)).into_any_element()
 }
 
 #[cfg(test)]

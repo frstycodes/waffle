@@ -270,6 +270,7 @@ pub(super) fn identify(token: &str) -> String {
 
 pub(super) fn dispatch(kind: &str, d: &Value) -> Option<Event> {
     let s = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+    super::call_log::note(kind, d);
     match kind {
         "READY" => Some(Event::Ready(Box::new(parse_ready(d)))),
         "USER_SETTINGS_UPDATE" => Some(Event::UserSettings(d.clone())),

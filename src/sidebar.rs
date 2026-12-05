@@ -28,7 +28,7 @@ mod preview;
 mod rail;
 mod tiles;
 mod voice;
-pub(crate) use voice::voice_mark_for;
+pub(crate) use voice::{VoiceMark, voice_mark_for, voice_marks};
 use preview::ServerPreview;
 // What the rest of the app reaches through `crate::sidebar`, and what the parts below share.
 pub(crate) use channels::*;

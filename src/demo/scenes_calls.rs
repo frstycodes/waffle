@@ -60,21 +60,21 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
             waffle.open_home(cx);
         }
         "activity" | "activity-all" => {
-            let ago = |hours: i64| chrono::Utc::now().timestamp_millis() - hours * 3_600_000;
-            let entry = |author: &str, kind, title: &str, image: Option<&str>, live, at, streak_days| crate::discord::FeedEntry { author_id: author.into(), kind, title: title.into(), image: image.map(Into::into), app_id: None, live, at, streak_days };
-            let game = |author: &str, (name, app_id): (&str, &str), at, streak_days| crate::discord::FeedEntry { app_id: Some(app_id.into()), ..entry(author, ActivityKind::Playing, name, None, false, at, streak_days) };
+            use crate::discord::{FeedEntry, FeedKind, Traits};
+            let now = chrono::Utc::now().timestamp_millis();
+            let entry = |id: &str, author: &str, kind, title: &str, hours: i64, traits| FeedEntry { id: id.into(), author_id: author.into(), participants: vec![author.into()], kind, title: title.into(), made: now - hours * 3_600_000, traits, ..Default::default() };
+            let game = |id, author, (name, app_id): (&str, &str), hours, traits| FeedEntry { app_id: Some(app_id.into()), ..entry(id, author, FeedKind::PlayedGame, name, hours, traits) };
             demo_games(waffle, cx);
-            waffle.activity_feed = vec![
-                game("12582912", HADES, ago(26), Some(6)),
-                entry("16777216", ActivityKind::Listening, "Too Sweet", Some("demo/banner.png"), true, ago(0), None),
+            waffle.activity_feed.entries = vec![
+                // Live: the timer counts up from the status Apex's player set.
+                game("a1", "12582912", APEX, 0, Traits { live: true, ..Default::default() }),
+                game("a2", "8388608", HADES, 26, Traits { streak_days: Some(6), first_time: true, ..Default::default() }),
+                FeedEntry { image: Some("demo/banner.png".into()), episode: Some("Season 1, Episode 12".into()), ..entry("a3", "4194304", FeedKind::WatchedMedia, "Frieren: Beyond Journey's End", 3, Traits::default()) },
+                game("a4", "25165824", FACTORIO, 2, Traits { marathon: true, duration_secs: Some(6 * 3600), trending: true, ..Default::default() }),
                 // No application: the card keeps its placeholder art.
-                entry("8388608", ActivityKind::Playing, "The Legend of Heroes: Trails through Daybreak II", None, false, ago(30), None),
-                game("25165824", FACTORIO, ago(2), None),
-                entry("4194304", ActivityKind::Watching, "Frieren: Beyond Journey's End", Some("demo/banner.png"), false, ago(3), None),
+                entry("a5", "16777216", FeedKind::PlayedGame, "The Legend of Heroes: Trails through Daybreak II", 30, Traits::default()),
             ];
-            if scene == "activity-all" {
-                waffle.right_panel = crate::RightPanel::Activity;
-            }
+            waffle.activity_feed.expanded = scene == "activity-all";
         }
         // Unread DMs stack under Home on the rail: Wren with one message, a group-less second with 12.
         "rail-dms" => {
@@ -197,7 +197,7 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         "user-menu" => {
             demo_call(waffle);
             waffle.call_view = false;
-            waffle.voice_user_menu("8388608", demo_at(300., 160.), cx);
+            waffle.voice_user_menu("8388608", None, demo_at(300., 160.), cx);
         }
         "server-menu" => waffle.open_server_menu("1".into(), demo_at(60., 130.), false, cx),
         // Move server is entry 14 (the header and separators count); Folder is its first child.

@@ -290,8 +290,11 @@ impl Waffle {
     }
 
     // Right-click on anyone in voice opens Discord's server user menu with its voice items.
-    pub(crate) fn voice_user_menu(&mut self, user_id: &str, at: Point<Pixels>, cx: &mut Context<Self>) {
-        let (guild_id, user) = self.voice_user(user_id, cx);
+    // `guild_id` is the server whose voice list they were clicked in, else the call's: someone in voice in two
+    // servers (two sessions) is moderated where they were clicked.
+    pub(crate) fn voice_user_menu(&mut self, user_id: &str, guild_id: Option<&str>, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let guild_id = guild_id.map(str::to_owned).or_else(|| self.call.as_ref().and_then(|c| c.guild_id.clone()));
+        let user = self.voice_user(user_id, cx);
         // Anyone in voice, server or DM call, gets Discord's voice items (volume, local mute).
         let surface = crate::user_menu::Surface::ServerVoice;
         self.open_user_menu(user, guild_id, surface, at, cx);
@@ -299,26 +302,24 @@ impl Waffle {
 
     // Clicking someone in voice opens their profile, as the member list does.
     pub(crate) fn open_voice_profile(&mut self, user_id: &str, at: Point<Pixels>, cx: &mut Context<Self>) {
-        let (_, user) = self.voice_user(user_id, cx);
+        let user = self.voice_user(user_id, cx);
         self.open_profile(user, at, cx);
     }
 
     pub(crate) fn open_voice_full_profile(&mut self, user_id: &str, cx: &mut Context<Self>) {
-        let (_, user) = self.voice_user(user_id, cx);
+        let user = self.voice_user(user_id, cx);
         self.open_full_profile(user, crate::profile::FullTab::Activity, cx);
     }
 
-    // Who someone in voice is, and the server they're in voice in (else the call's).
-    pub(super) fn voice_user(&self, user_id: &str, cx: &gpui_kit::App) -> (Option<String>, User) {
-        let found = self.guilds.iter().find_map(|g| g.voice_states.iter().find(|v| v.user_id == user_id).map(|v| (g.id.clone(), v.user.clone())));
-        let guild_id = found.as_ref().map(|(g, _)| g.clone()).or_else(|| self.call.as_ref().and_then(|c| c.guild_id.clone()));
-        let user = found.and_then(|(_, u)| u).unwrap_or_else(|| User {
+    // Who someone in voice is, from whichever server's voice list knows them.
+    pub(super) fn voice_user(&self, user_id: &str, cx: &gpui_kit::App) -> User {
+        let found = self.guilds.iter().find_map(|g| g.voice_states.iter().find_map(|v| (v.user_id == user_id).then(|| v.user.clone()).flatten()));
+        found.unwrap_or_else(|| User {
             id: user_id.to_owned(),
             name: self.user_name(user_id, cx),
             avatar: discord::avatar_url(user_id, None),
             ..Default::default()
-        });
-        (guild_id, user)
+        })
     }
 
     pub(crate) fn set_user_volume(&mut self, user_id: &str, volume: f32, cx: &mut Context<Self>) {

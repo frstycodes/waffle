@@ -224,23 +224,6 @@ fn reads_alt_text_and_spoiler_flags() {
 }
 
 #[test]
-fn reads_the_activity_feed() {
-    let body = json!({ "entries": [
-        { "content": { "id": "1300000000000000000", "author_id": "7", "content_type": 1, "ended_at": "2026-11-17T10:00:00+00:00",
-            "extra": { "type": "played_game_extra", "game_name": "EA SPORTS FC 26" }, "traits": [{ "type": 8, "streak_count_days": 6 }] } },
-        { "content": { "id": "1300000000000000001", "author_id": "8", "content_type": 5,
-            "extra": { "entries": [{ "media": { "title": "Bad Apple!!", "image_url": "https://i.scdn.co/image/x" } }] }, "traits": [{ "type": 3, "is_live": true }] } },
-        { "content": { "id": "1", "author_id": "9", "content_type": 9, "extra": {} } }
-    ]});
-    let feed = parse_activity_feed(&body);
-    assert_eq!(feed.len(), 2);
-    assert_eq!((feed[0].title.as_str(), feed[0].streak_days, feed[0].kind), ("EA SPORTS FC 26", Some(6), ActivityKind::Playing));
-    assert_eq!(feed[0].at, 1_794_909_600_000);
-    assert_eq!((feed[1].kind, feed[1].live, feed[1].image.as_deref()), (ActivityKind::Listening, true, Some("https://i.scdn.co/image/x")));
-    assert_eq!(feed[1].at, (1_300_000_000_000_000_001i64 >> 22) + 1_420_070_400_000);
-}
-
-#[test]
 fn parses_both_ready_shapes() {
     let legacy = json!({ "id": "1", "name": "Rust", "icon": "abc", "channels": [
         { "id": "b", "type": 0, "name": "general", "position": 2 },

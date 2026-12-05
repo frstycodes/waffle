@@ -23,6 +23,7 @@ _Spacing: gpui's scale (gap_2, p_1p5, mt_3 … see ui/tokens.rs). Sizes: a ui to
 _Floating surface: ui::Popover::floating / ui::Popover::floating_at. They occlude, so nothing under them takes the pointer._
 
 - `src/activities.rs` — drawn in its own place; its elements take the pointer themselves
+- `src/activity_feed/popout.rs` — placed beside the card, inside the pinned backdrop when there is one; floating_at can't take the backdrop.
 - `src/announcements.rs` — placed inside the overlay backdrop, which already occludes; the card occludes itself.
 - `src/audio_player/view.rs` — rises from its bottom-left at the parent's position, which floating/floating_at can't express; the card occludes itself.
 - `src/chat.rs` — hangs at absolute offsets from the field, not anchored; the card occludes itself.
@@ -221,7 +222,6 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/overlays/read.rs` — the unread marks draw in the rail, the channel list and the chat
 - `src/overlays/read.rs` — the unread marks draw in the rail, the channel list and the chat
 - `src/overlays/read.rs` — the unread marks draw in the rail, the channel list and the chat
-- `src/panel.rs` — the panel's width and header follow which panel is open
 - `src/panel.rs` — the panel's width and header follow which panel is open
 - `src/part.rs` — no overlay view exists yet
 - `src/part.rs` — notifies an overlay view alone
@@ -603,8 +603,6 @@ _Space between siblings is the parent's gap (gap_*, gap_x_*, gap_y_*) on a ui::r
 - `src/joining/rows.rs` — spaces the card from the neighbouring channel rows, whose list (sidebar.rs) owns no gap
 - `src/joining/rules.rs` — optical 1px lift that centres the number on the rule's first line
 - `src/link_preview.rs` — the gap under the message text, whose parent is the feed row in chat.rs outside this module
-- `src/overlays.rs` — the 30px buttons reach past the 24px author row so they don't stretch it, which padding can't do.
-- `src/overlays.rs` — the actions pull into the card's corner past its padding, which padding can't do.
 - `src/profile.rs` — the avatar row pulls up over the banner's foot, which padding can't do.
 - `src/profile/full.rs` — the avatar pulls up over the banner's foot by half its size, which padding can't do.
 - `src/report.rs` — a negative margin lets the row's hover fill reach the dialog's text edge, which ui::pick_row has no option for
@@ -625,7 +623,6 @@ _Space between siblings is the parent's gap (gap_*, gap_x_*, gap_y_*) on a ui::r
 - `src/status_menu.rs` — the avatar row pulls up over the banner's foot, which padding can't do.
 - `src/system_message.rs` — optical, sets the time 2px clear of the sentence beyond the row's word gap
 - `src/system_message.rs` — pulls a glued word back over the row's gap_x, which a gap can't take away from one child
-- `src/system_message.rs` — the gap between groups is the reader's setting, and rows are list items with no parent gap to carry it
 - `src/system_message/automod.rs` — optical, lines the shield's top with the name's cap height
 
 ## custom-component
@@ -716,6 +713,7 @@ _A notify in a pointer-move, hover or scroll handler, or a timer loop, runs doze
 
 - `src/demo/scenes_calls.rs` — one step per 1.5 s, and each step changes a rail unread badge
 - `src/forum/composer.rs` — ticks once a second only while a post slowmode runs down, redrawing the dialog's clock, and stops when it ends
+- `src/ui/elapsed.rs` — the label is whole seconds, so it changes on every tick; the view is just this text.
 
 ## endless-animation
 
@@ -749,6 +747,9 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/activities/bridge.rs` — a one-shot send that ends when the request returns, holding a WeakEntity
 - `src/activities/bridge.rs` — a one-shot upload that ends when the request returns, holding a WeakEntity
 - `src/activities/invite.rs` — a one-shot icon load that ends when it returns, holding a WeakEntity
+- `src/activity_feed/popout.rs` — ends when the send returns, and holds only a WeakEntity.
+- `src/activity_feed/popout.rs` — the subscription lives as long as the field, dropped with the popout.
+- `src/activity_feed/popout.rs` — two requests that end when they return, holding only a WeakEntity.
 - `src/activity_frame.rs` — a one-shot turn of the main thread that ends when it runs, holding no entity
 - `src/activity_launcher.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
 - `src/announcements.rs` — ends itself once its request resolves, and holds only a weak handle
@@ -907,7 +908,6 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/notify.rs` — ends when Waffle is dropped (the update fails) or the click channel closes.
 - `src/overlays.rs` — ends when the DM request returns, and holds only a WeakEntity.
 - `src/overlays/read.rs` — ends when Discord answers the delete, and holds only a WeakEntity.
-- `src/panel.rs` — ends when the feed request returns, and holds only a WeakEntity.
 - `src/poll.rs` — one send: ends when the request returns, or when Waffle is dropped
 - `src/poll.rs` — the subscription ends when the input or Waffle is dropped
 - `src/profile.rs` — ends itself when the card closes, and holds only a WeakEntity.
@@ -1040,6 +1040,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/go_live.rs` — one per shareable screen or window, a few dozen at most, dropped with the picker
 - `src/images.rs` — one weak handle per image cache, one for each part of the window that draws apart, a handful at most
 - `src/joining/mod.rs` — one entry per joined server, a few dozen at most
+- `src/joining/mod.rs` — parsed whole from one response, a server guide holds five actions at most
 - `src/joining/onboarding.rs` — the ids of one server's onboarding questions, a dozen at most
 - `src/link_preview.rs` — a borrow of the open server's channel names, which this struct never grows
 - `src/main.rs` — one colour per person seen in a call, a few dozen at most
@@ -1068,6 +1069,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/search.rs` — the filters of one parsed query, a handful at most, dropped with the query
 - `src/search.rs` — the tokens of one parsed query that named no filter, a handful at most, dropped with the query
 - `src/search_results.rs` — the filters of one search query, a handful at most, replaced with each new search
+- `src/server_settings/api.rs` — parsed whole from one rule, one per action type (block, alert, timeout)
 - `src/server_settings/audit.rs` — one fetched page of at most 50 entries, replaced by the next fetch
 - `src/server_settings/audit.rs` — the changes of one audit entry, a handful at most
 - `src/server_settings/lists.rs` — pages of 50 loaded on demand while the window is open, dropped when it closes

@@ -322,9 +322,12 @@ impl Client {
     }
 
     /// The member list's Activity feed: everyone this account knows, not one server's; the panel keeps
-    /// the entries whose author is in the open server.
-    pub async fn activity_feed(&self) -> Result<Vec<FeedEntry>, String> {
-        let body = self.run(self.request(crate::discord::Method::GET, "/content-inventory/users/@me")).await?;
+    /// the entries whose author is in the open server. `refresh_token` is the last answer's and `feature=inbox`
+    /// what Discord's own client sends for this feed.
+    pub async fn activity_feed(&self, refresh_token: Option<&str>) -> Result<Feed, String> {
+        let mut query = vec![("for_game_profile", "false"), ("feature", "inbox")];
+        query.extend(refresh_token.map(|t| ("refresh_token", t)));
+        let body = self.run(self.request(crate::discord::Method::GET, "/content-inventory/users/@me").query(&query)).await?;
         Ok(parse_activity_feed(&body))
     }
 

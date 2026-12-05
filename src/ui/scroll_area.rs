@@ -22,5 +22,10 @@ impl ScrollArea {
     pub fn faded(list: Stateful<Div>, scroll: &gpui_kit::ScrollHandle, fill: Hsla) -> Div {
         super::scroll_fade(list, scroll, fill)
     }
+
+    /// `faded` for a virtualized `list` on `state`: the edges fade into `fill` wherever there is more to scroll to.
+    pub fn faded_list(list: impl IntoElement, state: &gpui_kit::ListState, fill: Hsla) -> Div {
+        super::list_fade(list, state, fill)
+    }
 }
 

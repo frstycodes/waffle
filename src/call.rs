@@ -26,6 +26,7 @@ mod popout;
 mod header;
 use dock::*;
 pub(crate) use dock::VoicePopover;
+pub(crate) use previews::avatar_color;
 pub(crate) use layouts::StageUi;
 
 use crate::{

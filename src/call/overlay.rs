@@ -3,7 +3,7 @@
 // stage chrome and a head under the hover actions; a tile without one shows them on the person's colour.
 use super::*;
 use super::tiles::{COMPACT, NO_FOOT};
-use crate::{call_issues::issue_mark, ui};
+use crate::{call_issues::issue_mark, sidebar::VoiceMark, ui};
 
 // The foot's fade holds 65% black from halfway down, so white 14px text stays near 5:1 even over a white picture
 // (a fade still ramping where the name sits gives ~4:1, under AA). A compact tile's is shorter.
@@ -33,7 +33,8 @@ pub(super) struct Overlay {
     pub w: f32,
     pub radius: f32,
     pub shown: f32,
-    pub mark: Option<Mark>,
+    // Their mute and deafen, as their voice-list row shows them (no camera or LIVE).
+    pub marks: Vec<VoiceMark>,
     pub local_muted: bool,
     pub issues: Vec<u16>,
     pub moderator: bool,
@@ -41,14 +42,6 @@ pub(super) struct Overlay {
     pub group: SharedString,
 }
 
-// Why someone can't be heard, as their tile marks it.
-#[derive(Clone, Copy)]
-pub(super) enum Mark {
-    Muted,
-    Deafened,
-    // Server muted: a red disc, so it never reads as their own choice.
-    ServerMuted,
-}
 
 impl Waffle {
     // The fades, the name line and the corner actions, front to back.
@@ -83,14 +76,19 @@ impl Waffle {
     // Muted, deafened, muted by us, a connection issue: shown whatever the chrome does, the same at rest and hovered.
     fn status_marks(&self, o: &Overlay) -> Option<Div> {
         let size = if o.w <= COMPACT { ui::ICON_SM } else { ui::ICON_MD };
-        let mark = o.mark.map(|m| match m {
-            Mark::ServerMuted => ui::row().size_5().flex_none().justify_center().rounded_full().bg(palette::danger()).child(Icon::new(Glyph::MicOff).size(ui::ICON_XS).text_color(gpui_kit::white())),
-            Mark::Deafened => ui::row().flex_none().child(Icon::new(Glyph::HeadphonesOff).size(size).text_color(stage::muted_ink())),
-            Mark::Muted => ui::row().flex_none().child(Icon::new(Glyph::MicOff).size(size).text_color(stage::muted_ink())),
-        });
+        // A moderator's mute or deafen is a red disc, so it never reads as their own choice.
+        let server = |glyph| ui::row().size_5().flex_none().justify_center().rounded_full().bg(palette::danger()).child(Icon::new(glyph).size(ui::ICON_XS).text_color(gpui_kit::white()));
+        let own = |glyph| ui::row().flex_none().child(Icon::new(glyph).size(size).text_color(stage::muted_ink()));
+        let mark = o.marks.iter().filter_map(|m| match m {
+            VoiceMark::ServerMuted => Some(server(Glyph::MicOff)),
+            VoiceMark::ServerDeafened => Some(server(Glyph::HeadphonesOff)),
+            VoiceMark::Muted => Some(own(Glyph::MicOff)),
+            VoiceMark::Deafened => Some(own(Glyph::HeadphonesOff)),
+            VoiceMark::Camera | VoiceMark::Live => None,
+        }).collect::<Vec<_>>();
         let local = o.local_muted.then(|| Icon::new(Glyph::VolumeOff).size(size).text_color(stage::muted_ink()));
         let issue = (!o.issues.is_empty()).then(|| issue_mark(SharedString::from(format!("issues-{}-{}", o.user_id, o.is_stream)), o.issues.clone(), size));
-        if mark.is_none() && local.is_none() && issue.is_none() {
+        if mark.is_empty() && local.is_none() && issue.is_none() {
             return None;
         }
         let marks = ui::row().flex_none().gap_1().children(mark).children(local).children(issue);

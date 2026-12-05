@@ -320,6 +320,18 @@ impl Control {
     }
 
     // An exact square size for an icon button (36 for a picker's category rail, 44 for the server rail).
+    // The kind's small size (a 24px chip).
+    pub(super) fn small(mut self) -> Self {
+        self.size = Size::Small;
+        self
+    }
+
+    // The kind's large size (a 36px chip).
+    pub(super) fn large(mut self) -> Self {
+        self.size = Size::Large;
+        self
+    }
+
     pub fn sized(mut self, size: f32) -> Self {
         self.size = Size::Exact(size as u8);
         self
@@ -433,6 +445,8 @@ impl Control {
             (Kind::Icon, Size::Exact(n)) => (n as f32, if n < 28 { RADIUS_XS } else if n < 36 { RADIUS_SM } else { RADIUS_MD }, (n as f32 * 0.55).round()),
             (Kind::Button, Size::Exact(n)) => (n as f32, RADIUS_MD, 18.),
             (Kind::Round(size), _) => (size as f32, size as f32 / 2., size as f32 / 2.),
+            (Kind::Chip, Size::Small) => (24., RADIUS_XS, 14.),
+            (Kind::Chip, Size::Large) => (36., RADIUS_MD, 16.),
             (Kind::Chip, _) => (30., RADIUS_SM, 16.),
             (Kind::Swatch, _) => (32., RADIUS_SM, 16.),
             (Kind::Field, _) => (40., RADIUS_MD, 18.),
@@ -449,6 +463,8 @@ impl Control {
             (Kind::Button, Size::Small) => Some((10., 14., FontWeight::MEDIUM)),
             (Kind::Button, Size::Medium) => Some((14., 14., FontWeight::MEDIUM)),
             (Kind::Button, Size::Large) => Some((20., 16., FontWeight::MEDIUM)),
+            (Kind::Chip, Size::Small) => Some((8., 12., FontWeight::NORMAL)),
+            (Kind::Chip, Size::Large) => Some((14., 14., FontWeight::NORMAL)),
             (Kind::Chip, _) => Some((12., 14., FontWeight::NORMAL)),
             (Kind::Field, _) => Some((12., 14., FontWeight::NORMAL)),
             (Kind::Tab(TabKind::Underline), _) => Some((0., 14., FontWeight::MEDIUM)),
@@ -507,7 +523,11 @@ impl RenderOnce for Control {
         let caller = base.style().clone();
         let square = matches!(self.kind, Kind::Icon | Kind::Round(_) | Kind::Swatch);
         let round = matches!(self.kind, Kind::Round(_));
-        let gap = if matches!(self.kind, Kind::Chip | Kind::Tab(_)) { 6. } else { 8. };
+        let gap = match (self.kind, self.size) {
+            (Kind::Chip, Size::Small) => 4.,
+            (Kind::Chip | Kind::Tab(_), _) => 6.,
+            _ => 8.,
+        };
         base = base
             .when(caller.position.is_none(), |b| b.relative())
             .when(caller.flex_grow.is_none() && caller.flex_shrink.is_none(), |b| b.flex_none())

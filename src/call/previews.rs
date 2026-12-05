@@ -152,7 +152,8 @@ pub(super) fn small_png(avatar: &str) -> String {
     format!("{stem}.png?size=32")
 }
 
-pub(super) async fn avatar_color(url: &str) -> Option<Hsla> {
+// The mean colour of the image at `url`, dark enough for white words on it.
+pub(crate) async fn avatar_color(url: &str) -> Option<Hsla> {
     let bytes = reqwest::get(url).await.ok()?.bytes().await.ok()?;
     let rgba = image::load_from_memory(&bytes).ok()?.to_rgba8();
     let (r, g, b) = average_color(rgba.as_raw())?;

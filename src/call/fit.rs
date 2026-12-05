@@ -100,7 +100,7 @@ impl Waffle {
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseDownEvent, _, cx| match stream {
                     true => this.open_stream_volume(id.clone(), e.position, cx),
-                    false => this.voice_user_menu(&id, e.position, cx),
+                    false => this.voice_user_menu(&id, None, e.position, cx),
                 }),
             )
         });

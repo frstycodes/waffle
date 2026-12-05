@@ -26,7 +26,7 @@ pub(super) fn speaking_avatar(avatar: &str, talking: bool, sounding: bool, cx: &
 // What a voice occupant's row shows at its end, as Discord's: their mute and deafen (server ones red),
 // then camera, then LIVE. Speaking shows as a ring on the avatar instead.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum VoiceMark {
+pub(crate) enum VoiceMark {
     ServerMuted,
     ServerDeafened,
     Live,
@@ -37,7 +37,7 @@ pub(super) enum VoiceMark {
 
 // Deafening yourself also mutes you, so a self-deafen shows both marks, as Discord's list does; a
 // server deafen alone shows only its own, and a server mute and deafen together show both.
-pub(super) fn voice_marks(state: &crate::discord::VoiceState) -> Vec<VoiceMark> {
+pub(crate) fn voice_marks(state: &crate::discord::VoiceState) -> Vec<VoiceMark> {
     // The mic slot and the headphones slot fill on their own, so a server mute shows beside a server
     // deafen. `muted` and `deafened` include the server's flags, so only a self-deafen fills the mic slot.
     let mic = match (state.server_muted, state.muted || (state.deafened && !state.server_deafened)) {
@@ -365,8 +365,8 @@ impl Waffle {
                     .children(game.map(|g| g.when(elsewhere(&state.user_id), |g| g.opacity(0.45))))
                     .children(end)
                     .on_mouse_down(gpui_kit::MouseButton::Right, {
-                        let user_id = state.user_id.clone();
-                        cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| this.voice_user_menu(&user_id, e.position, cx))
+                        let (user_id, guild_id) = (state.user_id.clone(), guild.id.clone());
+                        cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| this.voice_user_menu(&user_id, Some(&guild_id), e.position, cx))
                     })
                     .when(state.streaming, |r| r.on_hover(stream_hover).on_mouse_move(cx.listener(|this, e: &gpui_kit::MouseMoveEvent, _, _| this.stream_tunnel.track(e.position))).children(stream_card.map(|card| div().absolute().top_0().right_1().child(ui::Popover::floating("stream-card-float", card)))))
                     .when(is_watched, |r| r.bg(selected))

@@ -1,26 +1,20 @@
 // The side panel (design/css/panels.css .panel): one right-hand frame for the member list and search
 // results, with a fixed head and a scrolling body.
-use std::collections::HashMap;
-
 use gpui_kit::{
-    AnyElement, App, Context, Div, FontWeight, Radians, SharedString, Window, linear_color_stop, linear_gradient, relative,
+    AnyElement, App, Context, Div, FontWeight, SharedString, Window, linear_color_stop, linear_gradient, relative,
     component::{ActiveTheme, Icon},
-    div, img, prelude::*, px,
+    div, prelude::*, px,
 };
-use gpui_motion_kit::core::{Motion, Target};
 
 use crate::{
-    Part, Waffle, Edge, RightPanel,
-    discord::{ActivityKind, FeedEntry, ListItem, Member, Status},
+    Waffle, Edge, RightPanel,
+    discord::{ActivityKind, ListItem, Member, Status},
     icons::Glyph,
     layout::{decorated_avatar, nameplate_art, nameplate_tint, playing_avatar},
-    motion, palette,
-    sidebar::{Nav, activity_glyph, category_action, category_head, channel_glyph, hover_ease},
+    palette,
+    sidebar::{activity_glyph, channel_glyph},
     ui::{self, Squircle},
 };
-
-// The section shows this many cards; its chevron opens the rest.
-const ACTIVITY_SHOWN: usize = 3;
 
 impl Waffle {
     // Whether the side panel is on screen: a server's (unless hidden), or search results anywhere.
@@ -29,7 +23,6 @@ impl Waffle {
             RightPanel::Search(_) | RightPanel::ModView(_) => true,
             RightPanel::Hidden => false,
             RightPanel::Members => self.guild_id.is_some() || self.open_group().is_some() || self.dm_recipient().is_some(),
-            RightPanel::Activity => self.guild_id.is_some(),
         }
     }
 
@@ -38,7 +31,7 @@ impl Waffle {
         match &self.right_panel {
             _ if !self.panel_shown() => None,
             RightPanel::Hidden => None,
-            RightPanel::Members | RightPanel::Activity => Some(self.panel_width),
+            RightPanel::Members => Some(self.panel_width),
             RightPanel::Search(_) => Some(crate::search_results::PANEL_WIDTH),
             RightPanel::ModView(_) => Some(self.panel_width.max(crate::mod_view::PANEL_WIDTH)),
         }
@@ -75,7 +68,6 @@ impl Waffle {
         let (head, body, foot): (Div, AnyElement, Option<AnyElement>) = match &self.right_panel {
             RightPanel::Members | RightPanel::Hidden if self.guild_id.is_none() => (self.panel_head("Members".into(), None, Vec::new(), false, cx), self.group_member_list(cx), self.group_invite_foot(cx)),
             RightPanel::Members | RightPanel::Hidden => (self.panel_head("Members".into(), None, Vec::new(), false, cx), self.member_list(window, cx), None),
-            RightPanel::Activity => (self.panel_head("Activity".into(), None, Vec::new(), true, cx), self.activity_cards(usize::MAX, cx), None),
             RightPanel::Search(results) => {
                 let head = self.panel_frame(cx).child(self.search_head(results, self.back_button(cx), cx));
                 (head, self.search_body(results, cx), self.search_pager(results, cx))
@@ -214,126 +206,6 @@ impl Waffle {
         });
         let block = ui::col().relative().gap(px(gap)).child(measure.absolute().size_0()).children(spacer(before)).children(rows.collect::<Vec<_>>()).children(spacer(after));
         ui::col().gap(px(gap)).children(activity).child(block).into_any_element()
-    }
-
-    pub(crate) fn load_activity_feed(&mut self, cx: &mut Context<Self>) {
-        let Some(client) = self.client.clone() else { return };
-        cx.spawn(async move |this, cx| {
-            // No feed (an error, or none for this account) leaves the section out.
-            let Ok(feed) = client.activity_feed().await else { return };
-            this.update(cx, |this, cx| {
-                this.activity_feed = feed;
-                this.redraw(crate::part::Column::Panel, cx);
-            })
-            .ok();
-        })
-        // lint-allow(detached-task): ends when the feed request returns, and holds only a WeakEntity.
-        .detach();
-    }
-
-    // The feed's entries by members of the open server, each with that member, in Discord's order.
-    fn guild_activity(&self, cx: &gpui_kit::App) -> Vec<(&FeedEntry, Member)> {
-        let Some(list) = self.guild_id.as_ref().and_then(|g| self.members.read(cx).lists.get(g)) else { return Vec::new() };
-        let members: HashMap<&str, &Member> = list
-            .iter()
-            .filter_map(|item| match item {
-                ListItem::Member(m) => Some((m.user.id.as_str(), m)),
-                ListItem::Group { .. } => None,
-            })
-            .collect();
-        self.activity_feed.iter().filter_map(|e| Some((e, (*members.get(e.author_id.as_str())?).clone()))).collect()
-    }
-
-    // "Activity · N" over the member groups: folds from its label like a channel category, and its
-    // chevron opens every card in the panel.
-    fn activity_section(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
-        let count = self.guild_activity(cx).len();
-        if count == 0 {
-            return None;
-        }
-        let key = format!("activity:{}", self.guild_id.clone().unwrap_or_default());
-        let folded = self.folded.contains(&key);
-        let [fold, chevron] = self.motions.frame(
-            [
-                (Part::Fold(key.clone()), Motion::new(Target::default().opacity(if folded { 0. } else { 1. })).transition(motion::fold())),
-                // The chevron's angle in degrees rides the x channel; it is read back, never applied as an offset.
-                (Part::Chevron(key.clone()), Motion::new(Target::default().x(if folded { -90. } else { 0. })).transition(hover_ease())),
-            ],
-            window,
-            cx,
-        );
-        let label = div()
-            .id("activity-section")
-            .child(Nav::Caret.icon().size(px(crate::sidebar::CARET_SIZE)).rotate(Radians(chevron.target().x_px().to_radians())))
-            .child(format!("Activity · {count}"))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if !this.folded.remove(&key) {
-                    this.folded.insert(key.clone());
-                }
-                this.redraw(crate::part::Column::Panel, cx);
-            }));
-        let all = category_action("activity-all", Icon::new(Glyph::ChevronRight), None, "Show all activity", cx).on_click(cx.listener(|this, _, _, cx| {
-            this.right_panel = RightPanel::Activity;
-            cx.notify(); // lint-allow(global-notify): the panel's width and header follow which panel is open
-        }));
-        let alpha = fold.target().alpha();
-        let cards = (!folded || alpha > 0.05).then(|| div().opacity(alpha).child(self.activity_cards(ACTIVITY_SHOWN, cx)));
-        Some(ui::col().gap_0p5().child(category_head("activity-head".into(), label, false, cx).child(all)).children(cards))
-    }
-
-    fn activity_cards(&self, limit: usize, cx: &mut Context<Self>) -> AnyElement {
-        let now = chrono::Utc::now().timestamp_millis();
-        let cards: Vec<AnyElement> = self.guild_activity(cx).into_iter().take(limit).enumerate().map(|(i, (entry, member))| self.feed_card(i, entry, &member, now, cx)).collect();
-        ui::col().gap_2().children(cards).into_any_element()
-    }
-
-    // One card: who (avatar, name in their role's colour), what, and when, with its art on the right.
-    fn feed_card(&self, i: usize, entry: &FeedEntry, member: &Member, now: i64, cx: &mut Context<Self>) -> AnyElement {
-        let dark = cx.theme().is_dark();
-        let (strong, muted) = (palette::strong(cx), palette::muted(cx));
-        let (role_ink, _) = crate::chat::role_marks(self.prefs.role_style, self.role_color(self.guild_id.as_ref(), &member.user.id, Some(&member.roles), dark, cx));
-        let name_ink = role_ink.unwrap_or(strong);
-        let when = if entry.live { "Now".to_owned() } else { ago(now - entry.at) };
-        let meta = ui::row()
-            .gap_1()
-            .text_size(ui::TEXT_XS)
-            .font_weight(FontWeight::NORMAL)
-            .text_color(muted)
-            .children(activity_glyph(entry.kind).map(|icon| icon.size(ui::ICON_SM).flex_none().when(entry.live, |i| i.text_color(palette::status_in(Status::Online, cx)))))
-            .child(div().flex_none().child(when))
-            .when_some(entry.streak_days, |m, days| m.child(div().w_1p5().flex_none()).child(Icon::default().data(BOLT).size_3p5().flex_none()).child(ui::line(format!("{days}× streak"))));
-        let image = entry.image.clone().or_else(|| self.app_icon(entry.app_id.as_deref()?, cx));
-        let art = match image {
-            Some(url) => img(url).size_11().flex_none().object_fit(gpui_kit::ObjectFit::Cover).squircle(ui::RADIUS_MD).into_any_element(),
-            None => ui::row()
-                .size_11()
-                .flex_none()
-                .squircle(ui::RADIUS_MD)
-                .bg(palette::selected(cx))
-                .justify_center()
-                .text_color(muted)
-                .children(activity_glyph(entry.kind).or_else(|| activity_glyph(ActivityKind::Playing)).map(|icon| icon.size(ui::ICON_XL)))
-                .into_any_element(),
-        };
-        ui::Card::interactive(SharedString::from(format!("activity-{i}")), cx)
-            .on_page(cx)
-            .gap_2p5()
-            .px_2p5()
-            .py_2()
-            .child(
-                ui::col().min_h_0()
-                    .flex_1()
-                    .gap_px()
-                    .child(ui::row().gap_1p5().text_size(ui::TEXT_XS).child(ui::Avatar::new(member.user.avatar.clone(), 14.).flex_none()).child(ui::line(member.user.name.clone()).text_color(name_ink)))
-                    .child(ui::line(entry.title.clone()).font_weight(FontWeight::MEDIUM).text_color(strong))
-                    .child(meta),
-            )
-            .child(art)
-            .on_click({
-                let user = member.user.clone();
-                cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| this.open_profile(user.clone(), beside_panel(event.position()), cx))
-            })
-            .into_any_element()
     }
 
     // A member (.mem): avatar with status, the name in their top role's colour, one line of activity.
@@ -727,7 +599,6 @@ fn members_loading(cx: &App) -> Div {
         .child(row(0.4, None))
 }
 
-const BOLT: &[u8] = include_bytes!("../assets/icons/reicon/bolt.svg");
 
 // How long ago, in the feed's steps: minutes, hours, days, then weeks.
 pub(crate) fn ago(ms: i64) -> String {
@@ -743,7 +614,7 @@ pub(crate) fn ago(ms: i64) -> String {
 
 // Discord's gem tooltip date, from `premium_since`.
 // Where a profile opens for a click in the panel: its card's width to the left, so it sits beside the panel.
-fn beside_panel(click: gpui_kit::Point<gpui_kit::Pixels>) -> gpui_kit::Point<gpui_kit::Pixels> {
+pub(crate) fn beside_panel(click: gpui_kit::Point<gpui_kit::Pixels>) -> gpui_kit::Point<gpui_kit::Pixels> {
     gpui_kit::point(click.x - px(crate::profile::WIDTH), click.y)
 }
 

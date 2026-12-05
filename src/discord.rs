@@ -6,6 +6,7 @@ use tokio::runtime::Runtime;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
 mod activity;
+mod call_log;
 pub use activity::*;
 use activity::{launch_error, parse_message_activity};
 #[cfg(test)]
@@ -22,6 +23,7 @@ pub(crate) const VIEW_CHANNEL: u64 = 1 << 10;
 pub mod perm;
 
 mod client;
+mod feed;
 mod gateway;
 mod guild;
 mod http;
@@ -38,6 +40,7 @@ pub mod transport;
 pub use transport::Method;
 
 pub use client::*;
+pub use feed::*;
 pub use guild::*;
 pub use http::*;
 pub use identity::{identity, load_build_number};

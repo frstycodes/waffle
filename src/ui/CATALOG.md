@@ -116,6 +116,17 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::Badged` — A face with marks on its corners (presence, a count, a voice or stream badge, a channel's kind): each placed for the face's `Shape` and ring
 - `ui::badged` — A face (avatar, monogram, server or app tile) ready to take corner marks; see `Badged`.
 
+## src/ui/feed_card.rs
+
+- `ui::FeedCard` — Someone's recent or current thing (a game, a show, a song) as a card: their faces and name over a one-line title, then a row of facts (`Feed
+- `ui::FeedMeta` — One fact on a feed card: a 12px glyph and a few words, in the positive ink while it is happening now, with an optional tooltip that says it 
+
+## src/ui/feed_popout.rs
+
+- `ui::FEED_POPOUT_WIDTH` — Discord's popout width.
+- `ui::FEED_REACTION` — An emoji in the reactions row, as Discord sizes them.
+- `ui::FeedPopout` — The card a feed card opens (`FeedCard`): faces and a one-line headline ("juniper played"), then a hero washed in its art's colour, the 72px 
+
 ## src/ui/feedback.rs
 
 - `ui::media_track` — The track of a scrubber or volume slider over video: a 4px wash of white, the accent filled to `fraction` and a white knob `knob` wide centr
@@ -303,6 +314,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 ## src/ui/toggle.rs
 
+- `ui::ToggleSize` — A toggle's size, as shadcn's: sm 24 for filters inside a popover or a dense header, default 30, lg 36 beside default buttons.
 - `ui::Toggle` — A filter or option that is on or off; pressed takes the accent tint.
 
 ## src/ui/tooltip.rs
