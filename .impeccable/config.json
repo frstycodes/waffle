@@ -1556,6 +1556,15 @@
         ],
         "createdAt": "2026-12-04T08:03:03.780Z",
         "reason": "agent: the +N and fact-overflow pills copy Discord's 10px pill (2px 4px padding) for the side-by-side compare"
+      },
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "design/squiggle-line.html"
+        ],
+        "createdAt": "2026-12-04T11:06:46.457Z",
+        "reason": "agent triage: nothing auto-scrolls; the only animation is a one-shot 520ms stroke draw-in (variant D) that runs once and stops"
       }
     ]
   }

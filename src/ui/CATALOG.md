@@ -260,6 +260,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 ## src/ui/separator.rs
 
 - `ui::Orientation` — Which way a separator runs.
+- `ui::WaveFrom` — Which end a wavy separator's wave grows from: that end sits flat on the centre line, so it meets a label beside it cleanly, and the wave's p
 - `ui::Separator` — A hairline between groups: horizontal runs as long as its parent gives it (`.w_full()`, `.flex_1()`, `.w_5()`); vertical is 20px tall with 2
 
 ## src/ui/signal_bars.rs
@@ -384,6 +385,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `palette::muted`
 - `palette::faint`
 - `palette::accent_ink`
+- `palette::link`
 - `palette::positive_ink`
 - `palette::streaming_ink` — Twitch purple deepened (light) or lifted (dark) to read as text and glyphs: the Live row on a rail tile's card.
 - `palette::boost_ink` — Discord's server-boost pink, for the gem beside a booster's name.

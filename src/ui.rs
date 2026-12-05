@@ -125,7 +125,7 @@ pub use kbd::{Kbd, KbdGroup};
 pub use checkbox::{Check, Checkbox};
 pub use radio_group::{RadioGroupItem};
 pub use switch::{Switch, set_switch_icons};
-pub use separator::{Orientation, Separator};
+pub use separator::{Orientation, Separator, WaveFrom};
 pub use toggle::{Toggle, ToggleSize};
 pub use tooltip::{Tooltip};
 pub use button::{Button, ButtonScope, ButtonSize, ButtonVariant};

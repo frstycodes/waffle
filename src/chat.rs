@@ -396,7 +396,7 @@ impl Waffle {
                     .children(loading)
                     .children(start)
                     .when(new_day, |d| d.child(day_divider(&message.timestamp, cx)))
-                    .when(first_unread, |d| d.child(unread_line()))
+                    .when(first_unread, |d| d.child(unread_line(if starts_group { crate::chat::row::group_gap(&ctx) } else { 0. })))
                     .child(row)
                     .into_any_element(),
             };
