@@ -19,7 +19,7 @@ impl Waffle {
         self.stash_draft(cx);
         self.update_command_picker(&text, cx);
         let command = self.on_command_text(window, cx);
-        self.autocomplete = (!command && !self.command_picker.is_open()).then(|| self.suggest(&text)).flatten();
+        self.autocomplete = (!command && !self.command_picker.is_open()).then(|| self.suggest(&text, cx)).flatten();
         self.hold_up = None;
         self.chip_silent(window, cx);
         if !command {
@@ -102,7 +102,7 @@ impl Waffle {
         self.start_edit(last, window, cx);
         true
     }
-    pub(crate) fn suggest(&self, text: &str) -> Option<Autocomplete> {
+    pub(crate) fn suggest(&self, text: &str, cx: &gpui_kit::App) -> Option<Autocomplete> {
         let last = text.rsplit(char::is_whitespace).next()?;
         if let Some(query) = composer_emoji::emoji_query(last) {
             let items: Vec<Suggestion> = self
@@ -130,7 +130,7 @@ impl Waffle {
                 }
             }
         } else {
-            for user in self.mention_candidates() {
+            for user in self.mention_candidates(cx) {
                 if user.name.to_lowercase().contains(&query) && !items.iter().any(|s| s.wire == format!("<@{}>", user.id)) {
                     items.push(Suggestion { label: user.name.clone(), insert: format!("@{}", user.name), wire: format!("<@{}>", user.id), lead: SuggestLead::Avatar(user.avatar), detail: None });
                 }
@@ -182,12 +182,12 @@ impl Waffle {
         self.mention_wire.iter().fold(text.to_owned(), |text, (shown, wire)| text.replace(wire.as_str(), shown))
     }
     // Who `@` offers: in a DM or group DM only its own people, in a server everyone known there; you last.
-    pub(crate) fn mention_candidates(&self) -> Vec<User> {
+    pub(crate) fn mention_candidates(&self, cx: &gpui_kit::App) -> Vec<User> {
         let me = self.me.as_ref().map(|m| m.id.as_str());
         match self.channel.as_ref().filter(|_| self.guild_id.is_none()) {
             Some(dm) => mention_order(dm.recipients.iter().cloned().chain(dm.recipient.clone()).chain(self.me.clone()), me),
             None => {
-                let members = self.guild_id.as_ref().and_then(|g| self.member_lists.get(g)).into_iter().flatten().filter_map(|i| match i {
+                let members = self.guild_id.as_ref().and_then(|g| self.members.read(cx).lists.get(g)).into_iter().flatten().filter_map(|i| match i {
                     ListItem::Member(m) => Some(m.user.clone()),
                     ListItem::Group { .. } => None,
                 });

@@ -65,12 +65,12 @@ pub(super) fn demo_pins(waffle: &mut Waffle, window: &mut Window, cx: &mut Conte
 
 // Mod View on Wren before anything answers: the skeleton.
 pub(super) fn demo_mod_view_loading(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
-    mod_view_fixture(waffle);
+    mod_view_fixture(waffle, cx);
     waffle.demo_mod_view_loading("1".into(), "8388608".into(), cx);
 }
 
 // Moderation rights for us in server 1, and Wren's two roles there.
-pub(super) fn mod_view_fixture(waffle: &mut Waffle) {
+pub(super) fn mod_view_fixture(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
     if let Some(guild) = waffle.guilds.iter_mut().find(|g| g.id == "1") {
         for role in &mut guild.roles {
             role.permissions = match role.id.as_str() {
@@ -80,10 +80,12 @@ pub(super) fn mod_view_fixture(waffle: &mut Waffle) {
             };
         }
     }
-    waffle.member_roles.entry("1".into()).or_default().insert("8388608".into(), vec!["r1".into(), "r2".into()]);
-    let members = waffle.members.entry("1".into()).or_default();
-    members.insert("8388608".into(), user("8388608", "Wren"));
-    members.insert("12582912".into(), user("12582912", "moss lantern"));
+    waffle.members.update(cx, |store, _| {
+        store.roles.entry("1".into()).or_default().insert("8388608".into(), vec!["r1".into(), "r2".into()]);
+        let members = store.by_guild.entry("1".into()).or_default();
+        members.insert("8388608".into(), user("8388608", "Wren"));
+        members.insert("12582912".into(), user("12582912", "moss lantern"));
+    });
 }
 
 // Three apps' commands, the shapes `app_commands::parse_index` produces.
@@ -233,7 +235,7 @@ pub(super) fn demo_components(waffle: &mut Waffle, users_open: bool, window: &mu
     let quiz = Message { components: vec![Component::Row(vec![Component::Select(categories)])], ..app_post("9202", &quizzy, 1, "Pick the categories for this round.") };
     // Wren is the default host; the member cache knows Wren, so the field reads the name.
     let wren = user("8388608", "Wren");
-    waffle.members.entry("1".into()).or_default().insert(wren.id.clone(), wren.clone());
+    waffle.members.update(cx, |store, _| store.by_guild.entry("1".into()).or_default().insert(wren.id.clone(), wren.clone()));
     let default_host = vec![crate::app_commands::DefaultValue { id: wren.id.clone(), kind: "user".into() }];
     let host = Select { kind: SelectKind::User, custom_id: "host".into(), placeholder: Some("Who reads the questions?".into()), options: Vec::new(), min: 1, max: 1, disabled: false, required: false, default_values: default_host, channel_types: Vec::new() };
     let room = Select { kind: SelectKind::Channel, custom_id: "room".into(), placeholder: Some("Which voice channel?".into()), options: Vec::new(), min: 1, max: 1, disabled: false, required: false, default_values: Vec::new(), channel_types: vec![2] };

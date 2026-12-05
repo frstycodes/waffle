@@ -34,7 +34,7 @@ impl Waffle {
         let topic = guild.stage(&channel_id).map(|s| s.topic.clone());
         // Not verified: the member list's group counts cover everyone; on large servers Discord sends online
         // groups only, so this is at least the online count.
-        let known_members: u64 = self.member_groups.get(&guild_id).map_or(0, |g| g.values().map(|&n| u64::from(n)).sum());
+        let known_members: u64 = self.members.read(cx).groups.get(&guild_id).map_or(0, |g| g.values().map(|&n| u64::from(n)).sum());
         let form = StageTopic { guild_name: guild.name.clone(), guild_id, channel_id, editing: topic.is_some(), notify: known_members <= NOTIFY_BY_DEFAULT_UP_TO };
         self.menu = None;
         self.dialog_input.update(cx, |state, cx| {
@@ -55,7 +55,7 @@ impl Waffle {
     // everyone else just leaves.
     pub(crate) fn disconnect_from_stage(&mut self, guild_id: String, channel_id: String, cx: &mut Context<Self>) {
         let Some(me) = self.me.as_ref() else { return self.leave_voice(cx) };
-        let roles = self.member_roles.get(&guild_id);
+        let roles = self.members.read(cx).roles.get(&guild_id);
         let asks = self.guilds.iter().find(|g| g.id == guild_id).is_some_and(|g| last_moderator_speaker(g, &channel_id, &me.id, roles));
         if !asks {
             return self.leave_voice(cx);

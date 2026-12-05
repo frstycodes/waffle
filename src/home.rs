@@ -200,7 +200,7 @@ impl Waffle {
     pub(crate) fn fetch_saved(&mut self, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else { return };
         self.saved = Some(None);
-        cx.notify(); // lint-allow(global-notify): the saved list shows in the inbox popover, an overlay that only follows the app
+        self.redraw_overlays(cx);
         cx.spawn(async move |this, cx| {
             let result = client.saved_messages().await;
             this.update(cx, |this, cx| {
@@ -208,7 +208,7 @@ impl Waffle {
                     std::rc::Rc::make_mut(&mut this.saved_ids).extend(list.iter().map(|m| m.id.clone()));
                 }
                 this.saved = Some(Some(result.map_err(Into::into)));
-                cx.notify(); // lint-allow(global-notify): the saved list shows in the inbox popover, an overlay that only follows the app
+                this.redraw_overlays(cx);
             })
             .ok();
         })
@@ -397,7 +397,7 @@ impl Waffle {
 
     pub(crate) fn render_home(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.friends_tab;
-        let status_of = |id: &str| self.presences.get(id).map(|p| p.status).unwrap_or_default();
+        let status_of = |id: &str| self.presences.read(cx).get(id).map(|p| p.status).unwrap_or_default();
         let people: Vec<Relationship> = self
             .relationships
             .iter()
@@ -611,7 +611,7 @@ impl Waffle {
     // A person in the list (.friend): who they are, what they're up to, and the actions that fit.
     fn friend_row(&self, relation: &Relationship, cx: &mut Context<Self>) -> AnyElement {
         let user = &relation.user;
-        let presence = self.presences.get(&user.id).cloned().unwrap_or_default();
+        let presence = self.presences.read(cx).get(&user.id).cloned().unwrap_or_default();
         let subtitle: String = match relation.kind {
             Relation::Incoming => "Wants to be friends".into(),
             Relation::Outgoing => "You sent a request".into(),

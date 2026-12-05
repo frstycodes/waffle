@@ -2,6 +2,8 @@
 
 use crate::*;
 
+mod redraw;
+
 impl Waffle {
     pub(crate) fn connect(&mut self, token: String, cx: &mut Context<Self>) {
         self.splash_stage(0, "Signing in…", cx);
@@ -100,6 +102,29 @@ impl Waffle {
         cx.notify();
     }
     pub fn on_event(&mut self, event: Event, cx: &mut Context<Self>) {
+        // A presence redraws, through its own store, only what shows presences: the rest of the app is unchanged.
+        if let Event::Presence { user_id, presence } = event {
+            return self.presences.update(cx, |p, cx| p.set(user_id, presence, cx));
+        }
+        // Member list updates, many a second in a busy server, go to the members store, which redraws what shows
+        // members; only what copied a member (an author's name in a feed, a voice row) is redrawn besides.
+        if let Event::MemberList { .. } | Event::MembersChunk { .. } = &event {
+            self.apply_event(event, cx);
+            return self.after_member_change(cx);
+        }
+        let spots = self.spots(&event);
+        crate::perf::timed("gateway apply", || self.apply_event(event, cx));
+        match spots {
+            Some(spots) => {
+                self.update_badge();
+                self.redraw_spots(spots, cx);
+            }
+            None => crate::perf::timed("gateway full redraw", || self.after_events(cx)),
+        }
+    }
+    // One event's change to the app's state. A batch applies all of its events before the catch-up and the redraw
+    // run once, in after_events.
+    fn apply_event(&mut self, event: Event, cx: &mut Context<Self>) {
         match event {
             Event::SettingsProto { proto, partial } => self.apply_settings_proto(&proto, partial, cx),
             Event::UserSettings(changed) => {
@@ -161,7 +186,7 @@ impl Waffle {
                 self.my_account = ready.my_account;
                 self.guild_settings = ready.guild_settings.into_iter().collect();
                 self.ignored = ready.ignored.into_iter().collect();
-                self.presences = ready.presences.into_iter().collect();
+                self.presences.update(cx, |p, cx| p.reset(ready.presences, cx));
                 self.status = Status::Online;
                 self.load_activity_feed(cx);
                 self.splash_ready(cx);
@@ -171,7 +196,7 @@ impl Waffle {
             }
             Event::Batch(events) => {
                 for event in events {
-                    self.on_event(event, cx);
+                    self.apply_event(event, cx);
                 }
             }
             Event::ChannelUpsert { guild_id, channel } => {
@@ -246,9 +271,11 @@ impl Waffle {
                     guild.timed_out_until = timed_out_until;
                     guild.me = membership;
                 }
-                self.member_roles.entry(guild_id.clone()).or_default().insert(user.id.clone(), roles);
-                self.members.entry(guild_id.clone()).or_default().insert(user.id.clone(), user);
-                self.apply_members(&guild_id);
+                crate::members::Members::write(&self.members, cx, |m| {
+                    m.roles.entry(guild_id.clone()).or_default().insert(user.id.clone(), roles);
+                    m.by_guild.entry(guild_id.clone()).or_default().insert(user.id.clone(), user);
+                });
+                self.apply_members(&guild_id, cx);
             }
             Event::RelationshipChange { user_id, relationship } => {
                 // An update may arrive without the user object; keep the one we have.
@@ -273,7 +300,7 @@ impl Waffle {
             }
             Event::RecipientChange { channel_id, user, added } => {
                 if !added && self.me.as_ref().is_some_and(|me| me.id == user.id) {
-                    return self.on_event(Event::DmDelete(channel_id), cx);
+                    return self.apply_event(Event::DmDelete(channel_id), cx);
                 }
                 let open = self.channel.as_mut().filter(|c| c.id == channel_id);
                 for dm in self.dms.iter_mut().filter(|d| d.id == channel_id).chain(open) {
@@ -298,7 +325,7 @@ impl Waffle {
                 // GUILD_CREATE carries no member entry for us: keep the roles we know (READY, or
                 // GUILD_MEMBER_UPDATE), or take them from the member cache, so permissions hold.
                 let me = self.me.as_ref().map(|m| m.id.clone()).unwrap_or_default();
-                let known_roles = self.member_roles.get(&guild.id).and_then(|r| r.get(&me)).cloned();
+                let known_roles = self.members.read(cx).roles.get(&guild.id).and_then(|r| r.get(&me)).cloned();
                 match self.guilds.iter_mut().find(|g| g.id == guild.id) {
                     Some(existing) => {
                         if guild.my_roles.is_empty() {
@@ -354,36 +381,41 @@ impl Waffle {
                 }
             }
             Event::Typing { channel_id, user_id, name } => self.on_typing(channel_id, user_id, name, cx),
-            Event::Presence { user_id, presence } => {
-                self.presences.insert(user_id, presence);
-            }
+            Event::Presence { user_id, presence } => self.presences.update(cx, |p, cx| p.set(user_id, presence, cx)),
             Event::MemberList { guild_id, groups, ops } => {
-                if !groups.is_empty() {
-                    self.member_groups.insert(guild_id.clone(), groups.into_iter().collect());
-                }
-                let list = self.member_lists.entry(guild_id.clone()).or_default();
-                for op in ops {
-                    apply_list_op(list, op);
-                }
-                let roles = self.member_roles.entry(guild_id.clone()).or_default();
-                let known = self.members.entry(guild_id.clone()).or_default();
-                for item in list.iter() {
-                    if let ListItem::Member(m) = item {
-                        known.insert(m.user.id.clone(), m.user.clone());
-                        roles.insert(m.user.id.clone(), m.roles.clone());
-                        self.presences.insert(m.user.id.clone(), m.presence.clone());
+                let seen = crate::members::Members::write(&self.members, cx, |store| {
+                    if !groups.is_empty() {
+                        store.groups.insert(guild_id.clone(), groups.into_iter().collect());
                     }
-                }
-                self.apply_members(&guild_id);
+                    let list = store.lists.entry(guild_id.clone()).or_default();
+                    for op in ops {
+                        apply_list_op(list, op);
+                    }
+                    let roles = store.roles.entry(guild_id.clone()).or_default();
+                    let known = store.by_guild.entry(guild_id.clone()).or_default();
+                    let mut seen = Vec::new();
+                    for item in list.iter() {
+                        if let ListItem::Member(m) = item {
+                            known.insert(m.user.id.clone(), m.user.clone());
+                            roles.insert(m.user.id.clone(), m.roles.clone());
+                            seen.push((m.user.id.clone(), m.presence.clone()));
+                        }
+                    }
+                    seen
+                });
+                self.presences.update(cx, |p, cx| p.extend(seen, cx));
+                self.apply_members(&guild_id, cx);
             }
             Event::MembersChunk { guild_id, members, facts } => {
-                let roles = self.member_roles.entry(guild_id.clone()).or_default();
-                let known = self.members.entry(guild_id.clone()).or_default();
-                for (user, member_roles) in members {
-                    roles.insert(user.id.clone(), member_roles);
-                    known.insert(user.id.clone(), user);
-                }
-                self.apply_members(&guild_id);
+                crate::members::Members::write(&self.members, cx, |store| {
+                    let roles = store.roles.entry(guild_id.clone()).or_default();
+                    let known = store.by_guild.entry(guild_id.clone()).or_default();
+                    for (user, member_roles) in members {
+                        roles.insert(user.id.clone(), member_roles);
+                        known.insert(user.id.clone(), user);
+                    }
+                });
+                self.apply_members(&guild_id, cx);
                 self.mod_view_members(&guild_id, facts);
             }
             Event::Ack { channel_id, message_id, manual: Some(mentions) } => {
@@ -505,7 +537,7 @@ impl Waffle {
                 self.status = Status::Online;
                 self.command_picker.mark_indexes_stale();
             }
-            Event::AuthFailed => return self.verify_rejected_token(cx),
+            Event::AuthFailed => self.verify_rejected_token(cx),
             Event::InteractionCreate { nonce, id } => self.on_interaction_create(nonce, id, cx),
             Event::InteractionSuccess { nonce } => self.on_interaction_success(nonce, cx),
             Event::InteractionFailure { nonce, reason_code } => {
@@ -516,7 +548,9 @@ impl Waffle {
             Event::ModalCreate(modal) => self.open_app_modal(modal, cx),
             Event::Autocomplete { nonce, choices } => self.on_autocomplete(nonce, choices, cx),
         }
-        self.resolve_voice_users();
+    }
+    fn after_events(&mut self, cx: &mut Context<Self>) {
+        self.resolve_voice_users(cx);
         self.refresh_stream_previews(cx);
         self.refresh_avatar_colors(cx);
         self.update_badge();
@@ -524,15 +558,22 @@ impl Waffle {
         cx.notify();
     }
     // READY's voice states carry only user ids: fill them from members we know, and ask the
-    // gateway once for the rest so every voice row and tile shows the real name and avatar.
-    pub(crate) fn resolve_voice_users(&mut self) {
-        let known: Vec<User> = self.known_users().into_iter().chain(self.me.clone()).collect();
+    // gateway once for the rest so every voice row and tile shows the real name and avatar. Says whether any
+    // voice state gained its user.
+    pub(crate) fn resolve_voice_users(&mut self, cx: &mut Context<Self>) -> bool {
+        let unresolved = |this: &Self| this.dm_voice.iter().chain(this.guilds.iter().flat_map(|g| &g.voice_states)).filter(|v| v.user.is_none()).count();
+        let before = unresolved(self);
+        // Copying every known user is the costly part; most events leave no DM voice state without its user.
+        let known: Vec<User> = match self.dm_voice.iter().any(|v| v.user.is_none()) {
+            true => self.known_users(cx).into_iter().chain(self.me.clone()).collect(),
+            false => Vec::new(),
+        };
         for state in self.dm_voice.iter_mut().filter(|v| v.user.is_none()) {
             state.user = known.iter().find(|u| u.id == state.user_id).cloned();
         }
         let mut missing: Vec<(String, String)> = Vec::new();
         for guild in &mut self.guilds {
-            let known = self.members.get(&guild.id);
+            let known = self.members.read(cx).by_guild.get(&guild.id);
             for state in guild.voice_states.iter_mut().filter(|v| v.user.is_none()) {
                 match known.and_then(|k| k.get(&state.user_id)) {
                     Some(user) => state.user = Some(user.clone()),
@@ -541,7 +582,8 @@ impl Waffle {
                 }
             }
         }
-        let Some(client) = &self.client else { return };
+        let resolved = unresolved(self) < before;
+        let Some(client) = &self.client else { return resolved };
         let mut by_guild: HashMap<String, Vec<String>> = HashMap::new();
         for (guild_id, user_id) in missing {
             by_guild.entry(guild_id).or_default().push(user_id);
@@ -550,6 +592,15 @@ impl Waffle {
             for chunk in ids.chunks(100) {
                 client.request_members(&guild_id, chunk.to_vec());
             }
+        }
+        resolved
+    }
+    // Names copied into the feeds redraw through the members store, which the feed reads (feed_tables). Voice rows
+    // and tiles show in several columns, and a voice state gaining its user is rare: then the whole app redraws.
+    fn after_member_change(&mut self, cx: &mut Context<Self>) {
+        if self.resolve_voice_users(cx) {
+            // lint-allow(global-notify): voice rows and call tiles draw in the sidebar, the main column and the call window
+            cx.notify();
         }
     }
     pub(crate) fn on_message(&mut self, message: Message, cx: &mut Context<Self>) {
@@ -570,7 +621,9 @@ impl Waffle {
             }
         }
         if let (Some(guild_id), Some(roles)) = (&message.guild_id, &message.roles) {
-            self.member_roles.entry(guild_id.clone()).or_default().insert(message.author.id.clone(), roles.clone());
+            crate::members::Members::write(&self.members, cx, |m| {
+                m.roles.entry(guild_id.clone()).or_default().insert(message.author.id.clone(), roles.clone());
+            });
         }
         if let Some(typers) = self.typing.get_mut(&channel_id) {
             typers.retain(|t| t.user_id != message.author.id);
@@ -579,11 +632,11 @@ impl Waffle {
         self.note_call_message(&message, own_send, cx);
         let is_dm = self.dms.iter().any(|d| d.id == channel_id);
         let hidden = self.hidden_author(&message.author.id).is_some();
-        if !mine && !is_open && !hidden && (self.mentions_me(&message) || is_dm) {
+        if !mine && !is_open && !hidden && (self.mentions_me(&message, cx) || is_dm) {
             self.read_states.entry(channel_id.clone()).or_default().mentions += 1;
         }
-        self.speak_tts(&message, is_open, mine);
-        let kind = self.notify_kind(&message, is_open && self.window_active);
+        self.speak_tts(&message, is_open, mine, cx);
+        let kind = self.notify_kind(&message, is_open && self.window_active, cx);
         if kind != notify::Notify::None {
             self.overlay_message(&message, cx);
             sounds::play(if is_dm { sounds::Cue::Message } else { sounds::Cue::Mention });
@@ -618,14 +671,13 @@ impl Waffle {
         if self.me.as_ref().is_some_and(|me| me.id == user_id) {
             return;
         }
-        let name = name.unwrap_or_else(|| self.user_name(&user_id));
-        let typers = self.typing.entry(channel_id).or_default();
+        let name = name.unwrap_or_else(|| self.user_name(&user_id, cx));
+        let typers = self.typing.entry(channel_id.clone()).or_default();
         typers.retain(|t| t.user_id != user_id);
         typers.push(Typer { user_id, name, until: Instant::now() + TYPING_TTL });
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(TYPING_TTL).await;
-            // lint-allow(global-notify): the typing line shows in the main column, the call chat and the sidebar's DM rows
-            this.update(cx, |_, cx| cx.notify()).ok();
+            this.update(cx, |this, cx| this.redraw_spots(this.typing_spots(&channel_id), cx)).ok();
         })
         // lint-allow(detached-task): one TYPING_TTL timer, then it ends
         .detach();

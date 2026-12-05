@@ -26,9 +26,9 @@ impl Waffle {
         }
     }
 
-    pub(super) fn event_creator(&self, event: &ScheduledEvent) -> Option<User> {
+    pub(super) fn event_creator(&self, event: &ScheduledEvent, cx: &gpui_kit::App) -> Option<User> {
         let id = event.creator_id.as_deref()?;
-        event.creator.clone().or_else(|| self.members.get(&event.guild_id)?.get(id).cloned())
+        event.creator.clone().or_else(|| self.members.read(cx).by_guild.get(&event.guild_id)?.get(id).cloned())
     }
 
     // A GET whose body the caller wants; a failure comes back as the error text.
@@ -53,7 +53,7 @@ impl Waffle {
         self.menu = None;
         self.events.list = Some(guild_id.clone());
         self.fetch_event_counts(&guild_id, cx);
-        cx.notify(); // lint-allow(global-notify): the events dialogs are drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     // On open, as Discord's list does: each event's Interested count, then which of them you marked.
@@ -108,13 +108,13 @@ impl Waffle {
             method,
             path,
             body,
-            move |this| {
+            move |this, _| {
                 match on == series {
                     true => this.events.rsvps.remove(&key),
                     false => this.events.rsvps.insert(key, on),
                 };
             },
-            move |this| {
+            move |this, _| {
                 match before {
                     Some(was) => this.events.rsvps.insert(undo, was),
                     None => this.events.rsvps.remove(&undo),
@@ -127,7 +127,7 @@ impl Waffle {
     // A series' Interested asks which: all of it or the next occurrence.
     pub(super) fn open_series_interested(&mut self, guild_id: String, event_id: String, window: &mut Window, cx: &mut Context<Self>) {
         let at = window.mouse_position();
-        self.open_live_menu(at, move |this| this.interested_entries(&guild_id, &event_id, None), cx);
+        self.open_live_menu(at, move |this, _| this.interested_entries(&guild_id, &event_id, None), cx);
     }
 
     // "All events in this series" / "Only this event", ticked as they stand. `recurrence_id` picks the
@@ -147,7 +147,7 @@ impl Waffle {
     pub(crate) fn open_event_details(&mut self, guild_id: String, event_id: String, cx: &mut Context<Self>) {
         self.menu = None;
         self.events.details = Some(Details { guild_id, event_id, tab: 0, users: None });
-        cx.notify(); // lint-allow(global-notify): the events dialogs are drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     pub(super) fn set_details_tab(&mut self, tab: usize, cx: &mut Context<Self>) {
@@ -156,7 +156,7 @@ impl Waffle {
         let load = tab == 1 && details.users.is_none();
         let path = format!("/guilds/{}/scheduled-events/{}/users?limit=100&with_member=true", details.guild_id, details.event_id);
         let (guild_id, event_id) = (details.guild_id.clone(), details.event_id.clone());
-        cx.notify(); // lint-allow(global-notify): the events dialogs are drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
         if !load {
             return;
         }
@@ -182,7 +182,7 @@ impl Waffle {
         let path = format!("/guilds/{guild_id}/scheduled-events/{event_id}/users/@me");
         let (method, body) = if on { (Method::DELETE, None) } else { (Method::PUT, Some(json!({ "response": 1 }))) };
         let (g, e) = (guild_id.clone(), event_id.clone());
-        self.rest_optimistic(method, path, body, move |this| this.set_interested(&guild_id, &event_id, !on), move |this| this.set_interested(&g, &e, on), cx);
+        self.rest_optimistic(method, path, body, move |this, _| this.set_interested(&guild_id, &event_id, !on), move |this, _| this.set_interested(&g, &e, on), cx);
     }
 
     pub(super) fn event_menu(&self, guild_id: &str, event_id: &str) -> Vec<Entry> {
@@ -274,7 +274,7 @@ impl Waffle {
 
     pub(super) fn open_occurrence_menu(&mut self, guild_id: String, event_id: String, recurrence_id: String, window: &mut Window, cx: &mut Context<Self>) {
         let at = window.mouse_position();
-        self.open_live_menu(at, move |this| this.occurrence_menu(&guild_id, &event_id, &recurrence_id), cx);
+        self.open_live_menu(at, move |this, _| this.occurrence_menu(&guild_id, &event_id, &recurrence_id), cx);
     }
 
     pub(super) fn find_occurrence(&self, guild_id: &str, event_id: &str, recurrence_id: &str) -> Option<(ScheduledEvent, Occurrence)> {
@@ -294,7 +294,7 @@ impl Waffle {
             event.exceptions.retain(|x| x.id != id);
             event.exceptions.extend(exception);
         };
-        self.rest_optimistic(method, path, body, move |this| swap(this, &g, &e, &recurrence_id, after), move |this| swap(this, &g2, &e2, &r2, before), cx);
+        self.rest_optimistic(method, path, body, move |this, _| swap(this, &g, &e, &recurrence_id, after), move |this, _| swap(this, &g2, &e2, &r2, before), cx);
     }
 
     pub(super) fn confirm_cancel_occurrence(&mut self, guild_id: String, event_id: String, recurrence_id: String, cx: &mut Context<Self>) {
@@ -327,7 +327,7 @@ impl Waffle {
 
     pub(super) fn open_event_menu(&mut self, guild_id: String, event_id: String, window: &mut Window, cx: &mut Context<Self>) {
         let at = window.mouse_position();
-        self.open_live_menu(at, move |this| this.event_menu(&guild_id, &event_id), cx);
+        self.open_live_menu(at, move |this, _| this.event_menu(&guild_id, &event_id), cx);
     }
 
     pub(super) fn copy_event_link(&mut self, link: String, cx: &mut Context<Self>) {
@@ -361,7 +361,7 @@ impl Waffle {
     pub(super) fn open_start_event(&mut self, guild_id: String, event_id: String, cx: &mut Context<Self>) {
         self.menu = None;
         self.events.start = Some(Start { guild_id, event_id, notify: true });
-        cx.notify(); // lint-allow(global-notify): the events dialogs are drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     // Starting (`163765`): a stage event opens its stage, made first when it's gone; the rest switch to live.
@@ -464,12 +464,12 @@ impl Waffle {
             Method::DELETE,
             path,
             None,
-            move |this| {
+            move |this, _| {
                 if let Some(guild) = this.guilds.iter_mut().find(|x| x.id == g) {
                     guild.events.retain(|x| x.id != e);
                 }
             },
-            move |this| {
+            move |this, _| {
                 if let Some(guild) = this.guilds.iter_mut().find(|x| x.id == event.guild_id) {
                     guild.events.push(event);
                 }
@@ -486,7 +486,7 @@ impl Waffle {
 
     pub(super) fn close_event_layer(&mut self, cx: &mut Context<Self>) {
         self.close_events();
-        cx.notify(); // lint-allow(global-notify): the events dialogs are drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     // Every layer closes, for a jump elsewhere; your occurrence answers stay.

@@ -74,7 +74,7 @@ impl Waffle {
         cx.stop_propagation();
         self.open_live_menu(
             at,
-            move |this| {
+            move |this, _| {
                 let Some(call) = &this.call else { return Vec::new() };
                 let me = this.me.as_ref().is_some_and(|m| m.id == streamer_id);
                 let watching = call.watched(&streamer_id).is_some();
@@ -294,7 +294,7 @@ impl Waffle {
     // servers (two sessions) is moderated where they were clicked.
     pub(crate) fn voice_user_menu(&mut self, user_id: &str, guild_id: Option<&str>, at: Point<Pixels>, cx: &mut Context<Self>) {
         let guild_id = guild_id.map(str::to_owned).or_else(|| self.call.as_ref().and_then(|c| c.guild_id.clone()));
-        let user = self.voice_user(user_id);
+        let user = self.voice_user(user_id, cx);
         // Anyone in voice, server or DM call, gets Discord's voice items (volume, local mute).
         let surface = crate::user_menu::Surface::ServerVoice;
         self.open_user_menu(user, guild_id, surface, at, cx);
@@ -302,21 +302,21 @@ impl Waffle {
 
     // Clicking someone in voice opens their profile, as the member list does.
     pub(crate) fn open_voice_profile(&mut self, user_id: &str, at: Point<Pixels>, cx: &mut Context<Self>) {
-        let user = self.voice_user(user_id);
+        let user = self.voice_user(user_id, cx);
         self.open_profile(user, at, cx);
     }
 
     pub(crate) fn open_voice_full_profile(&mut self, user_id: &str, cx: &mut Context<Self>) {
-        let user = self.voice_user(user_id);
+        let user = self.voice_user(user_id, cx);
         self.open_full_profile(user, crate::profile::FullTab::Activity, cx);
     }
 
     // Who someone in voice is, from whichever server's voice list knows them.
-    pub(super) fn voice_user(&self, user_id: &str) -> User {
+    pub(super) fn voice_user(&self, user_id: &str, cx: &gpui_kit::App) -> User {
         let found = self.guilds.iter().find_map(|g| g.voice_states.iter().find_map(|v| (v.user_id == user_id).then(|| v.user.clone()).flatten()));
         found.unwrap_or_else(|| User {
             id: user_id.to_owned(),
-            name: self.user_name(user_id),
+            name: self.user_name(user_id, cx),
             avatar: discord::avatar_url(user_id, None),
             ..Default::default()
         })
@@ -348,14 +348,14 @@ impl Waffle {
 
     // The issues a tile carries as a warning chip, as Discord gates them: what we send (2004 and 2005
     // only while someone watches, 2013 only with someone to see it), and a camera that never arrived.
-    pub(super) fn tile_issues(&self, user_id: &str, is_stream: bool, me: bool) -> Vec<u16> {
+    pub(super) fn tile_issues(&self, user_id: &str, is_stream: bool, me: bool, cx: &gpui_kit::App) -> Vec<u16> {
         let Some(call) = &self.call else { return Vec::new() };
         let held = |who: &str, code| call.issues.contains(&(who.to_owned(), code));
         let camera = format!("camera:{user_id}");
         use voice::issues::*;
         match (is_stream, me) {
             (true, true) => {
-                let watched = !self.viewers(user_id).is_empty();
+                let watched = !self.viewers(user_id, cx).is_empty();
                 [SOUNDSHARE_FAILED, STREAM_SEND_HIGH_PACKET_LOSS, STREAM_SEND_LOW_FPS, STREAM_SEND_NETWORK_QUALITY, SENDER_READY_TIMEOUT]
                     .into_iter()
                     .filter(|&code| held(user_id, code) && (watched || !matches!(code, STREAM_SEND_HIGH_PACKET_LOSS | STREAM_SEND_LOW_FPS)))
@@ -391,7 +391,7 @@ impl Waffle {
     // The stream menu, opened from the share button while we're live.
     pub(crate) fn open_stream_menu(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
         cx.stop_propagation();
-        self.open_live_menu(at, |this| this.stream_menu(), cx);
+        self.open_live_menu(at, |this, _| this.stream_menu(), cx);
     }
 
     pub(super) fn stream_menu(&self) -> Vec<Entry> {

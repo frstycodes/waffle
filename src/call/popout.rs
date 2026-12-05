@@ -108,7 +108,7 @@ impl Render for CallPopout {
         crate::perf::probe("CallPopout");
         self.images.update(cx, |images, cx| images.next_frame(cx));
         let in_front = window.is_window_active();
-        let content = self.waffle.update(cx, |waffle, cx| waffle.render_popped_call(in_front, window, cx)).unwrap_or_else(|_| div().into_any_element());
+        let content = self.waffle.upgrade().map_or_else(|| div().into_any_element(), |waffle| waffle.query(cx, |waffle, cx| waffle.render_popped_call(in_front, window, cx)));
         image_cache(self.images.clone()).size_full().child(content)
     }
 }

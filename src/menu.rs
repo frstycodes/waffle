@@ -27,7 +27,7 @@ pub type Act = Rc<dyn Fn(&mut Waffle, &mut Window, &mut Context<Waffle>)>;
 mod dialog;
 pub use dialog::Dialog;
 
-type Build = Rc<dyn Fn(&Waffle) -> Vec<Entry>>;
+type Build = Rc<dyn Fn(&Waffle, &App) -> Vec<Entry>>;
 type OnConfirm = Rc<dyn Fn(&mut Waffle, String, &mut Window, &mut Context<Waffle>)>;
 type SetValue = Rc<dyn Fn(&mut Waffle, f32, &mut Context<Waffle>)>;
 
@@ -328,12 +328,12 @@ pub struct OpenMenu {
 
 impl Waffle {
     pub(crate) fn open_menu(&mut self, at: Point<Pixels>, entries: Vec<Entry>, cx: &mut Context<Self>) {
-        self.open_live_menu(at, move |_| entries.clone(), cx);
+        self.open_live_menu(at, move |_, _| entries.clone(), cx);
     }
 
     // A menu built from state each time it's drawn, e.g. one whose checkboxes change.
-    pub(crate) fn open_live_menu(&mut self, at: Point<Pixels>, build: impl Fn(&Waffle) -> Vec<Entry> + 'static, cx: &mut Context<Self>) {
-        self.menu = Some(OpenMenu { at, build: Rc::new(move |this| tidy(build(this))), sub: Vec::new(), cursor: None, focus: cx.focus_handle(), restore: RefCell::new(None), cards: RefCell::default(), tunnel: ui::Tunnel::default(), pending: None, width: None });
+    pub(crate) fn open_live_menu(&mut self, at: Point<Pixels>, build: impl Fn(&Waffle, &App) -> Vec<Entry> + 'static, cx: &mut Context<Self>) {
+        self.menu = Some(OpenMenu { at, build: Rc::new(move |this, cx| tidy(build(this, cx))), sub: Vec::new(), cursor: None, focus: cx.focus_handle(), restore: RefCell::new(None), cards: RefCell::default(), tunnel: ui::Tunnel::default(), pending: None, width: None });
         cx.notify(); // lint-allow(global-notify): the menu and its dialogs are drawn by the root, over the columns
     }
 
@@ -354,9 +354,9 @@ impl Waffle {
 
     // Demo scenes open a top-level submenu by its label.
     #[cfg(debug_assertions)]
-    pub(crate) fn open_submenu_named(&mut self, label: &str) {
+    pub(crate) fn open_submenu_named(&mut self, label: &str, cx: &App) {
         let Some(build) = self.menu.as_ref().map(|m| m.build.clone()) else { return };
-        let index = build(self).iter().position(|e| matches!(e, Entry::Item(item) if item.label == label));
+        let index = build(self, cx).iter().position(|e| matches!(e, Entry::Item(item) if item.label == label));
         if let (Some(menu), Some(index)) = (&mut self.menu, index) {
             menu.sub = vec![index];
         }
@@ -423,7 +423,7 @@ impl Waffle {
 
     fn run_menu_item(&mut self, path: &[usize], window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = &self.menu else { return };
-        let top = (menu.build)(self);
+        let top = (menu.build)(self, cx);
         let mut entries = &top;
         let mut found: Option<&Item> = None;
         for &i in path {
@@ -446,7 +446,7 @@ impl Waffle {
     // Enter or Space runs a row, Escape closes the menu.
     fn on_menu_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = &self.menu else { return };
-        let top = (menu.build)(self);
+        let top = (menu.build)(self, cx);
         let (mut sub, cursor) = (menu.sub.clone(), menu.cursor);
         let level = level_at(&top, &sub);
         let has_sub = |i: usize| matches!(level.get(i), Some(Entry::Item(item)) if !item.sub.is_empty() && !item.disabled);
@@ -482,7 +482,7 @@ impl Waffle {
 
     pub(crate) fn render_menu(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
-        let entries = (menu.build)(self);
+        let entries = (menu.build)(self, cx);
         // The menu takes the keyboard while it's open, into its search field when it has one.
         let target = entries.iter().find_map(Entry::search).map_or_else(|| menu.focus.clone(), |input| input.read(cx).focus_handle(cx));
         if !target.is_focused(window) {
@@ -783,17 +783,17 @@ impl Waffle {
         method: crate::discord::Method,
         path: String,
         body: Option<serde_json::Value>,
-        apply: impl FnOnce(&mut Waffle),
-        revert: impl FnOnce(&mut Waffle) + 'static,
+        apply: impl FnOnce(&mut Waffle, &mut Context<Self>),
+        revert: impl FnOnce(&mut Waffle, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
-        apply(self);
+        apply(self, cx);
         cx.notify(); // lint-allow(global-notify): `apply` can change what any column draws
         let Some(client) = self.client.clone() else { return };
         cx.spawn(async move |this, cx| {
             let Err(error) = client.call(method, path, body).await else { return };
             this.update(cx, |this, cx| {
-                revert(this);
+                revert(this, cx);
                 this.show_toast(error, cx);
             })
             .ok();

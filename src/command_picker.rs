@@ -560,7 +560,7 @@ impl Waffle {
             self.pick_name(option, window, cx);
             return true;
         }
-        if !self.wants_pick(typed) {
+        if !self.wants_pick(typed, cx) {
             return false;
         }
         self.pick_choice(highlighted, window, cx);
@@ -573,11 +573,11 @@ impl Waffle {
     }
 
     // The caret's option lists something to pick that its value isn't yet: Tab and Enter take it.
-    fn wants_pick(&self, typed: &Typed) -> bool {
+    fn wants_pick(&self, typed: &Typed, cx: &gpui_kit::App) -> bool {
         let Some((_, arg)) = typed.arg() else { return false };
         let option = typed.option(arg);
-        let value = self.arg_value(typed, arg);
-        if self.option_choices(typed).is_empty() || value.picked.is_some() || typed.value_token(arg).is_some() {
+        let value = self.arg_value(typed, arg, cx);
+        if self.option_choices(typed, cx).is_empty() || value.picked.is_some() || typed.value_token(arg).is_some() {
             return false;
         }
         match option.kind {

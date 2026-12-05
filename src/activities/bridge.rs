@@ -86,9 +86,9 @@ impl Waffle {
             "GET_ACTIVITY_INSTANCE_CONNECTED_PARTICIPANTS" | "GET_INSTANCE_CONNECTED_PARTICIPANTS" => {
                 let app_id = frame.read(cx).app_id.clone();
                 let instance = self.game_instance(&app_id);
-                reply(json!({ "participants": instance.map(|i| self.sdk_participants(&i)).unwrap_or_default() }))
+                reply(json!({ "participants": instance.map(|i| self.sdk_participants(&i, cx)).unwrap_or_default() }))
             }
-            "GET_CHANNEL" => self.sdk_channel().ok_or((RPC_UNKNOWN, "Not in a call".to_owned())),
+            "GET_CHANNEL" => self.sdk_channel(cx).ok_or((RPC_UNKNOWN, "Not in a call".to_owned())),
             "GET_CHANNEL_PERMISSIONS" => reply(json!({ "permissions": self.call_permissions().to_string() })),
             "USER_SETTINGS_GET_LOCALE" => reply(json!({ "locale": "en-US" })),
             "GET_PLATFORM_BEHAVIORS" => reply(json!({ "iosKeyboardResizesView": false })),
@@ -280,7 +280,7 @@ impl Waffle {
         if state.channel_id.as_ref() != Some(&call.channel.id) {
             return;
         }
-        frame.read(cx).dispatch("VOICE_STATE_UPDATE", sdk_voice_state(state, &self.player(&state.user_id)));
+        frame.read(cx).dispatch("VOICE_STATE_UPDATE", sdk_voice_state(state, &self.player(&state.user_id, cx)));
     }
 
     // Waffle's dialog for what the app asked: who asks, exactly what happens, and the way out first.
@@ -356,15 +356,15 @@ impl Waffle {
         .detach(); // lint-allow(detached-task): a one-shot request that ends when it returns, holding a WeakEntity
     }
 
-    pub(super) fn sdk_participants(&self, instance: &ActivityInstance) -> Vec<Value> {
-        instance.participants.iter().map(|p| sdk_user(&self.player(&p.user_id))).collect()
+    pub(super) fn sdk_participants(&self, instance: &ActivityInstance, cx: &gpui_kit::App) -> Vec<Value> {
+        instance.participants.iter().map(|p| sdk_user(&self.player(&p.user_id, cx))).collect()
     }
 
     // The game's channel as the SDK reads it: a voice channel with who's in it, or the chat it runs over.
-    pub(super) fn sdk_channel(&self) -> Option<Value> {
+    pub(super) fn sdk_channel(&self, cx: &gpui_kit::App) -> Option<Value> {
         let place = self.game_place()?;
         let voice_states: Vec<Value> = match place.voice {
-            true => self.participants().into_iter().map(|s| sdk_voice_state(&s, &s.user.clone().unwrap_or_else(|| self.player(&s.user_id)))).collect(),
+            true => self.participants().into_iter().map(|s| sdk_voice_state(&s, &s.user.clone().unwrap_or_else(|| self.player(&s.user_id, cx)))).collect(),
             false => Vec::new(),
         };
         // Discord's own channel type, as the payload gave it.

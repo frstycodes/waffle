@@ -123,7 +123,7 @@ impl Waffle {
             return;
         }
         let name = typed.command().options[typed.line.args[target.arg].option].name.clone();
-        let values = command_line::autocomplete_values(typed.command(), &typed.line, target.arg, |a| self.arg_value(&typed, a));
+        let values = command_line::autocomplete_values(typed.command(), &typed.line, target.arg, |a| self.arg_value(&typed, a, cx));
         let nonce = crate::nonce();
         let session = self.gateway_session.clone();
         let origin = Origin { channel_id: &channel_id, guild_id: guild_id.as_deref(), session_id: &session, nonce: &nonce };

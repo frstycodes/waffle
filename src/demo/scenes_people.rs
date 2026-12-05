@@ -33,7 +33,7 @@ pub(super) fn demo_active_now(waffle: &mut Waffle, empty: bool, cx: &mut Context
     };
     for (id, name, rich) in [("25165824", "rosa", celeste), ("29360128", "mikey", track)] {
         let activity = Activity { kind: rich.kind, text: rich.name.clone(), rest: Vec::new() };
-        waffle.presences.insert(id.into(), Presence { status: Presence_::Online, activity: Some(activity), activities: vec![rich], ..Default::default() });
+        waffle.presences.update(cx, |p, cx| p.set(id.into(), Presence { status: Presence_::Online, activity: Some(activity), activities: vec![rich], ..Default::default() }, cx));
         waffle.relationships.push(Relationship { user: user(id, name), kind: Relation::Friend, since: None });
     }
 }
@@ -55,7 +55,7 @@ pub(super) fn demo_profile(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
         ..Default::default()
     };
     let playing = Activity { kind: ActivityKind::Playing, text: rich.name.clone(), rest: Vec::new() };
-    waffle.presences.insert("8388608".into(), Presence { status: Presence_::Dnd, custom: None, activity: Some(playing), activities: vec![rich], ..Default::default() });
+    waffle.presences.update(cx, |p, cx| p.set("8388608".into(), Presence { status: Presence_::Dnd, custom: None, activity: Some(playing), activities: vec![rich], ..Default::default() }, cx));
     if let Some(guild) = waffle.guilds.iter_mut().find(|g| g.id == "1") {
         guild.voice_states.push(VoiceState { guild_id: Some("1".into()), channel_id: Some("lounge".into()), user_id: "8388608".into(), user: Some(user("8388608", "Wren")), muted: false, deafened: false, server_muted: false, server_deafened: false, streaming: false, camera: false, suppress: false, requested_at: None });
     }
@@ -166,7 +166,7 @@ pub(super) fn demo_dm_start(waffle: &mut Waffle, scene: &str, window: &mut Windo
             cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
             this.update_in(cx, |this, window, cx| {
                 this.composer.update(cx, |state, cx| state.set_value("@", window, cx));
-                this.autocomplete = this.suggest("@");
+                this.autocomplete = this.suggest("@", cx);
                 cx.notify();
             })
             .ok();
@@ -218,7 +218,7 @@ pub(super) const FACTORIO: (&str, &str) = ("Factorio", "358422126602223616");
 pub(super) const APEX: (&str, &str) = ("Apex Legends", "542075586886107149");
 
 // Games in hangout: you (kiwi) detected playing Hades II, moss lantern and Wren by their presences.
-pub(super) fn demo_games(waffle: &mut Waffle) {
+pub(super) fn demo_games(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
     for ((_, app_id), icon) in [(HADES, "e8aaa81a90f8c36e88014722906884b6"), (FACTORIO, "7624a1d91d9828ed2f2dc3510bbe09e6"), (APEX, "91fac0600c5b6527c1aea95a93c6a8e0")] {
         waffle.games.seed_icon(app_id, &crate::discord::app_icon_url(app_id, icon));
     }
@@ -227,7 +227,7 @@ pub(super) fn demo_games(waffle: &mut Waffle) {
         let started = Some(chrono::Utc::now().timestamp_millis() - 47 * 60_000);
         let rich = crate::discord::RichPresence { kind: ActivityKind::Playing, name: name.into(), app_id: Some(app_id.into()), started, ..Default::default() };
         let activity = Activity { kind: ActivityKind::Playing, text: name.into(), rest: Vec::new() };
-        waffle.presences.insert(id.into(), Presence { status: Presence_::Online, custom: None, activity: Some(activity), activities: vec![rich], ..Default::default() });
+        waffle.presences.update(cx, |p, cx| p.set(id.into(), Presence { status: Presence_::Online, custom: None, activity: Some(activity), activities: vec![rich], ..Default::default() }, cx));
     }
 }
 
@@ -381,7 +381,7 @@ pub(super) fn demo_stage(waffle: &mut Waffle, scene: &str, window: &mut Window, 
     if live {
         guild.stage_instances.push(StageInstance { channel_id: "town-hall".into(), topic: "Season 7 patch review: every change, ranked".into() });
     }
-    waffle.member_roles.entry("1".into()).or_default().insert("8388608".into(), vec!["r1".into()]);
+    waffle.members.update(cx, |store, _| store.roles.entry("1".into()).or_default().insert("8388608".into(), vec!["r1".into()]));
     demo_call_in(waffle, "town-hall");
     waffle.call_pointer_inside = true;
     match scene {

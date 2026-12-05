@@ -205,13 +205,13 @@ impl Waffle {
                 native::pass_pointer(window, true);
                 cx.new(|cx| {
                     let observe = cx.observe(&waffle, |this: &mut GameOverlay, waffle, cx| {
-                        let snap = waffle.read(cx).overlay_snapshot();
+                        let snap = waffle.read(cx).overlay_snapshot(cx);
                         if snap != this.snap {
                             this.snap = snap;
                             cx.notify(); // lint-allow(global-notify): this cx is the overlay window's view (GameOverlay), not Waffle, and only when its snapshot changed
                         }
                     });
-                    GameOverlay::new(waffle.downgrade(), waffle.read(cx).overlay_snapshot(), observe, window, cx)
+                    GameOverlay::new(waffle.downgrade(), waffle.read(cx).overlay_snapshot(cx), observe, window, cx)
                 })
             });
             if let Ok(handle) = opened {
@@ -242,7 +242,7 @@ impl Waffle {
         channel.map(|c| format!("#{}", c.name)).unwrap_or_default()
     }
 
-    fn overlay_snapshot(&self) -> Snapshot {
+    fn overlay_snapshot(&self, cx: &gpui_kit::App) -> Snapshot {
         let me = self.me.as_ref().map(|m| m.id.as_str());
         let voice = self.call.as_ref().map(|call| Voice {
             channel: call.channel.name.clone().into(),
@@ -257,8 +257,8 @@ impl Waffle {
                         talking: self.speaking(&v.user_id),
                         mic_off: if is_me { self.muted || self.deafened } else { v.muted || v.server_muted },
                         ears_off: if is_me { self.deafened } else { v.deafened || v.server_deafened },
-                        name: user.as_ref().map(|u| self.member_name(u)).unwrap_or_else(|| self.user_name(&v.user_id)).into(),
-                        avatar: user.map(|u| u.avatar).unwrap_or_else(|| self.user_avatar(&v.user_id)).into(),
+                        name: user.as_ref().map(|u| self.member_name(u, cx)).unwrap_or_else(|| self.user_name(&v.user_id, cx)).into(),
+                        avatar: user.map(|u| u.avatar).unwrap_or_else(|| self.user_avatar(&v.user_id, cx)).into(),
                         id: v.user_id,
                     }
                 })
@@ -271,10 +271,10 @@ impl Waffle {
             let start = feed.messages.len().saturating_sub(CHAT_LINES);
             feed.messages[start..]
                 .iter()
-                .map(|m| Line { id: m.id.clone(), author: self.member_name(&m.author).into(), avatar: m.author.avatar.clone().into(), text: m.content.clone().into() })
+                .map(|m| Line { id: m.id.clone(), author: self.member_name(&m.author, cx).into(), avatar: m.author.avatar.clone().into(), text: m.content.clone().into() })
                 .collect()
         });
-        let ringing = self.ringing_in.as_ref().map(|id| Ringing { channel_id: id.clone(), caller: self.dm_caller(id).into() });
+        let ringing = self.ringing_in.as_ref().map(|id| Ringing { channel_id: id.clone(), caller: self.dm_caller(id, cx).into() });
         let keys = self.prefs.keybinds.iter().find(|k| k.action == crate::hotkeys::Action::ToggleGameOverlay).and_then(|k| k.keys.as_deref()).map(crate::hotkeys::display);
         Snapshot {
             game: self.games.mine.as_ref().map(|g| g.name.clone().into()),

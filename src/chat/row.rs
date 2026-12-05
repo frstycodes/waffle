@@ -395,8 +395,8 @@ pub(super) fn set_hovered_message(this: &WeakEntity<Waffle>, id: Option<String>,
         }
         this.hovered_message = id;
         // Message rows draw in the feed (main, which carries the overlays' popovers) and in search results (panel).
-        this.redraw(crate::part::Column::Main, cx);
-        this.redraw(crate::part::Column::Panel, cx);
+        this.redraw_hover(crate::part::Column::Main, cx);
+        this.redraw_hover(crate::part::Column::Panel, cx);
     })
     .ok();
 }

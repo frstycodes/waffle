@@ -159,23 +159,23 @@ impl Waffle {
         cx.notify(); // lint-allow(global-notify): the launcher is drawn by the root, over the columns
     }
 
-    fn outcome(&self, app: &ShelfApp) -> Outcome {
+    fn outcome(&self, app: &ShelfApp, cx: &gpui_kit::App) -> Outcome {
         if !app.desktop {
             return Outcome::Blocked("Only on phones for now");
         }
         if let Some(why) = self.activities.launcher.as_ref().and_then(|l| self.activities_blocked(&l.place)) {
             return Outcome::Blocked(why);
         }
-        match self.running_here(&app.id) {
+        match self.running_here(&app.id, cx) {
             Some(_) => Outcome::Join,
             None => Outcome::Start,
         }
     }
 
     // Who's playing `app_id` where the launcher starts games, when it's running there.
-    fn running_here(&self, app_id: &str) -> Option<Vec<User>> {
+    fn running_here(&self, app_id: &str, cx: &gpui_kit::App) -> Option<Vec<User>> {
         let channel_id = self.activities.launcher.as_ref()?.place.channel.id.clone();
-        self.activities.in_channel(&channel_id).any(|i| i.application_id == app_id).then(|| self.players_in(&channel_id, app_id))
+        self.activities.in_channel(&channel_id).any(|i| i.application_id == app_id).then(|| self.players_in(&channel_id, app_id, cx))
     }
 
     pub(crate) fn render_launcher(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -231,7 +231,7 @@ impl Waffle {
             }
             // As Discord's: what's running here, your recent apps as a row of icons, then every activity as a card.
             Some(Ok(ids)) => {
-                let running: Vec<&ShelfApp> = ids.iter().filter_map(|id| self.activities.apps.get(id)).filter(|a| self.running_here(&a.id).is_some()).collect();
+                let running: Vec<&ShelfApp> = ids.iter().filter_map(|id| self.activities.apps.get(id)).filter(|a| self.running_here(&a.id, cx).is_some()).collect();
                 let recent: Vec<&ShelfApp> = self.prefs.recent_activities.iter().filter_map(|id| self.activities.apps.get(id)).filter(|a| ids.contains(&a.id)).take(RECENT_SHOWN).collect();
                 if !running.is_empty() {
                     rows.push(section_label(format!("Running in {}", launcher.place.channel.name), cx));
@@ -278,8 +278,8 @@ impl Waffle {
     // is). One that can't run here is dimmed, with why on hover.
     fn launcher_card(&self, app: &ShelfApp, cx: &mut Context<Self>) -> AnyElement {
         let id = app.id.clone();
-        let outcome = self.outcome(app);
-        let players = self.running_here(&app.id);
+        let outcome = self.outcome(app, cx);
+        let players = self.running_here(&app.id, cx);
         let line: SharedString = match (&outcome, &players) {
             (Outcome::Blocked(why), _) => (*why).into(),
             (_, Some(players)) => crate::activities::who_is_playing(players).into(),
@@ -342,8 +342,8 @@ impl Waffle {
     // button named for what it does.
     fn launcher_detail(&self, app: &ShelfApp, cx: &mut Context<Self>) -> AnyElement {
         let id = app.id.clone();
-        let outcome = self.outcome(app);
-        let players = self.running_here(&app.id);
+        let outcome = self.outcome(app, cx);
+        let players = self.running_here(&app.id, cx);
         let facts = [Some(players_count(app.max_players)), Some(if app.desktop { "Desktop and phone".to_owned() } else { "Phone only".to_owned() }), app.age_gate.then(|| "18 and over".to_owned())]
             .into_iter()
             .flatten()

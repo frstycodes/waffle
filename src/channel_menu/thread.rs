@@ -6,7 +6,7 @@ impl Waffle {
     // notifications for the thread, delete, leave, and its ID.
     pub(crate) fn open_thread_menu(&mut self, thread: Channel, guild_id: String, at: Point<Pixels>, cx: &mut Context<Self>) {
         // The thread as it is now (joined, archived, locked change while the menu is open).
-        self.open_live_menu(at, move |this| {
+        self.open_live_menu(at, move |this, _| {
             let current = this.guilds.iter().flat_map(|g| g.threads.iter()).find(|t| t.id == thread.id).cloned().or_else(|| this.forum_post(&thread.id)).unwrap_or_else(|| thread.clone());
             this.thread_menu(&current, &guild_id)
         }, cx);

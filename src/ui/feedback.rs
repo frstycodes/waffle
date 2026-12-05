@@ -16,8 +16,8 @@ use crate::{motion, palette};
 // Work that can't be counted: a done-coloured stretch travels the track, gapped from the rest on both
 // sides, on the design's 1.6s move curve.
 pub(super) fn progress_indeterminate(id: impl Into<ElementId>, cx: &App) -> AnyElement {
-    let (accent, rest) = (palette::accent(), palette::line_strong(cx));
-    let frame = move |t: f32| {
+    let colors = (palette::accent(), palette::line_strong(cx));
+    super::Looping::new(id, gpui_kit::StyleRefinement::default().w_full().h(px(6.)), Duration::from_millis(1600), colors, |&(accent, rest), t| {
         let (from, to) = travel(t);
         let piece = |grow: f32, color: Hsla| div().h(px(6.)).flex_basis(px(0.)).flex_grow(grow).rounded(px(2.)).corner_shape(SQUIRCLE).bg(color);
         div()
@@ -28,8 +28,9 @@ pub(super) fn progress_indeterminate(id: impl Into<ElementId>, cx: &App) -> AnyE
             .when(from > 0.001, |d| d.child(piece(from, rest).rounded_l(px(3.))))
             .when(to - from > 0.001, |d| d.child(piece(to - from, accent)))
             .when(to < 0.999, |d| d.child(piece(1. - to, rest).rounded_r(px(3.))))
-    };
-    frame(0.).with_animation(id, Animation::new(Duration::from_millis(1600)).repeat(), move |_, t| frame(t)).into_any_element()
+            .into_any_element()
+    })
+    .into_any_element()
 }
 
 // The design's `travel` keyframes: start and end of the moving stretch at `t` through one cycle; the
@@ -316,7 +317,8 @@ pub(super) fn sweeping(base: Div, id: ElementId, radius: f32, round: bool, cx: &
             .left_0()
             .size_full()
             // The animation only asks for a frame; the band's place comes from one app-wide clock, so every skeleton
-            // sweeps in step whatever its position or when it mounted.
+            // sweeps in step whatever its position or when it mounted. Not a ui::Looping: skeletons come in dozens,
+            // and a view each costs more than redrawing the view they sit in (measured on the design page).
             // lint-allow(endless-animation): drawn only while a skeleton is on screen; it ends when the placeholders are replaced.
             .with_animation(id, Animation::new(SWEEP_PERIOD).repeat(), move |layer, _| {
                 layer.child(canvas(|_, _, _| {}, move |bounds, _, window, _| paint_sweep(window, bounds, radius, shimmer, sweep_phase())).size_full())

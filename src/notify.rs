@@ -78,28 +78,28 @@ fn decide(rules: &Rules) -> Notify {
 }
 
 impl Waffle {
-    pub(crate) fn notify_kind(&self, message: &Message, focused_here: bool) -> Notify {
+    pub(crate) fn notify_kind(&self, message: &Message, focused_here: bool, cx: &gpui_kit::App) -> Notify {
         let Some(me) = &self.me else { return Notify::None };
         // @silent: no sound and no desktop notification; it still counts as a mention.
         let quiet = self.my_status == Status::Dnd || self.account_settings.quiet_mode;
         if message.author.id == me.id || focused_here || quiet || message.silent() || self.hidden_author(&message.author.id).is_some() {
             return Notify::None;
         }
-        decide(&self.rules_for(message))
+        decide(&self.rules_for(message, cx))
     }
 
     /// Whether a message adds to its channel's mention count, as Discord's read state counts it: it mentions
     /// you past the server's suppress rules, or it's in an unmuted DM. Yours and blocked users' never do.
-    pub(crate) fn counts_as_mention(&self, message: &Message) -> bool {
+    pub(crate) fn counts_as_mention(&self, message: &Message, cx: &gpui_kit::App) -> bool {
         let blocked = self.relationships.iter().any(|r| r.kind == Relation::Blocked && r.user.id == message.author.id);
         if message.author.id == self.my_id() || blocked {
             return false;
         }
-        let rules = self.rules_for(message);
+        let rules = self.rules_for(message, cx);
         if rules.dm { !rules.muted } else { rules.mentioned }
     }
 
-    fn rules_for(&self, message: &Message) -> Rules {
+    fn rules_for(&self, message: &Message, cx: &gpui_kit::App) -> Rules {
         let me = self.my_id();
         let guild_id = self.guild_id_of(message);
         // DMs keep their overrides under "@me", which has no server default: All messages.
@@ -116,7 +116,7 @@ impl Waffle {
         let override_of = |id: &String| settings.channels.get(id).map(|c| c.notifications).filter(|l| *l != 3);
         let mut level = Level::from_setting(override_of(&channel_id).or_else(|| category.as_ref().and_then(override_of)).unwrap_or(settings.notifications));
         let direct = message.mentions.iter().any(|u| u.id == me);
-        let mut mentioned = direct || (message.mention_everyone && !settings.suppress_everyone) || (!settings.suppress_roles && self.mentions_role(message));
+        let mut mentioned = direct || (message.mention_everyone && !settings.suppress_everyone) || (!settings.suppress_roles && self.mentions_role(message, cx));
         if let Some(meta) = thread.and_then(|t| t.thread.as_ref()) {
             muted |= meta.muted;
             // GAP: Discord gives a thread you haven't joined nothing, but joins you to it when you're mentioned
@@ -126,7 +126,7 @@ impl Waffle {
                 level = own.unwrap_or(level);
             }
             // Suppressing @everyone and roles is a server rule Discord doesn't apply inside threads.
-            mentioned = direct || message.mention_everyone || self.mentions_role(message);
+            mentioned = direct || message.mention_everyone || self.mentions_role(message, cx);
         }
         let in_voice = |id: &str| self.call.as_ref().is_some_and(|c| c.channel.id == id);
         let all_here = here.is_none_or(|c| c.kind != ChannelKind::Voice || in_voice(&c.id));
@@ -186,8 +186,17 @@ impl Waffle {
     // Discord's Dock badge: the number of unread mentions and DMs, or nothing.
     pub(crate) fn update_badge(&self) {
         let total: u32 = if self.prefs.dock_badge { self.read_states.values().map(|r| r.mentions).sum() } else { 0 };
-        set_badge(if total == 0 { None } else { Some(total) });
+        let badge = if total == 0 { None } else { Some(total) };
+        // Every gateway event lands here: only a changed count reaches the system.
+        if SHOWN_BADGE.with(|shown| shown.replace(Some(badge))) != Some(badge) {
+            set_badge(badge);
+        }
     }
+}
+
+thread_local! {
+    // The count last given to the system, set_badge's own memory; None before the first.
+    static SHOWN_BADGE: std::cell::Cell<Option<Option<u32>>> = const { std::cell::Cell::new(None) };
 }
 
 // `link` is the discord.com link a click opens.

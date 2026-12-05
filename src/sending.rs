@@ -27,7 +27,7 @@ impl Waffle {
         };
         let content = self.to_wire(&content);
         if !confirmed && self.editing.is_none() {
-            self.hold_up = self.hold_up_for(&content);
+            self.hold_up = self.hold_up_for(&content, cx);
             if self.hold_up.is_some() {
                 return self.redraw_main(cx);
             }

@@ -215,11 +215,11 @@ impl Waffle {
             crate::discord::Method::PATCH,
             "/users/@me/settings".into(),
             Some(serde_json::json!({ "custom_status": setting })),
-            move |this| {
+            move |this, _| {
                 this.custom_status = custom;
                 this.publish_presence();
             },
-            move |this| {
+            move |this, _| {
                 this.custom_status = before;
                 this.publish_presence();
             },

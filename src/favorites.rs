@@ -533,7 +533,7 @@ impl Waffle {
     }
 
     fn open_favorite_menu(&mut self, id: u64, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.open_live_menu(at, move |this| this.favorite_menu(id), cx);
+        self.open_live_menu(at, move |this, _| this.favorite_menu(id), cx);
     }
 
     // A channel's menu inside Favorites.
@@ -590,7 +590,7 @@ impl Waffle {
     }
 
     fn open_favorite_category_menu(&mut self, id: u64, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.open_live_menu(at, move |this| this.favorite_category_menu(id), cx);
+        self.open_live_menu(at, move |this, _| this.favorite_category_menu(id), cx);
     }
 
     fn favorite_category_menu(&self, id: u64) -> Vec<Entry> {
@@ -611,7 +611,7 @@ impl Waffle {
 
     /// The Favorites header's dropdown.
     pub(crate) fn open_favorites_menu(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.open_live_menu(at, |_| {
+        self.open_live_menu(at, |_, _| {
             vec![
                 item("Create category", |this, window, cx| this.create_favorite_category(window, cx)).icon(Glyph::FolderPlus).entry(),
                 Entry::Separator,

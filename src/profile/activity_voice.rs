@@ -36,20 +36,20 @@ pub(super) fn hairline(ink: Ink) -> ui::Separator {
 }
 
 impl Waffle {
-    fn channel_people(&self, guild: &Guild, channel: &Channel) -> Vec<ui::Entry> {
+    fn channel_people(&self, guild: &Guild, channel: &Channel, cx: &gpui_kit::App) -> Vec<ui::Entry> {
         guild
             .voice_states
             .iter()
             .filter(|v| v.channel_id.as_ref() == Some(&channel.id))
             .map(|v| match &v.user {
                 Some(u) => ui::Entry::person(u.avatar.clone(), u.name.clone()),
-                None => ui::Entry::person(crate::discord::avatar_url(&v.user_id, None), self.user_name(&v.user_id)),
+                None => ui::Entry::person(crate::discord::avatar_url(&v.user_id, None), self.user_name(&v.user_id, cx)),
             })
             .collect()
     }
 
-    pub(super) fn voice_faces(&self, guild: &Guild, channel: &Channel, ink: Ink) -> gpui_kit::Stateful<Div> {
-        let people = self.channel_people(guild, channel);
+    pub(super) fn voice_faces(&self, guild: &Guild, channel: &Channel, ink: Ink, cx: &gpui_kit::App) -> gpui_kit::Stateful<Div> {
+        let people = self.channel_people(guild, channel, cx);
         ui::AvatarGroup::listed(SharedString::from(format!("profile-voice-{}", channel.id)), "Participants", people, FACES, ui::AVATAR_XS, solid_tile(ink), ink.strong.opacity(0.2), ink.muted)
     }
 
@@ -62,12 +62,12 @@ impl Waffle {
             .child(ui::server_tile(guild.icon.as_deref(), &guild.name, ui::AVATAR_XS, cx))
             .child(Icon::new(Glyph::ChevronRight).size(ui::ICON_XS).flex_none())
             .child(ui::row().flex_1().gap_0p5().child(crate::sidebar::channel_glyph(channel).size(ui::ICON_XS).flex_none()).child(ui::line(channel.name.clone())))
-            .child(self.voice_faces(guild, channel, ink))
+            .child(self.voice_faces(guild, channel, ink, cx))
     }
 
     // The channel's tile with up to four heads placed on it, the second (or fourth, past ten more) a "+N".
-    pub(super) fn voice_tile(&self, guild: &Guild, channel: &Channel, fit: Fit, ink: Ink) -> Div {
-        let people = self.channel_people(guild, channel);
+    pub(super) fn voice_tile(&self, guild: &Guild, channel: &Channel, fit: Fit, ink: Ink, cx: &gpui_kit::App) -> Div {
+        let people = self.channel_people(guild, channel, cx);
         let size = fit.art();
         let scale = size / SEAT_TILE;
         let seats = SEATS[people.len().clamp(1, 4) - 1];

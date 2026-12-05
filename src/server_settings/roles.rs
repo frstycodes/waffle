@@ -507,7 +507,7 @@ impl Waffle {
         if ids.is_empty() {
             return vec![ui::settings_caption("Nobody has this role yet. Give it to members from their profile or the Members page.", cx).into_any_element()];
         }
-        let known = self.members.get(&guild_id).cloned().unwrap_or_default();
+        let known = self.members.read(cx).by_guild.get(&guild_id).cloned().unwrap_or_default();
         let rows: Vec<AnyElement> = ids
             .iter()
             .enumerate()

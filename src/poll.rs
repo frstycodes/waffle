@@ -223,12 +223,12 @@ impl Waffle {
             Method::PUT,
             path,
             Some(body),
-            move |this| {
+            move |this, _| {
                 if let Some(poll) = this.message_mut(&c1, &i1).and_then(|m| m.poll.as_mut()) {
                     cast(poll, &picks);
                 }
             },
-            move |this| {
+            move |this, _| {
                 if let Some(m) = this.message_mut(&channel_id, &message_id) {
                     m.poll = Some(before);
                 }

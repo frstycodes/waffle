@@ -4,7 +4,7 @@ What makes Waffle redraw more than it needs to, block the main thread, or wait o
 
 **Confidence:** **V** = read in the code this session. **I** = inferred from the code, not traced end to end. **P** = depends on Apple or Windows behaviour not provable from the repo. Nothing was timed with a profiler. The only runtime numbers are the `WAFFLE_PERF` render counts from demo scenes (e.g. Nav 101 / Waffle 103 / Overlays 102 / Main 9 renders per second while hovering in `call-person`).
 
-**Already fixed this session (vendor, uncommitted):** a plain window move no longer re-renders every view (`gpui-fast/src/window.rs` `bounds_changed`); the Windows move loop no longer forces a paint on its ~64 Hz timer (`gpui-fast-windows/src/events.rs` `handle_timer_msg`).
+**Already fixed (vendor):** a plain window move no longer re-renders every view (`gpui-fast/src/window.rs` `bounds_changed`); the Windows move loop no longer forces a paint on its ~64 Hz timer (`gpui-fast-windows/src/events.rs` `handle_timer_msg`).
 
 ## App side (`src/`)
 

@@ -283,7 +283,7 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
                         state.set_value("gg :smil", window, cx);
                         state.focus(window, cx);
                     });
-                    this.autocomplete = this.suggest("gg :smil");
+                    this.autocomplete = this.suggest("gg :smil", cx);
                     if accept {
                         this.accept_suggestion(window, cx);
                     }

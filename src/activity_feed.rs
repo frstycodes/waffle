@@ -96,26 +96,27 @@ impl Waffle {
         self.activity_feed.entries = feed.entries;
         let entries = &self.activity_feed.entries;
         self.activity_feed.art.retain(|id, _| entries.iter().any(|e| &e.id == id));
-        self.request_feed_authors();
+        self.request_feed_authors(cx);
         self.redraw(crate::part::Column::Panel, cx);
     }
 
     // Asks the open server for each author not known to be a member yet, as Discord does; a non-member's
     // card never shows.
-    pub(crate) fn request_feed_authors(&mut self) {
+    pub(crate) fn request_feed_authors(&mut self, cx: &mut Context<Self>) {
         let authors: HashSet<String> = self.activity_feed.entries.iter().map(|e| e.author_id.clone()).collect();
-        self.request_missing_roles(authors.into_iter().collect());
+        self.request_missing_roles(authors.into_iter().collect(), cx);
     }
 
     // The entries Discord's member list shows for the open channel, in the feed's order: by members who can see
     // the channel, not expired, not first shown over three days ago unless live, not live from someone now offline, with nobody whose DMs you muted, and a
     // listening session only while its author still listens.
-    pub(crate) fn guild_activity(&self) -> Vec<&FeedEntry> {
+    pub(crate) fn guild_activity<'a>(&'a self, cx: &gpui_kit::App) -> Vec<&'a FeedEntry> {
         let (Some(guild), Some(channel)) = (self.guild(), self.channel.as_ref()) else { return Vec::new() };
         if !feed_enabled(guild) || channel.raw_type == FORUM {
             return Vec::new();
         }
-        let Some(members) = self.member_roles.get(&guild.id) else { return Vec::new() };
+        let Some(members) = self.members.read(cx).roles.get(&guild.id) else { return Vec::new() };
+        let presences = self.presences.read(cx);
         let now = chrono::Utc::now().timestamp_millis();
         let muted = self.muted_dm_people();
         let capped = self.activity_feed.impressions.capped(now);
@@ -124,7 +125,7 @@ impl Waffle {
             .iter()
             .filter(|e| {
                 let Some(roles) = members.get(&e.author_id) else { return false };
-                let presence = self.presences.get(&e.author_id);
+                let presence = presences.get(&e.author_id);
                 let offline = presence.is_some_and(|p| p.status == Status::Offline);
                 let listening = e.kind != FeedKind::ListenedSession || card::matching(e, presence.map(|p| p.activities.as_slice()).unwrap_or_default()).is_some();
                 !e.expired(now)
@@ -145,7 +146,7 @@ impl Waffle {
 
     // "Activity · N" over the member groups, then three cards, and past three a button that shows the rest.
     pub(crate) fn activity_section(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
-        let entries: Vec<FeedEntry> = self.guild_activity().into_iter().cloned().collect();
+        let entries: Vec<FeedEntry> = self.guild_activity(cx).into_iter().cloned().collect();
         if entries.is_empty() {
             return None;
         }
@@ -164,10 +165,9 @@ impl Waffle {
     fn feed_card(&self, entry: &FeedEntry, now: i64, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let guild = self.guild()?;
         let author = self.feed_author(entry, cx)?;
-        let known = self.members.get(&guild.id);
+        let known = self.members.read(cx).by_guild.get(&guild.id);
         let dark = gpui_kit::component::ActiveTheme::theme(&**cx).is_dark();
-        let roles = self.member_roles.get(&guild.id).and_then(|r| r.get(&entry.author_id));
-        let (ink, _) = crate::chat::role_marks(self.prefs.role_style, self.role_color(Some(&guild.id), &entry.author_id, roles, dark));
+        let (ink, _) = crate::chat::role_marks(self.prefs.role_style, self.role_color(Some(&guild.id), &entry.author_id, None, dark, cx));
         let people = entry.participants.iter().filter_map(|id| known.and_then(|k| k.get(id)));
         let faces = people.clone().map(|u| ui::Avatar::new(u.avatar.clone(), ui::AVATAR_XS).into_any_element()).collect();
         let others = people.skip(1).map(|u| u.name.clone()).collect();
@@ -180,7 +180,7 @@ impl Waffle {
         let bounds = window.use_keyed_state(SharedString::from(format!("activity-bounds-{}", entry.id)), cx, |_, _| Bounds::<Pixels>::default());
         let (hover_bounds, click_bounds, record) = (bounds.clone(), bounds.clone(), bounds);
         let (hover_id, click_id) = (entry.id.clone(), entry.id.clone());
-        let card = card::feed_card(id, entry, byline, &Now { activity: author.activity, voice, at: now }, author.art.clone(), window, cx)?
+        let card = card::feed_card(id, entry, byline, &Now { activity: author.activity.as_ref(), voice, at: now }, author.art.clone(), window, cx)?
             .width(px(self.panel_width - 2. * LIST_INSET))
             .selected(open || profile)
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {

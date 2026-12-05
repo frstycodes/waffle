@@ -118,7 +118,7 @@ pub(crate) fn open(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &m
             search.update(cx, |s, cx| s.set_value("minimap", window, cx));
             waffle.forums.entry("forum".into()).or_default().filter = vec!["t-idea".into()];
         }
-        "forum-sort" => waffle.open_live_menu(gpui_kit::point(gpui_kit::px(SORT_MENU_AT.0), gpui_kit::px(SORT_MENU_AT.1)), |this| this.sort_view_entries("forum"), cx),
+        "forum-sort" => waffle.open_live_menu(gpui_kit::point(gpui_kit::px(SORT_MENU_AT.0), gpui_kit::px(SORT_MENU_AT.1)), |this, _| this.sort_view_entries("forum"), cx),
         "forum-new-post" => {
             waffle.open_new_post("forum".into(), window, cx);
             if let Some(composer) = waffle.composer_mut() {

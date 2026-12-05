@@ -47,8 +47,8 @@ pub(crate) struct OpenPopout {
 
 // What the rail knows of an entry's author right now.
 pub(crate) struct Author<'a> {
-    pub user: &'a User,
-    pub activity: Option<&'a RichPresence>,
+    pub user: User,
+    pub activity: Option<RichPresence>,
     // The voice channel they're in here, and whether they're live in it.
     pub voice: Option<(&'a Channel, bool)>,
     pub art: Option<String>,
@@ -57,14 +57,13 @@ pub(crate) struct Author<'a> {
 impl Waffle {
     pub(crate) fn feed_author<'a>(&'a self, entry: &FeedEntry, cx: &mut Context<Self>) -> Option<Author<'a>> {
         let guild = self.guild()?;
-        let user = self.members.get(&guild.id)?.get(&entry.author_id)?;
-        let activities = self.presences.get(&entry.author_id).map(|p| p.activities.as_slice()).unwrap_or_default();
-        let activity = card::matching(entry, activities);
+        let user = self.members.read(cx).by_guild.get(&guild.id)?.get(&entry.author_id)?.clone();
+        let activity = self.presences.read(cx).get(&entry.author_id).and_then(|p| card::matching(entry, &p.activities)).cloned();
         let voice = guild.voice_states.iter().find(|v| v.user_id == entry.author_id).and_then(|v| {
             let channel = guild.channels.iter().find(|c| Some(&c.id) == v.channel_id.as_ref())?;
             guild.can_view(&self.me.as_ref()?.id, channel).then_some((channel, v.streaming))
         });
-        let art = activity.and_then(|a| a.image.clone()).or_else(|| entry.image.clone()).or_else(|| self.app_icon(entry.app_id.as_deref()?, cx));
+        let art = activity.as_ref().and_then(|a| a.image.clone()).or_else(|| entry.image.clone()).or_else(|| self.app_icon(entry.app_id.as_deref()?, cx));
         Some(Author { user, activity, voice, art })
     }
 
@@ -117,7 +116,7 @@ impl Waffle {
         }
         let Some(entry) = self.activity_feed.entries.iter().find(|e| e.id == entry_id).cloned() else { return };
         let (Some(client), Some(author)) = (self.client.clone(), self.feed_author(&entry, cx)) else { return };
-        let own = author.activity.and_then(|a| a.image.clone()).or_else(|| entry.image.clone());
+        let own = author.activity.as_ref().and_then(|a| a.image.clone()).or_else(|| entry.image.clone());
         let icon = author.art.clone();
         self.activity_feed.art.insert(entry.id.clone(), Art::default());
         cx.spawn(async move |this, cx| {
@@ -197,18 +196,18 @@ impl Waffle {
     fn feed_popout(&self, entry: &FeedEntry, reply: Option<Entity<InputState>>, window: &mut Window, cx: &mut Context<Self>) -> Option<ui::FeedPopout> {
         let author = self.feed_author(entry, cx)?;
         let user = author.user.clone();
-        let now = Now { activity: author.activity, voice: author.voice.map(|(c, live)| (c.name.clone(), live)), at: chrono::Utc::now().timestamp_millis() };
+        let now = Now { activity: author.activity.as_ref(), voice: author.voice.map(|(c, live)| (c.name.clone(), live)), at: chrono::Utc::now().timestamp_millis() };
         let meta = card::metas(entry, &now, &format!("feed-popout-{}", entry.id), window, cx)?;
-        let known = self.guild().and_then(|g| self.members.get(&g.id));
+        let known = self.guild().and_then(|g| self.members.read(cx).by_guild.get(&g.id));
         let others: Vec<&str> = entry.participants.iter().skip(1).filter_map(|id| known?.get(id)).map(|u| u.name.as_str()).collect();
         let (headline, strong) = headline(&user.name, &others, entry.participants.len().saturating_sub(1), verb(entry));
         let faces = entry.participants.iter().filter_map(|id| known?.get(id)).map(|u| ui::Avatar::new(u.avatar.clone(), ui::AVATAR_SM).into_any_element()).collect::<Vec<_>>();
-        let (title, subtitle) = titles(entry, author.activity);
+        let (title, subtitle) = titles(entry, author.activity.as_ref());
         let actions = self.feed_actions(entry, &author, cx);
         let mark = entry.spotify.then(|| crate::icons::brand_mark("spotify")).flatten();
         // Discord's order: the status's own picture, the entry's, the game's cover, then its icon.
         let fetched = self.activity_feed.art.get(&entry.id).cloned().unwrap_or_default();
-        let own = author.activity.and_then(|a| a.image.clone()).or_else(|| entry.image.clone());
+        let own = author.activity.as_ref().and_then(|a| a.image.clone()).or_else(|| entry.image.clone());
         let cover = own.is_none() && fetched.cover.is_some();
         let art = own.or(fetched.cover).or_else(|| author.art.clone());
         let emoji = self.prefs.frequent_emojis(REACTIONS, &crate::message_menu::QUICK_PAD);
@@ -258,7 +257,7 @@ impl Waffle {
             // GAP: Discord offers Watch when they're live; Waffle joins the channel, where the stream shows.
             out.push(button("join", Glyph::VolumeHigh, format!("Join {}", channel.name)).on_click(cx.listener(move |this, _, _, cx| this.join_voice(channel.clone(), cx))).into_any_element());
         }
-        if let Some(track) = author.activity.filter(|_| entry.kind == FeedKind::ListenedSession).and_then(|a| a.sync_id.clone()) {
+        if let Some(track) = author.activity.as_ref().filter(|_| entry.kind == FeedKind::ListenedSession).and_then(|a| a.sync_id.clone()) {
             out.push(button("spotify", Glyph::Play, "Play on Spotify".into()).on_click(move |_, _, cx| cx.open_url(&format!("https://open.spotify.com/track/{track}"))).into_any_element());
         }
         out
@@ -286,7 +285,7 @@ impl Waffle {
         let Some(open) = self.activity_feed.popout.as_ref() else { return };
         let entry_id = open.entry_id.clone();
         let Some(author_id) = self.activity_feed.entries.iter().find(|e| e.id == entry_id).map(|e| e.author_id.clone()) else { return };
-        let name = self.guild().and_then(|g| self.members.get(&g.id)?.get(&author_id)).map(|u| u.name.clone()).unwrap_or_default();
+        let name = self.guild().and_then(|g| self.members.read(cx).by_guild.get(&g.id)?.get(&author_id)).map(|u| u.name.clone()).unwrap_or_default();
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(format!("Message @{name}")));
         cx.subscribe_in(&input, window, move |this, input, event: &InputEvent, window, cx| {
             if !matches!(event, InputEvent::PressEnter { shift: false, .. }) {

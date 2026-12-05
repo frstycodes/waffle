@@ -408,7 +408,7 @@ pub(super) fn set_hovered_tile(this: &WeakEntity<Waffle>, key: Option<String>, c
         if this.hovered_tile != key {
             this.hovered_tile = key;
             // Tiles draw in the feed and the composer's tray, both in the main column.
-            this.redraw(crate::part::Column::Main, cx);
+            this.redraw_hover(crate::part::Column::Main, cx);
         }
     })
     .ok();

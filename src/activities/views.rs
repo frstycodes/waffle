@@ -120,7 +120,7 @@ impl Waffle {
     pub(super) fn activity_bar(&self, app_id: &str, cx: &mut Context<Self>) -> AnyElement {
         let app = self.activities.apps.get(app_id);
         let name = self.app_name(app_id);
-        let players = self.players(app_id);
+        let players = self.players(app_id, cx);
         let faces: Vec<ui::Entry> = players.iter().map(|u| ui::Entry::person(u.avatar.clone(), u.name.clone())).collect();
         let place = self.game_place();
         let invite = place.as_ref().filter(|p| p.voice).and_then(|p| Some((p.guild_id.clone()?, p.channel.id.clone()))).filter(|_| place.as_ref().is_some_and(|p| self.place_permissions(p) & discord::perm::CREATE_INSTANT_INVITE != 0));
@@ -361,7 +361,7 @@ impl Waffle {
         };
         let small = width < SMALL_CARD;
         let me = self.me.as_ref().map(|m| m.id.clone());
-        let others: Vec<User> = self.call.as_ref().map(|c| self.players_in(&c.channel.id, app_id)).unwrap_or_default().into_iter().filter(|u| Some(&u.id) != me.as_ref()).collect();
+        let others: Vec<User> = self.call.as_ref().map(|c| self.players_in(&c.channel.id, app_id, cx)).unwrap_or_default().into_iter().filter(|u| Some(&u.id) != me.as_ref()).collect();
         let faces: Vec<ui::Entry> = others.iter().map(|u| ui::Entry::person(u.avatar.clone(), u.name.clone())).collect();
         let lead = match &state {
             CardState::Starting { .. } => Some(mascot::loader(SharedString::from(format!("activity-loading-{app_id}")), face.max(AVATAR_XL), palette::logo(), cx)),
@@ -436,7 +436,7 @@ impl Waffle {
                 let app_id = instance.application_id.clone();
                 let app = self.activities.apps.get(&app_id);
                 let name = self.app_name(&app_id);
-                let faces: Vec<ui::Entry> = instance.participants.iter().map(|p| self.player(&p.user_id)).map(|u| ui::Entry::person(u.avatar, u.name)).collect();
+                let faces: Vec<ui::Entry> = instance.participants.iter().map(|p| self.player(&p.user_id, cx)).map(|u| ui::Entry::person(u.avatar, u.name)).collect();
                 let playing = self.in_activity(&app_id, cx);
                 let target = channel.clone();
                 ui::Item::new(SharedString::from(format!("list-{}-{}", activity_key(&app_id), channel.id)), name.clone(), cx)
@@ -490,10 +490,10 @@ impl Waffle {
     #[cfg(not(target_os = "macos"))]
     pub(crate) fn pop_out(&mut self, _: &mut Context<Self>) {}
 
-    pub(crate) fn player(&self, user_id: &str) -> User {
+    pub(crate) fn player(&self, user_id: &str, cx: &gpui_kit::App) -> User {
         self.participants().into_iter().find(|s| s.user_id == user_id).and_then(|s| s.user).unwrap_or_else(|| User {
             id: user_id.to_owned(),
-            name: self.user_name(user_id),
+            name: self.user_name(user_id, cx),
             avatar: discord::avatar_url(user_id, None),
             ..Default::default()
         })

@@ -13,7 +13,7 @@ use crate::{
 };
 
 impl Waffle {
-    pub(crate) fn guild_entry_rows(&mut self, guild: &Guild, _window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(crate) fn guild_entry_rows(&self, guild: &Guild, _window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut rows = Vec::new();
         if let Some((done, total)) = self.guide_progress(guild).filter(|(_, total)| *total > 0) {
             rows.push(get_started(done, total, cx));

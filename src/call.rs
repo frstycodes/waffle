@@ -397,15 +397,15 @@ impl Waffle {
     }
 
     // Everyone watching a streamer, other than the streamer.
-    pub(crate) fn viewers(&self, streamer_id: &str) -> Vec<Viewer> {
+    pub(crate) fn viewers(&self, streamer_id: &str, cx: &gpui_kit::App) -> Vec<Viewer> {
         let suffix = format!(":{streamer_id}");
         let ids = self.stream_viewers.iter().find(|(key, _)| key.ends_with(&suffix)).map(|(_, v)| v.as_slice()).unwrap_or_default();
-        ids.iter().filter(|id| *id != streamer_id).map(|id| Viewer { name: self.user_name(id).into(), avatar: self.user_avatar(id) }).collect()
+        ids.iter().filter(|id| *id != streamer_id).map(|id| Viewer { name: self.user_name(id, cx).into(), avatar: self.user_avatar(id, cx) }).collect()
     }
 
     // What someone is playing or streaming, from their presence, for name tags.
-    fn activity_name(&self, user_id: &str) -> Option<String> {
-        let activity = self.presences.get(user_id)?.activity.as_ref()?;
+    fn activity_name(&self, user_id: &str, cx: &gpui_kit::App) -> Option<String> {
+        let activity = self.presences.read(cx).get(user_id)?.activity.as_ref()?;
         matches!(activity.kind, discord::ActivityKind::Playing | discord::ActivityKind::Streaming | discord::ActivityKind::Competing).then(|| activity.text.clone())
     }
 
@@ -413,7 +413,7 @@ impl Waffle {
         cx.stop_propagation();
         self.open_live_menu(
             at,
-            move |this| {
+            move |this, _| {
                 let volume = this.stream_volumes.get(&streamer_id).copied().unwrap_or(1.);
                 let id = streamer_id.clone();
                 vec![crate::menu::slider("Stream volume", format!("stream-volume-{streamer_id}"), volume / 2., move |this, f, cx| this.set_stream_volume(&id, f * 2., cx))]

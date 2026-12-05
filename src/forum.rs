@@ -489,7 +489,7 @@ impl Waffle {
             .child(if page.media { "Sort" } else { "Sort & View" })
             .on_click(cx.listener(move |this, _, window, cx| {
                 let id = id.clone();
-                this.open_live_menu(window.mouse_position(), move |this| this.sort_view_entries(&id), cx);
+                this.open_live_menu(window.mouse_position(), move |this, _| this.sort_view_entries(&id), cx);
             }));
         let new_post = page.can_post.then(|| self.new_post_button("forum-new-post", &forum.id, cx));
         let guidelines = (page.can_post && guidelines_text(forum).is_some()).then(|| {
@@ -558,7 +558,7 @@ impl Waffle {
             .child(Icon::new(Glyph::ChevronDown).size(ui::ICON_SM))
             .on_click(cx.listener(move |this, _, window, cx| {
                 let id = id.clone();
-                this.open_live_menu(window.mouse_position(), move |this| this.tag_filter_entries(&id), cx);
+                this.open_live_menu(window.mouse_position(), move |this, _| this.tag_filter_entries(&id), cx);
             }));
         ui::row()
             .gap_2()

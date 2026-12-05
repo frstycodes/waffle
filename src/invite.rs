@@ -127,7 +127,7 @@ impl Waffle {
         }
         let channel_id = channel.id.clone();
         let search = cx.new(|cx| SearchState::new(window, cx).placeholder("Search for friends"));
-        let subscription = cx.subscribe_in(&search, window, |_, _, _: &InputEvent, _, cx| cx.notify()); // lint-allow(global-notify): the invite dialog is drawn by the app's own render, outside the columns
+        let subscription = cx.subscribe_in(&search, window, |this, _, _: &InputEvent, _, cx| this.redraw_overlays(cx));
         let focus = cx.focus_handle();
         match self.invite_rows("").is_empty() {
             true => window.focus(&focus, cx),
@@ -154,7 +154,7 @@ impl Waffle {
         if can_create {
             self.create_invite(LinkSettings::default(), cx);
         }
-        cx.notify(); // lint-allow(global-notify): the invite dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     // Discord's answer for someone who may not invite and has no custom link to hand out.
@@ -167,7 +167,7 @@ impl Waffle {
 
     fn close_invite_dialog(&mut self, cx: &mut Context<Self>) {
         self.invite = None;
-        cx.notify(); // lint-allow(global-notify): the invite dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     // Discord sends `validate` (the last code for the channel) on open so the server can hand it back; we
@@ -176,7 +176,7 @@ impl Waffle {
         let Some(invite) = self.invite.as_mut() else { return };
         if invite.vanity.is_some() && settings == LinkSettings::NEVER {
             (invite.code, invite.settings, invite.draft, invite.error) = (None, settings, None, None);
-            return cx.notify(); // lint-allow(global-notify): the invite dialog is drawn by the app's own render, outside the columns
+            return self.redraw_overlays(cx);
         }
         let Some(client) = self.client.clone() else { return };
         (invite.creating, invite.error) = (true, None);
@@ -192,12 +192,12 @@ impl Waffle {
                     Ok(None) => invite.error = Some(FALLBACK_ERROR.into()),
                     Err(error) => invite.error = Some(invite_error(&error)),
                 }
-                cx.notify(); // lint-allow(global-notify): the invite dialog is drawn by the app's own render, outside the columns
+                this.redraw_overlays(cx);
             })
             .ok();
         })
         .detach(); // lint-allow(detached-task): ends itself once its request or timer resolves, and holds only a weak handle
-        cx.notify(); // lint-allow(global-notify): the invite dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     // Opens the friend's DM first when there isn't one, then posts the link as a plain message.
@@ -236,12 +236,12 @@ impl Waffle {
                     Ok(_) => invite.sends.insert(row.key.clone(), Delivery::Sent),
                     Err(_) => invite.sends.remove(&row.key),
                 };
-                cx.notify(); // lint-allow(global-notify): the invite dialog is drawn by the app's own render, outside the columns
+                this.redraw_overlays(cx);
             })
             .ok();
         })
         .detach(); // lint-allow(detached-task): ends itself once its request or timer resolves, and holds only a weak handle
-        cx.notify(); // lint-allow(global-notify): the invite dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     fn copy_invite(&mut self, cx: &mut Context<Self>) {
@@ -256,20 +256,20 @@ impl Waffle {
             this.update(cx, |this, cx| {
                 if let Some(invite) = this.invite.as_mut().filter(|i| i.copied == Some(copy)) {
                     invite.copied = None;
-                    cx.notify(); // lint-allow(global-notify): the invite dialog is drawn by the app's own render, outside the columns
+                    this.redraw_overlays(cx);
                 }
             })
             .ok();
         })
         .detach(); // lint-allow(detached-task): ends itself once its request or timer resolves, and holds only a weak handle
-        cx.notify(); // lint-allow(global-notify): the invite dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     fn edit_invite_dialog(&mut self, edit: impl FnOnce(&mut Invite), cx: &mut Context<Self>) {
         if let Some(invite) = self.invite.as_mut() {
             edit(invite);
         }
-        cx.notify(); // lint-allow(global-notify): the invite dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     // DMs with messages (newest first), then group DMs, then the remaining friends; bots and blocked people left out.
@@ -342,7 +342,7 @@ impl Waffle {
         let surface = palette::surface(palette::Level::Raised, cx);
         let face = match &row.group {
             Some(group) => ui::dm_face(&group.face(), FACE, surface),
-            None => avatar_with_status(&row.avatar, FACE, row.user_id.as_ref().and_then(|id| self.presences.get(id)).map(|p| p.mark()), surface),
+            None => avatar_with_status(&row.avatar, FACE, row.user_id.as_ref().and_then(|id| self.presences.read(cx).get(id)).map(|p| p.mark()), surface),
         };
         let detail = match &row.group {
             Some(group) => Some(members(group.recipients.len() + 1)),

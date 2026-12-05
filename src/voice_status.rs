@@ -108,12 +108,12 @@ impl Waffle {
         input.update(cx, |state, cx| state.focus(window, cx));
         self.menu = None;
         self.voice_status_dialog = Some(VoiceStatusDialog { channel_id: channel.id.clone(), current, input, sending: false, error: None, _subscription: subscription });
-        cx.notify(); // lint-allow(global-notify): the status dialog is an overlay, which only follows the app
+        self.redraw_overlays(cx);
     }
 
     fn close_voice_status(&mut self, cx: &mut Context<Self>) {
         self.voice_status_dialog = None;
-        cx.notify(); // lint-allow(global-notify): the status dialog is an overlay, which only follows the app
+        self.redraw_overlays(cx);
     }
 
     // The field's text as Discord takes it: picked custom emoji back to `<:name:id>`.
@@ -146,7 +146,7 @@ impl Waffle {
             dialog.sending = true;
             dialog.error = None;
         }
-        cx.notify(); // lint-allow(global-notify): the status dialog is an overlay, which only follows the app
+        self.redraw_overlays(cx);
         let Some(client) = self.client.clone() else { return };
         cx.spawn(async move |this, cx| {
             let result = client.set_voice_channel_status(&channel_id, &status).await;
@@ -163,7 +163,7 @@ impl Waffle {
                         }
                     }
                 }
-                cx.notify(); // lint-allow(global-notify): the status dialog is an overlay, which only follows the app
+                this.redraw_overlays(cx);
             })
             .ok();
         })

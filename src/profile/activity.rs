@@ -132,7 +132,7 @@ impl Waffle {
         if let Some((guild, channel, true)) = place {
             cards.push(self.stream_activity(card, guild, channel, fit, ink, cx));
         }
-        let activities = self.presences.get(&card.user.id).map(|p| p.activities.clone()).unwrap_or_default();
+        let activities = self.presences.read(cx).get(&card.user.id).map(|p| p.activities.clone()).unwrap_or_default();
         for (at, rich) in activities.iter().enumerate() {
             cards.push(self.activity_card(card, at, rich, fit, ink, cx).into_any_element());
         }
@@ -175,7 +175,7 @@ impl Waffle {
     fn stream_activity(&self, card: &ProfileCard, guild: &Guild, channel: &Channel, fit: Fit, ink: Ink, cx: &mut Context<Self>) -> AnyElement {
         let user_id = card.user.id.clone();
         let is_me = self.me.as_ref().is_some_and(|me| me.id == user_id);
-        let game = self.presences.get(&user_id).and_then(|p| p.activity.as_ref()).filter(|a| a.kind == crate::discord::ActivityKind::Playing).map(|a| a.text.clone());
+        let game = self.presences.read(cx).get(&user_id).and_then(|p| p.activity.as_ref()).filter(|a| a.kind == crate::discord::ActivityKind::Playing).map(|a| a.text.clone());
         let heading = game.map_or_else(|| "Streaming".to_owned(), |game| format!("Streaming {game}"));
         let connected = self.call.as_ref().is_some_and(|c| c.channel.id == channel.id && c.connected);
         let watch_channel = channel.clone();
@@ -211,7 +211,7 @@ impl Waffle {
         match fit {
             Fit::Compact => shell(fit, ink).child(head).child(preview).child(hairline(ink)).child(self.voice_place_row(guild, channel, ink, cx)).children(join).into_any_element(),
             Fit::Wide => {
-                let details = ui::col().flex_1().gap_1().child(voice_heading(guild, channel, ink)).child(self.voice_faces(guild, channel, ink)).children(join);
+                let details = ui::col().flex_1().gap_1().child(voice_heading(guild, channel, ink)).child(self.voice_faces(guild, channel, ink, cx)).children(join);
                 shell(fit, ink).child(head).child(ui::row().items_start().gap_3().child(preview).child(details)).into_any_element()
             }
         }
@@ -226,7 +226,7 @@ impl Waffle {
             Fit::Wide => (details.children(join), None),
             Fit::Compact => (details, join),
         };
-        let body = ui::row().map(|r| if fit == Fit::Wide { r.gap_3() } else { r.gap_2() }).child(self.voice_tile(guild, channel, fit, ink)).child(details);
+        let body = ui::row().map(|r| if fit == Fit::Wide { r.gap_3() } else { r.gap_2() }).child(self.voice_tile(guild, channel, fit, ink, cx)).child(details);
         shell(fit, ink).child(head("In voice".into(), None, None, None, ink)).child(body).children(foot).into_any_element()
     }
 }

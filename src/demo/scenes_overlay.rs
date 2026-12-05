@@ -6,7 +6,7 @@ pub(super) const OVERLAY_SCENES: &[&str] = &["game-overlay", "game-overlay-open"
 
 pub(super) fn demo_overlay_scene(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Context<Waffle>) {
     demo_call(waffle);
-    demo_games(waffle);
+    demo_games(waffle, cx);
     waffle.update_prefs(cx, |p| p.game_overlay.pin_chat = scene == "game-overlay-toasts");
     if scene == "game-overlay-toasts" {
         waffle.ringing_in = waffle.dms.first().map(|d| d.id.clone());

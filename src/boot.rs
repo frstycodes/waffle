@@ -102,8 +102,7 @@ impl Waffle {
             }
             // Modify Attachment locks its spoiler box while the name starts with SPOILER_.
             if matches!(event, InputEvent::Change) && this.modify_attachment.is_some() {
-                // lint-allow(global-notify): the Modify Attachment dialog is drawn by the root's overlays, outside the columns
-                cx.notify();
+                this.redraw_overlays(cx);
             }
             if !matches!(event, InputEvent::PressEnter { .. }) {
                 return;
@@ -130,8 +129,8 @@ impl Waffle {
         // lint-allow(detached-task): the subscription ends with the add-friend input it watches
         cx.subscribe_in(&add_friend_input, window, Self::on_add_friend_input).detach();
         let add_friend_note = cx.new(|cx| TextareaState::new(window, cx).placeholder("Say hi, or how you know each other"));
-        // lint-allow(global-notify, detached-task): the add-friend dialog is drawn by the root's overlays, outside the columns; the observer ends with the note it watches
-        cx.observe(&add_friend_note, |_, _, cx| cx.notify()).detach();
+        // lint-allow(detached-task): the observer ends with the note it watches
+        cx.observe(&add_friend_note, |this, _, cx| this.redraw_overlays(cx)).detach();
         cx.subscribe(&settings_search, |this: &mut Self, _, _: &InputEvent, cx| {
             // A new query starts at its best result.
             if let Some(view) = this.settings.as_mut() {
@@ -178,7 +177,7 @@ impl Waffle {
             role_board: Default::default(),
             favorite_board: Default::default(),
             drag_motion: Default::default(),
-            members: HashMap::new(),
+            members: cx.new(|_| members::Members::default()),
             dms: Vec::new(),
             dm_requests: Vec::new(),
             guild_id: None,
@@ -189,10 +188,7 @@ impl Waffle {
             scroll_anchors: HashMap::new(),
             read_states: HashMap::new(),
             last_message: HashMap::new(),
-            presences: HashMap::new(),
-            member_roles: HashMap::new(),
-            member_lists: HashMap::new(),
-            member_groups: HashMap::new(),
+            presences: cx.new(|_| presences::Presences::default()),
             requested_members: HashSet::new(),
             typing: HashMap::new(),
             last_typing_sent: None,
@@ -237,6 +233,7 @@ impl Waffle {
             ignored: HashSet::new(),
             shown_folds: HashSet::new(),
             fold_layout: Default::default(),
+            table_cache: Default::default(),
             ring_on_connect: None,
             ringing_out: None,
             dm_calls: HashMap::new(),
@@ -389,6 +386,12 @@ impl Waffle {
             arrivals: Rc::default(),
             parts: part::Parts::default(),
         };
+        // Any app-wide redraw may carry new data: the feed's lookup tables are built again on next use.
+        // lint-allow(detached-task): observes Waffle itself, so it ends with it
+        cx.observe_self(|this, _| this.table_cache.invalidate()).detach();
+        // The tables carry member names and role colours, so a member update makes them stale too.
+        // lint-allow(detached-task): observes Waffle's own members store, so it ends with Waffle
+        cx.observe(&waffle.members, |this, _, _| this.table_cache.invalidate()).detach();
         let weak = cx.weak_entity();
         waffle.list.set_scroll_handler(move |event, _, cx| {
             let away = chat::away_from_present(event.visible_range.end, event.count);

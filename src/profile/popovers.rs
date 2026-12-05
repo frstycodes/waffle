@@ -86,7 +86,7 @@ impl Waffle {
     fn role_picker(&self, card: &ProfileCard, search: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let guild = card.guild_id.as_ref().and_then(|id| self.guilds.iter().find(|g| &g.id == id))?;
         let me = self.me.as_ref()?;
-        let held = self.member_roles.get(&guild.id).and_then(|m| m.get(&card.user.id)).cloned().or_else(|| card.profile.as_ref().map(|p| p.roles.clone())).unwrap_or_default();
+        let held = self.members.read(cx).roles.get(&guild.id).and_then(|m| m.get(&card.user.id)).cloned().or_else(|| card.profile.as_ref().map(|p| p.roles.clone())).unwrap_or_default();
         let top = guild.top_position(&me.id);
         let query = search.read(cx).value().trim().to_lowercase();
         let roles: Vec<_> = crate::user_menu::role_choices(guild)
@@ -111,9 +111,9 @@ impl Waffle {
     }
 
     fn add_profile_role(&mut self, guild_id: &str, user_id: &str, role_id: &str, cx: &mut Context<Self>) {
-        self.seed_member_roles(guild_id, user_id);
+        self.seed_member_roles(guild_id, user_id, cx);
         let (g1, u1, r1, g2, u2, r2) = (guild_id.to_owned(), user_id.to_owned(), role_id.to_owned(), guild_id.to_owned(), user_id.to_owned(), role_id.to_owned());
-        self.rest_optimistic(Method::PUT, format!("/guilds/{guild_id}/members/{user_id}/roles/{role_id}"), None, move |this| this.set_role(&g1, &u1, &r1, true), move |this| this.set_role(&g2, &u2, &r2, false), cx);
+        self.rest_optimistic(Method::PUT, format!("/guilds/{guild_id}/members/{user_id}/roles/{role_id}"), None, move |this, cx| this.set_role(&g1, &u1, &r1, true, cx), move |this, cx| this.set_role(&g2, &u2, &r2, false, cx), cx);
         self.close_card_pop(cx);
     }
 

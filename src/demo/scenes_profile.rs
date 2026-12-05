@@ -49,7 +49,7 @@ pub(super) fn demo_profile_scene(waffle: &mut Waffle, scene: &str, window: &mut 
         return demo_full_empty(waffle, cx);
     }
     demo_profile(waffle, cx);
-    waffle.presences.entry("8388608".into()).or_default().custom = Some("🍯 drizzling honey on everything".into());
+    waffle.presences.update(cx, |p, cx| p.edit("8388608", cx).custom = Some("🍯 drizzling honey on everything".into()));
     let worst = scene.ends_with("-worst");
     if let Some(card) = waffle.profile_card.as_mut() {
         card.full = match scene {
@@ -90,14 +90,14 @@ pub(super) fn demo_profile_scene(waffle: &mut Waffle, scene: &str, window: &mut 
         "profile-reply" => waffle.open_reply(&user("8388608", "Wren"), crate::profile::Source::Status("🍯 drizzling honey on everything".into()), at, window, cx),
         "profile-tag" => waffle.open_tag_card(demo_at(640., 330.), cx),
         "profile-note" => waffle.open_note_popover(String::new(), demo_at(600., 290.), window, cx),
-        "profile-status-long" => waffle.presences.entry("8388608".into()).or_default().custom = Some("currently translating the entire gpui codebase into a sea shanty, verse 47 of 312".into()),
+        "profile-status-long" => waffle.presences.update(cx, |p, cx| p.edit("8388608", cx).custom = Some("currently translating the entire gpui codebase into a sea shanty, verse 47 of 312".into())),
         _ => {}
     }
     if scene == "profile-gif-still" {
         waffle.account_settings.gif_auto_play = false;
     }
     if worst {
-        waffle.presences.entry("8388608".into()).or_default().custom = Some("currently translating the entire gpui codebase into a sea shanty, verse 47 of 312, send snacks".into());
+        waffle.presences.update(cx, |p, cx| p.edit("8388608", cx).custom = Some("currently translating the entire gpui codebase into a sea shanty, verse 47 of 312, send snacks".into()));
         if let Some(guild) = waffle.guilds.iter_mut().find(|g| g.id == "1") {
             guild.roles.extend((0..14).map(|r| crate::discord::Role { id: format!("wr{r}"), name: format!("very long role name number {r}"), color: 0x3BA55C + r * 0x0B0B0B, position: 10 + r as i64, permissions: 0, managed: false, icon: None }));
         }
@@ -163,7 +163,7 @@ pub(super) fn demo_profile_dm(waffle: &mut Waffle, window: &mut Window, cx: &mut
     demo_profile(waffle, cx);
     let profile = waffle.profile_card.take().and_then(|c| c.profile);
     let wren = user("8388608", "Wren");
-    waffle.presences.entry(wren.id.clone()).or_default().custom = Some("🍯 drizzling honey on everything".into());
+    waffle.presences.update(cx, |p, cx| p.edit(&wren.id, cx).custom = Some("🍯 drizzling honey on everything".into()));
     if let Some(mut profile) = profile {
         profile.mutual_guilds = vec![crate::discord::MutualGuild { id: "1".into(), nick: None }];
         waffle.profiles.seed(&crate::profile::profile_key(&wren.id, None), profile);

@@ -133,11 +133,9 @@ impl Waffle {
     fn group_member_list(&self, cx: &mut Context<Self>) -> AnyElement {
         // Before READY nobody's presence is known, and listing them all as offline would say otherwise.
         let Some(group) = self.open_group().filter(|_| self.live()) else { return div().into_any_element() };
-        let people = self.me.iter().chain(&group.recipients);
-        let rows: Vec<AnyElement> = people
-            .map(|user| Member { user: user.clone(), roles: Vec::new(), presence: self.presences.get(&user.id).cloned().unwrap_or_default(), boosting_since: None })
-            .map(|member| self.member_row(&member, self.side_spot(cx), cx))
-            .collect();
+        let presences = self.presences.read(cx);
+        let members: Vec<Member> = self.me.iter().chain(&group.recipients).map(|user| Member { user: user.clone(), roles: Vec::new(), presence: presences.get(&user.id).cloned().unwrap_or_default(), boosting_since: None }).collect();
+        let rows: Vec<AnyElement> = members.iter().map(|member| self.member_row(member, self.side_spot(cx), cx)).collect();
         ui::col().gap_0p5().child(group_label(format!("Members · {}", rows.len()), cx)).children(rows).into_any_element()
     }
 
@@ -159,15 +157,18 @@ impl Waffle {
     fn member_list(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let activity = self.activity_section(window, cx);
         let Some(guild) = self.guild() else { return div().into_any_element() };
-        let Some(list) = self.member_lists.get(&guild.id).filter(|l| !l.is_empty()) else { return members_loading(cx).into_any_element() };
-        let mut first = activity.is_none();
         let spot = self.side_spot(cx);
-        // Each entry with its height: a group's label (12px more after the first), or a member's row.
+        let store = self.members.read(cx);
+        let Some(list) = store.lists.get(&guild.id).filter(|l| !l.is_empty()) else { return members_loading(cx).into_any_element() };
+        let mut first = activity.is_none();
+        // Each entry with its height: a group's label (12px more after the first), or a member's row, by its
+        // index in the list (the list lives in the members store, which the rows below can't hold a borrow of).
         let entries: Vec<(f32, Entry)> = list
             .iter()
-            .filter_map(|item| match item {
+            .enumerate()
+            .filter_map(|(i, item)| match item {
                 ListItem::Group { id, count } => {
-                    let count = self.member_groups.get(&guild.id).and_then(|g| g.get(id)).copied().unwrap_or(*count);
+                    let count = store.groups.get(&guild.id).and_then(|g| g.get(id)).copied().unwrap_or(*count);
                     let name = match id.as_str() {
                         "online" => "Online".to_string(),
                         "offline" => "Offline".to_string(),
@@ -177,7 +178,7 @@ impl Waffle {
                     let spaced = !std::mem::take(&mut first);
                     Some((GROUP_LABEL + if spaced { GROUP_SPACE } else { 0. }, Entry::Group(format!("{name} · {count}"), spaced)))
                 }
-                ListItem::Member(member) => Some((member_row_height(), Entry::Member(member))),
+                ListItem::Member(_) => Some((member_row_height(), Entry::Member(i))),
             })
             .collect();
         // A server's list runs to thousands: only the entries in view are built (see `ui::visible_rows`). Where
@@ -198,7 +199,10 @@ impl Waffle {
         let spacer = |height: f32| (height > 0.).then(|| div().flex_none().h(px(height)));
         let rows = entries[range].iter().map(|(_, entry)| match entry {
             Entry::Group(label, spaced) => div().when(*spaced, |d| d.pt_3()).child(group_label(label.clone(), cx)).into_any_element(),
-            Entry::Member(member) => self.member_row(member, spot, cx),
+            Entry::Member(i) => match self.members.read(cx).lists.get(&guild.id).and_then(|l| l.get(*i)).cloned() {
+                Some(ListItem::Member(member)) => self.member_row(&member, spot, cx),
+                _ => div().into_any_element(),
+            },
         });
         let block = ui::col().relative().gap(px(gap)).child(measure.absolute().size_0()).children(spacer(before)).children(rows.collect::<Vec<_>>()).children(spacer(after));
         ui::col().gap(px(gap)).children(activity).child(block).into_any_element()
@@ -210,7 +214,7 @@ impl Waffle {
         let dark = cx.theme().is_dark();
         let offline = member.presence.status == Status::Offline;
         let (strong, hover) = (palette::strong(cx), palette::hover(cx));
-        let (role_ink, dot) = crate::chat::role_marks(self.prefs.role_style, self.role_color(self.guild_id.as_ref(), &member.user.id, Some(&member.roles), dark));
+        let (role_ink, dot) = crate::chat::role_marks(self.prefs.role_style, self.role_color(self.guild_id.as_ref(), &member.user.id, Some(&member.roles), dark, cx));
         // Offline keeps its role colour; the whole row fades instead, as Discord's does.
         let name_ink = role_ink.unwrap_or(strong);
         let name_style = member.user.name_style.as_ref().filter(|_| self.prefs.display_name_styles);
@@ -482,9 +486,9 @@ const ROWS_OVERSCAN: f32 = 400.;
 const ROWS_FIRST_PAINT: f32 = 1200.;
 
 // An entry of the member list, built only while near the view.
-enum Entry<'a> {
+enum Entry {
     Group(String, bool),
-    Member(&'a Member),
+    Member(usize),
 }
 
 fn member_row_height() -> f32 {

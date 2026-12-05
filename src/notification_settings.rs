@@ -65,15 +65,15 @@ struct OverrideRow {
 impl Waffle {
     pub(crate) fn open_notification_settings(&mut self, guild_id: String, window: &mut Window, cx: &mut Context<Self>) {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search channels"));
-        cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify()).detach(); // lint-allow(detached-task, global-notify): the input subscription ends with its entity, and the dialog it redraws is built by render_root
+        cx.subscribe(&search, |this, _, _: &InputEvent, cx| this.redraw_overlays(cx)).detach(); // lint-allow(detached-task): the input subscription ends with its entity
         self.menu = None;
         self.notification_settings = Some(NotificationSettings { guild_id, added: Vec::new(), open: None, search });
-        cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
+        self.redraw_overlays(cx);
     }
 
     fn close_notification_settings(&mut self, cx: &mut Context<Self>) {
         self.notification_settings = None;
-        cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
+        self.redraw_overlays(cx);
     }
 
     // Esc: the open dropdown first, then the dialog. False when the dialog isn't open.
@@ -82,7 +82,7 @@ impl Waffle {
         if view.open.take().is_none() {
             self.notification_settings = None;
         }
-        cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
+        self.redraw_overlays(cx);
         true
     }
 
@@ -95,14 +95,14 @@ impl Waffle {
                 s.focus(window, cx);
             });
         }
-        cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
+        self.redraw_overlays(cx);
     }
 
     fn close_popover(&mut self, cx: &mut Context<Self>) {
         if let Some(view) = self.notification_settings.as_mut() {
             view.open = None;
         }
-        cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
+        self.redraw_overlays(cx);
     }
 
     fn patch_open_guild(&mut self, body: Value, cx: &mut Context<Self>) {
@@ -233,7 +233,7 @@ impl Waffle {
             view.added.push(channel_id.to_owned());
         }
         view.open = None;
-        cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
+        self.redraw_overlays(cx);
     }
 
     fn remove_override(&mut self, channel_id: &str, cx: &mut Context<Self>) {

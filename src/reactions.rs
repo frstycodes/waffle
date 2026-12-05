@@ -97,7 +97,7 @@ impl Render for ReactorsCard {
             return div().into_any_element();
         }
         let key = (self.message_id.clone(), self.reaction.emoji.path());
-        let names: Vec<String> = waffle.reactors.get(&key).map(|r| r.users.iter().take(3).map(|u| waffle.member_name(&u.user)).collect()).unwrap_or_default();
+        let names: Vec<String> = waffle.reactors.get(&key).map(|r| r.users.iter().take(3).map(|u| waffle.member_name(&u.user, cx)).collect()).unwrap_or_default();
         let line = reactors_line(&names, self.reaction.count, &shortcode(&self.reaction.emoji));
         let strong = HighlightStyle { color: Some(palette::strong(cx)), font_weight: Some(FontWeight::SEMIBOLD), ..Default::default() };
         let link = HighlightStyle { color: Some(palette::accent_ink(cx)), font_weight: Some(FontWeight::SEMIBOLD), ..Default::default() };
@@ -229,7 +229,7 @@ impl Waffle {
                     }
                     Err(_) => entry.failed = true,
                 }
-                cx.notify(); // lint-allow(global-notify): the reactions dialog is drawn by the root's overlays, over every column
+                this.redraw_overlays(cx);
             })
             .ok();
         })
@@ -261,7 +261,7 @@ impl Waffle {
             hovered: None,
             scroll: ScrollHandle::new(),
         });
-        cx.notify(); // lint-allow(global-notify): the reactions dialog is drawn by the root's overlays, over every column
+        self.redraw_overlays(cx);
     }
 
     fn select_reaction(&mut self, emoji: Emoji, cx: &mut Context<Self>) {
@@ -270,12 +270,12 @@ impl Waffle {
         dialog.scroll = ScrollHandle::new();
         let (channel_id, message_id) = (dialog.channel_id.clone(), dialog.message_id.clone());
         self.load_reactors(&channel_id, &message_id, &emoji, cx);
-        cx.notify(); // lint-allow(global-notify): the reactions dialog is drawn by the root's overlays, over every column
+        self.redraw_overlays(cx);
     }
 
     fn close_reactions(&mut self, cx: &mut Context<Self>) {
         self.reactions_dialog = None;
-        cx.notify(); // lint-allow(global-notify): the reactions dialog is drawn by the root's overlays, over every column
+        self.redraw_overlays(cx);
     }
 
     fn reactions_scrolled(&mut self, cx: &mut Context<Self>) {
@@ -314,12 +314,12 @@ impl Waffle {
             crate::discord::Method::DELETE,
             path,
             None,
-            move |this| {
+            move |this, _| {
                 if let Some(entry) = this.reactors.get_mut(&key) {
                     entry.users.retain(|u| u.user.id != user_id);
                 }
             },
-            move |this| {
+            move |this, _| {
                 if let Some(entry) = this.reactors.get_mut(&undo_key) {
                     entry.users.insert(at.min(entry.users.len()), user);
                 }
@@ -335,7 +335,7 @@ impl Waffle {
         } else if dialog.hovered.as_deref() == Some(user_id) {
             dialog.hovered = None;
         }
-        cx.notify(); // lint-allow(global-notify): the reactions dialog is drawn by the root's overlays, over every column
+        self.redraw_overlays(cx);
     }
 
     // Header, then the reactions down the left by count and the selected one's people on the right.
@@ -410,7 +410,7 @@ impl Waffle {
                 let mine = user.id == me;
                 let removable = mine || (manage && hovered == Some(user.id.as_str()));
                 let detail = if mine && !reactor.username.is_empty() { format!("{} · you", reactor.username) } else { reactor.username.clone() };
-                self.reactor_row(user, self.member_name(user), detail, removable, cx)
+                self.reactor_row(user, self.member_name(user, cx), detail, removable, cx)
             })
             .collect();
         let failed = entry.is_some_and(|r| r.failed);

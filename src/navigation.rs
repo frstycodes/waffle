@@ -18,7 +18,7 @@ impl Waffle {
         self.guild_page = None;
         self.refresh_stream_previews(cx);
         self.request_channel_info();
-        self.request_feed_authors();
+        self.request_feed_authors(cx);
         let remembered = self.last_channel.get(&guild_id).cloned();
         // In sidebar order, and only channels we can open (Discord also lists hidden ones).
         let channels: Vec<Channel> = match &guild_id {
@@ -230,7 +230,7 @@ impl Waffle {
             self.unread_scroll_pending = false;
             self.ack_once_shown(cx);
         }
-        self.request_missing_roles(authors);
+        self.request_missing_roles(authors, cx);
         if self.pending_jump.as_ref().is_some_and(|(channel, _)| channel == channel_id)
             && let Some((_, message_id)) = self.pending_jump.take()
         {
@@ -270,7 +270,7 @@ impl Waffle {
                 if added > 0 {
                     this.refresh_viewer(cx);
                 }
-                this.request_missing_roles(authors);
+                this.request_missing_roles(authors, cx);
                 this.redraw_main(cx);
             })
             .ok();
@@ -281,8 +281,8 @@ impl Waffle {
     // History from REST carries no member roles; ask the gateway for the authors we can't colour yet.
     // History from REST names authors by their account; once their member entries arrive, show
     // them as the server does (nickname and server avatar).
-    pub(crate) fn apply_members(&mut self, guild_id: &str) {
-        let Some(known) = self.members.get(guild_id) else { return };
+    pub(crate) fn apply_members(&mut self, guild_id: &str, cx: &gpui_kit::App) {
+        let Some(known) = self.members.read(cx).by_guild.get(guild_id) else { return };
         let stale = |m: &Message| m.guild_id.as_deref() == Some(guild_id) && known.get(&m.author.id).is_some_and(|k| k.name != m.author.name || k.avatar != m.author.avatar);
         // Member lists update often: only a feed that actually changes is copied for writing.
         for feed in self.feeds.values_mut().filter(|f| f.messages.iter().any(stale)) {
@@ -293,12 +293,12 @@ impl Waffle {
             }
         }
     }
-    pub(crate) fn request_missing_roles(&mut self, authors: Vec<String>) {
+    pub(crate) fn request_missing_roles(&mut self, authors: Vec<String>, cx: &gpui_kit::App) {
         if let Some(guild_id) = self.guild_id.clone() {
-            self.apply_members(&guild_id);
+            self.apply_members(&guild_id, cx);
         }
         let (Some(client), Some(guild_id)) = (&self.client, &self.guild_id) else { return };
-        let known = self.member_roles.get(guild_id);
+        let known = self.members.read(cx).roles.get(guild_id);
         let mut missing: Vec<String> = Vec::new();
         for id in authors {
             if known.is_some_and(|k| k.contains_key(&id)) || !self.requested_members.insert((guild_id.clone(), id.clone())) {

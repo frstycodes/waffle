@@ -293,7 +293,7 @@ impl Waffle {
         if on_cover {
             self.advance_cover_later(guild_id, cx);
         }
-        cx.notify(); // lint-allow(global-notify): the onboarding flow is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     fn advance_cover_later(&mut self, guild_id: String, cx: &mut Context<Self>) {
@@ -335,7 +335,7 @@ impl Waffle {
                 view.body_scroll.set_offset(Point::default());
             }
         }
-        cx.notify(); // lint-allow(global-notify): the onboarding flow is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     fn onboarding_back(&mut self, cx: &mut Context<Self>) {
@@ -344,14 +344,14 @@ impl Waffle {
         let Some(view) = self.join.onboard.as_mut() else { return };
         (view.step, view.warning) = (view.back(&prompts), None);
         view.body_scroll.set_offset(Point::default());
-        cx.notify(); // lint-allow(global-notify): the onboarding flow is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     fn onboarding_pick(&mut self, prompt: &Prompt, option_id: &str, cx: &mut Context<Self>) {
         let Some(view) = self.join.onboard.as_mut() else { return };
         view.pick(prompt, option_id);
         view.warning = None;
-        cx.notify(); // lint-allow(global-notify): the onboarding flow is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     // Closing keeps the picks and the step for Finish joining.
@@ -386,7 +386,7 @@ impl Waffle {
                 Err(error) => this.onboarding_failed(&id, error),
             }, cx);
         }, cx);
-        cx.notify(); // lint-allow(global-notify): the onboarding flow is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     fn onboarding_failed(&mut self, guild_id: &str, error: String) {

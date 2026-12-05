@@ -386,7 +386,7 @@ impl Waffle {
         self.announcements.bumps.remove(&message.id);
         self.fetch_follower_stats(&message.channel_id, cx);
         self.announcements.dialog = Some(Dialog::Publish { message: Box::new(message), publishing: false });
-        cx.notify(); // lint-allow(global-notify): the dialog is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     fn dismiss_publish_bump(&mut self, message_id: &str, cx: &mut Context<Self>) {
@@ -421,7 +421,7 @@ impl Waffle {
             .ok();
         })
         .detach(); // lint-allow(detached-task): ends itself once its request resolves, and holds only a weak handle
-        cx.notify(); // lint-allow(global-notify): the dialog is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     // The CROSSPOSTED flag shows at once; Discord's MESSAGE_UPDATE carries it too.
@@ -546,7 +546,7 @@ impl Waffle {
 
     fn open_source_card(&mut self, source: Source, at: Point<Pixels>, cx: &mut Context<Self>) {
         self.announcements.source_card = Some(SourceCard { source, at });
-        cx.notify(); // lint-allow(global-notify): the dialog is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     // Go to Server for a server you're in: its source channel when you can see it, else the server.
@@ -589,7 +589,7 @@ impl Waffle {
                 ui::Button::new("source-card-join").w_full().child("Join Server").on_click(cx.listener(move |this, _, _, cx| {
                     this.announcements.source_card = None;
                     cx.open_url(&url);
-                    cx.notify(); // lint-allow(global-notify): the dialog is drawn by the Overlays view, which re-renders only with the app
+                    this.redraw_overlays(cx);
                 }))
             }
         };
@@ -613,7 +613,7 @@ impl Waffle {
     pub(crate) fn open_follow(&mut self, source: Channel, cx: &mut Context<Self>) {
         let (guild_id, channel_id) = self.default_destination();
         self.announcements.dialog = Some(Dialog::Follow(Box::new(Follow { source, guild_id, channel_id, following: false, error: None })));
-        cx.notify(); // lint-allow(global-notify): the dialog is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     // Every server with a text channel you can manage webhooks in, and those channels.
@@ -648,14 +648,14 @@ impl Waffle {
         if let Some(follow) = self.follow_mut() {
             (follow.guild_id, follow.channel_id, follow.error) = (Some(guild_id), channel_id, None);
         }
-        cx.notify(); // lint-allow(global-notify): the dialog is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     fn pick_follow_channel(&mut self, channel_id: String, cx: &mut Context<Self>) {
         if let Some(follow) = self.follow_mut() {
             (follow.channel_id, follow.error) = (Some(channel_id), None);
         }
-        cx.notify(); // lint-allow(global-notify): the dialog is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     fn open_follow_guilds(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut Context<Self>) {
@@ -698,12 +698,12 @@ impl Waffle {
             let result = client.call_raw(Method::POST, format!("/channels/{source}/followers"), Some(json!({ "webhook_channel_id": channel_id }))).await;
             this.update(cx, |this, cx| {
                 this.settle_follow(guild_id, channel_id, result);
-                cx.notify(); // lint-allow(global-notify): the dialog is drawn by the Overlays view, which re-renders only with the app
+                this.redraw_overlays(cx);
             })
             .ok();
         })
         .detach(); // lint-allow(detached-task): ends itself once its request resolves, and holds only a weak handle
-        cx.notify(); // lint-allow(global-notify): the dialog is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     fn settle_follow(&mut self, guild_id: String, channel_id: String, result: Result<(u16, Value), String>) {
@@ -748,7 +748,7 @@ impl Waffle {
 
     fn close_announcement_dialog(&mut self, cx: &mut Context<Self>) {
         self.announcements.dialog = None;
-        cx.notify(); // lint-allow(global-notify): the dialog is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     // The header's Follow, on announcement channels in NEWS servers; members see it too.

@@ -35,7 +35,7 @@ impl Waffle {
     pub(super) fn roles_row(&self, card: &ProfileCard, profile: &Profile, fold: bool, ink: Ink, cx: &mut Context<Self>) -> Option<Div> {
         let guild = card.guild_id.as_ref().and_then(|id| self.guilds.iter().find(|g| &g.id == id))?;
         let me = self.me.as_ref()?;
-        let held = self.held_roles(&guild.id, &card.user.id, profile);
+        let held = self.held_roles(&guild.id, &card.user.id, profile, cx);
         let mut roles: Vec<&Role> = guild.roles.iter().filter(|r| held.contains(&r.id)).collect();
         // lint-allow(render-work): one member's roles in this server, a few dozen at most.
         roles.sort_by_key(|r| std::cmp::Reverse(r.position));
@@ -89,7 +89,7 @@ impl Waffle {
                     MouseButton::Right,
                     cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                         let role_id = role_id.clone();
-                        this.open_live_menu(event.position, move |_| vec![item("Copy Role ID", { let id = role_id.clone(); move |this, _, cx| this.copy_text(id.clone(), cx) }).icon(Glyph::Copy).entry()], cx);
+                        this.open_live_menu(event.position, move |_, _| vec![item("Copy Role ID", { let id = role_id.clone(); move |this, _, cx| this.copy_text(id.clone(), cx) }).icon(Glyph::Copy).entry()], cx);
                     }),
                 )
                 .into_any_element(),
@@ -98,22 +98,24 @@ impl Waffle {
     }
 
     // The roles they hold: the member list's copy once loaded (role changes land there), else the profile's.
-    fn held_roles(&self, guild_id: &str, user_id: &str, profile: &Profile) -> Vec<String> {
-        self.member_roles.get(guild_id).and_then(|m| m.get(user_id)).cloned().unwrap_or_else(|| profile.roles.clone())
+    fn held_roles(&self, guild_id: &str, user_id: &str, profile: &Profile, cx: &gpui_kit::App) -> Vec<String> {
+        self.members.read(cx).roles.get(guild_id).and_then(|m| m.get(user_id)).cloned().unwrap_or_else(|| profile.roles.clone())
     }
 
     // Before a change from the card, the member's role list starts from what the card shows, so toggling one
     // role never drops the others.
-    pub(super) fn seed_member_roles(&mut self, guild_id: &str, user_id: &str) {
+    pub(super) fn seed_member_roles(&mut self, guild_id: &str, user_id: &str, cx: &mut Context<Self>) {
         let Some(roles) = self.profile_card.as_ref().and_then(|c| c.profile.as_ref()).map(|p| p.roles.clone()) else { return };
-        self.member_roles.entry(guild_id.to_owned()).or_default().entry(user_id.to_owned()).or_insert(roles);
+        self.members.update(cx, |m, _| {
+            m.roles.entry(guild_id.to_owned()).or_default().entry(user_id.to_owned()).or_insert(roles);
+        });
     }
 
     // Takes the role away now, puts it back if Discord refuses.
     fn remove_profile_role(&mut self, guild_id: &str, user_id: &str, role_id: &str, cx: &mut Context<Self>) {
-        self.seed_member_roles(guild_id, user_id);
+        self.seed_member_roles(guild_id, user_id, cx);
         let (g1, u1, r1, g2, u2, r2) = (guild_id.to_owned(), user_id.to_owned(), role_id.to_owned(), guild_id.to_owned(), user_id.to_owned(), role_id.to_owned());
-        self.rest_optimistic(Method::DELETE, format!("/guilds/{guild_id}/members/{user_id}/roles/{role_id}"), None, move |this| this.set_role(&g1, &u1, &r1, false), move |this| this.set_role(&g2, &u2, &r2, true), cx);
+        self.rest_optimistic(Method::DELETE, format!("/guilds/{guild_id}/members/{user_id}/roles/{role_id}"), None, move |this, cx| this.set_role(&g1, &u1, &r1, false, cx), move |this, cx| this.set_role(&g2, &u2, &r2, true, cx), cx);
         self.redraw_overlays(cx);
     }
 
@@ -132,7 +134,7 @@ impl Waffle {
         match self.relation(&user.id) {
             None => self.befriend(user, cx),
             Some(Relation::Blocked) => {}
-            Some(_) => self.open_live_menu(at, move |this| this.friend_entries(&user), cx),
+            Some(_) => self.open_live_menu(at, move |this, _| this.friend_entries(&user), cx),
         }
     }
 

@@ -140,9 +140,9 @@ impl Waffle {
     pub(super) fn stream_card(&self, streamer: Streamer, channel: &Channel, stream_key: &str, connected: bool, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Only once the bytes are in, so the fade below shows the picture rather than an empty box.
         let preview = self.stream_preview(streamer.id).filter(|url| matches!(window.use_asset::<gpui_kit::ImgResourceLoader>(&gpui_kit::Resource::Uri(url.clone().into()), cx), Some(Ok(_))));
-        let app = self.presences.get(streamer.id).and_then(|p| p.activity.as_ref()).filter(|a| matches!(a.kind, ActivityKind::Playing | ActivityKind::Streaming)).map(|a| a.text.as_str());
+        let app = self.presences.read(cx).get(streamer.id).and_then(|p| p.activity.as_ref()).filter(|a| matches!(a.kind, ActivityKind::Playing | ActivityKind::Streaming)).map(|a| a.text.as_str());
         let viewer_ids: Vec<&String> = self.stream_viewers.get(stream_key).into_iter().flatten().filter(|id| *id != streamer.id).collect();
-        let viewer_names: Vec<String> = viewer_ids.iter().map(|id| self.user_name(id)).collect();
+        let viewer_names: Vec<String> = viewer_ids.iter().map(|id| self.user_name(id, cx)).collect();
         let watching = (!viewer_ids.is_empty()).then(|| format!("{} watching", viewer_ids.len()));
         let live = stream_meta(None, self.stream_live_since.get(stream_key).map(|at| at.elapsed()));
         let detail: Vec<String> = app.map(|_| streamer.name.to_owned()).into_iter().chain(watching).chain(live).collect();
@@ -256,14 +256,14 @@ impl Waffle {
     }
 
     // Who a carried voice channel takes along, as its ghost shows them.
-    pub(super) fn voice_people(&self, channel: &Channel, guild: &Guild) -> Vec<(String, SharedString)> {
+    pub(super) fn voice_people(&self, channel: &Channel, guild: &Guild, cx: &gpui_kit::App) -> Vec<(String, SharedString)> {
         guild
             .voice_states
             .iter()
             .filter(|v| v.channel_id.as_ref() == Some(&channel.id))
             .map(|v| {
                 let avatar = v.user.as_ref().map(|u| u.avatar.clone()).unwrap_or_else(|| crate::discord::avatar_url(&v.user_id, None));
-                let name = v.user.as_ref().map(|u| u.name.clone()).unwrap_or_else(|| self.user_name(&v.user_id));
+                let name = v.user.as_ref().map(|u| u.name.clone()).unwrap_or_else(|| self.user_name(&v.user_id, cx));
                 (avatar, name.into())
             })
             .collect()
@@ -315,7 +315,7 @@ impl Waffle {
         let me = self.me.as_ref().map(|m| m.id.clone());
         let elsewhere = |user_id: &str| me.as_deref() == Some(user_id) && !in_call;
         for state in present {
-            let name = state.user.as_ref().map(|u| u.name.clone()).unwrap_or_else(|| self.user_name(&state.user_id));
+            let name = state.user.as_ref().map(|u| u.name.clone()).unwrap_or_else(|| self.user_name(&state.user_id, cx));
             let avatar = avatar_of(state);
             let talking = speaking.contains(&state.user_id);
             let is_watched = watching.contains(&state.user_id);

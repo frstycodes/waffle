@@ -183,8 +183,8 @@ impl Waffle {
 
     // Someone's presence: what the gateway sent, Offline when it sent none, and nothing at all before READY,
     // when Offline would be a claim we can't make.
-    pub(crate) fn presence_of(&self, user_id: &str) -> Option<discord::Presence> {
-        self.live().then(|| self.presences.get(user_id).cloned().unwrap_or_default())
+    pub(crate) fn presence_of(&self, user_id: &str, cx: &gpui_kit::App) -> Option<discord::Presence> {
+        self.live().then(|| self.presences.read(cx).get(user_id).cloned().unwrap_or_default())
     }
 
     // Opening a channel: its cached messages if memory has them (a disk read lands later if not), and the

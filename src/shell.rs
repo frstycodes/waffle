@@ -1,25 +1,23 @@
-// The window's content: the app, drawn as a cached view, with the GIF layer above it (see gif.rs).
+// The window's content: the app, drawn as a cached view, with the framerate counter above it.
 //
 // gpui redraws a changed view together with every view above it. With the app cached here, a redraw
-// caused by the GIF layer replays the app's last drawing instead of rebuilding it; the app renders
+// caused by the counter replays the app's last drawing instead of rebuilding it; the app renders
 // again only when it changes itself.
 use gpui_kit::{Context, Entity, Render, StyleRefinement, Window, div, prelude::*};
 
-use crate::{Waffle, frame_rate::FrameRate, gif::GifLayer};
+use crate::{Waffle, frame_rate::FrameRate};
 
 pub struct Shell {
     app: Entity<Waffle>,
-    gifs: Entity<GifLayer>,
     fps: Entity<FrameRate>,
 }
 
 impl Shell {
     pub fn new(window: &mut Window, splash: Option<gpui_kit::WindowHandle<crate::splash::Splash>>, cx: &mut Context<Self>) -> Self {
         let app = cx.new(|cx| Waffle::new(window, splash, cx));
-        let gifs = cx.new(GifLayer::new);
         let fps = cx.new(|cx| FrameRate::new(&app, cx));
         crate::autoscroll::start(&app, cx);
-        Self { app, gifs, fps }
+        Self { app, fps }
     }
 }
 
@@ -36,7 +34,6 @@ impl Render for Shell {
             .relative()
             .size_full()
             .child(self.app.clone().cached(StyleRefinement::default().size_full()))
-            .child(self.gifs.clone())
             .child(self.fps.clone())
             .into_any_element()
     }

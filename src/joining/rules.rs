@@ -93,7 +93,7 @@ impl Waffle {
     fn open_rules(&mut self, guild_id: &str, cx: &mut Context<Self>) {
         self.fetch_form(guild_id, cx);
         self.join.rules = Some(RulesView::new(guild_id));
-        cx.notify(); // lint-allow(global-notify): the rules dialog is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     pub(crate) fn rules_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -123,7 +123,7 @@ impl Waffle {
         let Some(view) = self.join.rules.as_mut() else { return };
         view.agreed = !view.agreed;
         view.nudged = false;
-        cx.notify(); // lint-allow(global-notify): the rules dialog is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 
     // Never greyed out: pressed unticked, it points at the box instead.
@@ -158,7 +158,7 @@ impl Waffle {
                 Err(error) => view.refusal = Some(refusal(&error)),
             }
         }, cx);
-        cx.notify(); // lint-allow(global-notify): the rules dialog is drawn by the Overlays view, which re-renders only with the app
+        self.redraw_overlays(cx);
     }
 }
 

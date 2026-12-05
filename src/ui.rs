@@ -69,6 +69,7 @@ mod select;
 mod sonner;
 mod signal_bars;
 mod spinner;
+mod looping;
 mod textarea;
 mod kbd;
 mod progress;
@@ -117,6 +118,7 @@ pub use select::{Select};
 pub use sonner::{Sonner};
 pub use signal_bars::{signal_bars};
 pub use spinner::{Spinner};
+pub use looping::Looping;
 pub use table::{Table};
 pub use textarea::{Textarea};
 pub use button_group::{ButtonGroup};
@@ -655,13 +657,16 @@ fn icon_tile(glyph: Glyph, fill: Hsla, ink: Hsla) -> Div {
 
 // The mini wave: three bars, the mark for speaking, typing, loading and live.
 fn bars(id: impl Into<ElementId>, color: Hsla, height: f32) -> AnyElement {
-    let frame = move |t: f32| {
+    // Three 3px bars and the two 2px gaps between them.
+    let size = gpui_kit::StyleRefinement::default().w(px(13.)).h(px(height)).flex_none();
+    Looping::new(id, size, Duration::from_millis(900), (color, height), |&(color, height), t| {
         div().h(px(height)).flex().items_center().gap(px(2.)).children([0.55_f32, 1., 0.7].iter().enumerate().map(move |(i, base)| {
             let phase = (t * std::f32::consts::TAU + i as f32 * 2.1).sin().abs();
             div().w(px(3.)).h(px(height * base * (0.35 + 0.65 * phase))).rounded_full().bg(color)
         }))
-    };
-    frame(0.).with_animation(id, Animation::new(Duration::from_millis(900)).repeat(), move |_, t| frame(t)).into_any_element()
+        .into_any_element()
+    })
+    .into_any_element()
 }
 
 // An image placed against a rounded container's edge, rounded to `corners` itself because gpui

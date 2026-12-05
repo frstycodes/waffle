@@ -104,11 +104,11 @@ impl Waffle {
     pub(crate) fn join_screen(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let channel = self.stage_ui.join.clone()?;
         let people: Vec<VoiceState> = self.guilds.iter().flat_map(|g| g.voice_states.iter()).filter(|v| v.channel_id.as_deref() == Some(channel.id.as_str())).cloned().collect();
-        let names: Vec<String> = people.iter().map(|p| p.user.as_ref().map(|u| u.name.clone()).unwrap_or_else(|| self.user_name(&p.user_id))).collect();
+        let names: Vec<String> = people.iter().map(|p| p.user.as_ref().map(|u| u.name.clone()).unwrap_or_else(|| self.user_name(&p.user_id, cx))).collect();
         let faces = people.iter().take(JOIN_FACES).map(|p| {
-            let avatar = p.user.as_ref().map(|u| u.avatar.clone()).unwrap_or_else(|| self.user_avatar(&p.user_id));
+            let avatar = p.user.as_ref().map(|u| u.avatar.clone()).unwrap_or_else(|| self.user_avatar(&p.user_id, cx));
             ui::row().size(px(JOIN_FACE)).flex_none().justify_center().child(ui::Avatar::new(avatar, ui::AVATAR_XL))
-        });
+        }).collect::<Vec<_>>();
         let locked = !self.can_in(&channel.id, crate::discord::perm::CONNECT);
         let join = channel.clone();
         let button = ui::Button::new("join-voice").scope(ui::ButtonScope::Art).child(if locked { "Channel Locked" } else { "Join Voice" }).disabled(locked).on_click(cx.listener(move |this, _, _, cx| {

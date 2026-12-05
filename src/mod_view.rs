@@ -124,6 +124,8 @@ impl Waffle {
         }
         self.profile_card = None;
         self.right_panel = RightPanel::ModView(Box::new(ModView::new(guild_id, user_id)));
+        self.redraw_overlays(cx);
+        self.redraw(Column::Panel, cx);
         self.load_mod_view(cx);
         self.tick_mod_view(cx);
     }
@@ -216,7 +218,7 @@ impl Waffle {
                     apply(view, result, guild.as_ref());
                     // The inviter's name comes the way the member's did.
                     let inviter = view.join.as_ref().filter(|_| join).and_then(|j| j.inviter_id.clone());
-                    if let Some(inviter) = inviter.filter(|i| this.members.get(&g).is_none_or(|m| !m.contains_key(i))) {
+                    if let Some(inviter) = inviter.filter(|i| this.members.read(cx).by_guild.get(&g).is_none_or(|m| !m.contains_key(i))) {
                         client.request_members(&g, vec![inviter]);
                     }
                     this.redraw(Column::Panel, cx);
@@ -279,8 +281,8 @@ impl Waffle {
         self.redraw(Column::Panel, cx);
     }
 
-    fn mod_view_user(&self, view: &ModView) -> Option<User> {
-        self.members.get(&view.guild_id).and_then(|m| m.get(&view.user_id)).cloned().or_else(|| self.known_users().into_iter().find(|u| u.id == view.user_id))
+    fn mod_view_user(&self, view: &ModView, cx: &gpui_kit::App) -> Option<User> {
+        self.members.read(cx).by_guild.get(&view.guild_id).and_then(|m| m.get(&view.user_id)).cloned().or_else(|| self.known_users(cx).into_iter().find(|u| u.id == view.user_id))
     }
 
     // The shared panel header: Refresh on the main page, Back on a sub-page, Close on both.
@@ -300,7 +302,7 @@ impl Waffle {
             return info_skeleton(cx).into_any_element();
         }
         let Some(guild) = self.guilds.iter().find(|g| g.id == view.guild_id) else { return div().into_any_element() };
-        let roles = self.member_roles.get(&view.guild_id).and_then(|r| r.get(&view.user_id)).cloned().unwrap_or_default();
+        let roles = self.members.read(cx).roles.get(&view.guild_id).and_then(|r| r.get(&view.user_id)).cloned().unwrap_or_default();
         match view.page {
             Page::Info => self.mod_view_info(view, guild, &roles, cx),
             Page::Permissions => permissions_page(view, guild, &roles, cx),
@@ -310,7 +312,7 @@ impl Waffle {
 
     fn mod_view_info(&self, view: &ModView, guild: &Guild, roles: &[String], cx: &mut Context<Self>) -> AnyElement {
         let now = Utc::now();
-        let user = self.mod_view_user(view).unwrap_or_else(|| User { id: view.user_id.clone(), name: view.user_id.clone(), ..Default::default() });
+        let user = self.mod_view_user(view, cx).unwrap_or_else(|| User { id: view.user_id.clone(), name: view.user_id.clone(), ..Default::default() });
         let signals = signals(view.member.as_ref(), now);
         ui::col()
             .gap_4()
@@ -324,7 +326,7 @@ impl Waffle {
     }
 
     fn mod_view_who(&self, view: &ModView, user: &User, cx: &App) -> Div {
-        let status = self.presence_of(&user.id).map(|p| p.mark());
+        let status = self.presence_of(&user.id, cx).map(|p| p.mark());
         let surface = palette::surface(palette::Level::Sidebar, cx);
         let username = view.username.clone().unwrap_or_default();
         ui::row()
@@ -352,15 +354,15 @@ impl Waffle {
         };
         let kick = {
             let (g, u, name) = (g.clone(), u.clone(), name.clone());
-            let can = member && self.can_manage(&g, &u, perm::KICK_MEMBERS);
+            let can = member && self.can_manage(&g, &u, perm::KICK_MEMBERS, cx);
             ui::Button::new("mod-view-kick").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::DoorOpen).tooltip_text("Kick").disabled(!can).on_click(cx.listener(move |this, _, _, cx| this.ask_kick(g.clone(), u.clone(), name.clone(), cx)))
         };
         let ban = {
             let (g, u, name) = (g.clone(), u.clone(), name.clone());
-            let can = !user.bot && self.can_manage(&g, &u, perm::BAN_MEMBERS);
+            let can = !user.bot && self.can_manage(&g, &u, perm::BAN_MEMBERS, cx);
             ui::Button::new("mod-view-ban").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Gavel).tooltip_text("Ban").disabled(!can).on_click(cx.listener(move |this, _, _, cx| this.ask_ban(g.clone(), u.clone(), name.clone(), cx)))
         };
-        let can_timeout = member && self.can_timeout(&g, &u);
+        let can_timeout = member && self.can_timeout(&g, &u, cx);
         let timeout = match timed_out {
             true => ui::Button::new("mod-view-timeout").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Timer).tooltip_text("Remove timeout").disabled(!can_timeout).on_click(cx.listener({
                 let (g, u) = (g.clone(), u.clone());
@@ -446,7 +448,7 @@ impl Waffle {
             let (g, u) = (view.guild_id.clone(), view.user_id.clone());
             ui::Button::new("mod-view-add-role").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Plus).tooltip_text("Add role").on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 let (g, u) = (g.clone(), u.clone());
-                this.open_live_menu(event.position(), move |this| this.guilds.iter().find(|x| x.id == g).map(|guild| this.role_entries(guild, &u)).unwrap_or_default(), cx);
+                this.open_live_menu(event.position(), move |this, cx| this.guilds.iter().find(|x| x.id == g).map(|guild| this.role_entries(guild, &u, cx)).unwrap_or_default(), cx);
             }))
         });
         let empty = (held.is_empty() && !manage).then(|| div().text_color(palette::muted(cx)).child("No roles"));
@@ -476,7 +478,7 @@ impl Waffle {
             return Some(line("Added by bot".into()).into_any_element());
         }
         let inviter = join.inviter_id.clone()?;
-        let name = self.members.get(guild_id).and_then(|m| m.get(&inviter)).map(|u| u.name.clone()).unwrap_or_else(|| inviter.clone());
+        let name = self.members.read(cx).by_guild.get(guild_id).and_then(|m| m.get(&inviter)).map(|u| u.name.clone()).unwrap_or_else(|| inviter.clone());
         let g = guild_id.to_owned();
         Some(
             line(format!("Invited by @{name}"))

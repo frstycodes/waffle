@@ -222,7 +222,7 @@ impl Waffle {
         {
             return Some(Playing { icon: game.icon_url()?, name: game.name.clone(), started: Some(game.started) });
         }
-        let rich = self.presences.get(user_id)?.rich().filter(|r| matches!(r.kind, ActivityKind::Playing | ActivityKind::Competing))?;
+        let rich = self.presences.read(cx).get(user_id)?.rich().filter(|r| matches!(r.kind, ActivityKind::Playing | ActivityKind::Competing))?.clone();
         Some(Playing { icon: self.app_icon(rich.app_id.as_deref()?, cx)?, name: rich.name.clone(), started: rich.started })
     }
 

@@ -248,7 +248,7 @@ impl Waffle {
 
     pub(crate) fn set_keyboard_combos(&mut self, open: bool, cx: &mut Context<Self>) {
         self.keyboard_combos = open;
-        cx.notify(); // lint-allow(global-notify): the Keyboard combos dialog is built by render_root, not by a column
+        self.redraw_overlays(cx);
     }
 
     // Something over the app that a shortcut mustn't reach under.

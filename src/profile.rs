@@ -127,7 +127,7 @@ impl Waffle {
         self.profile_card = Some(ProfileCard::new(user.clone(), guild_id.clone(), at, cached, full));
         self.fetch_profile_effect(effect, cx);
         self.redraw_overlays(cx);
-        if self.presences.get(&user.id).is_some_and(|p| p.activities.iter().any(|r| r.started.is_some())) {
+        if self.presences.read(cx).get(&user.id).is_some_and(|p| p.activities.iter().any(|r| r.started.is_some())) {
             self.tick_profile_timer(user.id.clone(), cx);
         }
         if full.is_some() {
@@ -479,7 +479,7 @@ impl Waffle {
     pub(super) fn profile_face(&self, card: &ProfileCard, size: f32, hovered: bool, ink: Ink, cx: &mut Context<Self>) -> gpui_kit::Stateful<Div> {
         let user = &card.user;
         let is_me = self.me.as_ref().is_some_and(|me| me.id == user.id);
-        let status = self.presences.get(&user.id).map(|p| p.mark()).or(self.my_mark().filter(|_| is_me).map(Into::into));
+        let status = self.presences.read(cx).get(&user.id).map(|p| p.mark()).or(self.my_mark().filter(|_| is_me).map(Into::into));
         let decoration = user.decoration.clone().or(card.profile.as_ref().and_then(|p| p.decoration.clone()));
         // Still until the card is hovered, as Discord's.
         let face = match hovered {
@@ -505,7 +505,7 @@ impl Waffle {
         if self.me.as_ref().is_some_and(|me| me.id == card.user.id) {
             return Some(self.own_status_bubble(ink, cx));
         }
-        let text = self.custom_status(&card.user.id)?;
+        let text = self.custom_status(&card.user.id, cx)?;
         let long = status_runs_long(&text);
         let toolbar = self.interaction_toolbar(card, Source::Status(text.clone()), BUBBLE_GROUP, ink, cx).map(|t| t.absolute().top_neg_4().right_neg_2());
         let chevron = long.then(|| {
@@ -535,11 +535,11 @@ impl Waffle {
     }
 
     // Their custom status, as the bubble beside the avatar shows it.
-    pub(super) fn custom_status(&self, user_id: &str) -> Option<String> {
+    pub(super) fn custom_status(&self, user_id: &str, cx: &gpui_kit::App) -> Option<String> {
         let is_me = self.me.as_ref().is_some_and(|me| me.id == user_id);
         match is_me {
             true => self.custom_status.as_ref().map(|_| self.status_line()).filter(|s| !s.is_empty()),
-            false => self.presences.get(user_id).and_then(|p| p.custom.clone()),
+            false => self.presences.read(cx).get(user_id).and_then(|p| p.custom.clone()),
         }
     }
 
@@ -578,10 +578,10 @@ impl Waffle {
             let (user, guild_id) = (user.clone(), guild_id.clone());
             this.open_live_menu(
                 event.position(),
-                move |this| {
+                move |this, cx| {
                     let target = user.clone();
                     let lead = view_full.then(|| [crate::menu::item("View Full Profile", move |this, _, cx| this.view_full_profile(&target, FullTab::Activity, cx)).icon(Glyph::UserCircle).entry(), crate::menu::Entry::Separator]);
-                    lead.into_iter().flatten().chain(this.user_menu(&user, guild_id.as_deref(), menu_surface(guild_id.is_some()))).collect()
+                    lead.into_iter().flatten().chain(this.user_menu(&user, guild_id.as_deref(), menu_surface(guild_id.is_some()), cx)).collect()
                 },
                 cx,
             )
@@ -597,7 +597,7 @@ impl Waffle {
                 }
                 this.open_live_menu(
                     event.position(),
-                    |_| {
+                    |_, _| {
                         let edit = |label: &'static str, hint: &'static str, tab| crate::menu::item(label, move |this, window, cx| this.edit_own_profile(tab, window, cx)).hint(hint).entry();
                         vec![edit("Edit Per-server Profile", "Visible only to those in this server", ProfileTab::Server), edit("Edit Main Profile", "Default profile and visible to everyone", ProfileTab::Main)]
                     },

@@ -80,7 +80,7 @@ impl Waffle {
             if key.is_date() {
                 return Menu::Calendar(key);
             }
-            return Menu::List(format!("{}:", key.word()).into(), self.search_values(key, typed));
+            return Menu::List(format!("{}:", key.word()).into(), self.search_values(key, typed, cx));
         }
         let keys = self.search_keys(&search::keys_matching(&text, token_end));
         if !keys.is_empty() {
@@ -102,14 +102,14 @@ impl Waffle {
         Menu::Home(rows)
     }
 
-    fn search_values(&self, key: Key, typed: &str) -> Vec<Row> {
+    fn search_values(&self, key: Key, typed: &str, cx: &gpui_kit::App) -> Vec<Row> {
         let typed = typed.to_lowercase();
         let word = key.word();
         let pick = |value: &str, label: &str, lead: Lead| Row::Value(Pick { text: format!("{word}:{value}"), label: label.to_owned(), lead });
         let words = |list: &[&str], glyph: fn(&str) -> Glyph| list.iter().filter(|w| w.starts_with(&typed)).map(|w| pick(w, w, Lead::Glyph(glyph(w)))).collect();
         match key {
             Key::From | Key::Mentions => {
-                let mut users: Vec<crate::discord::User> = self.search_people().into_iter().filter(|u| u.name.to_lowercase().contains(&typed)).collect();
+                let mut users: Vec<crate::discord::User> = self.search_people(cx).into_iter().filter(|u| u.name.to_lowercase().contains(&typed)).collect();
                 // Names that start with what's typed first, then by name, so the top row is the likely pick.
                 users.sort_by_key(|u| (!u.name.to_lowercase().starts_with(&typed), u.name.to_lowercase()));
                 users.into_iter().take(VALUES_SHOWN).map(|u| pick(&u.id, &u.name, Lead::Avatar(u.avatar.clone()))).collect()
@@ -202,7 +202,7 @@ impl Waffle {
         if submit {
             content = content.tokens().iter().fold(InputContent::new(format!("{} ", content.text())), |next, t| next.clone().with_token(t.range(), t.token().clone()).unwrap_or(next));
         }
-        let users = self.search_people();
+        let users = self.search_people(cx);
         let channels = self.guild().map(|g| g.channels.clone()).unwrap_or_default();
         let resolve = |key: Key, value: &str| match key {
             Key::From | Key::Mentions => users.iter().find(|u| u.id == value || u.name.eq_ignore_ascii_case(value)).map(|u| (u.id.clone(), u.name.clone())),
@@ -298,8 +298,8 @@ impl Waffle {
         if query.is_empty() {
             return;
         }
-        let users = self.known_users();
-        let members = self.guild_id.as_ref().and_then(|g| self.members.get(g)).cloned().unwrap_or_default();
+        let users = self.known_users(cx);
+        let members = self.guild_id.as_ref().and_then(|g| self.members.read(cx).by_guild.get(g)).cloned().unwrap_or_default();
         let channels = self.guild().map(|g| g.channels.clone()).unwrap_or_default();
         let parsed = search::parse(
             &query,
@@ -333,15 +333,15 @@ impl Waffle {
     }
 
     // Avatars by user id, for tokens: the field's and the history's.
-    pub(crate) fn search_avatars(&self) -> HashMap<String, String> {
-        self.search_people().into_iter().map(|u| (u.id, u.avatar)).collect()
+    pub(crate) fn search_avatars(&self, cx: &gpui_kit::App) -> HashMap<String, String> {
+        self.search_people(cx).into_iter().map(|u| (u.id, u.avatar)).collect()
     }
 
     // Who `from:` and `mentions:` offer, each once: a server's members, or the people in this DM and you.
-    pub(crate) fn search_people(&self) -> Vec<crate::discord::User> {
+    pub(crate) fn search_people(&self, cx: &gpui_kit::App) -> Vec<crate::discord::User> {
         let mut seen = std::collections::HashSet::new();
         let people: Vec<crate::discord::User> = match &self.guild_id {
-            Some(guild) => self.members.get(guild).into_iter().flat_map(|m| m.values().cloned()).chain(self.known_users()).collect(),
+            Some(guild) => self.members.read(cx).by_guild.get(guild).into_iter().flat_map(|m| m.values().cloned()).chain(self.known_users(cx)).collect(),
             None => self.channel.iter().flat_map(|c| c.recipients.iter().cloned().chain(c.recipient.clone())).chain(self.me.clone()).collect(),
         };
         people.into_iter().filter(|u| seen.insert(u.id.clone())).collect()
@@ -355,7 +355,7 @@ impl Waffle {
     // The popover under the field, right-aligned to it. None while the menu has nothing to offer.
     pub(crate) fn search_popover(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.search_menu(cx);
-        let avatars = self.search_avatars();
+        let avatars = self.search_avatars(cx);
         let pick = self.search_pick(&menu);
         let body: Vec<AnyElement> = match &menu {
             Menu::Hidden => return None,

@@ -36,11 +36,9 @@ const SETTINGS_RANGE: (f32, f32) = (200., 360.);
 
 impl Render for Waffle {
     // Everything draws through the app's image cache, which frees images that are no longer drawn.
-    // The shell (shell.rs) caches this view's drawing, so this runs only when the app changed; GIFs
-    // placed while it runs are played by the GIF layer beside it.
+    // The shell (shell.rs) caches this view's drawing, so this runs only when the app changed.
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::perf::probe("Waffle");
-        crate::gif::begin_layout();
         let images = crate::images::cache(cx);
         images.update(cx, |images, cx| images.next_frame(cx));
         gpui_kit::image_cache(images).size_full().child(self.render_root(window, cx)).into_any_element()
@@ -93,7 +91,6 @@ impl Waffle {
                 .into_any_element();
         }
         if let Some(video) = crate::video::fullscreen(cx) {
-            crate::gif::set_covered(true);
             return root.child(video).into_any_element();
         }
         self.sync_activity_frame(cx);
@@ -101,9 +98,8 @@ impl Waffle {
             && let Some(call) = self.render_call_with_chat(window, cx)
         {
             let (overlays, call_overlays) = (self.overlays(cx), self.render_call_overlays(window, cx));
-            let (menu, dialog) = (self.render_menu(window, cx), self.render_dialog(window, cx).or_else(|| self.render_create_channel(window, cx)).or_else(|| self.render_create_server(window, cx)).or_else(|| self.render_invite(window, cx)).or_else(|| self.render_stage_topic(window, cx)).or_else(|| self.render_modify_attachment(window, cx)).or_else(|| self.render_notification_settings(window, cx)).or_else(|| self.render_new_post(window, cx)));
+            let (menu, dialog) = (self.render_menu(window, cx), self.dialogs(cx));
             let combos = self.render_keyboard_combos(window, cx);
-            crate::gif::set_covered(!call_overlays.is_empty() || menu.is_some() || dialog.is_some() || combos.is_some());
             let layer = std::iter::once(overlays).chain(call_overlays).chain(self.render_toast(cx)).chain(menu).chain(dialog).chain(combos);
             return root.child(call).children(self.call_window(cx)).child(over_the_game(layer)).into_any_element();
         }
@@ -117,22 +113,20 @@ impl Waffle {
             let main = self.part(Column::Main, StyleRefinement::default().flex_1().min_w_0().h_full(), cx);
             body.child(self.above_game(nav)).child(main)
         };
-        // Anything drawn over the chat pauses its GIFs (the GIF layer paints above the whole app).
         // While the popped-out stage's window is in front, it draws the menus and call popovers its controls open.
         let here = !self.call_popout_active(cx);
         let (overlays, call_overlays) = (self.overlays(cx), if here { self.render_call_overlays(window, cx) } else { Vec::new() });
-        let (menu, dialog) = (here.then(|| self.render_menu(window, cx)).flatten(), self.render_dialog(window, cx).or_else(|| self.render_create_channel(window, cx)).or_else(|| self.render_create_server(window, cx)).or_else(|| self.render_invite(window, cx)).or_else(|| self.render_stage_topic(window, cx)).or_else(|| self.render_modify_attachment(window, cx)).or_else(|| self.render_notification_settings(window, cx)).or_else(|| self.render_new_post(window, cx)));
+        let (menu, dialog) = (here.then(|| self.render_menu(window, cx)).flatten(), self.dialogs(cx));
         let (viewer, settings) = (self.viewer_overlay(window, cx), self.render_settings(window, cx));
         let channel_settings = self.render_channel_settings(window, cx);
         let server_settings = self.render_server_settings(window, cx);
         let combos = self.render_keyboard_combos(window, cx);
-        crate::gif::set_covered(combos.is_some() || !call_overlays.is_empty() || menu.is_some() || dialog.is_some() || viewer.is_some() || settings.is_some() || channel_settings.is_some() || server_settings.is_some());
         // Over everything but popups: a DM call's window, or, away from a server call, the stream we watch.
         // An activity away from its call outranks the DM call's window (it carries the way back); a ring outranks both.
         let activity = (!self.call_view && self.ringing_in.is_none()).then(|| self.activity_pip(cx)).flatten();
         let pip = activity.or_else(|| self.call_window(cx)).or_else(|| (!self.call_view).then(|| self.stream_pip(cx)).flatten());
-        let layer = std::iter::once(overlays)
-            .chain(call_overlays)
+        let above: Vec<AnyElement> = call_overlays
+            .into_iter()
             .chain(viewer)
             .chain(settings)
             .chain(channel_settings)
@@ -141,13 +135,24 @@ impl Waffle {
             .chain(self.render_toast(cx))
             .chain(menu)
             .chain(dialog)
-            .chain(combos);
+            .chain(combos)
+            .collect();
+        // Deferred only when it has to be: a deferred draw beside the main column stops gpui-fast redrawing the
+        // column on its own (splice_cached), so every scroll frame would rebuild this whole view. With no webview
+        // to cover and nothing open but the overlays view (whose popovers float themselves), it draws inline, last.
+        let defer = self.activities.frame.is_some() || !above.is_empty();
+        let layer = std::iter::once(overlays).chain(above);
+        let (deferred, inline) = match defer {
+            true => (Some(over_the_game(layer)), None),
+            false => (None, Some(div().absolute().inset_0().children(layer))),
+        };
         self.pip_drop_zone(root, cx)
             .child(body)
             .children(pip)
-            .child(over_the_game(layer))
+            .children(deferred)
             .children(crate::window_controls::render(window, cx))
             .children(self.render_landing(window, cx))
+            .children(inline)
             .into_any_element()
     }
 }
@@ -155,7 +160,6 @@ impl Waffle {
 impl Waffle {
     // The column beside the sidebar: the call, the inbox, home, a forum or the chat (a part, see part.rs).
     pub(crate) fn render_main(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        crate::gif::begin_inline_layout();
         self.render_main_content(window, cx)
     }
 
@@ -289,6 +293,23 @@ impl Waffle {
         if self.on_viewer_key(&event.keystroke, cx) {
             cx.stop_propagation();
         }
+    }
+
+    // A dialog drawn by the dialogs view (part.rs) is open.
+    pub(crate) fn dialog_open(&self) -> bool {
+        self.dialog.is_some()
+            || self.create_channel.is_some()
+            || self.create_server.is_some()
+            || self.invite.is_some()
+            || self.stage_topic.is_some()
+            || self.modify_attachment.is_some()
+            || self.notification_settings.is_some()
+            || self.open_composer().is_some()
+    }
+
+    // The open dialog, at most one.
+    pub(crate) fn render_dialogs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        self.render_dialog(window, cx).or_else(|| self.render_create_channel(window, cx)).or_else(|| self.render_create_server(window, cx)).or_else(|| self.render_invite(window, cx)).or_else(|| self.render_stage_topic(window, cx)).or_else(|| self.render_modify_attachment(window, cx)).or_else(|| self.render_notification_settings(window, cx)).or_else(|| self.render_new_post(window, cx)).into_iter().collect()
     }
 
     pub(crate) fn settings_open(&self) -> bool {

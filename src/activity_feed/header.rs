@@ -52,7 +52,7 @@ impl Waffle {
     fn open_feed_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut Context<Self>) {
         self.open_live_menu(
             at,
-            |this| {
+            |this, _| {
                 vec![
                     item("About Recent Activity", |this, _, cx| {
                         this.activity_feed.about = true;

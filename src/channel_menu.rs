@@ -100,7 +100,7 @@ impl Waffle {
             method,
             format!("/channels/{channel_id}"),
             Some(body),
-            move |this| {
+            move |this, _| {
                 if let Some(channel) = this.guilds.iter_mut().flat_map(|g| g.channels.iter_mut().chain(g.threads.iter_mut())).find(|c| c.id == a) {
                     change(channel);
                 }
@@ -108,7 +108,7 @@ impl Waffle {
                     guild.channels.sort_by_key(|c| c.position);
                 }
             },
-            move |this| {
+            move |this, _| {
                 if let (Some(before), Some(channel)) = (before, this.guilds.iter_mut().flat_map(|g| g.channels.iter_mut().chain(g.threads.iter_mut())).find(|c| c.id == b)) {
                     *channel = before;
                 }
@@ -123,8 +123,8 @@ impl Waffle {
             if joined { Method::PUT } else { Method::DELETE },
             format!("/channels/{thread_id}/thread-members/@me"),
             None,
-            move |this| set_joined(this, &a, joined),
-            move |this| set_joined(this, &b, !joined),
+            move |this, _| set_joined(this, &a, joined),
+            move |this, _| set_joined(this, &b, !joined),
             cx,
         );
     }
@@ -137,12 +137,12 @@ impl Waffle {
             Method::PATCH,
             format!("/channels/{thread_id}/thread-members/@me/settings"),
             Some(body),
-            move |this| {
+            move |this, _| {
                 if let Some(meta) = this.guilds.iter_mut().flat_map(|g| g.threads.iter_mut()).find(|t| t.id == a).and_then(|t| t.thread.as_mut()) {
                     change(meta);
                 }
             },
-            move |this| {
+            move |this, _| {
                 if let (Some(before), Some(meta)) = (before, this.guilds.iter_mut().flat_map(|g| g.threads.iter_mut()).find(|t| t.id == b).and_then(|t| t.thread.as_mut())) {
                     *meta = before;
                 }
@@ -161,13 +161,13 @@ impl Waffle {
             Method::DELETE,
             format!("/channels/{channel_id}"),
             None,
-            move |this| {
+            move |this, _| {
                 for guild in this.guilds.iter_mut() {
                     guild.channels.retain(|c| c.id != id);
                     guild.threads.retain(|c| c.id != id);
                 }
             },
-            move |this| {
+            move |this, _| {
                 if let Some(guild) = this.guilds.get_mut(guild_index) {
                     let list = if thread { &mut guild.threads } else { &mut guild.channels };
                     list.insert(index.min(list.len()), channel);
@@ -185,14 +185,14 @@ impl Waffle {
             Method::DELETE,
             format!("/users/@me/guilds/{guild_id}"),
             Some(json!({ "lurking": false })),
-            move |this| {
+            move |this, _| {
                 this.guilds.retain(|g| g.id != id);
                 if this.guild_id.as_deref() == Some(id.as_str()) {
                     this.guild_id = None;
                     this.channel = None;
                 }
             },
-            move |this| {
+            move |this, _| {
                 let at = index.min(this.guilds.len());
                 this.guilds.insert(at, guild);
             },
@@ -246,7 +246,7 @@ impl Waffle {
     }
 
     pub(crate) fn open_channel_menu(&mut self, channel: Channel, guild_id: String, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.open_live_menu(at, move |this| match channel.kind {
+        self.open_live_menu(at, move |this, _| match channel.kind {
             ChannelKind::Category => this.category_menu(&channel, &guild_id),
             _ => this.channel_menu(&channel, &guild_id),
         }, cx);
@@ -274,7 +274,7 @@ impl Waffle {
     }
 
     pub(crate) fn open_notify_menu(&mut self, channel: Channel, guild_id: String, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.open_live_menu(at, move |this| this.channel_notify_entries(&channel, &guild_id), cx);
+        self.open_live_menu(at, move |this, _| this.channel_notify_entries(&channel, &guild_id), cx);
     }
 
     fn channel_menu(&self, channel: &Channel, guild_id: &str) -> Vec<Entry> {

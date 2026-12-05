@@ -3,12 +3,12 @@ use super::*;
 
 impl Waffle {
     pub(crate) fn open_server_menu(&mut self, guild_id: String, at: Point<Pixels>, dropdown: bool, cx: &mut Context<Self>) {
-        self.open_live_menu(at, move |this| this.server_menu(&guild_id, dropdown), cx);
+        self.open_live_menu(at, move |this, cx| this.server_menu(&guild_id, dropdown, cx), cx);
     }
 
     // The server icon's menu, or (with `dropdown`) the server name dropdown, which orders the same
     // items Discord's way and drops Mark As Read and the submenus.
-    pub(super) fn server_menu(&self, guild_id: &str, dropdown: bool) -> Vec<Entry> {
+    pub(super) fn server_menu(&self, guild_id: &str, dropdown: bool, cx: &gpui_kit::App) -> Vec<Entry> {
         let Some(guild) = self.guilds.iter().find(|g| g.id == guild_id) else { return Vec::new() };
         let Some(me) = self.me.clone() else { return Vec::new() };
         let settings = self.settings_for(guild_id);
@@ -57,7 +57,7 @@ impl Waffle {
         out.extend((!dropdown).then(|| self.privacy_entry(guild_id)));
 
         let gid = guild_id.to_owned();
-        let current = self.members.get(guild_id).and_then(|m| m.get(&me.id)).map(|u| u.name.clone()).unwrap_or_else(|| me.name.clone());
+        let current = self.members.read(cx).by_guild.get(guild_id).and_then(|m| m.get(&me.id)).map(|u| u.name.clone()).unwrap_or_else(|| me.name.clone());
         out.push(item("Edit per-server profile", move |this, window, cx| this.edit_own_nickname(gid.clone(), current.clone(), window, cx)).icon(Glyph::UserGear).entry());
         if !dropdown && manage_channels {
             let gid = guild_id.to_owned();
@@ -276,7 +276,7 @@ impl Waffle {
     }
 
     pub(crate) fn open_folder_menu(&mut self, folder_id: String, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.open_live_menu(at, move |this| this.folder_menu(&folder_id), cx);
+        self.open_live_menu(at, move |this, _| this.folder_menu(&folder_id), cx);
     }
 
     pub(super) fn folder_menu(&self, folder_id: &str) -> Vec<Entry> {

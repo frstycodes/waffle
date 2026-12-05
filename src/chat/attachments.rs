@@ -229,8 +229,7 @@ pub(super) fn actions(message: &Message, mine: bool, ctx: &Rc<RowContext>, cx: &
         .gap_0p5()
         .squircle(RADIUS_MD)
         .bg(palette::surface(Level::Overlay, cx))
-        .shadow(ui::shadow_pop(cx))
-        .child(crate::gif::above_gifs());
+        .shadow(ui::shadow_pop(cx));
     // One button per action, doing what its menu row does; held Shift skips the confirms, as Discord's.
     let action = |action: A, cx: &App| {
         let (glyph, tip) = match action {

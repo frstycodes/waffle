@@ -6,7 +6,7 @@ pub(super) fn panel_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window
         // card's ⋯, a Friends row's ⋯, a picture's message menu and the message box's.
         "server-menu-notify" => {
             waffle.open_server_menu("1".into(), demo_at(60., 130.), false, cx);
-            waffle.open_submenu_named("Notification settings");
+            waffle.open_submenu_named("Notification settings", cx);
         }
         "activity-menu" => {
             let rich = crate::discord::RichPresence { kind: crate::discord::ActivityKind::Playing, name: "Minecraft".into(), ..Default::default() };
@@ -130,7 +130,7 @@ pub(super) fn panel_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window
                         state.set_value("@", window, cx);
                         state.focus(window, cx);
                     });
-                    this.autocomplete = this.suggest("@");
+                    this.autocomplete = this.suggest("@", cx);
                     cx.notify();
                 })
                 .ok();

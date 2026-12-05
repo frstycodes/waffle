@@ -3,9 +3,9 @@
 use crate::*;
 
 impl Waffle {
-    pub(crate) fn known_users(&self) -> Vec<User> {
+    pub(crate) fn known_users(&self, cx: &gpui_kit::App) -> Vec<User> {
         let mut users: Vec<User> = Vec::new();
-        if let Some(list) = self.guild_id.as_ref().and_then(|g| self.member_lists.get(g)) {
+        if let Some(list) = self.guild_id.as_ref().and_then(|g| self.members.read(cx).lists.get(g)) {
             users.extend(list.iter().filter_map(|i| match i {
                 ListItem::Member(m) => Some(m.user.clone()),
                 ListItem::Group { .. } => None,
@@ -30,11 +30,11 @@ impl Waffle {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
         Some(now.saturating_sub(start))
     }
-    pub(crate) fn user_avatar(&self, user_id: &str) -> String {
-        self.known_users().into_iter().find(|u| u.id == user_id).map(|u| u.avatar).unwrap_or_else(|| discord::avatar_url(user_id, None))
+    pub(crate) fn user_avatar(&self, user_id: &str, cx: &gpui_kit::App) -> String {
+        self.known_users(cx).into_iter().find(|u| u.id == user_id).map(|u| u.avatar).unwrap_or_else(|| discord::avatar_url(user_id, None))
     }
-    pub(crate) fn user_name(&self, user_id: &str) -> String {
-        self.known_users().into_iter().find(|u| u.id == user_id).map(|u| u.name).unwrap_or_else(|| "Someone".into())
+    pub(crate) fn user_name(&self, user_id: &str, cx: &gpui_kit::App) -> String {
+        self.known_users(cx).into_iter().find(|u| u.id == user_id).map(|u| u.name).unwrap_or_else(|| "Someone".into())
     }
     // A message changed in place (edit, reaction, embed, pin). gpui's list keeps each row's
     // measured height until told otherwise, so the open channel's row is re-measured.
@@ -60,9 +60,9 @@ impl Waffle {
         let id = self.guild_id.as_ref()?;
         self.guilds.iter().find(|g| &g.id == id)
     }
-    pub(crate) fn mentions_me(&self, message: &Message) -> bool {
+    pub(crate) fn mentions_me(&self, message: &Message, cx: &gpui_kit::App) -> bool {
         let Some(me) = &self.me else { return false };
-        message.mention_everyone || message.mentions.iter().any(|u| u.id == me.id) || self.mentions_role(message)
+        message.mention_everyone || message.mentions.iter().any(|u| u.id == me.id) || self.mentions_role(message, cx)
     }
     // A thread's parent channel, for the header breadcrumb and the sidebar.
     pub(crate) fn thread_parent(&self, channel: &Channel) -> Option<Channel> {
@@ -73,25 +73,25 @@ impl Waffle {
         self.guilds.iter().flat_map(|g| g.channels.iter()).find(|c| &c.id == parent).cloned()
     }
     // Whether the message pings one of our roles in its server.
-    pub(crate) fn mentions_role(&self, message: &Message) -> bool {
+    pub(crate) fn mentions_role(&self, message: &Message, cx: &gpui_kit::App) -> bool {
         // Most messages mention no role; finding the server of one without a guild id (a DM's) searches every channel,
         // and this runs for every message on every frame of the feed.
         if message.mention_roles.is_empty() {
             return false;
         }
         let Some(me) = &self.me else { return false };
-        let mine = self.guild_id_of(message).and_then(|g| self.member_roles.get(&g)).and_then(|r| r.get(&me.id));
+        let mine = self.guild_id_of(message).and_then(|g| self.members.read(cx).roles.get(&g)).and_then(|r| r.get(&me.id));
         mine.is_some_and(|roles| message.mention_roles.iter().any(|r| roles.contains(r)))
     }
     /// The colour of the user's highest coloured role, clamped so the name stays readable in this theme.
     // The name the open server shows for someone: their nickname once the member is known.
-    pub(crate) fn member_name(&self, user: &discord::User) -> String {
-        let member = self.guild_id.as_ref().and_then(|g| self.members.get(g)).and_then(|m| m.get(&user.id));
+    pub(crate) fn member_name(&self, user: &discord::User, cx: &gpui_kit::App) -> String {
+        let member = self.guild_id.as_ref().and_then(|g| self.members.read(cx).by_guild.get(g)).and_then(|m| m.get(&user.id));
         member.map_or_else(|| user.name.clone(), |m| m.name.clone())
     }
-    pub(crate) fn role_color(&self, guild_id: Option<&String>, user_id: &str, hint: Option<&Vec<String>>, dark: bool) -> Option<Hsla> {
+    pub(crate) fn role_color(&self, guild_id: Option<&String>, user_id: &str, hint: Option<&Vec<String>>, dark: bool, cx: &gpui_kit::App) -> Option<Hsla> {
         let guild = self.guilds.iter().find(|g| Some(&g.id) == guild_id)?;
-        let roles = hint.or_else(|| self.member_roles.get(&guild.id)?.get(user_id))?;
+        let roles = hint.or_else(|| self.members.read(cx).roles.get(&guild.id)?.get(user_id))?;
         guild.roles.iter().filter(|r| r.color != 0 && roles.contains(&r.id)).max_by_key(|r| r.position).map(|r| palette::role_ink(r.color, dark))
     }
     pub(crate) fn unread(&self, channel_id: &str) -> bool {

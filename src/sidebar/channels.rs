@@ -11,6 +11,11 @@ pub(super) struct ChannelRow {
     pub(super) element: AnyElement,
 }
 
+enum GuildRow {
+    Built(AnyElement),
+    Category { category: Box<Channel>, rows: Vec<ChannelRow>, spaced: bool },
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct RowState {
     pub selected: bool,
@@ -262,56 +267,24 @@ pub(crate) fn server_name_button(name: SharedString, cx: &mut Context<Waffle>) -
 impl Waffle {
     pub fn render_channels(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut rows: Vec<AnyElement> = Vec::new();
-        match (&self.status, self.guild().cloned()) {
+        let has_guild = self.guild().is_some();
+        let connecting = matches!(self.status, Status::Connecting) && self.guild().map_or(self.dms.is_empty(), |g| g.channels.is_empty());
+        match has_guild {
             // Until the gateway's first READY: the list's shape, shimmering.
-            (Status::Connecting, guild) if guild.as_ref().map_or(self.dms.is_empty(), |g| g.channels.is_empty()) => rows.extend((0..8).map(|i| list_skeleton(i, guild.is_some(), cx))),
+            _ if connecting => rows.extend((0..8).map(|i| list_skeleton(i, has_guild, cx))),
             _ if self.in_favorites() => rows.extend(self.favorite_rows(window, cx)),
-            (_, Some(guild)) => {
+            true => {
                 // Beside the carried channel: "Move to Archive" while it's aimed into another category.
                 let tag = self.channel_board.dragged().zip(self.channel_board.hint()).and_then(|(moved, hint)| self.category_move(moved, hint.target.as_deref()?));
                 self.drag_motion.set_tag(tag);
-                rows.extend(self.event_rows(&guild, cx));
-                rows.extend(self.guild_entry_rows(&guild, window, cx));
-                for (i, (section, channels)) in self.sidebar_sections(&guild).into_iter().enumerate() {
-                    let category = match section {
-                        Section::Pinned => {
-                            rows.push(self.static_section("pinned-head", "Pinned channels", &channels, &guild, window, cx).into_any_element());
-                            continue;
-                        }
-                        Section::ActiveNow => {
-                            rows.push(self.static_section("active-now-head", "Active now", &channels, &guild, window, cx).when(i > 0, |s| s.pt_4()).into_any_element());
-                            continue;
-                        }
-                        Section::Uncategorised => None,
-                        Section::Category(category) => Some(*category),
-                    };
-                    let order: Vec<String> = channels.iter().map(|c| c.id.clone()).collect();
-                    let list = self.channel_board.list(channel_list(category.as_ref()), order, window, cx);
-                    // A channel's first row is the item; its people and threads move with it.
-                    let channel_rows = channels
-                        .iter()
-                        .flat_map(|c| {
-                            let rows = self.channel_rows(c, &guild, window, cx);
-                            let list = &list;
-                            rows.into_iter().enumerate().map(move |(i, row)| ChannelRow {
-                                keep: row.keep,
-                                element: if i == 0 { list.item(&c.id, row.element) } else { list.follow(&c.id, row.element) },
-                            })
-                        })
-                        .collect::<Vec<_>>();
-                    match category {
-                        Some(category) => rows.push(self.section(category, channel_rows, i > 0, window, cx)),
-                        None => {
-                            // Below Pinned channels, spaced like a category.
-                            if i > 0 {
-                                rows.push(div().h(px(SECTION_GAP - row_gap())).into_any_element());
-                            }
-                            rows.extend(channel_rows.into_iter().map(|row: ChannelRow| row.element));
-                        }
-                    }
+                for row in self.guild_rows(window, cx) {
+                    rows.push(match row {
+                        GuildRow::Built(element) => element,
+                        GuildRow::Category { category, rows, spaced } => self.section(*category, rows, spaced, window, cx),
+                    });
                 }
             }
-            (_, None) => {
+            false => {
                 rows.push(div().pb_2().child(dm_find(cx).on_click(cx.listener(|this, _, window, cx| this.open_switcher(window, cx)))).into_any_element());
                 rows.push(self.friends_row(cx));
                 rows.extend(self.requests_row(cx));
@@ -403,6 +376,52 @@ impl Waffle {
                 .text_color(palette::strong(cx))
                 .into_any_element(),
         }
+    }
+
+    // The open server's rows, borrowing the server rather than copying it each render. A category's head animates
+    // its fold, which needs the app mutably, so it is left for the caller to build once the borrow ends.
+    fn guild_rows(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<GuildRow> {
+        let Some(guild) = self.guild() else { return Vec::new() };
+        let mut rows: Vec<GuildRow> = self.event_rows(guild, cx).into_iter().chain(self.guild_entry_rows(guild, window, cx)).map(GuildRow::Built).collect();
+        for (i, (section, channels)) in self.sidebar_sections(guild).into_iter().enumerate() {
+            let category = match section {
+                Section::Pinned => {
+                    rows.push(GuildRow::Built(self.static_section("pinned-head", "Pinned channels", &channels, guild, window, cx).into_any_element()));
+                    continue;
+                }
+                Section::ActiveNow => {
+                    rows.push(GuildRow::Built(self.static_section("active-now-head", "Active now", &channels, guild, window, cx).when(i > 0, |s| s.pt_4()).into_any_element()));
+                    continue;
+                }
+                Section::Uncategorised => None,
+                Section::Category(category) => Some(*category),
+            };
+            let order: Vec<String> = channels.iter().map(|c| c.id.clone()).collect();
+            let list = self.channel_board.list(channel_list(category.as_ref()), order, window, cx);
+            // A channel's first row is the item; its people and threads move with it.
+            let channel_rows = channels
+                .iter()
+                .flat_map(|c| {
+                    let rows = self.channel_rows(c, guild, window, cx);
+                    let list = &list;
+                    rows.into_iter().enumerate().map(move |(i, row)| ChannelRow {
+                        keep: row.keep,
+                        element: if i == 0 { list.item(&c.id, row.element) } else { list.follow(&c.id, row.element) },
+                    })
+                })
+                .collect::<Vec<_>>();
+            match category {
+                Some(category) => rows.push(GuildRow::Category { category: Box::new(category), rows: channel_rows, spaced: i > 0 }),
+                None => {
+                    // Below Pinned channels, spaced like a category.
+                    if i > 0 {
+                        rows.push(GuildRow::Built(div().h(px(SECTION_GAP - row_gap())).into_any_element()));
+                    }
+                    rows.extend(channel_rows.into_iter().map(|row| GuildRow::Built(row.element)));
+                }
+            }
+        }
+        rows
     }
 
     // A category folds from its label: height and fade together on the fold curve, the chevron turns.
@@ -617,7 +636,7 @@ impl Waffle {
         }
         let drag = crate::drag::ChannelDrag { channel_id: channel.id.clone(), guild_id: guild.id.clone() };
         let people = match channel.kind {
-            ChannelKind::Voice => self.voice_people(channel, guild),
+            ChannelKind::Voice => self.voice_people(channel, guild, cx),
             _ => Vec::new(),
         };
         // The ghost is the row and its people, 30px each under it 1px apart.
@@ -641,7 +660,7 @@ impl Waffle {
     }
 
     // Pinned channels or Active Now under a static head: no fold, no add, not in any drag list.
-    pub(super) fn static_section(&mut self, id: &'static str, title: &'static str, channels: &[Channel], guild: &Guild, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn static_section(&self, id: &'static str, title: &'static str, channels: &[Channel], guild: &Guild, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let head = category_head(id.into(), div().id(id).child(title), true, cx);
         let mut rows = Vec::new();
         for channel in channels {

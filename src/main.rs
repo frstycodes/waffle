@@ -38,6 +38,8 @@ mod cache;
 mod downloads;
 mod launch;
 mod snapshot;
+mod presences;
+mod members;
 mod store;
 mod tiered;
 mod captcha;
@@ -163,7 +165,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use discord::{Channel, ChannelKind, Client, Emoji, Event, Folder, Gif, Guild, ListItem, ListOp, Message, Presence, ReadState, Relationship, SendState, User};
+use discord::{Channel, ChannelKind, Client, Emoji, Event, Folder, Gif, Guild, ListItem, ListOp, Message, ReadState, Relationship, SendState, User};
 use futures::StreamExt;
 use gpui_kit::{
     AppContext, Bounds, Context, Entity, FocusHandle, Hsla, RenderImage, ListAlignment, ListOffset, ListState, SharedString, Task, TitlebarOptions, Window, WindowBounds,
@@ -524,8 +526,8 @@ pub struct Waffle {
     // Where a dragged channel would land: the row's id and above/below it.
     // What a drag in the rail or channel list carries, and what it is landing.
     drag_motion: drag::DragMotion,
-    // Every user seen as their server shows them, keyed by guild then user, for voice rows and tiles.
-    members: HashMap<String, HashMap<String, User>>,
+    // Every server's members, roles and member list: a store of its own, so member updates redraw only their readers.
+    members: Entity<members::Members>,
     dms: Vec<Channel>,
     // DMs waiting in Message Requests, requests and spam both; kept out of `dms` until accepted.
     dm_requests: Vec<Channel>,
@@ -542,13 +544,7 @@ pub struct Waffle {
     read_states: HashMap<String, ReadState>,
     // lint-allow(unbounded-growth): one u64 per channel the gateway reported, bounded by the user's channel count
     last_message: HashMap<String, u64>,
-    presences: HashMap<String, Presence>,
-    // lint-allow(unbounded-growth): one entry per server whose member list was opened, bounded by the user's server count
-    member_roles: HashMap<String, HashMap<String, Vec<String>>>,
-    // lint-allow(unbounded-growth): one member list per server opened, bounded by the user's server count
-    member_lists: HashMap<String, Vec<ListItem>>,
-    // lint-allow(unbounded-growth): one group-count map per server opened, bounded by the user's server count
-    member_groups: HashMap<String, HashMap<String, u32>>,
+    presences: Entity<presences::Presences>,
     // lint-allow(unbounded-growth): one pair per (server, channel) member range asked for, bounded by the user's channel count
     requested_members: HashSet<(String, String)>,
     // lint-allow(unbounded-growth): one entry per channel with someone typing; each typer expires after TYPING_TTL, bounded by the user channel count
@@ -614,6 +610,7 @@ pub struct Waffle {
     shown_folds: HashSet<String>,
     // The open feed's folds as last drawn; when they change, the list re-measures their rows.
     fold_layout: std::cell::RefCell<hidden::FoldLayout>,
+    table_cache: chat::TableCache,
     // A DM call we started: ring them once the call connects.
     ring_on_connect: Option<String>,
     // The DM call we're ringing out on; its ringtone plays until someone joins, we leave, or a minute passes.
@@ -1092,7 +1089,7 @@ mod tests {
     }
 
     fn member(id: &str) -> ListItem {
-        ListItem::Member(discord::Member { user: User { id: id.into(), ..Default::default() }, roles: vec![], presence: Presence::default(), boosting_since: None })
+        ListItem::Member(discord::Member { user: User { id: id.into(), ..Default::default() }, roles: vec![], presence: discord::Presence::default(), boosting_since: None })
     }
 
     fn ids(list: &[ListItem]) -> Vec<String> {

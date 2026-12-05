@@ -141,7 +141,7 @@ impl Waffle {
 
     // Top right: who's watching a stream, always; on hover, stopping it.
     fn head_actions(&self, o: &Overlay, cx: &mut Context<Self>) -> Div {
-        let viewers = if o.is_stream { self.viewers(&o.user_id) } else { Vec::new() };
+        let viewers = if o.is_stream { self.viewers(&o.user_id, cx) } else { Vec::new() };
         let viewers = (!viewers.is_empty()).then(|| div().pr_1p5().child(viewer_chip(viewers, &o.user_id)));
         let streamer = o.user_id.clone();
         let stop = match (o.is_stream, o.me) {

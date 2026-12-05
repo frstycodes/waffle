@@ -140,17 +140,17 @@ impl Waffle {
         let subscriptions = [
             cx.subscribe_in(&name, window, |this, _, event: &InputEvent, _, cx| match event {
                 InputEvent::PressEnter { .. } => this.submit_create_server(cx),
-                _ => cx.notify(), // lint-allow(global-notify): the create-server dialog is drawn by the app's own render, outside the columns
+                _ => this.redraw_overlays(cx),
             }),
             cx.subscribe_in(&invite, window, |this, _, event: &InputEvent, _, cx| match event {
                 InputEvent::PressEnter { .. } => this.submit_join_server(cx),
-                _ => cx.notify(), // lint-allow(global-notify): the create-server dialog is drawn by the app's own render, outside the columns
+                _ => this.redraw_overlays(cx),
             }),
         ];
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         self.create_server = Some(CreateServer { step: Step::Templates, template: None, expanded: HashSet::new(), name, invite, icon: None, busy: false, error: None, focus, _subscriptions: subscriptions });
-        cx.notify(); // lint-allow(global-notify): the create-server dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     // Discord's mod+shift+N: opens the dialog, or jumps to Join when it's already open.
@@ -166,7 +166,7 @@ impl Waffle {
 
     fn close_create_server(&mut self, cx: &mut Context<Self>) {
         self.create_server = None;
-        cx.notify(); // lint-allow(global-notify): the create-server dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     fn default_server_name(&self) -> String {
@@ -185,7 +185,7 @@ impl Waffle {
             Step::Join => form.invite.update(cx, |state, cx| state.focus(window, cx)),
             Step::Templates | Step::Intent => form.focus.focus(window, cx),
         }
-        cx.notify(); // lint-allow(global-notify): the create-server dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     fn pick_create_server_template(&mut self, template: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
@@ -215,7 +215,7 @@ impl Waffle {
         if !form.expanded.remove(&i) {
             form.expanded.insert(i);
         }
-        cx.notify(); // lint-allow(global-notify): the create-server dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     // Same as Server settings' icon: the picked file goes out as a base64 data URI.
@@ -234,7 +234,7 @@ impl Waffle {
                 if let Some(form) = this.create_server.as_mut() {
                     form.icon = Some(PickedIcon { path, data });
                 }
-                cx.notify(); // lint-allow(global-notify): the create-server dialog is drawn by the app's own render, outside the columns
+                this.redraw_overlays(cx);
             })
             .ok();
         })
@@ -259,7 +259,7 @@ impl Waffle {
             this.update(cx, |this, cx| this.finish_create_server(created, cx)).ok();
         })
         .detach(); // lint-allow(detached-task): ends itself once its request or file prompt resolves, and holds only a weak handle
-        cx.notify(); // lint-allow(global-notify): the create-server dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     fn submit_join_server(&mut self, cx: &mut Context<Self>) {
@@ -276,9 +276,15 @@ impl Waffle {
             Some(_) => None,
         };
         form.error = error.map(str::to_owned);
-        cx.notify(); // lint-allow(global-notify): the create-server dialog is drawn by the app's own render, outside the columns
-        let (None, Some(code), Some(client)) = (error, invite_code(&input).map(str::to_owned), client) else { return };
-        form.busy = true;
+        let join = match (error, invite_code(&input).map(str::to_owned), client) {
+            (None, Some(code), Some(client)) => {
+                form.busy = true;
+                Some((code, client))
+            }
+            _ => None,
+        };
+        self.redraw_overlays(cx);
+        let Some((code, client)) = join else { return };
         let captcha = captcha_opener(cx);
         cx.spawn(async move |this, cx| {
             let joined = client.join_invite(&code, captcha).await.map_err(|e| join_error(&e));
@@ -301,7 +307,7 @@ impl Waffle {
                 }
             }
         }
-        cx.notify(); // lint-allow(global-notify): the create-server dialog is drawn by the app's own render, outside the columns
+        self.redraw_overlays(cx);
     }
 
     fn server_limit(&self) -> ServerLimit {
@@ -609,7 +615,7 @@ fn invite_example(i: usize, example: &'static str, invite: &Entity<InputState>, 
             if let Some(form) = this.create_server.as_mut() {
                 form.error = None;
             }
-            cx.notify();
+            this.redraw_overlays(cx);
         }))
 }
 

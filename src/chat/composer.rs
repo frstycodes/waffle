@@ -160,7 +160,7 @@ impl Waffle {
     // badge's right edge), or the channel it names.
     pub(super) fn open_mention(&mut self, url: &str, at: gpui_kit::Point<Pixels>, beside: gpui_kit::Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = url.strip_prefix("waffle://user/") {
-            let Some(user) = self.known_users().into_iter().find(|u| u.id == id) else { return };
+            let Some(user) = self.known_users(cx).into_iter().find(|u| u.id == id) else { return };
             return self.open_profile(user, at, cx);
         }
         if let Some(id) = url.strip_prefix("waffle://role/") {
@@ -179,16 +179,16 @@ impl Waffle {
     // Right-clicking a mention: a user's member menu, as on their name; a channel's or role's own menu.
     pub(super) fn open_mention_menu(&mut self, url: &str, at: gpui_kit::Point<Pixels>, cx: &mut Context<Self>) {
         if let Some(id) = url.strip_prefix("waffle://channel/").map(str::to_owned) {
-            return self.open_live_menu(at, move |this| this.channel_mention_menu(&id), cx);
+            return self.open_live_menu(at, move |this, _| this.channel_mention_menu(&id), cx);
         }
         if let Some(id) = url.strip_prefix("waffle://role/").map(str::to_owned) {
-            return self.open_live_menu(at, move |this| this.role_mention_menu(&id), cx);
+            return self.open_live_menu(at, move |this, _| this.role_mention_menu(&id), cx);
         }
         let Some(id) = url.strip_prefix("waffle://user/") else { return };
         // A mention of someone not loaded yet still gets the menu; its items need only the id.
-        let user = self.known_users().into_iter().find(|u| u.id == id).unwrap_or_else(|| crate::discord::User {
+        let user = self.known_users(cx).into_iter().find(|u| u.id == id).unwrap_or_else(|| crate::discord::User {
             id: id.to_owned(),
-            name: self.user_name(id),
+            name: self.user_name(id, cx),
             avatar: crate::discord::avatar_url(id, None),
             ..Default::default()
         });
@@ -242,7 +242,7 @@ impl Waffle {
     pub(super) fn composer_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
         let strong = palette::strong(cx);
         let label = match (&self.replying, &self.editing) {
-            (Some(reply), _) => emphasised(&[("Replying to ".into(), false), (self.member_name(&reply.author), true)], strong),
+            (Some(reply), _) => emphasised(&[("Replying to ".into(), false), (self.member_name(&reply.author, cx), true)], strong),
             (_, Some(_)) => emphasised(&[("Editing message".into(), true)], strong),
             _ => return None,
         };

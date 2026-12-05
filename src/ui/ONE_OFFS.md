@@ -67,25 +67,8 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/announcements.rs` — the Integrations page and the alert dialog are drawn outside the columns, by the settings window and the Overlays view
 - `src/announcements.rs` — the dialog is drawn by the Overlays view and the message's published state in the main column and side panel
 - `src/announcements.rs` — the dialog is drawn by the Overlays view and the message's published state in the main column and side panel
-- `src/announcements.rs` — the dialog is drawn by the Overlays view, which re-renders only with the app
-- `src/announcements.rs` — the dialog is drawn by the Overlays view, which re-renders only with the app
-- `src/announcements.rs` — the dialog is drawn by the Overlays view, which re-renders only with the app
-- `src/announcements.rs` — the dialog is drawn by the Overlays view, which re-renders only with the app
-- `src/announcements.rs` — the dialog is drawn by the Overlays view, which re-renders only with the app
-- `src/announcements.rs` — the dialog is drawn by the Overlays view, which re-renders only with the app
-- `src/announcements.rs` — the dialog is drawn by the Overlays view, which re-renders only with the app
-- `src/announcements.rs` — the dialog is drawn by the Overlays view, which re-renders only with the app
-- `src/announcements.rs` — the dialog is drawn by the Overlays view, which re-renders only with the app
-- `src/announcements.rs` — the dialog is drawn by the Overlays view, which re-renders only with the app
 - `src/announcements.rs` — the follower count draws in the main column's follow bar and in the Overlays view's dialogs
 - `src/app_modal.rs` — the app modal is drawn by the Overlays view, which re-renders only with the app
-- `src/app_modal.rs` — the app modal is drawn by the Overlays view, which re-renders only with the app
-- `src/app_modal.rs` — the app modal is drawn by the Overlays view, which re-renders only with the app
-- `src/app_modal.rs` — the app modal is drawn by the Overlays view, which re-renders only with the app
-- `src/app_modal.rs` — the app modal is drawn by the Overlays view, which re-renders only with the app
-- `src/app_modal.rs` — the app modal is drawn by the Overlays view, which re-renders only with the app
-- `src/boot.rs` — the Modify Attachment dialog is drawn by the root's overlays, outside the columns
-- `src/boot.rs` — the add-friend dialog is drawn by the root's overlays, outside the columns; the observer ends with the note it watches
 - `src/boot.rs` — the settings view covers the whole window, so a new query redraws every column
 - `src/boot.rs` — window focus restyles carets, focus rings and selections in every column
 - `src/call.rs` — call_view swaps the main column and the nav selection
@@ -137,25 +120,6 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/components.rs` — a message's select draws in the feed, the thread panel and the pins popover
 - `src/components.rs` — the open select's list is drawn by the root's overlays, over every column
 - `src/components.rs` — the open select's list is drawn by the root's overlays, over every column
-- `src/create_channel.rs` — the create-channel dialog is drawn by the app's own render, outside the columns
-- `src/create_channel.rs` — the create-channel dialog is drawn by the app's own render, outside the columns
-- `src/create_channel.rs` — the create-channel dialog is drawn by the app's own render, outside the columns
-- `src/create_channel.rs` — the create-channel dialog is drawn by the app's own render, outside the columns
-- `src/create_channel.rs` — the create-channel dialog is drawn by the app's own render, outside the columns
-- `src/create_channel.rs` — the create-channel dialog is drawn by the app's own render, outside the columns
-- `src/create_channel.rs` — the create-channel dialog is drawn by the app's own render, outside the columns
-- `src/create_channel.rs` — the create-channel dialog is drawn by the app's own render, outside the columns
-- `src/create_channel.rs` — the create-channel dialog is drawn by the app's own render, outside the columns
-- `src/create_server.rs` — the create-server dialog is drawn by the app's own render, outside the columns
-- `src/create_server.rs` — the create-server dialog is drawn by the app's own render, outside the columns
-- `src/create_server.rs` — the create-server dialog is drawn by the app's own render, outside the columns
-- `src/create_server.rs` — the create-server dialog is drawn by the app's own render, outside the columns
-- `src/create_server.rs` — the create-server dialog is drawn by the app's own render, outside the columns
-- `src/create_server.rs` — the create-server dialog is drawn by the app's own render, outside the columns
-- `src/create_server.rs` — the create-server dialog is drawn by the app's own render, outside the columns
-- `src/create_server.rs` — the create-server dialog is drawn by the app's own render, outside the columns
-- `src/create_server.rs` — the create-server dialog is drawn by the app's own render, outside the columns
-- `src/create_server.rs` — the create-server dialog is drawn by the app's own render, outside the columns
 - `src/design_system.rs` — leaving the design system brings every column back
 - `src/design_system.rs` — the design system replaces every column
 - `src/dm_call.rs` — call_view swaps the main column and the nav selection
@@ -165,17 +129,6 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/dm_call.rs` — the ringing card is an overlay and the DM list marks the call in the nav
 - `src/drag.rs` — the landing ghost is drawn by the root over the columns, whose rows were held as holes under it
 - `src/events/manage.rs` — the callback can change the events dialogs, the nav's Events row and its live bar
-- `src/events/manage.rs` — the events dialogs are drawn by the Overlays view, which re-renders only with the app
-- `src/events/manage.rs` — the events dialogs are drawn by the Overlays view, which re-renders only with the app
-- `src/events/manage.rs` — the events dialogs are drawn by the Overlays view, which re-renders only with the app
-- `src/events/manage.rs` — the events dialogs are drawn by the Overlays view, which re-renders only with the app
-- `src/events/manage.rs` — the events dialogs are drawn by the Overlays view, which re-renders only with the app
-- `src/events/views.rs` — the Start dialog is drawn by the Overlays view, which re-renders only with the app
-- `src/events/wizard.rs` — the events dialogs are drawn by the Overlays view, which re-renders only with the app
-- `src/events/wizard.rs` — the events dialogs are drawn by the Overlays view, which re-renders only with the app
-- `src/events/wizard.rs` — the events dialogs are drawn by the Overlays view, which re-renders only with the app
-- `src/events/wizard.rs` — the events dialogs are drawn by the Overlays view, which re-renders only with the app
-- `src/events/wizard.rs` — the events dialogs are drawn by the Overlays view, which re-renders only with the app
 - `src/events/wizard.rs` — the subscription ends when the input, held in the wizard, drops; the wizard is drawn by the Overlays view, which re-renders only with the app
 - `src/events/wizard.rs` — the subscription ends when the input, held in the wizard, drops; the wizard is drawn by the Overlays view, which re-renders only with the app
 - `src/favorites.rs` — favorites show in the rail's tile, the channel list and the feed
@@ -183,13 +136,6 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/favorites.rs` — opening Favorites changes the rail's selection, the channel list and the main column
 - `src/forum.rs` — notifies the measured width's own entity, not Waffle
 - `src/forum/composer.rs` — notifies the measured height's own entity, not Waffle
-- `src/forum/composer.rs` — the new post dialog is drawn by the app's own render, outside the columns
-- `src/forum/composer.rs` — the new post dialog is drawn by the app's own render, outside the columns
-- `src/forum/composer.rs` — the new post dialog is drawn by the app's own render, outside the columns
-- `src/forum/composer.rs` — the new post dialog is drawn by the app's own render, outside the columns
-- `src/forum/composer.rs` — the subscription ends when the input, held in ForumState, drops; the new post dialog is drawn by the app's own render
-- `src/forum/composer.rs` — the subscription ends when the input, held in ForumState, drops; the new post dialog is drawn by the app's own render
-- `src/forum/composer.rs` — ticks once a second only while a post slowmode runs down, redrawing the app-level dialog's clock, and stops when it ends
 - `src/forum/tags.rs` — a post's tags draw in the forum list and the open post's header, in two columns
 - `src/forward.rs` — the forward dialog is drawn by the root's overlays, over every column
 - `src/forward.rs` — the forward dialog is drawn by the root's overlays, over every column
@@ -205,7 +151,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/gateway.rs` — account settings (developer mode and the rest) change menus and rows in every column
 - `src/gateway.rs` — connecting changes the status every column and the splash draw
 - `src/gateway.rs` — starting a sign-in swaps the whole window to the login screen
-- `src/gateway.rs` — the typing line shows in the main column, the call chat and the sidebar's DM rows
+- `src/gateway.rs` — voice rows and call tiles draw in the sidebar, the main column and the call window
 - `src/go_live.rs` — the share picker is an overlay, which only follows the app
 - `src/go_live.rs` — the share picker is an overlay, which only follows the app
 - `src/go_live.rs` — the share picker is an overlay, which only follows the app
@@ -221,8 +167,6 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/home.rs` — the inbox page replaces the content (main) and lights the inbox button (nav)
 - `src/home.rs` — the mentions list shows in the inbox popover, an overlay that only follows the app
 - `src/home.rs` — the mentions list shows in the inbox popover, an overlay that only follows the app
-- `src/home.rs` — the saved list shows in the inbox popover, an overlay that only follows the app
-- `src/home.rs` — the saved list shows in the inbox popover, an overlay that only follows the app
 - `src/inbox.rs` — the popover is an overlay, but the rail's Inbox tile also lights while it's open
 - `src/inbox.rs` — the tab draws in the Inbox popover and on its page
 - `src/interactions.rs` — message components, polls and pending commands draw in the feed and the thread panel
@@ -231,32 +175,9 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/interactions.rs` — message components, polls and pending commands draw in the feed and the thread panel
 - `src/interactions.rs` — message components, polls and pending commands draw in the feed and the thread panel
 - `src/interactions.rs` — message components, polls and pending commands draw in the feed and the thread panel
-- `src/invite.rs` — the invite dialog is drawn by the app's own render, outside the columns
-- `src/invite.rs` — the invite dialog is drawn by the app's own render, outside the columns
-- `src/invite.rs` — the invite dialog is drawn by the app's own render, outside the columns
-- `src/invite.rs` — the invite dialog is drawn by the app's own render, outside the columns
-- `src/invite.rs` — the invite dialog is drawn by the app's own render, outside the columns
-- `src/invite.rs` — the invite dialog is drawn by the app's own render, outside the columns
-- `src/invite.rs` — the invite dialog is drawn by the app's own render, outside the columns
-- `src/invite.rs` — the invite dialog is drawn by the app's own render, outside the columns
-- `src/invite.rs` — the invite dialog is drawn by the app's own render, outside the columns
-- `src/invite.rs` — the invite dialog is drawn by the app's own render, outside the columns
-- `src/invite.rs` — the invite dialog is drawn by the app's own render, outside the columns
 - `src/joining/guide.rs` — the nav's Get Started row, the guide page and the action bar over the composer all draw the to-do's progress
-- `src/joining/invite.rs` — the invite dialog is drawn by the Overlays view, which re-renders only with the app
-- `src/joining/invite.rs` — the invite dialog is drawn by the Overlays view, which re-renders only with the app
-- `src/joining/invite.rs` — the invite dialog is drawn by the Overlays view, which re-renders only with the app
-- `src/joining/invite.rs` — the invite dialog is drawn by the Overlays view, which re-renders only with the app
 - `src/joining/mod.rs` — the page opens in the main column and its row lights up in the nav's channel list
 - `src/joining/onboarding.rs` — closing the flow redraws the Overlays view and the nav's Finish joining row
-- `src/joining/onboarding.rs` — the onboarding flow is drawn by the Overlays view, which re-renders only with the app
-- `src/joining/onboarding.rs` — the onboarding flow is drawn by the Overlays view, which re-renders only with the app
-- `src/joining/onboarding.rs` — the onboarding flow is drawn by the Overlays view, which re-renders only with the app
-- `src/joining/onboarding.rs` — the onboarding flow is drawn by the Overlays view, which re-renders only with the app
-- `src/joining/onboarding.rs` — the onboarding flow is drawn by the Overlays view, which re-renders only with the app
-- `src/joining/rules.rs` — the rules dialog is drawn by the Overlays view, which re-renders only with the app
-- `src/joining/rules.rs` — the rules dialog is drawn by the Overlays view, which re-renders only with the app
-- `src/joining/rules.rs` — the rules dialog is drawn by the Overlays view, which re-renders only with the app
 - `src/joining/rules.rs` — the rules dialog is drawn by the Overlays view, which re-renders only with the app
 - `src/launch.rs` — READY changes every column
 - `src/launch.rs` — disk reads land for profiles, icons, previews and feeds across every column
@@ -293,13 +214,6 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/navigation.rs` — the fullscreen call lays out its chat and tiles outside the columns
 - `src/navigation.rs` — the pins popover is drawn by the overlays, which render with the app
 - `src/navigation.rs` — the pins popover is drawn by the overlays, which render with the app
-- `src/notification_settings.rs` — the dialog is built by render_root, not by a column
-- `src/notification_settings.rs` — the dialog is built by render_root, not by a column
-- `src/notification_settings.rs` — the dialog is built by render_root, not by a column
-- `src/notification_settings.rs` — the dialog is built by render_root, not by a column
-- `src/notification_settings.rs` — the dialog is built by render_root, not by a column
-- `src/notification_settings.rs` — the dialog is built by render_root, not by a column
-- `src/notification_settings.rs` — the input subscription ends with its entity, and the dialog it redraws is built by render_root
 - `src/overlays.rs` — closes whichever of many surfaces was open, some drawn in the columns
 - `src/overlays.rs` — the draft shows in the chat column and the closed profile card in the overlay layer
 - `src/overlays/emoji.rs` — a pick closes the picker and changes the chat's reactions, draft or poll
@@ -309,11 +223,11 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/overlays/read.rs` — the unread marks draw in the rail, the channel list and the chat
 - `src/overlays/read.rs` — the unread marks draw in the rail, the channel list and the chat
 - `src/panel.rs` — the panel's width and header follow which panel is open
-- `src/part.rs` — notifies the overlay layer alone
+- `src/part.rs` — no overlay view exists yet
+- `src/part.rs` — notifies an overlay view alone
 - `src/part.rs` — notifies the part alone
 - `src/part.rs` — notifies the rail part alone
 - `src/part.rs` — subscribed once with the part, which notifies itself, following the app.
-- `src/part.rs` — the overlay layer doesn't exist yet
 - `src/part.rs` — the part doesn't exist yet
 - `src/pip.rs` — the PiP floats over every column
 - `src/pip.rs` — the PiP floats over every column
@@ -334,22 +248,6 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/profile/dm_panel.rs` — showing or hiding the side panel resizes the main column beside it
 - `src/rail_drag.rs` — folders show in the rail and in the server menus, and the root draws the landing ghost
 - `src/rail_drag.rs` — the landing ghost is drawn by the root over the rail, whose tile was held as a hole under it
-- `src/reactions.rs` — the reactions dialog is drawn by the root's overlays, over every column
-- `src/reactions.rs` — the reactions dialog is drawn by the root's overlays, over every column
-- `src/reactions.rs` — the reactions dialog is drawn by the root's overlays, over every column
-- `src/reactions.rs` — the reactions dialog is drawn by the root's overlays, over every column
-- `src/reactions.rs` — the reactions dialog is drawn by the root's overlays, over every column
-- `src/report.rs` — the report dialog is drawn by render_root, not by a column
-- `src/report.rs` — the report dialog is drawn by render_root, not by a column
-- `src/report.rs` — the report dialog is drawn by render_root, not by a column
-- `src/report.rs` — the report dialog is drawn by render_root, not by a column
-- `src/report.rs` — the report dialog is drawn by render_root, not by a column
-- `src/report.rs` — the report dialog is drawn by render_root, not by a column
-- `src/report.rs` — the report dialog is drawn by render_root, not by a column
-- `src/report.rs` — the report dialog is drawn by render_root, not by a column
-- `src/report.rs` — the report dialog is drawn by render_root, not by a column
-- `src/report.rs` — the report dialog is drawn by render_root, not by a column
-- `src/report.rs` — the report dialog is drawn by render_root, not by a column
 - `src/requests.rs` — opening the page changes the rail, the channel list and the main column
 - `src/requests.rs` — the requests count shows on the rail, in the channel list and on the page
 - `src/requests.rs` — the requests count shows on the rail, in the channel list and on the page
@@ -448,7 +346,6 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/settings/voice_pages.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/voice_pages.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/voice_pages.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-- `src/shortcuts.rs` — the Keyboard combos dialog is built by render_root, not by a column
 - `src/shortcuts.rs` — the pins popover is drawn by Overlays, which only redraws with the app
 - `src/shortcuts.rs` — the right panel's width is laid out by every column
 - `src/soundboard.rs` — the soundboard picker is drawn by the root's overlays, over every column
@@ -506,10 +403,6 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/voice_calls.rs` — watching a stream changes the call tiles, the sidebar's participants and the PiP outside the columns
 - `src/voice_status.rs` — a voice status shows on the channel list (nav) and the call stage (main)
 - `src/voice_status.rs` — a voice status shows on the channel list (nav) and the call stage (main)
-- `src/voice_status.rs` — the status dialog is an overlay, which only follows the app
-- `src/voice_status.rs` — the status dialog is an overlay, which only follows the app
-- `src/voice_status.rs` — the status dialog is an overlay, which only follows the app
-- `src/voice_status.rs` — the status dialog is an overlay, which only follows the app
 - `src/voice_status.rs` — the status dialog is an overlay, which only follows the app
 
 ## file-lines
@@ -752,8 +645,8 @@ _A function named like a component (a split, a joined pair of controls is ui::Bu
 - `src/drag.rs` — ui::Card::interactive is a clickable raised card; the ghost is a lifted overlay surface that fades into its row's look as it lands.
 - `src/events/views.rs` — ui::Tabs switches between views; this is a numbered progress of steps done, current and next
 - `src/forum/helpers.rs` — ui::Toggle is a pressable filter; this is a static file label with its size
-- `src/gif.rs` — ui::media rounds an image, but a GIF's slot is a placeholder the layer paints into; there is nothing to wrap
-- `src/gif.rs` — ui::media rounds an image, but a GIF's slot is a placeholder the layer paints into; there is nothing to wrap
+- `src/gif.rs` — ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
+- `src/gif.rs` — ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
 - `src/joining/guide.rs` — ui::ItemMedia::icon only holds a glyph, not an emoji's image or text
 - `src/login.rs` — ui::Card::interactive is a clickable raised card; this is the sign-in QR code painted on white in both themes.
 - `src/profile/actions.rs` — ui::Input::new is the settings field frame; this one wears the card's themed fill.
@@ -786,8 +679,10 @@ _Work on the render path runs on every redraw: sort, parse, read files or build 
 
 - `src/audio_player.rs` — built once per attachment, then every later render takes it from the map above
 - `src/design_system.rs` — sorts the current page's handful of frames (a dozen at most)
+- `src/gif.rs` — made once per place a GIF is drawn, then taken from TILES
 - `src/joining/browse.rs` — sorts one server's onboarding questions, a dozen at most
 - `src/part.rs` — made once, on the column's first draw (get_or_insert_with), then kept.
+- `src/part.rs` — made once, on the first draw (get_or_insert_with), then kept.
 - `src/part.rs` — made once, on the first draw (get_or_insert_with), then kept.
 - `src/part.rs` — subscribed once with the part, which notifies itself, following the app.
 - `src/pip.rs` — made once, on the first draw (get_or_insert_with), then kept.
@@ -795,6 +690,7 @@ _Work on the render path runs on every redraw: sort, parse, read files or build 
 - `src/reactions.rs` — sorts at most four runs (three names and a link) of one small card
 - `src/server_settings/members.rs` — one member's roles, a few dozen at most, sorted per visible row
 - `src/settings.rs` — one page's groups, a dozen at most
+- `src/ui/looping.rs` — made once per place (or when a place changes what it loops), then taken from PLACES
 - `src/video.rs` — built once per attachment, then every later render takes it from the map above
 
 ## main-thread-io
@@ -816,7 +712,7 @@ _Blocking I/O on the UI thread stalls every frame: move it into cx.background_sp
 _A notify in a pointer-move, hover or scroll handler, or a timer loop, runs dozens of times a second (while a list scrolls, every row passes under a still pointer and fires its hover): compare the new value with the old and notify only when what's drawn changed; a fast source gets its own entity (CLAUDE.md, Rendering)._
 
 - `src/demo/scenes_calls.rs` — one step per 1.5 s, and each step changes a rail unread badge
-- `src/forum/composer.rs` — ticks once a second only while a post slowmode runs down, redrawing the app-level dialog's clock, and stops when it ends
+- `src/forum/composer.rs` — ticks once a second only while a post slowmode runs down, redrawing the dialog's clock, and stops when it ends
 - `src/ui/elapsed.rs` — the label is whole seconds, so it changes on every tick; the view is just this text.
 
 ## endless-animation
@@ -828,10 +724,9 @@ _A repeating animation redraws every frame while it's on screen: run it only whi
 - `src/dm_call.rs` — pulses only on a face still being rung (pending); it stops when they answer
 - `src/dm_call.rs` — pulses only while the ringing card is up; answering or declining removes it
 - `src/frame_rate.rs` — only while the setting is on; turning it off draws nothing and asks for nothing.
-- `src/mascot.rs` — plays only while a loader is drawn, and reduce-motion gets the still mark above.
-- `src/mascot.rs` — plays only while the mascot is drawn, and reduce-motion gets the still mark above.
 - `src/settings/meter.rs` — shown only while a keybind is recording; the ring is dropped when recording ends
 - `src/ui/feedback.rs` — drawn only while a skeleton is on screen; it ends when the placeholders are replaced.
+- `src/ui/looping.rs` — runs only while the caller draws this view; dropped from the tree, it stops asking for frames
 - `src/ui/status_mark.rs` — the typing mark shows only while someone is typing, which Discord ends after 10 seconds.
 - `src/video.rs` — drawn only while the clip loads; the view swaps it out when it is ready or has failed
 
@@ -871,13 +766,15 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/audio_player.rs` — one download: ends when it returns, or when the player is dropped
 - `src/audio_player.rs` — the tick loop ends when tick says stop or the player is dropped
 - `src/autoscroll.rs` — ends itself after RUN, or as soon as the app is gone.
+- `src/boot.rs` — observes Waffle itself, so it ends with it
+- `src/boot.rs` — observes Waffle's own members store, so it ends with Waffle
 - `src/boot.rs` — one SPLASH_LIMIT timer, then it ends
 - `src/boot.rs` — the activation observer ends with the window
-- `src/boot.rs` — the add-friend dialog is drawn by the root's overlays, outside the columns; the observer ends with the note it watches
 - `src/boot.rs` — the appearance observer ends with the window
 - `src/boot.rs` — the focus observer ends with the feed's focus handle
 - `src/boot.rs` — the focus observer ends with the window
 - `src/boot.rs` — the observer ends with the composer it watches
+- `src/boot.rs` — the observer ends with the note it watches
 - `src/boot.rs` — the subscription ends with the GIF search it watches
 - `src/boot.rs` — the subscription ends with the add-friend input it watches
 - `src/boot.rs` — the subscription ends with the composer it watches
@@ -951,8 +848,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/forum/composer.rs` — ends itself once its request or timer resolves, and holds only a weak handle
 - `src/forum/composer.rs` — ends itself once the file prompt resolves, and holds only a weak handle
 - `src/forum/composer.rs` — the loop ends itself when the slowmode runs out, and holds only a weak handle
-- `src/forum/composer.rs` — the subscription ends when the input, held in ForumState, drops; the new post dialog is drawn by the app's own render
-- `src/forum/composer.rs` — the subscription ends when the input, held in ForumState, drops; the new post dialog is drawn by the app's own render
+- `src/forum/composer.rs` — the subscription ends when the input, held in ForumState, drops
+- `src/forum/composer.rs` — the subscription ends when the input, held in ForumState, drops
 - `src/forum/tags.rs` — ends itself once its request or timer resolves, and holds only a weak handle
 - `src/forward.rs` — one batch of sends: ends when the last returns, or when Waffle is dropped
 - `src/game_overlay.rs` — ends when the send returns, and holds no entity.
@@ -960,8 +857,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/games.rs` — ends when the window is gone, holding a WeakEntity
 - `src/gateway.rs` — one REST check of the token, then it ends
 - `src/gateway.rs` — one TYPING_TTL timer, then it ends
-- `src/gif.rs` — one fetch: ends when the request returns, or when the view is dropped
-- `src/gif.rs` — the tick loop ends when tick says stop or the view is dropped
+- `src/gif.rs` — one fetch: ends when the request returns, or when the tile is dropped
+- `src/gif.rs` — the tick loop ends when tick says stop or the tile is dropped
 - `src/go_live.rs` — a one-shot lookup that ends when it returns, holding a WeakEntity
 - `src/go_live.rs` — ends when the thumbnails are all captured or the picker is closed, holding a WeakEntity
 - `src/group_dm.rs` — ends after the last person is added (or the first refusal), and holds only a WeakEntity.
@@ -1007,7 +904,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/navigation.rs` — one request for the latest messages, then it ends
 - `src/navigation.rs` — one request for the messages around the target, then it ends
 - `src/navigation.rs` — one request for the pins, then it ends
-- `src/notification_settings.rs` — the input subscription ends with its entity, and the dialog it redraws is built by render_root
+- `src/notification_settings.rs` — the input subscription ends with its entity
 - `src/notify.rs` — ends when Waffle is dropped (the update fails) or the click channel closes.
 - `src/overlays.rs` — ends when the DM request returns, and holds only a WeakEntity.
 - `src/overlays/read.rs` — ends when Discord answers the delete, and holds only a WeakEntity.
@@ -1121,10 +1018,13 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/announcements.rs` — one entry per announcement channel you publish in, a few dozen at most
 - `src/announcements.rs` — one entry per server whose Integrations page was opened, a few dozen at most
 - `src/audio_player.rs` — one small player per audio attachment shown this session, a few hundred at most
-- `src/chat.rs` — a per-frame snapshot of the visible messages' authors
-- `src/chat.rs` — a per-frame snapshot of this server's channels
-- `src/chat.rs` — a per-frame snapshot of this server's roles
 - `src/chat.rs` — a snapshot cloned per frame, one entry per pending upload
+- `src/chat.rs` — a snapshot of the visible messages' authors and the server's members
+- `src/chat.rs` — a snapshot of this server's channels
+- `src/chat.rs` — a snapshot of this server's roles
+- `src/chat/tables.rs` — a snapshot of the messages' authors and the server's members, rebuilt on each data change
+- `src/chat/tables.rs` — a snapshot of this server's channels, rebuilt on each data change
+- `src/chat/tables.rs` — a snapshot of this server's roles, rebuilt on each data change
 - `src/command_picker.rs` — one index per server or DM the user opened the picker in, a few dozen at most
 - `src/components.rs` — a copy of the picks above for one render, dropped with the frame; it holds the same few dozen at most
 - `src/components.rs` — one entry per select the user changed, a few dozen at most
@@ -1135,7 +1035,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/forum.rs` — bounded by the posts loaded from one forum, 25 per page of scrolling
 - `src/forum.rs` — bounded by the posts loaded from one forum, 25 per page of scrolling
 - `src/forum.rs` — bounded by the posts loaded from one forum, 25 per page of scrolling
-- `src/gif.rs` — one player per GIF slot drawn this session, a few hundred at most, each holding one decoded clip
+- `src/gif.rs` — one tile per place a GIF was drawn this session, a few hundred at most; a stopped tile holds only its URLs
 - `src/go_live.rs` — one per app with a shareable window, a few dozen at most, dropped with the picker
 - `src/go_live.rs` — one per shareable screen or window, a few dozen at most, dropped with the picker
 - `src/images.rs` — one weak handle per image cache, one for each part of the window that draws apart, a handful at most
@@ -1149,15 +1049,17 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/main.rs` — one entry per mention or emoji picked in the composer this session, a few hundred at most
 - `src/main.rs` — one entry per person who spoke in a call, a few dozen at most; replaced on each speak
 - `src/main.rs` — one entry per server visited, bounded by the servers the user is in
-- `src/main.rs` — one entry per server whose member list was opened, bounded by the user's server count
 - `src/main.rs` — one f32 per streamer the user adjusted, a few dozen at most
 - `src/main.rs` — one forum state per forum channel opened, bounded by the user's forum channels
-- `src/main.rs` — one group-count map per server opened, bounded by the user's server count
-- `src/main.rs` — one member list per server opened, bounded by the user's server count
 - `src/main.rs` — one pair per (server, channel) member range asked for, bounded by the user's channel count
 - `src/main.rs` — one thumbnail url per streamer seen, a handful of live streams at a time
 - `src/main.rs` — one u64 per channel the gateway reported, bounded by the user's channel count
 - `src/main.rs` — pruned to the call's cameras on every sync (`sync_video_wants`)
+- `src/members.rs` — one list per server opened this session
+- `src/members.rs` — one per member Discord has sent this session, as when it lived on Waffle
+- `src/members.rs` — one per member Discord has sent this session, as when it lived on Waffle
+- `src/members.rs` — one per server opened this session
+- `src/presences.rs` — one per user Discord has told us about this session, as when it lived on Waffle
 - `src/profile.rs` — one entry per profile effect sku seen, a catalogue of a few hundred at most
 - `src/query.rs` — a key leaves once its cooldown is over and it's asked for again, or once it's stored
 - `src/reactions.rs` — the name spans of one card sentence, three at most, rebuilt for each card
@@ -1181,6 +1083,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/soundboard.rs` — one entry per joined server, a few dozen at most
 - `src/soundboard.rs` — one id per joined server, a few dozen at most
 - `src/soundboard.rs` — the files of sounds played this session, a few dozen at most, each a few seconds long
+- `src/ui/looping.rs` — swept above SWEEP_ABOVE entries, forgetting places not drawn for FORGET_AFTER
 - `src/video.rs` — one player per video attachment shown this session, a few hundred at most
 - `src/voice/taps.rs` — a developer capture, only built when WAFFLE_VOICE_TAPS names a directory, written out and dropped when the call ends
 

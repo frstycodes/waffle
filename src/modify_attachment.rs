@@ -128,13 +128,13 @@ impl Waffle {
             crate::discord::Method::PATCH,
             path,
             Some(body),
-            |this| {
+            |this, _| {
                 if let Some(item) = this.message_mut(&channel_id, &id).and_then(|m| m.media.get_mut(index)) {
                     item.description = Some(description).filter(|d| !d.is_empty());
                     item.spoiler = spoiler;
                 }
             },
-            move |this| {
+            move |this, _| {
                 if let Some(item) = this.message_mut(&message.channel_id, &message.id).and_then(|m| m.media.get_mut(index)) {
                     *item = before;
                 }

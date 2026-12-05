@@ -73,7 +73,7 @@ impl Waffle {
         }
     }
 
-    pub(crate) fn dm_start(&self, channel: &Channel, has_more: bool) -> Option<DmStart> {
+    pub(crate) fn dm_start(&self, channel: &Channel, has_more: bool, cx: &gpui_kit::App) -> Option<DmStart> {
         if !shows(channel.kind, has_more) {
             return None;
         }
@@ -94,7 +94,7 @@ impl Waffle {
         let handle = profile.as_ref().map(|p| p.username.clone()).filter(|u| !u.is_empty()).unwrap_or_else(|| person.name.clone());
         Some(DmStart {
             face: channel.face(),
-            status: self.presences.get(&person.id).map(|p| p.mark()),
+            status: self.presences.read(cx).get(&person.id).map(|p| p.mark()),
             name: person.name.clone().into(),
             subtitle: profile.as_ref().map(|p| p.username.clone()).filter(|u| !u.is_empty()).map(Into::into),
             line: vec![("This is the beginning of your direct message history with ".into(), false), (handle, true), (".".into(), false)],

@@ -142,10 +142,10 @@ impl Waffle {
         let mut targets: Vec<&Overwrite> = shown.iter().collect();
         targets.sort_by_key(|o| (o.member, if o.id == guild.id { i64::MIN } else { -role(&o.id).map_or(0, |r| r.position) }));
         let selected = view.target.clone().filter(|t| shown.iter().any(|o| &o.id == t)).or_else(|| targets.first().map(|o| o.id.clone()));
-        let name_of = |o: &Overwrite| -> String {
+        let name_of = |o: &Overwrite, cx: &gpui_kit::App| -> String {
             match role(&o.id) {
                 Some(r) => r.name.clone(),
-                None if o.member => self.overwrite_member_name(guild_id, &o.id),
+                None if o.member => self.overwrite_member_name(guild_id, &o.id, cx),
                 None => "Unknown role".into(),
             }
         };
@@ -159,7 +159,7 @@ impl Waffle {
                 ui::DropdownMenuItem::new(SharedString::from(format!("cs-target-{id}")), cx)
                     .toggled(selected.as_deref() == Some(o.id.as_str()), cx)
                     .child(mark.flex_none())
-                    .child(ui::line(name_of(o)).flex_1())
+                    .child(ui::line(name_of(o, cx)).flex_1())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(view) = &mut this.channel_settings {
                             view.target = Some(id.clone());
@@ -184,7 +184,7 @@ impl Waffle {
             .children(add);
 
         let editor = selected.and_then(|id| shown.iter().find(|o| o.id == id).cloned()).map(|target| {
-            let who = name_of(&target);
+            let who = name_of(&target, cx);
             let groups: Vec<AnyElement> = permission_groups(channel.raw_type)
                 .into_iter()
                 .map(|(title, perms)| {
@@ -216,8 +216,8 @@ impl Waffle {
         out
     }
 
-    fn overwrite_member_name(&self, guild_id: &str, user_id: &str) -> String {
-        self.members.get(guild_id).and_then(|m| m.get(user_id)).map_or_else(|| "Member".into(), |u| u.name.clone())
+    fn overwrite_member_name(&self, guild_id: &str, user_id: &str, cx: &gpui_kit::App) -> String {
+        self.members.read(cx).by_guild.get(guild_id).and_then(|m| m.get(user_id)).map_or_else(|| "Member".into(), |u| u.name.clone())
     }
 
     pub(super) fn invites_page(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {

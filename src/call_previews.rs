@@ -103,7 +103,7 @@ impl Waffle {
         if message.author.id != self.my_id() {
             self.call_unread_at = Some(Instant::now());
         }
-        let preview = Preview { message: message.clone(), mention: self.mentions_me(message) };
+        let preview = Preview { message: message.clone(), mention: self.mentions_me(message, cx) };
         let timer = self.call_previews.push(preview, Instant::now());
         self.after_preview_exit(cx);
         cx.spawn(async move |this, cx| {
