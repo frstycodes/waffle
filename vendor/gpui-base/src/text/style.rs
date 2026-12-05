@@ -41,16 +41,33 @@ pub struct TextViewStyle {
     is_dark: bool,
 }
 
-static LINK_UNDERLINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-
-/// Whether links in rich text are underlined (a hairline in a translucent link colour). On by default; an
-/// app that tells links apart by colour alone turns it off once at startup.
-pub fn set_link_underline(underlined: bool) {
-    LINK_UNDERLINE.store(underlined, std::sync::atomic::Ordering::Relaxed);
+/// When links in rich text are underlined (a hairline in a translucent link colour).
+///
+/// Waffle patch: `Hover` underlines only the link under the pointer; upstream has
+/// only on and off (a bool). Drop it if upstream gains a hover mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum LinkUnderline {
+    Always,
+    Hover,
+    Never,
 }
 
-pub(crate) fn link_underlined() -> bool {
-    LINK_UNDERLINE.load(std::sync::atomic::Ordering::Relaxed)
+static LINK_UNDERLINE: std::sync::atomic::AtomicU8 =
+    std::sync::atomic::AtomicU8::new(LinkUnderline::Always as u8);
+
+/// When links are underlined. `Always` by default; an app sets it once at
+/// startup.
+pub fn set_link_underline(mode: LinkUnderline) {
+    LINK_UNDERLINE.store(mode as u8, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn link_underline_mode() -> LinkUnderline {
+    match LINK_UNDERLINE.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => LinkUnderline::Always,
+        1 => LinkUnderline::Hover,
+        _ => LinkUnderline::Never,
+    }
 }
 
 impl PartialEq for TextViewStyle {
