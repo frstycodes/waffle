@@ -1,3 +1,9 @@
 # `cargo run` starts the app from a dev bundle so macOS notifications post as Waffle (tools/macos-run.sh).
 [target.'cfg(target_os = "macos")']
 runner = "tools/macos-run.sh"
+
+# The MSVC C runtime is linked into the exe, so Waffle.exe (which is also the installer, src/setup.rs) starts on
+# a machine without the VC++ Redistributable; with the DLL runtime, Windows refuses to load it before main runs.
+# BoringSSL (btls-sys), opus (opusic-sys) and cc-built C code switch to /MT from this flag too.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
