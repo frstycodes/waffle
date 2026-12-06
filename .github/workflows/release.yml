@@ -77,26 +77,11 @@ jobs:
       # Even on a full rust-cache hit, the crates in this repo (vendor/gpui-pre*) and everything built on
       # them recompile every run; sccache keys each compile by its inputs, so those come back too.
       # Binaries and proc-macros still compile every time: sccache only caches libraries.
+      # v0.21.0 is the first release that spawns rustc through a response file on Windows (mozilla/sccache#3026);
+      # older ones pass gpui-base's ~36k-character command line to Windows' 32,767 limit (os error 206).
       - uses: mozilla-actions/sccache-action@v0.0.11
-      # GAP: Windows runs sccache built from mozilla/sccache#3026 until a release carries it (v0.19.0
-      # predates it). Since v0.17 sccache expands cargo's @argfile and spawns rustc with the full list;
-      # gpui-base's ~36k characters pass Windows' 32,767 limit (os error 206) whenever it isn't cached.
-      # The action still sets up the GitHub cache; this binary goes first on PATH. Building it takes ~7
-      # minutes, so it gets its own cache keyed by the commit (rust-cache skips saving on an exact hit,
-      # so it never kept it). Drop all three steps once a release has the fix.
-      - name: Restore the fixed sccache (Windows)
-        if: runner.os == 'Windows'
-        id: sccache-fix
-        uses: actions/cache@v4
         with:
-          path: ~/sccache-fix
-          key: sccache-fix-${{ runner.os }}-91d34f10947e68a850f4c124ddaba0d040a921f6
-      - name: Build the fixed sccache (Windows, cache miss)
-        if: runner.os == 'Windows' && steps.sccache-fix.outputs.cache-hit != 'true'
-        run: cargo install sccache --git https://github.com/mozilla/sccache --rev 91d34f10947e68a850f4c124ddaba0d040a921f6 --locked --root "$(cygpath -w "$HOME/sccache-fix")"
-      - name: Use the fixed sccache (Windows)
-        if: runner.os == 'Windows'
-        run: cygpath -w "$HOME/sccache-fix/bin" >> "$GITHUB_PATH"
+          version: v0.21.0
       - run: echo "VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_ENV"
       - run: for target in ${{ matrix.targets }}; do cargo build --release --locked --target "$target"; done
         env:
