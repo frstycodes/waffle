@@ -116,6 +116,11 @@ impl InstanceBufferPool {
         })
     }
 
+    /// Waffle patch: drops the free buffers; ones still in flight come back as usual.
+    pub(crate) fn clear(&mut self) {
+        self.buffers.clear();
+    }
+
     pub(crate) fn release(&mut self, buffer: InstanceBuffer) {
         if buffer.size == self.buffer_size {
             self.buffers.push(buffer)
@@ -160,6 +165,8 @@ pub struct MetalRenderer {
     #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
     headless_render_target: Option<Retained<ProtocolObject<dyn MTLTexture>>>,
     pub(crate) fast_layers: crate::fast::layers::TileCache,
+    /// Waffle patch: the drawable size to restore while the renderer is parked (see `park`).
+    parked_size: Option<Size<DevicePixels>>,
 }
 
 #[repr(C)]
@@ -242,6 +249,22 @@ impl MetalRenderer {
     pub fn new_headless(instance_buffer_pool: Arc<Mutex<InstanceBufferPool>>) -> Result<Self> {
         let device = Self::create_device()?;
         Self::new_internal(device, None, true, instance_buffer_pool)
+    }
+
+    /// Waffle patch: builds a renderer without a layer on a background thread and drops it, so
+    /// Metal compiles the pipelines while the app starts. The first launch after an update otherwise
+    /// spends ~400 ms compiling them on the main thread before its first window shows.
+    pub fn prewarm() {
+        let warm = || {
+            let renderer = Self::create_device()
+                .and_then(|device| Self::new_internal(device, None, true, Default::default()));
+            if let Err(error) = renderer {
+                log::warn!("Metal prewarm failed: {error:#}");
+            }
+        };
+        if let Err(error) = std::thread::Builder::new().name("metal-prewarm".into()).spawn(warm) {
+            log::warn!("couldn't start the Metal prewarm: {error}");
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -448,6 +471,7 @@ impl MetalRenderer {
             #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
             headless_render_target: None,
             fast_layers: crate::fast::layers::TileCache::default(),
+            parked_size: None,
         })
     }
 
@@ -522,6 +546,11 @@ impl MetalRenderer {
     }
 
     pub fn update_drawable_size(&mut self, size: Size<DevicePixels>) {
+        // Waffle patch: a parked window takes its new size when it unparks.
+        if let Some(parked_size) = &mut self.parked_size {
+            *parked_size = size;
+            return;
+        }
         if let Some(layer) = &self.layer {
             layer.setDrawableSize(CGSize::new(size.width.0 as f64, size.height.0 as f64));
         }
@@ -529,6 +558,34 @@ impl MetalRenderer {
             log::error!("failed to resize path textures: {error:#}");
         }
         crate::fast::layers::TileCache::clear(&mut self.fast_layers);
+    }
+
+    /// Waffle patch: gives a hidden window's GPU memory back. A `CAMetalLayer` keeps a pool of
+    /// full-window drawables; shrinking its `drawableSize` releases them, while the frame on screen
+    /// stays the layer's contents until the next one replaces it. The path textures, the sprite atlas,
+    /// the tile cache and the free instance buffers go too. `unpark` restores the size before the next frame.
+    pub fn park(&mut self) {
+        let Some(layer) = &self.layer else { return };
+        if self.parked_size.is_some() {
+            return;
+        }
+        let drawable_size = layer.drawableSize();
+        self.parked_size = Some(size(
+            DevicePixels(drawable_size.width as i32),
+            DevicePixels(drawable_size.height as i32),
+        ));
+        layer.setDrawableSize(CGSize::new(1., 1.));
+        self.path_intermediate_texture = None;
+        self.path_intermediate_msaa_texture = None;
+        self.sprite_atlas.clear();
+        crate::fast::layers::TileCache::clear(&mut self.fast_layers);
+        self.instance_buffer_pool.lock().clear();
+    }
+
+    /// Waffle patch: the size `park` took away, back before the window draws again.
+    pub fn unpark(&mut self) {
+        let Some(parked_size) = self.parked_size.take() else { return };
+        self.update_drawable_size(parked_size);
     }
 
     pub(crate) fn update_path_intermediate_textures(&mut self, size: Size<DevicePixels>) -> Result<()> {
@@ -609,6 +666,7 @@ impl MetalRenderer {
     }
 
     pub fn draw(&mut self, scene: &Scene) {
+        self.unpark();
         let layer = match &self.layer {
             Some(l) => l.clone(),
             None => {

@@ -2,7 +2,7 @@
 use std::{collections::HashSet, iter, time::Duration};
 
 use gpui_kit::{
-    AnyElement, App, Context, Div, FontWeight, Hsla, ImgResourceLoader, InteractiveElement, IntoElement, ObjectFit, ParentElement, Pixels, Point, Resource, ScrollHandle, StatefulInteractiveElement, Styled, Window,
+    AnyElement, App, Context, Div, FontWeight, Hsla, InteractiveElement, IntoElement, ObjectFit, ParentElement, Pixels, Point, Resource, ScrollHandle, StatefulInteractiveElement, Styled, Window,
     component::Icon,
     div, img, prelude::*, px, relative,
 };
@@ -423,7 +423,7 @@ impl Waffle {
         }
         let view = self.join.onboard.as_ref()?;
         // A splash that hasn't loaded (or failed to) leaves the plain page.
-        let splash = guild.splash.clone().filter(|url| matches!(window.use_asset::<ImgResourceLoader>(&Resource::Uri(url.clone().into()), cx), Some(Ok(_))));
+        let splash = guild.splash.clone().filter(|url| matches!(crate::images::use_image(&Resource::Uri(url.clone().into()), window, cx), Some(Ok(_))));
         let on_splash_cover = splash.is_some() && view.step == Step::Cover;
         let body = match view.step {
             Step::Cover => cover(&guild, splash.is_some(), cx),

@@ -953,6 +953,20 @@ pub(crate) fn scale_factor_changed(
     }
 }
 
+/// Waffle patch: parks or unparks the window's renderer and every GPUI surface's (see
+/// `MetalRenderer::park`).
+pub(crate) fn set_parked(state: &mut MacWindowState, parked: bool) {
+    state.redraw_all |= parked;
+    let renderers = std::iter::once(&mut state.renderer)
+        .chain(state.fast_composition.gpui_surfaces.values_mut().map(|surface| &mut surface.renderer));
+    for renderer in renderers {
+        match parked {
+            true => renderer.park(),
+            false => renderer.unpark(),
+        }
+    }
+}
+
 /// Follows the window's new drawable size on every GPUI surface.
 pub(crate) fn drawable_size_changed(state: &mut MacWindowState, drawable_size: Size<DevicePixels>) {
     for surface in state.fast_composition.gpui_surfaces.values_mut() {

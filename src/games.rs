@@ -436,14 +436,14 @@ struct Rule {
 }
 
 impl Matcher {
-    fn new(apps: Vec<Detectable>, oses: &[&str]) -> Self {
+    // Takes each app's executables into the index, so the list isn't held twice.
+    fn new(mut apps: Vec<Detectable>, oses: &[&str]) -> Self {
         let mut rules: HashMap<String, Vec<Rule>> = HashMap::new();
         let mut files: HashMap<String, Vec<usize>> = HashMap::new();
-        for (i, app) in apps.iter().enumerate() {
-            for exe in app.executables.iter().filter(|e| oses.contains(&e.os.as_str()) && !e.is_launcher) {
+        for (i, app) in apps.iter_mut().enumerate() {
+            for exe in std::mem::take(&mut app.executables).into_iter().filter(|e| oses.contains(&e.os.as_str()) && !e.is_launcher) {
                 let (name, own_file) = exe.name.strip_prefix('>').map_or((exe.name.as_str(), false), |n| (n, true));
                 let windows = exe.os == "win32";
-                rules.entry(name.to_owned()).or_default().push(Rule { app: i, own_file, arguments: exe.arguments.clone(), windows });
                 if exe.arguments.is_none()
                     && let Some(file) = name.rsplit('/').next()
                 {
@@ -452,6 +452,7 @@ impl Matcher {
                         apps.push(i);
                     }
                 }
+                rules.entry(name.to_owned()).or_default().push(Rule { app: i, own_file, arguments: exe.arguments, windows });
             }
         }
         Self { apps, rules, files, windows_host: oses == ["win32"] }

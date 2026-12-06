@@ -37,6 +37,16 @@ impl MetalAtlas {
     ) -> Option<Retained<ProtocolObject<dyn MTLTexture>>> {
         Some(self.0.lock().backend.texture(id)?.metal_texture.clone())
     }
+
+    /// Waffle patch: frees every atlas texture while the window is parked. Tiles are keyed by what they
+    /// hold, so the next frame rasterizes and uploads what it draws again; texture ids are reused, so that
+    /// frame must redraw every view rather than replay a cached one (see `MacWindow::prepare_frame`).
+    pub(crate) fn clear(&self) {
+        self.0.lock().clear(|textures| {
+            textures.monochrome_textures = AtlasTextureList::default();
+            textures.polychrome_textures = AtlasTextureList::default();
+        });
+    }
 }
 
 struct MetalAtlasTextures {

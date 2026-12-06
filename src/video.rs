@@ -127,6 +127,17 @@ pub fn is_playing(cx: &App) -> bool {
     cx.try_global::<Videos>().and_then(|v| v.playing.as_ref()?.upgrade()).is_some_and(|p| p.read(cx).is_playing())
 }
 
+// Sends a loaded video that isn't playing back to its poster, freeing its file, decoder and the pictures
+// decoded ahead (about 8 MB each at 1080p). One that is playing keeps its sound going.
+pub fn unload_paused(cx: &mut App) {
+    let Some(player) = cx.try_global::<Videos>().and_then(|v| v.playing.as_ref()?.upgrade()) else { return };
+    player.update(cx, |player, cx| {
+        if !player.is_playing() {
+            player.unload(cx);
+        }
+    });
+}
+
 // The video shown alone over the whole window, when one is fullscreen.
 pub fn fullscreen(cx: &App) -> Option<AnyElement> {
     cx.try_global::<Videos>()?.fullscreen.clone().map(|player| player.into_any_element())

@@ -371,9 +371,10 @@ impl PlatformWindow for TestWindow {
         self.bounds().size
     }
 
+    // Waffle patch: like AppKit's `setFrame:`, a resize reports itself synchronously, even from
+    // inside an App update.
     fn resize(&mut self, size: Size<Pixels>) {
-        let mut lock = self.0.lock();
-        lock.bounds.size = size;
+        self.simulate_resize(size);
     }
 
     fn scale_factor(&self) -> f32 {

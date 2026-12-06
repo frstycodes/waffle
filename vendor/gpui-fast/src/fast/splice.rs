@@ -974,6 +974,7 @@ impl Window {
                 paint_range: deferred_draw.paint_range.clone(),
                 accessed_entities: deferred_draw.accessed_entities.clone(),
                 enclosing_retained: EnclosingRetained::default(),
+                image_cache: deferred_draw.image_cache.clone(),
             });
         }
         removed_states

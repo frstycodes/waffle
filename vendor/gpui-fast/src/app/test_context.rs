@@ -1036,12 +1036,41 @@ impl VisualTestContext {
         self.simulate_window_scale_factor_change(self.window, scale_factor)
     }
 
+    /// Waffle patch: delivers a frame request that must present, as a display tick would once the
+    /// frame pacer lets it through (a test window is inactive, so ordinary requests are throttled).
+    pub fn simulate_frame_request(&self) {
+        let options = crate::RequestFrameOptions { require_presentation: true, ..Default::default() };
+        self.cx.test_window(self.window).simulate_frame_request(options);
+    }
+
+    /// Waffle patch: whether the window has drawn a frame it hasn't presented (see
+    /// `Window::hold_presents`).
+    pub fn has_unpresented_frame(&mut self) -> bool {
+        self.update(|window, _| window.needs_present.get())
+    }
+
     /// Returns the bounds of the element with the given debug selector.
     ///
     /// Returns `None` in builds without `debug_assertions`, which don't record
     /// selectors; see [`crate::InteractiveElement::debug_selector`].
     pub fn debug_bounds(&mut self, selector: &'static str) -> Option<Bounds<Pixels>> {
         self.update(|window, _| window.rendered_frame.debug_bounds.get(selector).copied())
+    }
+
+    /// Waffle patch: dispatches `event`, draws one frame and reads `selector`'s bounds from it in a
+    /// single update, before deferred callbacks (`window.defer`, hover re-fired after an overlay
+    /// closes) and effects run. `simulate_event` returns the settled frame, which hides a flicker
+    /// that lasts one frame.
+    pub fn first_frame_bounds<E: InputEvent>(
+        &mut self,
+        event: E,
+        selector: &'static str,
+    ) -> Option<Bounds<Pixels>> {
+        self.update(|window, cx| {
+            window.dispatch_event(event.to_platform_input(), cx);
+            window.draw(cx).clear(cx);
+            window.rendered_frame.debug_bounds.get(selector).copied()
+        })
     }
 
     /// Draw an element to the window. Useful for simulating events or actions

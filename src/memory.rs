@@ -227,29 +227,67 @@ unsafe impl GlobalAlloc for Counting {
 
 pub fn heap_bytes() -> usize {
     #[cfg(feature = "dhat-heap")]
-    return dhat::HeapStats::get().curr_bytes;
+    return heap_profile_stats().map_or(0, |stats| stats.curr_bytes);
     #[cfg(not(feature = "dhat-heap"))]
     HEAP.live.load(Ordering::Relaxed)
 }
 
 pub fn heap_peak() -> usize {
     #[cfg(feature = "dhat-heap")]
-    return dhat::HeapStats::get().max_bytes;
+    return heap_profile_stats().map_or(0, |stats| stats.max_bytes);
     #[cfg(not(feature = "dhat-heap"))]
     HEAP.peak.load(Ordering::Relaxed)
 }
 
-// Records allocation sites for WAFFLE_DHAT_SECS (default 60) seconds, then writes dhat-heap.json in
-// the working directory. Use the app normally meanwhile; the file shows what held memory at the peak.
+// Records allocation sites, then writes dhat-heap.json in the working directory when the window is
+// hidden after its first minute (WAFFLE_DHAT_MIN_SECS; a window that opens covered counts as hidden at once), or after
+// WAFFLE_DHAT_SECS (default 600) seconds. Use the app normally, then hide it: the file shows what
+// held memory at the peak and what was still held while hidden.
+#[cfg(feature = "dhat-heap")]
+static HEAP_PROFILE: std::sync::Mutex<Option<(dhat::Profiler, std::time::Instant)>> = std::sync::Mutex::new(None);
+// WAFFLE_DHAT_MIN_SECS (default 60): hides before this don't write the profile, so a session can be browsed first.
+#[cfg(feature = "dhat-heap")]
+fn heap_profile_min() -> Duration {
+    Duration::from_secs(std::env::var("WAFFLE_DHAT_MIN_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(60))
+}
+
 #[cfg(feature = "dhat-heap")]
 pub fn start_heap_profile() {
-    let secs = std::env::var("WAFFLE_DHAT_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
-    let profiler = dhat::Profiler::new_heap();
+    let secs = std::env::var("WAFFLE_DHAT_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(600);
+    if let Ok(mut profile) = HEAP_PROFILE.lock() {
+        *profile = Some((dhat::Profiler::new_heap(), std::time::Instant::now()));
+    }
     let _ = std::thread::Builder::new().name("heap-profile".into()).spawn(move || {
         std::thread::sleep(Duration::from_secs(secs));
+        finish_heap_profile();
+    });
+}
+
+// Writes the heap profile once it has recorded for a minute; later calls do nothing.
+#[cfg(feature = "dhat-heap")]
+pub fn finish_heap_profile() {
+    let Ok(mut profile) = HEAP_PROFILE.lock() else { return };
+    if profile.as_ref().is_none_or(|(_, started)| started.elapsed() < heap_profile_min()) {
+        return;
+    }
+    // WAFFLE_DHAT_MIN_PEAK_MB (default 0): hides before the heap has peaked this high don't write it either.
+    let min_peak = std::env::var("WAFFLE_DHAT_MIN_PEAK_MB").ok().and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+    if dhat::HeapStats::get().max_bytes < min_peak << 20 {
+        return;
+    }
+    let profiler = profile.take();
+    drop(profile);
+    if profiler.is_some() {
         drop(profiler);
         eprintln!("heap profile written to dhat-heap.json");
-    });
+    }
+}
+
+// None once the profile is written: dhat panics when asked for stats with no profiler running.
+#[cfg(feature = "dhat-heap")]
+fn heap_profile_stats() -> Option<dhat::HeapStats> {
+    let profile = HEAP_PROFILE.lock().ok()?;
+    profile.as_ref().map(|_| dhat::HeapStats::get())
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -393,6 +431,13 @@ pub fn trim() {
 const MB: f64 = 1024. * 1024.;
 
 // One line: process totals, the Rust heap, and the caches that can grow.
+// The report, labelled, when WAFFLE_MEMORY is set: shows what each step of going out of sight frees.
+pub fn log_step(step: &str) {
+    if std::env::var_os("WAFFLE_MEMORY").is_some() {
+        eprintln!("{step}: {}", report());
+    }
+}
+
 pub fn report() -> String {
     let process = process().map_or_else(String::new, |p| {
         format!(

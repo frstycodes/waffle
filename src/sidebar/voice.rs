@@ -139,7 +139,7 @@ impl Waffle {
     // with a fade, passing 100% before it settles.
     pub(super) fn stream_card(&self, streamer: Streamer, channel: &Channel, stream_key: &str, connected: bool, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Only once the bytes are in, so the fade below shows the picture rather than an empty box.
-        let preview = self.stream_preview(streamer.id).filter(|url| matches!(window.use_asset::<gpui_kit::ImgResourceLoader>(&gpui_kit::Resource::Uri(url.clone().into()), cx), Some(Ok(_))));
+        let preview = self.stream_preview(streamer.id).filter(|url| matches!(crate::images::use_image(&gpui_kit::Resource::Uri(url.clone().into()), window, cx), Some(Ok(_))));
         let app = self.presences.read(cx).get(streamer.id).and_then(|p| p.activity.as_ref()).filter(|a| matches!(a.kind, ActivityKind::Playing | ActivityKind::Streaming)).map(|a| a.text.as_str());
         let viewer_ids: Vec<&String> = self.stream_viewers.get(stream_key).into_iter().flatten().filter(|id| *id != streamer.id).collect();
         let viewer_names: Vec<String> = viewer_ids.iter().map(|id| self.user_name(id, cx)).collect();
