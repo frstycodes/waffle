@@ -30,4 +30,5 @@ PLIST
 xattr -cr "$app"
 codesign --force --sign - "$app" 2>/dev/null || echo "macos-run: couldn't sign $app; notifications may be refused" >&2
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app" 2>/dev/null || true
-exec "$app/Contents/MacOS/waffle" "$@"
+# As the release bundle sets through LSEnvironment, which a direct exec skips: no malloc cache of freed large blocks.
+MallocLargeCache=0 exec "$app/Contents/MacOS/waffle" "$@"

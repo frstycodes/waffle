@@ -122,6 +122,8 @@ jobs:
             <key>NSHighResolutionCapable</key><true/>
             <key>NSMicrophoneUsageDescription</key><string>Waffle uses the microphone for voice calls.</string>
             <key>NSCameraUsageDescription</key><string>Waffle uses the camera for video calls.</string>
+            <!-- malloc keeps freed large blocks (decoded images, video frames) for reuse, about 200 MB after browsing media, and malloc_zone_pressure_relief does not empty it: hidden, that was most of the footprint. -->
+            <key>LSEnvironment</key><dict><key>MallocLargeCache</key><string>0</string></dict>
           </dict></plist>
           EOF
             # An ad-hoc signature's default requirement is its cdhash, so each release looked like a new app
