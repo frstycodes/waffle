@@ -1057,6 +1057,9 @@ pub(crate) struct DeferredDraw {
     /// any phase, restored when its prepaint is reused.
     pub(crate) accessed_entities: FxHashSet<EntityId>,
     pub(crate) enclosing_retained: crate::fast::retained::EnclosingRetained,
+    /// Waffle patch: the image cache the element was deferred inside. Its images load through it, not
+    /// through gpui's global asset cache, which keeps every image it decodes until the app quits.
+    pub(crate) image_cache: Option<AnyImageCache>,
 }
 
 pub(crate) struct Frame {
@@ -1343,6 +1346,11 @@ pub struct Window {
         SingleSubscriberSet<Box<dyn FnMut(WindowVisibility, &mut Window, &mut App) -> bool>>,
     pub(crate) hovered: Rc<Cell<bool>>,
     pub(crate) needs_present: Rc<Cell<bool>>,
+    /// Waffle patch: frames drawn before this instant aren't presented, so the window keeps showing its
+    /// last frame (a window shown again waits for its images instead of flashing them in).
+    present_held_until: Option<Instant>,
+    /// Waffle patch: see `finish_new_animations`.
+    pub(crate) finish_new_animations: bool,
     /// Tracks recent input event timestamps to determine if input is arriving at a high rate.
     /// Used to selectively enable VRR optimization only when input rate exceeds 60fps.
     pub(crate) input_rate_tracker: Rc<RefCell<InputRateTracker>>,
@@ -2493,6 +2501,8 @@ impl Window {
             visibility_observers: SingleSubscriberSet::new(),
             hovered,
             needs_present,
+            present_held_until: None,
+            finish_new_animations: false,
             input_rate_tracker,
             #[cfg(feature = "profiler")]
             window_profiler: profiler::WindowProfiler::new(handle.window_id())?,
@@ -4097,8 +4107,25 @@ impl Window {
         self.invalidator.replace_views(views);
     }
 
+    /// Waffle patch: holds presenting until `until` (see `present_held_until`); `None` lets the frame
+    /// drawn last show at the next display tick.
+    pub fn hold_presents(&mut self, until: Option<Instant>) {
+        self.present_held_until = until;
+    }
+
+    /// Waffle patch: while set, an animation with no saved state starts finished (a spring at its
+    /// target) instead of playing its entrance. A window drawn empty while hidden loses every
+    /// animation's state; set this for its first frame back, so what was open shows as it was.
+    pub fn finish_new_animations(&mut self, finish: bool) {
+        self.finish_new_animations = finish;
+    }
+
     #[profiling::function]
     fn present(&mut self) {
+        // Waffle patch: the frame stays pending (`needs_present`), so a later tick presents it.
+        if self.present_held_until.is_some_and(|until| Instant::now() < until) {
+            return;
+        }
         #[cfg(feature = "profiler")]
         let _foreground_turn = profiler::journal::foreground_turn();
         #[cfg(feature = "profiler")]
@@ -4456,7 +4483,7 @@ impl Window {
             traversal_order.sort_by_key(|ix| self.next_frame.deferred_draws[*ix].priority);
 
             for deferred_draw_ix in traversal_order {
-                let (element, parent_node, current_view, rem_size, absolute_offset, prepaint_range) = {
+                let (element, parent_node, current_view, rem_size, absolute_offset, prepaint_range, image_cache) = {
                     let deferred_draw = &mut self.next_frame.deferred_draws[deferred_draw_ix];
                     self.element_id_stack
                         .clone_from(&deferred_draw.element_id_stack);
@@ -4469,6 +4496,7 @@ impl Window {
                         deferred_draw.rem_size,
                         deferred_draw.absolute_offset,
                         deferred_draw.prepaint_range.clone(),
+                        deferred_draw.image_cache.clone(),
                     )
                 };
                 self.next_frame.dispatch_tree.set_active_node(parent_node);
@@ -4481,7 +4509,7 @@ impl Window {
                         self.with_rendered_view(current_view, |window| {
                             window.with_rem_size(Some(rem_size), |window| {
                                 window.with_absolute_element_offset(absolute_offset, |window| {
-                                    element.prepaint(window, cx);
+                                    window.with_image_cache(image_cache, |window| element.prepaint(window, cx));
                                 });
                             });
                         });
@@ -4538,7 +4566,9 @@ impl Window {
                     self.with_rendered_view(deferred_draw.current_view, |window| {
                         window.with_content_mask(content_mask, |window| {
                             window.with_rem_size(Some(deferred_draw.rem_size), |window| {
-                                element.paint(window, cx);
+                                window.with_image_cache(deferred_draw.image_cache.clone(), |window| {
+                                    element.paint(window, cx)
+                                });
                             });
                         })
                     })
@@ -4624,6 +4654,7 @@ impl Window {
                     paint_range: deferred_draw.paint_range.clone(),
                     accessed_entities: deferred_draw.accessed_entities.clone(),
                     enclosing_retained: crate::fast::retained::EnclosingRetained::default(),
+                    image_cache: deferred_draw.image_cache.clone(),
                 }),
         );
     }
@@ -5188,6 +5219,7 @@ impl Window {
             paint_range: PaintIndex::default()..PaintIndex::default(),
             accessed_entities: FxHashSet::default(),
             enclosing_retained: crate::fast::retained::enclosing_retained(self),
+            image_cache: self.image_cache_stack.last().cloned(),
         });
     }
 

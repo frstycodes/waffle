@@ -253,7 +253,8 @@ impl<E: IntoElement + 'static> Element for SpringAnimationElement<E> {
     ) -> (crate::LayoutId, Self::RequestLayoutState) {
         window.with_element_state(global_id.unwrap(), |state, window| {
             let now = cx.background_executor().now();
-            let initial = self.initial.unwrap_or(self.target);
+            // Waffle patch: `Window::finish_new_animations` mounts a spring at its target.
+            let initial = if window.finish_new_animations { self.target } else { self.initial.unwrap_or(self.target) };
             let mut state = state.unwrap_or_else(|| SpringElementState {
                 spring: SpringState {
                     position: initial,
@@ -383,10 +384,19 @@ impl<E: IntoElement + 'static> Element for AnimationElement<E> {
         cx: &mut App,
     ) -> (crate::LayoutId, Self::RequestLayoutState) {
         window.with_element_state(global_id.unwrap(), |state, window| {
-            let mut state = state.unwrap_or_else(|| AnimationState {
-                start: cx.background_executor().now(),
-                animation_ix: 0,
-                delayed_frame_pending: Rc::new(Cell::new(false)),
+            let mut state = state.unwrap_or_else(|| {
+                let now = cx.background_executor().now();
+                // Waffle patch: `Window::finish_new_animations` mounts it at its last animation's end.
+                if window.finish_new_animations {
+                    let last = self.animations.len() - 1;
+                    let ended = self.animations[last].duration + Duration::from_millis(1);
+                    return AnimationState {
+                        start: now.checked_sub(ended).unwrap_or(now),
+                        animation_ix: last,
+                        delayed_frame_pending: Rc::new(Cell::new(false)),
+                    };
+                }
+                AnimationState { start: now, animation_ix: 0, delayed_frame_pending: Rc::new(Cell::new(false)) }
             });
             let (animation_ix, delta, done) = if cx.reduce_motion() {
                 let animation_ix = self.animations.len() - 1;

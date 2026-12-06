@@ -1036,6 +1036,19 @@ impl VisualTestContext {
         self.simulate_window_scale_factor_change(self.window, scale_factor)
     }
 
+    /// Waffle patch: delivers a frame request that must present, as a display tick would once the
+    /// frame pacer lets it through (a test window is inactive, so ordinary requests are throttled).
+    pub fn simulate_frame_request(&self) {
+        let options = crate::RequestFrameOptions { require_presentation: true, ..Default::default() };
+        self.cx.test_window(self.window).simulate_frame_request(options);
+    }
+
+    /// Waffle patch: whether the window has drawn a frame it hasn't presented (see
+    /// `Window::hold_presents`).
+    pub fn has_unpresented_frame(&mut self) -> bool {
+        self.update(|window, _| window.needs_present.get())
+    }
+
     /// Returns the bounds of the element with the given debug selector.
     ///
     /// Returns `None` in builds without `debug_assertions`, which don't record

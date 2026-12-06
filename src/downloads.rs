@@ -19,6 +19,13 @@ fn files() -> &'static Mutex<Tiered<Bytes>> {
     FILES.get_or_init(|| Mutex::new(Tiered::new("images", Caps { memory: MEMORY, disk: DISK, fresh_for: Duration::MAX }, Codec::bytes())))
 }
 
+// Drops the files held in memory; they come back from disk when next drawn.
+pub fn forget_memory() {
+    if let Ok(mut files) = files().lock() {
+        files.clear_memory();
+    }
+}
+
 // Memory only: for the UI thread.
 pub fn get(url: &str) -> Option<Bytes> {
     files().lock().ok()?.get(url)

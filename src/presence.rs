@@ -275,7 +275,19 @@ pub fn hidden() -> bool {
 
 /// Nothing of the window can be seen: hidden (in the tray), minimized, or completely covered.
 pub fn out_of_sight() -> bool {
+    #[cfg(target_os = "macos")]
+    return OUT_OF_SIGHT.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(target_os = "macos"))]
     current().is_some_and(|s| !s.shown || s.visible.is_empty())
+}
+
+// macOS reports the window's occlusion itself (startup::keep_running_in_dock): hidden, minimized or fully covered.
+#[cfg(target_os = "macos")]
+static OUT_OF_SIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(target_os = "macos")]
+pub fn set_out_of_sight(out_of_sight: bool) {
+    OUT_OF_SIGHT.store(out_of_sight, std::sync::atomic::Ordering::Relaxed);
 }
 
 #[cfg(test)]

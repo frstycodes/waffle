@@ -177,10 +177,68 @@ async fn release_memory(cx: &mut gpui_kit::AsyncApp) {
         .await;
 }
 
-// Decoded images and their GPU textures; GIF players see them go and drop their frames. Whatever is
-// on screen decodes again from the download cache when next drawn.
+// The longest a window shown again keeps its old frame up while the new one's images decode.
+#[cfg(target_os = "macos")]
+const SHOW_WAIT: Duration = Duration::from_millis(300);
+// Longer than any stay out of sight; showing the window lifts it.
+#[cfg(target_os = "macos")]
+const HIDDEN_HOLD: Duration = Duration::from_secs(365 * 24 * 60 * 60);
+// How often the hold checks whether those images have landed: about a frame.
+#[cfg(target_os = "macos")]
+const SHOW_POLL: Duration = Duration::from_millis(8);
+
+// Shown again after its images were freed: the old frame stays on screen until the new one has its
+// images (decoded again from disk), at most `SHOW_WAIT`, instead of flashing them in.
+#[cfg(target_os = "macos")]
+fn show_without_flash(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
+    let deadline = std::time::Instant::now() + SHOW_WAIT;
+    window.hold_presents(Some(deadline));
+    // Drawn empty while hidden, every animation lost its state: what was open shows finished, not entering.
+    window.finish_new_animations(true);
+    window.refresh();
+    let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        let mut loading = None;
+        while std::time::Instant::now() < deadline && loading != Some(0) {
+            cx.background_executor().timer(SHOW_POLL).await;
+            loading = cx.update(images::loading);
+            if loading.is_some() {
+                cx.update_window(handle, |_, window, _| window.finish_new_animations(false)).ok();
+            }
+        }
+        cx.update_window(handle, |_, window, _| {
+            window.finish_new_animations(false);
+            window.hold_presents(None);
+        })
+        .ok();
+    })
+    // lint-allow(detached-task): polls for at most SHOW_WAIT, then ends
+    .detach();
+}
+
+// Decoded images and their GPU textures, and the downloaded files kept in memory; GIF players see them
+// go and drop their frames, and a paused video goes back to its poster. Whatever is on screen reads its file
+// from disk and decodes again when next drawn.
 fn release_caches(cx: &mut gpui_kit::App) {
     images::clear_all(cx);
+    downloads::forget_memory();
+    video::unload_paused(cx);
+}
+
+// A hidden window draws no frames, so the last one (its element tree, every view's cached paint and
+// two frames of text layouts) stays in memory. Out of sight the shell draws nothing, so drawing it
+// twice, without presenting, replaces both. Showing the window again redraws from scratch.
+#[cfg(target_os = "macos")]
+fn drop_last_frame(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
+    if !presence::out_of_sight() {
+        return;
+    }
+    // The empty frames must never be presented: a display tick while hidden would put them on screen,
+    // and the window would come back blank. `show_without_flash` lifts this.
+    window.hold_presents(Some(std::time::Instant::now() + HIDDEN_HOLD));
+    for _ in 0..2 {
+        window.draw(cx).clear(cx);
+    }
 }
 
 // macOS: closing the window hides Waffle and keeps it signed in; the Dock icon or ⌘Tab brings it
@@ -197,20 +255,31 @@ fn keep_running_in_dock(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
     let released = std::rc::Rc::new(std::cell::Cell::new(false));
     window
         .observe_window_visibility(move |visibility, window, cx| {
+            presence::set_out_of_sight(!visibility.is_visible());
             if visibility.is_visible() {
                 if released.replace(false) {
-                    window.refresh();
+                    show_without_flash(window, cx);
                 }
                 return;
             }
             if video::is_playing(cx) || released.replace(true) {
                 return;
             }
+            memory::log_step("hide: before");
             release_caches(cx);
+            let handle = window.window_handle();
             cx.spawn(async move |cx| {
                 // After the deferred image drops have run and the GPU has let go of the textures.
                 cx.background_executor().timer(Duration::from_millis(100)).await;
+                memory::log_step("hide: caches released");
+                cx.update_window(handle, |_, window, cx| drop_last_frame(window, cx)).ok();
+                memory::log_step("hide: last frame dropped");
                 cx.background_executor().spawn(async { memory::compact() }).await;
+                memory::log_step("hide: compacted");
+                cx.background_executor().timer(Duration::from_secs(5)).await;
+                memory::log_step("hide: settled");
+                #[cfg(feature = "dhat-heap")]
+                memory::finish_heap_profile();
             })
             // lint-allow(detached-task): one 100ms wait then a compaction, then the task ends
             .detach();

@@ -28,6 +28,9 @@ pub struct Images {
     items: HashMap<u64, Item>,
     frame: u64,
     swept_at: Instant,
+    // Has rendered since `clear`, so its loads are the images on screen now.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // read only by the macOS show (startup.rs)
+    drawn_since_clear: bool,
     // This cache's place in `LAST`.
     slot: usize,
 }
@@ -57,10 +60,16 @@ pub fn cache(cx: &mut App) -> Entity<Images> {
     images
 }
 
+// Loads an image outside `img()` (to wait for it before showing it) through the app's cache, redrawing the
+// current view when it lands. gpui's `window.use_asset` would keep it decoded until the app quits.
+pub fn use_image(resource: &Resource, window: &mut Window, cx: &mut App) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
+    cache(cx).update(cx, |images, cx| images.load(resource, window, cx))
+}
+
 // A cache of its own, for a part of the window that draws apart from the rest.
 pub fn new_cache(cx: &mut App) -> Entity<Images> {
     let slot = cx.default_global::<Shared>().all.len();
-    let images = cx.new(|_| Images { items: HashMap::new(), frame: 0, swept_at: Instant::now(), slot });
+    let images = cx.new(|_| Images { items: HashMap::new(), frame: 0, swept_at: Instant::now(), drawn_since_clear: true, slot });
     cx.global_mut::<Shared>().all.push(images.downgrade());
     images
 }
@@ -71,6 +80,15 @@ pub fn clear_all(cx: &mut App) {
     for images in all {
         images.update(cx, |images, cx| images.clear(cx));
     }
+}
+
+// The images the window's last frame drew that are still loading, once a frame has been drawn since
+// `clear_all`; `None` until then.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // read only by the macOS show (startup.rs)
+pub fn loading(cx: &mut App) -> Option<usize> {
+    let all: Vec<Entity<Images>> = cx.default_global::<Shared>().all.iter().filter_map(WeakEntity::upgrade).collect();
+    let drawn: Vec<usize> = all.iter().map(|images| images.read(cx)).filter(|images| images.drawn_since_clear).map(Images::loading).collect();
+    (!drawn.is_empty()).then(|| drawn.into_iter().sum())
 }
 
 // Every cache's sweep, for when the window isn't redrawing; returns whether anything was freed.
@@ -112,6 +130,12 @@ impl Images {
             self.sweep(cx);
         }
         self.frame += 1;
+        self.drawn_since_clear = true;
+    }
+
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // read only by the macOS show (startup.rs)
+    fn loading(&self) -> usize {
+        self.items.values().filter(|item| item.drawn_frame == self.frame && item.load.get().is_none()).count()
     }
 
     // Returns whether anything was freed.
@@ -133,6 +157,7 @@ impl Images {
         for (_, item) in std::mem::take(&mut self.items) {
             free(item, cx);
         }
+        self.drawn_since_clear = false;
         self.publish();
     }
 

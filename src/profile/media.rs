@@ -1,7 +1,7 @@
 // A profile's pictures: the banner and the profile effect over the card.
 use std::time::Duration;
 
-use gpui_kit::{AnyElement, App, Corners, Div, Hsla, ImageSource, ImgResourceLoader, Pixels, Window, div, img, prelude::*, px};
+use gpui_kit::{AnyElement, App, Corners, Div, Hsla, ImageSource, Pixels, Window, div, img, prelude::*, px};
 
 use super::Ink;
 use crate::{
@@ -45,7 +45,7 @@ pub(crate) fn full_avatar(url: &str) -> String {
 // Whether every layer's picture has loaded (or failed), starting the loads and redrawing this view as each lands.
 pub(crate) fn effect_loaded(layers: &[EffectLayer], window: &mut Window, cx: &mut App) -> bool {
     layers.iter().all(|l| match ImageSource::from(l.src.clone()) {
-        ImageSource::Resource(source) => window.use_asset::<ImgResourceLoader>(&source, cx).is_some(),
+        ImageSource::Resource(source) => crate::images::use_image(&source, window, cx).is_some(),
         _ => true,
     })
 }

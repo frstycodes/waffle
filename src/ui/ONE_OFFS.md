@@ -979,6 +979,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/startup.rs` — an app-lifetime sweep owned by the process, not a view
 - `src/startup.rs` — an app-lifetime watcher owned by the process; it returns when the presence channel closes
 - `src/startup.rs` — one 100ms wait then a compaction, then the task ends
+- `src/startup.rs` — polls for at most SHOW_WAIT, then ends
 - `src/startup.rs` — runs once to install the update, then the app restarts or opens the window
 - `src/startup.rs` — the Dock observer lives as long as the window and ends with it
 - `src/status_menu.rs` — ends itself after the one grace timer, and holds only a WeakEntity.

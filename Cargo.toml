@@ -9,7 +9,8 @@ name = "waffle"
 path = "src/main.rs"
 
 # `cargo build --release --features dhat-heap`: records where every allocation comes from and writes
-# dhat-heap.json after WAFFLE_DHAT_SECS (default 60); open it at https://nnethercote.github.io/dh_view/dh_view.html
+# dhat-heap.json when the window is hidden after its first minute, or after WAFFLE_DHAT_SECS (default
+# 600); open it at https://nnethercote.github.io/dh_view/dh_view.html
 [features]
 dhat-heap = ["dep:dhat"]
 
