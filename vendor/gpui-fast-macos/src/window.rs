@@ -710,6 +710,8 @@ pub(crate) struct MacWindowState {
     toggle_tab_bar_callback: Option<Box<dyn FnMut()>>,
     activated_least_once: bool,
     closed: Arc<AtomicBool>,
+    /// Waffle patch: set when parking cleared the sprite atlas; the next frame redraws every view.
+    pub(crate) redraw_all: bool,
     accesskit_adapter: Option<accesskit_macos::SubclassingAdapter>,
     // The parent window if this window is a sheet (Dialog kind)
     sheet_parent: Option<*mut AnyObject>,
@@ -1221,6 +1223,7 @@ impl MacWindow {
                 toggle_tab_bar_callback: None,
                 activated_least_once: false,
                 closed: Arc::new(AtomicBool::new(false)),
+                redraw_all: false,
                 accesskit_adapter: None,
                 sheet_parent: None,
             }));
@@ -1731,6 +1734,12 @@ impl PlatformWindow for MacWindow {
 
     fn scale_factor(&self) -> f32 {
         self.0.as_ref().lock().scale_factor()
+    }
+
+    /// Waffle patch: a cached view would replay sprites from the atlas parking cleared, whose texture
+    /// ids now name other textures, so the first frame after it redraws everything.
+    fn prepare_frame(&self) -> bool {
+        std::mem::take(&mut self.0.as_ref().lock().redraw_all)
     }
 
     fn appearance(&self) -> WindowAppearance {
@@ -3197,10 +3206,14 @@ extern "C" fn window_did_change_occlusion_state(this: &AnyObject, _: Sel, _: *mu
         .occlusionState()
         .contains(NSWindowOcclusionState::Visible)
     {
+        // Waffle patch: full-size drawables again before the display link asks for a frame.
+        crate::fast::composition::set_parked(&mut lock, false);
         lock.move_traffic_light();
         lock.start_display_link(&window_state);
     } else {
         lock.stop_display_link();
+        // Waffle patch: a window nobody can see gives its drawables back.
+        crate::fast::composition::set_parked(&mut lock, true);
     }
     drop(lock);
     // The only visibility source: AppKit posts this for covering, minimizing,
