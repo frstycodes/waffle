@@ -3540,6 +3540,10 @@ extern "C" fn step(view: *mut c_void) {
     let view = view as *mut AnyObject;
     let window_state = unsafe { get_window_state(&*view) };
     let mut lock = window_state.lock();
+    // Waffle patch: a tick already queued when the window closed runs no frame callback.
+    if lock.closed.load(Ordering::Acquire) {
+        return;
+    }
 
     if let Some(mut callback) = lock.request_frame_callback.take() {
         let signal = match &lock.frame_source {
@@ -3566,6 +3570,10 @@ fn metal_frame(
 ) {
     let signal_at = PlatformFrameSignal::capture(scheduler::Instant::now);
     let mut lock = window_state.lock();
+    // Waffle patch: an update the link delivers after the window closed runs no frame callback.
+    if lock.closed.load(Ordering::Acquire) {
+        return;
+    }
     let FrameSource::Metal(metal_frames) = &lock.frame_source else {
         return;
     };

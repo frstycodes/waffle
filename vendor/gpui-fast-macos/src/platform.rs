@@ -218,6 +218,10 @@ fn native_activation_policy(policy: ActivationPolicy) -> NSApplicationActivation
 impl MacPlatform {
     pub fn new(headless: bool) -> Self {
         let marker = main_thread_marker().expect("Mac platform not created on main thread");
+        // Waffle patch: shaders compile while the app starts, not when its first window opens.
+        if !headless {
+            crate::renderer::MetalRenderer::prewarm();
+        }
         let dispatcher = Arc::new(AppleDispatcher::new());
 
         #[cfg(feature = "font-kit")]

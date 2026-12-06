@@ -1044,6 +1044,22 @@ impl VisualTestContext {
         self.update(|window, _| window.rendered_frame.debug_bounds.get(selector).copied())
     }
 
+    /// Waffle patch: dispatches `event`, draws one frame and reads `selector`'s bounds from it in a
+    /// single update, before deferred callbacks (`window.defer`, hover re-fired after an overlay
+    /// closes) and effects run. `simulate_event` returns the settled frame, which hides a flicker
+    /// that lasts one frame.
+    pub fn first_frame_bounds<E: InputEvent>(
+        &mut self,
+        event: E,
+        selector: &'static str,
+    ) -> Option<Bounds<Pixels>> {
+        self.update(|window, cx| {
+            window.dispatch_event(event.to_platform_input(), cx);
+            window.draw(cx).clear(cx);
+            window.rendered_frame.debug_bounds.get(selector).copied()
+        })
+    }
+
     /// Draw an element to the window. Useful for simulating events or actions
     pub fn draw<E>(
         &mut self,

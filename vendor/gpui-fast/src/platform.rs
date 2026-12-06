@@ -3453,15 +3453,27 @@ pub(crate) fn decode_static_image_from_decoder(
     Ok(SmallVec::from_elem(Frame::new(data), 1))
 }
 
+/// Waffle patch: the most memory an animation's decoded frames may take. Every frame is kept
+/// decoded at full size, so a long GIF attachment would otherwise take hundreds of MB; past this
+/// it shows as its first frame.
+const MAX_ANIMATION_BYTES: usize = 64 << 20;
+
 fn decode_animated_frames<'a>(
     decoder: impl image::AnimationDecoder<'a>,
     format_name: &str,
 ) -> Result<SmallVec<[Frame; 1]>> {
     let mut frames = SmallVec::new();
+    let mut bytes = 0;
 
     for frame in decoder.into_frames() {
         match frame {
             Ok(mut frame) => {
+                bytes += frame.buffer().len();
+                if bytes > MAX_ANIMATION_BYTES && !frames.is_empty() {
+                    log::info!("{format_name} over {MAX_ANIMATION_BYTES} bytes decoded: showing its first frame");
+                    frames.truncate(1);
+                    break;
+                }
                 // Convert from RGBA to BGRA.
                 for pixel in frame.buffer_mut().chunks_exact_mut(4) {
                     pixel.swap(0, 2);

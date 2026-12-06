@@ -244,6 +244,22 @@ impl MetalRenderer {
         Self::new_internal(device, None, true, instance_buffer_pool)
     }
 
+    /// Waffle patch: builds a renderer without a layer on a background thread and drops it, so
+    /// Metal compiles the pipelines while the app starts. The first launch after an update otherwise
+    /// spends ~400 ms compiling them on the main thread before its first window shows.
+    pub fn prewarm() {
+        let warm = || {
+            let renderer = Self::create_device()
+                .and_then(|device| Self::new_internal(device, None, true, Default::default()));
+            if let Err(error) = renderer {
+                log::warn!("Metal prewarm failed: {error:#}");
+            }
+        };
+        if let Err(error) = std::thread::Builder::new().name("metal-prewarm".into()).spawn(warm) {
+            log::warn!("couldn't start the Metal prewarm: {error}");
+        }
+    }
+
     #[cfg(target_os = "macos")]
     fn create_device() -> Result<Retained<ProtocolObject<dyn MTLDevice>>> {
         // Prefer low‐power integrated GPUs on Intel Mac. On Apple
