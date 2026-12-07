@@ -835,6 +835,7 @@ pub struct Waffle {
     // The header pin button's centre, where Pinned Messages opens from wherever it's asked for.
     pins_button_x: Rc<std::cell::Cell<f32>>,
     pins_list: ListState,
+    pins_page: navigation::PinsPage,
     pip: pip::Pip,
     copied: Option<String>,
     focus: FocusHandle,

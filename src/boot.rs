@@ -2,6 +2,8 @@
 
 use crate::*;
 
+// Pins left below the viewport when the next page is asked for.
+const PINS_PREFETCH: usize = 5;
 // How far past the viewport the feed and the pins list lay out rows, so scrolling doesn't pop them in.
 const FEED_OVERDRAW: f32 = 600.;
 const PINS_OVERDRAW: f32 = 500.;
@@ -360,6 +362,7 @@ impl Waffle {
             guard: Default::default(),
             pins_button_x: Rc::default(),
             pins_list: ListState::new(0, ListAlignment::Top, px(PINS_OVERDRAW)),
+            pins_page: Default::default(),
             pip: Default::default(),
             emoji_picker: None,
             emoji_search,
@@ -406,6 +409,12 @@ impl Waffle {
                 }
             })
             .ok();
+        });
+        let weak = cx.weak_entity();
+        waffle.pins_list.set_scroll_handler(move |event, _, cx| {
+            if event.visible_range.end + PINS_PREFETCH >= event.count {
+                weak.update(cx, |this, cx| this.load_more_pins(cx)).ok();
+            }
         });
         Self::open_clicked_notifications(window, cx);
         waffle.apply_prefs();

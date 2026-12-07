@@ -2,6 +2,14 @@
 
 use crate::*;
 
+// Where the open channel's pins list stands: the `before` of its next page (None on the last) and whether that page is on its way.
+#[derive(Default)]
+pub(crate) struct PinsPage {
+    channel_id: String,
+    next: Option<String>,
+    loading: bool,
+}
+
 impl Waffle {
     // Redraws what draws the feed, the composer and the call view: the main column, or the whole window
     // while a fullscreen call draws them in its own layout outside the columns.
@@ -416,14 +424,16 @@ impl Waffle {
     pub(crate) fn open_pins(&mut self, cx: &mut Context<Self>) {
         let (Some(client), Some(channel)) = (self.client.clone(), self.channel.clone()) else { return };
         self.pins = Some(None);
+        self.pins_page = PinsPage { channel_id: channel.id.clone(), ..Default::default() };
         self.pins_list.reset(0);
         // lint-allow(global-notify): the pins popover is drawn by the overlays, which render with the app
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let result = client.pins(&channel.id).await;
+            let result = client.pins(&channel.id, None).await;
             this.update(cx, |this, cx| {
                 if this.pins.is_some() {
-                    this.pins = Some(Some(result.map_err(Into::into)));
+                    this.pins_page.next = result.as_ref().ok().and_then(|(_, next)| next.clone());
+                    this.pins = Some(Some(result.map(|(pins, _)| pins).map_err(Into::into)));
                 }
                 // lint-allow(global-notify): the pins popover is drawn by the overlays, which render with the app
                 cx.notify();
@@ -431,6 +441,34 @@ impl Waffle {
             .ok();
         })
         // lint-allow(detached-task): one request for the pins, then it ends
+        .detach();
+    }
+    // The next page of pins, as the list scrolls near its end; Discord's `before` is the last `pinned_at`.
+    pub(crate) fn load_more_pins(&mut self, cx: &mut Context<Self>) {
+        let (Some(client), Some(next)) = (self.client.clone(), self.pins_page.next.clone()) else { return };
+        if self.pins_page.loading || !matches!(self.pins, Some(Some(Ok(_)))) {
+            return;
+        }
+        self.pins_page.loading = true;
+        let channel_id = self.pins_page.channel_id.clone();
+        cx.spawn(async move |this, cx| {
+            let result = client.pins(&channel_id, Some(&next)).await;
+            this.update(cx, |this, cx| {
+                if this.pins_page.channel_id != channel_id {
+                    return;
+                }
+                this.pins_page.loading = false;
+                let (Ok((more, next)), Some(Some(Ok(pins)))) = (result, &mut this.pins) else { return };
+                this.pins_page.next = next;
+                let old = pins.len();
+                pins.extend(more);
+                this.pins_list.splice(old..old, pins.len() - old);
+                // lint-allow(global-notify): the pins popover is drawn by the overlays, which render with the app
+                cx.notify();
+            })
+            .ok();
+        })
+        // lint-allow(detached-task): one request for a page of pins, then it ends
         .detach();
     }
     /// Alt+↑/↓: the previous or next text channel in the sidebar's order, as in Discord.
