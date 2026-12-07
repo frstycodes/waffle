@@ -227,7 +227,7 @@ pub(super) fn alt_popout(key: &str, text: String, ctx: &RowContext, cx: &App) ->
         .px_3p5()
         .py_3()
         .gap_1()
-        .squircle(RADIUS_MD)
+        .squircle(RADIUS_LG)
         .bg(palette::surface(Level::Overlay, cx))
         .shadow(ui::shadow_pop(cx))
         .child(div().text_size(ui::TEXT_XS).font_weight(FontWeight::SEMIBOLD).text_color(palette::muted(cx)).child("Image Description (Alt Text)"))

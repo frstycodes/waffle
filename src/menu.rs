@@ -20,11 +20,11 @@ use crate::{
     icons::Glyph,
     palette,
     settings::Fill,
-    ui::{self, RADIUS_MD, RADIUS_SM, SURFACE_INSET, Squircle},
+    ui::{self, RADIUS_SM, SURFACE_INSET, Squircle},
 };
 
 pub type Act = Rc<dyn Fn(&mut Waffle, &mut Window, &mut Context<Waffle>)>;
-mod dialog;
+pub(crate) mod dialog;
 pub use dialog::Dialog;
 
 type Build = Rc<dyn Fn(&Waffle, &App) -> Vec<Entry>>;

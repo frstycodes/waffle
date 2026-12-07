@@ -70,7 +70,7 @@ pub(super) fn slider_track(value: f32, cx: &App) -> Div {
 }
 
 fn thumb_track(f: f32, thumb: Thumb, cx: &App) -> Div {
-    let piece = |grow: f32, color: Hsla| div().h(px(8.)).flex_basis(px(0.)).flex_grow(grow).corner_shape(SQUIRCLE).bg(color);
+    let piece = |grow: f32, color: Hsla| div().h(px(6.)).flex_basis(px(0.)).flex_grow(grow).corner_shape(SQUIRCLE).bg(color);
     let ring = |color: Hsla, spread: f32| BoxShadow { color, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(spread), inset: false };
     let bar = stretch(div().w(px(6.)).h(px(24.)), 1. - 0.34 * thumb.press, 1. + 0.08 * thumb.hover * (1. - thumb.press))
         .squircle(3.)
@@ -82,9 +82,25 @@ fn thumb_track(f: f32, thumb: Thumb, cx: &App) -> Div {
         .flex()
         .items_center()
         .gap(px(4.))
-        .when(f > 0., |d| d.child(piece(f, palette::accent()).rounded_l(px(4.)).rounded_r(px(2.5))))
+        .when(f > 0., |d| d.child(piece(f, palette::accent()).rounded_l(px(3.)).rounded_r(px(2.5))))
         .child(div().w(px(6.)).h(px(24.)).flex_none().flex().items_center().justify_center().child(bar))
-        .when(f < 1., |d| d.child(piece(1. - f, palette::line_strong(cx)).rounded_r(px(4.)).rounded_l(px(2.5))))
+        .when(f < 1., |d| d.child(piece(1. - f, palette::line_strong(cx)).rounded_r(px(3.)).rounded_l(px(2.5))))
+}
+
+// The quiet slider's track: thin and neutral at rest; `open` (hover, hold or keyboard focus, 0 to 1) parts it at the
+// thumb, warms the done part to the accent and grows a narrow thumb in the gap.
+fn quiet_track(f: f32, open: f32, cx: &App) -> Div {
+    let done = super::mix(palette::muted(cx), palette::accent(), open);
+    let piece = |grow: f32, color: Hsla| div().h(px(4.)).flex_basis(px(0.)).flex_grow(grow).corner_shape(SQUIRCLE).bg(color);
+    div()
+        .w_full()
+        .h(px(24.))
+        .flex()
+        .items_center()
+        .gap(px(4. * open))
+        .when(f > 0., |d| d.child(piece(f, done).rounded_l(px(2.)).rounded_r(px(2.))))
+        .child(div().w(px(4. * open)).h(px(14. * open)).flex_none().rounded(px(2.)).bg(palette::strong(cx)))
+        .when(f < 1., |d| d.child(piece(1. - f, palette::line_strong(cx)).rounded_r(px(2.)).rounded_l(px(2.))))
 }
 
 // The track of a scrubber or volume slider over video: a 4px wash of white, the accent filled to `fraction`
@@ -106,7 +122,7 @@ pub fn media_track(fraction: f32, knob: f32, vertical: bool) -> Div {
 
 // A draggable slider for a 0..1 value: press anywhere on the track to jump there, drag to follow,
 // arrows step 1% (shift 10%) once it has focus. `on_change` gets the new value; the caller stores it.
-pub(super) fn slider_live(id: impl Into<ElementId>, value: f32, on_change: impl Fn(f32, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+pub(super) fn slider_live(id: impl Into<ElementId>, value: f32, quiet: bool, on_change: impl Fn(f32, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) -> Stateful<Div> {
     let id: ElementId = id.into();
     let state = window.use_keyed_state(part(&id, "slider"), cx, |_, cx| SliderState { focus: cx.focus_handle(), hovered: false, held: false, keyed: false, bounds: None });
     let (focus, hovered, held, keyed) = {
@@ -125,7 +141,10 @@ pub(super) fn slider_live(id: impl Into<ElementId>, value: f32, on_change: impl 
         .w_full()
         .cursor_pointer()
         .track_focus(&focus)
-        .child(thumb_track(value, Thumb { hover, press, ring }, cx))
+        .map(|d| match quiet {
+            true => d.child(quiet_track(value, hover.max(press).max(if ring.is_some() { 1. } else { 0. }), cx)),
+            false => d.child(thumb_track(value, Thumb { hover, press, ring }, cx)),
+        })
         .on_hover(window.listener_for(&state, |s, hovered: &bool, _, cx| {
             s.hovered = *hovered;
             cx.notify();

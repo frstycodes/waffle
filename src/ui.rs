@@ -92,6 +92,7 @@ mod status_mark;
 mod kit;
 mod notice;
 mod roll;
+mod rolling_number;
 pub mod prelude;
 
 pub use alert::{Alert};
@@ -136,10 +137,10 @@ use control::{card, menu_row};
 use date::{date_field, time_field};
 use dialog::{dialog, dialog_body, dialog_fixed, dialog_scroll, modal};
 pub use feedback::{media_track, meter, meter_with, ring, squiggle};
-pub use slider::{Slider};
+pub use slider::{Slider, SliderVariant};
 pub use progress::{Progress};
 pub use skeleton::{Skeleton};
-pub use field::{Align, drop_zone};
+pub use field::{Align, InputSize, drop_zone};
 use field::{check_options, code_cell, dropdown, field, field_error, field_marked, field_frame, field_hint, menu_dropdown, search_button, search_field, search_frame, select, select_options, stepper, text_area, text_field};
 pub use group::{settings_caption, settings_choice, settings_close, settings_column, settings_group, SettingsHighlight, settings_warning, settings_nav_item, settings_page, SETTINGS_NAV_WIDTH, SETTINGS_WIDTH, settings_nav_edge, settings_sidebar, settings_switch, settings_text, settings_title, settings_window};
 use group::{settings_card, settings_row};
@@ -152,6 +153,7 @@ pub use tri::{Tri, tri_state};
 pub use tunnel::{TUNNEL_GRACE, Tunnel};
 pub use tokens::*;
 pub use roll::{hover_roll};
+pub use rolling_number::RollingNumber;
 pub use notice::{StripFill, number_mark, panel, thought_bubble};
 use notice::{strip, surface_in, toast_text};
 pub use kit::{Heading, RowHeight, dialog_header, edge_fade, media_label, section_label, toolbar};
@@ -257,19 +259,6 @@ fn scroll_fade(list: Stateful<Div>, scroll: &gpui_kit::ScrollHandle, surface: Hs
         .children((scrolled > 1.).then(|| edge(true)))
         .children((scrolled < max - 1.).then(|| edge(false)))
         .vertical_scrollbar(scroll)
-}
-
-fn list_fade(list: impl IntoElement, state: &gpui_kit::ListState, surface: Hsla) -> Div {
-    let top = state.logical_scroll_top();
-    let scrolled = top.item_ix > 0 || top.offset_in_item > Pixels::ZERO;
-    // `None` until laid out, or when it all fits: no fade either way.
-    let more_below = state.is_scrolled_to_end() == Some(false);
-    div()
-        .relative()
-        .child(list)
-        .when(scrolled, |d| d.child(edge_fade(true, FADE_EDGE, surface, 0.)))
-        .when(more_below, |d| d.child(edge_fade(false, FADE_EDGE, surface, 0.)))
-        .child(gpui_kit::component::scroll::Scrollbar::vertical(state))
 }
 
 thread_local! {

@@ -1,5 +1,7 @@
 // The side panel (design/css/panels.css .panel): one right-hand frame for the member list and search
 // results, with a fixed head and a scrolling body.
+use std::collections::HashSet;
+
 use gpui_kit::{
     AnyElement, App, Context, Div, FontWeight, SharedString, Window, linear_color_stop, linear_gradient, relative,
     component::{ActiveTheme, Icon},
@@ -8,7 +10,7 @@ use gpui_kit::{
 
 use crate::{
     Waffle, Edge, RightPanel,
-    discord::{ActivityKind, ListItem, Member, Status},
+    discord::{ActivityKind, ListItem, Mark, Member, Presence, Status},
     icons::Glyph,
     layout::{decorated_avatar, nameplate_art, nameplate_tint, playing_avatar},
     palette,
@@ -16,24 +18,103 @@ use crate::{
     ui::{self, Squircle},
 };
 
+mod lists;
+mod thread;
+pub(crate) use lists::has_threads;
+pub(crate) use thread::ThreadPane;
+
+// The least the chat keeps beside a widened pins or threads panel.
+const CHAT_ROOM: f32 = 360.;
+
+// The pins' and the threads' widths, each remembered while the panel shows the other or the members.
+pub(crate) struct SideWidths {
+    pub pins: f32,
+    pub threads: f32,
+    pub thread: f32,
+}
+
+impl Default for SideWidths {
+    fn default() -> Self {
+        Self { pins: crate::overlays::PINS_PANEL_WIDTH, threads: THREADS_WIDTH, thread: THREADS_WIDTH }
+    }
+}
+
+// Discord's thread view opens at 400px; its list takes the same.
+const THREADS_WIDTH: f32 = 400.;
+
 impl Waffle {
     // Whether the side panel is on screen: a server's (unless hidden), or search results anywhere.
     pub(crate) fn panel_shown(&self) -> bool {
+        if !self.panel_open {
+            return false;
+        }
         match self.right_panel {
-            RightPanel::Search(_) | RightPanel::ModView(_) => true,
-            RightPanel::Hidden => false,
+            RightPanel::Search(_) | RightPanel::ModView(_) | RightPanel::Pins | RightPanel::Thread(_) => true,
+            RightPanel::Threads => self.guild_id.is_some(),
             RightPanel::Members => self.guild_id.is_some() || self.open_group().is_some() || self.dm_recipient().is_some(),
         }
     }
 
     // The side panel's width while it shows. A 1:1 DM's "members" are its person's profile.
     pub fn panel_column_width(&self) -> Option<f32> {
+        self.panel_shown().then(|| self.panel_content_width())
+    }
+
+    // The width of what the panel shows, open or not: a closing panel slides out at the width it had.
+    fn panel_content_width(&self) -> f32 {
         match &self.right_panel {
-            _ if !self.panel_shown() => None,
-            RightPanel::Hidden => None,
-            RightPanel::Members => Some(self.panel_width),
-            RightPanel::Search(_) => Some(crate::search_results::PANEL_WIDTH),
-            RightPanel::ModView(_) => Some(self.panel_width.max(crate::mod_view::PANEL_WIDTH)),
+            RightPanel::Members => self.panel_width,
+            RightPanel::Pins => self.side_widths.pins,
+            RightPanel::Threads => self.side_widths.threads,
+            RightPanel::Thread(_) => self.side_widths.thread,
+            RightPanel::Search(_) => crate::search_results::PANEL_WIDTH,
+            RightPanel::ModView(_) => self.panel_width.max(crate::mod_view::PANEL_WIDTH),
+        }
+    }
+
+    // A panel button: the one for what the panel shows closes it; any other opens it on that.
+    pub(crate) fn toggle_members_panel(&mut self, cx: &mut Context<Self>) {
+        if self.panel_open && matches!(self.right_panel, RightPanel::Members) {
+            return self.close_panel(cx);
+        }
+        self.show_panel(RightPanel::Members, cx);
+    }
+
+    pub(crate) fn show_panel(&mut self, content: RightPanel, cx: &mut Context<Self>) {
+        self.right_panel = content;
+        self.panel_open = true;
+        cx.notify(); // lint-allow(global-notify): opening the side panel resizes the main column beside it
+    }
+
+    // Closed, it keeps what it showed: the panel slides out drawing that, and its button opens it again there.
+    pub(crate) fn close_panel(&mut self, cx: &mut Context<Self>) {
+        self.panel_open = false;
+        cx.notify(); // lint-allow(global-notify): closing the side panel resizes the main column beside it
+    }
+
+    // Whether the panel is open on this content, for its button's lit state.
+    pub(crate) fn panel_showing(&self, content: impl Fn(&RightPanel) -> bool) -> bool {
+        self.panel_open && content(&self.right_panel)
+    }
+
+    // The panel's width as drawn: it glides between the members', the pins' and the threads' widths, and follows
+    // the pointer at once while its edge is dragged.
+    fn panel_width_now(&self, window: &mut Window, cx: &mut App) -> f32 {
+        let target = self.panel_content_width();
+        let dragging = self.drag.as_ref().is_some_and(|d| d.edge == Edge::Panel);
+        gpui_kit::base::spring("panel-width", target, gpui_kit::base::Spring::new(ui::DUR_PANEL).with_travel(!dragging), window, cx)
+    }
+
+    // A dragged panel edge: the members stay within their range; the pins and threads grow as far as the chat
+    // beside them keeps its room.
+    pub(crate) fn resize_panel(&mut self, wanted: f32, window: &Window) {
+        let (min, max) = crate::layout::PANEL_RANGE;
+        let room = f32::from(window.viewport_size().width) - crate::layout::RAIL_WIDTH - self.channels_width - CHAT_ROOM;
+        match self.right_panel {
+            RightPanel::Pins => self.side_widths.pins = wanted.min(room).max(min),
+            RightPanel::Threads => self.side_widths.threads = wanted.min(room).max(min),
+            RightPanel::Thread(_) => self.side_widths.thread = wanted.min(room).max(min),
+            _ => self.panel_width = wanted.clamp(min, max),
         }
     }
 
@@ -51,46 +132,66 @@ impl Waffle {
         if reveal <= 0.001 {
             return None;
         }
-        let width = self.panel_column_width().unwrap_or(self.panel_width);
+        let width = self.panel_width_now(window, cx);
         let part = self.part(crate::part::Column::Panel, gpui_kit::StyleRefinement::default().w(px(width)).h_full().flex_none(), cx);
-        Some(ui::row().relative().w(px(width * reveal)).h_full().flex_none().overflow_hidden().child(div().absolute().top_0().right_0().h_full().w(px(width)).child(part)).into_any_element())
+        // The slot widens as the chat gives way; the whole card rides its left edge in from the window's edge,
+        // fading and growing from 96%, rather than being uncovered from under the chat.
+        let card = div().absolute().top_0().left_0().h_full().w(px(width)).opacity(reveal).child(part);
+        // Untransformed once settled, so the resting list stays pixel-snapped and crisp.
+        let card = card.when(reveal < 1., |c| c.transform_origin(gpui_kit::point(gpui_kit::relative(1.), gpui_kit::relative(0.5))).scale(0.96 + 0.04 * reveal));
+        Some(ui::row().relative().w(px(width * reveal)).h_full().flex_none().child(card).into_any_element())
     }
 
     pub fn render_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.close_mod_view_if_barred();
-        // Hidden only follows the members, so a closing panel keeps drawing them while it slides out.
-        let width = self.panel_column_width().unwrap_or(self.panel_width);
-        if matches!(self.right_panel, RightPanel::Members | RightPanel::Hidden) && self.dm_recipient().is_some() {
+        // A closing panel keeps drawing what it showed while it slides out.
+        if matches!(self.right_panel, RightPanel::Members) && self.dm_recipient().is_some() {
             return self.dm_profile(window, cx);
         }
-        // Its header sits on the window's top line beside the channel header's: "Members", or the search's
-        // query with a way back to the members.
-        let (head, body, foot): (Div, AnyElement, Option<AnyElement>) = match &self.right_panel {
-            RightPanel::Members | RightPanel::Hidden if self.guild_id.is_none() => (self.panel_head("Members".into(), None, Vec::new(), false, cx), self.group_member_list(cx), self.group_invite_foot(cx)),
-            RightPanel::Members | RightPanel::Hidden => (self.panel_head("Members".into(), None, Vec::new(), false, cx), self.member_list(window, cx), None),
+        // The members need no header: the channel header spans the panel. The search keeps its query with a way
+        // back to the members, and Mod View its own head.
+        let thread_composer = matches!(self.right_panel, RightPanel::Thread(_)).then(|| self.draw_composer(true, window, cx));
+        let (head, body, foot): (Option<Div>, AnyElement, Option<AnyElement>) = match &self.right_panel {
+            RightPanel::Members if self.guild_id.is_none() => (None, self.group_member_list(cx), self.group_invite_foot(cx)),
+            RightPanel::Members => (None, self.member_list(window, cx), None),
             RightPanel::Search(results) => {
                 let head = self.panel_frame(cx).child(self.search_head(results, self.back_button(cx), cx));
-                (head, self.search_body(results, cx), self.search_pager(results, cx))
+                (Some(head), self.search_body(results, cx), self.search_pager(results, cx))
             }
-            RightPanel::ModView(view) => (self.mod_view_head(view, cx), self.mod_view_body(view, cx), None),
+            RightPanel::ModView(view) => (Some(self.mod_view_head(view, cx)), self.mod_view_body(view, cx), None),
+            RightPanel::Pins => (self.side_list_head(cx), self.pins_body(cx), None),
+            RightPanel::Threads => (self.side_list_head(cx), self.threads_body(cx), None),
+            RightPanel::Thread(pane) => (Some(self.thread_pane_head(pane, cx)), self.thread_pane_body(pane, cx), thread_composer),
         };
+        // The pins are a list that scrolls itself, laying out only the cards in view.
+        let thread_open = matches!(self.right_panel, RightPanel::Thread(_));
+        let own_scroll = thread_open || (matches!(self.right_panel, RightPanel::Pins) && matches!(self.pins, Some(Some(Ok(ref list))) if !list.is_empty()));
         let line = palette::line(cx);
         let scroll = self.panel_scroll.clone();
         Some(
+            // A solid column under the conversation's header, set apart by the sidebar's darker tone alone.
+            // Fills the slot `slid_panel` sizes, whose width glides as the panel switches.
             ui::col()
                 .relative()
-                .w(px(width))
+                .w_full()
                 .h_full()
                 .flex_none()
-                // The sidebar's tone: the step from the feed's tone is the only edge it needs.
                 .bg(palette::surface(palette::Level::Sidebar, cx))
+                .overflow_hidden()
                 .text_color(palette::text(cx))
                 .text_size(ui::TEXT_SM)
-                // The list stops under the header, a hard edge with the sidebar's hairline once it has scrolled.
-                .child(ui::hard_edge(move || ui::scrolled(&scroll), cx).child(head))
-                .child(ui::ScrollArea::new(ui::col().id("right-panel").pt_2().px_2().pb_2().gap_0p5().child(body), &self.panel_scroll))
+                // The list stops under the head, a hard edge with a hairline once it has scrolled.
+                .children(head.map(|head| ui::hard_edge(move || ui::scrolled(&scroll), cx).child(head)))
+                .child(match own_scroll {
+                    true => div().flex_1().min_h_0().px_2().child(body).into_any_element(),
+                    false => ui::ScrollArea::new(ui::col().id("right-panel").size_full().pt_2().px_2().pb_2().gap_0p5().child(body), &self.panel_scroll).flex_1().min_h_0().into_any_element(),
+                })
+                .children(foot.map(|foot| match thread_open {
+                    // The reply box sits on the column like the channel's composer, with no rule above it.
+                    true => div().flex_none().relative().child(foot),
+                    false => div().flex_none().py_2().border_t_1().border_color(line).child(foot),
+                }))
                 .child(self.resize_handle(Edge::Panel, cx))
-                .children(foot.map(|pager| div().flex_none().py_2().border_t_1().border_color(line).child(pager)))
                 .into_any_element(),
         )
     }
@@ -135,7 +236,8 @@ impl Waffle {
         let Some(group) = self.open_group().filter(|_| self.live()) else { return div().into_any_element() };
         let presences = self.presences.read(cx);
         let members: Vec<Member> = self.me.iter().chain(&group.recipients).map(|user| Member { user: user.clone(), roles: Vec::new(), presence: presences.get(&user.id).cloned().unwrap_or_default(), boosting_since: None }).collect();
-        let rows: Vec<AnyElement> = members.iter().map(|member| self.member_row(member, self.side_spot(cx), cx)).collect();
+        let typing = self.typing_ids();
+        let rows: Vec<AnyElement> = members.iter().map(|member| self.member_row(member, self.side_spot(cx), &typing, cx)).collect();
         ui::col().gap_0p5().child(group_label(format!("Members · {}", rows.len()), cx)).children(rows).into_any_element()
     }
 
@@ -197,10 +299,11 @@ impl Waffle {
             top.update(cx, |top, _| *top = Some(at));
         });
         let spacer = |height: f32| (height > 0.).then(|| div().flex_none().h(px(height)));
+        let typing = self.typing_ids();
         let rows = entries[range].iter().map(|(_, entry)| match entry {
             Entry::Group(label, spaced) => div().when(*spaced, |d| d.pt_3()).child(group_label(label.clone(), cx)).into_any_element(),
             Entry::Member(i) => match self.members.read(cx).lists.get(&guild.id).and_then(|l| l.get(*i)).cloned() {
-                Some(ListItem::Member(member)) => self.member_row(&member, spot, cx),
+                Some(ListItem::Member(member)) => self.member_row(&member, spot, &typing, cx),
                 _ => div().into_any_element(),
             },
         });
@@ -210,9 +313,13 @@ impl Waffle {
 
     // A member (.mem): avatar with status, the name in their top role's colour, one line of activity.
     // Offline dims the avatar and drops the name to faint; the open profile's member keeps the fill.
-    pub(crate) fn member_row(&self, member: &Member, spot: RowSpot, cx: &mut Context<Self>) -> AnyElement {
+    // `typing`: who is typing in the open channel (`typing_ids`), read once for the whole list.
+    pub(crate) fn member_row(&self, member: &Member, spot: RowSpot, typing: &HashSet<String>, cx: &mut Context<Self>) -> AnyElement {
         let dark = cx.theme().is_dark();
-        let offline = member.presence.status == Status::Offline;
+        // The live presence, as the DM list reads it: the list's copy lags, since an activity change (a new song,
+        // a game started) arrives as PRESENCE_UPDATE and doesn't rewrite the member list.
+        let presence = self.presences.read(cx).get(&member.user.id).cloned().unwrap_or_else(|| member.presence.clone());
+        let offline = presence.status == Status::Offline;
         let (strong, hover) = (palette::strong(cx), palette::hover(cx));
         let (role_ink, dot) = crate::chat::role_marks(self.prefs.role_style, self.role_color(self.guild_id.as_ref(), &member.user.id, Some(&member.roles), dark, cx));
         // Offline keeps its role colour; the whole row fades instead, as Discord's does.
@@ -247,7 +354,7 @@ impl Waffle {
                         .tooltip(move |window, cx| ui::Tooltip::new(format!("Server boosting since {since}")).build(window, cx))
                 }))
         };
-        let status = self.member_status(member);
+        let status = self.member_status(member, &presence);
         let names = |key: String| ui::col().child(name_line(key)).children(status.clone().map(|s| s.line(cx)));
         // The row's fill in each state, laid solid over the panel, for the nameplate's mask to wash in.
         let fill = |wash: gpui_kit::Hsla| ui::over(surface, wash);
@@ -292,7 +399,7 @@ impl Waffle {
             .when(selected, |r| r.bg(palette::selected(cx)))
             .when(!selected, |r| r.hover(move |s| if offline { s.bg(hover).opacity(1.) } else { s.bg(hover) }))
             .children(plate)
-            .child(member_face(member, animate, face_surface))
+            .child(member_face(member, avatar_mark(Some(&presence), typing.contains(&member.user.id)), animate, face_surface))
             .child(names(format!("member-name-{}", member.user.id)).relative().flex_1())
             .on_click({
                 let user = member.user.clone();
@@ -312,22 +419,28 @@ impl Waffle {
 }
 
 impl Waffle {
+    // Who is typing in the open channel, for the typing mark on its member rows.
+    pub(crate) fn typing_ids(&self) -> HashSet<String> {
+        // The open channel's, never a thread's whose composer happens to be in use.
+        self.channel.as_ref().map(|c| self.typers_in(&c.id)).unwrap_or_default().into_iter().map(|t| t.user_id).collect()
+    }
+
     // Discord's line under a member (its ActivityStatus): one primary item, a Go Live first, then the first
     // activity, then being in voice in this server; "+N" when more than one applies; the custom status after
     // it. Hovering it lists every item. Nothing while offline.
-    fn member_status(&self, member: &Member) -> Option<MemberStatus> {
+    fn member_status(&self, member: &Member, presence: &Presence) -> Option<MemberStatus> {
         let voice = self.guild().and_then(|g| {
             let state = g.voice_states.iter().find(|v| v.user_id == member.user.id)?;
             let channel = g.channels.iter().find(|c| Some(&c.id) == state.channel_id.as_ref())?;
             Some((state.streaming, channel.clone()))
         });
-        activity_status(&member.user, &member.presence, voice)
+        activity_status(&member.user, presence, voice)
     }
 }
 
 // The same line for anyone: `voice` is the channel they're in and whether they're live in it. The user
 // panel draws yours with it.
-pub(crate) fn activity_status(user: &crate::discord::User, presence: &crate::discord::Presence, voice: Option<(bool, crate::discord::Channel)>) -> Option<MemberStatus> {
+pub(crate) fn activity_status(user: &crate::discord::User, presence: &Presence, voice: Option<(bool, crate::discord::Channel)>) -> Option<MemberStatus> {
     if presence.status == Status::Offline {
         return None;
     }
@@ -404,6 +517,8 @@ impl StatusIcon {
         let icon = match self {
             StatusIcon::Activity(kind) => activity_glyph(*kind)?,
             StatusIcon::Screen => Icon::new(Glyph::ShareScreen),
+            // A DM's call: the phone the DM list's call line uses.
+            StatusIcon::Channel(channel) if channel.kind == crate::discord::ChannelKind::Dm => Icon::new(Glyph::Phone),
             StatusIcon::Channel(channel) => channel_glyph(channel),
         };
         Some(icon.size(ui::ICON_XS).flex_none().text_color(green))
@@ -576,11 +691,6 @@ pub(crate) fn group_label(text: impl Into<SharedString>, cx: &App) -> Div {
     ui::row().h_7().flex_none().px_1p5().whitespace_nowrap().text_size(ui::TEXT_XS).font_weight(FontWeight::MEDIUM).text_color(palette::faint(cx)).child(text.into())
 }
 
-// A wait names what it waits on, beside the mini wave (.pwait).
-pub(crate) fn wait_line(id: &'static str, text: &'static str, cx: &App) -> Div {
-    ui::row().min_h_8().px_2().gap_2().text_color(palette::muted(cx)).font_weight(FontWeight::NORMAL).child(ui::Spinner::new(id, palette::muted(cx), 12.)).child(text)
-}
-
 // The list before Discord sends it: the static label, no false count, rows shaped like the real ones.
 fn members_loading(cx: &App) -> Div {
     let fill = palette::selected(cx);
@@ -591,7 +701,6 @@ fn members_loading(cx: &App) -> Div {
     };
     ui::col()
         .gap_0p5()
-        .child(wait_line("members-wait", "Loading members…", cx))
         .child(group_label("Online", cx))
         .child(row(0.7, Some(0.45)))
         .child(row(0.52, None))
@@ -623,9 +732,13 @@ fn boost_date(iso: &str) -> Option<String> {
     Some(crate::search::day_label(day))
 }
 
-fn member_face(member: &Member, animate: bool, surface: gpui_kit::Hsla) -> AnyElement {
-    // Offline shows no mark at all, as Discord's member list does.
-    let mark = (member.presence.status != Status::Offline).then(|| member.presence.mark());
+// The mark on a person's avatar in a DM or member row: the typing pill while they type, else their status,
+// offline's grey included.
+pub(crate) fn avatar_mark(presence: Option<&Presence>, typing: bool) -> Option<Mark> {
+    typing.then_some(Mark::Typing).or_else(|| presence.map(Presence::mark))
+}
+
+fn member_face(member: &Member, mark: Option<Mark>, animate: bool, surface: gpui_kit::Hsla) -> AnyElement {
     let (avatar, decoration) = (&member.user.avatar, member.user.decoration.as_deref());
     let face = match animate {
         true => playing_avatar(&format!("member-{}", member.user.id), avatar, decoration, 32., mark, surface),

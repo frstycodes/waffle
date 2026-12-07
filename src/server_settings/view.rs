@@ -361,7 +361,7 @@ impl Waffle {
 
     fn server_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         if matches!(self.server_settings.as_ref().map(|v| &v.info), Some(Load::Loading)) && matches!(page, Page::Profile | Page::Engagement | Page::BoostPerks | Page::Safety | Page::Community | Page::Delete) {
-            return vec![loading_line("Loading the server…", cx)];
+            return vec![loading_rows()];
         }
         match page {
             Page::Profile => self.ss_profile_page(cx),
@@ -498,7 +498,7 @@ impl Waffle {
     fn ss_widget_group(&self, channels: &[(String, String)], window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let view = self.server_settings.as_ref().expect("server settings are open");
         let card = match &view.widget {
-            Load::Loading => ui::Card::new(cx).child(ui::Item::setting("ss-widget-loading", false, cx).child(loading_line("Loading the widget…", cx))),
+            Load::Loading => ui::Card::new(cx).child(ui::Item::setting("ss-widget-loading", false, cx).child(ui::Skeleton::new("ss-widget-skel").h_3().w(gpui_kit::relative(0.4)))),
             Load::Failed(error) => ui::Card::new(cx).child(ui::Item::setting("ss-widget-error", false, cx).child(ui::settings_text("Couldn't load the widget", Some(error.clone()), cx))),
             Load::Ready((enabled, channel)) => {
                 let (enabled, channel) = (*enabled, channel.clone());
@@ -819,8 +819,9 @@ pub fn value_text(text: String, cx: &App) -> Div {
     div().flex_none().whitespace_nowrap().font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)).child(text)
 }
 
-pub fn loading_line(text: &'static str, cx: &App) -> AnyElement {
-    div().px_1().text_color(palette::muted(cx)).child(text).into_any_element()
+// A settings list loading: skeleton rows shaped like the ones on their way.
+pub fn loading_rows() -> AnyElement {
+    ui::Skeleton::rows("ss-loading", 4, true).into_any_element()
 }
 
 pub fn failed(title: &'static str, error: &str, cx: &App) -> AnyElement {

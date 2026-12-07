@@ -167,7 +167,7 @@
     <div class="sys"><i class="ph ph-push-pin"></i><div><b>Theo</b> pinned a message to this channel. <button class="btn btn--link">See all pinned messages</button><span class="time">Today at 8:14 PM</span></div></div>
     <div class="sys"><i class="ph ph-phone go"></i><div><b>Theo</b> started a call that lasted 1h 12m.<span class="time">Today at 8:20 PM</span></div></div>
     <div class="sys"><i class="ph ph-phone-x" style="color: var(--danger-ink)"></i><div>You missed a call from <b>Rosa</b> that lasted 4m.<span class="time">Today at 8:41 PM</span></div></div>
-    <div class="sys"><i class="ph ph-chats-teardrop"></i><div><b>Jun</b> started a thread: <b>Patch 7 tier list</b>. <button class="btn btn--link">See all threads</button><span class="time">Today at 9:02 PM</span></div></div>
+    <div class="sys"><i class="ph ph-chat-circle-text"></i><div><b>Jun</b> started a thread: <button class="btn btn--link"><b>Patch 7 tier list</b></button>. <span style="white-space: nowrap">See all <button class="btn btn--link">threads</button>.</span><span class="time">Today at 9:02 PM</span></div></div>
     <div class="sys"><i class="ph ph-pencil-simple"></i><div><b>Theo</b> changed the channel name: <b>late-night-games</b><span class="time">Today at 9:15 PM</span></div></div>
   </div>
   <p class="note" style="margin-top:8px">14 / 22 body in muted ink, names semibold. Joins and calls take the online green; a missed call takes danger. Durations drop zero units: 4m, 1h 12m.</p>
@@ -408,14 +408,16 @@ Bug fixes
 
 <section id="threads">
   <h2>Threads</h2>
-  <p class="lede">A thread hangs under the message that started it as one card: its name, how many messages, and the latest reply.</p>
+  <p class="lede">A thread hangs under the message that started it as one card, joined to the author's avatar by a spine: its name, how many messages, and the latest one.</p>
   <div class="board" style="padding:var(--space-3) 0;background:var(--bg-page)">
-    <div class="msg first"><span class="av" data-av="Jun"></span><div><div class="head"><span class="name">Jun</span><span class="time">Today at 9:02 PM</span></div><div class="body">ok who's making the tier list</div>
-      <button class="thread-card"><span class="tc-top"><b>Patch 7 tier list</b><span class="count">3 new</span><span class="tc-count">24 messages<i class="ph ph-caret-right"></i></span></span><span class="tc-last"><span class="av" data-av="Ana"></span><b>Ana</b><span>ok but the new healer is completely broken in ranked</span><time>2m</time></span></button></div></div>
-    <div class="msg first"><span class="av" data-av="Rosa"></span><div><div class="head"><span class="name">Rosa</span><span class="time">Monday at 6:15 PM</span></div><div class="body">rant thread, go</div>
-      <button class="thread-card quiet"><span class="tc-top"><i class="ph ph-archive faint" style="font-size:16px"></i><b>Season 6 rants</b><span class="tc-count">1 message<i class="ph ph-caret-right"></i></span></span><span class="tc-last"><span class="av" data-av="Rosa"></span><b>Rosa</b><span>rant thread, go</span><time>3d</time></span></button></div></div>
+    <div class="msg first has-thread"><span class="av" data-av="Jun"></span><div><div class="head"><span class="name">Jun</span><span class="time">Today at 9:02 PM</span></div><div class="body">ok who's making the tier list</div>
+      <button class="thread-card" aria-roledescription="Open Thread Button"><span class="tc-top"><b>Patch 7 tier list</b><span class="tc-count">24 Messages<i class="ph-bold ph-caret-right"></i></span></span><span class="tc-last"><span class="av" data-av="Ana"></span><b>Ana</b><span>ok but the new healer is completely broken in ranked</span><time>2m</time></span></button></div></div>
+    <div class="msg first has-thread"><span class="av" data-av="Theo"></span><div><div class="head"><span class="name">Theo</span><span class="time">Today at 9:20 PM</span></div><div class="body">who's in for friday</div>
+      <button class="thread-card" aria-roledescription="Open Thread Button"><span class="tc-top"><b>Season 7 tier list, final final version, no really this time, I promise</b><span class="tc-count">See Thread<i class="ph-bold ph-caret-right"></i></span></span><span class="tc-last is-empty"><span>There are no messages in this thread yet.</span></span></button></div></div>
+    <div class="msg first has-thread"><span class="av" data-av="Rosa"></span><div><div class="head"><span class="name">Rosa</span><span class="time">Monday at 6:15 PM</span></div><div class="body">rant thread, go</div>
+      <button class="thread-card" aria-roledescription="Open Thread Button"><span class="tc-top"><b>Season 6 rants</b><span class="tc-count">50+ Messages<i class="ph-bold ph-caret-right"></i></span></span><span class="tc-last is-empty"><span>There are no recent messages in this thread.</span></span></button></div></div>
   </div>
-  <p class="note" style="margin-top:8px">Unread replies get the accent count; an archived thread drops to muted ink with an archive mark. The card is one button that opens the thread pane.</p>
+  <p class="note" style="margin-top:8px">The count reads "1 Message", "24 Messages", "50+ Messages" for very old threads whose count was never exact, and "See Thread" when there are none. An archived thread drops the latest message for "There are no recent messages in this thread."; an empty one says "There are no messages in this thread yet." The card is one button that opens the thread beside the channel.</p>
 </section>
 
 <section id="typing">

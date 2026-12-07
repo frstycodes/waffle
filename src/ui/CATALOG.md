@@ -137,6 +137,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 ## src/ui/field.rs
 
+- `ui::InputSize` — How tall a single-line field is: the 40px form field, or 32px where it sits among small controls (a header).
 - `ui::drop_zone` — Where files can be dropped: a dashed edge that takes the accent while something is over it.
 - `ui::Align` — Which edge of its trigger a dropdown lines up with.
 - `ui::Field` — A labelled field: the label, then whatever the caller adds (a frame, a hint, an error).
@@ -273,6 +274,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 ## src/ui/slider.rs
 
+- `ui::SliderVariant` — A slider's look: the full accent control, or a quiet one that shows its accent only under the pointer.
 - `ui::Slider` — A slider whose thumb grows on hover and narrows while held; `.on_value_change` hears every move.
 
 ## src/ui/sonner.rs
@@ -307,7 +309,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 ## src/ui/textarea.rs
 
-- `ui::Textarea` — The same frame for a multi-line input: at least 88px, 10px top and bottom.
+- `ui::Textarea` — The same frame for a multi-line input: at least 88px, the editor padding 12px sides and 10px top and bottom.
 
 ## src/ui/theme.rs
 

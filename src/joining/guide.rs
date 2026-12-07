@@ -345,7 +345,7 @@ fn resource_card(ix: usize, channel: &Channel, title: &str, description: Option<
         .flex()
         .flex_col()
         .gap_1p5()
-        .squircle(16.)
+        .squircle(ui::RADIUS_LG)
         .bg(group)
         .hover(move |s| s.bg(hover))
         .cursor_pointer()

@@ -70,7 +70,7 @@ impl Waffle {
         let user = |name: &str| {
             let name = name.trim_start_matches('@');
             let members = self.guild_id.as_ref().and_then(|g| self.members.read(cx).by_guild.get(g)).into_iter().flat_map(|m| m.values());
-            let mut people = members.chain(self.channel.iter().flat_map(|c| c.recipients.iter()));
+            let mut people = members.chain(self.compose_channel().into_iter().flat_map(|c| c.recipients.iter()));
             people.find(|u| u.username.eq_ignore_ascii_case(name) || u.name.eq_ignore_ascii_case(name)).map(|u| u.id.clone())
         };
         match kind {

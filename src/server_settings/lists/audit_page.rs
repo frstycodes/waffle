@@ -14,7 +14,7 @@ use crate::{
 
 use super::super::{
     audit::{self, Directory},
-    view::{Select, failed, loading_line, sentence_spans, snowflake_time},
+    view::{Select, failed, loading_rows, sentence_spans, snowflake_time},
 };
 
 // An audit entry's detail lines hang under its title: indented past the icon.
@@ -45,7 +45,7 @@ impl Waffle {
             out.push(failed("Couldn't load the audit log", error, cx));
         }
         if a.entries.is_empty() && a.loading {
-            out.push(loading_line("Loading the audit log…", cx));
+            out.push(loading_rows());
             return out;
         }
         if a.entries.is_empty() && a.error.is_none() {

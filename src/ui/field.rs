@@ -65,7 +65,7 @@ pub fn field_frame(cx: &App) -> Div {
 // The frame around a text input with its focus fade; focus takes the accent edge and ring. `input` is
 // the editor (gpui-component's `Input` with `.appearance(false)`), `focus` its handle.
 pub fn text_field(id: impl Into<ElementId>, input: impl IntoElement, focus: &FocusHandle) -> TextField {
-    TextField { id: id.into(), input: input.into_any_element(), focus: focus.clone(), leading: Vec::new(), trailing: Vec::new(), error: false, disabled: false, multiline: false, quiet: false, search: false, sidebar: false }
+    TextField { id: id.into(), input: input.into_any_element(), focus: focus.clone(), leading: Vec::new(), trailing: Vec::new(), error: false, disabled: false, multiline: false, quiet: false, search: false, sidebar: false, size: InputSize::Default }
 }
 
 // The one search box: the regular input's size, edge-free on a translucent fill, the magnifier first, the accent
@@ -107,6 +107,24 @@ pub fn text_area(id: impl Into<ElementId>, input: impl IntoElement, focus: &Focu
     TextField { multiline: true, ..text_field(id, input, focus) }
 }
 
+// How tall a single-line field is: the 40px form field, or 32px where it sits among small controls (a header).
+#[derive(Clone, Copy, PartialEq, Default)]
+pub enum InputSize {
+    #[default]
+    Default,
+    Sm,
+}
+
+impl InputSize {
+    // Height, side padding and text size.
+    fn look(self) -> (f32, f32, f32) {
+        match self {
+            InputSize::Default => (40., 12., 16.),
+            InputSize::Sm => (32., 10., 14.),
+        }
+    }
+}
+
 #[derive(IntoElement)]
 pub struct TextField {
     id: ElementId,
@@ -120,6 +138,7 @@ pub struct TextField {
     quiet: bool,
     search: bool,
     sidebar: bool,
+    size: InputSize,
 }
 
 impl TextField {
@@ -150,6 +169,12 @@ impl TextField {
         self.quiet = quiet;
         self
     }
+
+    pub fn size(mut self, size: InputSize) -> Self {
+        self.size = size;
+        self
+    }
+
 
     // A search box on a sidebar: the sidebar cards' lighter wash instead of the page's darker fill.
     pub fn on_sidebar(mut self) -> Self {
@@ -192,7 +217,11 @@ impl RenderOnce for TextField {
             .when(self.disabled, |d| d.bg(palette::selected(cx)).text_color(palette::faint(cx)))
             .when(self.search, |d| d.bg(if self.sidebar { crate::material::card(cx) } else { search_fill(cx) }))
             .when(self.quiet && t <= 0., |d| d.bg(gpui_kit::transparent_black()).border_color(gpui_kit::transparent_black()))
-            .when(self.multiline, |d| d.h_auto().min_h(px(88.)).py(px(10.)).items_start())
+            .when(!self.multiline, |d| {
+                let (h, pad, text) = self.size.look();
+                d.h(px(h)).px(px(pad)).text_size(px(text))
+            })
+            .when(self.multiline, |d| d.h_auto().min_h(px(88.)).px_0().items_start())
             .children(self.leading.into_iter().map(|el| div().flex_none().text_color(palette::faint(cx)).child(el)))
             .child(div().flex_1().min_w_0().child(self.input))
             .children(self.trailing.into_iter().map(|el| div().flex_none().flex().items_center().gap(px(4.)).text_color(palette::faint(cx)).child(el)))

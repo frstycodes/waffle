@@ -17,8 +17,7 @@ pub(crate) struct Draft {
     // And the choices picked for its options, whose labels alone don't say what they send.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) picks: Vec<CommandPick>, // lint-allow(unbounded-growth): one pick per option of one typed command, 25 at most (Discord's cap)
-    // GAP: the reply target stays in memory only; a restart drops it.
-    #[serde(skip)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) reply: Option<Message>,
 }
 
@@ -114,11 +113,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn drafts_survive_a_restart_with_their_chips_and_clear_on_send() {
+    fn drafts_survive_a_restart_with_their_chips_and_reply_and_clear_on_send() {
         let path = std::env::temp_dir().join(format!("waffle-drafts-{}.json", std::process::id()));
         let mut drafts = Drafts::at(Some(path.clone()));
         let typed = InputContent::new("hi @Ferris ").with_token(3..10, InlineToken::new("<@42>", "@Ferris")).unwrap();
-        drafts.set("1", Draft::new(&typed, None));
+        let target = Message { id: "7".into(), content: "the original".into(), ..Default::default() };
+        drafts.set("1", Draft::new(&typed, Some(target)));
         let pick = CommandPick { option: "query".into(), label: "Midnight Arcade".into(), value: serde_json::json!("track:42") };
         drafts.set("3", Draft::new(&InputContent::new("/play query:Midnight Arcade"), None).with_command(Some("10".into()), vec![pick.clone()]));
         drafts.set("2", Draft::new(&InputContent::new("  "), None));
@@ -126,6 +126,7 @@ mod tests {
 
         let mut reopened = Drafts::at(Some(path.clone()));
         assert_eq!(reopened.get("1").map(Draft::content), Some(typed), "text and chip come back");
+        assert_eq!(reopened.get("1").and_then(|d| d.reply.as_ref()).map(|m| m.id.as_str()), Some("7"), "so does the reply target");
         assert!(!reopened.has("2"), "a blank box is no draft");
         let command = reopened.get("3").unwrap();
         assert_eq!((command.command.as_deref(), command.picks.as_slice()), (Some("10"), [pick].as_slice()), "the picked command and choice come back");

@@ -21,7 +21,8 @@ impl DesignSystem {
             .child(ui::Field::new("Channel name", cx).child(input("f-channel", &f.channel, cx).leading(div().text_size(ui::TEXT_MD).child("#"))))
             .child(ui::Field::new("Password", cx).child(input("f-password", &f.password, cx).trailing(self.show_password(cx))))
             .child(ui::Field::new("Invite link", cx).child(input("f-invite", &f.invite, cx).error(true)).child(ui::FieldError::new("This invite has expired. Ask for a new one.", cx)))
-            .child(ui::Field::new("Username", cx).child(input("f-username", &f.username, cx).disabled(true)).child(ui::FieldDescription::new("You can change this once every 30 days", None, cx)));
+            .child(ui::Field::new("Username", cx).child(input("f-username", &f.username, cx).disabled(true)).child(ui::FieldDescription::new("You can change this once every 30 days", None, cx)))
+            .child(ui::Field::new("Small", cx).child(ui::Input::new("f-small", Input::new(&f.search).appearance(false).px_0().text_size(ui::TEXT_SM), &focus(&f.search, cx)).size(ui::InputSize::Sm).leading(Icon::new(Glyph::Search).size(ui::ICON_SM))).child(ui::FieldDescription::new("32px, among small controls in a header", None, cx)));
         vec![variant("Text field / State and kind", "Labels above, help and errors below. Focus is the accent border plus a soft ring. Errors say what happened and how to fix it, and keep what the user typed.", grid, cx)]
     }
 

@@ -200,10 +200,12 @@ impl Control {
         self.flex_col().items_stretch().justify_start()
     }
 
-    // A card on the page fill with a hairline edge (a feed entry), the page being what it sits on.
-    pub fn on_page(mut self, cx: &App) -> Self {
-        self.look.rest = palette::surface(palette::Level::Page, cx);
-        self.bordered(cx)
+    // A translucent ink wash for its fill, a touch off whatever surface is under it, deepening under the
+    // pointer; no edge needed.
+    pub fn washed(mut self, cx: &App) -> Self {
+        self.look.rest = palette::hover(cx);
+        self.look.hover = palette::press(cx);
+        self
     }
 
     // Another fill, deepening a touch under the pointer (a card on a grouped surface).
@@ -352,6 +354,15 @@ impl Control {
     pub fn removable(self, remove: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static, cx: &App) -> Self {
         let id = part(&self.id, "remove");
         self.child(chip_remove(id, palette::muted(cx), palette::strong(cx), REMOVE_GLYPH, remove))
+    }
+
+    // A toolbar toggle that's on: its glyph stays bright, with no fill.
+    pub fn lit(mut self, on: bool, cx: &App) -> Self {
+        if on {
+            let strong = palette::strong(cx);
+            (self.look.ink, self.look.ink_hover) = (strong, strong);
+        }
+        self
     }
 
     // A toggle that's on: the accent tint for buttons, the selected fill for icon buttons.

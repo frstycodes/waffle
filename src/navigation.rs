@@ -11,6 +11,10 @@ impl Waffle {
         } else {
             self.redraw(part::Column::Main, cx);
         }
+        // The thread pane's composer, while it's the one in use, is drawn in the panel.
+        if self.compose_thread.is_some() {
+            self.redraw(part::Column::Panel, cx);
+        }
     }
     pub(crate) fn open_guild(&mut self, guild_id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.guild_id = guild_id.clone();
@@ -58,6 +62,7 @@ impl Waffle {
             self.history.visit(self.here());
         }
         self.show_channel(channel, window, cx);
+        self.follow_side_list(cx);
     }
     /// Back/forward, like a browser's history of channels and Friends.
     pub(crate) fn navigate(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -239,18 +244,23 @@ impl Waffle {
         self.redraw_main(cx);
     }
     pub(crate) fn load_older(&mut self, cx: &mut Context<Self>) {
-        let (Some(client), Some(channel)) = (self.client.clone(), self.channel.clone()) else { return };
-        let Some(feed) = self.feeds.get_mut(&channel.id) else { return };
+        let Some(id) = self.channel.as_ref().map(|c| c.id.clone()) else { return };
+        self.load_older_in(id, cx);
+    }
+    // The next page of `channel_id`'s history, kept in place in whichever list draws it: the feed's or the thread pane's.
+    pub(crate) fn load_older_in(&mut self, channel_id: String, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else { return };
+        let Some(feed) = self.feeds.get_mut(&channel_id) else { return };
         if !feed.has_more || feed.loading_older || !feed.loaded {
             return;
         }
         let Some(oldest) = feed.messages.first().map(|m| m.id.clone()) else { return };
         feed.loading_older = true;
         cx.spawn(async move |this, cx| {
-            let result = client.messages(&channel.id, Some(&oldest), None).await;
+            let result = client.messages(&channel_id, Some(&oldest), None).await;
             this.update(cx, |this, cx| {
-                let is_open = this.channel.as_ref().is_some_and(|c| c.id == channel.id);
-                let Some(feed) = this.feeds.get_mut(&channel.id) else { return };
+                let list = this.list_showing(&channel_id);
+                let Some(feed) = this.feeds.get_mut(&channel_id) else { return };
                 feed.loading_older = false;
                 let Ok(older) = result else { return };
                 feed.has_more = older.len() == 50;
@@ -259,12 +269,12 @@ impl Waffle {
                 Arc::make_mut(&mut feed.messages).splice(0..0, older);
                 // The old first message loses the placeholders drawn above it, so it's measured again; the
                 // reader stays on the same message, or carries on into the new history from the placeholders.
-                let top = this.list.logical_scroll_top();
-                if is_open {
-                    this.list.splice(0..0, added);
-                    this.list.remeasure_items(added..(added + 1).min(feed.messages.len()));
+                if let Some(list) = list {
+                    let top = list.logical_scroll_top();
+                    list.splice(0..0, added);
+                    list.remeasure_items(added..(added + 1).min(feed.messages.len()));
                     if added > 0 || top.item_ix == 0 {
-                        this.list.scroll_to(crate::chat::anchor_after_older(top, added));
+                        list.scroll_to(crate::chat::anchor_after_older(top, added));
                     }
                 }
                 if added > 0 {
@@ -272,6 +282,7 @@ impl Waffle {
                 }
                 this.request_missing_roles(authors, cx);
                 this.redraw_main(cx);
+                this.redraw(part::Column::Panel, cx);
             })
             .ok();
         })
@@ -417,7 +428,7 @@ impl Waffle {
         let (Some(client), Some(channel)) = (self.client.clone(), self.channel.clone()) else { return };
         self.pins = Some(None);
         self.pins_list.reset(0);
-        // lint-allow(global-notify): the pins popover is drawn by the overlays, which render with the app
+        // lint-allow(global-notify): the panel's width and the header's pressed Pins button change with it
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = client.pins(&channel.id).await;
@@ -425,7 +436,7 @@ impl Waffle {
                 if this.pins.is_some() {
                     this.pins = Some(Some(result.map_err(Into::into)));
                 }
-                // lint-allow(global-notify): the pins popover is drawn by the overlays, which render with the app
+                // lint-allow(global-notify): the pins panel is drawn in its cached column, which redraws only with the app
                 cx.notify();
             })
             .ok();

@@ -770,10 +770,6 @@ fn value_text(text: String, cx: &App) -> Div {
     div().flex_none().whitespace_nowrap().font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)).child(text)
 }
 
-fn loading_line(text: &'static str, cx: &App) -> AnyElement {
-    div().px_1().text_color(palette::muted(cx)).child(text).into_any_element()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

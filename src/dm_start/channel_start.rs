@@ -2,13 +2,19 @@
 // disc with the channel's glyph, "Welcome to #name!", "This is the start of the #name channel." and its
 // topic, then Edit Channel for whoever can manage it). Like the DM header, it is the feed's first item once
 // the beginning is loaded, and rests at the foot of an empty channel.
-use gpui_kit::{AnyElement, App, FontWeight, SharedString, WeakEntity, component::Icon, div, prelude::*, px};
+use gpui_kit::{
+    AnyElement, App, FontWeight, Hsla, SharedString, WeakEntity,
+    component::{ActiveTheme, Icon},
+    div,
+    prelude::*,
+    px,
+};
 
 use super::{DmStart, dm_start_header};
 use crate::{
     Waffle,
     chat::emphasised,
-    discord::{Channel, ChannelKind, perm},
+    discord::{Channel, ChannelKind, User, perm},
     icons::Glyph,
     palette,
     ui::{self},
@@ -22,6 +28,16 @@ const DISC_GLYPH: f32 = 40.;
 pub(crate) enum HistoryStart {
     Dm(DmStart),
     Channel(ChannelStart),
+    Thread(ThreadStart),
+}
+
+// Discord's thread intro: its glyph in the disc, its name, and who started it.
+#[derive(Clone)]
+pub(crate) struct ThreadStart {
+    name: String,
+    // Who started it, in their role colour.
+    starter: Option<(User, Option<Hsla>)>,
+    private: bool,
 }
 
 #[derive(Clone)]
@@ -36,6 +52,14 @@ impl Waffle {
         if let Some(dm) = self.dm_start(channel, has_more, cx) {
             return Some(HistoryStart::Dm(dm));
         }
+        if channel.kind == ChannelKind::Thread && !has_more {
+            let owner = channel.thread.as_ref().and_then(|t| t.owner_id.as_deref());
+            let starter = owner.and_then(|id| self.known_users(cx).into_iter().find(|u| u.id == id)).map(|user| {
+                let ink = self.role_color(self.guild_id.as_ref(), &user.id, None, cx.theme().is_dark(), cx);
+                (user, ink)
+            });
+            return Some(HistoryStart::Thread(ThreadStart { name: channel.name.clone(), starter, private: channel.private }));
+        }
         if channel.kind != ChannelKind::Text || has_more {
             return None;
         }
@@ -48,6 +72,7 @@ pub(crate) fn history_start_header(start: &HistoryStart, this: WeakEntity<Waffle
     match start {
         HistoryStart::Dm(dm) => dm_start_header(dm, this, cx),
         HistoryStart::Channel(channel) => channel_start_header(channel, this, cx),
+        HistoryStart::Thread(thread) => thread_start_header(thread, this, cx),
     }
 }
 
@@ -82,6 +107,38 @@ fn channel_start_header(start: &ChannelStart, this: WeakEntity<Waffle>, cx: &App
         .child(ui::line(format!("Welcome to #{}!", channel.name)).max_w_full().text_size(ui::TEXT_XL).font_weight(FontWeight::BOLD).text_color(palette::strong(cx)))
         .child(div().text_size(ui::TEXT_MD).text_color(palette::text(cx)).child(emphasised(&intro_line(&channel.name, channel.private, channel.topic.as_deref()), palette::strong(cx))))
         .children(edit.map(|e| div().pt_2().child(e)))
+        .into_any_element()
+}
+
+fn thread_start_header(start: &ThreadStart, this: WeakEntity<Waffle>, cx: &App) -> AnyElement {
+    let disc = ui::row().size(px(DISC)).flex_none().rounded_full().justify_center().bg(palette::hover(cx)).text_color(palette::strong(cx)).child(Icon::new(Glyph::Thread).size(px(DISC_GLYPH)));
+    let starter = start.starter.clone().map(|(user, ink)| {
+        let name = div()
+            .id(SharedString::from(format!("thread-starter-{}", user.id)))
+            .cursor_pointer()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(ink.unwrap_or_else(|| palette::strong(cx)))
+            .hover(|s| s.underline())
+            .child(user.name.clone())
+            .on_click(move |event, _, cx| {
+                cx.stop_propagation();
+                let at = event.position();
+                this.update(cx, |this, cx| this.open_profile(user.clone(), at, cx)).ok();
+            });
+        ui::row().gap_1().text_size(ui::TEXT_MD).text_color(palette::muted(cx)).child("Started by").child(name)
+    });
+    let private = start.private.then(|| div().text_size(ui::TEXT_MD).text_color(palette::text(cx)).child("@mention users to add them to this private thread."));
+    ui::col()
+        .w_full()
+        .px(px(crate::chat::GUTTER))
+        .pt_4()
+        .pb_4()
+        .items_start()
+        .gap_2()
+        .child(disc)
+        .child(ui::line(start.name.clone()).max_w_full().text_size(ui::TEXT_XL).font_weight(FontWeight::BOLD).text_color(palette::strong(cx)))
+        .children(starter)
+        .children(private)
         .into_any_element()
 }
 

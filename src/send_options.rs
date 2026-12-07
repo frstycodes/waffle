@@ -160,7 +160,7 @@ fn speak_now(_: &str) -> std::io::Result<()> {
 impl Waffle {
     // Whether we hold `bit` in the open server channel; never true in a DM.
     fn can_in_open_channel(&self, bit: u64) -> bool {
-        let (Some(guild), Some(channel)) = (self.guild(), &self.channel) else { return false };
+        let (Some(guild), Some(channel)) = (self.guild(), self.compose_channel()) else { return false };
         guild.channel_permissions(self.my_id(), channel) & bit != 0
     }
 
@@ -170,7 +170,7 @@ impl Waffle {
     }
 
     pub(crate) fn hold_up_for(&self, content: &str, cx: &gpui_kit::App) -> Option<HoldUp> {
-        let (guild, channel) = (self.guild()?, self.channel.as_ref()?);
+        let (guild, channel) = (self.guild()?, self.compose_channel()?);
         let groups = self.members.read(cx).groups.get(&guild.id)?.iter().map(|(id, n)| (id.as_str(), *n));
         HoldUp::check(content, groups, self.can_in_open_channel(perm::MENTION_EVERYONE), channel.kind == ChannelKind::Thread)
     }

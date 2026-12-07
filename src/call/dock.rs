@@ -146,7 +146,7 @@ impl Waffle {
             .flex_none()
             .p(px(PANEL_PAD))
             .gap_2()
-            .rounded_t(px(RADIUS_MD)).corner_shape(ui::SQUIRCLE)
+            .rounded_t(px(RADIUS_LG)).corner_shape(ui::SQUIRCLE)
             .relative()
             .child(ui::Separator::new().inset(PANEL_PAD))
             .children(self.stream_panel_row(cx)).children(self.activity_panel_row(cx)).child(top)
@@ -194,7 +194,7 @@ impl Waffle {
                 .h(px(ERROR_HEIGHT))
                 .p(px(PANEL_PAD))
                 .gap_2()
-                .rounded_t(px(RADIUS_MD)).corner_shape(ui::SQUIRCLE)
+                .rounded_t(px(RADIUS_LG)).corner_shape(ui::SQUIRCLE)
                 .relative()
                 .child(ui::Separator::new().inset(PANEL_PAD))
                 .child(

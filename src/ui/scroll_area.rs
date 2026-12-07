@@ -23,9 +23,10 @@ impl ScrollArea {
         super::scroll_fade(list, scroll, fill)
     }
 
-    /// `faded` for a virtualized `list` on `state`: the edges fade into `fill` wherever there is more to scroll to.
-    pub fn faded_list(list: impl IntoElement, state: &gpui_kit::ListState, fill: Hsla) -> Div {
-        super::list_fade(list, state, fill)
+    /// `new` for a virtualized `list` on `state`: the kit's scrollbar over it, no fade at its edges.
+    pub fn list(list: impl IntoElement, state: &gpui_kit::ListState) -> Div {
+        div().relative().child(list).child(gpui_kit::component::scroll::Scrollbar::vertical(state))
     }
+
 }
 

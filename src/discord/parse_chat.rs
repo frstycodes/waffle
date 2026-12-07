@@ -113,8 +113,10 @@ pub(super) fn parse_embed(e: &Value) -> Embed {
         return Embed { poll: Some(parse_poll_result(e)), ..Default::default() };
     }
     let video = e["type"] == "video" || e["video"].is_object();
-    // A video's still is its thumbnail; it plays large, so it never sits small at the right.
-    let image = embed_media(&e["image"]).or_else(|| video.then(|| embed_media(&e["thumbnail"])).flatten());
+    // A video's still is its thumbnail; it plays large, so it never sits small at the right. Discord's client draws
+    // an article's or image's thumbnail large too (a GitHub pull request's card), and the small one only elsewhere.
+    let large = video || e["type"] == "article" || e["type"] == "image";
+    let image = embed_media(&e["image"]).or_else(|| large.then(|| embed_media(&e["thumbnail"])).flatten());
     Embed {
         url: text(&e["url"]),
         color: e["color"].as_u64().map(|c| c as u32),
@@ -131,7 +133,7 @@ pub(super) fn parse_embed(e: &Value) -> Embed {
             .flatten()
             .map(|f| (f["name"].as_str().unwrap_or_default().to_owned(), f["value"].as_str().unwrap_or_default().to_owned(), f["inline"].as_bool().unwrap_or(false)))
             .collect(),
-        thumbnail: (!video).then(|| embed_media(&e["thumbnail"])).flatten(),
+        thumbnail: (!large).then(|| embed_media(&e["thumbnail"])).flatten(),
         images: image.into_iter().collect(),
         video,
         sensitive: e["flags"].as_u64().unwrap_or(0) & SENSITIVE_EMBED != 0,

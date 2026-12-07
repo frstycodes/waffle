@@ -153,7 +153,8 @@ impl Waffle {
             surface: palette::surface(palette::Level::Overlay, cx),
             profile_x: Some(open.at.x + px(WIDTH + PROFILE_GAP)),
         };
-        let rows: Vec<AnyElement> = members.iter().map(|member| self.member_row(member, spot, cx)).collect();
+        let typing = self.typing_ids();
+        let rows: Vec<AnyElement> = members.iter().map(|member| self.member_row(member, spot, &typing, cx)).collect();
         let head = ui::row()
             .gap_1p5()
             .px_2()

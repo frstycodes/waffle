@@ -158,8 +158,9 @@ impl Waffle {
 
     pub(crate) fn on_search_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
-        if key == "escape" {
-            window.blur(cx);
+        // Esc, or ⌘F again (the header sits outside the Chat context, so its binding can't toggle it).
+        if key == "escape" || (key == "f" && event.keystroke.modifiers.secondary(cx)) {
+            self.leave_search(window, cx);
             return cx.stop_propagation();
         }
         let menu = self.search_menu(cx);
@@ -187,6 +188,22 @@ impl Waffle {
         self.search_pick = Some(self.search_pick(&menu).map_or(if step == 1 { 0 } else { count - 1 }, |i| (i + step) % count));
         self.redraw(Column::Main, cx);
         cx.stop_propagation();
+    }
+
+    // Back to the composer, as Discord does: a bare blur leaves nothing focused, so the Chat context's ⌘F has
+    // nowhere to dispatch from and the next press is lost.
+    fn leave_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer.update(cx, |state, cx| state.focus(window, cx));
+        self.redraw(Column::Main, cx);
+    }
+
+    // Tab takes the highlighted row, as Enter does, and never moves focus out of the field.
+    pub(crate) fn on_search_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        let menu = self.search_menu(cx);
+        if let Some(index) = self.search_pick(&menu) {
+            self.accept_search_row(index, window, cx);
+        }
     }
 
     // The keyboard's row: the one moved to, else the first of a list of values or matching filters, so

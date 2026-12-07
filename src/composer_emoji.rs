@@ -1,6 +1,9 @@
 // `:` emoji suggestions in the composer: `:` plus two characters lists up to ten matches, your most used
 // first. Separators don't count, so `:thisis` finds `:this_is_the_way:` (Discord's substring match doesn't).
-use crate::{Waffle, discord::Emoji};
+use crate::{
+    Waffle,
+    discord::{Emoji, Guild},
+};
 
 const MAX: usize = 10;
 // Characters after the `:` before suggestions start, as Discord.
@@ -54,6 +57,23 @@ impl Waffle {
         let uses = &self.prefs.emoji_uses;
         emoji_matches(query, servers.chain(unicode), |e| uses.iter().find(|(u, _)| u == e).map_or(0, |(_, n)| *n))
     }
+
+    // Whether you can react or send with an emoji in the open server (or DM), the server looked up once.
+    pub(crate) fn emoji_usable_here(&self) -> impl Fn(&Emoji) -> bool + '_ {
+        let here = self.guild();
+        move |emoji| emoji_usable(emoji, here, self.my_account.premium)
+    }
+}
+
+/// Discord's rule for using an emoji in a place: Unicode always; a custom one only while available, and from
+/// `here` unless you have Nitro.
+// GAP: with Nitro, Discord also requires a server you're still in to hold the emoji; not checked.
+pub(crate) fn emoji_usable(emoji: &Emoji, here: Option<&Guild>, premium: bool) -> bool {
+    let Some(id) = &emoji.id else { return true };
+    if here.is_some_and(|g| g.unavailable_emojis.contains(id)) {
+        return false;
+    }
+    premium || here.is_some_and(|g| g.emojis.iter().any(|e| e.id.as_ref() == Some(id)))
 }
 
 #[cfg(test)]
@@ -62,6 +82,19 @@ mod tests {
 
     fn named(name: &str, glyph: &str) -> EmojiMatch {
         EmojiMatch { emoji: Emoji::unicode(glyph), name: name.into(), server: None }
+    }
+
+    #[test]
+    fn custom_emoji_need_this_server_or_nitro_and_must_be_available() {
+        let custom = |id: &str| Emoji { id: Some(id.into()), name: id.into(), animated: false };
+        let here = Guild { emojis: vec![custom("mine"), custom("gone")], unavailable_emojis: vec!["gone".into()], ..Default::default() };
+        assert!(emoji_usable(&Emoji::unicode("💯"), None, false));
+        assert!(emoji_usable(&custom("mine"), Some(&here), false));
+        assert!(!emoji_usable(&custom("elsewhere"), Some(&here), false));
+        assert!(!emoji_usable(&custom("mine"), None, false));
+        assert!(emoji_usable(&custom("elsewhere"), Some(&here), true));
+        assert!(!emoji_usable(&custom("gone"), Some(&here), false));
+        assert!(!emoji_usable(&custom("gone"), Some(&here), true));
     }
 
     #[test]

@@ -153,6 +153,8 @@ pub struct Prefs {
     pub hidden_self_streams: Vec<String>,
     // Registered games: ids not to detect, programs added as games, and every game seen here.
     pub games_off: Vec<String>,
+    // Channels whose threads are folded away in the channel list.
+    pub folded_threads: Vec<String>,
     pub games_added: Vec<crate::games::Added>,
     pub games_seen: Vec<crate::games::Seen>,
     pub game_overlay: crate::game_overlay::OverlayPrefs,
@@ -273,6 +275,7 @@ impl Default for Prefs {
             soundboard_uses: Vec::new(),
             hidden_self_streams: Vec::new(),
             games_off: Vec::new(),
+            folded_threads: Vec::new(),
             games_added: Vec::new(),
             games_seen: Vec::new(),
             game_overlay: Default::default(),
@@ -441,13 +444,18 @@ impl Prefs {
     // By Discord's frecency, topped up with Discord's own defaults when we haven't reacted enough yet.
     // Synced with Discord's settings-proto (frecency_sync.rs).
     pub fn frequent_emojis(&self, n: usize, pad: &[&str]) -> Vec<crate::discord::Emoji> {
+        self.frequent_usable_emojis(n, pad, |_| true)
+    }
+
+    // The most used of those `usable` allows, topped up from `pad` without repeats.
+    pub fn frequent_usable_emojis(&self, n: usize, pad: &[&str], usable: impl Fn(&crate::discord::Emoji) -> bool) -> Vec<crate::discord::Emoji> {
         let now = chrono::Utc::now().timestamp();
         let mut uses = self.emoji_uses.clone();
         uses.sort_by_key(|(emoji, count)| {
             let times = self.emoji_times.iter().find(|(e, _)| e == emoji).map_or(&[][..], |(_, t)| t.as_slice());
             std::cmp::Reverse(frecency(*count, times, now))
         });
-        let mut out: Vec<crate::discord::Emoji> = uses.into_iter().map(|(e, _)| e).take(n).collect();
+        let mut out: Vec<crate::discord::Emoji> = uses.into_iter().map(|(e, _)| e).filter(|e| usable(e)).take(n).collect();
         for name in pad {
             if out.len() >= n {
                 break;
@@ -536,3 +544,17 @@ pub(super) fn prefs_file() -> Option<std::path::PathBuf> {
     Some(crate::data_dir()?.join("settings.json"))
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::discord::Emoji;
+
+    #[test]
+    fn frequent_usable_emojis_skip_locked_and_top_up_without_repeats() {
+        let locked = Emoji { id: Some("1".into()), name: "elsewhere".into(), animated: false };
+        let prefs = Prefs { emoji_uses: vec![(locked.clone(), 9), (Emoji::unicode("💯"), 5)], ..Default::default() };
+        let quick = prefs.frequent_usable_emojis(3, &["💯", "😆", "💖"], |e| e != &locked);
+        assert_eq!(quick, ["💯", "😆", "💖"].map(Emoji::unicode));
+    }
+}

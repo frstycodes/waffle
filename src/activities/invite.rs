@@ -113,7 +113,7 @@ pub(crate) fn activity_message_card(message: &discord::Message, activity: &disco
         .max_w(px(CARD_WIDTH))
         .p_4()
         .gap_3()
-        .squircle(RADIUS_MD)
+        .squircle(RADIUS_LG)
         .bg(gpui_kit::linear_gradient(WASH_ANGLE, gpui_kit::linear_color_stop(from, 0.), gpui_kit::linear_color_stop(to, 1.)))
         .text_color(palette::stage::strong())
         .child(div().text_size(TEXT_SM).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(palette::stage::text()).child("Game Invitation"))

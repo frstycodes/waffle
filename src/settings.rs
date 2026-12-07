@@ -423,7 +423,7 @@ impl Waffle {
             div().py_1().child(
                 ui::col()
                     .p_2p5()
-                    .squircle(ui::RADIUS_MD)
+                    .squircle(ui::RADIUS_LG)
                     .bg(palette::danger().opacity(0.1))
                     .gap_2()
                     .child(

@@ -521,7 +521,7 @@ impl Waffle {
     // The Integrations page's Channels Followed: each follow with where it posts, and Unfollow.
     pub(crate) fn followed_channels_group(&self, guild_id: &str, cx: &mut Context<Self>) -> AnyElement {
         let rows: Vec<AnyElement> = match self.announcements.followed.get(guild_id) {
-            None | Some(Load::Loading) => vec![crate::server_settings::view::loading_line("Loading followed channels…", cx)],
+            None | Some(Load::Loading) => vec![crate::server_settings::view::loading_rows()],
             Some(Load::Failed(error)) => vec![crate::server_settings::view::failed("Couldn't load followed channels", error, cx)],
             Some(Load::Ready(list)) if list.is_empty() => vec![ui::Item::setting("ss-followed-empty", false, cx).child(ui::settings_text("No Channels Followed", None::<String>, cx)).into_any_element()],
             Some(Load::Ready(list)) => list.iter().enumerate().map(|(i, followed)| self.followed_row(guild_id, followed, i > 0, cx)).collect(),

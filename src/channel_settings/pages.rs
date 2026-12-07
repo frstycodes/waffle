@@ -223,7 +223,7 @@ impl Waffle {
     pub(super) fn invites_page(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let view = self.channel_settings.as_ref().expect("channel settings are open");
         let invites = match &view.invites {
-            Load::Loading => return vec![loading_line("Loading invites…", cx)],
+            Load::Loading => return vec![crate::server_settings::view::loading_rows()],
             Load::Failed(error) => return vec![ui::Alert::new(Notice::Danger, Glyph::WarningCircle, "Couldn't load invites", error.clone(), cx).into_any_element()],
             Load::Ready(list) if list.is_empty() => return vec![ui::settings_caption("No invites to this channel yet. Invite people from the channel's menu.", cx).into_any_element()],
             Load::Ready(list) => list.clone(),
@@ -252,7 +252,7 @@ impl Waffle {
     pub(super) fn webhooks_page(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let view = self.channel_settings.as_ref().expect("channel settings are open");
         let hooks = match &view.webhooks {
-            Load::Loading => return vec![loading_line("Loading webhooks…", cx)],
+            Load::Loading => return vec![crate::server_settings::view::loading_rows()],
             Load::Failed(error) => return vec![ui::Alert::new(Notice::Danger, Glyph::WarningCircle, "Couldn't load webhooks", error.clone(), cx).into_any_element()],
             Load::Ready(list) if list.is_empty() => return vec![ui::settings_caption("No webhooks post here. Creating one stays in Discord for now.", cx).into_any_element()],
             Load::Ready(list) => list.clone(),

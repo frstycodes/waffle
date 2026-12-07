@@ -10,7 +10,12 @@ use std::{
 
 use gpui_kit::{Context, Hsla, component::ActiveTheme};
 
-use crate::{Waffle, discord::Message, hidden::Hidden, palette};
+use crate::{
+    Waffle,
+    discord::{Channel, Message},
+    hidden::Hidden,
+    palette,
+};
 
 // More slices than the feed, search results, pins, the Inbox and a preview drawn between two data changes: start over.
 const MAX_BUILT: usize = 8;
@@ -25,6 +30,8 @@ pub(crate) struct FeedTables {
     pub(crate) role_names: Rc<HashMap<String, String>>, // lint-allow(unbounded-growth): a snapshot of this server's roles, rebuilt on each data change
     pub(crate) role_inks: Arc<HashMap<String, Hsla>>,
     pub(crate) joined: Rc<HashSet<String>>,
+    // Who's in each thread started in the slice: its owner, then whoever wrote in it, newest first.
+    pub(crate) thread_faces: Rc<HashMap<String, Vec<crate::ui::Entry>>>,
 }
 
 #[derive(Default)]
@@ -95,7 +102,17 @@ impl Waffle {
             role_names: Rc::new(guild.map(|g| g.roles.iter().map(|r| (r.id.clone(), r.name.clone())).collect()).unwrap_or_default()),
             role_inks: Arc::new(guild.map(|g| g.roles.iter().filter(|r| r.color != 0).map(|r| (r.id.clone(), palette::role_ink(r.color, dark))).collect()).unwrap_or_default()),
             joined: Rc::new(self.guilds.iter().map(|g| g.id.clone()).collect()),
+            thread_faces: Rc::new(messages.iter().filter_map(|m| m.thread.as_ref()).map(|t| (t.id.clone(), self.thread_faces(t, cx))).collect()),
         }
+    }
+
+    // GAP: a thread whose messages haven't loaded shows its owner alone; the rest arrive once it's opened.
+    fn thread_faces(&self, thread: &Channel, cx: &gpui_kit::App) -> Vec<crate::ui::Entry> {
+        let members = self.guild_id.as_ref().and_then(|g| self.members.read(cx).by_guild.get(g));
+        let owner = thread.thread.as_ref().and_then(|t| t.owner_id.as_deref()).and_then(|id| members?.get(id));
+        let authors = self.feeds.get(&thread.id).into_iter().flat_map(|f| f.messages.iter().rev().map(|m| &m.author));
+        let mut seen = HashSet::new();
+        owner.into_iter().chain(authors).filter(|u| seen.insert(u.id.as_str())).map(|u| crate::ui::Entry::person(u.avatar.clone(), u.name.clone())).collect()
     }
 }
 
@@ -113,6 +130,7 @@ mod tests {
             role_names: Rc::default(),
             role_inks: Arc::default(),
             joined: Rc::default(),
+            thread_faces: Rc::default(),
         }
     }
 

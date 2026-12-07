@@ -194,6 +194,8 @@ impl Waffle {
             last_typing_sent: None,
             right_panel: RightPanel::Members,
             composer,
+            compose_slot: None,
+            compose_thread: None,
             search_input,
             search_pick: None,
             search_more: false,
@@ -358,7 +360,6 @@ impl Waffle {
             games: Default::default(),
             composer_height: Rc::new(std::cell::Cell::new(86.)),
             guard: Default::default(),
-            pins_button_x: Rc::default(),
             pins_list: ListState::new(0, ListAlignment::Top, px(PINS_OVERDRAW)),
             pip: Default::default(),
             emoji_picker: None,
@@ -374,6 +375,8 @@ impl Waffle {
             settings_width: ui::SETTINGS_NAV_WIDTH,
             settings_nav_scroll: gpui_kit::ScrollHandle::new(),
             panel_width: layout::PANEL_WIDTH,
+            panel_open: true,
+            side_widths: crate::panel::SideWidths::default(),
             drag: None,
             history: home::History::default(),
             folded: HashSet::new(),
@@ -384,6 +387,7 @@ impl Waffle {
             motions: Motions::new(),
             rail_dms_shown: None,
             arrivals: Rc::default(),
+            reaction_syncs: Vec::new(),
             parts: part::Parts::default(),
         };
         // Any app-wide redraw may carry new data: the feed's lookup tables are built again on next use.

@@ -24,11 +24,12 @@ impl Waffle {
         }
     }
 
-    // The typing line under the open channel's feed, and the dots on a DM's row.
+    // The typing line under the open channel's feed, the dots on a DM's row, and the open channel's member rows.
     pub(super) fn typing_spots(&self, channel_id: &str) -> Spots {
         let main = self.channel.as_ref().is_some_and(|c| c.id == channel_id);
         let nav = self.dms.iter().any(|d| d.id == channel_id);
-        Spots { main, nav, ..Default::default() }
+        // The open channel's typers also mark its member rows.
+        Spots { main, nav, panel: main, ..Default::default() }
     }
 
     // A change to one loaded message: the feed, the thread panel and the reaction pickers. Nothing shows a message

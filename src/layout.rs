@@ -31,7 +31,7 @@ const UPDATE_HEIGHT: f32 = 42.;
 // Whether the channel list was scrolled under its header at the last Nav render.
 static CHANNELS_SCROLLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 const CHANNELS_RANGE: (f32, f32) = (200., 440.);
-const PANEL_RANGE: (f32, f32) = (200., 380.);
+pub(crate) const PANEL_RANGE: (f32, f32) = (200., 380.);
 const SETTINGS_RANGE: (f32, f32) = (200., 360.);
 
 impl Render for Waffle {
@@ -340,7 +340,7 @@ impl Waffle {
         match drag.edge {
             Edge::Channels => self.channels_width = (drag.start_width + dx).clamp(CHANNELS_RANGE.0, CHANNELS_RANGE.1),
             // The member list grows leftward.
-            Edge::Panel => self.panel_width = (drag.start_width - dx).clamp(PANEL_RANGE.0, PANEL_RANGE.1),
+            Edge::Panel => self.resize_panel(drag.start_width - dx, window),
             Edge::Settings => self.settings_width = (drag.start_width + dx).clamp(SETTINGS_RANGE.0, SETTINGS_RANGE.1),
             Edge::CallChat => self.prefs.call_chat_width = crate::call::chat_width(drag.start_width - dx, f32::from(window.viewport_size().width)),
         }
@@ -375,7 +375,7 @@ impl Waffle {
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     let start_width = match edge {
                         Edge::Channels => this.channels_width,
-                        Edge::Panel => this.panel_width,
+                        Edge::Panel => this.panel_column_width().unwrap_or(this.panel_width),
                         Edge::Settings => this.settings_width,
                         Edge::CallChat => this.call_chat_width(window),
                     };

@@ -28,7 +28,7 @@ impl Waffle {
         self.redraw(part::Column::Nav, cx); self.redraw_main(cx);
     }
     pub(crate) fn send_typing(&mut self) {
-        let (Some(client), Some(channel)) = (self.client.clone(), self.channel.as_ref()) else { return };
+        let (Some(client), Some(channel)) = (self.client.clone(), self.compose_channel().cloned()) else { return };
         if !self.has_draft || self.last_typing_sent.is_some_and(|t| t.elapsed() < TYPING_SEND_EVERY) {
             return;
         }
@@ -37,6 +37,7 @@ impl Waffle {
         discord::runtime().spawn(async move { client.typing(&id).await });
     }
     pub(crate) fn start_reply(&mut self, message: Message, window: &mut Window, cx: &mut Context<Self>) {
+        self.compose_for(&message.channel_id, cx);
         self.editing = None;
         self.reply_ping = true;
         self.replying = Some(message);
@@ -44,6 +45,7 @@ impl Waffle {
         self.redraw_main(cx);
     }
     pub(crate) fn start_edit(&mut self, message: Message, window: &mut Window, cx: &mut Context<Self>) {
+        self.compose_for(&message.channel_id, cx);
         self.replying = None;
         let text = self.shown_text(&message.content);
         self.editing = Some(message);
@@ -65,7 +67,7 @@ impl Waffle {
     }
     // Keeps the open channel's composer as its draft; an edit in progress is not one.
     pub(crate) fn stash_draft(&mut self, cx: &mut Context<Self>) {
-        let Some(channel_id) = self.channel.as_ref().map(|c| c.id.clone()) else { return };
+        let Some(channel_id) = self.compose_channel().map(|c| c.id.clone()) else { return };
         if self.editing.is_some() {
             return;
         }
@@ -76,7 +78,7 @@ impl Waffle {
     }
     // Puts the open channel's draft back in the composer (or empties it), caret at the end.
     pub(crate) fn restore_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let draft = self.channel.as_ref().and_then(|c| self.drafts.get(&c.id)).cloned().unwrap_or_default();
+        let draft = self.compose_channel().and_then(|c| self.drafts.get(&c.id)).cloned().unwrap_or_default();
         let content = draft.content();
         let end = content.text().len();
         self.has_draft = !content.text().trim().is_empty() || !self.pending_files.is_empty();
@@ -96,7 +98,7 @@ impl Waffle {
     }
     /// Up arrow in an empty composer edits your last message, like Discord.
     pub(crate) fn edit_last(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let (Some(me), Some(channel)) = (&self.me, &self.channel) else { return false };
+        let (Some(me), Some(channel)) = (&self.me, self.compose_channel()) else { return false };
         let last = self.feeds.get(&channel.id).and_then(|f| f.messages.iter().rev().find(|m| m.author.id == me.id && m.state == SendState::Sent)).cloned();
         let Some(last) = last else { return false };
         self.start_edit(last, window, cx);
@@ -184,14 +186,14 @@ impl Waffle {
     // Who `@` offers: in a DM or group DM only its own people, in a server everyone known there; you last.
     pub(crate) fn mention_candidates(&self, cx: &gpui_kit::App) -> Vec<User> {
         let me = self.me.as_ref().map(|m| m.id.as_str());
-        match self.channel.as_ref().filter(|_| self.guild_id.is_none()) {
+        match self.compose_channel().filter(|_| self.guild_id.is_none()) {
             Some(dm) => mention_order(dm.recipients.iter().cloned().chain(dm.recipient.clone()).chain(self.me.clone()), me),
             None => {
                 let members = self.guild_id.as_ref().and_then(|g| self.members.read(cx).lists.get(g)).into_iter().flatten().filter_map(|i| match i {
                     ListItem::Member(m) => Some(m.user.clone()),
                     ListItem::Group { .. } => None,
                 });
-                let authors = self.channel.as_ref().and_then(|c| self.feeds.get(&c.id)).into_iter().flat_map(|f| f.messages.iter().rev().map(|m| m.author.clone()));
+                let authors = self.compose_channel().and_then(|c| self.feeds.get(&c.id)).into_iter().flat_map(|f| f.messages.iter().rev().map(|m| m.author.clone()));
                 mention_order(members.chain(authors), me)
             }
         }

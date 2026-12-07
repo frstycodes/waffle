@@ -6,6 +6,7 @@ mod startup;
 mod boot;
 mod camera_preview;
 mod composer;
+mod compose_slot;
 mod gateway;
 mod lookups;
 mod navigation;
@@ -34,6 +35,7 @@ mod modify_attachment;
 mod restart;
 mod feed_keys;
 mod auth;
+mod ban;
 mod cache;
 mod downloads;
 mod launch;
@@ -262,9 +264,11 @@ struct Feed {
 
 enum RightPanel {
     Members,
+    Pins,
+    Threads,
+    Thread(Box<panel::ThreadPane>),
     Search(Box<search_results::Results>),
     ModView(Box<mod_view::ModView>),
-    Hidden,
 }
 
 #[derive(Clone)]
@@ -552,6 +556,9 @@ pub struct Waffle {
     last_typing_sent: Option<Instant>,
     right_panel: RightPanel,
     composer: Entity<ComposerState>,
+    // The composer not in use (the thread pane's or the channel's), and the thread while its composer is the live one.
+    compose_slot: Option<compose_slot::ComposeSlot>,
+    compose_thread: Option<Channel>,
     search_input: Entity<SearchState>,
     // The search popover: the keyboard's row, whether More filters is open, the calendar's day.
     search_pick: Option<usize>,
@@ -833,7 +840,6 @@ pub struct Waffle {
     composer_height: Rc<std::cell::Cell<f32>>,
     guard: chat_guard::GuardClock,
     // The header pin button's centre, where Pinned Messages opens from wherever it's asked for.
-    pins_button_x: Rc<std::cell::Cell<f32>>,
     pins_list: ListState,
     pip: pip::Pip,
     copied: Option<String>,
@@ -843,6 +849,10 @@ pub struct Waffle {
     // The settings views' nav list; one is open at a time.
     settings_nav_scroll: gpui_kit::ScrollHandle,
     panel_width: f32,
+    // The side panel is one switch, open or closed, whatever `right_panel` has it show.
+    panel_open: bool,
+    // The pins' and threads' own widths, kept apart from the members' as the panel switches between them.
+    side_widths: panel::SideWidths,
     drag: Option<Drag>,
     history: home::History<home::Stop>,
     folded: HashSet<String>,
@@ -858,13 +868,15 @@ pub struct Waffle {
     rail_dms_shown: Option<Vec<(Channel, u32)>>,
     // Live messages pop in; history never animates. Shared with the list's row closure.
     arrivals: Rc<RefCell<Arrivals>>,
+    reaction_syncs: Vec<sending::reacting::ReactionSync>,
     parts: part::Parts,
 }
 
 #[derive(Default)]
 struct Arrivals {
     fresh: HashSet<String>,
-    motions: Motions<String>,
+    // Messages on their way out, with when they started and the row height they close from.
+    leaving: HashMap<String, (Instant, f32)>,
 }
 
 

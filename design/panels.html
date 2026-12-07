@@ -91,8 +91,8 @@
           <article class="pinrow"><span class="av" data-av="Theo"></span><div class="pin-head"><b>Theo</b><time>Nov 12</time><span class="pin-acts"><button class="pin-jump">Jump</button><button class="iconbtn iconbtn--sm" aria-label="Unpin message" title="Unpin"><i class="ph ph-push-pin-slash"></i></button></span></div><div class="pin-body">Patch 7 notes: healer nerf, two new maps, ranked resets Friday.</div></article>
         </div>
         <div class="panel-body" data-body="threads" hidden>
-          <div class="cat">Joined · 1</div>
-          <button class="thr-row is-unread"><i class="ph ph-chat-circle-text"></i><span class="thr-name">Patch 7 tier list</span><span class="thr-end"><span class="count">3</span></span><span class="thr-sub"><b>Ana:</b><span>the new healer is broken</span></span></button>
+          <div class="thr-sec">1 joined thread</div>
+          <button class="thr-row"><span class="thr-main"><span class="thr-name">Patch 7 tier list</span><span class="thr-sub"><span class="av" data-av="Ana"></span><b>Ana:</b><span class="thr-msg">the new healer is broken</span><span class="thr-time">2m</span></span></span></button>
         </div>
       </aside>
     </div>
@@ -358,35 +358,38 @@
 <!-- Threads -->
 <section id="threads">
   <h2>Threads</h2>
-  <p class="lede">Every thread in the channel, joined first. Search narrows both lists; Active and Archived are pills over one list. Create thread is the panel's one primary.</p>
+  <p class="lede">The header's Threads button opens the side panel on the channel's threads. One list, in three groups: threads you joined, the channel's other active threads, then older ones, loaded as you scroll. Search for Thread Name runs on Enter; Create is the panel's one primary, before Close.</p>
   <div class="pn-cols">
-    <div class="pframe" style="height: 520px; width: 320px"><aside class="panel" style="--pw: 320px">
-      <div class="panel-head"><i class="ph ph-chats-circle"></i><span class="panel-title">Threads</span><div class="panel-acts"><button class="btn btn--primary btn--sm"><i class="ph-bold ph-plus"></i>Create thread</button><button class="iconbtn" aria-label="Close panel"><i class="ph ph-x"></i></button></div></div>
-      <div class="panel-tools">
-        <label class="input"><i class="ph ph-magnifying-glass"></i><input placeholder="Search threads" aria-label="Search threads"></label>
-        <div class="pills" role="tablist" aria-label="Thread state"><button class="tab" role="tab" aria-selected="true" aria-controls="thr-active">Active · 5</button><button class="tab" role="tab" aria-selected="false" aria-controls="thr-archived">Archived · 12</button></div>
-      </div>
-      <div class="panel-body" role="tabpanel" id="thr-active">
-        <div class="cat">Joined · 2</div>
-        <button class="thr-row is-unread"><i class="ph ph-chat-circle-text"></i><span class="thr-name">Patch 7 tier list</span><span class="thr-end"><span class="count" aria-label="1 mention">1</span><span class="stackav"><span class="av" data-av="Ana"></span><span class="av" data-av="Jun"></span><span class="av" data-av="Mira"></span></span></span><span class="thr-sub"><span>24 messages ·</span><b>Ana:</b><span>ok but the new healer is completely broken in ranked</span></span></button>
-        <button class="thr-row is-hover"><i class="ph ph-chat-circle-text"></i><span class="thr-name">Friday stream schedule</span><span class="thr-end"><span class="stackav"><span class="av" data-av="Theo"></span></span></span><span class="thr-sub"><span>3 messages · 1h</span></span></button>
-        <div class="cat">Other active threads · 3</div>
-        <button class="thr-row is-unread"><i class="ph ph-chat-circle-text"></i><span class="thr-name">Season 7 tier list, final final version, no really this time, I promise</span><span class="thr-end"><span class="stackav"><span class="av" data-av="Rosa"></span><span class="av" data-av="Kai"></span></span></span><span class="thr-sub"><span>1,204 messages ·</span><b>Rosa:</b><span>new message</span></span></button>
-        <button class="thr-row"><i class="ph ph-chat-circle-text"></i><span class="thr-name">montage feedback</span><span class="thr-end"><span class="stackav"><span class="av" data-av="Mira"></span></span></span><span class="thr-sub"><span>1 message · 2d</span></span></button>
-        <button class="thr-row"><i class="ph ph-lock-simple"></i><span class="thr-name">mod-only: raid cleanup</span><span class="thr-end"></span><span class="thr-sub"><span>Private · 9 messages · 4d</span></span></button>
-      </div>
-      <div class="panel-body" role="tabpanel" id="thr-archived" hidden>
-        <button class="thr-row"><i class="ph ph-archive"></i><span class="thr-name">Season 6 rants</span><span class="thr-end"></span><span class="thr-sub"><span>Archived 3d ago · 1 message</span></span></button>
-        <button class="thr-row"><i class="ph ph-archive"></i><span class="thr-name">Halloween costume poll</span><span class="thr-end"></span><span class="thr-sub"><span>Archived Nov 2 · 88 messages</span></span></button>
+    <div class="pframe" style="height: 600px; width: 360px"><aside class="panel" style="--pw: 360px" aria-label="Threads">
+      <div class="panel-head"><i class="ph ph-chats-circle"></i><span class="panel-title">Threads</span><div class="panel-acts"><button class="btn btn--primary btn--sm">Create</button><button class="iconbtn" aria-label="Close panel" title="Close"><i class="ph ph-x"></i></button></div></div>
+      <div class="panel-tools"><label class="input"><i class="ph ph-magnifying-glass"></i><input placeholder="Search for Thread Name" aria-label="Search for Thread Name"></label></div>
+      <div class="panel-body">
+        <div class="thr-sec">2 joined threads</div>
+        <button class="thr-row is-hover"><span class="thr-main"><span class="thr-name">Patch 7 tier list</span><span class="thr-sub"><span class="av" data-av="Ana"></span><b>Ana:</b><span class="thr-msg">ok but the new healer is completely broken in ranked, I'm not even joking</span><span class="thr-time">2m</span></span></span><span class="thr-face" aria-label="14 members"><span class="stackav"><span class="av" data-av="Ana"></span><span class="av" data-av="Jun"></span><span class="av" data-av="Mira"></span></span><span class="thr-n">+11</span></span></button>
+        <button class="thr-row"><span class="thr-main"><span class="thr-name">Friday stream schedule</span><span class="thr-sub"><span class="av" data-av="Theo"></span><b>Theo:</b><span class="thr-msg">8pm works for me</span><span class="thr-time">1h</span></span></span><span class="thr-face" aria-label="2 members"><span class="stackav"><span class="av" data-av="Theo"></span><span class="av" data-av="Rosa"></span></span></span></button>
+        <div class="thr-sec">3 other active threads</div>
+        <button class="thr-row"><span class="thr-main"><span class="thr-name">Season 7 tier list, final final version, no really this time, I promise</span><span class="thr-sub"><span class="av" data-av="Rosa"></span><b>Rosa:</b><span class="thr-msg">https://example.com/a/really/long/link/that/should/never/push/the/row/wider</span><span class="thr-time">5m</span></span></span><span class="thr-face" aria-label="99 members"><span class="stackav"><span class="av" data-av="Rosa"></span><span class="av" data-av="Kai"></span><span class="av" data-av="Lee"></span></span><span class="thr-n">+96</span></span></button>
+        <button class="thr-row"><span class="thr-main"><span class="thr-name">montage feedback</span><span class="thr-sub"><span class="thr-msg">No recent messages</span><span class="thr-time">2d</span></span></span><span class="thr-face" aria-label="1 member"><span class="stackav"><span class="av" data-av="Mira"></span></span></span></button>
+        <div class="thr-sec">Older threads</div>
+        <button class="thr-row"><span class="thr-main"><span class="thr-name">Season 6 rants</span><span class="thr-sub"><span class="av" data-av="Rosa"></span><span>Started by <b>Rosa</b></span><span class="thr-time">Last active 3d ago</span></span></span><span class="thr-face" aria-label="4 members"><span class="stackav"><span class="av" data-av="Rosa"></span><span class="av" data-av="Theo"></span><span class="av" data-av="Ana"></span></span><span class="thr-n">+1</span></span></button>
+        <button class="thr-row"><span class="thr-main"><span class="thr-name">Halloween costume poll</span><span class="thr-sub"><i class="ph ph-chat-circle-text"></i><span>Last active Nov 2</span></span></span></button>
       </div>
     </aside></div>
-    <div class="pframe" style="height: 520px; width: 320px"><aside class="panel" style="--pw: 320px">
-      <div class="panel-head"><i class="ph ph-chats-circle"></i><span class="panel-title">Threads</span><div class="panel-acts"><button class="btn btn--primary btn--sm"><i class="ph-bold ph-plus"></i>Create thread</button><button class="iconbtn" aria-label="Close panel"><i class="ph ph-x"></i></button></div></div>
-      <div class="panel-tools"><label class="input"><i class="ph ph-magnifying-glass"></i><input placeholder="Search threads" aria-label="Search threads"></label></div>
-      <div class="panel-body"><div class="empty"><div class="mascot idle" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><b>No threads in #general</b><p>Threads keep side conversations out of the main chat. Start one from any message, or here.</p></div></div>
-    </aside></div>
+    <div class="pn-col">
+      <div class="pframe" style="height: 520px; width: 360px"><aside class="panel" style="--pw: 360px" aria-label="Threads">
+        <div class="panel-head"><i class="ph ph-chats-circle"></i><span class="panel-title">Threads</span><div class="panel-acts"><button class="btn btn--primary btn--sm">Create</button><button class="iconbtn" aria-label="Close panel" title="Close"><i class="ph ph-x"></i></button></div></div>
+      <div class="panel-tools"><label class="input"><i class="ph ph-magnifying-glass"></i><input placeholder="Search for Thread Name" aria-label="Search for Thread Name"></label></div>
+        <div class="panel-body"><div class="empty thr-empty">
+          <img src="../assets/illustrations/forum-empty.png" alt="">
+          <b>There are no threads.</b>
+          <p>Stay focused on a conversation with a thread - a temporary text channel.</p>
+          <button class="btn btn--primary">Create Thread</button>
+        </div></div>
+      </aside></div>
+      <p class="note">No threads, and a search that finds none, show the same state. Without permission to create threads, the button goes and the art, title and line stay.</p>
+    </div>
   </div>
-  <p class="note" style="margin-top: 8px">Unread threads take the sidebar's unread pill and full ink; a mention adds the accent count. Each row's second line is its size and latest reply. Search empty state: "No threads match …" with a Clear search button, like the forum's.</p>
+  <p class="note" style="margin-top: 8px">Rows are the thread's name over its latest message (avatar, name, text, age), or "No recent messages" with the age. Older threads say who started them and when they were last active; when the starter is gone, the thread's icon takes the avatar's place. Who's in the thread is a face pile on the right, the rest counted. Long names and messages truncate; the face pile never does. The list scrolls under the fixed head and search.</p>
 </section>
 
 <!-- Search results -->
@@ -438,14 +441,15 @@
 <!-- Thread side view -->
 <section id="thread-view">
   <h2>Thread view</h2>
-  <p class="lede">A thread opens beside its parent channel in the side panel's place, at 400px, with its own header and composer. The starter message stays marked in the channel.</p>
+  <p class="lede">A thread opens beside its parent channel in the side panel's place, at 400px, with its own header and composer. Its header holds Notification Settings, More and Close, in that order. The starter message stays marked in the channel, its thread card tied to it by a spine.</p>
   <div class="pframe pscroll">
     <div class="tview">
       <div class="chat">
         <header><i class="ph ph-hash faint" style="font-size:20px"></i><b>general</b><span class="topic">late-night games and bad takes</span></header>
         <div class="feed">
-          <div class="msg first is-thread-parent"><span class="av" data-av="Jun"></span><div><div class="head"><span class="name">Jun</span><span class="time">Today at 9:02 PM</span></div><div class="body">ok who's making the tier list</div>
-            <button class="thread-card"><span class="tc-top"><b>Patch 7 tier list</b><span class="tc-count">24 messages<i class="ph ph-caret-right"></i></span></span><span class="tc-last"><span class="av" data-av="Ana"></span><b>Ana</b><span>ok but the new healer is completely broken</span><time>2m</time></span></button></div></div>
+          <div class="msg first has-thread is-thread-parent"><span class="av" data-av="Jun"></span><div><div class="head"><span class="name">Jun</span><span class="time">Today at 9:02 PM</span></div><div class="body">ok who's making the tier list</div>
+            <button class="thread-card" aria-roledescription="Open Thread Button"><span class="tc-top"><b>Patch 7 tier list</b><span class="tc-count">24 Messages<i class="ph-bold ph-caret-right"></i></span></span><span class="tc-last"><span class="av" data-av="Ana"></span><b>Ana</b><span>ok but the new healer is completely broken</span><time>2m</time></span></button></div></div>
+          <div class="sys"><i class="ph ph-chat-circle-text"></i><div><b>Theo</b> started a thread: <button class="btn btn--link">Friday stream schedule</button>. <span style="white-space: nowrap">See all <button class="btn btn--link">threads</button>.</span><span class="time">Today at 9:20 PM</span></div></div>
           <div class="msg first"><span class="av" data-av="Mira"></span><div><div class="head"><span class="name">Mira</span><span class="time">Today at 9:41 PM</span></div><div class="body">anyone up for a few rounds after dinner?</div></div></div>
         </div>
         <div class="typing"></div>
@@ -456,14 +460,13 @@
         <div class="panel-grip"></div>
         <div class="panel-head"><i class="ph ph-chat-circle-text"></i><span class="panel-title">Patch 7 tier list</span>
           <div class="panel-acts">
-            <button class="btn btn--sm" aria-pressed="true" title="Get notified about new replies"><span class="when-on"><i class="ph-fill ph-bell-ringing"></i>Following</span><span class="when-off"><i class="ph-bold ph-bell"></i>Follow</span></button>
-            <button class="iconbtn" aria-label="More thread options" title="More"><i class="ph ph-dots-three-vertical"></i></button>
-            <button class="iconbtn" aria-label="Close thread" title="Close"><i class="ph ph-x"></i></button>
+            <button class="iconbtn" aria-label="Notification Settings" title="Notification Settings"><i class="ph ph-bell"></i></button>
+            <button class="iconbtn" aria-label="More" title="More" aria-haspopup="menu"><i class="ph-bold ph-dots-three"></i></button>
+            <button class="iconbtn" aria-label="Close" title="Close"><i class="ph ph-x"></i></button>
           </div>
         </div>
         <div class="feed">
-          <div class="tstart"><span class="icontile"><i class="ph ph-chat-circle-text"></i></span><b>Patch 7 tier list</b><span>Started by Jun from a message in #general</span></div>
-          <div class="day">24 messages</div>
+          <div class="tstart"><span class="icontile"><i class="ph ph-chat-circle-text"></i></span><b>Patch 7 tier list</b><span class="tstart-by"><span class="av" data-av="Jun"></span>Started by <b>Jun</b></span></div>
           <div class="msg first"><span class="av" data-av="Theo"></span><div><div class="head"><span class="name">Theo</span><span class="time">9:05 PM</span></div><div class="body">S tier: the new healer, no contest</div></div></div>
           <div class="msg first"><span class="av" data-av="Ana"></span><div><div class="head"><span class="name">Ana</span><span class="time">9:58 PM</span></div><div class="body">ok but the new healer is completely broken in ranked</div>
             <div class="reacts"><button class="react mine"><span class="e">💯</span>3</button></div></div></div>
@@ -474,18 +477,66 @@
       </aside>
     </div>
   </div>
-  <h3>Archived, locked, not following</h3>
+  <p class="note" style="margin-top: 8px">The bell becomes a struck bell when the thread is set to Nothing. More holds Join Thread or Leave Thread, Open in Full View, Search and Pins (both open in full view), Close Thread, and Copy Thread ID. The thread card is one button: name, "24 Messages" ("See Thread" at none), then the latest message with its age.</p>
+
+  <h3>Start of a thread</h3>
   <div class="pn-cols">
     <div class="pframe" style="width: 400px; max-width: 100%"><div class="panel panel--page" style="--pw: 100%">
-      <div class="panel-head"><i class="ph ph-archive"></i><span class="panel-title">Season 6 rants</span><div class="panel-acts"><button class="btn btn--sm" aria-pressed="false"><span class="when-on"><i class="ph-fill ph-bell-ringing"></i>Following</span><span class="when-off"><i class="ph-bold ph-bell"></i>Follow</span></button><button class="iconbtn" aria-label="Close thread"><i class="ph ph-x"></i></button></div></div>
-      <div style="padding: 12px 0"><div class="composer locked"><i class="ph ph-archive"></i><span>Archived. Sending a message reopens it.</span></div></div>
+      <div class="tstart"><span class="icontile"><i class="ph ph-chat-circle-text"></i></span><b>Season 7 tier list, final final version, no really this time, I promise</b><span class="tstart-by"><span class="av" data-av="Rosa"></span>Started by <b>Rosa</b></span></div>
+    </div></div>
+    <div class="pframe" style="width: 400px; max-width: 100%"><div class="panel panel--page" style="--pw: 100%">
+      <div class="tstart"><span class="icontile"><i class="ph ph-lock-simple"></i></span><b>mod-only: raid cleanup</b><span class="tstart-by"><span class="av" data-av="Theo"></span>Started by <b>Theo</b></span><span>@mention users to add them to this private thread.</span></div>
+    </div></div>
+  </div>
+
+  <h3>Archived and locked</h3>
+  <div class="pn-cols">
+    <div class="pframe" style="width: 400px; max-width: 100%"><div class="panel panel--page" style="--pw: 100%">
+      <div class="panel-head"><i class="ph ph-chat-circle-text"></i><span class="panel-title">Season 6 rants</span><div class="panel-acts"><button class="iconbtn" aria-label="Notification Settings" title="Notification Settings"><i class="ph ph-bell"></i></button><button class="iconbtn" aria-label="More" title="More"><i class="ph-bold ph-dots-three"></i></button><button class="iconbtn" aria-label="Close" title="Close"><i class="ph ph-x"></i></button></div></div>
+      <div style="padding: 12px 0 4px"><div class="composer locked"><i class="ph ph-archive"></i><span>This thread is archived. You can send a message to unarchive it.</span></div></div>
       <div style="padding: 0 0 12px"><div class="composer"><button class="iconbtn" aria-label="Upload a file"><i class="ph-bold ph-plus-circle"></i></button><input placeholder="Message Season 6 rants" aria-label="Message Season 6 rants"></div></div>
     </div></div>
     <div class="pframe" style="width: 400px; max-width: 100%"><div class="panel panel--page" style="--pw: 100%">
-      <div class="panel-head"><i class="ph ph-lock-simple"></i><span class="panel-title">mod-only: raid cleanup</span><div class="panel-acts"><button class="iconbtn" aria-label="Close thread"><i class="ph ph-x"></i></button></div></div>
-      <div style="padding: 12px 0"><div class="composer locked"><i class="ph ph-lock-simple"></i><span><b>Locked.</b> Only moderators can reply.</span></div></div>
+      <div class="panel-head"><i class="ph ph-lock-simple"></i><span class="panel-title">mod-only: raid cleanup</span><div class="panel-acts"><button class="iconbtn" aria-label="Notification Settings" title="Notification Settings"><i class="ph ph-bell"></i></button><button class="iconbtn" aria-label="More" title="More"><i class="ph-bold ph-dots-three"></i></button><button class="iconbtn" aria-label="Close" title="Close"><i class="ph ph-x"></i></button></div></div>
+      <div style="padding: 12px 0"><div class="composer locked"><i class="ph ph-lock-simple"></i><span>This thread has been locked. Only moderators can send messages.</span></div></div>
+    </div></div>
+    <div class="pframe" style="width: 400px; max-width: 100%"><div class="panel panel--page" style="--pw: 100%">
+      <div class="panel-head"><i class="ph ph-chat-circle-text"></i><span class="panel-title">Halloween costume poll</span><div class="panel-acts"><button class="iconbtn" aria-label="Notification Settings" title="Notification Settings"><i class="ph ph-bell"></i></button><button class="iconbtn" aria-label="More" title="More"><i class="ph-bold ph-dots-three"></i></button><button class="iconbtn" aria-label="Close" title="Close"><i class="ph ph-x"></i></button></div></div>
+      <div style="padding: 12px 0"><div class="composer locked"><i class="ph ph-lock-simple"></i><span>This thread has been closed and locked. Only moderators can reopen it.</span></div></div>
     </div></div>
   </div>
+  <p class="note" style="margin-top: 8px">Archived keeps its composer under the notice, because sending reopens it. Locked (still open) and closed-and-locked replace the composer for everyone but moderators. In the channel, an archived thread's card says "There are no recent messages in this thread."; one with no replies yet says "There are no messages in this thread yet."</p>
+
+  <h3>New thread</h3>
+  <div class="pn-cols">
+    <div class="pframe" style="width: 400px; max-width: 100%; height: 520px"><aside class="panel panel--page" style="--pw: 100%; height: 100%" aria-label="Create Thread">
+      <div class="panel-head"><i class="ph ph-chat-circle-text"></i><span class="panel-title">New Thread</span><div class="panel-acts"><button class="iconbtn" aria-label="Close" title="Close"><i class="ph ph-x"></i></button></div></div>
+      <div class="tnew">
+        <span class="icontile tnew-icon"><i class="ph ph-chat-circle-text when-public"></i><i class="ph ph-lock-simple when-private"></i></span>
+        <div class="field"><label for="tn-name">Thread Name</label><div class="input"><input id="tn-name" placeholder="New Thread" maxlength="100" autocomplete="off"></div></div>
+        <div class="field"><label>Private Thread</label>
+          <button type="button" class="choice tnew-private"><span class="check" role="checkbox" aria-checked="true"><i class="ph-bold ph-check"></i></span><div><b>Only people you invite and moderators can see</b></div></button>
+          <span class="hint tnew-help">You can invite new people by @mentioning them.</span>
+        </div>
+      </div>
+      <div class="typing"></div>
+      <div class="composer" style="margin: 0 12px"><button class="iconbtn" aria-label="Upload a file"><i class="ph-bold ph-plus-circle"></i></button><input placeholder="Enter a message to start the conversation!" aria-label="Enter a message to start the conversation!"><button class="iconbtn" aria-label="Emoji"><i class="ph ph-smiley"></i></button></div>
+      <div style="height: 12px"></div>
+    </aside></div>
+    <div class="pframe" style="width: 400px; max-width: 100%; height: 520px"><aside class="panel panel--page" style="--pw: 100%; height: 100%" aria-label="Create Thread">
+      <div class="panel-head"><i class="ph ph-chat-circle-text"></i><span class="panel-title">New Thread</span><div class="panel-acts"><button class="iconbtn" aria-label="Close" title="Close"><i class="ph ph-x"></i></button></div></div>
+      <div class="tnew">
+        <span class="icontile tnew-icon"><i class="ph ph-chat-circle-text"></i></span>
+        <div class="field"><label for="tn-name2">Thread Name (Optional)</label><div class="input"><input id="tn-name2" placeholder="ok who's making the tier list" maxlength="100" autocomplete="off"></div></div>
+        <div class="msg first tnew-starter"><span class="av" data-av="Jun"></span><div><div class="head"><span class="name">Jun</span><span class="time">Today at 9:02 PM</span></div><div class="body">ok who's making the tier list</div></div></div>
+      </div>
+      <div class="typing"></div>
+      <div class="composer" style="margin: 0 12px"><button class="iconbtn" aria-label="Upload a file"><i class="ph-bold ph-plus-circle"></i></button><input placeholder="Enter a message to start the conversation!" aria-label="Enter a message to start the conversation!"><button class="iconbtn" aria-label="Emoji"><i class="ph ph-smiley"></i></button></div>
+      <div style="height: 12px"></div>
+    </aside></div>
+  </div>
+  <p class="note" style="margin-top: 8px">Opened from Create, the name is required and Private Thread is offered (live: toggle it; the icon turns to a lock and the @mention help shows). Opened from a message, the name is optional, defaults to the message's text, and the message shows below it; there's no private option. Names cap at 100 characters. Close with anything typed asks "Are you sure you want to go?", "Any changes you made will be lost if you exit now.", with Exit (danger) and Back to editing.</p>
+
   <h3>Deleted while open</h3>
   <div class="pn-cols">
     <div class="pframe" style="width: 400px; max-width: 100%; height: 440px"><aside class="panel panel--page" style="--pw: 100%; height: 100%" aria-label="Thread, deleted">
@@ -508,12 +559,11 @@
       </div>
     </aside></div>
     <div class="pn-col" style="flex: 1; min-width: min(100%, 240px)">
-      <p class="note">The panel stays put and says what happened instead of vanishing mid-sentence. The title dims; Follow, More and the composer go; Close stays where it was.</p>
+      <p class="note">The panel stays put and says what happened instead of vanishing mid-sentence. The title dims; the bell, More and the composer go; Close stays where it was.</p>
       <p class="note">An unsent reply stays here in a filled well. Move to #general puts it in the channel composer (after any text already there); Copy reply takes it anywhere. Without a draft the one action is Close thread.</p>
       <p class="note">It says "was deleted", never who: the delete event doesn't name the moderator, and guessing would be worse than saying nothing.</p>
     </div>
   </div>
-  <p class="note" style="margin-top: 8px">Follow is one button showing the current state (Following uses the pressed accent tint; Follow is plain). Archived threads keep their composer under a one-line note, because sending reopens them.</p>
 </section>
 
 <!-- Home -->

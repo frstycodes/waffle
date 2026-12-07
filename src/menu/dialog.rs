@@ -36,6 +36,18 @@ pub(super) enum Other {
     Instead(SharedString, OnConfirm),
 }
 
+// A confirm's title; `warn` leads it with the warning mark.
+pub(crate) fn confirm_title(title: impl Into<SharedString>, warn: bool, cx: &App) -> Div {
+    ui::row()
+        .gap_2p5()
+        .text_size(ui::TEXT_LG)
+        .line_height(ui::LINE_LG)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(palette::strong(cx))
+        .when(warn, |d| d.child(div().text_color(palette::danger_ink(cx)).child(Icon::new(Glyph::Warning).size(px(WARN_MARK)))))
+        .child(title.into())
+}
+
 // The field with its focus ring, which it holds while its dialog is open: the dialog focuses it on open.
 pub(super) fn field(cx: &App) -> Div {
     let ring = ui::shadow(palette::accent_soft(cx), 0., 0., 0., 3., false);
@@ -200,19 +212,10 @@ impl Waffle {
         let variant = if dialog.danger { ui::ButtonVariant::Destructive } else { ui::ButtonVariant::Default };
         let preview = dialog.preview.as_deref().map(|m| {
             let ctx = self.row_context(std::slice::from_ref(m), None, false, PREVIEW_COLUMN, cx);
-            div().p_3().squircle(RADIUS_MD).bg(palette::surface(palette::Level::Page, cx)).child(crate::chat::search_hit(m, &ctx, cx))
+            div().p_3().squircle(ui::RADIUS_LG).bg(palette::surface(palette::Level::Page, cx)).child(crate::chat::search_hit(m, &ctx, cx))
         });
         let body = ui::DialogContent::new()
-            .child(
-                ui::row()
-                    .gap_2p5()
-                    .text_size(ui::TEXT_LG)
-                    .line_height(ui::LINE_LG)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(palette::strong(cx))
-                    .when(dialog.warn, |d| d.child(div().text_color(palette::danger_ink(cx)).child(Icon::new(Glyph::Warning).size(px(WARN_MARK)))))
-                    .child(dialog.title.clone()),
-            )
+            .child(confirm_title(dialog.title.clone(), dialog.warn, cx))
             .when(!dialog.body.is_empty(), |d| d.child(div().text_size(ui::TEXT_SM).line_height(ui::LINE_SM).text_color(palette::muted(cx)).child(dialog.body.clone())))
             .children(dialog.view.clone())
             .children(dialog.note.clone().map(|note| div().text_size(ui::TEXT_XS).line_height(ui::LINE_XS).text_color(palette::faint(cx)).child(note)))

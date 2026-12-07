@@ -27,6 +27,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+percent-encoding = "2"
 # Discord's display-name fonts: its .woff2 files decoded to TTF, its client build read for the font table.
 wuff = { version = "0.2", default-features = false, features = ["brotli"] }
 brotli-decompressor = "6"

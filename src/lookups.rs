@@ -47,13 +47,42 @@ impl Waffle {
         }
         Arc::make_mut(&mut feed.messages).get_mut(ix)
     }
+    // A message on screen fades and closes its row first (chat/row_motion.rs), then `finish_leaving` drops it;
+    // one out of view, or a pending copy its sent one replaces, goes at once.
     pub(crate) fn remove_message(&mut self, channel_id: &str, id: &str) {
-        let is_open = self.channel.as_ref().is_some_and(|c| c.id == channel_id);
+        if self.arrivals.borrow().leaving.contains_key(id) {
+            return;
+        }
+        let list = self.list_showing(channel_id);
+        let Some(ix) = self.feeds.get(channel_id).and_then(|f| f.messages.iter().position(|m| m.id == id)) else { return };
+        let shown = list.as_ref().and_then(|l| l.bounds_for_item(ix)).filter(|_| !id.starts_with("pending-"));
+        if let Some(bounds) = shown {
+            self.arrivals.borrow_mut().leaving.insert(id.to_owned(), (Instant::now(), f32::from(bounds.size.height)));
+            return;
+        }
+        self.drop_message(channel_id, ix, list);
+    }
+    pub(crate) fn finish_leaving(&mut self, channel_id: &str, id: &str, cx: &mut Context<Self>) {
+        if self.arrivals.borrow_mut().leaving.remove(id).is_none() {
+            return;
+        }
+        let Some(ix) = self.feeds.get(channel_id).and_then(|f| f.messages.iter().position(|m| m.id == id)) else { return };
+        let list = self.list_showing(channel_id);
+        self.drop_message(channel_id, ix, list);
+        self.redraw_main(cx);
+    }
+    fn drop_message(&mut self, channel_id: &str, ix: usize, list: Option<gpui_kit::ListState>) {
         let Some(feed) = self.feeds.get_mut(channel_id) else { return };
-        let Some(ix) = feed.messages.iter().position(|m| m.id == id) else { return };
         Arc::make_mut(&mut feed.messages).remove(ix);
-        if is_open {
-            self.list.splice(ix..ix + 1, 0);
+        if let Some(list) = list {
+            list.splice(ix..ix + 1, 0);
+        }
+    }
+    // The list drawing `channel_id`'s feed: the channel's, or the thread pane's.
+    pub(crate) fn list_showing(&self, channel_id: &str) -> Option<gpui_kit::ListState> {
+        match self.channel.as_ref().is_some_and(|c| c.id == channel_id) {
+            true => Some(self.list.clone()),
+            false => self.thread_pane().filter(|p| p.thread.id == channel_id).map(|p| p.list.clone()),
         }
     }
     pub(crate) fn guild(&self) -> Option<&Guild> {
@@ -116,10 +145,13 @@ impl Waffle {
             (unread || (self.unread(&c.id) && !muted), mentions + self.mention_count(&c.id))
         })
     }
+    // Who's typing where the composer in use sends: the thread's typers while its pane's composer is live.
     pub(crate) fn typers(&self) -> Vec<Typer> {
-        let Some(channel) = &self.channel else { return Vec::new() };
+        self.compose_channel().map(|c| self.typers_in(&c.id)).unwrap_or_default()
+    }
+    pub(crate) fn typers_in(&self, channel_id: &str) -> Vec<Typer> {
         let now = Instant::now();
-        self.typing.get(&channel.id).map(|t| t.iter().filter(|t| t.until > now).cloned().collect()).unwrap_or_default()
+        self.typing.get(channel_id).map(|t| t.iter().filter(|t| t.until > now).cloned().collect()).unwrap_or_default()
     }
     /// The rail in Discord's order: folders and loose servers as the user arranged them, then any others.
     pub(crate) fn rail_entries(&self) -> Vec<RailEntry> {

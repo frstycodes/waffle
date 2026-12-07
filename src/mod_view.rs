@@ -124,6 +124,7 @@ impl Waffle {
         }
         self.profile_card = None;
         self.right_panel = RightPanel::ModView(Box::new(ModView::new(guild_id, user_id)));
+        self.panel_open = true;
         self.redraw_overlays(cx);
         self.redraw(Column::Panel, cx);
         self.load_mod_view(cx);
@@ -360,7 +361,7 @@ impl Waffle {
         let ban = {
             let (g, u, name) = (g.clone(), u.clone(), name.clone());
             let can = !user.bot && self.can_manage(&g, &u, perm::BAN_MEMBERS, cx);
-            ui::Button::new("mod-view-ban").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Gavel).tooltip_text("Ban").disabled(!can).on_click(cx.listener(move |this, _, _, cx| this.ask_ban(g.clone(), u.clone(), name.clone(), cx)))
+            ui::Button::new("mod-view-ban").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Gavel).tooltip_text("Ban").disabled(!can).on_click(cx.listener(move |this, _, window, cx| this.ask_ban(g.clone(), u.clone(), name.clone(), window, cx)))
         };
         let can_timeout = member && self.can_timeout(&g, &u, cx);
         let timeout = match timed_out {
@@ -497,6 +498,7 @@ impl Waffle {
     // Mod View opened and never answered, so it holds its skeleton.
     pub(crate) fn demo_mod_view_loading(&mut self, guild_id: String, user_id: String, cx: &mut Context<Self>) {
         self.right_panel = RightPanel::ModView(Box::new(ModView::new(guild_id, user_id)));
+        self.panel_open = true;
         cx.notify(); // lint-allow(global-notify): swapping the right panel changes the panel width every column lays out around
     }
 
@@ -518,6 +520,7 @@ impl Waffle {
         view.counts = Some(Ok(Counts { messages: 1284, links: 37, media: 112 }));
         apply_audit(&mut view, Ok(audit), guild.as_ref());
         self.right_panel = RightPanel::ModView(Box::new(view));
+        self.panel_open = true;
         self.tick_mod_view(cx);
     }
 }
@@ -736,11 +739,11 @@ fn signal_row(signal: &Signal, now: DateTime<Utc>, cx: &App) -> Div {
         .child(div().flex_none().text_color(ink).font_features(crate::call::tabular()).child(value))
 }
 
-// A count that opens its list when there's something in it; a spinner-like wait while it loads.
+// A count that opens its list when there's something in it; a skeleton of the number while it loads.
 fn count_row(id: SharedString, glyph: Glyph, label: &'static str, count: Count, cx: &App) -> gpui_kit::Stateful<Div> {
     let muted = palette::muted(cx);
     let value = match count {
-        Count::Loading => div().child(ui::Spinner::new(SharedString::from(format!("{id}-wait")), muted, 12.)).into_any_element(),
+        Count::Loading => ui::Skeleton::new(SharedString::from(format!("{id}-wait"))).h_3().w_8().into_any_element(),
         Count::Failed => div().text_color(palette::danger_ink(cx)).child("This is awkward").into_any_element(),
         Count::Ready(n) => div().font_features(crate::call::tabular()).child(grouped(n)).into_any_element(),
     };

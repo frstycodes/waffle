@@ -72,15 +72,28 @@ impl DesignSystem {
 
     pub(super) fn slider_frames(&self, _window: &mut Window, cx: &mut Context<Self>) -> Vec<Frame> {
         let this = cx.entity().downgrade();
-        let volume = ui::Slider::new("volume").value(self.volume).on_value_change(move |v, _, cx| {
+        let volume = ui::Slider::new("volume").value(self.volume).on_value_change({
+            let this = this.clone();
+            move |v, _, cx| {
+                this.update(cx, |this, cx| {
+                    this.volume = v;
+                    cx.notify();
+                })
+                .ok();
+            }
+        });
+        let field = ui::Field::new("Mira's volume", cx).w_80().child(ui::row().gap_2().child(div().flex_1().min_w_0().child(volume)).child(div().min_w_11().text_right().text_color(palette::strong(cx)).child(format!("{}%", (self.volume * 200.).round()))));
+        let quiet = ui::Slider::new("volume-quiet").variant(ui::SliderVariant::Quiet).value(self.volume).on_value_change(move |v, _, cx| {
             this.update(cx, |this, cx| {
                 this.volume = v;
                 cx.notify();
             })
             .ok();
         });
-        let field = ui::Field::new("Mira's volume", cx).w_80().child(ui::row().gap_2().child(div().flex_1().min_w_0().child(volume)).child(div().min_w_11().text_right().text_color(palette::strong(cx)).child(format!("{}%", (self.volume * 200.).round()))));
-        vec![variant("Slider / State", "Press anywhere on the track to jump there, drag to follow, arrows step 1%.", ui::col().child(field), cx)]
+        vec![
+            variant("Slider / State", "Press anywhere on the track to jump there, drag to follow, arrows step 1%.", ui::col().child(field), cx),
+            variant("Slider / Quiet", "A secondary level: thin and neutral until the pointer is on it.", ui::col().w_80().child(quiet), cx),
+        ]
     }
 
     pub(super) fn tabs_frames(&self, _window: &mut Window, cx: &mut Context<Self>) -> Vec<Frame> {

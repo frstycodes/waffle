@@ -111,6 +111,7 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
             if let Some(first) = pinned.first().filter(|_| scene == "pins-unpin") {
                 waffle.run_message_action(crate::message_menu::MessageAction::Pin, first, false, window, cx);
             }
+            waffle.right_panel = crate::RightPanel::Pins;
             waffle.pins = Some(Some(Ok(pinned)));
         }
         // Typed once the window is up, as `mention` does: the field isn't live while the app is being built.

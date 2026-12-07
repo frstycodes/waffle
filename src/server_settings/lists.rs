@@ -24,7 +24,7 @@ use super::{
     audit::{self, Directory},
     members::Members,
     perms,
-    view::{SELECT_WIDTH, Select, failed, link_out, loading_line, mime_of, plural},
+    view::{SELECT_WIDTH, Select, failed, link_out, loading_rows, mime_of, plural},
 };
 use crate::{
     Waffle,
@@ -401,7 +401,7 @@ impl Waffle {
             _ => (&view.lists.sounds, "sound", 8, "ss-sounds"),
         };
         let items = match items {
-            Load::Loading => return vec![loading_line("Loading…", cx)],
+            Load::Loading => return vec![loading_rows()],
             Load::Failed(error) => return vec![failed("Couldn't load these", error, cx)],
             Load::Ready(items) => items.clone(),
         };
@@ -507,7 +507,7 @@ impl Waffle {
                 }
                 this.server_call(api::prune_count(&g, days, &[]), |this, r, _| _ = this.lists().map(|l| l.prune_count = Some(match r { Ok(v) => Load::Ready(v["pruned"].as_u64().unwrap_or(0)), Err(e) => Load::Failed(e) })), cx);
             })).into_any_element(),
-            Some(Load::Loading) => loading_line("Counting…", cx),
+            Some(Load::Loading) => ui::Skeleton::new("ss-prune-count").h_3().w_16().into_any_element(),
             Some(Load::Failed(e)) => failed("Couldn't count", e, cx),
             Some(Load::Ready(0)) => ui::settings_caption("Nobody would be removed.", cx).into_any_element(),
             Some(Load::Ready(n)) => ui::Button::new("ss-prune-go").variant(ui::ButtonVariant::Destructive).size(ui::ButtonSize::Sm).child(format!("Remove {}", plural(*n, "member", "members"))).on_click(cx.listener(move |this, _, _, cx| {
@@ -525,7 +525,7 @@ impl Waffle {
         let Some(view) = self.server_settings.as_ref() else { return Vec::new() };
         let guild_id = view.guild_id.clone();
         let invites = match &view.lists.invites {
-            Load::Loading => return vec![loading_line("Loading invites…", cx)],
+            Load::Loading => return vec![loading_rows()],
             Load::Failed(error) => return vec![failed("Couldn't load invites", error, cx)],
             Load::Ready(list) => list.clone(),
         };
@@ -569,7 +569,7 @@ impl Waffle {
         let mut out = Vec::new();
         if manage_guild {
             let apps: Vec<AnyElement> = match &view.lists.integrations {
-                Load::Loading => vec![loading_line("Loading apps…", cx)],
+                Load::Loading => vec![loading_rows()],
                 Load::Failed(e) => vec![failed("Couldn't load apps", e, cx)],
                 Load::Ready(apps) => apps
                     .iter()
@@ -585,7 +585,7 @@ impl Waffle {
         if manage_hooks {
             let channels = self.text_channels(&guild_id, ChannelKind::Text);
             let hooks: Vec<AnyElement> = match &view.lists.webhooks {
-                Load::Loading => vec![loading_line("Loading webhooks…", cx)],
+                Load::Loading => vec![loading_rows()],
                 Load::Failed(e) => vec![failed("Couldn't load webhooks", e, cx)],
                 Load::Ready(hooks) => hooks
                     .iter()
@@ -617,7 +617,7 @@ impl Waffle {
         let Some(view) = self.server_settings.as_ref() else { return Vec::new() };
         let guild_id = view.guild_id.clone();
         let rules = match &view.lists.rules {
-            Load::Loading => return vec![loading_line("Loading rules…", cx)],
+            Load::Loading => return vec![loading_rows()],
             Load::Failed(e) => return vec![failed("Couldn't load AutoMod rules", e, cx)],
             Load::Ready(rules) => rules.clone(),
         };
@@ -695,7 +695,7 @@ impl Waffle {
         let Some(view) = self.server_settings.as_ref() else { return Vec::new() };
         let guild_id = view.guild_id.clone();
         let bans = match &view.lists.bans {
-            Load::Loading => return vec![loading_line("Loading bans…", cx)],
+            Load::Loading => return vec![loading_rows()],
             Load::Failed(e) => return vec![failed("Couldn't load bans", e, cx)],
             Load::Ready(bans) => bans.clone(),
         };
@@ -780,7 +780,7 @@ impl Waffle {
     fn ss_onboarding_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(view) = self.server_settings.as_ref() else { return Vec::new() };
         let onboarding = match &view.lists.onboarding {
-            Load::Loading => return vec![loading_line("Loading onboarding…", cx)],
+            Load::Loading => return vec![loading_rows()],
             Load::Failed(e) => return vec![failed("Couldn't load onboarding", e, cx)],
             Load::Ready(v) => v.clone(),
         };
@@ -801,7 +801,7 @@ impl Waffle {
         let Some(view) = self.server_settings.as_ref() else { return Vec::new() };
         let guild_id = view.guild_id.clone();
         let templates = match &view.lists.templates {
-            Load::Loading => return vec![loading_line("Loading the template…", cx)],
+            Load::Loading => return vec![loading_rows()],
             Load::Failed(e) => return vec![failed("Couldn't load the template", e, cx)],
             Load::Ready(t) => t.clone(),
         };

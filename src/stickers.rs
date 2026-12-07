@@ -134,7 +134,7 @@ impl Waffle {
 
     /// Sends a sticker on its own, shown at once and settled when Discord answers.
     pub(crate) fn send_sticker(&mut self, sticker: Sticker, cx: &mut Context<Self>) {
-        let (Some(client), Some(channel), Some(me)) = (self.client.clone(), self.channel.clone(), self.me.clone()) else { return };
+        let (Some(client), Some(channel), Some(me)) = (self.client.clone(), self.compose_channel().cloned(), self.me.clone()) else { return };
         self.gif_picker = None;
         self.update_prefs(cx, |p| p.record_sticker(&sticker));
         let nonce = crate::nonce();
@@ -203,7 +203,7 @@ impl Waffle {
         let head = div().p_2p5().child(ui::InputGroup::search("sticker-search", &self.sticker_search, cx));
         let loading = self.sticker_packs.is_none() && sections.is_empty();
         let body: AnyElement = match (&self.sticker_packs, sections.is_empty()) {
-            _ if loading => note("Loading stickers…", cx),
+            _ if loading => div().flex_1().p_4().child(ui::Skeleton::tiles("sticker-wait", 12, TILE_HEIGHT)).into_any_element(),
             (Some(Err(error)), true) => note(error.clone(), cx),
             (_, true) if !query.trim().is_empty() => note(format!("No stickers match \u{201c}{}\u{201d}", query.trim()), cx),
             (_, true) => note("No stickers yet", cx),

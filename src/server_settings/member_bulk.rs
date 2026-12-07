@@ -159,13 +159,14 @@ impl Waffle {
         .detach(); // lint-allow(detached-task): holds a WeakEntity and ends when its work finishes or the update fails
     }
 
-    fn ask_bulk_ban(&mut self, cx: &mut Context<Self>) {
+    fn ask_bulk_ban(&mut self, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
         let Some((guild_id, ids)) = self.bulk_target() else { return };
         let n = plural(ids.len() as u64, "member", "members");
-        self.confirm(format!("Ban {n}?"), "They leave now and can't rejoin with any invite until someone unbans them.", format!("Ban {n}"), move |this, _, cx| {
+        let body = "They leave now and can't rejoin with any invite until someone unbans them.".to_owned();
+        self.ask_ban_with(format!("Ban {n}?"), body, "their".into(), format!("Ban {n}"), true, move |this, choice, cx| {
             this.set_bulk_busy(true);
             let ids = ids.clone();
-            this.server_call(api::bulk_ban(&guild_id, &ids, 0), move |this, result, cx| {
+            this.server_call(api::bulk_ban(&guild_id, &ids, choice.seconds).reason(choice.reason), move |this, result, cx| {
                 let done = match result {
                     Ok(body) => banned_ids(&body, &ids),
                     Err(error) => {
@@ -176,7 +177,7 @@ impl Waffle {
                 this.bulk_settled(&done, |rows, i| drop(rows.remove(i)));
                 this.show_toast(outcome("Banned", done.len(), ids.len()), cx);
             }, cx);
-        }, cx);
+        }, window, cx);
     }
 
     fn ask_bulk_kick(&mut self, cx: &mut Context<Self>) {
@@ -243,7 +244,7 @@ impl Waffle {
         let kick = powers.kick.then(|| button("ss-bulk-kick", Glyph::DoorExit, "Kick", cx).danger().on_click(cx.listener(|this, _, _, cx| this.ask_bulk_kick(cx))));
         let too_many = count > api::BULK_BAN_MAX;
         let ban = powers.ban.then(|| {
-            let ban = button("ss-bulk-ban", Glyph::Prohibit, "Ban", cx).danger().disabled(busy || too_many).on_click(cx.listener(|this, _, _, cx| this.ask_bulk_ban(cx)));
+            let ban = button("ss-bulk-ban", Glyph::Prohibit, "Ban", cx).danger().disabled(busy || too_many).on_click(cx.listener(|this, _, window, cx| this.ask_bulk_ban(window, cx)));
             let tip = SharedString::from(format!("Ban up to {} at a time", api::BULK_BAN_MAX));
             if too_many { ban.tooltip(move |window, cx| ui::Tooltip::new(tip.clone()).build(window, cx)) } else { ban }
         });

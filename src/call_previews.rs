@@ -9,7 +9,7 @@ use crate::{
     Waffle,
     discord::{Channel, Message},
     palette::{self, stage},
-    ui::{self, RADIUS_MD, Squircle},
+    ui::{self, Squircle},
 };
 
 // How far a preview card starts to the right of its place, in px, before sliding in.
@@ -273,7 +273,7 @@ fn preview_card(preview: &Preview, ctx: &std::rc::Rc<crate::chat::RowContext>) -
         .w_full()
         .py_2()
         .px_2p5()
-        .squircle(RADIUS_MD)
+        .squircle(ui::RADIUS_LG)
         .bg(stage::overlay())
         .shadow(shadows)
         .gap_2()

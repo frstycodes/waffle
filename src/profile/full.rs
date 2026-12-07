@@ -297,7 +297,7 @@ impl Waffle {
             .child(ui::line(entry.title.clone()).text_size(ui::TEXT_SM).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(ink.strong))
             .children(entry.subtitle.clone().map(|s| ui::line(s).text_size(ui::TEXT_XS).text_color(ink.text)))
             .child(ui::row().flex_wrap().gap_x_2().gap_y_0p5().children(chips));
-        ui::row().p_3().gap_3().squircle(ui::RADIUS_MD).bg(ink.tile).child(art).child(facts)
+        ui::row().p_3().gap_3().squircle(ui::RADIUS_LG).bg(ink.tile).child(art).child(facts)
     }
 
     pub(super) fn fetch_recent_activity(&mut self, user_id: &str, cx: &mut Context<Self>) {

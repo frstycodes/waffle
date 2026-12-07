@@ -8,7 +8,11 @@ fn variant(title: &'static str, lede_text: &'static str, content: Div, cx: &App)
 pub(super) fn tooltip_frames(cx: &App) -> Vec<Frame> {
     let button = |id: &'static str, text: &'static str, _cx: &App| ui::Button::new(id).variant(ui::ButtonVariant::Secondary).child("Hover me").tooltip(move |window, cx| ui::Tooltip::new(text).build(window, cx));
     let content = row().gap_4().child(button("tt-short", "Mute", cx)).child(button("tt-long", "Turn off your microphone so nobody in Lounge can hear you", cx)).child(ui::Button::new("tt-icon").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Settings).tooltip_text("User settings"));
-    vec![variant("Tooltip / Content", "A one-line label in the design's look. Every icon button carries one; text that was cut off shows its full value in one.", content, cx)]
+    let titled = ui::Button::new("tt-titled").variant(ui::ButtonVariant::Secondary).child("Titled").tooltip(ui::Tooltip::titled(":100:", "Click to react with :100:"));
+    vec![
+        variant("Tooltip / Content", "A one-line label in the design's look. Every icon button carries one; text that was cut off shows its full value in one.", content, cx),
+        variant("Tooltip / Title", "A bold title over the label, where the tip names a thing and then says what a click does to it.", row().child(titled), cx),
+    ]
 }
 
 pub(super) fn menu_frames(cx: &App) -> Vec<Frame> {

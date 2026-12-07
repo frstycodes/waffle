@@ -93,7 +93,7 @@
 /* Slider: done and remaining never touch; a tall narrow thumb sits in its own gap. site.js wraps each
    .range in .slider and sets --p (0..1). Segment ends facing the thumb get small corners, like dough
    pressed to a wall; the outer ends stay round. */
-.slider { --tw: 6px; --gap: 4px; --track: 8px; --inner: 2.5px; --at: calc((100% - var(--tw)) * var(--p, 0.5)); position: relative; display: flex; align-items: center; flex: 1; min-width: 0; }
+.slider { --tw: 6px; --gap: 4px; --track: 6px; --inner: 2.5px; --at: calc((100% - var(--tw)) * var(--p, 0.5)); position: relative; display: flex; align-items: center; flex: 1; min-width: 0; }
 .slider::before, .slider::after { content: ""; position: absolute; top: 50%; height: var(--track); translate: 0 -50%; pointer-events: none; }
 .slider::before { left: 0; width: max(0px, calc(var(--at) - var(--gap))); background: var(--accent); border-radius: calc(var(--track) / 2) var(--inner) var(--inner) calc(var(--track) / 2); }
 .slider::after { right: 0; left: min(100%, calc(var(--at) + var(--tw) + var(--gap))); background: var(--line-strong); border-radius: var(--inner) calc(var(--track) / 2) calc(var(--track) / 2) var(--inner); }

@@ -21,7 +21,7 @@ use super::{
     member_bulk::{self, BulkPowers},
     member_dates::{DateColumn, DateMenu},
     perms,
-    view::{failed, loading_line, plural, snowflake_ms},
+    view::{failed, loading_rows, plural, snowflake_ms},
 };
 use crate::{
     Waffle,
@@ -482,13 +482,17 @@ impl Waffle {
         }, cx);
     }
 
-    fn member_ban(&mut self, user_id: String, name: String, cx: &mut Context<Self>) {
+    fn ask_member_ban(&mut self, user_id: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(guild_id) = self.server_settings.as_ref().map(|v| v.guild_id.clone()) else { return };
         self.member_pop(None, cx);
-        self.server_call(api::ban(&guild_id, &user_id, 0), move |this, result, cx| {
-            if let Some(l) = this.server_settings.as_mut().map(|v| &mut v.lists) {
-                l.asking = None;
-            }
+        let server = self.guilds.iter().find(|g| g.id == guild_id).map(|g| g.name.clone()).unwrap_or_else(|| "the server".into());
+        let (title, body) = (format!("Ban {name} from {server}?"), format!("{name} is removed now and can't rejoin, even with an invite, until someone unbans them."));
+        let (whose, confirm) = (format!("{name}'s"), format!("Ban {name}"));
+        self.ask_ban_with(title, body, whose, confirm, false, move |this, choice, cx| this.member_ban(guild_id.clone(), user_id.clone(), name.clone(), choice, cx), window, cx);
+    }
+
+    fn member_ban(&mut self, guild_id: String, user_id: String, name: String, choice: crate::ban::BanChoice, cx: &mut Context<Self>) {
+        self.server_call(api::ban(&guild_id, &user_id, choice.seconds).reason(choice.reason), move |this, result, cx| {
             if let Err(error) = result {
                 return this.show_toast(error, cx);
             }
@@ -511,8 +515,8 @@ impl Waffle {
         let m = &view.lists.members;
         let title = if m.filter == MemberSearch::default() { "Recent members" } else { "Search results" };
         let body = match &m.rows {
-            Load::Loading if m.indexing => loading_line("Before searching, we need to index this server. Give us a bit.", cx),
-            Load::Loading => loading_line("Loading members…", cx),
+            Load::Loading if m.indexing => ui::col().gap_2().child(div().px_1().text_color(palette::muted(cx)).child("Before searching, we need to index this server. Give us a bit.")).child(loading_rows()).into_any_element(),
+            Load::Loading => loading_rows(),
             Load::Failed(error) => failed("Couldn't load members", error, cx),
             Load::Ready(_) => self.members_table(&guild_id, Gates { powers, bulk, manage_guild }, cx),
         };
@@ -586,8 +590,11 @@ impl Waffle {
         let now = Utc::now();
         let mut rows: Vec<AnyElement> = Vec::new();
         if shown.is_empty() {
-            let note = if m.more { "Loading members…" } else { "No members match this search." };
-            rows.push(ui::Table::row("ss-members-none", &[Col::Grow { weight: 1., min: 0. }], [div().text_color(palette::muted(cx)).child(note).into_any_element()], cx).into_any_element());
+            let cell = match m.more {
+                true => ui::Skeleton::rows("ss-members-more", 3, true).into_any_element(),
+                false => div().text_color(palette::muted(cx)).child("No members match this search.").into_any_element(),
+            };
+            rows.push(ui::Table::row("ss-members-none", &[Col::Grow { weight: 1., min: 0. }], [cell], cx).into_any_element());
         }
         for member in shown {
             let picked = m.selected.contains(&member.id);
@@ -678,19 +685,11 @@ impl Waffle {
             );
         }
         if powers.ban {
-            let ask = format!("ban-{id}");
-            let asking = self.asking(&ask);
-            let label = if asking { format!("Click again to ban {name}") } else { "Ban".into() };
             let (user, name) = (id.clone(), name.clone());
             rows.push(
-                row("ban", Glyph::Gavel, label, cx)
+                row("ban", Glyph::Gavel, "Ban".into(), cx)
                     .danger(cx)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.asking(&ask) {
-                            return this.ask(ask.clone(), cx);
-                        }
-                        this.member_ban(user.clone(), name.clone(), cx);
-                    }))
+                    .on_click(cx.listener(move |this, _, window, cx| this.ask_member_ban(user.clone(), name.clone(), window, cx)))
                     .into_any_element(),
             );
         }

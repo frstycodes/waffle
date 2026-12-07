@@ -303,7 +303,7 @@ impl Waffle {
             .h(px(size.1))
             .flex()
             .flex_col()
-            .squircle(RADIUS_MD)
+            .squircle(RADIUS_LG)
             .overflow_hidden()
             .bg(palette::surface(palette::Level::Raised, cx))
             .shadow(ui::shadow_pop(cx))

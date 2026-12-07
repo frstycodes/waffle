@@ -186,7 +186,7 @@ impl Waffle {
             ui::toggle_row("invite-activity", "Show your activity status", None, view.show_activity, window, cx).on_click(cx.listener(|this, _, _, cx| this.edit_invite(cx, |v| v.show_activity = !v.show_activity)))
         });
         let body = ui::col().px_3p5().pt_1().pb_3p5().gap_3().children(nickname).child(dms).children(activity);
-        let card = div().w_full().squircle(ui::RADIUS_MD).bg(palette::surface(palette::Level::Group, cx)).text_left().child(head).children(unfold("invite-settings-body", open, body, window, cx));
+        let card = div().w_full().squircle(ui::RADIUS_LG).bg(palette::surface(palette::Level::Group, cx)).text_left().child(head).children(unfold("invite-settings-body", open, body, window, cx));
         ui::col().w_full().pt_5().child(card)
     }
 }

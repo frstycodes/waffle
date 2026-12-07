@@ -470,7 +470,7 @@ impl Waffle {
         let tabs = ui::Tabs::new("profile-tabs").variant(ui::TabsVariant::Line).tabs(&[ui::Tab::new("Main Profile"), ui::Tab::new("Per-server Profiles")]).value(if editor.tab == ProfileTab::Main { 0 } else { 1 }).on_value_change(move |i, window, cx| this.update(cx, |this, cx| this.switch_profile_tab(if i == 0 { ProfileTab::Main } else { ProfileTab::Server }, window, cx)));
         let (groups, group): (Vec<AnyElement>, &'static str) = match (&editor.saved, &editor.load_error) {
             (_, Some(error)) => (vec![ui::Alert::new(Notice::Danger, Glyph::WarningCircle, "Couldn't load your profile", error.clone(), cx).into_any_element()], MAIN_GROUP),
-            (None, None) => (vec![ui::Card::new(cx).child(ui::Item::setting("pf-loading", false, cx).child(ui::settings_text("Loading your profile…", None::<&str>, cx))).into_any_element()], MAIN_GROUP),
+            (None, None) => (vec![ui::Card::new(cx).child(ui::Skeleton::rows("pf-loading", 3, false)).into_any_element()], MAIN_GROUP),
             (Some(_), None) if editor.tab == ProfileTab::Main => (self.main_profile_groups(editor, cx), MAIN_GROUP),
             (Some(_), None) => (self.server_profile_groups(editor, cx), SERVER_GROUP),
         };
@@ -633,7 +633,10 @@ impl Waffle {
         let open = editor.menu == Some(Menu::Server);
         let picker = self.profile_select("pf-server-select", Menu::Server, None, guild.name.clone(), &options, &guild.id, open, |id, this, window, cx| this.choose_profile_server(id, window, cx), cx);
         let Some(_) = editor.server_saved else {
-            let loading = ui::Card::new(cx).child(ui::Item::setting("pf-server-loading", false, cx).child(ui::settings_text(editor.error.clone().unwrap_or_else(|| "Loading your server profile…".to_owned()), None::<&str>, cx)));
+            let loading = match editor.error.clone() {
+                Some(error) => ui::Card::new(cx).child(ui::Item::setting("pf-server-loading", false, cx).child(ui::settings_text(error, None::<&str>, cx))),
+                None => ui::Card::new(cx).child(ui::Skeleton::rows("pf-server-loading", 3, false)),
+            };
             return vec![lede.into_any_element(), picker.into_any_element(), loading.into_any_element()];
         };
         let me = self.me.as_ref().map(|m| m.id.as_str()).unwrap_or_default();

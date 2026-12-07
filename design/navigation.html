@@ -215,8 +215,9 @@
           <div class="catgroup">
             <div class="cathead"><button class="cat" aria-expanded="true"><i class="ph-bold ph-caret-down"></i>Text</button><button class="cat-add" aria-label="Create channel in Text" title="Create channel"><i class="ph-bold ph-plus"></i></button></div>
             <div class="ch sel"><i class="ph ph-hash"></i><a class="nm" href="#" aria-current="page">general</a><span class="acts"><button aria-label="Invite to general" title="Invite people"><i class="ph ph-user-plus"></i></button><button aria-label="Edit general" title="Edit channel"><i class="ph ph-gear-six"></i></button></span></div>
-            <div class="ch thread unread"><a class="nm" href="#">Season 7 tier list</a></div>
+            <div class="ch thread unread"><a class="nm" href="#">Season 7 tier list, final final version, no really this time</a><span class="count" aria-label="1 mention">1</span></div>
             <div class="ch thread"><a class="nm" href="#">Snack rota</a></div>
+            <div class="ch thread muted"><a class="nm" href="#">Friday stream schedule</a></div>
             <div class="ch"><i class="ph ph-hash"></i><a class="nm" href="#">clips</a><span class="count" aria-label="2 mentions">2</span></div>
             <div class="ch"><i class="ph ph-chats"></i><a class="nm" href="#">help-forum</a></div>
             <div class="ch"><i class="ph ph-images"></i><a class="nm" href="#">screenshots</a></div>
@@ -281,7 +282,7 @@
         <div class="ch"><i class="ph ph-speaker-high"></i><a class="nm" href="#">Ranked grind</a><span class="meta"><span class="limit" aria-label="3 of 8 people">3/8</span></span></div><span class="note">Voice, user limit</span>
         <div class="ch"><i class="ph ph-hash"></i><a class="nm" href="#">staff-only</a><span class="meta" title="Private channel"><i class="ph ph-lock-simple" aria-label="Private"></i></span></div><span class="note">Private</span>
         <div class="ch"><i class="ph ph-hash"></i><a class="nm" href="#">horror-nights</a><span class="meta" title="Age-restricted"><i class="ph ph-shield-warning" aria-label="Age-restricted"></i></span></div><span class="note">Age-restricted</span>
-        <div class="chlist" style="padding: 0"><div class="ch"><i class="ph ph-hash"></i><a class="nm" href="#">general</a></div><div class="ch thread"><a class="nm" href="#">Season 7 tier list</a></div><div class="ch thread"><a class="nm" href="#">Snack rota</a></div></div><span class="note">Parent channel and its threads; one line runs down the threads and curves into the last</span>
+        <div class="chlist" style="padding: 0"><div class="ch"><i class="ph ph-hash"></i><a class="nm" href="#">general</a></div><div class="ch thread"><a class="nm" href="#">Season 7 tier list</a></div><div class="ch thread"><a class="nm" href="#">Snack rota</a></div></div><span class="note">Parent channel and its threads: no icon, the spine stands in for it, running down the threads and curving into the last. A thread row unreads, mentions and mutes like a channel.</span>
       </div></div>
 
       <h3>Channel states</h3>
@@ -612,9 +613,11 @@
   <div class="nd-frame chanbar"><div class="chanbar-in">
     <nav class="crumbs" aria-label="Location"><button class="crumb"><i class="ph ph-hash"></i><span>general</span></button><i class="ph ph-caret-right" aria-hidden="true"></i><button class="crumb here" aria-current="page"><i class="ph ph-chat-circle-text"></i><span>Season 7 tier list, final final version</span></button></nav>
     <div class="acts">
-      <button class="iconbtn" aria-label="Notifications muted" title="Notifications: muted"><i class="ph ph-bell-slash"></i></button>
+      <button class="iconbtn hide-narrow" aria-label="Threads" title="Threads"><i class="ph ph-chats-circle"></i></button>
+      <button class="iconbtn" aria-label="Notifications muted" title="Notification Settings"><i class="ph ph-bell-slash"></i></button>
       <button class="iconbtn hide-narrow" aria-label="Pinned messages" title="Pinned messages"><i class="ph ph-push-pin"></i></button>
-      <button class="iconbtn" aria-label="Thread members" title="Show thread members" aria-pressed="false"><i class="ph ph-users"></i></button>
+      <button class="iconbtn" aria-label="Thread members" title="Show Member List" aria-pressed="false"><i class="ph ph-users"></i></button>
+      <button class="iconbtn" aria-label="More" title="More" aria-haspopup="menu"><i class="ph-bold ph-dots-three"></i></button>
       <button class="iconbtn search-btn" aria-label="Search" title="Search"><i class="ph ph-magnifying-glass"></i></button>
       <label class="chansearch"><input placeholder="Search this thread" aria-label="Search this thread"><i class="ph ph-magnifying-glass"></i></label>
     </div>

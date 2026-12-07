@@ -15,7 +15,6 @@ use gpui_kit::{
     },
     ListOffset, div, img, linear_color_stop, linear_gradient, list, point, prelude::*, px,
 };
-use gpui_motion_kit::core::{Motion, Target};
 
 pub(crate) use crate::emphasis::emphasised;
 use crate::{
@@ -25,7 +24,6 @@ use crate::{
     icons::Glyph,
     layout::HEADER_HEIGHT,
     mascot::Mood,
-    motion,
     overlays::ComposerPicker,
     palette::{self, Level},
     settings::RoleStyle,
@@ -42,9 +40,13 @@ mod history;
 mod markdown;
 mod media;
 mod parts;
+mod roles;
 mod row;
+pub(crate) mod row_motion;
+mod side_feed;
 mod tables;
 
+pub(crate) use roles::{role_dot, role_marks};
 pub(crate) use tables::TableCache;
 
 pub(crate) use attachments::*;
@@ -110,26 +112,23 @@ impl Waffle {
             Some(blocker) => blocker,
             None => self.render_composer(window, cx).into_any_element(),
         };
-        let (inline, above) = self.place_header(header);
         let chat = ui::col().min_h_0()
             .relative()
             .flex_1()
             .h_full()
             .key_context("Chat")
             .on_action(cx.listener(Self::focus_search))
-            // The feed stops under the header, a hard edge. A DM's profile sits under the header instead of beside it.
-            .children(inline)
             // The feed stops above the composer and fades into the page there (feed_edge.rs).
             .child(self.feed_above_composer(body, cx).children(unread_bar).child(composer));
-        // The members column beside the feed runs to the window's top with a header of its own on the same line.
+        // The header spans the feed and the side panel; the panel sits under it, with no header of its own.
         let panel = self.slid_panel(window, cx);
         let drop_zone = self.drop_zone(&channel, cx);
-        main.children(above).child(ui::row().items_stretch().flex_1().min_h_0().child(chat.child(drop_zone)).children(panel))
+        main.child(header).child(ui::row().items_stretch().flex_1().min_h_0().child(chat.child(drop_zone)).children(panel))
     }
 
     // Where you are as breadcrumbs, the topic, then the channel's tools (design: navigation.html's chanbar).
     fn channel_header(&self, channel: &Channel, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let (strong, faint, selected) = (palette::strong(cx), palette::faint(cx), palette::selected(cx));
+        let (strong, faint) = (palette::strong(cx), palette::faint(cx));
         let parent = self.thread_parent(channel).map(|parent| {
             crumb("thread-parent", cx)
                 .child(Icon::new(Glyph::Hashtag).size(ui::ICON_SM))
@@ -137,44 +136,30 @@ impl Waffle {
                 .on_click(cx.listener(move |this, _, window, cx| this.open_channel(parent.clone(), window, cx)))
         });
         let lead = match channel.kind {
-            ChannelKind::Dm => ui::dm_face(&channel.face(), 24., palette::surface(Level::Page, cx)),
-            ChannelKind::Thread => Icon::new(Glyph::Thread).size(ui::ICON_XL).text_color(faint).into_any_element(),
-            _ if channel.raw_type == 5 => Icon::new(Glyph::Megaphone).size(ui::ICON_XL).text_color(faint).into_any_element(),
-            _ => Icon::new(Glyph::Hashtag).size(ui::ICON_XL).text_color(faint).into_any_element(),
+            ChannelKind::Dm => ui::dm_face(&channel.face(), ui::AVATAR_SM, palette::surface(Level::Page, cx)),
+            ChannelKind::Thread => Icon::new(Glyph::Thread).size(ui::ICON_MD).text_color(faint).into_any_element(),
+            _ if channel.raw_type == 5 => Icon::new(Glyph::Megaphone).size(ui::ICON_MD).text_color(faint).into_any_element(),
+            _ => Icon::new(Glyph::Hashtag).size(ui::ICON_MD).text_color(faint).into_any_element(),
         };
         let profile = channel.recipient.clone().filter(|_| channel.raw_type == 1);
         let here = ui::row()
             .id("header-here")
             .when_some(profile, |r, user| r.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.open_full_profile(user.clone(), crate::profile::FullTab::Activity, cx))))
-            .h_8()
+            .h_6()
             .px_1p5()
-            .gap_1p5()
-            .text_size(ui::TEXT_MD)
+            .gap_1()
+            .text_size(ui::TEXT_SM)
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(strong)
             .child(lead)
             .child(ui::truncating("header-channel-name", channel.name.clone()));
-        // Thread names are often whole sentences: the crumbs cap at 60% and truncate rather than push the tools off.
-        let crumbs = ui::row()
-            .flex_none()
-            .max_w(gpui_kit::relative(0.6))
-            .gap_0p5()
-            .when_some(parent, |c, parent| c.child(parent).child(Icon::new(Glyph::ChevronRight).size(ui::ICON_SM).text_color(faint)))
-            .child(here);
-        let topic = channel.topic.clone().map(|topic| div().flex_1().min_w_0().pl_3().border_l_1().border_color(palette::line_strong(cx)).text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child(ui::truncating("header-topic", topic)));
-        let threads = (channel.kind == ChannelKind::Text && self.guild_id.is_some()).then(|| {
-            let id = channel.id.clone();
-            ui::Button::new("threads-button").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Thread).tooltip_text("Threads")
-                .occlude()
-                .on_mouse_down(gpui_kit::MouseButton::Left, cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| this.open_threads_popout(id.clone(), e.position, cx)))
-        });
         // Mute and notification level for this channel, the same entries as its right-click menu; the bell
         // shows a slash while it's muted. Shift+click mutes or unmutes without the menu, as Discord's does.
         let bell = self.guild_id.clone().filter(|_| matches!(channel.kind, ChannelKind::Text | ChannelKind::Voice)).map(|guild_id| {
             let muted = self.guild_settings.get(&guild_id).is_some_and(|s| s.channel_muted(&channel.id));
             let (label, glyph) = if muted { ("Unmute or change notifications", Glyph::BellSlash) } else { ("Notification Settings", Glyph::Bell) };
             let open = channel.clone();
-            ui::Button::new("notify-button").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(label)
+            ui::Button::new("notify-button").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(label)
                 .occlude()
                 .on_mouse_down(gpui_kit::MouseButton::Left, cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| {
                     if e.modifiers.shift {
@@ -183,15 +168,24 @@ impl Waffle {
                     this.open_notify_menu(open.clone(), guild_id.clone(), e.position, cx)
                 }))
         });
-        let pins_x = self.pins_button_x.clone();
-        let pins = ui::Button::new("pins-button").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Pin).tooltip_text("Pinned Messages")
+        // Thread names are often whole sentences: the crumbs cap at 60% and truncate rather than push the tools off.
+        let crumbs = ui::row()
+            .flex_none()
+            .max_w(gpui_kit::relative(0.6))
+            .gap_0p5()
+            .when_some(parent, |c, parent| c.child(parent).child(Icon::new(Glyph::ChevronRight).size(ui::ICON_SM).text_color(faint)))
+            .child(here);
+        let topic = channel.topic.clone().map(|topic| div().flex_1().min_w_0().pl_3().border_l_1().border_color(palette::line_strong(cx)).text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child(ui::truncating("header-topic", topic)));
+        let threads = (crate::panel::has_threads(channel) && self.guild_id.is_some()).then(|| {
+            ui::Button::new("threads-button").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).icon(Glyph::Thread).tooltip_text("Threads")
+                .occlude()
+                .toggled(self.panel_showing(|p| matches!(p, crate::RightPanel::Threads)))
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_threads_panel(cx)))
+        });
+        let pins = ui::Button::new("pins-button").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).icon(Glyph::Pin).tooltip_text("Pinned Messages")
             .occlude()
-            .child(gpui_kit::canvas(move |bounds, _, _| pins_x.set(f32::from(bounds.center().x)), |_, _, _, _| {}).absolute().size_full())
-            .when(self.pins.is_some(), |b| b.bg(selected).text_color(strong))
-            .on_mouse_down(gpui_kit::MouseButton::Left, cx.listener(|this, e: &gpui_kit::MouseDownEvent, _, cx| {
-                this.popover_at = e.position;
-                this.open_pins(cx);
-            }));
+            .toggled(self.panel_showing(|p| matches!(p, crate::RightPanel::Pins)))
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_pins_panel(cx)));
         // Discord's two call buttons; hidden once we're in this DM's call (its window holds it), and while a
         // call goes on here without us (the Join pill takes their place).
         let join = self.dm_join_pill(channel, cx);
@@ -199,19 +193,22 @@ impl Waffle {
         let calls = can_call.then(|| {
             let (voice, video) = (channel.clone(), channel.clone());
             [
-                ui::Button::new("dm-voice-call").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Phone).tooltip_text("Start Voice Call").occlude().on_click(cx.listener(move |this, _, _, cx| this.start_dm_call(voice.clone(), false, cx))),
-                ui::Button::new("dm-video-call").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Video).tooltip_text("Start Video Call").occlude().on_click(cx.listener(move |this, _, _, cx| this.start_dm_call(video.clone(), true, cx))),
+                ui::Button::new("dm-voice-call").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).icon(Glyph::Phone).tooltip_text("Start Voice Call").occlude().on_click(cx.listener(move |this, _, _, cx| this.start_dm_call(voice.clone(), false, cx))),
+                ui::Button::new("dm-video-call").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).icon(Glyph::Video).tooltip_text("Start Video Call").occlude().on_click(cx.listener(move |this, _, _, cx| this.start_dm_call(video.clone(), true, cx))),
             ]
         });
         let add_members = (channel.kind == ChannelKind::Dm).then(|| {
             let tip = if channel.raw_type == 3 { "Add Members" } else { "Add Friends to DM" };
             let from = channel.clone();
-            ui::Button::new("dm-add-members").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::GroupPlus).tooltip_text(tip).occlude().on_click(cx.listener(move |this, _, window, cx| this.open_group_picker(Some(from.clone()), window, cx)))
+            ui::Button::new("dm-add-members").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).icon(Glyph::GroupPlus).tooltip_text(tip).occlude().on_click(cx.listener(move |this, _, window, cx| this.open_group_picker(Some(from.clone()), window, cx)))
         });
         let members = self.members_toggle(channel, cx);
-        let search = Some(self.channel_search(window, cx));
+        // Whether the header was wide enough for the open search when last drawn; measured by the bar below.
+        let roomy = window.use_keyed_state("header-roomy", cx, |_, _| true);
+        let search = Some(self.channel_search(*roomy.read(cx), window, cx));
         // Occludes, like the composer: the feed scrolls under the header and must not take its hover or clicks.
         let bar = ui::row()
+            .relative()
             .occlude()
             .h(px(HEADER_HEIGHT))
             .pl_2()
@@ -223,24 +220,42 @@ impl Waffle {
             // The topic stretches; without one, a spacer keeps the tools at the far end.
             .child(topic.unwrap_or_else(|| div().flex_1().min_w_0()))
             .child(ui::row().flex_none().gap_0p5().children(self.follow_button(channel, cx)).children(join).children(calls.into_iter().flatten()).children(threads).children(bell).child(pins).children(add_members).children(members).children(search))
-            // Clear of Windows' caption buttons wherever the header reaches the window's right edge: no side column,
-            // or a DM's profile card, which sits under the header rather than beside it.
-            .child(self.caption_clearance(!self.panel_shown() || self.header_over_profile()));
-        ui::col().flex_none().child(ui::hard_edge(|| false, cx).child(bar)).children(self.voice_notice_bar(cx))
+            // The header always reaches the window's right edge, over the side panel too.
+            // Only on Windows: an empty clearance would still take a gap and push the tools 8px off the panel's edge.
+            .children((self.caption_width() > 0.).then(|| self.caption_clearance(true)))
+            .child(self.header_room_probe(roomy, cx));
+        ui::col().flex_none().child(bar).children(self.voice_notice_bar(cx))
     }
 
-    // The header's search: one element that is a search button when closed and opens into the field, open
-    // while it has focus or a query. Its width and fill run both ways on a quick ease-out, but only on a change:
-    // present at mount, it simply is what it is.
-    fn channel_search(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        // Closed it's the search box's icon alone: 12px padding either side of the 16px glyph; open, room for filter chips.
-        const CLOSED: f32 = 40.;
-        const OPEN: f32 = 260.;
+    // The header's search: open while the header has room, else the search box's icon alone until focused or filled.
+    // Measures the header as it paints and redraws the main column only when the search's room flips.
+    fn header_room_probe(&self, roomy: gpui_kit::Entity<bool>, cx: &mut Context<Self>) -> impl IntoElement {
+        // Below this the open field would squeeze the channel name: the search folds to its icon.
+        const ROOM_FOR_SEARCH: f32 = 820.;
+        let this = cx.weak_entity();
+        gpui_kit::canvas(
+            move |bounds, _, cx| {
+                let fits = f32::from(bounds.size.width) >= ROOM_FOR_SEARCH;
+                if *roomy.read(cx) != fits {
+                    roomy.update(cx, |r, _| *r = fits);
+                    this.update(cx, |this, cx| this.redraw(crate::part::Column::Main, cx)).ok();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
+    }
+
+    fn channel_search(&self, roomy: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        // Closed it's the small box's icon alone: 10px padding either side of the 16px glyph.
+        const CLOSED: f32 = 36.;
+        const OPEN: f32 = 240.;
         // How far under the field the popover hangs.
         const SEARCH_POPOVER_TOP: f32 = 46.;
         let handle = self.search_input.read(cx).focus_handle(cx);
         let focused = handle.is_focused(window);
-        let open = focused || !self.search_input.read(cx).value().is_empty();
+        let open = roomy || focused || !self.search_input.read(cx).value().is_empty();
         // (open when last drawn, how many times it has changed): the count keys the animation, so one change
         // plays once and later frames keep its end state.
         let state = window.use_keyed_state("search-open-state", cx, |_, _| (open, 0usize));
@@ -259,8 +274,15 @@ impl Waffle {
             .flex_none()
             .occlude()
             .squircle(RADIUS_MD)
-            .child(ui::InputGroup::search_around("channel-search", Input::new(&self.search_input).token(move |token, _, cx| crate::search_menu::render_token(token, &avatars, cx)), &handle).quiet(!open))
+            .child(
+                ui::InputGroup::search_around("channel-search", Input::new(&self.search_input).text_size(ui::TEXT_SM).token(move |token, _, cx| crate::search_menu::render_token(token, &avatars, cx)), &handle)
+                    .size(ui::InputSize::Sm)
+                    .quiet(!open),
+            )
             .capture_key_down(cx.listener(Self::on_search_key))
+            // Before the field's own Tab, which indents nothing here and lets the window move focus on.
+            .capture_action(cx.listener(|this, _: &gpui_kit::component::input::IndentInline, window, cx| this.on_search_tab(window, cx)))
+            .capture_action(cx.listener(|_, _: &gpui_kit::component::input::OutdentInline, _, cx| cx.stop_propagation()))
             .when(!open, |d| {
                 d.cursor_pointer().hover(move |s| s.bg(hover)).on_click(cx.listener(move |this, _, window, cx| {
                     window.focus(&handle, cx);
@@ -403,22 +425,7 @@ impl Waffle {
                     .child(row)
                     .into_any_element(),
             };
-            let mut arrivals = arrivals.borrow_mut();
-            if !arrivals.fresh.contains(&message.id) {
-                return row;
-            }
-            // A new message pops up from the composer with a little bounce.
-            let frame = arrivals.motions.frame_one(
-                message.id.clone(),
-                Motion::new(Target::default()).initial(Target::default().y(8.).opacity(0.)).transition(motion::spring()),
-                window,
-                cx,
-            );
-            if !frame.is_animating() {
-                arrivals.fresh.remove(&message.id);
-                arrivals.motions.remove(&message.id);
-            }
-            frame.apply(div().w_full().child(row)).into_any_element()
+            row_motion::animate(row, message, &arrivals, &ctx.this, window, cx)
         }))
         .size_full()
         .pt(px(top + 12.))
@@ -474,6 +481,7 @@ impl Waffle {
             // In a server Discord keeps the role colour and draws only the style's font.
             style_ground: self.guild_id.is_none().then(|| palette::surface(palette::Level::Page, cx)),
             colors: tables.colors,
+            thread_faces: tables.thread_faces,
             mentions_me: tables.mentions_me,
             hidden_replies: tables.hidden_replies,
             channel_names: tables.channel_names,
@@ -499,7 +507,7 @@ impl Waffle {
             has_more,
             history_start: channel.and_then(|c| self.history_start(c, has_more, cx)),
             column,
-            quick_reactions: self.prefs.frequent_emojis(3, &["💯", "😆", "💖"]),
+            quick_reactions: self.prefs.frequent_usable_emojis(3, &["💯", "😆", "💖"], self.emoji_usable_here()),
             shift: self.shift_held,
             manage_messages: channel.is_some_and(|c| self.can_in(&c.id, crate::discord::perm::MANAGE_MESSAGES)),
             facts: crate::message_menu::Facts {
@@ -561,26 +569,13 @@ impl RowContext {
         (self.font_size * 1.45).round()
     }
 
-    fn role_marks(&self, user_id: &str) -> (Option<Hsla>, Option<Hsla>) {
+    pub(crate) fn role_marks(&self, user_id: &str) -> (Option<Hsla>, Option<Hsla>) {
         role_marks(self.role_style, self.colors.get(user_id).copied())
     }
 }
 
-// Role colors: the name's ink and the dot after it, as each style shows someone's role colour.
-pub(crate) fn role_marks(style: RoleStyle, color: Option<Hsla>) -> (Option<Hsla>, Option<Hsla>) {
-    match style {
-        RoleStyle::InNames => (color, None),
-        RoleStyle::NextToNames => (None, color),
-        RoleStyle::Hidden => (None, None),
-    }
-}
-
-// Not verified: Discord's dot size; 10px as in design/explore-settings.html.
-pub(crate) fn role_dot(color: Hsla) -> Div {
-    div().size_2p5().flex_none().rounded_full().bg(color)
-}
-
 pub(crate) struct RowContext {
+    pub(crate) thread_faces: Rc<HashMap<String, Vec<ui::Entry>>>,
     pub(crate) me: Option<User>,
     // Files going out with pending messages, by nonce, and their tile pictures.
     uploads: HashMap<String, crate::UploadJob>,

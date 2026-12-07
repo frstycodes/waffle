@@ -4,11 +4,11 @@
 // applies hands the key back with `cx.propagate()`.
 use gpui_kit::{
     AnyElement, App, Context, Div, FontWeight, InteractiveElement, IntoElement, KeyBinding, MouseButton, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
-    actions, component::Icon, div, point, px,
+    actions, component::Icon, div, px,
 };
 
 use crate::{
-    RightPanel, Waffle,
+    Waffle,
     discord::{Channel, ChannelKind},
     feed_keys::platform_combo,
     icons::Glyph,
@@ -340,19 +340,14 @@ impl Waffle {
         if self.chat_shown().is_none() {
             return;
         }
-        if self.pins.take().is_some() {
-            return cx.notify(); // lint-allow(global-notify): the pins popover is drawn by Overlays, which only redraws with the app
-        }
-        self.popover_at = point(px(self.pins_button_x.get()), Default::default());
-        self.open_pins(cx);
+        self.toggle_pins_panel(cx);
     }
 
     fn toggle_members(&mut self, _: &ToggleMembers, _: &mut Window, cx: &mut Context<Self>) {
         if self.chat_shown().is_none() || self.guild_id.is_none() {
             return;
         }
-        self.right_panel = if matches!(self.right_panel, RightPanel::Members) { RightPanel::Hidden } else { RightPanel::Members };
-        cx.notify(); // lint-allow(global-notify): the right panel's width is laid out by every column
+        self.toggle_members_panel(cx);
     }
 
     fn toggle_picker(&mut self, picker: ComposerPicker, window: &mut Window, cx: &mut Context<Self>) {

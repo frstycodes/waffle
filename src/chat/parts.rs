@@ -187,11 +187,7 @@ pub(crate) fn pin_line(message: &Message, ctx: &Rc<RowContext>, cx: &mut App) ->
     let s = s.part(jump).text(" to this channel. See all ");
     let this = ctx.this.clone();
     let pins = s.link("pinned messages").on_mouse_down(gpui_kit::MouseButton::Left, move |_, _, cx| { cx.stop_propagation();
-        this.update(cx, |this, cx| {
-            this.popover_at = gpui_kit::point(px(this.pins_button_x.get()), Pixels::ZERO);
-            this.open_pins(cx);
-        })
-        .ok();
+        this.update(cx, |this, cx| this.open_pins_panel(cx)).ok();
     });
     let sentence = s.part(pins).text(".");
     notice_line(&message.id, Glyph::Pin, palette::muted(cx), sentence, Some(format_stamp(&message.timestamp)), Vec::new(), cx)
@@ -304,41 +300,31 @@ pub(super) fn send_failure(message: &Message, ctx: &Rc<RowContext>, cx: &App) ->
 }
 
 // The card under the message that started a thread: its name and how many messages it holds.
+// Under a message that started a thread, as Slack draws it: who's in it and how many replies, quiet until hovered.
 pub(super) fn thread_card(thread: &Channel, ctx: &Rc<RowContext>, cx: &App) -> AnyElement {
-    let meta = thread.thread.as_ref();
-    let count = meta.map_or(0, |t| t.message_count);
-    let archived = meta.is_some_and(|t| t.archived);
+    let count = thread.thread.as_ref().map_or(0, |t| t.message_count);
+    let faces = ctx.thread_faces.get(&thread.id).cloned().unwrap_or_default();
     let (this, open) = (ctx.this.clone(), thread.clone());
-    let edge = palette::line_strong(cx);
-    let card = ui::pressable(div().id(SharedString::from(format!("thread-card-{}", thread.id))), 0.99)
-        .w_full()
-        .max_w(px(COLUMN))
-        .py_2p5()
-        .px_3()
-        .flex()
-        .items_center()
-        .gap_2()
-        .min_w_0()
-        .squircle(RADIUS_LG)
-        .bg(palette::surface(Level::Sidebar, cx))
-        .border_1()
-        .border_color(palette::line(cx))
-        .hover(move |s| s.border_color(edge))
-        .cursor_pointer()
-        .text_size(ui::TEXT_SM)
-        .child(ui::line(thread.name.clone()).font_weight(FontWeight::MEDIUM).text_color(if archived { palette::muted(cx) } else { palette::strong(cx) }))
-        .child(
-            ui::row()
-                .flex_none()
-                .gap_0p5()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(palette::muted(cx))
-                .child(format!("{count} {}", if count == 1 { "message" } else { "messages" }))
-                .child(Icon::new(Glyph::ChevronRight).size(ui::ICON_SM)),
-        )
-        .on_click(move |_, window, cx| { cx.stop_propagation();
-            this.update(cx, |this, cx| this.open_channel(open.clone(), window, cx)).ok();
-        })
-        .into_any_element();
-    div().pt(px(ACCESSORY_GAP)).child(card).into_any_element()
+    let ring = palette::surface(Level::Page, cx);
+    let people = (!faces.is_empty()).then(|| ui::AvatarGroup::listed(SharedString::from(format!("thread-faces-{}", thread.id)), "In this thread", faces, THREAD_FACES, ui::AVATAR_MD, ring, palette::surface(Level::Raised, cx), palette::muted(cx)));
+    let replies = match count {
+        0 => "No replies yet".to_owned(),
+        1 => "1 reply".to_owned(),
+        n => format!("{n} replies"),
+    };
+    let line = ui::Button::new(SharedString::from(format!("thread-card-{}", thread.id)))
+        .variant(ui::ButtonVariant::Ghost)
+        .size(ui::ButtonSize::Sm)
+        .tooltip_text(thread.name.clone())
+        .child(ui::row().gap_2().children(people).child(ui::line(replies).flex_none().text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(palette::link(cx))))
+        // lint-allow(raw-margin): optical, pulls the button out by its own 10px padding so the faces sit on the message's text edge and only the hover fill reaches past it
+        .ml_neg_2p5()
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            this.update(cx, |this, cx| this.open_thread_panel(open.clone(), window, cx)).ok();
+        });
+    ui::row().pt(px(ACCESSORY_GAP)).max_w(px(COLUMN)).child(line).into_any_element()
 }
+
+// Faces before the rest fold into "+n", as Slack's thread line.
+const THREAD_FACES: usize = 4;

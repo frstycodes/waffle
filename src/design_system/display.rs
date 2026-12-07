@@ -11,7 +11,11 @@ pub(super) fn badge_frames(cx: &App) -> Vec<Frame> {
 
 pub(super) fn count_badge_frames(cx: &App) -> Vec<Frame> {
     let marks = row().gap_4().child(ui::Badge::count(3)).child(ui::Badge::count(42)).child(ui::Badge::count(120)).child(ui::Badge::dot()).child(ui::number_mark(1, cx)).child(ui::number_mark(12, cx));
-    vec![variant("Count badge / Kind", "A count asks for you, so it takes the alert red. Without a number, an unread dot. Number marks number steps.", marks, cx)]
+    let rolling = row().gap_4().text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).child(ui::RollingNumber::new("ds-roll-9", 9)).child(ui::RollingNumber::new("ds-roll-129", 129)).child(ui::RollingNumber::new("ds-roll-1000", 1000));
+    vec![
+        variant("Count badge / Kind", "A count asks for you, so it takes the alert red. Without a number, an unread dot. Number marks number steps.", marks, cx),
+        variant("Rolling number", "A count whose changed digits roll in like iOS's, smeared while they move fast; a count changing again within 1.2s snaps.", rolling, cx),
+    ]
 }
 
 pub(super) fn role_toggle_frames(cx: &App) -> Vec<Frame> {
@@ -101,6 +105,10 @@ impl DesignSystem {
                     .when(block, |d| d.child(ui::Skeleton::new((id, 3usize)).radius(ui::RADIUS_LG).w(px(SKELETON_BLOCK.0)).h(px(SKELETON_BLOCK.1)))),
             )
         };
-        vec![variant("Skeleton / Shape", "Line, block and circle share one sweep that rests between passes.", ui::col().gap_3().child(skeleton_row("sk-a", (120., 0.72), false, cx)).child(skeleton_row("sk-b", (90., 0.48), true, cx)), cx)]
+        let lists = ui::row().items_start().gap_6().child(ui::col().w_64().child(ui::Skeleton::rows("sk-rows", 4, true))).child(ui::col().w_64().child(ui::Skeleton::tiles("sk-tiles", 6, 72.)));
+        vec![
+            variant("Skeleton / Shape", "Line, block and circle share one sweep that rests between passes.", ui::col().gap_3().child(skeleton_row("sk-a", (120., 0.72), false, cx)).child(skeleton_row("sk-b", (90., 0.48), true, cx)), cx),
+            variant("Skeleton / Rows and tiles", "A list or a grid loading, shaped like what lands. Never a Loading line.", lists, cx),
+        ]
     }
 }

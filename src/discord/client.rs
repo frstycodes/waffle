@@ -526,7 +526,16 @@ impl Client {
 
     /// Any REST call the menus make: moderation, relationships, notes. `body` None sends no JSON.
     pub async fn call(&self, method: crate::discord::Method, path: String, body: Option<Value>) -> Result<Value, String> {
+        self.call_with_reason(method, path, body, None).await
+    }
+
+    /// The same, with a moderation reason for the audit log, URI-encoded as Discord's client sends it.
+    pub async fn call_with_reason(&self, method: crate::discord::Method, path: String, body: Option<Value>, reason: Option<&str>) -> Result<Value, String> {
         let req = self.request(method, &path);
+        let req = match reason {
+            Some(reason) => req.header("X-Audit-Log-Reason", audit_reason(reason)),
+            None => req,
+        };
         let req = match body {
             Some(body) => req.json(&body),
             None => req,
@@ -668,4 +677,20 @@ impl Client {
 // message id or a save with `message_id`.
 pub(super) fn bookmark_ids(list: &Value) -> Vec<String> {
     list.as_array().into_iter().flatten().filter_map(|v| v.as_str().or_else(|| v["message_id"].as_str())).map(str::to_owned).collect()
+}
+
+// encodeURIComponent: everything but letters, digits and -_.!~*'() is escaped.
+const URI_COMPONENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'.').remove(b'!').remove(b'~').remove(b'*').remove(b'\'').remove(b'(').remove(b')');
+
+fn audit_reason(reason: &str) -> String {
+    percent_encoding::utf8_percent_encode(reason, URI_COMPONENT).to_string()
+}
+
+#[cfg(test)]
+mod audit_reason_tests {
+    #[test]
+    fn reasons_are_encoded_like_encode_uri_component() {
+        assert_eq!(super::audit_reason("Breaking server rules"), "Breaking%20server%20rules");
+        assert_eq!(super::audit_reason("spam (again)! café"), "spam%20(again)!%20caf%C3%A9");
+    }
 }

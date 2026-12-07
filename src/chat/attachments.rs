@@ -159,7 +159,7 @@ pub(super) fn reactions(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> Op
         reaction_pill(SharedString::from(format!("react-{}-{}", message.id, r.emoji.name)), r.me, cx)
             .px(px(REACTION_PAD))
             .child(emoji_face(&shown_emoji(&r.emoji, ctx.media.emoji), 20., 18.))
-            .child(r.count.to_string())
+            .child(ui::RollingNumber::new(SharedString::from(format!("react-count-{}-{}", message.id, r.emoji.name)), i64::from(r.count)))
             .on_hover(move |hovered, _, cx| {
                 if *hovered {
                     hover_this.update(cx, |this, cx| this.load_reactors(&hover_msg.channel_id, &hover_msg.id, &hover_emoji, cx)).ok();
@@ -285,6 +285,9 @@ pub(super) fn actions(message: &Message, mine: bool, ctx: &Rc<RowContext>, cx: &
         for quick in ctx.quick_reactions.iter().cloned() {
             let (this, msg, emoji) = (ctx.this.clone(), message.clone(), quick.clone());
             let face = emoji_face(&quick, 20., 18.);
+            let name = crate::message_menu::shortcode(&quick);
+            let reacted = message.reactions.iter().any(|r| r.me && r.emoji == quick);
+            let tip = if reacted { format!("Click to remove {name}") } else { format!("Click to react with {name}") };
             bar = bar.child(
                 ui::pressable(div().id(SharedString::from(format!("quick-{}-{}", message.id, quick.name))), 0.92)
                     .size_8()
@@ -295,7 +298,7 @@ pub(super) fn actions(message: &Message, mine: bool, ctx: &Rc<RowContext>, cx: &
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
                     .child(face)
-                    .tooltip(ui::Tooltip::text("Click to react"))
+                    .tooltip(ui::Tooltip::titled(name, tip))
                     .on_click(move |_, _, cx| { cx.stop_propagation();
                         this.update(cx, |this, cx| this.toggle_reaction(&msg, emoji.clone(), cx)).ok();
                     }),

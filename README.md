@@ -7,6 +7,91 @@ A lightweight Discord desktop client in Rust and [gpui](https://www.gpui.rs): me
 Personal project. `assets/discord/` holds Discord's own icons and fonts, kept for reference only: no build compiles
 them in, and none may (see `assets/discord/README.md`).
 
+## Feature parity
+
+The goal is 1:1 parity with Discord's desktop client. Screens are compared side by side with the official client
+and measured values come from its own CSS. [`PARITY.md`](PARITY.md) lists every gap with its effort, easy wins first; macOS is the most tested.
+
+| Area | State | Notes |
+|---|---|---|
+| Sign-in | Partial | QR code from the Discord mobile app, several accounts. No email and password yet. |
+| Servers and channels | Works | Rail with folders and drag reordering, categories, mute dimming, quick switcher, channel and server menus, create server and channel, invites, joining and onboarding. |
+| Messages | Works | Discord markdown, embeds, inline GIFs and video, stickers, polls, reactions, replies, forwards, system messages, search with filters. |
+| Composer | Works | Mention and emoji autocomplete, per-channel drafts, uploads by paste or drop, emoji, GIF and sticker pickers, app commands, send options. |
+| Threads and forums | Mostly works | Threads popout, thread menu, forum post list. Threads open in the main view, not Discord's split pane. |
+| DMs and calls | Mostly works | Friends, message requests, group DMs, DM calls. |
+| Voice, video and Go Live | Mostly works | Real audio, DAVE, push-to-talk, noise suppression, soundboard, stage channels, call view, PiP, Go Live. Native camera capture is an experiment. |
+| Members and profiles | Works | Role groups, nameplates, server nicknames and avatars, profile popout, status menu. |
+| Inbox and pins | Works | Unreads and Mentions, pinned messages as cards. |
+| Settings | Mostly works | Discord's settings layout with search, keybinds with a global keyboard hook, server and channel settings, Mod View. |
+| Notifications | Works | System notifications with Discord's rules, Dock badge, sound cues (macOS). |
+| Platforms | Partial | macOS (Apple silicon and Intel) and Windows builds with a built-in updater. No Linux build. |
+
+### Features
+
+**Servers and navigation**
+- Server rail with folders, unread and mention badges, and drag to reorder or to make a folder.
+- Channel list with categories, mute dimming, Hide Muted Channels, drafts marked with a pencil, resizable sidebar.
+- Drag channels to reorder or into a category, and drag people between voice channels.
+- Quick switcher (Ctrl/Cmd+K), Esc to mark read, Alt+↑/↓ between channels, Favorites.
+- Create a server or channel (stage included), invite dialogs, joining with rules screening and onboarding.
+- Announcement channels: publish, follow and the followed-source line. Scheduled events and the create event flow.
+- Right-click menus rebuilt from Discord's own: user, message, channel, voice channel, category, server, folder.
+
+**Messages and composer**
+- Discord markdown: headings, lists, quotes, subtext, masked links, spoilers, timestamps.
+- Embeds with Discord's card styling, link previews, components v2, bot buttons and selects, polls with live results.
+- GIFs, animated WebP and APNG stickers inline; H.264 video attachments with a player; image gallery and viewer.
+- Replies with the @ ON/OFF toggle, forwards to up to five places, reactions with Who Reacted, pins, Mark Unread.
+- System messages, blocked-message rows, compact mode, text-to-speech.
+- `:` emoji and `@` mention autocomplete, app commands with options, emoticons converted to emoji.
+- Per-channel drafts kept across restarts; uploads by picker, paste or drop; voice messages; send options.
+- Emoji, GIF and sticker pickers in one tabbed popover, with recents and server emoji.
+- Search with `from:`, `mentions:`, `has:`, `in:`, `before:`, `after:`, `during:`, `pinned:`, in servers and DMs.
+
+**Threads and forums**
+- Thread chips under messages, joined threads nested under their channel, the Threads popout and thread menu.
+- Forum and media channels: post list, New Post, open a post as a thread.
+
+**DMs and calls**
+- Friends page (Online, All, Pending, Blocked), Add Friend, Active Now, message requests.
+- Group DMs: start, edit, leave and mention; DM and group calls with camera.
+
+**Voice, video and Go Live**
+- Real voice with DAVE end-to-end encryption, Discord's connection stages and the connection details popout.
+- Push-to-talk, voice activity, noise suppression, echo cancellation, input profiles, mic test, per-user volume.
+- Call view with Discord's tile order, speaking rings, side chat, popout window and a stacked picture-in-picture.
+- Go Live of a screen, app or window, stream previews on tiles and LIVE rows, Watch Stream.
+- Soundboard with emoji effects, stage channels (audience, speakers, requests, end stage), voice channel status.
+- Activities in a call; the in-game overlay with voice roster and chat toasts.
+
+**Members and profiles**
+- Member list with role groups, owner crown, nameplates, server nicknames and avatars.
+- Profile popout and full profile: effects, frames, themes, server tag, roles, mutual friends and servers, notes.
+- Profile editor for your account and per server; status menu with timed presence and custom status.
+- Activity status from the games you run, and other people's activities on profiles and member rows.
+
+**Inbox, moderation and notifications**
+- Inbox with Unreads, Mentions (with filter chips) and Saved.
+- Mod View, report flows, server settings (roles, members, permissions, audit log), channel settings with overwrites.
+- System notifications with Discord's rules (DND, muted servers and channels, levels), Dock badge, sound cues.
+
+**Settings and desktop**
+- Discord's settings layout with every setting searchable.
+- Appearance: Light, Dark and Midnight, fonts, app icon, sidebar material, UI density, zoom.
+- Accessibility: high contrast, saturation, reduced motion, text size, message spacing, link underlines.
+- Global keybinds through a keyboard hook, so held combos and bare keys work while other apps have focus.
+- Several accounts, a crash log, a framerate counter, and a built-in updater.
+
+### Known gaps
+- Sign-in is QR only. Password, email, phone and 2FA changes link to discord.com.
+- Lottie animations (most of Discord's own sticker packs, some effects) don't play: there is no Lottie player.
+- Videos other than H.264 open in the browser.
+- Threads open in the main view, not in Discord's split pane beside the channel.
+- Native camera capture (virtual cameras such as OBS) is an experiment, off by default.
+- No Linux build; Windows is less tested than macOS.
+- Nitro, Shop, Server Boosts and purchases aren't built.
+
 ## Build
 
 Rust stable (pinned by `rust-toolchain.toml`).
@@ -53,4 +138,4 @@ Running copies older than the tag download theirs on next launch and restart int
 
 - `src/` app: `main.rs` state, `layout.rs` frame, `sidebar.rs`, `chat.rs`, `panel.rs`, `call.rs`, `settings.rs`
 - `src/voice/` voice, video and Go Live engine
-- `PARITY.md` what matches Discord and what doesn't yet
+- `PARITY.md` what matches Discord, what doesn't, and what to build next
