@@ -398,6 +398,12 @@ impl Waffle {
         if self.on_command_key(command_key, cx) {
             return cx.stop_propagation();
         }
+        let modifiers = event.keystroke.modifiers;
+        let secondary = if cfg!(target_os = "macos") { modifiers.platform } else { modifiers.control };
+        if let Some(mark) = crate::composer::format_mark(key).filter(|_| secondary && !modifiers.alt && !modifiers.shift) {
+            self.format_composer(mark, window, cx);
+            return cx.stop_propagation();
+        }
         if self.autocomplete.is_some() {
             match key {
                 "up" => self.move_suggestion(-1, cx),

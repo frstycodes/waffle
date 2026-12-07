@@ -196,4 +196,82 @@ impl Waffle {
             }
         }
     }
+    // Wraps the selection in `mark`, or lifts it off; with no selection it opens a pair around the caret.
+    // Like Discord, it does nothing in an empty box.
+    pub(crate) fn format_composer(&mut self, mark: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer.update(cx, |state, cx| {
+            let text = state.value();
+            if text.is_empty() {
+                return;
+            }
+            let MarkEdits { edits, selection } = toggle_mark(&text, state.selected_range(), mark);
+            for (range, with) in edits {
+                state.set_selected_range(range, cx);
+                state.replace(with, window, cx);
+            }
+            state.set_selected_range(selection, cx);
+        });
+    }
+}
+
+// Discord's ⌘/Ctrl+B, I and U toggle these marks around the selection.
+pub(crate) fn format_mark(key: &str) -> Option<&'static str> {
+    match key {
+        "b" => Some("**"),
+        "i" => Some("*"),
+        "u" => Some("__"),
+        _ => None,
+    }
+}
+
+// The edits that toggle `mark` around `selection`, last first so each leaves the ones before it in place,
+// and where the selection lands. A mark touching the same character (the `*` inside `**`) isn't this mark.
+struct MarkEdits {
+    edits: Vec<(std::ops::Range<usize>, &'static str)>,
+    selection: std::ops::Range<usize>,
+}
+
+fn toggle_mark(text: &str, selection: std::ops::Range<usize>, mark: &'static str) -> MarkEdits {
+    let (start, end) = (selection.start, selection.end);
+    let lead = mark.chars().next();
+    let width = mark.len();
+    let marked_before = |at: usize| text[..at].strip_suffix(mark).is_some_and(|rest| rest.chars().next_back() != lead);
+    let marked_after = |at: usize| text[at..].strip_prefix(mark).is_some_and(|rest| rest.chars().next() != lead);
+    if marked_before(start) && marked_after(end) {
+        return MarkEdits { edits: vec![(end..end + width, ""), (start - width..start, "")], selection: start - width..end - width };
+    }
+    if end - start >= 2 * width && marked_after(start) && marked_before(end) {
+        return MarkEdits { edits: vec![(end - width..end, ""), (start..start + width, "")], selection: start..end - 2 * width };
+    }
+    MarkEdits { edits: vec![(end..end, mark), (start..start, mark)], selection: start + width..end + width }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn apply(text: &str, selection: std::ops::Range<usize>, mark: &'static str) -> (String, String) {
+        let MarkEdits { edits, selection } = toggle_mark(text, selection, mark);
+        let mut out = text.to_owned();
+        for (range, with) in edits {
+            out.replace_range(range, with);
+        }
+        let picked = out[selection].to_owned();
+        (out, picked)
+    }
+
+    #[test]
+    fn marks_wrap_the_selection_and_lift_off_again() {
+        assert_eq!(apply("say hi now", 4..6, "**"), ("say **hi** now".into(), "hi".into()));
+        assert_eq!(apply("say **hi** now", 6..8, "**"), ("say hi now".into(), "hi".into()));
+        assert_eq!(apply("say **hi** now", 4..10, "**"), ("say hi now".into(), "hi".into()));
+        assert_eq!(apply("hi", 1..1, "__"), ("h____i".into(), "".into()));
+        assert_eq!(apply("h____i", 3..3, "__"), ("hi".into(), "".into()));
+    }
+
+    #[test]
+    fn italics_inside_bold_is_not_the_bold_mark() {
+        assert_eq!(apply("**hi**", 2..4, "*"), ("***hi***".into(), "hi".into()));
+        assert_eq!(apply("*hi*", 1..3, "*"), ("hi".into(), "hi".into()));
+    }
 }
