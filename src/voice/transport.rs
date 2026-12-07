@@ -429,10 +429,19 @@ impl Pings {
         }
     }
 
-    pub(super) fn stats(&self) -> (u32, u32, Vec<u32>) {
+    pub(super) fn stats(&self) -> (u32, u32, u32, Vec<u32>) {
         let last = self.0.back().copied().unwrap_or(0);
-        (last, median(self.0.iter().copied()), self.0.iter().copied().collect())
+        (last, median(self.0.iter().copied()), mean(self.0.iter().copied()), self.0.iter().copied().collect())
     }
+}
+
+// The arithmetic mean, rounded like Discord's `toFixed(0)`: its connection card's "Average ping".
+pub(super) fn mean(values: impl Iterator<Item = u32>) -> u32 {
+    let (sum, count) = values.fold((0u64, 0u64), |(sum, count), v| (sum + v as u64, count + 1));
+    if count == 0 {
+        return 0;
+    }
+    (sum as f64 / count as f64).round() as u32
 }
 
 pub(super) fn median(values: impl Iterator<Item = u32>) -> u32 {
@@ -562,7 +571,7 @@ async fn connection(
                 }
             },
             _ = stats_tick.tick(), if is_voice && media.is_some() => {
-                (stats.ping_ms, stats.median_ping_ms, stats.last_pings) = pings.stats();
+                (stats.ping_ms, stats.median_ping_ms, stats.average_ping_ms, stats.last_pings) = pings.stats();
                 stats.outbound_loss_pct = loss.push(counters.outbound_loss());
                 stats.dave = dave.e2ee().load(Ordering::Relaxed);
                 let playout = shared.mixer.playout_stats();

@@ -242,6 +242,7 @@ pub(super) fn demo_call_in(waffle: &mut Waffle, channel_id: &str) {
     let stats = crate::voice::Stats {
         ping_ms: 42,
         median_ping_ms: 47,
+        average_ping_ms: 52,
         last_pings: vec![44, 51, 47, 40, 62, 45, 43, 48, 120, 52, 46, 44, 41, 47, 50, 42],
         outbound_loss_pct: Some(0.4),
         playout_delay_ms: Some(60),
