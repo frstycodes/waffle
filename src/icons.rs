@@ -59,7 +59,8 @@ const GLYPHS: [(&str, &[u8]); 171] = [
     ("icons/crown.svg", include_bytes!("../assets/icons/reicon/crown.svg")),
     ("icons/id.svg", include_bytes!("../assets/icons/reicon/user-id.svg")),
     ("icons/more.svg", include_bytes!("../assets/icons/reicon/more-h.svg")),
-    ("icons/thread.svg", include_bytes!("../assets/icons/reicon/messages3.svg")),
+    // Discord's own thread mark: Reicon's chat bubbles read as DMs.
+    ("icons/thread.svg", include_bytes!("../assets/icons/thread.svg")),
     ("icons/forum.svg", include_bytes!("../assets/icons/reicon/messages2.svg")),
     ("icons/soundboard.svg", include_bytes!("../assets/icons/reicon/music-square.svg")),
     ("icons/activities.svg", include_bytes!("../assets/icons/reicon/rocket.svg")),

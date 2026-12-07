@@ -71,7 +71,7 @@ pages! {
     Dialog, Overlays, "Dialog", "A card on the raised surface with a header, body and footer.", [("Width", "360 · 440 · 560"), ("Header", "Title · Subtitle · Lead · Close")];
     Popover, Overlays, "Popover", "A floating surface for anything: ringed, shadowed, never behind the pointer.", [("Kind", "Surface · Panel · Floating bar")];
     HoverCard, Overlays, "Hover card", "A list that opens on hover and stays while the pointer is on it.", [("Kind", "Overflow list · Roll")];
-    Tooltip, Overlays, "Tooltip", "A one-line label that follows the pointer to a control.", [("Content", "Text · Text with keys")];
+    Tooltip, Overlays, "Tooltip", "A one-line label that follows the pointer to a control.", [("Content", "Text · Text with keys"), ("Title", "Bold title over text")];
     DropdownMenu, Overlays, "Dropdown menu", "A floating surface of rows; the danger row stands apart.", [("Row", "Plain · Icon · Check · Radio · Danger"), ("Kind", "Menu · Context menu")];
 
     RoleChip, WaffleOwn, "Role chip", "A role: its colour as a dot, the capsule lightly tinted.", [("Kind", "Chip · Removable chip · Pill")];

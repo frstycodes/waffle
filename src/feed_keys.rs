@@ -9,12 +9,17 @@ const SECONDARY: &str = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
 impl Waffle {
     pub(crate) fn focus_message(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.focused_message = Some(id);
-        window.focus(&self.feed_focus, cx);
+        let focus = match self.focused().and_then(|(_, _, thread)| thread) {
+            Some(_) => self.thread_pane().map(|p| p.focus.clone()),
+            None => None,
+        };
+        window.focus(focus.as_ref().unwrap_or(&self.feed_focus), cx);
         self.redraw(Column::Main, cx);
+        self.redraw(Column::Panel, cx);
     }
 
     pub(crate) fn on_feed_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((ix, message)) = self.focused() else { return };
+        let Some((ix, message, thread)) = self.focused() else { return };
         let keystroke = &event.keystroke;
         let combo = combo(keystroke);
         // A confirm is up: keys go to it at the root (its own key, Esc), not to the message.
@@ -22,13 +27,13 @@ impl Waffle {
             return;
         }
         match combo.as_str() {
-            "up" | "down" => self.step_focus(ix, combo == "down", cx),
-            "escape" => self.leave_feed(None, window, cx),
+            "up" | "down" => self.step_focus(ix, thread.as_deref(), combo == "down", cx),
+            "escape" => self.leave_feed(None, thread.is_some(), window, cx),
             _ => match MessageAction::for_combo(&combo) {
                 Some(action) if action.allowed(&message, &self.message_facts(&message)) => self.run_message_action(action, &message, keystroke.modifiers.shift, window, cx),
                 Some(_) => {}
                 None => match typed(keystroke) {
-                    Some(text) => self.leave_feed(Some(text), window, cx),
+                    Some(text) => self.leave_feed(Some(text), thread.is_some(), window, cx),
                     None => return,
                 },
             },
@@ -44,24 +49,34 @@ impl Waffle {
         self.redraw(Column::Main, cx);
     }
 
-    fn focused(&self) -> Option<(usize, Message)> {
+    // The focused message, its place in its feed, and the thread it's in when that's the pane's.
+    fn focused(&self) -> Option<(usize, Message, Option<String>)> {
         let id = self.focused_message.as_ref()?;
-        let messages = &self.feeds.get(&self.channel.as_ref()?.id)?.messages;
-        let ix = messages.iter().position(|m| &m.id == id)?;
-        Some((ix, messages[ix].clone()))
+        let thread = self.thread_pane().map(|p| p.thread.id.clone());
+        [self.channel.as_ref().map(|c| c.id.clone()), thread.clone()].into_iter().flatten().find_map(|feed| {
+            let messages = &self.feeds.get(&feed)?.messages;
+            let ix = messages.iter().position(|m| &m.id == id)?;
+            Some((ix, messages[ix].clone(), thread.clone().filter(|t| *t == feed)))
+        })
     }
 
-    fn step_focus(&mut self, ix: usize, down: bool, cx: &mut Context<Self>) {
-        let Some(messages) = self.channel.as_ref().and_then(|c| self.feeds.get(&c.id)).map(|f| f.messages.clone()) else { return };
+    fn step_focus(&mut self, ix: usize, thread: Option<&str>, down: bool, cx: &mut Context<Self>) {
+        let feed = thread.map(str::to_owned).or_else(|| self.channel.as_ref().map(|c| c.id.clone()));
+        let Some(messages) = feed.and_then(|id| self.feeds.get(&id)).map(|f| f.messages.clone()) else { return };
         let Some(next) = step(ix, messages.len(), down) else { return };
         self.focused_message = Some(messages[next].id.clone());
-        self.list.scroll_to_reveal_item(next);
+        match (thread, self.thread_pane()) {
+            (Some(_), Some(pane)) => pane.list.scroll_to_reveal_item(next),
+            _ => self.list.scroll_to_reveal_item(next),
+        }
         self.redraw(Column::Main, cx);
+        self.redraw(Column::Panel, cx);
     }
 
-    // Back to the composer, carrying the key that started typing.
-    fn leave_feed(&mut self, text: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    // Back to the composer of the feed the focus was in, carrying the key that started typing.
+    fn leave_feed(&mut self, text: Option<String>, thread: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.focused_message = None;
+        self.use_compose(thread, cx);
         self.composer.update(cx, |state, cx| {
             state.focus(window, cx);
             if let Some(text) = text {
@@ -69,6 +84,7 @@ impl Waffle {
             }
         });
         self.redraw(Column::Main, cx);
+        self.redraw(Column::Panel, cx);
     }
 }
 

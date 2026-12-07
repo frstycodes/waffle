@@ -159,7 +159,8 @@ impl Waffle {
         let now = chrono::Utc::now().timestamp_millis();
         let cards: Vec<AnyElement> = entries.iter().take(shown).filter_map(|entry| self.feed_card(entry, now, window, cx)).collect();
         self.activity_feed.impressions.record(entries.iter().take(shown).map(|e| e.id.as_str()), now);
-        Some(ui::col().gap_0p5().child(head).child(ui::col().gap_2().children(cards)))
+        // One gap between the head and the cards and between the cards.
+        Some(ui::col().gap_2().child(head).children(cards))
     }
 
     fn feed_card(&self, entry: &FeedEntry, now: i64, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {

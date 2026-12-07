@@ -146,8 +146,10 @@ pub(crate) fn channel_glyph(channel: &Channel) -> Icon {
 }
 
 // The channel's name; a live stage's topic is its second line, as Discord's.
-pub(super) fn channel_label(channel: &Channel, topic: Option<String>, cx: &App) -> AnyElement {
-    let name = ui::truncating(format!("channel-name-{}", channel.id), channel.name.clone()).flex_1();
+pub(super) fn channel_label(channel: &Channel, topic: Option<String>, toggle: Option<AnyElement>, cx: &App) -> AnyElement {
+    let name = ui::truncating(format!("channel-name-{}", channel.id), channel.name.clone());
+    // The threads' chevron sits right after the name, the rest of the row stays the name's.
+    let name = ui::row().flex_1().gap_0p5().child(name).children(toggle);
     let Some(topic) = topic else { return name.into_any_element() };
     let topic = ui::line(topic).text_size(ui::TEXT_XS).line_height(ui::LINE_XS).font_weight(FontWeight::NORMAL).text_color(palette::muted(cx));
     ui::col().min_h_0().flex_1().child(name).child(topic).into_any_element()
@@ -353,7 +355,8 @@ impl Waffle {
                     .pb_2()
                     .gap(px(row_gap()))
                     .children(rows)
-,
+                    // A person let go of in the gap beside a voice channel's rows lands on the channel those rows hold.
+                    .on_drop(cx.listener(|this, drag: &crate::drag::VoiceDrag, _, cx| this.drop_on_held_voice(drag, cx))),
                 &self.channels_scroll,
             ))
             .child(banner)
@@ -525,7 +528,7 @@ impl Waffle {
                         (false, true) => palette::muted(cx),
                         (false, false) => faint,
                     }))
-                    .child(channel_label(channel, topic.clone(), cx))
+                    .child(channel_label(channel, topic.clone(), self.threads_toggle(channel, guild, cx), cx))
                     .children(elapsed)
                     .children(meta.filter(|_| !actions_shown).map(|icon| ui::row().items_stretch().flex_none().text_color(faint).child(icon)))
                     .when(actions_shown, |r| r.child(self.row_actions(channel, guild, cx)))
@@ -696,47 +699,5 @@ impl Waffle {
         }
         let name = &channels.iter().find(|c| c.id == to)?.name;
         Some(format!("Move to {name}").into())
-    }
-
-    // The threads you've joined (and the one you have open), hung under their channel on a hairline
-    // tree: each draws its branch from the row above, and all but the last carry the trunk on.
-    pub(super) fn thread_rows(&self, channel: &Channel, guild: &Guild, cx: &mut Context<Self>) -> Vec<ChannelRow> {
-        let open = self.channel.as_ref().map(|c| c.id.clone());
-        let threads: Vec<&Channel> = guild
-            .threads
-            .iter()
-            .filter(|t| t.parent_id.as_ref() == Some(&channel.id))
-            .filter(|t| open.as_ref() == Some(&t.id) || t.thread.as_ref().is_some_and(|m| m.joined && !m.archived))
-            .collect();
-        let count = threads.len();
-        let line = match crate::material::active() {
-            true => palette::faint(cx).opacity(0.5),
-            false => ui::mix(palette::faint(cx), palette::surface(palette::Level::Sidebar, cx), 0.5),
-        };
-        threads
-            .into_iter()
-            .enumerate()
-            .map(|(i, thread)| {
-                let selected = open.as_ref() == Some(&thread.id);
-                let unread = self.unread(&thread.id);
-                let target = thread.clone();
-                let (menu_thread, guild_id) = (thread.clone(), guild.id.clone());
-                // The first branch starts just below its parent, never touching the parent's fill.
-                let gap = if i == 0 { -4. } else { row_gap() };
-                // lint-allow(custom-mark): ui::Separator draws straight rules; this is an elbow that joins the thread to its channel.
-                let branch = div().absolute().left_4().top(px(-gap)).w_3().h(px(THREAD_HEIGHT / 2. + gap)).border_l(px(THICK_LINE)).border_b(px(THICK_LINE)).rounded_bl_lg().border_color(line);
-                let trunk = (i + 1 < count).then(|| div().absolute().left_4().top(px(THREAD_HEIGHT / 2. - 8.)).bottom_0().w(px(THICK_LINE)).bg(line));
-                let state = RowState { selected, unread, muted: false, strong: false };
-                let row = channel_row(SharedString::from(format!("thread-{}", thread.id)), format!("thread-{}", thread.id).into(), state, cx)
-                    .h(px(THREAD_HEIGHT))
-                    .pl(px(THREAD_INDENT))
-                    .child(branch)
-                    .children(trunk)
-                    .child(ui::truncating(format!("thread-name-{}", thread.id), thread.name.clone()).flex_1())
-                    .on_click(cx.listener(move |this, _, window, cx| this.open_channel(target.clone(), window, cx)))
-                    .on_mouse_down(gpui_kit::MouseButton::Right, cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| this.open_thread_menu(menu_thread.clone(), guild_id.clone(), e.position, cx)));
-                ChannelRow { keep: selected || unread, element: row.into_any_element() }
-            })
-            .collect()
     }
 }

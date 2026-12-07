@@ -100,8 +100,10 @@ pub fn view(on_back: impl Fn(&mut Window, &mut App) + 'static, window: &mut Wind
 fn build(page: Page, on_back: Option<Back>, window: &mut Window, cx: &mut App) -> Entity<DesignSystem> {
     let fields = Fields::new(window, cx);
     let pip_stack = pip_stack::PipStacks::new(cx);
+    let bans = dialogs::ban_previews(window, cx);
     cx.new(|_| DesignSystem {
         pip_stack,
+        bans,
         page,
         view: None,
         flow: Default::default(),
@@ -170,6 +172,8 @@ pub struct DesignSystem {
     on_back: Option<Back>,
     fields: Fields,
     pip_stack: pip_stack::PipStacks,
+    // Dialogs: the ban confirm's form in its three states.
+    bans: [Entity<crate::ban::BanDialog>; 3],
     // Buttons
     muted: bool,
     members: bool,

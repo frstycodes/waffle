@@ -222,7 +222,8 @@ impl Waffle {
 pub(crate) fn row(messages: &[Message], ix: usize, ctx: &Rc<RowContext>, cx: &mut App) -> AnyElement {
     let message = &messages[ix];
     let drawn = message.call.is_some() || message.pin_notice || !matches!(shape(message), Shape::Message | Shape::Hidden);
-    if !drawn || (shape(message) == Shape::Line && matches!(join_fold(messages, ix), Fold::Tail)) {
+    let tail = matches!(join_fold(messages, ix), Fold::Tail) || matches!(thread_fold(messages, ix), Fold::Tail);
+    if !drawn || (shape(message) == Shape::Line && tail) {
         return nothing();
     }
     // Discord groups a run of system messages: the gap comes before the first only.
@@ -244,6 +245,11 @@ fn notice(messages: &[Message], ix: usize, ctx: &Rc<RowContext>, cx: &mut App) -
         Shape::Message | Shape::Hidden => nothing(),
         Shape::AutoMod => automod_row(message, ctx, cx),
         Shape::ThreadStarter => starter_row(message, ctx, cx),
+        Shape::Line if message.kind == 18 => match thread_fold(messages, ix) {
+            Fold::Tail => nothing(),
+            Fold::Head(len) => thread_run_line(&messages[ix..ix + len], ctx, cx),
+            Fold::None => line(message, ctx, cx),
+        },
         Shape::Line => match join_fold(messages, ix) {
             Fold::Tail => nothing(),
             Fold::Head(len) => fold_line(&messages[ix..ix + len], ctx, cx),
@@ -283,7 +289,8 @@ impl Sentence {
     // Their name, opening their profile.
     pub(crate) fn name(self, user: &User, ctx: &Rc<RowContext>) -> Self {
         let id = self.id("name");
-        let name = chat::profile_trigger(id, user, ctx).font_weight(FontWeight::SEMIBOLD).text_color(self.strong).hover(|s| s.underline()).child(ctx.name_of(user));
+        let ink = ctx.role_marks(&user.id).0.unwrap_or(self.strong);
+        let name = chat::profile_trigger(id, user, ctx).font_weight(FontWeight::SEMIBOLD).text_color(ink).hover(|s| s.underline()).child(ctx.name_of(user));
         self.part(name)
     }
 
@@ -411,26 +418,59 @@ fn boost_sentence(message: &Message, s: Sentence, facts: &Facts) -> Sentence {
 }
 
 fn thread_sentence(message: &Message, s: Sentence, ctx: &Rc<RowContext>) -> Sentence {
+    let s = thread_name(message, s.text(" started a thread: "), ctx);
+    see_all_threads(s, ctx)
+}
+
+// A thread notice's name, opening the thread beside the channel.
+// GAP: a thread this client hasn't seen yet shows its name without opening; Discord loads it first.
+fn thread_name(message: &Message, s: Sentence, ctx: &Rc<RowContext>) -> Sentence {
     let thread = message.reference_channel.as_ref().and_then(|id| ctx.notices.threads.get(id)).cloned();
     let name = thread.as_ref().map_or_else(|| message.content.clone(), |t| t.name.clone());
-    let s = s.text(" started a thread: ");
-    // GAP: a thread this client hasn't seen yet shows its name without opening; Discord loads it first.
-    let s = match thread {
+    match thread {
         Some(thread) => {
             let this = ctx.this();
             let link = s.link(name).on_click(move |_, window, cx| {
                 cx.stop_propagation();
-                this.update(cx, |this, cx| this.open_channel(thread.clone(), window, cx)).ok();
+                this.update(cx, |this, cx| this.open_thread_panel(thread.clone(), window, cx)).ok();
             });
             s.part(link)
         }
         None => s.strong(&name),
-    };
-    let (this, parent) = (ctx.this(), message.channel_id.clone());
-    let threads = s.link("threads").on_click(move |event, _, cx| {
+    }
+}
+
+// Threads one person started back to back, in one line: "Name started 3 threads: A, B and C."
+fn thread_run_line(run: &[Message], ctx: &Rc<RowContext>, cx: &mut App) -> AnyElement {
+    let first = &run[0];
+    let mut s = Sentence::new(&first.id, cx).name(&first.author, ctx).text(&format!(" started {} threads: ", run.len()));
+    for (i, message) in run.iter().enumerate() {
+        s = thread_name(message, s, ctx);
+        match run.len() - i {
+            1 => {}
+            2 => s = s.text(" and "),
+            _ => s = s.text(", "),
+        }
+    }
+    let stamp = Some(chat::format_stamp(&run[run.len() - 1].timestamp));
+    notice_line(&first.id, Glyph::Thread, palette::muted(cx), see_all_threads(s, ctx), stamp, Vec::new(), cx)
+}
+
+// Where `ix` sits in a run of thread notices by one author: the run's first draws them all.
+fn thread_fold(messages: &[Message], ix: usize) -> Fold {
+    let same = |a: &Message, b: &Message| a.kind == 18 && b.kind == 18 && a.author.id == b.author.id;
+    if ix > 0 && same(&messages[ix - 1], &messages[ix]) {
+        return Fold::Tail;
+    }
+    let len = 1 + messages[ix..].windows(2).take_while(|w| same(&w[0], &w[1])).count();
+    if len < 2 { Fold::None } else { Fold::Head(len) }
+}
+
+fn see_all_threads(s: Sentence, ctx: &Rc<RowContext>) -> Sentence {
+    let this = ctx.this();
+    let threads = s.link("threads").on_click(move |_, _, cx| {
         cx.stop_propagation();
-        let at = event.position();
-        this.update(cx, |this, cx| this.open_threads_popout(parent.clone(), at, cx)).ok();
+        this.update(cx, |this, cx| this.open_threads_panel(cx)).ok();
     });
     s.text(". See all ").part(threads).text(".")
 }
@@ -595,6 +635,16 @@ mod tests {
         assert_eq!(snowflake_ms("1305842396315832330"), 1_731_407_488_660);
         assert_eq!(join_copy("1305842396315832330"), ("", " just slid into the server."));
         assert_eq!(snowflake_ms("not a snowflake"), 0);
+    }
+
+    #[test]
+    fn back_to_back_threads_by_one_author_fold_into_one_line() {
+        let at = "2026-11-20T12:00:00Z";
+        let mut feed = vec![message("1", 18, false, at), message("2", 18, false, at), message("3", 18, false, at), message("4", 0, false, at)];
+        feed.iter_mut().for_each(|m| m.author.id = "starter".into());
+        assert_eq!((0..4).map(|i| thread_fold(&feed, i)).collect::<Vec<_>>(), [Fold::Head(3), Fold::Tail, Fold::Tail, Fold::None]);
+        feed[1].author.id = "someone else".into();
+        assert_eq!((0..3).map(|i| thread_fold(&feed, i)).collect::<Vec<_>>(), [Fold::None, Fold::None, Fold::None]);
     }
 
     #[test]

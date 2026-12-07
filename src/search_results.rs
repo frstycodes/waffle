@@ -72,6 +72,7 @@ impl Waffle {
 
     pub(crate) fn show_search(&mut self, results: Results, cx: &mut Context<Self>) {
         self.right_panel = RightPanel::Search(Box::new(results));
+        self.panel_open = true;
         self.fetch_search(cx);
     }
 
@@ -156,9 +157,8 @@ impl Waffle {
     }
 
     pub(crate) fn search_body(&self, results: &Results, cx: &mut Context<Self>) -> AnyElement {
-        let muted = palette::muted(cx);
         let page = match &results.hits {
-            None => return ui::row().min_h_8().px_2().gap_2().text_color(muted).child(ui::Spinner::new("search-wait", muted, 12.)).child("Searching…").into_any_element(),
+            None => return ui::Skeleton::rows("search-wait", 5, true).into_any_element(),
             Some(Err(error)) => return div().px_2().text_color(palette::danger_ink(cx)).child(error.clone()).into_any_element(),
             Some(Ok(page)) if page.messages.is_empty() => return ui::Empty::new("search-empty", crate::illustration::Illustration::SearchEmpty, "We searched far and wide.", "Unfortunately, no results were found.", cx).into_any_element(),
             Some(Ok(page)) => page,

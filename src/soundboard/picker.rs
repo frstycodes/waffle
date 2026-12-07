@@ -80,7 +80,7 @@ impl Waffle {
             .right_3()
             .w(px(VOLUME_WIDTH))
             .p_3()
-            .squircle(RADIUS_SM + 4.)
+            .squircle(ui::RADIUS_LG)
             .bg(palette::surface(palette::Level::Overlay, cx))
             .shadow(ui::shadow_pop(cx))
             .gap_2()

@@ -61,7 +61,7 @@ impl DesignSystem {
                 .child(note("Loading keeps the width and shows the wave", cx)),
         );
         let matrix = {
-            let variants = [("Default", ui::ButtonVariant::Default), ("Secondary", ui::ButtonVariant::Secondary), ("Destructive", ui::ButtonVariant::Destructive), ("Outline", ui::ButtonVariant::Outline), ("Ghost", ui::ButtonVariant::Ghost), ("Link", ui::ButtonVariant::Link)];
+            let variants = [("Default", ui::ButtonVariant::Default), ("Secondary", ui::ButtonVariant::Secondary), ("Destructive", ui::ButtonVariant::Destructive), ("Outline", ui::ButtonVariant::Outline), ("Ghost", ui::ButtonVariant::Ghost), ("Link", ui::ButtonVariant::Link), ("Toolbar", ui::ButtonVariant::Toolbar)];
             let head = row().gap_4().child(div().w_24().flex_none()).children(["Default", "Hover", "Disabled", "Loading"].map(|s| div().w_32().flex_none().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(s)));
             ui::col().gap_2().child(head).children(variants.map(|(name, variant)| {
                 let id = |state: &'static str| gpui_kit::SharedString::from(format!("m-{name}-{state}"));

@@ -4,7 +4,7 @@ use gpui_kit::{
     prelude::FluentBuilder,
 };
 
-use super::{AvatarGroup, Card, HAIRLINE, ICON_XL, ICON_XS, LINE_DETAIL, LINE_XS, RADIUS_MD, Squircle, TEXT_SM, TEXT_XS, TEXT_XXS, Tooltip, line, row};
+use super::{AvatarGroup, Card, ICON_XL, ICON_XS, LINE_DETAIL, LINE_XS, RADIUS_MD, Squircle, TEXT_SM, TEXT_XS, TEXT_XXS, Tooltip, line, row};
 use crate::{icons::Glyph, palette};
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -140,7 +140,7 @@ impl RenderOnce for FeedCard {
         let mut meta = self.meta;
         let hidden: Vec<SharedString> = match self.width {
             Some(width) => {
-                let shown = fitting(&meta, width - px(ART + INSET + 2. * f32::from(HAIRLINE)) - FACTS_START, window);
+                let shown = fitting(&meta, width - px(ART + INSET) - FACTS_START, window);
                 meta.split_off(shown).into_iter().map(|m| m.label).collect()
             }
             None => Vec::new(),
@@ -152,15 +152,13 @@ impl RenderOnce for FeedCard {
             .children(meta.into_iter().enumerate().map(|(i, meta)| meta.render(ElementId::NamedChild(std::sync::Arc::new(card_id.clone()), format!("meta-{i}").into()), muted, palette::positive_ink(cx))))
             .when(!hidden.is_empty(), |r| r.child(more_chip((card_id.clone(), "facts"), hidden.len(), hidden.join(" · "), strong, cx)));
         let art = match self.art {
-            Some(url) => img(url).size(px(ART)).flex_none().object_fit(gpui_kit::ObjectFit::Cover).squircle(RADIUS - INSET - f32::from(HAIRLINE)).into_any_element(),
-            None => row().size(px(ART)).flex_none().justify_center().squircle(RADIUS - INSET - f32::from(HAIRLINE)).bg(palette::selected(cx)).text_color(muted).child(self.fallback.size(ICON_XL)).into_any_element(),
+            Some(url) => img(url).size(px(ART)).flex_none().object_fit(gpui_kit::ObjectFit::Cover).squircle(RADIUS - INSET).into_any_element(),
+            None => row().size(px(ART)).flex_none().justify_center().squircle(RADIUS - INSET).bg(palette::selected(cx)).text_color(muted).child(self.fallback.size(ICON_XL)).into_any_element(),
         };
         let (on_click, on_hover) = (self.on_click, self.on_hover);
         Card::interactive(self.id, cx)
-            .on_page(cx)
+            .washed(cx)
             .toggled(self.selected, cx)
-            // Toggling drops a row's edge; the card keeps its hairline selected too.
-            .bordered(cx)
             .squircle(RADIUS)
             .pl_2()
             .pr(px(INSET))

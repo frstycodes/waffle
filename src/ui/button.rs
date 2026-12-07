@@ -24,6 +24,8 @@ pub enum ButtonVariant {
     Ghost,
     // Just the accent ink, underlined on hover.
     Link,
+    // A header's tools: muted glyphs that brighten under the pointer; toggled on, the glyph stays bright with no fill.
+    Toolbar,
 }
 
 // A button's size: default 36, sm 30, lg 44, and the icon squares 24, 32, 36 and 40.
@@ -93,6 +95,7 @@ impl ButtonVariant {
             Self::Outline => Look { edge: Some((theme::input(cx), theme::input(cx))), ..flat(clear, theme::accent_wash(cx), palette::press(cx), theme::foreground(cx)) },
             Self::Ghost => flat(clear, theme::accent_wash(cx), palette::press(cx), theme::foreground(cx)),
             Self::Link => flat(clear, clear, clear, palette::accent_ink(cx)),
+            Self::Toolbar => Look { ink_hover: palette::strong(cx), ..flat(clear, theme::accent_wash(cx), palette::press(cx), palette::muted(cx)) },
         }
     }
 }
@@ -216,7 +219,8 @@ impl Button {
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let control = control::button_control(self.id, self.base, self.variant, self.scope, self.size, self.disabled, self.glyph, self.tooltip, cx)
-            .toggled(self.toggled, cx)
+            .toggled(self.toggled && self.variant != ButtonVariant::Toolbar, cx)
+            .lit(self.toggled && self.variant == ButtonVariant::Toolbar, cx)
             .highlighted(self.highlighted)
             .off(self.off, cx)
             .succeeded(self.succeeded, cx)

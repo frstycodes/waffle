@@ -311,7 +311,7 @@ impl Waffle {
             ui::col()
                 .p_3()
                 .gap_2()
-                .squircle(ui::RADIUS_MD)
+                .squircle(ui::RADIUS_LG)
                 .bg(palette::surface(Level::Sidebar, cx))
                 .border_1()
                 .border_color(palette::line(cx))

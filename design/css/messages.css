@@ -374,7 +374,11 @@ a.fname:hover { text-decoration: underline; }
 .tc-last b { color: var(--text-strong); font-weight: var(--weight-semibold); flex: none; }
 .tc-last span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .tc-last time { flex: none; margin-left: auto; color: var(--text-faint); font-size: var(--text-xs); }
-.thread-card.quiet .tc-top b { color: var(--text-muted); }
+.tc-last.is-empty span { font-style: italic; }
+/* Spine: from under the starter's avatar, down its column, curving into the card's middle. The card's two
+   one-line rows give it a fixed height, so the spine ends at half of it above the row's bottom padding. */
+.msg.has-thread::after { content: ""; position: absolute; left: 35px; top: 50px; bottom: 35px; width: 29px; border-left: 2px solid var(--tree-line); border-bottom: 2px solid var(--tree-line); border-bottom-left-radius: 8px; pointer-events: none; }
+.msg.has-thread { --tree-line: color-mix(in oklch, var(--text-faint) 50%, transparent); }
 
 /* Typing: a reserved slot between feed and composer, so the composer never moves */
 .typing { display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 24px; font-size: var(--text-xs); color: var(--text-muted); min-width: 0; }

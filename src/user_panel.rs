@@ -86,8 +86,8 @@ impl Waffle {
         let settings = me_button("settings", Nav::Settings, false, false, "User Settings", cx).on_click(cx.listener(move |this, _, window, cx| this.open_settings(page, window, cx)));
         // The card's bottom corners, and its top ones too when nothing sits above; outside them, the sidebar.
         let stacked = self.panel_stack_height() > PANEL_HEIGHT;
-        let top = if stacked { 0. } else { ui::RADIUS_MD };
-        let corners = [top, top, ui::RADIUS_MD, ui::RADIUS_MD];
+        let top = if stacked { 0. } else { ui::RADIUS_LG };
+        let corners = [top, top, ui::RADIUS_LG, ui::RADIUS_LG];
         let nameplate = me.nameplate.as_ref().map(|plate| nameplate(plate, palette::surface(palette::Level::Sidebar, cx), corners, cx.theme().is_dark(), animate));
         // Live on Go Live, your mark turns to the streaming one; talking in a call rings your face.
         let mark = match self.call.as_ref().is_some_and(|c| c.sharing.is_some()) {
@@ -125,7 +125,7 @@ impl Waffle {
             .left_2()
             .right_2()
             .bottom_2()
-            .squircle(ui::RADIUS_MD)
+            .squircle(ui::RADIUS_LG)
             .overflow_hidden()
             .bg(card)
             .text_size(ui::TEXT_SM)

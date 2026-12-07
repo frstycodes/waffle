@@ -26,6 +26,7 @@ mod channels;
 mod dm_row;
 mod preview;
 mod rail;
+mod threads;
 mod tiles;
 mod voice;
 pub(crate) use voice::{VoiceMark, voice_mark_for, voice_marks};

@@ -83,12 +83,12 @@ pub struct GuardClock {
 
 impl Waffle {
     pub(crate) fn composer_guard(&self) -> Option<Guard> {
-        let (channel, me) = (self.channel.as_ref()?, self.me.as_ref()?);
+        let (channel, me) = (self.compose_channel()?, self.me.as_ref()?);
         guard(channel, self.guild(), &me.id, &self.relationships, Utc::now())
     }
 
     fn open_slowmode(&self) -> Option<Slowmode> {
-        let (channel, me, guild) = (self.channel.as_ref()?, self.me.as_ref()?, self.guild()?);
+        let (channel, me, guild) = (self.compose_channel()?, self.me.as_ref()?, self.guild()?);
         slowmode(channel, guild, &me.id, self.guard.ready_at.get(&channel.id).copied(), Instant::now())
     }
 
@@ -221,7 +221,7 @@ impl Waffle {
     // The faint chip before the pickers: the interval, the countdown after a send, or Immune.
     pub(crate) fn slowmode_timer(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let state = self.open_slowmode()?;
-        let ready_at = self.channel.as_ref().and_then(|c| self.guard.ready_at.get(&c.id).copied());
+        let ready_at = self.compose_channel().and_then(|c| self.guard.ready_at.get(&c.id).copied());
         let (ink, label): (Hsla, SharedString) = match state {
             Slowmode::Interval(interval) => (palette::faint(cx), interval_label(interval).into()),
             Slowmode::Immune(_) => (palette::faint(cx), "Immune".into()),
@@ -253,7 +253,7 @@ impl Waffle {
 
     // "Sends when slowmode ends, in 1:58", in the reply bar's slot; X cancels and keeps the draft.
     pub(crate) fn queued_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let channel = self.channel.as_ref()?;
+        let channel = self.compose_channel()?;
         if self.guard.queued.as_ref() != Some(&channel.id) {
             return None;
         }

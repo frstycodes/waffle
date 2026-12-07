@@ -153,7 +153,7 @@ impl CustomStatus {
     }
 
     // Not verified: the activity's shape, taken from what Discord's own client sends.
-    pub(super) fn activity(&self) -> Value {
+    pub fn activity(&self) -> Value {
         json!({
             "type": 4,
             "name": "Custom Status",

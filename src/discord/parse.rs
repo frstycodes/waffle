@@ -108,6 +108,7 @@ pub(super) fn parse_guild(g: &Value) -> Option<Guild> {
         voice_states: g["voice_states"].as_array().into_iter().flatten().map(|v| VoiceState { guild_id: Some(id.to_owned()), ..parse_voice_state(v) }).collect(),
         stage_instances: g["stage_instances"].as_array().into_iter().flatten().filter_map(parse_stage_instance).collect(),
         emojis: g["emojis"].as_array().into_iter().flatten().map(parse_emoji).collect(),
+        unavailable_emojis: g["emojis"].as_array().into_iter().flatten().filter(|e| e["available"] == false).filter_map(|e| e["id"].as_str().map(str::to_owned)).collect(),
         // Not verified: READY's user-account guild objects carrying `stickers` the way bot GUILD_CREATE does.
         stickers: g["stickers"].as_array().into_iter().flatten().filter_map(Sticker::parse).collect(),
         owner_id: props["owner_id"].as_str().or(g["owner_id"].as_str()).map(str::to_owned),

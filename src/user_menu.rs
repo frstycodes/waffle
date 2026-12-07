@@ -387,7 +387,7 @@ impl Waffle {
             }
             if !user.bot && self.can_manage(&guild.id, &target, perm::BAN_MEMBERS, cx) {
                 let (gid, uid, who) = (guild.id.clone(), target.clone(), name.clone());
-                out.push(item(format!("Ban {name}"), move |this, _, cx| this.ask_ban(gid.clone(), uid.clone(), who.clone(), cx)).danger().icon(Glyph::Gavel).entry());
+                out.push(item(format!("Ban {name}"), move |this, window, cx| this.ask_ban(gid.clone(), uid.clone(), who.clone(), window, cx)).danger().icon(Glyph::Gavel).entry());
             }
         }
         out.push(Entry::Separator);
@@ -429,12 +429,6 @@ impl Waffle {
     pub(crate) fn ask_kick(&mut self, guild_id: String, user_id: String, name: String, cx: &mut Context<Self>) {
         self.confirm(format!("Kick '{name}' from Server"), format!("Are you sure you want to kick {name} from the server? They will be able to rejoin again with a new invite."), "Kick", move |this, _, cx| {
             this.rest(Method::DELETE, format!("/guilds/{guild_id}/members/{user_id}"), None, |_, _| {}, cx);
-        }, cx);
-    }
-
-    pub(crate) fn ask_ban(&mut self, guild_id: String, user_id: String, name: String, cx: &mut Context<Self>) {
-        self.confirm(format!("Ban '{name}'"), format!("Are you sure you want to ban {name}? They won't be able to rejoin unless unbanned."), "Ban", move |this, _, cx| {
-            this.rest(Method::PUT, format!("/guilds/{guild_id}/bans/{user_id}"), Some(json!({ "delete_message_seconds": 0 })), |_, _| {}, cx);
         }, cx);
     }
 

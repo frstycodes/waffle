@@ -249,6 +249,8 @@ pub struct Guild {
     // Stage channels that are live right now.
     pub stage_instances: Vec<StageInstance>,
     pub emojis: Vec<Emoji>,
+    // Ids of this server's emoji that nobody can use now (`available: false`, once boost slots are lost).
+    pub unavailable_emojis: Vec<String>,
     pub stickers: Vec<Sticker>,
     pub owner_id: Option<String>,
     // The server's own notification default (0 all messages, 1 only mentions), used until we pick one.

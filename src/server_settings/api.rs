@@ -12,16 +12,22 @@ pub struct Call {
     pub method: Method,
     pub path: String,
     pub body: Option<Value>,
+    // Shown in the audit log beside the action.
+    pub reason: Option<String>,
 }
 
 impl Call {
     pub(crate) fn new(method: Method, path: String, body: Option<Value>) -> Self {
-        Call { method, path, body }
+        Call { method, path, body, reason: None }
+    }
+
+    pub(crate) fn reason(self, reason: Option<String>) -> Self {
+        Call { reason: reason.filter(|r| !r.trim().is_empty()), ..self }
     }
 
     // Discord's refusal comes back verbatim (discord::send keeps its message).
     pub async fn send(self, client: &Client) -> Result<Value, String> {
-        client.call(self.method, self.path, self.body).await
+        client.call_with_reason(self.method, self.path, self.body, self.reason.as_deref()).await
     }
 }
 

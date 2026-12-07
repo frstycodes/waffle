@@ -230,15 +230,19 @@ impl Waffle {
         let (target, name, drop_target) = (channel.id.clone(), channel.name.clone(), channel.clone());
         zone.on_drag_move::<crate::drag::VoiceDrag>(cx.listener(move |this, e: &gpui_kit::DragMoveEvent<crate::drag::VoiceDrag>, _, cx| {
             let claim = Some((target.clone(), part.clone()));
-            let inside = e.bounds.contains(&e.event.position) && this.can_move_voice(&e.drag(cx).guild_id, &e.drag(cx).user_id, &target);
-            match (inside, this.drag_motion.voice_target == claim) {
-                (true, false) => {
+            let allowed = this.can_move_voice(&e.drag(cx).guild_id, &e.drag(cx).user_id, &target);
+            let inside = allowed && e.bounds.contains(&e.event.position);
+            // A claim holds across the gap to the next row: letting go there closes the slot, the rows jump, and
+            // the target flickers back on the next move.
+            let near = allowed && e.bounds.dilate(px(row_gap())).contains(&e.event.position);
+            match (inside, near, this.drag_motion.voice_target == claim) {
+                (true, _, false) => {
                     let joining = this.me.as_ref().is_some_and(|me| me.id == e.drag(cx).user_id);
                     let home = this.guilds.iter().flat_map(|g| &g.voice_states).any(|v| v.user_id == e.drag(cx).user_id && v.channel_id.as_ref() == Some(&target));
                     this.drag_motion.voice_target = claim;
                     this.drag_motion.set_tag((!home).then(|| format!("{} {name}", if joining { "Join" } else { "Move to" }).into()));
                 }
-                (false, true) => {
+                (_, false, true) => {
                     this.drag_motion.voice_target = None;
                     this.drag_motion.set_tag(None);
                 }
@@ -385,7 +389,10 @@ impl Waffle {
         }
         // .vd-slot: where the person held over this channel will sit.
         if self.welcomes_voice_drop(channel, guild) {
-            rows.push(div().h(px(VOICE_ROW)).pl_8().flex_none().child(div().size_full().squircle(ui::RADIUS_SM).border(px(THICK_LINE)).border_color(palette::accent()).bg(palette::accent_soft(cx))).into_any_element());
+            let slot = div().id(SharedString::from(format!("voice-slot-{}", channel.id))).h(px(VOICE_ROW)).pl_8().flex_none();
+            // The slot is part of the channel's target, so the pointer can rest on it without closing it.
+            let slot = self.voice_drop_zone(slot, SharedString::from(format!("voice-slot-{}", channel.id)), channel, cx);
+            rows.push(slot.child(div().size_full().squircle(ui::RADIUS_SM).border(px(THICK_LINE)).border_color(palette::accent()).bg(palette::accent_soft(cx))).into_any_element());
         }
         rows
     }

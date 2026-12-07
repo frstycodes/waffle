@@ -293,7 +293,7 @@ impl Waffle {
                 ui::col()
                     .gap_3()
                     // lint-allow(custom-badge): ui::Alert::new leads with an icon and a title, and this is a plain well for a URL
-                    .child(div().p_3().squircle(RADIUS_MD).bg(palette::surface(palette::Level::Page, cx)).text_size(TEXT_SM).text_color(palette::strong(cx)).child(url.clone()))
+                    .child(div().p_3().squircle(RADIUS_LG).bg(palette::surface(palette::Level::Page, cx)).text_size(TEXT_SM).text_color(palette::strong(cx)).child(url.clone()))
                     .child(ui::pick_row("ask-trust", ui::Checkbox::mark(if *trust { ui::Check::On } else { ui::Check::Off }), format!("Open {domain} links without asking"), None, cx).on_click(cx.listener(|this, _, _, cx| this.toggle_link_trust(cx))))
                     .into_any_element(),
                 "Go back",

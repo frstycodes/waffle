@@ -942,3 +942,12 @@ mod saved_tests {
     }
 }
 
+
+#[test]
+fn an_articles_thumbnail_draws_large_and_a_links_stays_small() {
+    let thumb = json!({ "url": "https://x/a.png", "width": 1200, "height": 600 });
+    let article = parse_embed(&json!({ "type": "article", "thumbnail": thumb }));
+    assert_eq!((article.images.len(), article.thumbnail.is_none()), (1, true));
+    let link = parse_embed(&json!({ "type": "link", "thumbnail": thumb }));
+    assert_eq!((link.images.len(), link.thumbnail.is_some()), (0, true));
+}

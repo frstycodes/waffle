@@ -54,11 +54,11 @@ pub(super) fn message_row(message: &Message, starts_group: bool, ctx: &Rc<RowCon
         .children(message.activity.as_ref().map(|a| crate::activities::activity_message_card(message, a, &ctx.activity_cards, ctx.this.clone(), cx)))
         .children(shown_embeds(message, ctx).iter().enumerate().map(|(i, e)| embed_card(e, Some(message), message.reply_to.as_deref(), format!("embed-{}-{i}", message.id), ctx, cx)))
         .children(link_cards(message, ctx, cx))
-        .children(message.thread.as_ref().map(|t| thread_card(t, ctx, cx)))
         .when(!v2, |b| b.children(files(message, ctx, cx)))
         .children(upload_cards(message, ctx, cx))
         .children(components::message_components(message, ctx, cx))
         .children(reactions(message, ctx, cx).filter(|_| ctx.reactions))
+        .children(message.thread.as_ref().map(|t| thread_card(t, ctx, cx)))
         // A command's stand-in says why in its status line.
         .when(message.state == SendState::Failed && !components::is_failed_stand_in(message), |b| b.child(send_failure(message, ctx, cx)))
         .when(ephemeral, |b| b.child(components::only_you(message, ctx, cx)))

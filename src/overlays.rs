@@ -9,7 +9,7 @@ use gpui_kit::{
         ActiveTheme, Icon,
         input::InputEvent,
     },
-    div, img, point, prelude::*, px, relative,
+    div, img, prelude::*, px, relative,
 };
 
 use crate::{
@@ -33,12 +33,11 @@ const SWITCHER_WIDTH: f32 = 560.;
 // Where the quick switcher hangs from the window's top, and how tall its results list grows before it scrolls.
 const SWITCHER_TOP: f32 = 120.;
 const SWITCHER_LIST_HEIGHT: f32 = 380.;
-// The Inbox and the pins popover share a width; each caps its height and scrolls inside.
+// The Inbox caps its height and scrolls inside; the pins panel gives its cards the Inbox's width.
 const LIST_POPOVER_WIDTH: f32 = 420.;
 const INBOX_MAX_HEIGHT: f32 = 560.;
-const PINS_MAX_HEIGHT: f32 = 500.;
-// The pins popover opens this far right of the click, so its corner sits by the header's pin button.
-const PINS_NUDGE: f32 = 16.;
+// The pins panel opens at the Inbox's width.
+pub(crate) const PINS_PANEL_WIDTH: f32 = LIST_POPOVER_WIDTH;
 // The emoji picker's glyph size, and the foot that names the hovered emoji.
 const EMOJI_GLYPH: f32 = 26.;
 const EMOJI_FOOT_HEIGHT: f32 = 52.;
@@ -149,7 +148,6 @@ impl Waffle {
             | self.emoji_picker.take().is_some()
             | self.switcher.take().is_some()
             | self.close_share_picker(cx)
-            | self.pins.take().is_some()
             | std::mem::take(&mut self.inbox_open)
             | self.gif_picker.take().is_some()
             | self.soundboard.close_picker()
@@ -184,7 +182,6 @@ impl Waffle {
         out.extend(self.emoji_overlay(window, cx));
         out.extend(self.switcher_overlay(window, cx));
         out.extend(self.share_overlay(window, cx));
-        out.extend(self.pins_overlay(cx));
         out.extend(self.inbox_overlay(window, cx));
         out.extend(self.composer_picker_overlay(window, cx));
         out.extend(self.soundboard_overlay(window, cx));
@@ -274,7 +271,7 @@ impl Waffle {
         ui::Card::interactive(group.clone(), cx)
             .group(group)
             .stacked()
-            .squircle(RADIUS_MD)
+            .squircle(ui::RADIUS_LG)
             .gap_2()
             .child(ui::line(place).text_size(ui::TEXT_XS).text_color(palette::faint(cx)))
             .child(crate::chat::card_hit(m, ctx, actions, cx))
@@ -284,13 +281,16 @@ impl Waffle {
     /// Where a composer popover's right edge sits from the window's: the composer's own right edge, which
     /// stops short of the members column while it shows.
     fn composer_popover_right(&self) -> f32 {
-        let panel = self.panel_shown();
-        16. + if panel { self.panel_width } else { 0. }
+        match self.compose_thread {
+            Some(_) => 8.,
+            None => 16. + self.panel_column_width().unwrap_or(0.),
+        }
     }
 
     /// A composer popover's foot: 8px above the composer, which sits 8px off the window's.
     fn composer_popover_bottom(&self) -> f32 {
-        self.composer_height.get() + 16.
+        let height = self.compose_thread.as_ref().and_then(|_| self.thread_composer_height()).unwrap_or_else(|| self.composer_height.clone());
+        height.get() + 16.
     }
 
     // The composer's picker (media.html): GIFs, Stickers and Emoji tabs over one frame that stays put while
@@ -362,7 +362,7 @@ impl Waffle {
         let theme = cx.theme().clone();
         let column_width = (PICKER_SIZE.0 - 28.) / 2.;
         let body: AnyElement = match results {
-            None => div().p_4().text_color(theme.muted_foreground).child("Loading GIFs…").into_any_element(),
+            None => div().p_4().child(ui::Skeleton::tiles("gif-wait", 8, column_width - 16.)).into_any_element(),
             Some(Err(error)) => div().p_4().text_color(theme.danger).child(error.clone()).into_any_element(),
             Some(Ok(gifs)) => ui::row().items_stretch()
                 .flex_wrap()
@@ -394,38 +394,25 @@ impl Waffle {
         ]
     }
 
-    // The pins popover under the header's pin button: newest first, each the message as search draws it.
-    fn pins_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let pins = self.pins.as_ref()?;
+    // The pins panel's body: newest first, each the message as search draws it.
+    pub(crate) fn pins_body(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let body: AnyElement = match pins {
-            None => div().p_4().text_color(theme.muted_foreground).child("Loading pins…").into_any_element(),
-            Some(Err(error)) => div().p_4().text_color(theme.danger).child(error.clone()).into_any_element(),
-            Some(Ok(list)) if list.is_empty() => crate::ui::Empty::new("pins-empty", Illustration::PinsEmpty, "This channel doesn't have any pinned messages… yet.", "Pin a message from its menu to keep it here.", cx).into_any_element(),
+        match &self.pins {
+            None | Some(None) => mention_skeletons(cx),
+            Some(Some(Err(error))) => div().p_4().text_color(theme.danger).child(error.clone()).into_any_element(),
+            Some(Some(Ok(list))) if list.is_empty() => crate::ui::Empty::new("pins-empty", Illustration::PinsEmpty, "This channel doesn't have any pinned messages… yet.", "Pin a message from its menu to keep it here.", cx).into_any_element(),
             // A list, as the feed: it lays out only the cards in view, so scrolling doesn't redraw every pin.
-            Some(Ok(list)) => {
+            Some(Some(Ok(list))) => {
                 // Pins change from the fetch, an unpin and the demo; the list follows here, where they're drawn.
                 if self.pins_list.item_count() != list.len() {
                     self.pins_list.reset(list.len());
                 }
-                let ctx = self.row_context(list, None, false, PIN_COLUMN, cx);
+                let ctx = self.row_context(list, None, false, self.side_widths.pins - PIN_CHROME, cx);
                 let pins: std::rc::Rc<[Message]> = list.iter().cloned().collect();
-                let rows = gpui_kit::list(self.pins_list.clone(), move |ix, _, cx| div().pb_1p5().child(pin_card(&pins[ix], &ctx, cx)).into_any_element())
-                    .with_sizing_behavior(gpui_kit::ListSizingBehavior::Infer)
-                    .max_h(px(PINS_MAX_HEIGHT));
-                ui::ScrollArea::faded_list(rows, &self.pins_list, crate::ui::theme::popover(cx)).into_any_element()
+                let rows = gpui_kit::list(self.pins_list.clone(), move |ix, _, cx| div().pt_1p5().child(pin_card(&pins[ix], &ctx, cx)).into_any_element()).size_full();
+                ui::ScrollArea::list(rows, &self.pins_list).size_full().into_any_element()
             }
-        };
-        let card = crate::ui::PopoverContent::new(cx)
-            .id("pins")
-            .w(px(LIST_POPOVER_WIDTH))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        // The title lines up with the cards' content; the cards sit the surface's own inset from its edge, concentric with it.
-            .child(ui::row().px_3().pt_1p5().pb_2().gap_2().child(Icon::new(Glyph::Pin).size(ui::ICON_LG)).child(div().font_weight(FontWeight::SEMIBOLD).child("Pinned Messages")))
-            .child(body);
-        // Under the header's pin button: its top-right corner just right of the click, kept in the window.
-        let at = point(self.popover_at.x + px(PINS_NUDGE), px(crate::layout::HEADER_HEIGHT - 2.));
-        Some(backdrop("pins-backdrop", cx).child(ui::Popover::floating_at("pins-float", at, gpui_kit::Anchor::TopRight, ui::rise(card.transform_origin(ui::corner(true, false)), "pins", Duration::ZERO))).into_any_element())
+        }
     }
 
 }
@@ -439,7 +426,7 @@ fn mention_skeletons(cx: &App) -> AnyElement {
         let who = ui::col().gap_1p5().child(ui::Skeleton::new(("mention-skel-name", i)).radius(RADIUS_XS).h_3().w(px(widths.1))).child(ui::Skeleton::new(("mention-skel-date", i)).radius(RADIUS_XS).h_2p5().w_16());
         ui::col()
             .p_3()
-            .squircle(RADIUS_MD)
+            .squircle(ui::RADIUS_LG)
             .bg(palette::surface(palette::Level::Raised, cx))
             .gap_2()
             .child(ui::Skeleton::new(("mention-skel-place", i)).radius(RADIUS_XS).h_2p5().w(px(widths.0)))
@@ -490,8 +477,8 @@ fn pass_through_dismiss(id: &'static str, cx: &mut Context<Waffle>) -> gpui_kit:
     }))
 }
 
-// The width a pin's message gets: the popover less its inset and the card's padding.
-const PIN_COLUMN: f32 = LIST_POPOVER_WIDTH - 2. * ui::SURFACE_INSET - 24.;
+// What a pin's message loses of the panel's width: the panel's 8px padding each side and the card's own padding.
+const PIN_CHROME: f32 = 16. + 24.;
 
 // A pin card: Jump and Unpin hold a slot at the end of its head and show on hover, so the name never runs under
 // them. Unpin asks first unless Shift is held.
@@ -510,7 +497,7 @@ fn pin_card(m: &Message, ctx: &std::rc::Rc<crate::chat::RowContext>, cx: &mut Ap
         this.update(cx, |this, cx| this.run_message_action(crate::message_menu::MessageAction::Pin, &pinned, false, window, cx)).ok();
     });
     let actions = ui::row().flex_none().gap_1().opacity(0.).group_hover(group.clone(), |s| s.opacity(1.)).child(jump).child(unpin);
-    div().id(group.clone()).group(group).p_3().squircle(RADIUS_MD).bg(palette::surface(palette::Level::Page, cx)).child(crate::chat::card_hit(m, ctx, actions, cx)).into_any_element()
+    div().id(group.clone()).group(group).p_3().squircle(ui::RADIUS_LG).bg(palette::surface(palette::Level::Page, cx)).child(crate::chat::card_hit(m, ctx, actions, cx)).into_any_element()
 }
 
 #[cfg(test)]

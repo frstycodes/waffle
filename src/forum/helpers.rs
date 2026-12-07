@@ -314,7 +314,7 @@ pub(super) fn post_skeleton(i: usize, cx: &gpui_kit::App) -> AnyElement {
     ui::col()
         .p_4()
         .gap_2p5()
-        .squircle(ui::RADIUS_MD)
+        .squircle(ui::RADIUS_LG)
         .bg(palette::surface(Level::Sidebar, cx))
         .child(line("title", [0.5, 0.35, 0.6, 0.42][i % 4]).h_4())
         .child(line("body", 0.9))

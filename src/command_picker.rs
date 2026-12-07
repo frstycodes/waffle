@@ -336,7 +336,7 @@ impl Waffle {
     }
 
     fn command_scope(&self) -> Option<(String, String, Option<String>)> {
-        let channel = self.channel.as_ref()?;
+        let channel = self.compose_channel()?;
         let key = self.guild_id.clone().unwrap_or_else(|| format!("dm:{}", channel.id));
         Some((key, channel.id.clone(), self.guild_id.clone()))
     }

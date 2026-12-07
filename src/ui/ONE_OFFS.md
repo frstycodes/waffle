@@ -11,12 +11,15 @@ _Spacing: gpui's scale (gap_2, p_1p5, mt_3 … see ui/tokens.rs). Sizes: a ui to
 - `src/autoscroll.rs` — the step is computed from the time since the last tick.
 - `src/chat/composer.rs` — the entrance slides 8px as it fades, a margin computed from the animation's progress
 - `src/chat/feed_edge.rs` — the composer's measured height
+- `src/chat/row_motion.rs` — the closing row's height, from its measured height
+- `src/chat/row_motion.rs` — the opening slot's height, from the row's measured height
 - `src/demo.rs` — fixture coordinates for where a demo menu opens, not layout
 - `src/drag.rs` — the slide's distance is computed from the animation's progress.
 - `src/login.rs` — the rise's distance is computed from the animation's progress.
 - `src/settings/accessibility.rs` — the gap before a group is the user's message-spacing setting, a size computed from data
 - `src/settings/profile_preview.rs` — the avatar overlaps the banner by half its size plus its ring, offsets computed from those consts
 - `src/settings/profiles.rs` — the slide-in distance is computed from the animation progress
+- `src/ui/rolling_number.rs` — the smear's trail, computed from the digit's speed
 
 ## raw-floating
 
@@ -69,6 +72,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/announcements.rs` — the dialog is drawn by the Overlays view and the message's published state in the main column and side panel
 - `src/announcements.rs` — the follower count draws in the main column's follow bar and in the Overlays view's dialogs
 - `src/app_modal.rs` — the app modal is drawn by the Overlays view, which re-renders only with the app
+- `src/ban.rs` — notifies the BanDialog entity, which draws only the open dialog's fields
 - `src/boot.rs` — the settings view covers the whole window, so a new query redraws every column
 - `src/boot.rs` — window focus restyles carets, focus rings and selections in every column
 - `src/call.rs` — call_view swaps the main column and the nav selection
@@ -212,8 +216,8 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/navigation.rs` — opening a channel changes the channel list, the feed, the composer and the panel together
 - `src/navigation.rs` — opening a forum changes the channel list, the feed and the panel together
 - `src/navigation.rs` — the fullscreen call lays out its chat and tiles outside the columns
-- `src/navigation.rs` — the pins popover is drawn by the overlays, which render with the app
-- `src/navigation.rs` — the pins popover is drawn by the overlays, which render with the app
+- `src/navigation.rs` — the panel's width and the header's pressed Pins button change with it
+- `src/navigation.rs` — the pins panel is drawn in its cached column, which redraws only with the app
 - `src/overlays.rs` — closes whichever of many surfaces was open, some drawn in the columns
 - `src/overlays.rs` — the draft shows in the chat column and the closed profile card in the overlay layer
 - `src/overlays/emoji.rs` — a pick closes the picker and changes the chat's reactions, draft or poll
@@ -222,7 +226,10 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/overlays/read.rs` — the unread marks draw in the rail, the channel list and the chat
 - `src/overlays/read.rs` — the unread marks draw in the rail, the channel list and the chat
 - `src/overlays/read.rs` — the unread marks draw in the rail, the channel list and the chat
+- `src/panel.rs` — closing the side panel resizes the main column beside it
+- `src/panel.rs` — opening the side panel resizes the main column beside it
 - `src/panel.rs` — the panel's width and header follow which panel is open
+- `src/panel/lists.rs` — the panel's width and the header's lit button follow what it shows
 - `src/part.rs` — no overlay view exists yet
 - `src/part.rs` — notifies an overlay view alone
 - `src/part.rs` — notifies the part alone
@@ -245,7 +252,6 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/profile.rs` — the frame draws on the popout and on the DM panel's card
 - `src/profile.rs` — the profile draws in the popout and in the DM panel
 - `src/profile/activity_voice.rs` — joining or opening a call changes the rail, the channel list and the call stage
-- `src/profile/dm_panel.rs` — showing or hiding the side panel resizes the main column beside it
 - `src/rail_drag.rs` — folders show in the rail and in the server menus, and the root draws the landing ghost
 - `src/rail_drag.rs` — the landing ghost is drawn by the root over the rail, whose tile was held as a hole under it
 - `src/requests.rs` — opening the page changes the rail, the channel list and the main column
@@ -346,8 +352,6 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/settings/voice_pages.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/voice_pages.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/voice_pages.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-- `src/shortcuts.rs` — the pins popover is drawn by Overlays, which only redraws with the app
-- `src/shortcuts.rs` — the right panel's width is laid out by every column
 - `src/soundboard.rs` — the soundboard picker is drawn by the root's overlays, over every column
 - `src/soundboard.rs` — the soundboard picker is drawn by the root's overlays, over every column
 - `src/soundboard.rs` — the soundboard picker is drawn by the root's overlays, over every column
@@ -536,8 +540,8 @@ _A mark on a face's or control's corner: ui::badged with a Spot (it places the m
 - `src/settings/meter.rs` — ui::badged marks a face's corner, this is a ring around a whole control, which it can't wrap
 - `src/settings/profiles.rs` — ui::badged places marks on a face's corner but can't reveal one on hover, and ui::Button has no corner placement
 - `src/sidebar/channels.rs` — ui::Button fills on hover and takes a Glyph; this action only strengthens its ink and sits at the head's end.
-- `src/sidebar/channels.rs` — ui::Separator draws straight rules; this is an elbow that joins the thread to its channel.
 - `src/sidebar/rail.rs` — ui::badged marks a face's corner; this is the folder's tinted backdrop behind its servers.
+- `src/sidebar/threads.rs` — ui::Separator draws straight rules; this is an elbow that joins the thread to its channel.
 - `src/sidebar/tiles.rs` — ui::badged marks a face's corner; this ring surrounds the whole tile.
 - `src/sidebar/voice.rs` — ui::media_label is a label over media; this is a hover scrim over the thumbnail holding the watch button.
 - `src/soundboard/picker.rs` — ui::PopoverContent::new lacks an in-picker popover card anchored under the speaker
@@ -578,6 +582,7 @@ _Space between siblings is the parent's gap (gap_*, gap_x_*, gap_y_*) on a ui::r
 - `src/chat/embeds.rs` — pushes the buttons to the end of a wrapping footer, where flex_1 would take the footer's text space
 - `src/chat/markdown.rs` — the text view's code-block style takes the design's `.codeblock` top margin, it has no parent gap to carry it
 - `src/chat/parts.rs` — optical, lines the avatar's top with the name's cap height
+- `src/chat/parts.rs` — optical, pulls the button out by its own 10px padding so the faces sit on the message's text edge and only the hover fill reaches past it
 - `src/chat/row.rs` — optical, drops the clock to the text's baseline
 - `src/chat/row.rs` — optical, keeps Show's wash off the label before it
 - `src/chat/row.rs` — optical, lines the avatar's top with the name's cap height
@@ -669,6 +674,7 @@ _A scrolling list that builds every row: list/uniform_list with a ListState draw
 - `src/game_overlay/widgets.rs` — a voice channel's people, a few dozen at most
 - `src/game_overlay/widgets.rs` — the call chat's last lines, CHAT_LINES (30) at most
 - `src/overlays/emoji.rs` — the Unicode groups hold under 2,000 emoji and a server adds a few hundred at most.
+- `src/panel/lists.rs` — one channel's active threads, which Discord caps at a thousand a server and few channels near.
 - `src/profile/popovers.rs` — a server's assignable roles, a few dozen at most (Discord caps a server at 250).
 - `src/soundboard/picker.rs` — a guild's soundboard, a few dozen sounds at most (the server's sound slots)
 - `src/stickers.rs` — Discord's packs and yours, a few dozen stickers each, a few hundred cells at most
@@ -766,6 +772,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/audio_player.rs` — one download: ends when it returns, or when the player is dropped
 - `src/audio_player.rs` — the tick loop ends when tick says stop or the player is dropped
 - `src/autoscroll.rs` — ends itself after RUN, or as soon as the app is gone.
+- `src/ban.rs` — the observation ends with the dialog that owns the field
 - `src/boot.rs` — observes Waffle itself, so it ends with it
 - `src/boot.rs` — observes Waffle's own members store, so it ends with Waffle
 - `src/boot.rs` — one SPLASH_LIMIT timer, then it ends
@@ -810,6 +817,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/components.rs` — a one-shot debounce timer: ends after SEARCH_DEBOUNCE, or when Waffle is dropped
 - `src/components.rs` — one fetch: ends when the request returns, or when Waffle is dropped
 - `src/components.rs` — the subscription ends when the select's input or Waffle is dropped
+- `src/compose_slot.rs` — the observer ends with the composer it watches
+- `src/compose_slot.rs` — the subscription ends with the composer it watches
 - `src/create_server.rs` — ends itself once its request or file prompt resolves, and holds only a weak handle
 - `src/create_server.rs` — ends itself once its request or file prompt resolves, and holds only a weak handle
 - `src/create_server.rs` — ends itself once its request or file prompt resolves, and holds only a weak handle
@@ -934,12 +943,12 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/sending.rs` — one delete request, then it ends
 - `src/sending.rs` — one edit request, then it ends
 - `src/sending.rs` — one file prompt, then it ends
-- `src/sending.rs` — one reaction request, then it ends
 - `src/sending.rs` — one resend request, then it ends
 - `src/sending.rs` — one send request, then it ends
 - `src/sending.rs` — one thumbnail job, then it ends
 - `src/sending.rs` — settle runs inside that task, so it ends itself
 - `src/sending.rs` — the progress loop stops itself once the upload settles or fails
+- `src/sending/reacting.rs` — one reaction request, then it ends
 - `src/server_settings/lists.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/lists.rs` — the subscription ends when the input entity it watches is dropped with the settings state
 - `src/server_settings/member_bulk.rs` — holds a WeakEntity and ends when its work finishes or the update fails

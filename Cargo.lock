@@ -11968,6 +11968,7 @@ dependencies = [
  "objc2-user-notifications",
  "openh264",
  "opus",
+ "percent-encoding",
  "qrcode",
  "rand 0.8.8",
  "raw-window-handle",

@@ -193,6 +193,8 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
             waffle.stream_card_hover = Some("stream-12582912".into());
         }
         "mod-view" => demo_mod_view(waffle, cx),
+        "ban" => waffle.ask_ban("1".into(), "8388608".into(), "Wren".into(), window, cx),
+        "ban-bulk" => crate::ban::demo_bulk(waffle, window, cx),
         "mod-view-loading" => demo_mod_view_loading(waffle, cx),
         "user-menu" => {
             demo_call(waffle);

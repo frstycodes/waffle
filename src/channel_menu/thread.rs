@@ -1,4 +1,4 @@
-// Thread menus and the threads popout.
+// Thread menus and creating a thread.
 use super::*;
 
 impl Waffle {
@@ -108,23 +108,6 @@ impl Waffle {
             out.push(item("Copy thread ID", move |this, _, cx| this.copy_text(id.clone(), cx)).icon(Glyph::Id).entry());
         }
         out
-    }
-
-    // The header's Threads button: the channel's active threads, each opening on click.
-    pub(crate) fn open_threads_popout(&mut self, channel_id: String, at: Point<Pixels>, cx: &mut Context<Self>) {
-        let threads: Vec<Channel> = self.guilds.iter().flat_map(|g| g.threads.iter()).filter(|t| t.parent_id.as_ref() == Some(&channel_id) && !t.thread.as_ref().is_some_and(|m| m.archived)).cloned().collect();
-        let mut out: Vec<Entry> = threads
-            .into_iter()
-            .map(|t| {
-                let count = t.thread.as_ref().map_or(0, |m| m.message_count);
-                let open = t.clone();
-                item(t.name.clone(), move |this, window, cx| this.open_channel(open.clone(), window, cx)).hint(format!("{count} {}", if count == 1 { "message" } else { "messages" })).icon(Glyph::Thread).entry()
-            })
-            .collect();
-        if out.is_empty() {
-            out.push(item("There are no active threads.", |_, _, _| {}).disabled().entry());
-        }
-        self.open_menu(at, out, cx);
     }
 
     // Discord's Create Thread from a message: name it, then open it.

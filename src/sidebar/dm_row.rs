@@ -1,14 +1,17 @@
 // The Direct Messages list's rows.
+use std::collections::{HashMap, HashSet};
+
 use gpui_kit::{AnyElement, Context, Div, FontWeight, SharedString, component::{ActiveTheme, Icon}, div, prelude::*, px};
 
 use super::{RowState, channel_row, draft_mark, row_action, row_gap};
 use crate::{
     Waffle,
-    discord::{Channel, Mark},
+    active_now::voice_seats,
+    discord::{Channel, Guild, VoiceState},
     icons::Glyph,
     layout::{decorated_avatar, playing_avatar},
     palette,
-    panel::{PlateRow, row_nameplate},
+    panel::{PlateRow, avatar_mark, row_nameplate},
     sidebar::Nav,
     ui,
 };
@@ -35,11 +38,12 @@ impl Waffle {
             None => ui::visible_rows(&heights, row_gap(), 0., 0., FIRST_PAINT, 0.),
         };
         let spacer = |height: f32| (height > 0.).then(|| div().flex_none().h(px(height)).into_any_element());
-        spacer(before).into_iter().chain(dms[range].iter().map(|c| self.dm_row(c, cx))).chain(spacer(after)).collect()
+        let voice = voice_by_user(&self.guilds, &self.dm_voice, &dms[range.clone()], &dms);
+        spacer(before).into_iter().chain(dms[range].iter().map(|c| self.dm_row(c, &voice, cx))).chain(spacer(after)).collect()
     }
 
     // A conversation: the person, then one line on what they're doing.
-    pub(super) fn dm_row(&self, channel: &Channel, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn dm_row(&self, channel: &Channel, voice: &HashMap<String, (bool, Channel)>, cx: &mut Context<Self>) -> AnyElement {
         let selected = self.channel.as_ref().is_some_and(|c| c.id == channel.id);
         let unread = self.unread(&channel.id);
         let presence = channel.recipient.as_ref().and_then(|u| self.presence_of(&u.id, cx));
@@ -56,7 +60,7 @@ impl Waffle {
         let typing = self.typing.get(&channel.id).is_some_and(|t| t.iter().any(|t| t.until > std::time::Instant::now()));
         // In a 1:1 DM Discord shows typing on the avatar, as its presence mark turned into the typing pill.
         let dm_typing = typing && channel.recipient.is_some();
-        let mark = if dm_typing { Some(Mark::Typing) } else { presence.as_ref().map(|p| p.mark()) };
+        let mark = avatar_mark(presence.as_ref(), dm_typing);
         let face = match &channel.recipient {
             Some(user) if animate => playing_avatar(&format!("dm-{}", channel.id), &user.avatar, user.decoration.as_deref(), 32., mark, ring).morph(format!("dm-presence-{}", channel.id)).into_any_element(),
             Some(user) => decorated_avatar(&user.avatar, user.decoration.as_deref(), 32., mark, ring).morph(format!("dm-presence-{}", channel.id)).into_any_element(),
@@ -70,7 +74,7 @@ impl Waffle {
         let line = |key: &str, cx: &gpui_kit::App| -> Option<Div> {
             let line = match (typing && !dm_typing, presence.clone(), channel.recipient.as_ref()) {
                 (true, _, _) => Some(div().child(ui::Spinner::new(SharedString::from(format!("dm-typing-{}{key}", channel.id)), faint, 10.)).child("Typing…")),
-                (false, Some(p), Some(user)) => crate::panel::activity_status(user, &p, None).map(|status| div().child(status.line(cx))),
+                (false, Some(p), Some(user)) => crate::panel::activity_status(user, &p, voice.get(&user.id).cloned()).map(|status| div().child(status.line(cx))),
                 (false, Some(_), None) => None,
                 // A group always counts us and at least one other, so never "1 Member".
                 (false, None, _) => (!channel.recipients.is_empty()).then(|| div().child(format!("{} Members", channel.recipients.len() + 1))),
@@ -125,5 +129,43 @@ impl Waffle {
                 cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| this.open_dm_menu(channel.clone(), e.position, cx))
             })
             .into_any_element()
+    }
+}
+
+// Where each row's person is in voice, built once per list draw: a server's voice channel (`voice_seats`, so AFK
+// and hidden channels don't count), else a call in one of our DMs. `shown` is the rows being built.
+fn voice_by_user(guilds: &[Guild], dm_voice: &[VoiceState], shown: &[Channel], dms: &[Channel]) -> HashMap<String, (bool, Channel)> {
+    let people: HashSet<&str> = shown.iter().filter_map(|c| c.recipient.as_ref()).map(|u| u.id.as_str()).collect();
+    let by_guild: HashMap<&str, &Guild> = guilds.iter().map(|g| (g.id.as_str(), g)).collect();
+    let in_calls = dm_voice.iter().filter(|v| people.contains(v.user_id.as_str())).filter_map(|v| {
+        let channel = dms.iter().find(|c| v.channel_id.as_ref() == Some(&c.id))?;
+        Some((v.user_id.clone(), (v.streaming, channel.clone())))
+    });
+    let in_servers = voice_seats(guilds).into_iter().filter(|seat| people.contains(seat.user_id.as_str())).filter_map(|seat| {
+        let channel = by_guild.get(seat.guild_id.as_str())?.channels.iter().find(|c| c.id == seat.channel_id)?;
+        Some((seat.user_id, (seat.streaming, channel.clone())))
+    });
+    // Collected in order, so a server seat replaces a call.
+    in_calls.chain(in_servers).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::voice_by_user;
+    use crate::discord::{Guild, User, VoiceState, parse_channel};
+
+    #[test]
+    fn voice_is_found_for_shown_people_only_and_a_server_seat_wins() {
+        let channel = |id: &str, kind: u8| parse_channel(&serde_json::json!({ "id": id, "type": kind }), "g").unwrap();
+        let mut dm = channel("dm", 1);
+        dm.recipient = Some(User { id: "ana".into(), ..Default::default() });
+        let seat = |user: &str, at: &str| VoiceState { user_id: user.into(), channel_id: Some(at.into()), ..Default::default() };
+        let guild = Guild { id: "g".into(), channels: vec![channel("lounge", 2)], voice_states: vec![seat("ana", "lounge"), seat("bo", "lounge")], ..Default::default() };
+        let dms = vec![dm];
+        let voice = voice_by_user(std::slice::from_ref(&guild), &[seat("ana", "dm")], &dms, &dms);
+        assert_eq!(voice.len(), 1, "bo has no row");
+        assert_eq!(voice["ana"].1.id, "lounge");
+        let voice = voice_by_user(&[], &[seat("ana", "dm")], &dms, &dms);
+        assert_eq!(voice["ana"].1.id, "dm");
     }
 }

@@ -6,7 +6,7 @@ use super::{Ink, ProfileCard};
 use crate::{
     Waffle,
     discord::{Relation, User},
-    ui::{self, RADIUS_MD, Squircle},
+    ui::{self, Squircle},
 };
 
 impl Waffle {
@@ -16,7 +16,7 @@ impl Waffle {
             return None;
         }
         // lint-allow(custom-badge): ui::Alert::strip takes a palette fill; this notice wears the profile theme's tint (Ink), as the card's other tiles do.
-        let notice = || ui::col().p_3().gap_2().squircle(RADIUS_MD).bg(ink.tile).text_size(ui::TEXT_SM).text_color(ink.text);
+        let notice = || ui::col().p_3().gap_2().squircle(ui::RADIUS_LG).bg(ink.tile).text_size(ui::TEXT_SM).text_color(ink.text);
         match self.relation(&user.id) {
             Some(Relation::Incoming) => {
                 let (accept, ignore) = (user.clone(), user.id.clone());

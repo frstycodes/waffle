@@ -55,7 +55,7 @@ pub(super) fn game_collection(games: &[String], ink: Ink) -> Option<Div> {
             .py_2p5()
             .justify_between()
             .gap_2()
-            .squircle(ui::RADIUS_MD)
+            .squircle(ui::RADIUS_LG)
             .bg(ink.tile)
             .child(div().text_size(ui::TEXT_SM).font_weight(FontWeight::MEDIUM).text_color(ink.strong).child("Game Collection"))
             .child(ui::row().items_stretch().gap_1().children(icons).children(overflow)),

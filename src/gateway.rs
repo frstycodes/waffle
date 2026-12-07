@@ -369,9 +369,12 @@ impl Waffle {
             Event::MessageDelete { channel_id, id } => self.remove_message(&channel_id, &id),
             Event::Reaction { channel_id, message_id, user_id, emoji, added } => {
                 let mine = self.me.as_ref().is_some_and(|me| me.id == user_id);
-                self.reactors_changed(&message_id, &emoji, &user_id, added);
-                if let Some(m) = self.message_mut(&channel_id, &message_id) {
-                    adjust_reaction(m, &emoji, added, mine, true);
+                // Our own echo while our requests for it are still going: what we last clicked stands.
+                if !(mine && self.reaction_syncing(&message_id, &emoji)) {
+                    self.reactors_changed(&message_id, &emoji, &user_id, added);
+                    if let Some(m) = self.message_mut(&channel_id, &message_id) {
+                        adjust_reaction(m, &emoji, added, mine, true);
+                    }
                 }
             }
             Event::PollVote { channel_id, message_id, user_id, answer_id, added } => {
@@ -383,7 +386,13 @@ impl Waffle {
             Event::Typing { channel_id, user_id, name } => self.on_typing(channel_id, user_id, name, cx),
             Event::Presence { user_id, presence } => self.presences.update(cx, |p, cx| p.set(user_id, presence, cx)),
             Event::MemberList { guild_id, groups, ops } => {
-                let seen = crate::members::Members::write(&self.members, cx, |store| {
+                // Only the presences these ops carry: the rest of the list holds older copies, which would undo
+                // any PRESENCE_UPDATE that landed since.
+                let fresh: Vec<(String, discord::Presence)> = ops.iter().flat_map(list_op_items).filter_map(|item| match item {
+                    ListItem::Member(m) => Some((m.user.id.clone(), m.presence.clone())),
+                    ListItem::Group { .. } => None,
+                }).collect();
+                crate::members::Members::write(&self.members, cx, |store| {
                     if !groups.is_empty() {
                         store.groups.insert(guild_id.clone(), groups.into_iter().collect());
                     }
@@ -393,17 +402,16 @@ impl Waffle {
                     }
                     let roles = store.roles.entry(guild_id.clone()).or_default();
                     let known = store.by_guild.entry(guild_id.clone()).or_default();
-                    let mut seen = Vec::new();
                     for item in list.iter() {
                         if let ListItem::Member(m) = item {
                             known.insert(m.user.id.clone(), m.user.clone());
                             roles.insert(m.user.id.clone(), m.roles.clone());
-                            seen.push((m.user.id.clone(), m.presence.clone()));
                         }
                     }
-                    seen
                 });
-                self.presences.update(cx, |p, cx| p.extend(seen, cx));
+                if !fresh.is_empty() {
+                    self.presences.update(cx, |p, cx| p.extend(fresh, cx));
+                }
                 self.apply_members(&guild_id, cx);
             }
             Event::MembersChunk { guild_id, members, facts } => {
@@ -662,7 +670,7 @@ impl Waffle {
         let at = feed.messages.len();
         Arc::make_mut(&mut feed.messages).push(message.clone());
         if is_open {
-            self.arrivals.borrow_mut().fresh.insert(message.id);
+            self.arrivals.borrow_mut().fresh.insert(crate::chat::row_motion::arrival_key(&message).to_owned());
             self.list.splice(at..at, 1);
             self.ack_open(cx);
         }
@@ -687,6 +695,29 @@ impl Waffle {
 // Whether `key` is one of `user_id`'s streams other than `live`, the one they're still streaming (if any).
 fn stream_ended(key: &str, user_id: &str, live: Option<&str>) -> bool {
     key.rsplit(':').next() == Some(user_id) && Some(key) != live
+}
+
+// The entries a member list op writes; a delete writes none.
+fn list_op_items(op: &ListOp) -> &[ListItem] {
+    match op {
+        ListOp::Sync { items, .. } => items,
+        ListOp::Insert { item, .. } | ListOp::Update { item, .. } => std::slice::from_ref(item),
+        ListOp::Delete { .. } => &[],
+    }
+}
+
+#[cfg(test)]
+mod list_op_tests {
+    use super::list_op_items;
+    use crate::discord::{ListItem, ListOp};
+
+    #[test]
+    fn list_ops_yield_only_what_they_write() {
+        let group = || ListItem::Group { id: "online".into(), count: 1 };
+        assert_eq!(list_op_items(&ListOp::Sync { start: 0, items: vec![group(), group()] }).len(), 2);
+        assert_eq!(list_op_items(&ListOp::Update { index: 3, item: group() }).len(), 1);
+        assert!(list_op_items(&ListOp::Delete { index: 0 }).is_empty());
+    }
 }
 
 #[cfg(test)]

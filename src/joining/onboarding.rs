@@ -693,7 +693,7 @@ fn dropdown(prompt: &Prompt, picked: &HashSet<String>, _window: &mut Window, cx:
     ui::col()
         .gap_0p5()
         .p_1p5()
-        .squircle(ui::RADIUS_MD)
+        .squircle(ui::RADIUS_LG)
         .border_1()
         .border_color(palette::line(cx))
         .bg(palette::surface(palette::Level::Raised, cx))

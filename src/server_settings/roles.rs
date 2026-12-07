@@ -16,7 +16,7 @@ use super::{
     access::{self, RoleLock},
     api::{self, RoleDraft},
     perms,
-    view::{failed, loading_line, plural},
+    view::{failed, loading_rows, plural},
 };
 use crate::{
     Waffle,
@@ -203,7 +203,7 @@ impl Waffle {
             return self.ss_role_editor(window, cx);
         }
         let list = match &view.roles.list {
-            Load::Loading => return vec![loading_line("Loading roles…", cx)],
+            Load::Loading => return vec![loading_rows()],
             Load::Failed(error) => return vec![failed("Couldn't load roles", error, cx)],
             Load::Ready(list) => list.clone(),
         };
@@ -500,7 +500,7 @@ impl Waffle {
         let Some(edit) = view.roles.open.as_ref() else { return Vec::new() };
         let guild_id = view.guild_id.clone();
         let ids = match &edit.members {
-            Load::Loading => return vec![loading_line("Loading members…", cx)],
+            Load::Loading => return vec![loading_rows()],
             Load::Failed(error) => return vec![failed("Couldn't load this role's members", error, cx)],
             Load::Ready(ids) => ids.clone(),
         };

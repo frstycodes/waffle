@@ -2,12 +2,14 @@
 
 use crate::*;
 
+pub(crate) mod reacting;
+
 impl Waffle {
     /// Enter in the composer: saves the edit in progress, otherwise sends (optimistically). A mass ping
     /// first opens Hold Up!, unless it's `confirmed` there.
     pub(crate) fn submit(&mut self, confirmed: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.held_unread = None;
-        let (Some(client), Some(channel), Some(me)) = (self.client.clone(), self.channel.clone(), self.me.clone()) else { return };
+        let (Some(client), Some(channel), Some(me)) = (self.client.clone(), self.compose_channel().cloned(), self.me.clone()) else { return };
         let typed = wire_text(&self.composer.read(cx).content());
         let typed = match self.account_settings.convert_emoticons {
             true => emoticons::convert(&typed),
@@ -91,7 +93,7 @@ impl Waffle {
         let is_open = self.channel.as_ref().is_some_and(|c| c.id == message.channel_id);
         let feed = self.feeds.entry(message.channel_id.clone()).or_default();
         let at = feed.messages.len();
-        self.arrivals.borrow_mut().fresh.insert(message.id.clone());
+        self.arrivals.borrow_mut().fresh.insert(crate::chat::row_motion::arrival_key(&message).to_owned());
         Arc::make_mut(&mut feed.messages).push(message);
         if is_open {
             self.list.splice(at..at, 1);
@@ -197,36 +199,6 @@ impl Waffle {
         // lint-allow(detached-task): one delete request, then it ends
         .detach();
     }
-    pub(crate) fn toggle_reaction(&mut self, message: &Message, emoji: Emoji, cx: &mut Context<Self>) {
-        let Some(client) = self.client.clone() else { return };
-        let add = !message.reactions.iter().any(|r| r.emoji == emoji && r.me);
-        if add {
-            self.update_prefs(cx, |p| p.record_emoji(&emoji));
-            self.save_reaction_frecency(cx);
-        }
-        let (channel_id, message_id) = (message.channel_id.clone(), message.id.clone());
-        let me = self.my_id().to_owned();
-        self.reactors_changed(&message_id, &emoji, &me, add);
-        if let Some(m) = self.message_mut(&channel_id, &message_id) {
-            adjust_reaction(m, &emoji, add, true, false);
-        }
-        cx.spawn(async move |this, cx| {
-            if client.react(&channel_id, &message_id, &emoji, add).await.is_ok() {
-                return;
-            }
-            this.update(cx, |this, cx| {
-                this.reactors_changed(&message_id, &emoji, &me, !add);
-                if let Some(m) = this.message_mut(&channel_id, &message_id) {
-                    adjust_reaction(m, &emoji, !add, true, false);
-                }
-                this.redraw_main(cx);
-            })
-            .ok();
-        })
-        // lint-allow(detached-task): one reaction request, then it ends
-        .detach();
-        self.redraw_main(cx);
-    }
     /// The + button: pick files to attach; they wait in the composer until sent, as in Discord.
     pub(crate) fn upload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
@@ -303,7 +275,7 @@ impl Waffle {
         true
     }
     pub(crate) fn send_files(&mut self, content: String, options: discord::SendOptions, cx: &mut Context<Self>) {
-        let (Some(channel), Some(me)) = (self.channel.clone(), self.me.clone()) else { return };
+        let (Some(channel), Some(me)) = (self.compose_channel().cloned(), self.me.clone()) else { return };
         // Previews stay until the upload settles: the feed's upload cards show them too.
         let files: Vec<discord::Upload> = std::mem::take(&mut self.pending_files).iter().map(attachments::PendingFile::upload).collect();
         let nonce = nonce();

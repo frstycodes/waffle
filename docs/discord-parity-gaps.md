@@ -16,8 +16,8 @@ Every Discord fact carries one:
 | **[snip]** | search-result snippet only |
 | **[mem]** | memory of the client, not checked. Verify in the client before copying |
 
-Waffle's status comes from reading `src/` and grepping for each feature's endpoint, gateway event and field. Nothing was
-run.
+Waffle's status lines below are from 2026-11-19 and many are stale; [PARITY.md](../PARITY.md) holds the current status
+and the work order. This file stays the spec for how Discord does each feature.
 
 Mobbin wasn't used. It returns HTTP 403 to the in-app browser, and Claude in Chrome isn't connected in this session.
 

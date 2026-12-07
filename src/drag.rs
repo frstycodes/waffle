@@ -501,6 +501,13 @@ impl Waffle {
         guild.can(&me.id, perm::MANAGE_CHANNELS)
     }
 
+    // Dropped between rows: onto the voice channel the pointer was still holding, if any.
+    pub(crate) fn drop_on_held_voice(&mut self, drag: &VoiceDrag, cx: &mut Context<Self>) {
+        let Some((channel_id, _)) = self.drag_motion.voice_target.clone() else { return };
+        let Some(channel) = self.guilds.iter().find(|g| g.id == drag.guild_id).and_then(|g| g.channels.iter().find(|c| c.id == channel_id)).cloned() else { return };
+        self.drop_voice_user(drag, channel, cx);
+    }
+
     // Drop someone on a voice channel: we join it ourselves, or move them there.
     pub(crate) fn drop_voice_user(&mut self, drag: &VoiceDrag, channel: Channel, cx: &mut Context<Self>) {
         if !self.can_move_voice(&drag.guild_id, &drag.user_id, &channel.id) {

@@ -88,31 +88,15 @@ impl Waffle {
         if !dm && self.guild_id.is_none() && channel.raw_type != 3 {
             return None;
         }
-        let on = matches!(self.right_panel, RightPanel::Members);
+        let on = self.panel_showing(|p| matches!(p, RightPanel::Members));
         let (glyph, tip) = match (dm, on) {
             (true, true) => (Glyph::UserCircle, "Hide User Profile"),
             (true, false) => (Glyph::UserCircle, "Show User Profile"),
             (false, true) => (Glyph::Users, "Hide Member List"),
             (false, false) => (Glyph::Users, "Show Member List"),
         };
-        let toggle = ui::Button::new("members-toggle").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tip).occlude().when(on, |b| b.bg(palette::selected(cx)).text_color(palette::strong(cx)));
-        Some(toggle.on_click(cx.listener(|this, _, _, cx| {
-            this.right_panel = if matches!(this.right_panel, RightPanel::Members) { RightPanel::Hidden } else { RightPanel::Members };
-            cx.notify(); // lint-allow(global-notify): showing or hiding the side panel resizes the main column beside it
-        })))
-    }
-
-    // Where the channel header goes: across the top, over the feed and the profile, while a DM's profile
-    // shows (as Discord's); otherwise inside the chat column, beside the member list's own header.
-    pub(crate) fn place_header<E>(&self, header: E) -> (Option<E>, Option<E>) {
-        match self.header_over_profile() {
-            true => (None, Some(header)),
-            false => (Some(header), None),
-        }
-    }
-
-    pub(crate) fn header_over_profile(&self) -> bool {
-        self.panel_column_width().is_some() && self.dm_recipient().is_some()
+        let toggle = ui::Button::new("members-toggle").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tip).occlude().toggled(on);
+        Some(toggle.on_click(cx.listener(|this, _, _, cx| this.toggle_members_panel(cx))))
     }
 }
 
