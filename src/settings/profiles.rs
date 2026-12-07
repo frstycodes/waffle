@@ -66,6 +66,9 @@ pub(crate) struct ProfileEditor {
     avatar: AvatarChoice,
     accent: Option<u32>,
     tag_guild: Option<String>,
+    // The old username the profile still carries; None hides the switch.
+    legacy_username: Option<String>,
+    hide_legacy: bool,
     name: Entity<InputState>,
     pronouns: Entity<InputState>,
     bio: Entity<TextareaState>,
@@ -112,6 +115,8 @@ impl ProfileEditor {
             avatar: AvatarChoice::Current,
             accent: None,
             tag_guild: None,
+            legacy_username: None,
+            hide_legacy: false,
             name: limited_input(draft::DISPLAY_NAME_MAX, "", window, cx),
             pronouns: limited_input(draft::PRONOUNS_MAX, "Add your pronouns", window, cx),
             bio,
@@ -138,6 +143,7 @@ impl ProfileEditor {
             accent: self.accent,
             tag_guild: self.tag_guild.clone(),
             avatar: self.avatar.clone(),
+            hide_legacy: self.hide_legacy,
         })
     }
 
@@ -204,7 +210,7 @@ impl Waffle {
         cx.spawn_in(window, async move |this, cx| {
             let body = client.my_profile(&me.id, None).await;
             let recent = client.recent_avatars().await.map(|b| draft::recent_from(&b, &me.id)).unwrap_or_default();
-            let worn = body.as_ref().ok().and_then(|b| draft::main_from(b).tag_guild);
+            let worn = body.as_ref().ok().and_then(|b| draft::main_from(b, false).tag_guild);
             // Not verified: Discord marking the servers that have a tag with the GUILD_TAGS feature.
             let Ok(candidates) = this.update(cx, |this, _| this.guilds.iter().filter(|g| g.has_feature("GUILD_TAGS") || Some(&g.id) == worn.as_ref()).map(|g| (g.id.clone(), g.name.clone())).collect::<Vec<_>>()) else { return };
             let mut tags = Vec::new();
@@ -215,12 +221,14 @@ impl Waffle {
             }
             let _ = this.update_in(cx, |this, window, cx| {
                 let me_id = me.id.clone();
+                let hide_legacy = this.account_settings.hide_legacy_username;
                 let Some(editor) = this.profile_editor() else { return };
                 (editor.recent, editor.tags) = (recent, tags);
                 match body {
                     Ok(body) => {
                         editor.shown = crate::discord::parse_profile(&me_id, &body);
-                        editor.saved = Some(draft::main_from(&body));
+                        editor.legacy_username = draft::legacy_username_from(&body);
+                        editor.saved = Some(draft::main_from(&body, hide_legacy));
                         this.reset_main_profile(window, cx);
                     }
                     Err(error) => editor.load_error = Some(error),
@@ -240,7 +248,7 @@ impl Waffle {
         editor.name.update(cx, |s, cx| s.set_value(saved.display_name.clone(), window, cx));
         editor.pronouns.update(cx, |s, cx| s.set_value(saved.pronouns.clone(), window, cx));
         editor.bio.update(cx, |s, cx| s.set_value(saved.bio.clone(), window, cx));
-        (editor.avatar, editor.accent, editor.tag_guild, editor.error) = (AvatarChoice::Current, saved.accent, saved.tag_guild, None);
+        (editor.avatar, editor.accent, editor.tag_guild, editor.hide_legacy, editor.error) = (AvatarChoice::Current, saved.accent, saved.tag_guild, saved.hide_legacy, None);
         // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
         cx.notify();
     }
@@ -388,6 +396,7 @@ impl Waffle {
                 if let Some(me) = &mut self.me {
                     me.tag = worn;
                 }
+                self.account_settings.hide_legacy_username = editor.hide_legacy;
             }
             ProfileTab::Server => editor.server_saved = editor.server_draft(cx),
         }
@@ -500,9 +509,19 @@ impl Waffle {
         if !editor.tags.is_empty() || editor.tag_guild.is_some() {
             groups.push(ui::settings_group("Server tag", cx).child(ui::Card::new(cx).child(self.server_tag_row(editor, cx))).into_any_element());
         }
+        if let Some(name) = &editor.legacy_username {
+            groups.push(ui::settings_group("Legacy username", cx).child(ui::Card::new(cx).child(self.legacy_username_row(name, editor.hide_legacy, cx))).into_any_element());
+        }
         let nitro = nitro_row("pf-nitro", "Decoration, nameplate, effect, frame and theme", "Discord only lets Nitro set these. Yours show here as they are.", cx);
         groups.push(ui::settings_group("Nitro", cx).child(ui::Card::new(cx).child(nitro)).into_any_element());
         groups
+    }
+
+    // The old-username badge: shown on your profile unless hidden. Saved with the rest of the page.
+    fn legacy_username_row(&self, name: &str, hidden: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let detail = (!hidden).then(|| format!("Display {name} on your profile."));
+        let row = ui::Item::setting("pf-legacy", false, cx).child(ui::settings_text("Legacy Username Badge", detail, cx)).child(ui::Switch::new("pf-legacy-switch").checked(!hidden));
+        ui::settings_choice(row, cx).on_click(cx.listener(|this, _, _, cx| this.edit_profile(cx, |e| e.hide_legacy = !e.hide_legacy)))
     }
 
     fn avatar_row(&self, editor: &ProfileEditor, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -737,7 +756,8 @@ impl Waffle {
         self.ensure_profile_editor(window, cx);
         let guild = self.guilds.first().map(|g| g.id.clone());
         let Some(editor) = self.profile_editor() else { return };
-        editor.saved = Some(MainProfile { display_name: "kiwi".into(), pronouns: "they/them".into(), bio: "Plays support. Will heal you, will **not** carry you.".into(), accent: Some(0x1ABC9C), tag_guild: guild.clone(), avatar: AvatarChoice::Current });
+        editor.saved = Some(MainProfile { display_name: "kiwi".into(), pronouns: "they/them".into(), bio: "Plays support. Will heal you, will **not** carry you.".into(), accent: Some(0x1ABC9C), tag_guild: guild.clone(), avatar: AvatarChoice::Current, hide_legacy: false });
+        editor.legacy_username = Some("kiwi#4821".into());
         editor.shown = crate::discord::Profile { username: "kiwi.dev".into(), ..Default::default() };
         editor.recent = ["peek", "riso", "sticker", "blueprint"].iter().enumerate().map(|(i, n)| RecentAvatar { id: format!("a{i}"), url: format!("brand/icons/{n}.png") }).collect();
         editor.tags = guild.iter().map(|g| TagGuild { guild_id: g.clone(), name: "Night Shift".into(), tag: "NITE".into(), badge: Some("brand/icons/sticker.png".into()) }).collect();
@@ -792,6 +812,7 @@ async fn send(client: &Client, request: Request) -> Result<Option<Value>, String
     match request {
         Request::User(body) => client.modify_me(body).await.map(Some),
         Request::Profile(body) => client.modify_my_profile(body).await.map(|_| None),
+        Request::Setting(settings) => client.patch_settings_proto(1, settings).await.map(|_| None),
         Request::ServerTag(guild_id) => client.set_server_tag(guild_id.as_deref()).await.map(|_| None),
         Request::Member { guild_id, body } => client.modify_my_member(&guild_id, body).await.map(|_| None),
         Request::GuildProfile { guild_id, body } => client.modify_guild_profile(&guild_id, body).await.map(|_| None),
