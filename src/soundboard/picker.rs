@@ -205,7 +205,17 @@ impl Waffle {
         out
     }
 
-    // Favorites, Frequently Used, each server's sounds we may play, the servers we can't below a line, then
+    // "Top Sounds in {server}": the call server's three most played sounds, first in the picker.
+    fn top_sounds_section(&self) -> Option<Section> {
+        let guild_id = self.call.as_ref()?.guild_id.as_ref()?;
+        let guild = self.guilds.iter().find(|g| g.id == *guild_id)?;
+        let (ids, _) = self.soundboard.top.get(guild_id)?;
+        let sounds = self.soundboard.guild_sounds.get(guild_id)?;
+        let top: Vec<SoundboardSound> = ids.iter().take(ranking::TOP_COUNT).filter_map(|id| sounds.iter().find(|s| s.id == *id)).filter(|s| self.sound_usable(s)).cloned().collect();
+        Some(Section::new("top", Lead::Glyph(Glyph::Trophy), &format!("Top Sounds in {}", guild.name), top))
+    }
+
+    // Top Sounds, Favorites, Frequently Used, each server's sounds we may play, the servers we can't below a line, then
     // Discord's own. A search filters them all by name or emoji, without the first two.
     pub(super) fn sound_sections(&self, cx: &App) -> Vec<Section> {
         let query = self.soundboard.search.read(cx).value().trim().to_lowercase();
@@ -213,11 +223,12 @@ impl Waffle {
         let known = |id: &String| self.soundboard.sound(id).filter(|s| self.sound_usable(s)).cloned();
         let mut sections = Vec::new();
         if query.is_empty() {
+            sections.extend(self.top_sounds_section());
             let favorites: Vec<SoundboardSound> = self.prefs.soundboard_favorites.iter().filter_map(known).collect();
             sections.push(Section::new("favorites", Lead::Glyph(Glyph::Star), "Favorites", favorites));
-            let mut uses = self.prefs.soundboard_uses.clone();
-            uses.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
-            let frequent: Vec<SoundboardSound> = uses.iter().filter_map(|(id, _)| known(id)).take(FREQUENT_COUNT).collect();
+            let plays = ranking::plays_of(&self.prefs);
+            let frequent_ids = ranking::frequently_used(plays.iter().map(|(id, p)| (*id, p)), &self.prefs.soundboard_favorites, ranking::now_ms());
+            let frequent: Vec<SoundboardSound> = frequent_ids.iter().filter_map(known).collect();
             sections.push(Section::new("frequent", Lead::Glyph(Glyph::Clock), "Frequently Used", frequent));
         }
         let call_guild = self.call.as_ref().and_then(|c| c.guild_id.clone());
