@@ -69,6 +69,7 @@ impl Waffle {
             .text_size(ui::TEXT_MD)
             .on_key_down(cx.listener(Self::on_root_key))
             .on_action(cx.listener(|this, _: &crate::app_keys::AddServer, window, cx| this.add_server_shortcut(window, cx)))
+            .on_action(cx.listener(|this, _: &crate::app_keys::OpenSettings, window, cx| this.open_settings_shortcut(window, cx)))
             .on_action(cx.listener(Self::toggle_soundboard_key))
             .on_modifiers_changed(cx.listener(|this, e: &gpui_kit::ModifiersChangedEvent, _, cx| {
                 if this.shift_held != e.modifiers.shift {
