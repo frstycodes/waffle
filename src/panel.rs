@@ -491,7 +491,7 @@ enum Entry {
     Member(usize),
 }
 
-fn member_row_height() -> f32 {
+pub(crate) fn member_row_height() -> f32 {
     32. + ui::density_pad(12.)
 }
 

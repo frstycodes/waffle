@@ -3,30 +3,35 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{AnyElement, Context, FontWeight, MouseButton, Pixels, Point, SharedString, Window, div, img, point, prelude::*, px};
+use gpui_kit::{AnyElement, Context, FontWeight, MouseButton, Pixels, Point, ScrollHandle, SharedString, Window, div, img, point, prelude::*, px};
 
 use crate::{
     Waffle,
     discord::{Member, User},
     palette,
-    panel::RowSpot,
+    panel::{RowSpot, member_row_height},
     ui::{self, SURFACE_INSET},
 };
 
 const WIDTH: f32 = 260.;
+// The space between member rows: gap_0p5.
+const ROW_GAP: f32 = 2.;
 // How far the card keeps from the window edge and from the mention it opens beside.
 const EDGE: f32 = 8.;
 // Discord refetches a server's role counts after 120 s, and a role's member ids after 10 s.
 const COUNTS_FRESH: Duration = Duration::from_secs(120);
 const IDS_FRESH: Duration = Duration::from_secs(10);
-// GAP: Discord renders every cached member; past this many rows the rest count into "+N more".
-const MAX_ROWS: usize = 100;
+// Rows built past the card's edge, so a fast scroll doesn't show a gap.
+const ROWS_OVERSCAN: f32 = 200.;
+// Before the card has been laid out its height is unknown: build this much.
+const ROWS_FIRST_PAINT: f32 = 480.;
 // Discord's user popout opens this far off the card.
 const PROFILE_GAP: f32 = 14.;
 
 #[derive(Default)]
 pub(crate) struct RolePopouts {
     open: Option<Open>,
+    scroll: ScrollHandle,
     // The role whose member ids are loading; the card opens when they land, unless something else did.
     pending: Option<(String, String)>,
     counts: HashMap<String, (Instant, HashMap<String, u32>)>,
@@ -90,6 +95,7 @@ impl Waffle {
 
     fn show_role_popout(&mut self, open: Open, cx: &mut Context<Self>) {
         self.role_popout.open = Some(open);
+        self.role_popout.scroll.set_offset(Default::default());
         cx.notify(); // lint-allow(global-notify): the role card is drawn by Overlays, which only redraws with the app
     }
 
@@ -137,7 +143,7 @@ impl Waffle {
         // Members and their presence come with READY; before it, listing them would claim they're offline.
         let users = role_rows(store.by_guild.get(&guild.id).filter(|_| self.live()), roles, role.map(|r| r.id.as_str()));
         let presences = self.presences.read(cx);
-        let members: Vec<Member> = users[..users.len().min(MAX_ROWS)]
+        let members: Vec<Member> = users
             .iter()
             .map(|user| Member {
                 user: (*user).clone(),
@@ -153,7 +159,12 @@ impl Waffle {
             surface: palette::surface(palette::Level::Overlay, cx),
             profile_x: Some(open.at.x + px(WIDTH + PROFILE_GAP)),
         };
-        let rows: Vec<AnyElement> = members.iter().map(|member| self.member_row(member, spot, cx)).collect();
+        let scroll = &self.role_popout.scroll;
+        let heights = vec![member_row_height(); members.len()];
+        let viewport = f32::from(scroll.bounds().size.height);
+        let (range, before, after) = if viewport > 0. { ui::visible_rows(&heights, ROW_GAP, 0., -f32::from(scroll.offset().y), viewport, ROWS_OVERSCAN) } else { ui::visible_rows(&heights, ROW_GAP, 0., 0., ROWS_FIRST_PAINT, 0.) };
+        let spacer = |height: f32| (height > 0.).then(|| div().flex_none().h(px(height)));
+        let rows: Vec<AnyElement> = members[range].iter().map(|member| self.member_row(member, spot, cx)).collect();
         let head = ui::row()
             .gap_1p5()
             .px_2()
@@ -174,7 +185,7 @@ impl Waffle {
             .gap_0p5()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(head)
-            .child(ui::col().id("role-popout-rows").flex_shrink(1.).overflow_y_scroll().gap_0p5().children(rows))
+            .child(ui::ScrollArea::new(ui::col().id("role-popout-rows").gap(px(ROW_GAP)).children(spacer(before)).children(rows).children(spacer(after)), scroll))
             .children(more.map(|n| div().px_2().py_1p5().text_size(ui::TEXT_SM).text_color(palette::faint(cx)).child(format!("+{} more", crate::link_preview::grouped(n.into())))));
         let key = SharedString::from(format!("role-popout-{}", open.role_id.as_deref().unwrap_or("everyone")));
         // lint-allow(raw-floating): placed inside the overlay backdrop, with a measured top margin floating_at can't take.

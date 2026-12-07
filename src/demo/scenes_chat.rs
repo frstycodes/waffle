@@ -127,7 +127,8 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         "profile" => demo_profile(waffle, cx),
         s if PROFILE_SCENES.contains(&s) => demo_profile_scene(waffle, s, window, cx),
         s if ACTIVITY_SCENES.contains(&s) => demo_activity_scene(waffle, s, window, cx),
-        "role-popout" => demo_role_popout(waffle, cx),
+        "role-popout" => demo_role_popout(waffle, 0, cx),
+        "role-popout-long" => demo_role_popout(waffle, 240, cx),
         // Someone you share nothing with, opened from a DM: the Discord date alone, no Friends Since, no connections.
         "profile-stranger" => {
             waffle.guild_id = None;
