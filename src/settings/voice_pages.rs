@@ -503,6 +503,7 @@ impl Waffle {
     // Action picker, recorder, and a remove button that's always there.
     pub(super) fn keybind_row(&self, index: usize, keybind: &Keybind, line: bool, cx: &mut Context<Self>) -> AnyElement {
         let unknown = keybind.keys.as_ref().is_some_and(|k| self.keybind_errors.contains(k));
+        let clash = crate::hotkeys::clashing_action(&self.prefs.keybinds, index);
         let actions: Vec<(String, String)> = Action::ALL.iter().map(|a| (format!("{a:?}"), sentence(a.label()))).collect();
         let action = self.select_field(Select::Action(index), None, &actions, &format!("{:?}", keybind.action), sentence(keybind.action.label()).into(), 36., cx);
         let (danger, hover, press) = (palette::danger_ink(cx), palette::hover(cx), palette::press(cx));
@@ -537,6 +538,7 @@ impl Waffle {
             .child(self.keybind_recorder(index, cx).flex_grow(1.25).flex_basis(Pixels::ZERO))
             .child(remove)
             .children(unknown.then(|| error_line("Waffle can't listen for this shortcut. Record it again.", cx).w_full()))
+            .children(clash.map(|action| error_line(format!("Already used by {}.", sentence(action.label())), cx).w_full()))
             .into_any_element()
     }
 
