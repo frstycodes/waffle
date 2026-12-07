@@ -94,6 +94,11 @@ impl Poll {
         }
     }
 
+    // Discord offers "End Poll Now" to the poll's author until it closes.
+    pub(crate) fn can_end(&self, mine: bool, now: DateTime<Utc>) -> bool {
+        mine && !self.closed(now)
+    }
+
     // Each answer's share of the votes as a whole percent, in answer order.
     pub(crate) fn shares(&self) -> Vec<u32> {
         let total = self.total_votes();
@@ -231,6 +236,28 @@ impl Waffle {
             move |this, _| {
                 if let Some(m) = this.message_mut(&channel_id, &message_id) {
                     m.poll = Some(before);
+                }
+            },
+            cx,
+        );
+    }
+
+    /// Closes your poll now (`POST …/polls/{message}/expire`), shown closed at once and reopened if Discord refuses.
+    pub(crate) fn end_poll(&mut self, channel_id: String, message_id: String, cx: &mut Context<Self>) {
+        let path = format!("/channels/{channel_id}/polls/{message_id}/expire");
+        let (c1, i1) = (channel_id.clone(), message_id.clone());
+        self.rest_optimistic(
+            Method::POST,
+            path,
+            None,
+            move |this, _| {
+                if let Some(poll) = this.message_mut(&c1, &i1).and_then(|m| m.poll.as_mut()) {
+                    poll.finalized = true;
+                }
+            },
+            move |this, _| {
+                if let Some(poll) = this.message_mut(&channel_id, &message_id).and_then(|m| m.poll.as_mut()) {
+                    poll.finalized = false;
                 }
             },
             cx,
@@ -526,6 +553,18 @@ mod tests {
         cast(&mut p, &[]);
         assert!(!p.voted());
         assert_eq!(p.total_votes(), 4);
+    }
+
+    #[test]
+    fn only_the_author_ends_an_open_poll() {
+        let mut p = poll(&[(1, false), (0, false)]);
+        let now = at("2026-11-20T20:30:00Z");
+        p.expiry = Some("2026-11-20T21:00:00Z".into());
+        assert!(p.can_end(true, now));
+        assert!(!p.can_end(false, now));
+        assert!(!p.can_end(true, at("2026-11-20T21:00:00Z")));
+        p.finalized = true;
+        assert!(!p.can_end(true, now));
     }
 
     #[test]
