@@ -1,6 +1,9 @@
 // The emoji picker: its sections, rail, grid and the pick.
 use super::*;
 
+// How far in from a message row's right edge a reaction's picker sits: under Discord's hover bar.
+const REACTION_PICKER_INSET: f32 = 16.;
+
 pub(super) struct EmojiSection {
     pub(super) lead: SectionLead,
     pub(super) name: SharedString,
@@ -55,7 +58,7 @@ impl Waffle {
     pub(crate) fn open_emoji_picker(&mut self, target: EmojiTarget, window: &mut Window, cx: &mut Context<Self>) {
         let composer = matches!(target, EmojiTarget::Composer);
         self.emoji_picker = Some(target);
-        self.popover_at = window.mouse_position();
+        self.popover_at = self.emoji_picker_at(window);
         self.emoji_search.update(cx, |state, cx| {
             state.set_value("", window, cx);
             state.focus(window, cx);
@@ -65,6 +68,26 @@ impl Waffle {
         if composer {
             self.redraw(Column::Main, cx);
         }
+    }
+
+    // Where the picker's top-right corner goes. A reaction's opens on its message, inset from the row's right
+    // edge, where Discord's hover bar button sits; anything else opens with its bottom-right at the pointer.
+    fn emoji_picker_at(&self, window: &Window) -> gpui_kit::Point<gpui_kit::Pixels> {
+        let row = match &self.emoji_picker {
+            Some(EmojiTarget::Reaction(message)) => self.message_row_bounds(&message.id),
+            _ => None,
+        };
+        match row {
+            Some(row) => gpui_kit::point(row.right() - px(REACTION_PICKER_INSET), row.top().max(self.list.viewport_bounds().top())),
+            None => window.mouse_position() - gpui_kit::point(gpui_kit::Pixels::ZERO, px(PICKER_SIZE.1)),
+        }
+    }
+
+    // The open channel's feed row for `message_id`, in window coordinates, when it is laid out.
+    fn message_row_bounds(&self, message_id: &str) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
+        let feed = self.feeds.get(&self.channel.as_ref()?.id)?;
+        let ix = feed.messages.iter().position(|m| m.id == message_id)?;
+        self.list.bounds_for_item(ix)
     }
 
     pub(super) fn pick_emoji(&mut self, emoji: Emoji, window: &mut Window, cx: &mut Context<Self>) {
@@ -118,14 +141,14 @@ impl Waffle {
 
     // The emoji picker (messages.css `.picker`): search on top, categories down the left, the grid in
     // the middle and the hovered emoji named at the foot. Recent first, then the server's own, then Unicode.
-    // For a reaction it opens above and left of the click, kept in the window; from the composer it's the
+    // For a reaction it opens beside its message, kept in the window; from the composer it's the
     // composer picker's Emoji tab.
     pub(super) fn emoji_overlay(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if matches!(self.emoji_picker.as_ref()?, EmojiTarget::Composer) {
             return None;
         }
         let picker = picker_frame("emoji-picker", PICKER_SIZE.1, cx).children(self.emoji_content(window, cx));
-        Some(backdrop("emoji-backdrop", cx).child(ui::Popover::floating_at("emoji-float", self.popover_at, gpui_kit::Anchor::BottomRight, ui::rise(picker.transform_origin(ui::corner(true, true)), "emoji-picker", Duration::ZERO))).into_any_element())
+        Some(backdrop("emoji-backdrop", cx).child(ui::Popover::floating_at("emoji-float", self.popover_at, gpui_kit::Anchor::TopRight, ui::rise(picker.transform_origin(ui::corner(true, false)), "emoji-picker", Duration::ZERO))).into_any_element())
     }
 
     // Search, the category rail beside the grid, and the hovered emoji named at the foot.
