@@ -311,7 +311,7 @@ impl Waffle {
     }
 
     // The same for a setting that lives only in the settings proto: `settings` is the base64 of the change.
-    pub(super) fn save_settings_proto(&mut self, before: crate::discord::AccountSettings, settings: String, cx: &mut Context<Self>) {
+    pub(crate) fn save_settings_proto(&mut self, before: crate::discord::AccountSettings, settings: String, cx: &mut Context<Self>) {
         // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
         cx.notify();
         let Some(client) = self.client.clone() else { return };

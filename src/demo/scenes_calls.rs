@@ -225,8 +225,11 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         }
         // Fixture sources rather than the real listing, which would ask for Screen Recording access.
         // share-window remembers a closed Figma window, so a sibling is preselected.
-        "share" | "share-window" => {
+        "share" | "share-window" | "share-notify" => {
             demo_call(waffle);
+            if let Some(guild) = waffle.guilds.iter_mut().find(|g| scene == "share-notify" && g.id == "1") {
+                guild.member_count = 40;
+            }
             if scene == "share-window" {
                 waffle.prefs.last_share = Some(crate::go_live::LastShare::Window { id: 99, pid: 501, app_name: "Figma".into() });
             }
