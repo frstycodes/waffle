@@ -44,6 +44,8 @@ mod vad;
 mod video;
 #[cfg(target_os = "windows")]
 mod video_mf;
+#[cfg(target_os = "windows")]
+mod gpu_frames;
 
 use std::{
     collections::{HashMap, VecDeque},
