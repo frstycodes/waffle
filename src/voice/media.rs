@@ -43,7 +43,7 @@ use super::{
     issues,
     rtp::{self, Cipher},
     vad::{Gate, InputWatch, PreRoll},
-    video::{self, FrameAssembler, VideoDecoder, VideoEncoder, VideoFrame},
+    video::{self, FrameAssembler, Picture, VideoDecoder, VideoEncoder, VideoFrame},
 };
 
 mod video_in;
@@ -610,7 +610,7 @@ type Devices = Box<dyn std::any::Any + Send>;
 
 struct ScreenFeed {
     capture: Devices,
-    frames: Receiver<Arc<VideoFrame>>,
+    frames: Receiver<Picture>,
     sound: Option<Receiver<Vec<f32>>>,
     covered: Arc<AtomicBool>,
 }
@@ -669,12 +669,12 @@ fn stream_audio_loop(link: &Link, sound: Receiver<Vec<f32>>, stop: &AtomicBool) 
 // Encodes frames as they come (camera or screen) and sends them on our video SSRC, through the
 // responder so viewers' NACKs can be answered. Ends when `stop` is set or the frame source is dropped.
 // A video source's frames, and whether what it shows is out of sight (the stream pauses meanwhile).
-struct Feed {
-    frames: Receiver<Arc<VideoFrame>>,
+struct Feed<T> {
+    frames: Receiver<T>,
     covered: Arc<AtomicBool>,
 }
 
-fn video_send_loop(link: &Arc<Link>, feedback: &Feedback, feed: Feed, fps: u32, bitrate: u32, stop: &AtomicBool) {
+fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, feed: Feed<T>, fps: u32, bitrate: u32, stop: &AtomicBool) {
     let Feed { frames, covered } = feed;
     let mut encoder = match VideoEncoder::new(fps, bitrate) {
         Ok(encoder) => encoder,
@@ -690,7 +690,7 @@ fn video_send_loop(link: &Arc<Link>, feedback: &Feedback, feed: Feed, fps: u32, 
     let mut interval = Duration::from_secs_f64(1.0 / f64::from(fps.max(1)));
     let mut spoke = Instant::now();
     let mut rung = super::ladder::rung(100);
-    let mut last: Option<Arc<VideoFrame>> = None;
+    let mut last: Option<Picture> = None;
     let mut due = Instant::now() + interval;
     // Discord's checks on what we send: frames encoded per second against its line (2005 for a stream,
     // 2013 under 10 for a camera), and a source that never delivers a first frame (2011).
@@ -723,11 +723,13 @@ fn video_send_loop(link: &Arc<Link>, feedback: &Feedback, feed: Feed, fps: u32, 
         let keyframe_due = link.keyframe.load(Ordering::Relaxed) && last_keyframe.is_none_or(|at| at.elapsed() >= KEYFRAME_MIN_GAP);
         // ScreenCaptureKit only delivers frames when the screen changes; repeating the last one
         // keeps the stream alive and lets keyframe requests be answered on a still screen.
-        let frame = match frames.recv_timeout(due.saturating_duration_since(Instant::now())) {
+        let frame = match frames.recv_timeout(due.saturating_duration_since(Instant::now())).map(Into::into) {
             // Our own Go Live comes back to the UI as its self-view, as the camera's does.
             Ok(frame) if matches!(link.role, Role::Broadcast(..)) => {
                 pause(false);
-                link.shared.publish_frame(&link.my_id, VideoSource::GoLive, frame.clone());
+                if let Some(preview) = frame.preview() {
+                    link.shared.publish_frame(&link.my_id, VideoSource::GoLive, preview);
+                }
                 frame
             }
             Ok(frame) => frame,
@@ -786,12 +788,15 @@ fn video_send_loop(link: &Arc<Link>, feedback: &Feedback, feed: Feed, fps: u32, 
                     due = Instant::now() + interval;
                     continue;
                 }
-                if frame.width > rung.width { Arc::new(frame.fit(rung.width, rung.height)) } else { frame }
+                match frame {
+                    Picture::Pixels(pixels) if pixels.width > rung.width => Picture::Pixels(Arc::new(pixels.fit(rung.width, rung.height))),
+                    frame => frame,
+                }
             }
         };
         // Behind (a slow encode): the next frame is due now rather than in a burst catching up.
         due = (due + interval).max(Instant::now());
-        let unit = encoder.encode(&frame);
+        let unit = encoder.encode_picture(&frame);
         last = Some(frame);
         let Some(unit) = unit else { continue };
         rate.frame();

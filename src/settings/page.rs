@@ -57,6 +57,11 @@ impl Page {
         }
     }
 
+    // Whether the nav lists the page: Experiments has nothing on it between trials, and then isn't.
+    pub(super) fn listed(self) -> bool {
+        !super::registry::groups(super::registry::SETTINGS, self).is_empty()
+    }
+
     // In-page anchors listed under the open page.
     pub(super) fn sections(self) -> &'static [&'static str] {
         match self {

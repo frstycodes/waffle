@@ -2,8 +2,10 @@
 // ScreenCaptureKit backend (capture.rs): packed BGRA frames and interleaved 48 kHz stereo audio.
 //
 // Video: Windows.Graphics.Capture through the `windows-capture` crate. It delivers frames only when
-// the content changes; media.rs repeats the last frame on a still screen. Frames are downscaled on
-// the CPU (area average, so text stays readable) to fit the stream size.
+// the content changes; media.rs repeats the last frame on a still screen. Frames stay on the GPU
+// (gpu_frames.rs): scaled and converted there, and read in place by the hardware encoder. Where the
+// encoder can't take textures they're scaled on the GPU and read back as pixels; where the driver
+// has no video processor at all, they're read back whole and downscaled on the CPU (area average).
 // Audio: WASAPI process loopback (Windows 10 2004+). The whole screen captures every process except
 // Waffle's own tree, so viewers don't hear the call echoed; an app or window captures only that
 // app's process tree.
@@ -20,6 +22,7 @@ use std::{
     time::Duration,
 };
 
+use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11DeviceContext};
 use windows_capture::{
     capture::{CaptureControl, Context, GraphicsCaptureApiHandler},
     frame::Frame,
@@ -31,7 +34,11 @@ use windows_capture::{
     window::Window,
 };
 
-use super::{ShareSource, ShareableScreen, ShareableWindow, video::VideoFrame};
+use super::{
+    ShareSource, ShareableScreen, ShareableWindow,
+    gpu_frames::Scaler,
+    video::{Picture, VideoFrame},
+};
 
 // Stops capturing when dropped.
 pub struct Capture {
@@ -56,15 +63,21 @@ impl Drop for Capture {
 // dropped rather than queued so latency stays flat.
 pub struct Captured {
     pub capture: Capture,
-    pub frames: Receiver<Arc<VideoFrame>>,
+    pub frames: Receiver<Picture>,
     pub audio: Receiver<Vec<f32>>,
     // GAP: Windows.Graphics.Capture says nothing of a minimized window, so this stays false there.
     pub covered: Arc<AtomicBool>,
 }
 
 pub fn start(source: ShareSource, fps: u32, max_width: u32, max_height: u32, with_audio: bool) -> Result<Captured, String> {
+    start_with(source, fps, (max_width, max_height), with_audio, Arc::default())
+}
+
+// `pixels_only` set from the start sends pixels rather than GPU frames (thumbnails); the encoder sets
+// it later when it can't take GPU frames.
+fn start_with(source: ShareSource, fps: u32, max: (u32, u32), with_audio: bool, pixels_only: Arc<AtomicBool>) -> Result<Captured, String> {
     let (tx, frames) = sync_channel(1);
-    let flags = FrameFlags { tx, max_width, max_height };
+    let flags = FrameFlags { tx, max_width: max.0, max_height: max.1, fps, pixels_only };
     let interval = MinimumUpdateIntervalSettings::Custom(Duration::from_micros(1_000_000 / u64::from(fps.max(1))));
     let (control, audio_pid) = match source {
         ShareSource::Screen(id) => {
@@ -127,9 +140,10 @@ pub fn screens() -> Result<Vec<ShareableScreen>, String> {
 // One still of `source`, fitted to `max_width`: a short capture session that keeps its first
 // frame. Minimized windows draw nothing, so they time out.
 pub fn thumbnail(source: ShareSource, max_width: u32) -> Result<VideoFrame, String> {
-    let captured = start(source, 10, max_width, u32::MAX, false)?;
-    let frame = captured.frames.recv_timeout(Duration::from_secs(2)).map_err(|_| "No picture from that source".to_owned())?;
+    let captured = start_with(source, 10, (max_width, u32::MAX), false, Arc::new(AtomicBool::new(true)))?;
+    let picture = captured.frames.recv_timeout(Duration::from_secs(2)).map_err(|_| "No picture from that source".to_owned())?;
     drop(captured);
+    let Picture::Pixels(frame) = picture else { return Err("No picture from that source".into()) };
     Ok(Arc::try_unwrap(frame).unwrap_or_else(|shared| VideoFrame { width: shared.width, height: shared.height, bgra: shared.bgra.clone() }))
 }
 
@@ -182,40 +196,97 @@ pub fn shareable_windows() -> Result<Vec<ShareableWindow>, String> {
 }
 
 struct FrameFlags {
-    tx: SyncSender<Arc<VideoFrame>>,
+    tx: SyncSender<Picture>,
     max_width: u32,
     max_height: u32,
+    fps: u32,
+    pixels_only: Arc<AtomicBool>,
 }
 
 struct FrameHandler {
     flags: FrameFlags,
+    device: ID3D11Device,
+    context: ID3D11DeviceContext,
+    scaler: Option<Scaler>,
+    // The driver has no video processor, or it failed: frames are read back and scaled on the CPU.
+    cpu_only: bool,
     scratch: Vec<u8>,
 }
+
+// SAFETY: windows-capture keeps the handler behind a mutex and calls it from its capture thread
+// only; the D3D11 device is multithread-protected once the scaler exists.
+unsafe impl Send for FrameHandler {}
 
 impl GraphicsCaptureApiHandler for FrameHandler {
     type Flags = FrameFlags;
     type Error = String;
 
     fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
-        Ok(Self { flags: ctx.flags, scratch: Vec::new() })
+        Ok(Self { flags: ctx.flags, device: ctx.device, context: ctx.device_context, scaler: None, cpu_only: false, scratch: Vec::new() })
     }
 
     fn on_frame_arrived(&mut self, frame: &mut Frame, control: InternalCaptureControl) -> Result<(), Self::Error> {
-        let buffer = frame.buffer().map_err(|e| e.to_string())?;
-        let (width, height) = (buffer.width(), buffer.height());
-        let pixels = buffer.as_nopadding_buffer(&mut self.scratch);
-        let (out_w, out_h) = fit(width, height, self.flags.max_width, self.flags.max_height);
-        let bgra = downscale(pixels, width, height, out_w, out_h);
+        let source = (frame.width(), frame.height());
+        let size = fit(source.0, source.1, self.flags.max_width, self.flags.max_height);
+        let pixels_only = self.flags.pixels_only.clone();
+        let picture = match self.scaler(source, size) {
+            Some(scaler) => match gpu_picture(scaler, frame, size, &pixels_only) {
+                Ok(picture) => picture,
+                Err(e) => {
+                    eprintln!("voice: GPU scaling failed ({e}); scaling on the CPU");
+                    (self.scaler, self.cpu_only) = (None, true);
+                    return Ok(());
+                }
+            },
+            None => Some(Picture::Pixels(Arc::new(cpu_pixels(frame, &mut self.scratch, size)?))),
+        };
+        // None: every pooled GPU frame is still in use, so this one is skipped.
+        let Some(picture) = picture else { return Ok(()) };
         // The receiver is gone once Go Live stops; end the capture thread too.
-        if let Err(std::sync::mpsc::TrySendError::Disconnected(_)) = self.flags.tx.try_send(Arc::new(VideoFrame { width: out_w, height: out_h, bgra })) {
+        if let Err(std::sync::mpsc::TrySendError::Disconnected(_)) = self.flags.tx.try_send(picture) {
             control.stop();
         }
         Ok(())
     }
 }
 
+impl FrameHandler {
+    // The GPU scaler for frames this big, made on the first frame (and again if the source resizes).
+    fn scaler(&mut self, source: (u32, u32), size: (u32, u32)) -> Option<&mut Scaler> {
+        if self.cpu_only {
+            return None;
+        }
+        if self.scaler.as_ref().is_none_or(|scaler| scaler.source() != source) {
+            self.scaler = None;
+            match Scaler::new(&self.device, &self.context, source, size, self.flags.fps) {
+                Ok(scaler) => self.scaler = Some(scaler),
+                Err(e) => {
+                    eprintln!("voice: no GPU scaling ({e}); scaling on the CPU");
+                    self.cpu_only = true;
+                }
+            }
+        }
+        self.scaler.as_mut()
+    }
+}
+
+fn gpu_picture(scaler: &mut Scaler, frame: &Frame, size: (u32, u32), pixels_only: &Arc<AtomicBool>) -> Result<Option<Picture>, String> {
+    if pixels_only.load(Ordering::Relaxed) {
+        return Ok(Some(Picture::Pixels(Arc::new(scaler.pixels(frame.as_raw_texture(), size)?))));
+    }
+    Ok(scaler.surface(frame.as_raw_texture(), size, pixels_only)?.map(|surface| Picture::Surface(Arc::new(surface))))
+}
+
+// The whole frame read back and downscaled on the CPU: the path for drivers without a video processor.
+fn cpu_pixels(frame: &mut Frame, scratch: &mut Vec<u8>, size: (u32, u32)) -> Result<VideoFrame, String> {
+    let buffer = frame.buffer().map_err(|e| e.to_string())?;
+    let (width, height) = (buffer.width(), buffer.height());
+    let pixels = buffer.as_nopadding_buffer(scratch);
+    Ok(VideoFrame { width: size.0, height: size.1, bgra: downscale(pixels, width, height, size.0, size.1) })
+}
+
 // Largest even size with the source's aspect ratio inside the bounds (H.264 needs even sides).
-fn fit(width: u32, height: u32, max_width: u32, max_height: u32) -> (u32, u32) {
+pub(super) fn fit(width: u32, height: u32, max_width: u32, max_height: u32) -> (u32, u32) {
     let scale = (max_width as f64 / width as f64).min(max_height as f64 / height as f64).min(1.0);
     let even = |v: f64| ((v as u32) & !1).max(2);
     (even(width as f64 * scale), even(height as f64 * scale))
@@ -324,7 +395,7 @@ mod tests {
     #[ignore]
     fn captures_primary_monitor_and_lists_windows() {
         let captured = start(ShareSource::Screen(0), 30, 1280, 720, true).unwrap();
-        let frame = captured.frames.recv_timeout(Duration::from_secs(5)).expect("a frame within 5 s");
+        let frame = captured.frames.recv_timeout(Duration::from_secs(5)).expect("a frame within 5 s").preview().expect("a first frame carries a preview");
         assert!(frame.width <= 1280 && frame.height <= 720 && frame.width.is_multiple_of(2));
         assert_eq!(frame.bgra.len(), (frame.width * frame.height * 4) as usize);
         eprintln!("captured {}x{}", frame.width, frame.height);
@@ -337,6 +408,24 @@ mod tests {
         let windows = shareable_windows().unwrap();
         eprintln!("{} shareable windows, e.g. {:?}", windows.len(), windows.first().map(|w| (&w.app_name, &w.title)));
         assert!(windows.iter().all(|w| w.pid != std::process::id() as i32));
+    }
+
+    // Live: screen frames stay on the GPU and the hardware encoder turns them into H.264. A still
+    // screen sends nothing, so the last frame is repeated as the send loop does.
+    // `cargo test -- --ignored gpu_frames_reach_the_hardware_encoder`
+    #[test]
+    #[ignore]
+    fn gpu_frames_reach_the_hardware_encoder() {
+        let captured = start(ShareSource::Screen(0), 30, 1920, 1080, false).unwrap();
+        let mut encoder = super::super::video::VideoEncoder::new(30, 4_000_000).unwrap();
+        let mut last = captured.frames.recv_timeout(Duration::from_secs(5)).expect("a first frame");
+        let mut units = 0;
+        for _ in 0..60 {
+            assert!(matches!(last, Picture::Surface(_)), "frames fell back to pixels");
+            units += usize::from(encoder.encode_picture(&last).is_some());
+            last = captured.frames.recv_timeout(Duration::from_millis(33)).unwrap_or(last);
+        }
+        assert!(units > 30, "only {units} of 60 frames encoded");
     }
 
     // Live: both loopback modes open, run for a moment and stop cleanly. Samples only flow while

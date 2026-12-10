@@ -44,6 +44,8 @@ mod vad;
 mod video;
 #[cfg(target_os = "windows")]
 mod video_mf;
+#[cfg(target_os = "windows")]
+mod gpu_frames;
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -833,7 +835,7 @@ impl VoiceSession {
 // A camera's picture with no call: Discord's preview before the camera turns on. Dropping it closes the device.
 pub struct PreviewCamera(#[allow(dead_code, reason = "held only to keep the device open")] camera::CameraCapture);
 
-pub fn preview_camera(id: &str, on_frame: impl Fn(VideoFrame) + Send + 'static) -> Result<PreviewCamera, String> {
+pub fn preview_camera(id: &str, on_frame: impl Fn(VideoFrame) + Send + Sync + 'static) -> Result<PreviewCamera, String> {
     camera::start(id, media::CAMERA_SIZE, on_frame).map(PreviewCamera)
 }
 

@@ -1095,6 +1095,9 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/soundboard.rs` — the files of sounds played this session, a few dozen at most, each a few seconds long
 - `src/ui/looping.rs` — swept above SWEEP_ABOVE entries, forgetting places not drawn for FORGET_AFTER
 - `src/video.rs` — one player per video attachment shown this session, a few hundred at most
+- `src/voice/gpu_frames.rs` — keyed by capture texture, cleared past a handful (the frame pool reuses two or three)
+- `src/voice/gpu_frames.rs` — one entry per output size asked for: the stream size and the preview size
+- `src/voice/gpu_frames.rs` — one view per pooled texture, POOL_SIZE at most
 - `src/voice/taps.rs` — a developer capture, only built when WAFFLE_VOICE_TAPS names a directory, written out and dropped when the call ends
 
 ## titlebar-clearance

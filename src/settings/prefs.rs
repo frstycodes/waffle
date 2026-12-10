@@ -83,8 +83,6 @@ pub struct Prefs {
     pub switch_icons: bool,
     // Advanced › Developer: a framerate counter over the window, for testing.
     pub show_fps: bool,
-    // Experiments › Native camera capture; applies only while Developer mode is on.
-    pub native_camera: bool,
     pub role_style: RoleStyle,
     pub underline_links: bool,
     pub display_name_styles: bool,
@@ -230,7 +228,6 @@ impl Default for Prefs {
             high_contrast: false,
             switch_icons: false,
             show_fps: false,
-            native_camera: false,
             role_style: RoleStyle::InNames,
             underline_links: false,
             display_name_styles: true,

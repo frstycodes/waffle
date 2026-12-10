@@ -1,7 +1,7 @@
-// Webcam capture. `nokhwa` (AVFoundation on macOS, Media Foundation on Windows, V4L2 on Linux) by default;
-// with the Native camera capture experiment on, our own AVFoundation (`avf`) or Media Foundation (`mf`)
-// capture, which asks the OS for BGRA and so takes virtual cameras' formats too. Frames come out as BGRA
-// scaled to fit the camera stream size. `nokhwa` still lists the devices, so ids match either way.
+// Webcam capture. Our own AVFoundation (`avf`) or Media Foundation (`mf`) capture on macOS and Windows,
+// which asks the OS for BGRA and so takes virtual cameras' formats too (OBS); `nokhwa` on Linux, and for a
+// camera the native capture can't open. Frames come out as BGRA scaled to fit the camera stream size.
+// `nokhwa` lists the devices, so ids match either way.
 
 use std::{
     sync::{
@@ -28,13 +28,6 @@ mod mf;
 // How long to wait for the camera permission prompt (macOS only).
 #[cfg(target_os = "macos")]
 const PERMISSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
-
-static NATIVE: AtomicBool = AtomicBool::new(false);
-
-// Whether the next camera opened uses the native capture; one already open keeps its backend.
-pub fn use_native(on: bool) {
-    NATIVE.store(on, Ordering::Relaxed);
-}
 
 pub fn cameras() -> Vec<Device> {
     let found = nokhwa::query(ApiBackend::Auto).unwrap_or_default();
@@ -64,18 +57,35 @@ pub struct CameraCapture {
     _running: Box<dyn Send>,
 }
 
-// Opens camera `id` (asking for camera permission on macOS) and calls `on_frame` per frame.
-pub fn start(id: &str, max_size: (u32, u32), on_frame: impl Fn(VideoFrame) + Send + 'static) -> Result<CameraCapture, String> {
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
-    if NATIVE.load(Ordering::Relaxed) {
-        ensure_permission()?;
-        #[cfg(target_os = "macos")]
-        let running = avf::start(&unique_id(id)?, max_size, Box::new(on_frame))?;
-        #[cfg(target_os = "windows")]
-        let running = mf::start(&unique_id(id)?, max_size, Box::new(on_frame))?;
-        return Ok(CameraCapture { _running: Box::new(running) });
+// Opens camera `id` (asking for camera permission on macOS) and calls `on_frame` per frame. A camera the
+// native capture can't open goes through `nokhwa` instead.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub fn start(id: &str, max_size: (u32, u32), on_frame: impl Fn(VideoFrame) + Send + Sync + 'static) -> Result<CameraCapture, String> {
+    ensure_permission()?;
+    let on_frame = Arc::new(on_frame);
+    let forward = on_frame.clone();
+    match start_native(id, max_size, Box::new(move |frame| forward(frame))) {
+        Ok(capture) => Ok(capture),
+        Err(e) => {
+            eprintln!("camera: native capture failed ({e}); trying nokhwa");
+            start_nokhwa(id, max_size, move |frame| on_frame(frame))
+        }
     }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub fn start(id: &str, max_size: (u32, u32), on_frame: impl Fn(VideoFrame) + Send + Sync + 'static) -> Result<CameraCapture, String> {
     start_nokhwa(id, max_size, on_frame)
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn start_native(id: &str, max_size: (u32, u32), on_frame: Box<dyn Fn(VideoFrame) + Send>) -> Result<CameraCapture, String> {
+    let unique = unique_id(id)?;
+    #[cfg(target_os = "macos")]
+    let running = avf::start(&unique, max_size, on_frame)?;
+    #[cfg(target_os = "windows")]
+    let running = mf::start(&unique, max_size, on_frame)?;
+    Ok(CameraCapture { _running: Box::new(running) })
 }
 
 struct StopOnDrop(Arc<AtomicBool>);
@@ -191,7 +201,6 @@ mod tests {
     #[test]
     #[ignore = "opens the first camera"]
     fn native_capture_delivers_frames() {
-        use_native(true);
         let (tx, rx) = mpsc::channel();
         let _capture = start("0", (1280, 720), move |frame| drop(tx.send(frame))).expect("camera opens");
         let frame = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("a frame within 10s");

@@ -71,7 +71,7 @@ pub(crate) fn open_main(splash: Option<gpui_kit::WindowHandle<splash::Splash>>, 
             .expect("clear root background");
     }
     cx.activate(true);
-    background_watch(cx);
+    background_watch(handle.0, cx);
     idle_sweep(cx);
 }
 
@@ -105,14 +105,21 @@ const VIDEO_CHECK: Duration = Duration::from_secs(5);
 
 // Runs on presence changes rather than a timer (see presence::changes): redraws so GIFs stop or start
 // (see gif.rs), and releases memory as above. While minimized or in the tray it only waits.
-fn background_watch(cx: &mut gpui_kit::App) {
+// Fully covered with no video playing, the window also stops drawing frames, as it does minimized:
+// gpui has no way to know a window is covered on Windows (`Window::suspend_frames`).
+fn background_watch(window: gpui_kit::AnyWindowHandle, cx: &mut gpui_kit::App) {
     let mut changes = presence::changes();
     cx.spawn(async move |cx| {
         // When the app went to the background, and the presence state memory was last released in:
         // each new out-of-sight state (covered, then minimized) releases again.
         let (mut since, mut released_in, mut compacted): (Option<Instant>, Option<u64>, bool) = (None, None, false);
+        let mut suspended = false;
         loop {
             let video = cx.update(|cx| video::is_playing(cx));
+            let suspend = presence::out_of_sight() && !video;
+            if suspend != std::mem::replace(&mut suspended, suspend) {
+                cx.update_window(window, |_, window, _| window.suspend_frames(suspend)).ok();
+            }
             let state = presence::generation();
             let mut wait = None;
             if !presence::background() {
@@ -163,8 +170,10 @@ fn background_watch(cx: &mut gpui_kit::App) {
 // Frees decoded images (RAM and GPU), lets GIF players notice and drop their frames, then pages the
 // rest out. Downloaded image files stay cached; paging takes them out of RAM too.
 async fn release_memory(cx: &mut gpui_kit::AsyncApp) {
+    memory::log_step("background: before");
     cx.update(release_caches);
     cx.background_executor().timer(Duration::from_millis(100)).await;
+    memory::log_step("background: caches released");
     cx.background_executor()
         .spawn(async {
             let before = memory::process().map_or(0, |p| p.private_working_set);

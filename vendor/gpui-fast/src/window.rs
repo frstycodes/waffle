@@ -1346,6 +1346,8 @@ pub struct Window {
         SingleSubscriberSet<Box<dyn FnMut(WindowVisibility, &mut Window, &mut App) -> bool>>,
     pub(crate) hovered: Rc<Cell<bool>>,
     pub(crate) needs_present: Rc<Cell<bool>>,
+    /// Waffle patch: see `suspend_frames`.
+    frames_suspended: Rc<Cell<bool>>,
     /// Waffle patch: frames drawn before this instant aren't presented, so the window keeps showing its
     /// last frame (a window shown again waits for its images instead of flashing them in).
     present_held_until: Option<Instant>,
@@ -1800,6 +1802,7 @@ impl Window {
         profiler::journal::record_window_visibility(handle.window_id(), visibility);
         let hovered = Rc::new(Cell::new(platform_window.is_hovered()));
         let needs_present = Rc::new(Cell::new(false));
+        let frames_suspended = Rc::new(Cell::new(false));
         let next_frame_callbacks: Rc<RefCell<Vec<FrameCallback>>> = Default::default();
         let input_rate_tracker = Rc::new(RefCell::new(InputRateTracker::default()));
 
@@ -1965,6 +1968,7 @@ impl Window {
             let invalidator = invalidator.clone();
             let active = active.clone();
             let needs_present = needs_present.clone();
+            let frames_suspended = frames_suspended.clone();
             let next_frame_callbacks = next_frame_callbacks.clone();
             let input_rate_tracker = input_rate_tracker.clone();
             let mut deferred_force_render = false;
@@ -2002,6 +2006,11 @@ impl Window {
                     deferred_force_render |= request_frame_options.force_render;
                     #[cfg(feature = "profiler")]
                     profiler::journal::record_reentrant_frame_skipped(window_id, Instant::now());
+                    return;
+                }
+                // Waffle patch: suspended (`suspend_frames`), nothing is laid out, painted or
+                // presented and no retry is scheduled; resuming refreshes the window.
+                if frames_suspended.get() {
                     return;
                 }
                 // Take the deferred flag first: `||` short-circuits, and leaving
@@ -2501,6 +2510,7 @@ impl Window {
             visibility_observers: SingleSubscriberSet::new(),
             hovered,
             needs_present,
+            frames_suspended,
             present_held_until: None,
             finish_new_animations: false,
             input_rate_tracker,
@@ -4111,6 +4121,15 @@ impl Window {
     /// drawn last show at the next display tick.
     pub fn hold_presents(&mut self, until: Option<Instant>) {
         self.present_held_until = until;
+    }
+
+    /// Waffle patch: while set, frame requests are dropped before anything is laid out, painted or
+    /// presented, as for a minimized window. Windows has no event for a window fully covered by
+    /// others, so the app says when it is (Waffle's presence.rs). Clearing it redraws the whole window.
+    pub fn suspend_frames(&mut self, suspend: bool) {
+        if self.frames_suspended.replace(suspend) && !suspend {
+            self.refresh();
+        }
     }
 
     /// Waffle patch: while set, an animation with no saved state starts finished (a spring at its
