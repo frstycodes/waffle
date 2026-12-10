@@ -63,6 +63,8 @@ pub struct Prefs {
     pub theme: ThemePref,
     // macOS's Liquid Glass behind the sidebar, where the system has it.
     pub native_sidebar: bool,
+    // Windows 11's backdrop behind the chrome: Mica, Mica Alt or none.
+    pub backdrop: crate::material::Backdrop,
     // The interface's font family: Figtree (bundled) unless picked in Appearance.
     pub ui_font: String,
     pub mono_font: String,
@@ -216,6 +218,7 @@ impl Default for Prefs {
         Self {
             theme: ThemePref::System,
             native_sidebar: true,
+            backdrop: crate::material::Backdrop::Mica,
             ui_font: UI_FONT.into(),
             mono_font: MONO_FONT.into(),
             reduce_motion: false,

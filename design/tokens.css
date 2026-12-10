@@ -67,6 +67,11 @@
   --dur-pop: 200ms;
   --dur-panel: 260ms;
   --dur-roll: 220ms;
+  --scrollbar-hold: 700ms;
+  --scrollbar-thin: 3px;
+  --scrollbar-hover: 6px;
+  --scrollbar-active: 8px;
+  --scrollbar-inset: 3px;
 
   /* Status: hue never alone, always with a shape (dot, moon, bar, minus) */
   --online: oklch(0.74 0.16 155);

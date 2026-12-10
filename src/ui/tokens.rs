@@ -71,3 +71,12 @@ pub const DUR_POP: Duration = Duration::from_millis(200);
 pub const DUR_PANEL: Duration = Duration::from_millis(260);
 // A hover roll's swap (Discord's HoverRoll).
 pub const DUR_ROLL: Duration = Duration::from_millis(220);
+// How long a scrollbar stays after the last scroll, once the pointer is off its strip.
+pub const SCROLLBAR_HOLD: Duration = Duration::from_millis(700);
+
+// Scrollbar thumb widths: resting, under the pointer, dragged. All sit `SCROLLBAR_INSET` in from the edge, so the
+// thumb widens inward from the same line.
+pub const SCROLLBAR_THIN: Pixels = px(3.);
+pub const SCROLLBAR_HOVER: Pixels = px(6.);
+pub const SCROLLBAR_ACTIVE: Pixels = px(8.);
+pub const SCROLLBAR_INSET: Pixels = px(3.);

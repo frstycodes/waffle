@@ -384,6 +384,8 @@ pub fn apply(cx: &mut App) {
         // on macOS, which never shows the bar to a pointer that hasn't scrolled.
         theme.scrollbar_mode = ScrollbarMode::Hover;
     });
+    // After `update`: it rebuilds the scrollbar's look from the kit's own values.
+    crate::ui::ScrollArea::install_look(cx);
 }
 
 pub fn accent() -> Hsla {
