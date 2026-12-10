@@ -32,14 +32,16 @@ pub fn active() -> bool {
 
 // Called first thing each frame: decides whether the material shows (supported, turned on, not in full
 // screen) and keeps the native side in step.
-pub fn sync_sidebar_material(window: &mut gpui_kit::Window, width: f32, dark: bool, enabled: bool) {
+// With `fill` the material spans the whole window (Spotify's chrome sits on it), while `width` stays the smallest
+// the window may shrink to.
+pub fn sync_sidebar_material(window: &mut gpui_kit::Window, width: f32, fill: bool, dark: bool, enabled: bool) {
     if !supported() {
         return;
     }
     let on = enabled && !window.is_fullscreen();
     ACTIVE.set(on);
     // `width` is in layout units; AppKit's sidebar is sized in window points, which zoom scales.
-    apply(window, on, width * window.zoom(), dark);
+    apply(window, on, width * window.zoom(), fill, dark);
 }
 
 pub fn sidebar_fill(cx: &gpui_kit::App) -> gpui_kit::Hsla {
@@ -77,7 +79,7 @@ fn supported() -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn apply(_: &mut gpui_kit::Window, _: bool, _: f32, _: bool) {}
+fn apply(_: &mut gpui_kit::Window, _: bool, _: f32, _: bool, _: bool) {}
 
 // AppKit's sidebar glass arrived in macOS 27; earlier, the sidebar item's background isn't the look.
 #[cfg(target_os = "macos")]
@@ -91,7 +93,7 @@ fn supported() -> bool {
 // out of the window while off: even hidden, it sends clicks on full screen's traffic lights to the content
 // under them. One main window, so one split view.
 #[cfg(target_os = "macos")]
-fn apply(window: &mut gpui_kit::Window, on: bool, width: f32, dark: bool) {
+fn apply(window: &mut gpui_kit::Window, on: bool, width: f32, fill: bool, dark: bool) {
     use objc2::{
         msg_send,
         runtime::{AnyClass, AnyObject},
@@ -101,9 +103,11 @@ fn apply(window: &mut gpui_kit::Window, on: bool, width: f32, dark: bool) {
     #[derive(Clone, Copy)]
     struct Native {
         sidebar: *mut AnyObject,
+        rest: *mut AnyObject,
         view: *mut AnyObject,
         content: *mut AnyObject,
         width: f32,
+        fill: bool,
         dark: bool,
         on: bool,
     }
@@ -111,8 +115,8 @@ fn apply(window: &mut gpui_kit::Window, on: bool, width: f32, dark: bool) {
         static NATIVE: Cell<Option<Native>> = const { Cell::new(None) };
     }
     if let Some(mut native) = NATIVE.get() {
-        if native.width != width {
-            pin(native.sidebar, width);
+        if (native.width, native.fill) != (width, fill) {
+            pin(native.sidebar, native.rest, width, fill);
             // Resizing the sidebar item lays out the title bar, which puts the traffic lights back where
             // AppKit keeps them; gpui only moves them again on its next window event, so they jumped
             // while the list was dragged. Lay out now and move them back in the same pass.
@@ -129,7 +133,7 @@ fn apply(window: &mut gpui_kit::Window, on: bool, width: f32, dark: bool) {
         if native.on != on {
             attach(native.view, native.content, on);
         }
-        (native.width, native.dark, native.on) = (width, dark, on);
+        (native.width, native.fill, native.dark, native.on) = (width, fill, dark, on);
         NATIVE.set(Some(native));
         return;
     }
@@ -163,13 +167,13 @@ fn apply(window: &mut gpui_kit::Window, on: bool, width: f32, dark: bool) {
         let rest: *mut AnyObject = msg_send![class(c"NSSplitViewItem"), splitViewItemWithViewController: pane(bounds)];
         let _: () = msg_send![split, addSplitViewItem: sidebar];
         let _: () = msg_send![split, addSplitViewItem: rest];
-        pin(sidebar, width);
+        pin(sidebar, rest, width, fill);
         let view: *mut AnyObject = msg_send![split, view];
         let _: () = msg_send![view, setFrame: bounds];
         // NSViewWidthSizable | NSViewHeightSizable
         let _: () = msg_send![view, setAutoresizingMask: 2usize | 16usize];
         attach(view, content, on);
-        NATIVE.set(Some(Native { sidebar, view, content, width, dark, on }));
+        NATIVE.set(Some(Native { sidebar, rest, view, content, width, fill, dark, on }));
     }
 }
 
@@ -216,12 +220,18 @@ fn match_theme(window: &gpui_kit::Window, dark: bool) {
 }
 
 #[cfg(target_os = "macos")]
-fn pin(item: *mut objc2::runtime::AnyObject, width: f32) {
+// The sidebar item at exactly `width`, or with `fill` across the whole window: the other pane held at nothing and
+// the sidebar free to grow, never pinned to the window's width, which would stop the window shrinking.
+fn pin(sidebar: *mut objc2::runtime::AnyObject, rest: *mut objc2::runtime::AnyObject, width: f32, fill: bool) {
     use objc2::msg_send;
-    // SAFETY: a live NSSplitViewItem, on the main thread.
+    // NSSplitViewItemUnspecifiedDimension.
+    const UNSPECIFIED: f64 = -1.;
+    let (sidebar_max, rest_max) = if fill { (UNSPECIFIED, 0.) } else { (width as f64, UNSPECIFIED) };
+    // SAFETY: live NSSplitViewItems, on the main thread.
     unsafe {
-        let _: () = msg_send![item, setMinimumThickness: width as f64];
-        let _: () = msg_send![item, setMaximumThickness: width as f64];
+        let _: () = msg_send![sidebar, setMinimumThickness: width as f64];
+        let _: () = msg_send![sidebar, setMaximumThickness: sidebar_max];
+        let _: () = msg_send![rest, setMaximumThickness: rest_max];
     }
 }
 

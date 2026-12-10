@@ -358,6 +358,7 @@ impl Waffle {
             reactors: HashMap::new(),
             reactions_dialog: None,
             games: Default::default(),
+            spotify: Default::default(),
             composer_height: Rc::new(std::cell::Cell::new(86.)),
             guard: Default::default(),
             pins_list: ListState::new(0, ListAlignment::Top, px(PINS_OVERDRAW)),

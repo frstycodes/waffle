@@ -1565,6 +1565,60 @@
         ],
         "createdAt": "2026-12-04T11:06:46.457Z",
         "reason": "agent triage: nothing auto-scrolls; the only animation is a one-shot 520ms stroke draw-in (variant D) that runs once and stops"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "design/brand/index.html"
+        ],
+        "createdAt": "2026-12-04T15:25:11.531Z",
+        "reason": "Claude: brand page contrast table deliberately shows failing pairs (tangerine/mustard on cream) labelled never-for-text"
+      },
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "design/spotify-player.html"
+        ],
+        "createdAt": "2026-12-07T13:41:16.660Z",
+        "reason": "user asked for a disc rotating in the corner while Spotify plays; it spins only while playing and stops on pause and under reduced motion"
+      },
+      {
+        "rule": "nested-cards",
+        "value": "*",
+        "files": [
+          "design/spotify-player.html"
+        ],
+        "createdAt": "2026-12-07T13:41:16.682Z",
+        "reason": "agent triage: the outer box is a stand-in app window for the prototype stage, and the player is a floating popover over it, not a card in a card"
+      },
+      {
+        "rule": "clipped-overflow-container",
+        "value": "*",
+        "files": [
+          "design/spotify-player.html"
+        ],
+        "createdAt": "2026-12-07T14:54:13.314Z",
+        "reason": "agent triage: the stand-in app window clips its floating layers on purpose, as the real window does; the close button and volume popup sit inside their containers' bounds"
+      },
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "design/compare-spotify.html"
+        ],
+        "createdAt": "2026-12-08T14:32:54.816Z",
+        "reason": "agent: the page has no marquee, animation or keyframes (grep found none); the finding is from shared design assets, not this page"
+      },
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "design/create-playlist.html"
+        ],
+        "createdAt": "2026-12-08T15:52:57.621Z",
+        "reason": "agent: the only infinite animation is the Create button's loading spinner, shown only while creating; no auto-scrolling content"
       }
     ]
   }

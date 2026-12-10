@@ -124,5 +124,13 @@ pub(super) fn list_row_frames(cx: &App) -> Vec<Frame> {
         .w_96()
         .child(ui::Item::new("ds-row-stamp", "Mira", cx).height(ui::RowHeight::Fit).top().lead(ui::AvatarFallback::new("Mira", ui::AVATAR_SM)).stamp("12:04").body(div().text_color(palette::text(cx)).child("Two lines of the message, wrapping under the name.")))
         .child(ui::Item::new("ds-row-ink", "Playing now", cx).height(ui::RowHeight::Dense).title_ink(palette::accent_ink(cx)));
-    vec![variant("List row / Height", "Lead, name, a muted line, trailing actions; it fills on hover.", ui::col().gap_6().child(rows).child(stamped), cx)]
+    let pilled = ui::col()
+        .w_80()
+        .px_2()
+        .child(ui::edge_pill(ui::Item::new("ds-pill-1", "Open", cx).height(ui::RowHeight::Tall).control(|c| c.toggled(true, cx)), true, cx))
+        .child(ui::edge_pill(ui::Item::new("ds-pill-2", "Hover for the short pill", cx).height(ui::RowHeight::Tall), false, cx));
+    vec![
+        variant("List row / Height", "Lead, name, a muted line, trailing actions; it fills on hover.", ui::col().gap_6().child(rows).child(stamped), cx),
+        variant("List row / Edge pill", "The rail's pill on a list's left edge: full beside the open item, short under the pointer.", pilled, cx),
+    ]
 }

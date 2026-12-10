@@ -436,18 +436,43 @@ impl Client {
     }
 
     /// Changes your status everywhere: the gateway presence now, the saved setting for next time.
-    /// `custom` rides along so the presence update doesn't wipe your custom status.
-    pub async fn set_status(&self, status: Status, custom: Option<&CustomStatus>, game: Option<&crate::games::Game>, activity: Option<Value>) {
-        self.send_presence(status, custom, game, activity);
+    /// `activities` ride along so the presence update doesn't wipe your custom status or what you're doing.
+    pub async fn set_status(&self, status: Status, activities: Vec<Value>) {
+        self.send_presence(status, activities);
         let req = self.request(crate::discord::Method::PATCH, "/users/@me/settings").json(&json!({ "status": status_wire(status) }));
         let _ = self.run(req).await;
     }
 
-    // A custom status travels as a type-4 activity in the presence, the game you're playing as type 0, and an
-    // activity you're in (Discord's embedded app) as its own type-0 entry, which leads.
-    pub fn send_presence(&self, status: Status, custom: Option<&CustomStatus>, game: Option<&crate::games::Game>, activity: Option<Value>) {
-        let activities: Vec<Value> = custom.map(CustomStatus::activity).into_iter().chain(activity).chain(game.map(crate::games::Game::activity)).collect();
+    pub fn send_presence(&self, status: Status, activities: Vec<Value>) {
         self.gateway(json!({ "op": 3, "d": { "status": status_wire(status), "since": 0, "activities": activities, "afk": false } }));
+    }
+
+    /// A token for your linked Spotify account's player API, as Discord's client gets one; None while no Spotify
+    /// account is linked with "Display Spotify as your status" on.
+    pub async fn spotify_token(&self) -> Result<Option<String>, String> {
+        let connections = self.run(self.request(crate::discord::Method::GET, "/users/@me/connections")).await?;
+        let linked = connections.as_array().into_iter().flatten().find(|c| c["type"] == "spotify" && c["show_activity"] != false);
+        let Some(id) = linked.and_then(|c| c["id"].as_str()) else { return Ok(None) };
+        let body = self.run(self.request(crate::discord::Method::GET, &format!("/users/@me/connections/spotify/{id}/access-token"))).await?;
+        Ok(body["access_token"].as_str().map(str::to_owned))
+    }
+
+    /// Spotify's Web API with your linked account's token: `GET /me/player` (null when nothing plays: 204),
+    /// `PUT /me/notifications/player` (the dealer socket's subscription).
+    pub async fn spotify(&self, method: crate::discord::Method, path: &str, token: &str) -> Result<Value, String> {
+        self.spotify_with(method, path, token, None).await
+    }
+
+    /// `spotify` with a JSON body; a PUT or POST without one still sends an empty body, which Spotify's player wants.
+    pub async fn spotify_with(&self, method: crate::discord::Method, path: &str, token: &str, body: Option<Value>) -> Result<Value, String> {
+        let bodied = matches!(method, crate::discord::Method::PUT | crate::discord::Method::POST);
+        let req = transport::plain(method, format!("https://api.spotify.com/v1{path}")).header(transport::header::AUTHORIZATION, format!("Bearer {token}"));
+        let req = match body {
+            Some(body) => req.json(&body),
+            None if bodied => req.body(""),
+            None => req,
+        };
+        self.run(req).await
     }
 
     /// An application's icon hash; `/rpc` is the public subset of the application, readable by anyone.

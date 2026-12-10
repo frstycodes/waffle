@@ -13,7 +13,7 @@ pub const NEW_STICKER_WORD: &str = "shapes/new-sticker-word.svg";
 // Reicon (MIT, github.com/dqev/reicon) in its filled weight, like Discord's chrome, plus Waffle's own glyphs
 // (muted, deafened, camera off, GIF...), all written to assets/icons/reicon/ by tools/reicon.py, which also
 // keeps these paths in step with its map (design/icons.html). Order matches `Glyph`.
-const GLYPHS: [(&str, &[u8]); 171] = [
+const GLYPHS: [(&str, &[u8]); 177] = [
     ("icons/hashtag.svg", include_bytes!("../assets/icons/reicon/hashtag2.svg")),
     ("icons/hashtag-lock.svg", include_bytes!("../assets/icons/reicon/lock2.svg")),
     ("icons/volume-high.svg", include_bytes!("../assets/icons/reicon/volume-high.svg")),
@@ -193,6 +193,15 @@ const GLYPHS: [(&str, &[u8]); 171] = [
     ("icons/stream-settings.svg", include_bytes!("../assets/icons/reicon/gear-stream.svg")),
     ("icons/fire.svg", include_bytes!("../assets/icons/reicon/fire.svg")),
     ("icons/trophy.svg", include_bytes!("../assets/icons/reicon/cup-trophy.svg")),
+    // Reicon's repeat with a 1 in its loop, Spotify's repeat-one mark; Reicon has none.
+    ("icons/repeat-one.svg", include_bytes!("../assets/icons/repeat-one.svg")),
+    // A filled house and three spines, one leaning, in Reicon's filled weight; Reicon has neither.
+    ("icons/home.svg", include_bytes!("../assets/icons/home.svg")),
+    ("icons/library.svg", include_bytes!("../assets/icons/library.svg")),
+    ("icons/microphone.svg", include_bytes!("../assets/icons/reicon/microphone2.svg")),
+    // A window with its side column filled and a chevron to fold or open it; Reicon has none.
+    ("icons/sidebar-collapse.svg", include_bytes!("../assets/icons/sidebar-collapse.svg")),
+    ("icons/sidebar-expand.svg", include_bytes!("../assets/icons/sidebar-expand.svg")),
 ];
 
 const BRAND: [(&str, &[u8]); 10] = [
@@ -413,6 +422,12 @@ pub enum Glyph {
     StreamSettings,
     Fire,
     Trophy,
+    RepeatOne,
+    Home,
+    Library,
+    Microphone,
+    SidebarCollapse,
+    SidebarExpand,
 }
 
 impl IconNamed for Glyph {

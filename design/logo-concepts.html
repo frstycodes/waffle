@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waffle logo concepts</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400..900&family=Gabarito:wght@400..900&family=Rubik:wght@500..900&family=Shrikhand&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: oklch(97.5% 0.003 85);
+  --surface: oklch(100% 0 0);
+  --line: oklch(90% 0.004 85);
+  --text: oklch(22% 0.006 260);
+  --muted: oklch(48% 0.006 260);
+  --tile-light: oklch(98% 0.004 85);
+  --tile-dark: oklch(19% 0.006 260);
+}
+:root[data-theme="dark"] {
+  --bg: oklch(17% 0.004 260);
+  --surface: oklch(21% 0.005 260);
+  --line: oklch(30% 0.005 260);
+  --text: oklch(94% 0.004 85);
+  --muted: oklch(72% 0.005 85);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: oklch(17% 0.004 260);
+    --surface: oklch(21% 0.005 260);
+    --line: oklch(30% 0.005 260);
+    --text: oklch(94% 0.004 85);
+    --muted: oklch(72% 0.005 85);
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.6 Figtree, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+main { max-width: 1180px; margin-inline: auto; padding: 48px 24px 96px; display: grid; gap: 64px; }
+h1, h2, h3 { line-height: 1.15; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2.2rem, 4vw, 3.2rem); font-weight: 800; letter-spacing: -0.02em; }
+h2 { font-size: 1.9rem; font-weight: 800; letter-spacing: -0.01em; }
+h3 { font-size: 1rem; font-weight: 700; }
+p { margin: 0; text-wrap: pretty; }
+.muted { color: var(--muted); }
+.stack { display: grid; gap: 16px; }
+.intro { display: grid; gap: 24px; max-width: 72ch; }
+.top { display: flex; justify-content: space-between; align-items: start; gap: 24px; }
+button.theme {
+  font: inherit; font-weight: 600; font-size: 14px; color: var(--text);
+  background: var(--surface); border: 1px solid var(--line); border-radius: 999px;
+  padding: 8px 16px; cursor: pointer; flex: none;
+}
+button.theme:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.brief { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 24px; }
+.card h3 { margin-bottom: 8px; }
+.card ul { margin: 0; padding-inline-start: 20px; }
+.current { display: flex; align-items: end; gap: 24px; flex-wrap: wrap; }
+.current figure { margin: 0; display: grid; gap: 8px; justify-items: center; font-size: 14px; color: var(--muted); }
+
+.concept { display: grid; gap: 24px; padding-top: 48px; border-top: 1px solid var(--line); }
+.concept header { display: grid; gap: 8px; }
+.num { font-weight: 700; color: var(--muted); font-size: 14px; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; }
+@media (max-width: 860px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.visuals { display: grid; gap: 16px; }
+.hero { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.tile {
+  border-radius: 20px; aspect-ratio: 1; display: grid; place-items: center;
+  border: 1px solid var(--line);
+}
+.tile.light { background: var(--tile-light); }
+.tile.dark { background: var(--tile-dark); border-color: transparent; }
+.tile svg { width: 58%; height: 58%; }
+.strip { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+.panel {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 20px;
+  padding: 16px 20px; display: flex; gap: 20px; align-items: center; flex-wrap: wrap;
+}
+.panel .label { font-size: 14px; color: var(--muted); min-width: 72px; }
+.ladder { display: flex; align-items: end; gap: 16px; }
+.ladder svg { display: block; }
+:root[data-theme="dark"] .ladder svg { --ink: var(--ink-d); --pop: var(--pop-d); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ladder svg { --ink: var(--ink-d); --pop: var(--pop-d); } }
+.current img { background: var(--tile-light); border-radius: 6px; padding: 2px; box-sizing: content-box; }
+.appicon {
+  width: 72px; height: 72px; border-radius: 18px; corner-shape: superellipse(1.4);
+  display: grid; place-items: center; flex: none;
+  box-shadow: 0 1px 2px oklch(0% 0 0 / 0.12), inset 0 0 0 1px oklch(0% 0 0 / 0.06);
+}
+.appicon svg { width: 64%; height: 64%; }
+.appicon.small { width: 32px; height: 32px; border-radius: 8px; }
+.mono { display: flex; gap: 12px; }
+.mono span { width: 56px; height: 56px; border-radius: 14px; display: grid; place-items: center; }
+.mono span svg { width: 70%; height: 70%; }
+.mono .w { background: #fff; color: #000; --knock: #fff; border: 1px solid var(--line); }
+.mono .b { background: #000; color: #fff; --knock: #000; }
+.mono svg { --ink: currentColor; --pop: currentColor; --pop2: currentColor; --side: currentColor; --side2: currentColor; --toast: currentColor; --butter: currentColor; }
+.lockup {
+  border-radius: 20px; padding: 28px; display: flex; align-items: center; gap: 14px;
+  min-height: 120px; overflow: hidden;
+}
+.lockup svg { width: 64px; height: 64px; flex: none; }
+.lockup .word { font-size: 52px; line-height: 1; white-space: nowrap; }
+.swatches { display: flex; gap: 8px; flex-wrap: wrap; }
+.swatch { display: grid; gap: 4px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.swatch i { display: block; width: 64px; height: 40px; border-radius: 10px; border: 1px solid var(--line); }
+.details { display: grid; gap: 20px; align-content: start; }
+.details dl { margin: 0; display: grid; gap: 14px; }
+.details dt { font-weight: 700; font-size: 14px; }
+.details dd { margin: 0; color: var(--muted); }
+.tests { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 15px; }
+.tests b { font-weight: 700; color: var(--text); }
+.pass { color: oklch(52% 0.13 150); font-weight: 700; }
+.warn { color: oklch(58% 0.14 70); font-weight: 700; }
+:root[data-theme="dark"] .pass { color: oklch(76% 0.14 150); }
+:root[data-theme="dark"] .warn { color: oklch(80% 0.14 75); }
+.verdict { display: grid; gap: 12px; }
+</style>
+<script>try{const t=localStorage.getItem("logo-theme");if(t)document.documentElement.dataset.theme=t}catch{}</script>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- 1 Lean In: two waffles leaning together, syrup pools where they overlap -->
+    <symbol id="m1" viewBox="0 0 100 100">
+      <mask id="m1-a" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+        <rect width="100" height="100" fill="#fff"/>
+        <g transform="rotate(-10 33 56)" fill="#000">
+          <rect x="18.5" y="41.5" width="12" height="12" rx="4"/><rect x="35.5" y="41.5" width="12" height="12" rx="4"/>
+          <rect x="18.5" y="58.5" width="12" height="12" rx="4"/><rect x="35.5" y="58.5" width="12" height="12" rx="4"/>
+        </g>
+      </mask>
+      <mask id="m1-b" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+        <rect width="100" height="100" fill="#fff"/>
+        <g transform="rotate(12 67 44)" fill="#000">
+          <rect x="52.5" y="29.5" width="12" height="12" rx="4"/><rect x="69.5" y="29.5" width="12" height="12" rx="4"/>
+          <rect x="52.5" y="46.5" width="12" height="12" rx="4"/><rect x="69.5" y="46.5" width="12" height="12" rx="4"/>
+        </g>
+      </mask>
+      <clipPath id="m1-clip"><rect x="10" y="33" width="46" height="46" rx="14" transform="rotate(-10 33 56)"/></clipPath>
+      <rect x="10" y="33" width="46" height="46" rx="14" transform="rotate(-10 33 56)" fill="var(--ink)" mask="url(#m1-a)"/>
+      <rect x="44" y="21" width="46" height="46" rx="14" transform="rotate(12 67 44)" fill="var(--ink)" mask="url(#m1-b)"/>
+      <rect x="44" y="21" width="46" height="46" rx="14" transform="rotate(12 67 44)" fill="var(--pop)" clip-path="url(#m1-clip)"/>
+    </symbol>
+
+    <!-- 2 Syrup W: a W whose two valleys hold syrup -->
+    <symbol id="m2" viewBox="0 0 100 100">
+      <path d="M19.8 42 Q26 39 32 42 Q39 45 49 42 L32 76Z" fill="var(--pop)"/>
+      <path d="M80.2 42 Q74 39 68 42 Q61 45 51 42 L68 76Z" fill="var(--pop)"/>
+      <polyline points="14,26 32,76 50,40 68,76 86,26" fill="none" stroke="var(--ink)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+
+    <!-- 3 Hash Brown: the ff ligature whose shared crossbars make a waffle grid -->
+    <symbol id="m3" viewBox="0 0 100 100">
+      <g fill="none" stroke-linecap="round">
+        <path d="M34 88 V38 a18 18 0 0 1 18 -18 h4" stroke="var(--ink)" stroke-width="13"/>
+        <path d="M62 88 V38 a18 18 0 0 1 18 -18 h2" stroke="var(--ink)" stroke-width="13"/>
+        <path d="M18 46 H86" stroke="var(--ink)" stroke-width="11"/>
+        <path d="M18 66 H86" stroke="var(--pop)" stroke-width="11"/>
+      </g>
+    </symbol>
+
+    <!-- 4 Short Stack: two isometric waffles, a pat of butter, one pour of syrup -->
+    <symbol id="m4" viewBox="0 0 100 100">
+      <g transform="translate(0 4)">
+        <polygon points="14,52 50,70 50,81 14,63" fill="var(--side)"/>
+        <polygon points="50,70 86,52 86,63 50,81" fill="var(--side2)"/>
+        <polygon points="50,34 86,52 50,70 14,52" fill="var(--toast)"/>
+        <polygon points="14,36 50,54 50,65 14,47" fill="var(--side)"/>
+        <polygon points="50,54 86,36 86,47 50,65" fill="var(--side2)"/>
+        <polygon points="50,18 86,36 50,54 14,36" fill="var(--toast)"/>
+        <g stroke="var(--knock, var(--side))" stroke-width="2.6" stroke-linecap="round">
+          <line x1="62" y1="24" x2="26" y2="42"/><line x1="74" y1="30" x2="38" y2="48"/>
+          <line x1="38" y1="24" x2="74" y2="42"/><line x1="26" y1="30" x2="62" y2="48"/>
+        </g>
+        <polygon points="50,29.5 60,34.5 60,37.5 50,42.5 40,37.5 40,34.5" fill="var(--knock, var(--side))"/>
+        <polygon points="50,28 60,33 50,38 40,33" fill="var(--butter)"/>
+        <path d="M44 44 Q50 42 56 46 L56 50 Q52 52 50.5 54 L50.5 76 a3.5 3.5 0 0 1 -7 0 L43.5 55 Q40 52 44 44Z" fill="var(--pop)"/>
+      </g>
+    </symbol>
+
+    <!-- 5 Honey Drop: a drop of honey with a waffle's pockets pressed into it -->
+    <symbol id="m5" viewBox="0 0 100 100">
+      <mask id="m5-m" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+        <rect width="100" height="100" fill="#fff"/>
+        <g fill="#000">
+          <rect x="37" y="50" width="11.5" height="11.5" rx="3.6"/><rect x="51.5" y="50" width="11.5" height="11.5" rx="3.6"/>
+          <rect x="37" y="64.5" width="11.5" height="11.5" rx="3.6"/><rect x="51.5" y="64.5" width="11.5" height="11.5" rx="3.6"/>
+        </g>
+      </mask>
+      <path d="M50 8 C58 22 78 42 78 63 A28 28 0 0 1 22 63 C22 42 42 22 50 8Z" fill="var(--pop)" mask="url(#m5-m)"/>
+    </symbol>
+  </defs>
+</svg>
+
+<main>
+  <section class="intro">
+    <div class="top">
+      <h1>Waffle logo concepts</h1>
+      <button class="theme" type="button" id="theme">Switch theme</button>
+    </div>
+    <p class="muted">Five routes, each a different idea rather than a restyle of the current mark. Colour and type are open too, so each route carries its own palette and typeface. Every mark is hand-built SVG, shown here at real sizes, in one colour, and as an app icon.</p>
+  </section>
+
+  <section class="stack">
+    <h2>Why the current mark isn't working</h2>
+    <div class="current">
+      <figure><img src="../assets/brand/waffle-mark.svg" width="16" height="16" alt="Current mark at 16px">16px</figure>
+      <figure><img src="../assets/brand/waffle-mark.svg" width="32" height="32" alt="Current mark at 32px">32px</figure>
+      <figure><img src="../assets/brand/waffle-mark.svg" width="88" height="88" alt="Current mark at 88px">88px</figure>
+    </div>
+    <div class="brief">
+      <div class="card"><h3>It reads as a generic icon</h3><p class="muted">A rounded square with four square holes in a 2×2 grid looks like the Windows logo, an app launcher or a calculator before it looks like food. The tilt alone doesn't change that.</p></div>
+      <div class="card"><h3>The idea lives in the smallest part</h3><p class="muted">"Honey" is carried by three thin drips. At 16 and 32px, the sizes you see most (tab, dock, taskbar), they turn into specks, so all that's left is a grid.</p></div>
+      <div class="card"><h3>Nothing says "people"</h3><p class="muted">It's a breakfast item. Nothing in it hints at friends, talking or hanging out, which is what the app is for.</p></div>
+    </div>
+  </section>
+
+  <section class="stack">
+    <h2>Brief</h2>
+    <div class="brief">
+      <div class="card"><h3>One line</h3><p class="muted">Waffle is a warm, playful place where your friends hang out, talk and play.</p></div>
+      <div class="card"><h3>Emotion and audience</h3><p class="muted">Play, with warmth. For friend groups and small communities who'd like something cosier than the default.</p></div>
+      <div class="card"><h3>Deliberately avoid</h3><ul class="muted"><li>Speech bubbles (every chat app has one)</li><li>Game controllers and mascot faces (Discord's ground)</li><li>Blurple, or any purple-blue</li><li>Radial bursts and a plain 2×2 grid</li></ul></div>
+    </div>
+    <p class="muted">Method comes from two open logo skills on GitHub: <a href="https://github.com/neonwatty/logo-designer-skill">neonwatty/logo-designer-skill</a> (distinct routes, flat SVG, 16px legibility) and <a href="https://github.com/deserteaglemj/logo-creation-skill">deserteaglemj/logo-creation-skill</a> (brief first, an avoid list, the 16px / one-colour / blur tests, a known-symbol collision check).</p>
+  </section>
+
+  <!-- 1 -->
+  <section class="concept" style="--ink:#21302A; --pop:#E9B949; --ink-d:#EFE6D2; --pop-d:#E9B949;">
+    <header><span class="num">Concept 1 of 5 · Symbol</span><h2>Lean In</h2><p class="muted">Two waffles leaning toward each other, with syrup pooling where they overlap.</p></header>
+    <div class="grid">
+      <div class="visuals">
+        <div class="hero">
+          <div class="tile light"><svg role="img" aria-label="Lean In mark"><use href="#m1"/></svg></div>
+          <div class="tile dark" style="--ink:#EFE6D2;"><svg role="img" aria-label="Lean In mark on dark"><use href="#m1"/></svg></div>
+        </div>
+        <div class="panel"><span class="label">Sizes</span><div class="ladder"><svg width="16" height="16"><use href="#m1"/></svg><svg width="24" height="24"><use href="#m1"/></svg><svg width="32" height="32"><use href="#m1"/></svg><svg width="64" height="64"><use href="#m1"/></svg></div></div>
+        <div class="panel"><span class="label">App icon</span><div class="appicon" style="background:#F3EBDA"><svg><use href="#m1"/></svg></div><div class="appicon" style="background:#21302A; --ink:#EFE6D2"><svg><use href="#m1"/></svg></div><div class="appicon small" style="background:#F3EBDA"><svg><use href="#m1"/></svg></div><span class="label">One colour</span><div class="mono"><span class="w"><svg><use href="#m1"/></svg></span><span class="b"><svg><use href="#m1"/></svg></span></div></div>
+        <div class="lockup" style="background:#F3EBDA; color:#21302A"><svg><use href="#m1"/></svg><span class="word" style="font-family:'Bricolage Grotesque'; font-weight:800; letter-spacing:-0.03em">waffle</span></div>
+      </div>
+      <div class="details">
+        <dl>
+          <div><dt>The idea</dt><dd>The app is about people, not breakfast. Two tiles is the smallest possible group; the honey lens is the shared space between them, which is the product. Unlike a speech bubble it says "together" without saying "chat app".</dd></div>
+          <div><dt>Construction</dt><dd>Two 46-unit squircle tiles (radius 14) with four pockets each, tilted −10° and +12° so they lean in rather than mirror. The overlap is clipped from the back tile and filled solid, so syrup fills the shared pockets. Two shapes and one colour accent.</dd></div>
+          <div><dt>Palette · Matcha and honey</dt><dd><div class="swatches"><span class="swatch"><i style="background:#21302A"></i>#21302A</span><span class="swatch"><i style="background:#E9B949"></i>#E9B949</span><span class="swatch"><i style="background:#F3EBDA"></i>#F3EBDA</span><span class="swatch"><i style="background:#EFE6D2"></i>#EFE6D2</span></div></dd></div>
+          <div><dt>Typeface</dt><dd>Bricolage Grotesque ExtraBold, tracked −3%. A grotesque with soft ink traps, so it's friendly without going rounded, and it holds up at 52px.</dd></div>
+        </dl>
+        <div class="tests"><b>16px</b><span class="pass">Holds: two blobs and a gold middle</span><b>1 colour</b><span class="warn">Overlap merges; still reads as two tiles</span><b>Blur</b><span class="pass">Two leaning shapes</span><b>Collision</b><span class="warn">Close to a "layers/copy" icon, but the tilt and pockets keep it apart</span></div>
+        <div class="verdict"><h3>Best for</h3><p class="muted">If Waffle's story is "your people". It's the strongest at explaining the product.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section class="concept" style="--ink:#3A2416; --pop:#D9822B; --ink-d:#F6EBDD; --pop-d:#E8963F;">
+    <header><span class="num">Concept 2 of 5 · Monogram</span><h2>Syrup W</h2><p class="muted">One bold stroke draws the W; its two valleys are full of maple syrup.</p></header>
+    <div class="grid">
+      <div class="visuals">
+        <div class="hero">
+          <div class="tile light"><svg role="img" aria-label="Syrup W mark"><use href="#m2"/></svg></div>
+          <div class="tile dark" style="--ink:#F6EBDD; --pop:#E8963F"><svg role="img" aria-label="Syrup W mark on dark"><use href="#m2"/></svg></div>
+        </div>
+        <div class="panel"><span class="label">Sizes</span><div class="ladder"><svg width="16" height="16"><use href="#m2"/></svg><svg width="24" height="24"><use href="#m2"/></svg><svg width="32" height="32"><use href="#m2"/></svg><svg width="64" height="64"><use href="#m2"/></svg></div></div>
+        <div class="panel"><span class="label">App icon</span><div class="appicon" style="background:#F6EBDD"><svg><use href="#m2"/></svg></div><div class="appicon" style="background:#3A2416; --ink:#F6EBDD; --pop:#E8963F"><svg><use href="#m2"/></svg></div><div class="appicon small" style="background:#F6EBDD"><svg><use href="#m2"/></svg></div><span class="label">One colour</span><div class="mono"><span class="w"><svg><use href="#m2"/></svg></span><span class="b"><svg><use href="#m2"/></svg></span></div></div>
+        <div class="lockup" style="background:#3A2416; color:#F6EBDD; --ink:#F6EBDD; --pop:#E8963F"><svg><use href="#m2"/></svg><span class="word" style="font-family:Gabarito; font-weight:800; letter-spacing:-0.02em">waffle</span></div>
+      </div>
+      <div class="details">
+        <dl>
+          <div><dt>The idea</dt><dd>Own the letter. A W monogram is the most direct route to recognition, and a single zig-zag stroke also suggests the iron's ridges. The syrup sits in the counters, so the food reference never needs a drip that dies at small sizes.</dd></div>
+          <div><dt>Construction</dt><dd>One polyline (14,26 → 32,76 → 50,40 → 68,76 → 86,26) at stroke 12 with round caps and joins. The middle apex stops at y40, lower than the outer arms, so it isn't a plain M flipped. Syrup is two triangles with a slight meniscus, drawn behind the stroke.</dd></div>
+          <div><dt>Palette · Maple</dt><dd><div class="swatches"><span class="swatch"><i style="background:#3A2416"></i>#3A2416</span><span class="swatch"><i style="background:#D9822B"></i>#D9822B</span><span class="swatch"><i style="background:#E8963F"></i>#E8963F</span><span class="swatch"><i style="background:#F6EBDD"></i>#F6EBDD</span></div></dd></div>
+          <div><dt>Typeface</dt><dd>Gabarito ExtraBold, already bundled in the app. Geometric with round terminals that echo the stroke caps.</dd></div>
+        </dl>
+        <div class="tests"><b>16px</b><span class="pass">Crisp W, best of the five at favicon size</span><b>1 colour</b><span class="pass">Plain W, still fine</span><b>Blur</b><span class="pass">Zig-zag survives</span><b>Collision</b><span class="warn">W marks are crowded (Webflow, Wix, Wise). The syrup is the only thing that makes it ours</span></div>
+        <div class="verdict"><h3>Best for</h3><p class="muted">The safest and most scalable route. Weakest at telling a story.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section class="concept" style="--ink:#241A1C; --pop:#D63A4A; --ink-d:#FFF4EC; --pop-d:#F05A68;">
+    <header><span class="num">Concept 3 of 5 · Ligature</span><h2>Hash</h2><p class="muted">The "ff" in waffle shares two crossbars, and the four strokes make a waffle grid, which is also the # of a channel.</p></header>
+    <div class="grid">
+      <div class="visuals">
+        <div class="hero">
+          <div class="tile light"><svg role="img" aria-label="Hash mark"><use href="#m3"/></svg></div>
+          <div class="tile dark" style="--ink:#FFF4EC; --pop:#F05A68"><svg role="img" aria-label="Hash mark on dark"><use href="#m3"/></svg></div>
+        </div>
+        <div class="panel"><span class="label">Sizes</span><div class="ladder"><svg width="16" height="16"><use href="#m3"/></svg><svg width="24" height="24"><use href="#m3"/></svg><svg width="32" height="32"><use href="#m3"/></svg><svg width="64" height="64"><use href="#m3"/></svg></div></div>
+        <div class="panel"><span class="label">App icon</span><div class="appicon" style="background:#FFF4EC"><svg><use href="#m3"/></svg></div><div class="appicon" style="background:#D63A4A; --ink:#FFF4EC; --pop:#241A1C"><svg><use href="#m3"/></svg></div><div class="appicon small" style="background:#FFF4EC"><svg><use href="#m3"/></svg></div><span class="label">One colour</span><div class="mono"><span class="w"><svg><use href="#m3"/></svg></span><span class="b"><svg><use href="#m3"/></svg></span></div></div>
+        <div class="lockup" style="background:#FFF4EC; color:#241A1C"><span class="word" style="font-family:Rubik; font-weight:800; letter-spacing:-0.03em; display:flex; align-items:baseline">wa<svg style="width:0.98em; height:0.98em; align-self:center; margin-inline:-0.06em; transform:translateY(-0.08em)"><use href="#m3"/></svg>le</span></div>
+      </div>
+      <div class="details">
+        <dl>
+          <div><dt>The idea</dt><dd>A double meaning that only Waffle can have: the waffle grid and the # that marks every channel are the same four lines. The mark is also the middle of the word, so the logo and wordmark are one design rather than two.</dd></div>
+          <div><dt>Construction</dt><dd>Two f stems (stroke 13) with an 18-unit hook. Two crossbars (stroke 11) run through both stems to make the grid; the lower bar is jam red, so it reads as a pour of syrup rather than a plain hash. In the wordmark the glyph replaces the "ff", nudged up 8% to sit on the x-height.</dd></div>
+          <div><dt>Palette · Jam</dt><dd><div class="swatches"><span class="swatch"><i style="background:#241A1C"></i>#241A1C</span><span class="swatch"><i style="background:#D63A4A"></i>#D63A4A</span><span class="swatch"><i style="background:#F05A68"></i>#F05A68</span><span class="swatch"><i style="background:#FFF4EC"></i>#FFF4EC</span></div></dd></div>
+          <div><dt>Typeface</dt><dd>Rubik ExtraBold. Slightly rounded corners match the stroke caps on the ff glyph, so the swap inside the word doesn't show.</dd></div>
+        </dl>
+        <div class="tests"><b>16px</b><span class="pass">Reads as # with hooks</span><b>1 colour</b><span class="pass">Hashtag with two f hooks</span><b>Blur</b><span class="pass">Grid survives</span><b>Collision</b><span class="warn">Slack's original logo was a #. The f hooks are what keep it apart, so they can't get smaller</span></div>
+        <div class="verdict"><h3>Best for</h3><p class="muted">The cleverest route. It ties brand to product, but it relies on people noticing the pun.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 -->
+  <section class="concept" style="--toast:#D58A3C; --side:#9C5A1E; --side2:#B96E2A; --butter:#F7D45A; --pop:#E59A1D; --pop-d:#E59A1D;">
+    <header><span class="num">Concept 4 of 5 · Illustrative</span><h2>Short Stack</h2><p class="muted">A small isometric stack: two waffles, a pat of butter, and one pour of syrup over the front corner.</p></header>
+    <div class="grid">
+      <div class="visuals">
+        <div class="hero">
+          <div class="tile light"><svg role="img" aria-label="Short Stack mark"><use href="#m4"/></svg></div>
+          <div class="tile dark" style="background:#1F5E5A"><svg role="img" aria-label="Short Stack mark on teal"><use href="#m4"/></svg></div>
+        </div>
+        <div class="panel"><span class="label">Sizes</span><div class="ladder"><svg width="16" height="16"><use href="#m4"/></svg><svg width="24" height="24"><use href="#m4"/></svg><svg width="32" height="32"><use href="#m4"/></svg><svg width="64" height="64"><use href="#m4"/></svg></div></div>
+        <div class="panel"><span class="label">App icon</span><div class="appicon" style="background:#1F5E5A"><svg><use href="#m4"/></svg></div><div class="appicon" style="background:#FCEFD6"><svg><use href="#m4"/></svg></div><div class="appicon small" style="background:#1F5E5A"><svg><use href="#m4"/></svg></div><span class="label">One colour</span><div class="mono"><span class="w"><svg><use href="#m4"/></svg></span><span class="b"><svg><use href="#m4"/></svg></span></div></div>
+        <div class="lockup" style="background:#1F5E5A; color:#FCEFD6"><svg><use href="#m4"/></svg><span class="word" style="font-family:Shrikhand; font-size:48px">Waffle</span></div>
+      </div>
+      <div class="details">
+        <dl>
+          <div><dt>The idea</dt><dd>Lean fully into the café world and make it charming. Two waffles is a stack, which works as a quiet metaphor for servers and channels. Diner teal behind warm toast is a combination no chat app owns.</dd></div>
+          <div><dt>Construction</dt><dd>A true 2:1 isometric rhombus (36 × 18 units) with an 11-unit edge, stacked 16 apart. Top face has a 3×3 grid in two crossing directions, three tones for top, left and right faces, a butter pat with a shadow ledge, and syrup over the front vertex ending in a single round drip.</dd></div>
+          <div><dt>Palette · Diner</dt><dd><div class="swatches"><span class="swatch"><i style="background:#D58A3C"></i>#D58A3C</span><span class="swatch"><i style="background:#9C5A1E"></i>#9C5A1E</span><span class="swatch"><i style="background:#F7D45A"></i>#F7D45A</span><span class="swatch"><i style="background:#E59A1D"></i>#E59A1D</span><span class="swatch"><i style="background:#1F5E5A"></i>#1F5E5A</span></div></dd></div>
+          <div><dt>Typeface</dt><dd>Shrikhand, a heavy italic display face with a diner-sign swing. Logo use only; the app keeps Figtree.</dd></div>
+        </dl>
+        <div class="tests"><b>16px</b><span class="warn">Brown block with a yellow dot. Needs a simpler favicon cut</span><b>1 colour</b><span class="warn">Relies on knock-out lines; fragile</span><b>Blur</b><span class="pass">Stack silhouette survives</span><b>Collision</b><span class="pass">Nothing in chat looks like this</span></div>
+        <div class="verdict"><h3>Best for</h3><p class="muted">The most personality and the most memorable app icon. It's the least "logo" of the five and would need a flat simplified version for favicons.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 -->
+  <section class="concept" style="--pop:#E9A23B; --pop-d:#E9A23B;">
+    <header><span class="num">Concept 5 of 5 · Evolution</span><h2>Honey Drop</h2><p class="muted">A single drop of honey with the waffle's four pockets pressed into it.</p></header>
+    <div class="grid">
+      <div class="visuals">
+        <div class="hero">
+          <div class="tile light" style="--pop:#C98712"><svg role="img" aria-label="Honey Drop mark"><use href="#m5"/></svg></div>
+          <div class="tile dark"><svg role="img" aria-label="Honey Drop mark on dark"><use href="#m5"/></svg></div>
+        </div>
+        <div class="panel"><span class="label">Sizes</span><div class="ladder" style="--pop:#C98712"><svg width="16" height="16"><use href="#m5"/></svg><svg width="24" height="24"><use href="#m5"/></svg><svg width="32" height="32"><use href="#m5"/></svg><svg width="64" height="64"><use href="#m5"/></svg></div></div>
+        <div class="panel"><span class="label">App icon</span><div class="appicon" style="background:#1B1C20"><svg><use href="#m5"/></svg></div><div class="appicon" style="background:#FAF3E3; --pop:#C98712"><svg><use href="#m5"/></svg></div><div class="appicon small" style="background:#1B1C20"><svg><use href="#m5"/></svg></div><span class="label">One colour</span><div class="mono"><span class="w"><svg><use href="#m5"/></svg></span><span class="b"><svg><use href="#m5"/></svg></span></div></div>
+        <div class="lockup" style="background:#1B1C20; color:#FAF3E3"><svg><use href="#m5"/></svg><span class="word" style="font-family:Figtree; font-weight:900; letter-spacing:-0.035em">waffle</span></div>
+      </div>
+      <div class="details">
+        <dl>
+          <div><dt>The idea</dt><dd>Keep what's good about today's mark (honey, waffle, the colour people already know) and swap the roles: honey becomes the shape and the waffle becomes the detail. The drips that vanished at 16px are now the whole silhouette.</dd></div>
+          <div><dt>Construction</dt><dd>A drop from two cubic curves and a 28-unit bulb, with four 11.5-unit pockets (radius 3.6) cut out of the bulb's centre on a 14.5 pitch. One shape, one colour, no stroke.</dd></div>
+          <div><dt>Palette · Night honey</dt><dd><div class="swatches"><span class="swatch"><i style="background:#E9A23B"></i>#E9A23B</span><span class="swatch"><i style="background:#C98712"></i>#C98712</span><span class="swatch"><i style="background:#1B1C20"></i>#1B1C20</span><span class="swatch"><i style="background:#FAF3E3"></i>#FAF3E3</span></div></dd></div>
+          <div><dt>Typeface</dt><dd>Figtree Black, the app's own UI family a few weights up, so brand and product share one voice and nothing extra gets bundled.</dd></div>
+        </dl>
+        <div class="tests"><b>16px</b><span class="pass">Drop holds; pockets blur into texture</span><b>1 colour</b><span class="pass">Single shape, perfect</span><b>Blur</b><span class="pass">Drop silhouette</span><b>Collision</b><span class="warn">Drops mean water and utilities. The amber and the pockets carry it, so never use it in blue</span></div>
+        <div class="verdict"><h3>Best for</h3><p class="muted">The lowest-risk move: it keeps the honey identity, fixes the small-size problem and needs no new palette.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="stack">
+    <h2>Recommendation</h2>
+    <p class="muted" style="max-width:72ch">Go with <b style="color:var(--text)">Hash</b>. It's the only route where the mark means something about the product (channels) and the brand (waffle) at once, it works at 16px, and the logo and the wordmark are one piece. Use <b style="color:var(--text)">Honey Drop</b> as the fallback if you want to keep honey and change as little as possible.</p>
+  </section>
+</main>
+
+<script>
+document.getElementById("theme").addEventListener("click", () => {
+  const r = document.documentElement;
+  const dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  r.dataset.theme = dark ? "light" : "dark";
+  try { localStorage.setItem("logo-theme", r.dataset.theme) } catch {}
+});
+</script>
+</body>
+</html>

@@ -23,6 +23,7 @@ mod pip_stack;
 mod players;
 mod selection;
 mod timings;
+mod transport;
 use colour::colour;
 use foundations::{space, type_scale};
 use icons::{icons, illustrations};
@@ -277,6 +278,7 @@ impl DesignSystem {
             Page::Popover => overlays::popover_frames(cx),
             Page::HoverCard => overlays::hover_card_frames(window, cx),
             Page::FeedCard => feed_cards::feed_card_frames(window, cx),
+            Page::Transport => transport::transport_frames(window, cx),
             Page::Pip => pip_stack::pip_stack_frames(&self.pip_stack, cx).into_iter().chain(players::pip_frames(window, cx)).collect(),
             Page::Dialog => vec![variants(self.dialogs(window, cx).into_any_element())],
             Page::Sonner => overlays::toast_frames(cx),

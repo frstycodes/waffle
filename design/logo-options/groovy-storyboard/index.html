@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A day at the beach: groovy retro storyboard</title>
+<style>
+:root { color-scheme: light dark; --bg: #FBF1DE; --ink: #3A1E12; --muted: #6b4a3a; }
+@media (prefers-color-scheme: dark) { :root { --bg: #24130c; --ink: #FBF1DE; --muted: #d9bfa8; } }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 system-ui, sans-serif; }
+main { max-width: 1280px; margin-inline: auto; padding: 48px 24px 96px; display: grid; gap: 32px; }
+h1 { margin: 0; font: 900 clamp(2.2rem, 5vw, 3.6rem)/1.1 "Cooper Black", "Cooper Std", Georgia, serif; letter-spacing: -0.01em; }
+p { margin: 0; color: var(--muted); max-width: 72ch; }
+ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 24px; counter-reset: f; }
+li { display: grid; gap: 10px; counter-increment: f; }
+img { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 20px; display: block; outline: 1px solid rgb(0 0 0 / 0.08); outline-offset: -1px; }
+.calm li span::before { content: none; }
+li span::before { content: counter(f) ". "; font-weight: 800; color: var(--ink); }
+li span { color: var(--muted); }
+.posters { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 420px)); gap: 24px; }
+.posters img { aspect-ratio: 2 / 3; }
+</style>
+</head>
+<body>
+<main>
+  <h1>A day at the beach</h1>
+  <p>Six frames in 70s groovy retro with a California surf flavour: psychedelic daisies, rainbow sunbursts and stripes, tangerine, hot pink, mustard and sky blue on cream. Made with Codex image gen, using the five picked references (A, E, G, I, K) as style input.</p>
+  <h2 style="margin:0">Test: café opening poster, Sunset palette</h2>
+  <p>Bubble-letter headline, 70s script, a Cooper Black-style serif and condensed caps for details. Tangerine, mustard and chocolate on cream.</p>
+  <div class="posters"><img src="poster/poster-sunset.png" alt="Sunny Side café grand opening poster, straight headline over a striped sun, coffee and waffles"><img src="poster/poster-sunset-2.png" alt="Sunny Side café grand opening poster, headline curved over a rainbow arch"></div>
+  <h2 style="margin:0">Calmer: 3 colours, one subject</h2>
+  <p>Same style with exactly three colours on cream, a few deliberate flowers and room to breathe.</p>
+  <h3 style="margin:0">Sunset · tangerine #E8742C, mustard #E3A82B, chocolate #4A2716</h3>
+  <ol class="calm"><li><img src="calm/sunset-a.png" alt="VW camper with a surfboard under a rainbow arch, three daisies"><span>The van under the arch</span></li><li><img src="calm/sunset-b.png" alt="Surfer inside a striped curling wave"><span>The surfer</span></li><li><img src="calm/sunset-c.png" alt="Two friends by a bonfire watching a striped setting sun"><span>Bonfire at sunset</span></li></ol>
+  <h3 style="margin:0">Seaside · tomato #D9532B, sage #8FA876, deep teal #1F4E4F</h3>
+  <ol class="calm"><li><img src="calm/seaside-a.png" alt="VW camper with a surfboard under a rainbow arch, three daisies"><span>The van under the arch</span></li><li><img src="calm/seaside-b.png" alt="Surfer inside a striped curling wave"><span>The surfer</span></li><li><img src="calm/seaside-c.png" alt="Two friends by a bonfire watching a striped setting sun"><span>Bonfire at sunset</span></li></ol>
+  <h2 style="margin:0">First pass: full maximal</h2>
+  <ol>
+    <li><img src="frame-1.png" alt="Blue VW camper with surfboards under a rainbow sunburst, flowers everywhere"><span>Sunrise: the van under a rainbow sunburst.</span></li>
+    <li><img src="frame-2.png" alt="Three friends running across the sand toward the waves, framed by big flowers"><span>Down to the water.</span></li>
+    <li><img src="frame-3.png" alt="A surfer riding a wave that curls into rainbow stripes"><span>Rainbow surf.</span></li>
+    <li><img src="frame-4.png" alt="Watermelon, a cassette player and pink sunglasses on a striped blanket with daisies"><span>Beach picnic.</span></li>
+    <li><img src="frame-5.png" alt="Friends around a bonfire under palms and a striped setting sun"><span>Golden hour around the fire.</span></li>
+    <li><img src="frame-6.png" alt="The van at night under stars and a crescent moon, with groovy in bubble letters"><span>Night: "groovy" in the stars.</span></li>
+  </ol>
+</main>
+</body>
+</html>

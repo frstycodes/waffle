@@ -8,7 +8,7 @@ const ROW_WIDTHS: [(f32, f32); 4] = [(0.62, 0.4), (0.48, 0.3), (0.7, 0.5), (0.55
 
 // A loading placeholder: the selected fill with a shimmer that sweeps across, then rests. Callers size it
 // (`.h_3().w(px(96.))`); `.radius` is its squircle corner, `Skeleton::circle(id, size)` a round one for an avatar.
-// Keywords: skeleton, loading placeholder, shimmer, loading, avatar placeholder, skeleton rows, loading list, skeleton grid, loading tiles, shadcn
+// Keywords: skeleton, loading placeholder, shimmer, loading, avatar placeholder, skeleton rows, loading list, skeleton grid, loading tiles, cover rows, loading songs, loading tracks, shadcn
 #[derive(IntoElement)]
 pub struct Skeleton {
     base: Div,
@@ -38,6 +38,15 @@ impl Skeleton {
         col().gap_1().children((0..count).map(move |i| {
             let face = lead.then(|| Skeleton::circle(SharedString::from(format!("{id}-face-{i}")), AVATAR_MD));
             bars_row(&id, i, face).h_11()
+        }))
+    }
+
+    // A list of songs or playlists loading: `count` rows led by a square cover `size` wide, then the two bars.
+    pub fn cover_rows(id: impl Into<SharedString>, count: usize, size: f32) -> Div {
+        let id: SharedString = id.into();
+        col().gap_0p5().children((0..count).map(move |i| {
+            let cover = Skeleton::new(SharedString::from(format!("{id}-cover-{i}"))).radius(0.).size(px(size)).flex_none();
+            bars_row(&id, i, Some(cover)).py_1()
         }))
     }
 

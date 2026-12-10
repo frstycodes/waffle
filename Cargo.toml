@@ -55,6 +55,19 @@ mp4 = "0.14"
 sonora = "0.3"
 # Already in the tree through sonora; the offline echo check measures in the frequency domain.
 rustfft = "6.4"
+# Already in the tree through gpui, which re-exports only its option types: round joins and caps need its enums.
+lyon_tessellation = "1"
+# Spotify's own protocol: sign-in, Connect and playback. No built-in audio output (Waffle's rodio plays it) and
+# rustls like the rest of the app.
+librespot-core = { version = "0.8", default-features = false, features = ["rustls-tls-webpki-roots"] }
+librespot-connect = { version = "0.8", default-features = false, features = ["rustls-tls-webpki-roots"] }
+librespot-oauth = { version = "0.8", default-features = false, features = ["rustls-tls-webpki-roots"] }
+librespot-playback = { version = "0.8", default-features = false, features = ["rustls-tls-webpki-roots"] }
+librespot-protocol = "0.8"
+# Track metadata (its duration) for the FairPlay player's events.
+librespot-metadata = { version = "0.8", default-features = false, features = ["rustls-tls-webpki-roots"] }
+# librespot's messages are protobuf; reading Connect's cluster needs its Message trait.
+protobuf = "3.7"
 nokhwa = { version = "0.10", features = ["input-native", "output-threaded"] }
 nnnoiseless = { version = "0.5.2", default-features = false }
 # DeepFilterNet3 (MIT/Apache-2.0) with its bundled model on the tract backend: the Krisp-tier noise
@@ -97,14 +110,15 @@ embed-resource = "3"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSRunningApplication", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "NSGraphics", "NSWorkspace", "objc2-core-foundation"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSString", "NSProcessInfo", "NSBundle", "NSError"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSString", "NSProcessInfo", "NSBundle", "NSError", "NSData", "NSURL", "NSDictionary"] }
 # Desktop notifications posted as Waffle's own bundle, with clicks routed back to the app.
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "bitflags", "UNUserNotificationCenter", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger"] }
 block2 = "0.6"
 # Camera capture (behind the Native camera capture experiment): AVFoundation asked for BGRA, which
-# converts whatever the device sends, virtual cameras' formats included.
-objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "dispatch2", "objc2-core-media", "objc2-core-video", "AVCaptureDevice", "AVCaptureInput", "AVCaptureOutputBase", "AVCaptureVideoDataOutput", "AVCaptureSession", "AVMediaFormat"] }
-objc2-core-media = { version = "0.3", default-features = false, features = ["std", "objc2-core-video", "CMSampleBuffer", "CMFormatDescription", "CMBase"] }
+# converts whatever the device sends, virtual cameras' formats included. Spotify plays through AVPlayer and
+# FairPlay (the AVPlayer, asset and content key features).
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "dispatch2", "objc2-core-media", "objc2-core-video", "AVCaptureDevice", "AVCaptureInput", "AVCaptureOutputBase", "AVCaptureVideoDataOutput", "AVCaptureSession", "AVMediaFormat", "AVAsset", "AVAssetResourceLoader", "AVContentKeySession", "AVPlayer", "AVPlayerItem"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "objc2-core-video", "CMSampleBuffer", "CMFormatDescription", "CMBase", "CMTime"] }
 objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVPixelBuffer", "CVImageBuffer", "CVBuffer", "CVReturn", "CVBase"] }
 dispatch2 = { version = "0.3", default-features = false, features = ["std", "objc2"] }
 screencapturekit = { version = "11", features = ["macos_14_0"] }
@@ -198,3 +212,6 @@ gpui-base = { path = "vendor/gpui-base" }
 gpui-motion-kit = { path = "vendor/gpui-motion-kit" }
 # gpui-fast implements IntoElement for every Element, so these copies drop their own identity impls.
 gpui-ce-motion = { path = "vendor/gpui-ce-motion" }
+# Spirc drives a `Playback` trait instead of librespot's own player, so Spotify plays through the OS's FairPlay
+# where librespot's audio keys are refused (librespot#1649).
+librespot-connect = { path = "vendor/librespot-connect" }

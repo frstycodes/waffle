@@ -209,10 +209,13 @@ impl Waffle {
         self.launch.messages.pin(near.into_iter().chain([open]));
     }
 
-    // Disk reads have landed: profiles, icons and previews read them on their next draw; a channel whose
+    // Disk reads have landed: profiles, icons, previews and Spotify's pages read them on their next draw; a channel whose
     // feed is still empty takes its cached messages.
     fn on_disk_landed(&mut self, cx: &mut Context<Self>) {
         self.profiles.drain();
+        if let Some(player) = self.spotify.view.clone() {
+            player.update(cx, |p, cx| p.disk_landed(cx));
+        }
         if let Some(card) = self.profile_card.as_mut().filter(|c| c.profile.is_none()) {
             card.profile = self.profiles.peek(&crate::profile::profile_key(&card.user.id, card.guild_id.as_deref()));
         }

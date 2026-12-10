@@ -951,3 +951,17 @@ fn an_articles_thumbnail_draws_large_and_a_links_stays_small() {
     let link = parse_embed(&json!({ "type": "link", "thumbnail": thumb }));
     assert_eq!((link.images.len(), link.thumbnail.is_some()), (0, true));
 }
+
+#[test]
+fn own_presence_is_the_merged_session() {
+    let spotify = json!({ "type": 2, "name": "Spotify", "state": "Arctic Monkeys", "details": "505" });
+    let sessions = json!([
+        { "session_id": "abc", "status": "online", "activities": [] },
+        { "session_id": "all", "status": "idle", "active": true, "activities": [spotify] },
+    ]);
+    let p = parse_sessions(&sessions).expect("a session");
+    assert_eq!((p.status, p.activity.map(|a| (a.kind, a.text))), (Status::Idle, Some((ActivityKind::Listening, "Arctic Monkeys".into()))));
+    let active = json!([{ "session_id": "a", "status": "dnd", "activities": [] }, { "session_id": "b", "status": "online", "active": true, "activities": [] }]);
+    assert_eq!(parse_sessions(&active).map(|p| p.status), Some(Status::Online));
+    assert!(parse_sessions(&json!([])).is_none());
+}
