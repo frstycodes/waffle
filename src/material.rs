@@ -1,8 +1,44 @@
-// Window material behind the sidebar: AppKit's sidebar glass on macOS 27, where the Appearance setting
-// turns it on. Off, in full screen and everywhere else (Windows included), the sidebar is solid.
+// Window material behind the app's chrome (the sidebar, the headers, the side panel): Mica or Mica Alt on
+// Windows 11, AppKit's sidebar glass on macOS 27, picked under Appearance. Off, in full screen and on
+// systems without either, the chrome is solid.
 use std::cell::Cell;
 
 use gpui_kit::WindowBackgroundAppearance;
+
+use serde::{Deserialize, Serialize};
+
+// Windows 11's backdrops, as its own apps name them: Mica tints with the wallpaper, Mica Alt more strongly
+// (the tabbed windows' look), None keeps the chrome solid.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Backdrop {
+    // A "Glass" saved by a development build that had Waffle's own glass reads back as Mica.
+    #[default]
+    #[serde(alias = "Glass")]
+    Mica,
+    MicaAlt,
+    None,
+}
+
+impl Backdrop {
+    pub const ALL: [Backdrop; 3] = [Backdrop::Mica, Backdrop::MicaAlt, Backdrop::None];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Backdrop::Mica => "Mica",
+            Backdrop::MicaAlt => "Mica Alt",
+            Backdrop::None => "None",
+        }
+    }
+
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    fn appearance(self) -> WindowBackgroundAppearance {
+        match self {
+            Backdrop::Mica => WindowBackgroundAppearance::MicaBackdrop,
+            Backdrop::MicaAlt => WindowBackgroundAppearance::MicaAltBackdrop,
+            Backdrop::None => WindowBackgroundAppearance::Opaque,
+        }
+    }
+}
 
 thread_local! {
     // Whether this frame draws over the native material; set by `sync_sidebar_material` at the top of
@@ -15,13 +51,14 @@ pub fn setting_name() -> Option<&'static str> {
     if !supported() {
         return None;
     }
-    Some("Liquid Glass sidebar")
+    Some(if cfg!(target_os = "windows") { "Backdrop" } else { "Liquid Glass sidebar" })
 }
 
 pub fn window_background() -> WindowBackgroundAppearance {
-    match supported() {
-        true => WindowBackgroundAppearance::Transparent,
-        false => WindowBackgroundAppearance::Opaque,
+    match (supported(), cfg!(target_os = "windows")) {
+        (false, _) => WindowBackgroundAppearance::Opaque,
+        (true, true) => WindowBackgroundAppearance::MicaBackdrop,
+        (true, false) => WindowBackgroundAppearance::Transparent,
     }
 }
 
@@ -34,14 +71,20 @@ pub fn active() -> bool {
 // screen) and keeps the native side in step.
 // With `fill` the material spans the whole window (Spotify's chrome sits on it), while `width` stays the smallest
 // the window may shrink to.
-pub fn sync_sidebar_material(window: &mut gpui_kit::Window, width: f32, fill: bool, dark: bool, enabled: bool) {
+pub fn sync_sidebar_material(window: &mut gpui_kit::Window, width: f32, fill: bool, dark: bool, prefs: &crate::settings::Prefs) {
     if !supported() {
         return;
     }
-    let on = enabled && !window.is_fullscreen();
+    // macOS has one material, switched on or off; Windows a choice of backdrop, None among them.
+    let backdrop = match cfg!(target_os = "windows") {
+        true => prefs.backdrop,
+        false if prefs.native_sidebar => Backdrop::Mica,
+        false => Backdrop::None,
+    };
+    let on = backdrop != Backdrop::None && !window.is_fullscreen();
     ACTIVE.set(on);
     // `width` is in layout units; AppKit's sidebar is sized in window points, which zoom scales.
-    apply(window, on, width * window.zoom(), fill, dark);
+    apply(window, if on { backdrop } else { Backdrop::None }, width * window.zoom(), fill, dark);
 }
 
 pub fn sidebar_fill(cx: &gpui_kit::App) -> gpui_kit::Hsla {
@@ -73,13 +116,51 @@ pub fn card(cx: &gpui_kit::App) -> gpui_kit::Hsla {
     gpui_kit::white().opacity(if cx.theme().is_dark() { 0.08 } else { 0.55 })
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn supported() -> bool {
     false
 }
 
-#[cfg(not(target_os = "macos"))]
-fn apply(_: &mut gpui_kit::Window, _: bool, _: f32, _: bool, _: bool) {}
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn apply(_: &mut gpui_kit::Window, _: Backdrop, _: f32, _: bool, _: bool) {}
+
+// DWM's backdrops arrived in build 22621 (Windows 11 22H2), so the setting starts there too.
+#[cfg(target_os = "windows")]
+fn supported() -> bool {
+    use std::sync::OnceLock;
+    static SUPPORTED: OnceLock<bool> = OnceLock::new();
+    *SUPPORTED.get_or_init(|| {
+        let mut version = windows::Win32::System::SystemInformation::OSVERSIONINFOW {
+            dwOSVersionInfoSize: std::mem::size_of::<windows::Win32::System::SystemInformation::OSVERSIONINFOW>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: a sized OSVERSIONINFOW for the call to fill.
+        let status = unsafe { windows::Wdk::System::SystemServices::RtlGetVersion(&mut version) };
+        status.is_ok() && version.dwBuildNumber >= 22621
+    })
+}
+
+// Sets the backdrop when it changes, and tints it for the app's theme rather than the system's: Mica
+// drawn dark under a light theme would put dark glass behind dark ink.
+#[cfg(target_os = "windows")]
+fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, _: f32, _: bool, dark: bool) {
+    thread_local! {
+        static SHOWN: Cell<Option<(Backdrop, bool)>> = const { Cell::new(None) };
+    }
+    if SHOWN.get() == Some((backdrop, dark)) {
+        return;
+    }
+    SHOWN.set(Some((backdrop, dark)));
+    window.set_background_appearance(backdrop.appearance());
+    let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) else { return };
+    let raw_window_handle::RawWindowHandle::Win32(handle) = handle.as_raw() else { return };
+    let hwnd = windows::Win32::Foundation::HWND(handle.hwnd.get() as *mut _);
+    let dark = windows::core::BOOL::from(dark);
+    // SAFETY: the window's own handle, and a BOOL read for its size.
+    let _ = unsafe {
+        windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(hwnd, windows::Win32::Graphics::Dwm::DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as *const _, std::mem::size_of_val(&dark) as u32)
+    };
+}
 
 // AppKit's sidebar glass arrived in macOS 27; earlier, the sidebar item's background isn't the look.
 #[cfg(target_os = "macos")]
@@ -93,7 +174,8 @@ fn supported() -> bool {
 // out of the window while off: even hidden, it sends clicks on full screen's traffic lights to the content
 // under them. One main window, so one split view.
 #[cfg(target_os = "macos")]
-fn apply(window: &mut gpui_kit::Window, on: bool, width: f32, fill: bool, dark: bool) {
+fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, width: f32, fill: bool, dark: bool) {
+    let on = backdrop != Backdrop::None;
     use objc2::{
         msg_send,
         runtime::{AnyClass, AnyObject},

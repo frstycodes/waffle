@@ -365,7 +365,7 @@ impl Waffle {
     /// The Friends page: a header with the filter tabs, then the people in that tab.
     // The Inbox page: every recent mention, under a header like a channel's.
     pub(crate) fn render_inbox_page(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let page = palette::surface(palette::Level::Page, cx);
+        let chrome = crate::material::sidebar_fill(cx);
         let header = ui::row()
             .occlude()
             .h(px(crate::layout::HEADER_HEIGHT))
@@ -383,17 +383,18 @@ impl Waffle {
             .relative()
             .flex_1()
             .h_full()
-            .bg(page)
+            .bg(chrome)
             .text_color(palette::text(cx))
             .text_size(ui::TEXT_SM)
             // The main view's header: a hard edge, never a hairline.
             .child(ui::hard_edge(|| false, cx).child(header))
             .children(self.voice_notice_bar(cx))
-            .child(
-                div().id("inbox-page").flex_1().min_h_0().overflow_y_scrollbar().pt_4().px_4().pb_6().child(
+            .child(ui::SidebarInset::beside(
+                ui::SidebarInset::new(cx).id("inbox-page").flex_1().min_h_0().overflow_y_scrollbar().pt_4().px_4().pb_6().child(
                     ui::row().w_full().justify_center().child(ui::col().w_full().max_w(px(INBOX_WIDTH)).gap_3().child(self.inbox_head(false, window, cx)).child(self.inbox_body(None, cx))),
                 ),
-            )
+                None,
+            ))
             .into_any_element()
     }
 
@@ -481,23 +482,19 @@ impl Waffle {
             }
         };
         // The list stops under the header, a hard edge (the main view's never takes a hairline).
-        let page = palette::surface(palette::Level::Page, cx);
         ui::col().min_h_0()
             .relative()
             .flex_1()
             .h_full()
-            .bg(page)
+            .bg(crate::material::sidebar_fill(cx))
             .text_color(palette::text(cx))
             .text_size(ui::TEXT_SM)
             .child(ui::hard_edge(|| false, cx).child(header))
             .children(self.voice_notice_bar(cx))
-            .child(
-                ui::row().items_stretch()
-                    .flex_1()
-                    .min_h_0()
-                    .child(div().id("friends-list").flex_1().min_w_0().h_full().overflow_y_scrollbar().pt_4().px_4().pb_6().child(body))
-                    .children(self.active_now_column(window, cx)),
-            )
+            .child(ui::SidebarInset::beside(
+                ui::SidebarInset::new(cx).child(div().id("friends-list").flex_1().min_h_0().overflow_y_scrollbar().pt_4().px_4().pb_6().child(body)),
+                self.active_now_column(window, cx).map(IntoElement::into_any_element),
+            ))
             .into_any_element()
     }
 

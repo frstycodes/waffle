@@ -444,11 +444,11 @@ impl Waffle {
         ui::col().min_h_0()
             .flex_1()
             .h_full()
-            .bg(palette::surface(Level::Page, cx))
+            .bg(crate::material::sidebar_fill(cx))
             .child(self.forum_header(&forum, cx))
             .children(self.voice_notice_bar(cx))
-            .child(ui::col().flex_none().w_full().items_center().child(toolbar))
-            .child(div().id("forum-scroll").flex_1().min_h_0().overflow_y_scrollbar().child(ui::col().w_full().items_center().child(body)))
+            .child(ui::SidebarInset::beside(ui::SidebarInset::new(cx).child(ui::col().flex_none().w_full().items_center().child(toolbar))
+            .child(div().id("forum-scroll").flex_1().min_h_0().overflow_y_scrollbar().child(ui::col().w_full().items_center().child(body))), None))
             .into_any_element()
     }
 

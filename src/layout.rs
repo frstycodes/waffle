@@ -60,7 +60,7 @@ impl Waffle {
         // Spotify's chrome (its top bar around the page card) sits on the glass too, so the material spans the window.
         let sidebar_width = if self.settings_open() { self.settings_width } else { RAIL_WIDTH + self.shown_list_width(window, cx) };
         let glass_fills = self.spotify.open && !self.settings_open();
-        crate::material::sync_sidebar_material(window, sidebar_width, glass_fills, cx.theme().is_dark(), self.prefs.native_sidebar);
+        crate::material::sync_sidebar_material(window, sidebar_width, glass_fills, cx.theme().is_dark(), &self.prefs);
         let theme = cx.theme().clone();
         let root = ui::col()
             .id("waffle")

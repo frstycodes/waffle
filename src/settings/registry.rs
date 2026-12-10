@@ -72,7 +72,6 @@ pub enum Toggle {
     ReduceMotionSync,
     GifAutoPlay,
     AnimateEmoji,
-    NativeCamera,
     GameOverlay,
     OverlayChatToasts,
     OverlayOnlyTalking,
@@ -169,7 +168,7 @@ pub static SETTINGS: &[Setting] = &[
     s("friends-mutual-guilds", ContentSocial, "Who can send you a friend request", "Server members", None, &["friend request", "mutual servers"], Switch(Toggle::FriendsMutualGuilds)),
     // Appearance
     s("theme", Appearance, "Theme", "Theme", Some("Light, dark or midnight"), &["dark", "light", "midnight", "mode", "colour", "color", "night"], Custom),
-    s("native-sidebar", Appearance, "Sidebar", "Sidebar material", Some("Liquid Glass behind the sidebar"), &["liquid glass", "glass", "translucent", "transparent", "vibrancy", "blur", "wallpaper"], Custom),
+    s("native-sidebar", Appearance, "Sidebar", "Sidebar material", Some("Mica, Mica Alt or Liquid Glass behind the sidebar"), &["mica", "mica alt", "backdrop", "liquid glass", "glass", "translucent", "transparent", "vibrancy", "blur", "wallpaper"], Custom),
     s("ui-font", Appearance, "Text", "Interface font", Some("Menus, messages and everything else"), &["font", "typeface", "text", "figtree", "type"], Custom),
     s("mono-font", Appearance, "Text", "Code font", Some("Code blocks and inline code"), &["font", "monospace", "mono", "code", "roboto mono", "typeface"], Custom),
     s("app-icon", Appearance, "App icon", "App icon", Some("How Waffle looks in your Dock"), &["dock icon", "logo", "icon"], Custom),
@@ -233,7 +232,6 @@ pub static SETTINGS: &[Setting] = &[
     // Listed while Developer mode is on.
     s("crash-logs", Advanced, "Crash logs", "Crash logs", Some("Save a crash report to attach to a bug"), &["crash", "log", "report", "bug", "debug", "panic"], Custom),
     // Experiments: changes on trial, listed while Developer mode is on and removed once they're the default.
-    s("native-camera", Experiments, "Camera", "Native camera capture", Some("Captures with AVFoundation on macOS and Media Foundation on Windows, so virtual cameras such as OBS work. Turn your camera off and on to switch."), &["camera", "webcam", "virtual camera", "obs", "experiment"], Switch(Toggle::NativeCamera)),
     // Updates
     // One row holds the version, the status and its action (check, download, or restart to update).
     on_row(s("check-for-updates", Updates, "Waffle", "Check for updates", Some("The version you're on, and Restart to update once one is downloaded"), &["update", "version", "upgrade", "release", "about", "latest", "restart to update", "install", "restart"], Custom), "update-status"),
@@ -343,7 +341,8 @@ mod tests {
 
     #[test]
     fn every_page_has_settings() {
-        for page in ALL {
+        // Experiments is empty between trials; the nav leaves it out then (Page::listed).
+        for page in ALL.into_iter().filter(|&page| page != Experiments) {
             assert!(!groups(SETTINGS, page).is_empty(), "{page:?} lists nothing");
         }
     }

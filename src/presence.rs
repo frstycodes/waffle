@@ -46,21 +46,24 @@ mod windows_impl {
     };
 
     use windows::Win32::{
-        Foundation::{HWND, POINT, RECT},
+        Foundation::{CloseHandle, HWND, POINT, RECT},
         Graphics::{
             Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
             Gdi::{ClientToScreen, CombineRgn, CreateRectRgn, DeleteObject, GetRegionData, HRGN, NULLREGION, RGN_DIFF, RGNDATA, RGNDATAHEADER},
         },
+        System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW},
         UI::{
             Accessibility::{HWINEVENTHOOK, SetWinEventHook},
             HiDpi::GetDpiForWindow,
             WindowsAndMessaging::{
                 EVENT_OBJECT_HIDE, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOTOWNER,
                 GW_HWNDPREV, GWL_EXSTYLE, GetAncestor, GetClientRect, GetForegroundWindow, GetMessageW, GetWindow, GetWindowLongPtrW, GetWindowRect,
-                IsIconic, IsWindowVisible, KillTimer, MSG, OBJID_WINDOW, SetTimer, WINEVENT_OUTOFCONTEXT, WM_TIMER, WS_EX_TRANSPARENT,
+                GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, KillTimer, MSG, OBJID_WINDOW, SetTimer, WINEVENT_OUTOFCONTEXT,
+                WM_TIMER, WS_EX_TRANSPARENT,
             },
         },
     };
+    use windows::core::PWSTR;
 
     use super::Sample;
 
@@ -111,6 +114,9 @@ mod windows_impl {
         let shown = sample.shown;
         let changed = STATE.lock().is_ok_and(|mut state| {
             let changed = state.as_ref() != Some(&sample);
+            if changed && debug() {
+                log(&sample, hwnd);
+            }
             *state = Some(sample);
             changed
         });
@@ -127,6 +133,59 @@ mod windows_impl {
                 let _ = KillTimer(None, timer);
                 TIMER.store(0, Ordering::Relaxed);
             }
+        }
+    }
+
+    // `WAFFLE_PRESENCE=1`: a line on stderr whenever the sample changes, naming the app in front, to
+    // check what Waffle makes of a game or other window over it.
+    fn debug() -> bool {
+        static DEBUG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *DEBUG.get_or_init(|| std::env::var_os("WAFFLE_PRESENCE").is_some())
+    }
+
+    fn log(sample: &Sample, hwnd: HWND) {
+        let state = match (sample.shown, sample.visible.is_empty()) {
+            (false, _) => "hidden (minimized or in the tray)",
+            (true, true) => "covered",
+            (true, false) => "visible",
+        };
+        let focus = if sample.active { "focused" } else { "unfocused" };
+        let seen = visible_percent(sample, hwnd);
+        // SAFETY: a read-only query for the foreground window.
+        let front = foreground_app(unsafe { GetForegroundWindow() });
+        eprintln!("presence: {state}, {focus}, {seen:.0}% of the window on screen, in front: {front}");
+    }
+
+    // How much of the client area the visible rectangles cover; they never overlap.
+    fn visible_percent(sample: &Sample, hwnd: HWND) -> f32 {
+        let mut client = RECT::default();
+        // SAFETY: read-only window queries.
+        let (client, scale) = unsafe { (GetClientRect(hwnd, &mut client).map(|()| client), GetDpiForWindow(hwnd).max(96) as f32 / 96.) };
+        let Ok(client) = client else { return 0. };
+        let total = (client.right as f32 / scale) * (client.bottom as f32 / scale);
+        let seen: f32 = sample.visible.iter().map(|[l, t, r, b]| (r - l) * (b - t)).sum();
+        if total > 0. { 100. * seen / total } else { 0. }
+    }
+
+    // The foreground window's program, or its title when the process can't be opened (anti-cheat).
+    fn foreground_app(window: HWND) -> String {
+        // SAFETY: read-only queries; the process handle is closed before returning.
+        unsafe {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(window, Some(&mut pid));
+            if let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                let mut path = [0u16; 512];
+                let mut len = path.len() as u32;
+                let named = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut len);
+                let _ = CloseHandle(process);
+                if named.is_ok() {
+                    let path = String::from_utf16_lossy(&path[..len as usize]);
+                    return path.rsplit('\\').next().unwrap_or(&path).to_owned();
+                }
+            }
+            let mut title = [0u16; 256];
+            let len = GetWindowTextW(window, &mut title).max(0) as usize;
+            format!("\"{}\" (pid {pid})", String::from_utf16_lossy(&title[..len]))
         }
     }
 

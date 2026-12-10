@@ -2,7 +2,7 @@
 use gpui_kit::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
 
 use super::{FullTab, Header, Ink, ProfileCard, profile_key};
-use crate::{Edge, RightPanel, Waffle, discord::{Channel, User}, icons::Glyph, palette, ui::{self, Squircle}};
+use crate::{Edge, RightPanel, Waffle, discord::{Channel, User}, icons::Glyph, ui::{self, Squircle}};
 
 impl Waffle {
     // The person in the open 1:1 DM; a group DM has its member list instead.
@@ -36,19 +36,21 @@ impl Waffle {
             None => ProfileCard::new(user, None, Default::default(), profile, None),
         };
         let profile = card.profile.clone().unwrap_or_default();
-        let ink = Ink::new(profile.theme, cx);
+        // Unthemed, the card sits on the chrome, so the avatar's ring and cutouts take the chrome's colour, not a popover's.
+        let ink = match profile.theme { Some(_) => Ink::new(profile.theme, cx), None => { let chrome = crate::material::sidebar_fill(cx); Ink { top: chrome, bottom: chrome, ..Ink::new(None, cx) } } };
         let content = ui::col().id("dm-profile").child(self.profile_header(&card, &profile, Header::Panel, hovered, ink, cx)).child(self.panel_sections(&card, &profile, ink, cx));
         let target = card.user.clone();
         let view_full = ui::Button::new("dm-profile-view-full").variant(ui::ButtonVariant::Secondary).w_full().justify_center().child("View Full Profile").on_click(cx.listener(move |this, _, _, cx| this.open_full_profile(target.clone(), FullTab::Activity, cx)));
-        // The panel's width: its column less the 8px gap to the window's edge, and less the frame's reach past each
-        // side when it wears one: Discord shrinks the whole panel so the frame fits its column.
-        let column_width = self.panel_column_width().unwrap_or(super::WIDTH) - PANEL_INSET;
+        // The panel's width: its column less the 8px gaps to the main frame and the window's edge, and less the frame's
+        // reach past each side when it wears one: Discord shrinks the whole panel so the frame fits its column.
+        let column_width = self.panel_column_width().unwrap_or(super::WIDTH) - 2. * PANEL_INSET;
         let fit = FrameFit::of(profile.frame.as_ref().filter(|_| f32::from(window.viewport_size().height) >= super::Surface::Panel.frame_min()), column_width);
         let dressing = self.dressing(&card, super::Surface::Panel, fit.width, hovered, window, cx);
         let panel = ui::col().relative().min_h_0().id("dm-profile-panel").group(super::CARD_GROUP).flex_1().squircle(ui::RADIUS_LG).on_hover(on_hover);
+        // A themed profile keeps its own wash; a plain one sits straight on the chrome, glass included.
         let panel = match ink.border {
             Some(_) => panel.bg(ink.wash()),
-            None => panel.bg(palette::surface(palette::Level::Sidebar, cx)),
+            None => panel,
         };
         let panel = panel.child(ui::ScrollArea::new(content, &self.panel_scroll)).child(div().flex_none().p_4().child(view_full)).children(dressing.effect);
         let panel = ui::col().relative().flex_1().min_h_0().children(dressing.back).child(panel).children(dressing.front);
@@ -58,8 +60,8 @@ impl Waffle {
             .pt(px(PANEL_INSET + fit.top))
             .pr(px(PANEL_INSET + fit.side))
             .pb(px(PANEL_INSET + fit.bottom))
-            .pl(px(fit.side))
-            .bg(palette::surface(palette::Level::Page, cx));
+            .pl(px(PANEL_INSET + fit.side))
+            .bg(crate::material::sidebar_fill(cx));
         let column = column.child(panel).child(self.resize_handle(Edge::Panel, cx));
         if card.panel {
             self.profile_card = Some(card);

@@ -8,6 +8,7 @@
 
 use std::{
     collections::BTreeMap,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -61,6 +62,32 @@ impl VideoFrame {
             .flat_map(|(sx, sy)| self.bgra.get((sy * w + sx) * 4..(sy * w + sx) * 4 + 4).unwrap_or(&[0; 4]).to_owned())
             .collect();
         VideoFrame { width: width as u32, height: height as u32, bgra }
+    }
+}
+
+// What a video source hands the encoder: BGRA pixels, or on Windows a frame still on the GPU that
+// the hardware encoder reads in place.
+#[derive(Clone)]
+pub enum Picture {
+    Pixels(Arc<VideoFrame>),
+    #[cfg(target_os = "windows")]
+    Surface(Arc<super::gpu_frames::Surface>),
+}
+
+impl From<Arc<VideoFrame>> for Picture {
+    fn from(frame: Arc<VideoFrame>) -> Self {
+        Picture::Pixels(frame)
+    }
+}
+
+impl Picture {
+    // What the self-view shows: every frame of pixels, an occasional thumbnail of a GPU frame.
+    pub fn preview(&self) -> Option<Arc<VideoFrame>> {
+        match self {
+            Picture::Pixels(frame) => Some(frame.clone()),
+            #[cfg(target_os = "windows")]
+            Picture::Surface(surface) => surface.preview.clone(),
+        }
     }
 }
 
@@ -237,6 +264,14 @@ impl VideoEncoder {
         }
     }
 
+    pub fn encode_picture(&mut self, picture: &Picture) -> Option<Vec<u8>> {
+        match picture {
+            Picture::Pixels(frame) => self.encode(frame),
+            #[cfg(target_os = "windows")]
+            Picture::Surface(surface) => self.encode_surface(surface),
+        }
+    }
+
     // One Annex-B access unit, or None when the encoder skipped or is still holding the frame.
     pub fn encode(&mut self, frame: &VideoFrame) -> Option<Vec<u8>> {
         #[cfg(target_os = "windows")]
@@ -277,13 +312,13 @@ impl VideoEncoder {
     fn ensure_hardware(&mut self, frame: &VideoFrame) {
         let fits = match &self.backend {
             Backend::Undecided => false,
-            Backend::Hardware(encoder) => (encoder.width, encoder.height) == (frame.width, frame.height),
+            Backend::Hardware(encoder) => !encoder.on_gpu && (encoder.width, encoder.height) == (frame.width, frame.height),
             Backend::Software(_) => return,
         };
         if fits {
             return;
         }
-        self.backend = match super::video_mf::MfEncoder::new(frame.width, frame.height, self.fps, self.bitrate) {
+        self.backend = match super::video_mf::MfEncoder::new(frame.width, frame.height, self.fps, self.bitrate, None) {
             Ok(encoder) => {
                 if super::debug() {
                     eprintln!("voice: video encoder: {} at {}x{}", encoder.name, frame.width, frame.height);
@@ -302,6 +337,52 @@ impl VideoEncoder {
         };
         // A new encoder starts with a keyframe anyway; a stale request would only cost bandwidth.
         self.keyframe_pending = false;
+    }
+
+    // A GPU frame goes only to a hardware encoder opened on its device. When there is none, or it
+    // fails, the capture is told to send pixels instead, and the next frames take the usual path.
+    #[cfg(target_os = "windows")]
+    fn encode_surface(&mut self, surface: &super::gpu_frames::Surface) -> Option<Vec<u8>> {
+        let fits = match &self.backend {
+            Backend::Hardware(encoder) => encoder.on_gpu && (encoder.width, encoder.height) == (surface.width, surface.height),
+            Backend::Undecided => false,
+            Backend::Software(_) => {
+                surface.give_up();
+                return None;
+            }
+        };
+        if !fits {
+            let on = super::video_mf::OnDevice { manager: &surface.manager, adapter_luid: surface.adapter_luid };
+            match super::video_mf::MfEncoder::new(surface.width, surface.height, self.fps, self.bitrate, Some(on)) {
+                Ok(encoder) => {
+                    if super::debug() {
+                        eprintln!("voice: video encoder: {} on GPU frames at {}x{}", encoder.name, surface.width, surface.height);
+                    }
+                    self.backend = Backend::Hardware(encoder);
+                    self.keyframe_pending = false;
+                }
+                Err(e) => {
+                    eprintln!("voice: no hardware encoder takes GPU frames ({e}); capturing pixels instead");
+                    self.backend = Backend::Undecided;
+                    surface.give_up();
+                    return None;
+                }
+            }
+        }
+        let Backend::Hardware(encoder) = &mut self.backend else { return None };
+        if std::mem::take(&mut self.keyframe_pending) {
+            encoder.force_keyframe();
+        }
+        match encoder.encode_sample(&surface.sample) {
+            Ok(unit) => unit,
+            Err(e) => {
+                eprintln!("voice: {} failed on GPU frames ({e}); capturing pixels instead", encoder.name);
+                self.backend = Backend::Undecided;
+                self.keyframe_pending = true;
+                surface.give_up();
+                None
+            }
+        }
     }
 }
 

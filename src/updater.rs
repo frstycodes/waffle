@@ -46,7 +46,7 @@ pub struct Staged {
     path: PathBuf,
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, test))]
 impl Staged {
     // For `WAFFLE_DEMO=update-ready`: shows the row; Restart fails to install and says so.
     pub fn demo(version: &str) -> Self {

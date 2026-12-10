@@ -15,7 +15,6 @@ impl Waffle {
     // Experiments apply only while Developer mode is on, so turning it off returns every one to the default.
     pub(crate) fn set_developer_mode(&mut self, on: bool) {
         self.developer_mode = on;
-        crate::voice::camera::use_native(on && self.prefs.native_camera);
     }
 
     pub(super) fn advanced_page(&self, cx: &mut Context<Self>) -> Vec<Section> {

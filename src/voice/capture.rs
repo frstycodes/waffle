@@ -14,7 +14,10 @@ use objc2::AllocAnyThread;
 use objc2_app_kit::{NSBitmapImageRep, NSDeviceRGBColorSpace, NSGraphicsContext, NSRunningApplication};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
-use super::{ShareSource, ShareableScreen, ShareableWindow, video::VideoFrame};
+use super::{
+    ShareSource, ShareableScreen, ShareableWindow,
+    video::{Picture, VideoFrame},
+};
 
 // Stops capturing when dropped.
 pub struct Capture {
@@ -31,7 +34,7 @@ impl Drop for Capture {
 // dropped rather than queued so latency stays flat.
 pub struct Captured {
     pub capture: Capture,
-    pub frames: Receiver<Arc<VideoFrame>>,
+    pub frames: Receiver<Picture>,
     pub audio: Receiver<Vec<f32>>,
     // The shared window or app can't be seen (minimized, on another Space): Discord pauses the stream.
     pub covered: Arc<AtomicBool>,
@@ -183,7 +186,7 @@ fn floats(bytes: &[u8]) -> Vec<f32> {
 }
 
 // Not verified on every macOS: a minimized or off-Space window comes as blank or suspended frames.
-fn forward(sample: &CMSampleBuffer, kind: SCStreamOutputType, tx: &SyncSender<Arc<VideoFrame>>, covered: &AtomicBool) {
+fn forward(sample: &CMSampleBuffer, kind: SCStreamOutputType, tx: &SyncSender<Picture>, covered: &AtomicBool) {
     if kind != SCStreamOutputType::Screen {
         return;
     }
@@ -192,7 +195,7 @@ fn forward(sample: &CMSampleBuffer, kind: SCStreamOutputType, tx: &SyncSender<Ar
     }
     let Some(frame) = sample.pixel_buffer().and_then(|buffer| copy_bgra(&buffer)) else { return };
     covered.store(false, Ordering::Relaxed);
-    let _ = tx.try_send(Arc::new(frame));
+    let _ = tx.try_send(Picture::Pixels(Arc::new(frame)));
 }
 
 fn copy_bgra(buffer: &screencapturekit::cv::CVPixelBuffer) -> Option<VideoFrame> {

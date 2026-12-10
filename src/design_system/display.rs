@@ -112,3 +112,11 @@ impl DesignSystem {
         ]
     }
 }
+
+// The main view's frame on the chrome, at a window's foot: the sidebar's fill behind, a header line above it.
+pub(super) fn sidebar_inset_frames(cx: &App) -> Vec<Frame> {
+    const SAMPLE: (f32, f32) = (480., 220.);
+    let body = ui::col().p_4().gap_2().child(ui::line("Messages, a page or a forum go here.")).child(div().text_color(palette::muted(cx)).child("The header stays above, on the chrome."));
+    let sample = ui::col().w(px(SAMPLE.0)).h(px(SAMPLE.1)).pt_6().px_4().bg(palette::surface(Level::Sidebar, cx)).child(ui::SidebarInset::new(cx).child(body));
+    vec![variant("Sidebar inset / Surface", "The main view as a frame on the chrome: squircled on top, down to the window's foot, a hairline and a soft shadow.", sample, cx)]
+}

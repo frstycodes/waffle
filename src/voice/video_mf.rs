@@ -3,9 +3,9 @@
 // found or it fails. Output matches what OpenH264 gives the rest of the pipeline: Annex-B access
 // units, Constrained Baseline, no B-frames, SPS/PPS ahead of every IDR, and a keyframe on request.
 //
-// Frames are converted BGRA → NV12 on the CPU and handed over in system memory, which every
-// hardware MFT accepts. ponytail: keep frames on the GPU (Windows.Graphics.Capture texture →
-// D3D11 video processor → MFT with a DXGI device manager) if CPU use while streaming matters.
+// Go Live frames arrive as NV12 textures (gpu_frames.rs) and the encoder reads them in place, through
+// a DXGI device manager on the capture device. Camera frames, and screens where that fails, are
+// converted BGRA → NV12 on the CPU and handed over in system memory, which every hardware MFT accepts.
 //
 // Hardware MFTs are asynchronous: they ask for input and announce output through events. `encode`
 // hides that behind the same one-in, at-most-one-out call as OpenH264.
@@ -31,8 +31,16 @@ const HNS_PER_SECOND: i64 = 10_000_000;
 // How long one encode waits for the MFT to hand back the frame it was given.
 const OUTPUT_WAIT: Duration = Duration::from_millis(40);
 
+// The capture device a GPU-frame encoder must run on.
+pub struct OnDevice<'a> {
+    pub manager: &'a IMFDXGIDeviceManager,
+    pub adapter_luid: u64,
+}
+
 pub struct MfEncoder {
     transform: IMFTransform,
+    // Takes NV12 textures on the capture device rather than system memory.
+    pub on_gpu: bool,
     codec: Option<ICodecAPI>,
     events: Option<IMFMediaEventGenerator>,
     pub name: String,
@@ -50,14 +58,14 @@ pub struct MfEncoder {
 }
 
 impl MfEncoder {
-    pub fn new(width: u32, height: u32, fps: u32, bitrate: u32) -> Result<Self, String> {
+    pub fn new(width: u32, height: u32, fps: u32, bitrate: u32, on: Option<OnDevice>) -> Result<Self, String> {
         // SAFETY: plain COM / Media Foundation calls on this thread; every pointer passed in lives
         // for the call, and the enumerated activates are owned Vec entries.
         unsafe {
             // S_FALSE / RPC_E_CHANGED_MODE just mean COM is already set up on this thread.
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             MFStartup(MF_VERSION, MFSTARTUP_LITE).map_err(|e| format!("MFStartup: {e}"))?;
-            match Self::open(width, height, fps, bitrate) {
+            match Self::open(width, height, fps, bitrate, on) {
                 Ok(encoder) => Ok(encoder),
                 Err(e) => {
                     let _ = MFShutdown();
@@ -67,14 +75,18 @@ impl MfEncoder {
         }
     }
 
-    unsafe fn open(width: u32, height: u32, fps: u32, bitrate: u32) -> Result<Self, String> {
+    unsafe fn open(width: u32, height: u32, fps: u32, bitrate: u32, on: Option<OnDevice>) -> Result<Self, String> {
         let err = |what: &'static str| move |e: windows::core::Error| format!("{what}: {e}");
-        // On a laptop with an iGPU and a dedicated GPU, the unfiltered list may lead with the iGPU's
-        // encoder; ask for the high-performance adapter's first and take any adapter's otherwise.
-        let on_preferred = unsafe { high_performance_adapter() }.and_then(|(luid, adapter)| {
-            let found = unsafe { hardware_encoders(Some(luid)) }.ok()?;
-            (!found.is_empty()).then_some((found, adapter))
-        });
+        // GPU frames can only go to an encoder on the capture device's adapter. Otherwise, on a laptop
+        // with an iGPU and a dedicated GPU, the unfiltered list may lead with the iGPU's encoder; ask
+        // for the high-performance adapter's first and take any adapter's otherwise.
+        let on_preferred = match &on {
+            Some(on) => Some((unsafe { hardware_encoders(Some(on.adapter_luid)) }.map_err(err("MFTEnum2"))?, "the capture adapter".to_owned())),
+            None => unsafe { high_performance_adapter() }.and_then(|(luid, adapter)| {
+                let found = unsafe { hardware_encoders(Some(luid)) }.ok()?;
+                (!found.is_empty()).then_some((found, adapter))
+            }),
+        };
         let (activates, adapter) = match on_preferred {
             Some(found) => found,
             None => (unsafe { hardware_encoders(None) }.map_err(err("MFTEnumEx"))?, "any adapter".to_owned()),
@@ -93,6 +105,14 @@ impl MfEncoder {
                 unsafe { attributes.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1) }.map_err(err("unlock async MFT"))?;
             }
             let _ = unsafe { attributes.SetUINT32(&MF_LOW_LATENCY, 1) };
+        }
+        // The device manager goes in before any media type: the encoder picks its input path by it.
+        if let Some(on) = &on {
+            let aware = attributes.as_ref().is_some_and(|a| unsafe { a.GetUINT32(&MF_SA_D3D11_AWARE) }.unwrap_or(0) != 0);
+            if !aware {
+                return Err(format!("{name} doesn't take D3D11 textures"));
+            }
+            unsafe { transform.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, on.manager.as_raw() as usize) }.map_err(err("SET_D3D_MANAGER"))?;
         }
         let codec = transform.cast::<ICodecAPI>().ok();
         if let Some(codec) = &codec {
@@ -130,6 +150,7 @@ impl MfEncoder {
         let events = if is_async { Some(transform.cast::<IMFMediaEventGenerator>().map_err(err("event generator"))?) } else { None };
         Ok(Self {
             transform,
+            on_gpu: on.is_some(),
             codec,
             events,
             name,
@@ -156,10 +177,9 @@ impl MfEncoder {
     /// hardware path broke and the caller should switch to software.
     pub fn encode(&mut self, frame: &VideoFrame) -> Result<Option<Vec<u8>>, String> {
         bgra_to_nv12(frame, &mut self.nv12);
-        let duration = HNS_PER_SECOND / i64::from(self.fps);
         // SAFETY: COM calls on objects this struct owns; the media buffer is locked only while
         // the NV12 bytes are copied in, and unlocked before the sample is handed over.
-        unsafe {
+        let sample = unsafe {
             let sample = MFCreateSample().map_err(|e| e.to_string())?;
             let buffer = MFCreateMemoryBuffer(self.nv12.len() as u32).map_err(|e| e.to_string())?;
             let mut data = std::ptr::null_mut();
@@ -168,14 +188,25 @@ impl MfEncoder {
             buffer.Unlock().map_err(|e| e.to_string())?;
             buffer.SetCurrentLength(self.nv12.len() as u32).map_err(|e| e.to_string())?;
             sample.AddBuffer(&buffer).map_err(|e| e.to_string())?;
+            sample
+        };
+        self.encode_sample(&sample)
+    }
+
+    /// As `encode`, for a sample already in the encoder's input format (an NV12 texture from the
+    /// capture device's sample pool, for an encoder opened `on_gpu`).
+    pub fn encode_sample(&mut self, sample: &IMFSample) -> Result<Option<Vec<u8>>, String> {
+        let duration = HNS_PER_SECOND / i64::from(self.fps);
+        // SAFETY: COM calls on the sample and on objects this struct owns.
+        unsafe {
             sample.SetSampleTime(self.frame_index * duration).map_err(|e| e.to_string())?;
             sample.SetSampleDuration(duration).map_err(|e| e.to_string())?;
             self.frame_index += 1;
 
             if self.events.is_some() {
-                self.encode_async(&sample)?;
+                self.encode_async(sample)?;
             } else {
-                self.transform.ProcessInput(0, &sample, 0).map_err(|e| format!("ProcessInput: {e}"))?;
+                self.transform.ProcessInput(0, sample, 0).map_err(|e| format!("ProcessInput: {e}"))?;
                 while let Some(unit) = self.take_output()? {
                     self.pending.push_back(unit);
                 }

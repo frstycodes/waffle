@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 mod accessibility;
 mod activity;
 mod advanced;
+mod backdrop;
 mod mini;
 use mini::{MINI_DARK, MINI_LIGHT, mini_sync, mini_window};
 mod games;
@@ -258,7 +259,6 @@ impl Waffle {
         palette::set_look(&self.prefs);
         crate::ui::set_density(self.prefs.ui_density);
         crate::ui::set_switch_icons(self.prefs.switch_icons);
-        crate::voice::camera::use_native(self.developer_mode && self.prefs.native_camera);
         if let Some(hotkeys) = &mut self.hotkeys {
             let active: Vec<Keybind> = self.prefs.keybinds.iter().filter(|k| self.prefs.push_to_talk || k.action != Action::PushToTalk).cloned().collect();
             self.keybind_errors = hotkeys.bind(&active);
@@ -373,9 +373,9 @@ impl Waffle {
             list.push(div().px_2p5().pb_1().text_size(ui::TEXT_XS).font_weight(FontWeight::MEDIUM).text_color(palette::muted(cx)).child("Results").into_any_element());
             list.extend(self.setting_results(&query, cx));
         }
-        for (heading, pages) in NAV.iter().filter(|(heading, _)| !searching && (self.developer_mode || *heading != page::DEVELOPER_ONLY)) {
+        for (heading, pages) in NAV.iter().filter(|(heading, pages)| !searching && (self.developer_mode || *heading != page::DEVELOPER_ONLY) && pages.iter().any(|p| p.listed())) {
             list.push(div().pt_4().px_2p5().pb_1().text_size(ui::TEXT_XS).font_weight(FontWeight::MEDIUM).text_color(palette::muted(cx)).child(*heading).into_any_element());
-            for &page in *pages {
+            for &page in pages.iter().filter(|p| p.listed()) {
                 let current = view.page == page;
                 list.push(nav_item(page, current, cx).into_any_element());
                 if current && !page.sections().is_empty() {
@@ -584,13 +584,7 @@ impl Waffle {
         let text = ui::Card::new(cx)
             .child(self.font_row(Select::UiFont, "Interface font", Some("Menus, messages and everything else"), &self.prefs.ui_font, UI_FONT, false, cx))
             .child(self.font_row(Select::MonoFont, "Code font", Some("Code blocks and inline code"), &self.prefs.mono_font, MONO_FONT, true, cx));
-        let material = crate::material::setting_name().map(|name| {
-            let row = self.switch_row(SwitchRow { id: "set-native-sidebar", title: name, detail: None, on: self.prefs.native_sidebar, enabled: true, field: |p| &mut p.native_sidebar }, false, window, cx);
-            Section::keyed(
-                "Sidebar",
-                ui::settings_group("Sidebar", cx).child(ui::Card::new(cx).child(row)).child(ui::settings_caption("Lets your wallpaper's colour through the sidebar. In full screen the sidebar stays solid.", cx)),
-            )
-        });
+        let material = self.material_section(window, cx);
         let mut sections = vec![
             Section::keyed("Theme", ui::settings_group("Theme", cx).child(picks).child(ui::settings_caption("Midnight is the darkest theme, the one Waffle is built on.", cx)).child(self.accessibility_link(cx))),
             Section::keyed("Text", ui::settings_group("Text", cx).child(text).child(ui::settings_caption("Any font installed on this computer. Figtree and Roboto Mono come with Waffle.", cx))),

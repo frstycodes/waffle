@@ -232,6 +232,10 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
             }
         }
         "appearance" => waffle.open_settings(crate::settings::Page::Appearance, window, cx),
+        // The chat with the side panel closed: the main frame keeps its margin at the window's right edge.
+        "chat-solo" => waffle.panel_open = false,
+        // A thread open beside its channel, in its own frame.
+        "thread-panel" => waffle.open_thread_panel(super::scenes_people::demo_thread(), window, cx),
         "settings-accessibility" => waffle.open_settings(crate::settings::Page::Accessibility, window, cx),
         // The nav scrolled up under its header strip, where the traffic lights sit.
         "appearance-scrolled" => {

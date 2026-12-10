@@ -120,7 +120,7 @@ impl Waffle {
 
     // 0 hidden to 1 shown: the panel's width rides one critically damped spring, the call chat's, so a toggle
     // mid-slide reverses from where it is and reduced motion lands at once.
-    fn panel_reveal(&self, window: &mut Window, cx: &mut App) -> f32 {
+    pub(crate) fn panel_reveal(&self, window: &mut Window, cx: &mut App) -> f32 {
         let target = if self.panel_shown() { 1. } else { 0. };
         gpui_kit::base::spring("panel-reveal", target, gpui_kit::base::Spring::new(ui::DUR_PANEL), window, cx)
     }
@@ -168,16 +168,13 @@ impl Waffle {
         let own_scroll = thread_open || (matches!(self.right_panel, RightPanel::Pins) && matches!(self.pins, Some(Some(Ok(ref list))) if !list.is_empty()));
         let line = palette::line(cx);
         let scroll = self.panel_scroll.clone();
-        Some(
-            // A solid column under the conversation's header, set apart by the sidebar's darker tone alone.
-            // Fills the slot `slid_panel` sizes, whose width glides as the panel switches.
-            ui::col()
-                .relative()
-                .w_full()
-                .h_full()
-                .flex_none()
-                .bg(palette::surface(palette::Level::Sidebar, cx))
-                .overflow_hidden()
+        // Lists (members, pins, search) sit on the chrome under the conversation's header. A thread is a
+        // conversation of its own, so it's a frame like the chat's, with the chrome showing around it.
+        let column = match thread_open {
+            true => ui::SidebarInset::new(cx).overflow_hidden(),
+            false => ui::col().relative().w_full().h_full().flex_none().bg(crate::material::sidebar_fill(cx)).overflow_hidden(),
+        };
+        let column = column
                 .text_color(palette::text(cx))
                 .text_size(ui::TEXT_SM)
                 // The list stops under the head, a hard edge with a hairline once it has scrolled.
@@ -190,14 +187,18 @@ impl Waffle {
                     // The reply box sits on the column like the channel's composer, with no rule above it.
                     true => div().flex_none().relative().child(foot),
                     false => div().flex_none().py_2().border_t_1().border_color(line).child(foot),
-                }))
-                .child(self.resize_handle(Edge::Panel, cx))
-                .into_any_element(),
-        )
+                }));
+        // Fills the slot `slid_panel` sizes, whose width glides as the panel switches.
+        let slot = match thread_open {
+            true => ui::row().relative().size_full().items_stretch().pl_2().pr_2().child(column),
+            false => column,
+        };
+        Some(slot.child(self.resize_handle(Edge::Panel, cx)).into_any_element())
     }
 
-    // The column's header row, clear of Windows' caption buttons at the window's top right: an optional
-    // leading control, the title, the panel's own tools, and with `close` the way back to the members.
+    // The column's header row, under the channel header (which drags the window and clears its caption
+    // buttons): an optional leading control, the title, the panel's own tools, and with `close` the way back
+    // to the members.
     pub(crate) fn panel_head(&self, title: SharedString, lead: Option<ui::Button>, tools: Vec<ui::Button>, close: bool, cx: &mut Context<Self>) -> Div {
         let close = close.then(|| self.back_button(cx));
         self.panel_frame(cx)
@@ -211,9 +212,8 @@ impl Waffle {
         ui::row()
             .h(px(crate::layout::HEADER_HEIGHT))
             .pl_4()
-            .pr(px(PANEL_END_INSET + crate::window_controls::WIDTH))
+            .pr(px(PANEL_END_INSET))
             .gap_2()
-            .window_control_area(gpui_kit::WindowControlArea::Drag)
             .text_color(palette::strong(cx))
     }
 

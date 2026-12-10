@@ -264,6 +264,10 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::WaveFrom` — Which end a wavy separator's wave grows from: that end sits flat on the centre line, so it meets a label beside it cleanly, and the wave's p
 - `ui::Separator` — A hairline between groups: horizontal runs as long as its parent gives it (`.w_full()`, `.flex_1()`, `.w_5()`); vertical is 20px tall with 2
 
+## src/ui/sidebar_inset.rs
+
+- `ui::SidebarInset` — The main view as a card on the app's chrome (the sidebar's fill, or the window's glass): squircled on top, running to the window's foot, set
+
 ## src/ui/signal_bars.rs
 
 - `ui::signal_bars` — A phone's signal mark: four rising bars, `strength` of them lit in `color` and the rest faint.

@@ -28,5 +28,27 @@ impl ScrollArea {
         div().relative().child(list).child(gpui_kit::component::scroll::Scrollbar::vertical(state))
     }
 
+    /// Waffle's scrollbar on top of the kit's theme: a hairline thumb that widens only under the pointer, and a
+    /// short hold after the last scroll. The pointer on the bar's strip keeps it shown however long it stays.
+    /// The kit rebuilds this on every theme change, so it runs after each (`palette::apply`).
+    pub fn install_look(cx: &mut App) {
+        use gpui_kit::base::{ScrollbarMotion, ScrollbarTheme};
+        let base = gpui_kit::base::Theme::global_mut(cx);
+        let kit = base.scrollbar.clone();
+        let motion = ScrollbarMotion::default()
+            .with_idle(SCROLLBAR_HOLD)
+            .with_enter(DUR_PRESS)
+            .with_exit(DUR_POP)
+            .with_expand(DUR_HOVER)
+            .with_entrance(gpui_kit::base::ScrollbarEntrance::Fade)
+            .with_thumb_hover_entrance(gpui_kit::base::ScrollbarEntrance::Fade);
+        let styles = kit
+            .styles()
+            .clone()
+            .thumb(|t| t.width(SCROLLBAR_THIN).inset(SCROLLBAR_INSET).radius(SCROLLBAR_THIN))
+            .thumb_hover(|t| t.width(SCROLLBAR_HOVER).inset(SCROLLBAR_INSET).radius(SCROLLBAR_HOVER))
+            .thumb_active(|t| t.width(SCROLLBAR_ACTIVE).inset(SCROLLBAR_INSET).radius(SCROLLBAR_ACTIVE));
+        base.scrollbar = ScrollbarTheme::new().with_mode(kit.mode()).with_motion(motion).with_styles(styles);
+    }
 }
 
