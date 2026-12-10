@@ -88,9 +88,10 @@ const FORWARD_WIDTH: f32 = 520.;
 
 impl Waffle {
     pub fn render_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let main = ui::col().min_h_0().relative().flex_1().h_full().bg(palette::surface(Level::Page, cx));
+        // The header and side panel sit on the chrome (the sidebar's fill, or the window's glass); the feed is a frame on it.
+        let (main, page) = (ui::col().min_h_0().relative().flex_1().h_full().bg(crate::material::sidebar_fill(cx)), palette::surface(Level::Page, cx));
         let Some(channel) = self.channel.clone() else {
-            return main.child(empty_state("idle", Mood::Idle, "No channel open", "Pick a server on the left, then a channel to start reading.", cx));
+            return main.bg(page).child(empty_state("idle", Mood::Idle, "No channel open", "Pick a server on the left, then a channel to start reading.", cx));
         };
         let header = self.channel_header(&channel, window, cx);
         let unread_bar = self.unread_bar(&channel.id, cx);
@@ -112,18 +113,15 @@ impl Waffle {
             Some(blocker) => blocker,
             None => self.render_composer(window, cx).into_any_element(),
         };
-        let chat = ui::col().min_h_0()
-            .relative()
-            .flex_1()
-            .h_full()
+        // The feed and composer are the frame on the chrome (ui::SidebarInset), down to the window's foot.
+        let chat = ui::SidebarInset::new(cx)
             .key_context("Chat")
             .on_action(cx.listener(Self::focus_search))
             // The feed stops above the composer and fades into the page there (feed_edge.rs).
             .child(self.feed_above_composer(body, cx).children(unread_bar).child(composer));
         // The header spans the feed and the side panel; the panel sits under it, with no header of its own.
-        let panel = self.slid_panel(window, cx);
-        let drop_zone = self.drop_zone(&channel, cx);
-        main.child(header).child(ui::row().items_stretch().flex_1().min_h_0().child(chat.child(drop_zone)).children(panel))
+        let (panel, drop_zone) = (self.slid_panel(window, cx), self.drop_zone(&channel, cx));
+        main.child(header).child(ui::SidebarInset::beside_sliding(chat.child(drop_zone), panel, self.panel_reveal(window, cx)))
     }
 
     // Where you are as breadcrumbs, the topic, then the channel's tools (design: navigation.html's chanbar).
@@ -136,7 +134,7 @@ impl Waffle {
                 .on_click(cx.listener(move |this, _, window, cx| this.open_channel(parent.clone(), window, cx)))
         });
         let lead = match channel.kind {
-            ChannelKind::Dm => ui::dm_face(&channel.face(), ui::AVATAR_SM, palette::surface(Level::Page, cx)),
+            ChannelKind::Dm => ui::dm_face(&channel.face(), ui::AVATAR_SM, crate::material::sidebar_fill(cx)),
             ChannelKind::Thread => Icon::new(Glyph::Thread).size(ui::ICON_MD).text_color(faint).into_any_element(),
             _ if channel.raw_type == 5 => Icon::new(Glyph::Megaphone).size(ui::ICON_MD).text_color(faint).into_any_element(),
             _ => Icon::new(Glyph::Hashtag).size(ui::ICON_MD).text_color(faint).into_any_element(),
@@ -276,7 +274,7 @@ impl Waffle {
             .squircle(RADIUS_MD)
             .child(
                 ui::InputGroup::search_around("channel-search", Input::new(&self.search_input).text_size(ui::TEXT_SM).token(move |token, _, cx| crate::search_menu::render_token(token, &avatars, cx)), &handle)
-                    .size(ui::InputSize::Sm)
+                    .size(ui::InputSize::Sm).on_sidebar()
                     .quiet(!open),
             )
             .capture_key_down(cx.listener(Self::on_search_key))

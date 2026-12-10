@@ -58,7 +58,7 @@ impl Waffle {
         self.settle_select(cx);
         // First, so every fill below knows whether it sits on the native material this frame.
         let sidebar_width = if self.settings_open() { self.settings_width } else { RAIL_WIDTH + self.channels_width };
-        crate::material::sync_sidebar_material(window, sidebar_width, cx.theme().is_dark(), self.prefs.native_sidebar);
+        crate::material::sync_sidebar_material(window, sidebar_width, cx.theme().is_dark(), &self.prefs);
         let theme = cx.theme().clone();
         let root = ui::col()
             .id("waffle")
