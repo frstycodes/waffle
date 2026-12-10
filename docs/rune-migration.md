@@ -9,6 +9,8 @@ records what was found and decided; nothing below has been built or run yet.
 - **Full rewrite onto Rune, no spike.** The user is fine rewriting all UI code; agents do the work.
 - **Track Rune `dev` closely:** bump the pinned rev about every other day (process below).
 - **Waffle keeps shipping on gpui until the Rune app reaches parity**, then gpui and `vendor/gpui-*` go.
+- **Port in parallel, as much as possible.** The strong model sets the foundations and writes a gpui-to-Rune porting
+  guide; then many cheaper agents port the plain one-to-one units from it at once.
 
 ## Rune in brief
 
@@ -105,18 +107,75 @@ only; none of this has been tested.
    - Retarget `tools/ui_find.py` and `tools/ui_lint.py` to the new crate. Drop the rules that only fought gpui's
      redraw model (`global-notify`, `waffle-notify`, `hot-notify`, `full-refresh`, cached-column rules).
 5. **App shell:** window, title bar and frame, backdrop (Mica on Windows, system material on macOS), three columns,
-   overlays and popovers.
-6. **Screens, one PR each, each with snapshot goldens:**
-   1. server list and DMs
-   2. channel list
-   3. chat (`virtual_rows`, composer on `rune-edit` with mention and emoji pills)
-   4. member list, profiles and popovers
-   5. settings and server settings
-   6. call stage and video tiles (`rune-media`)
-   7. Activities (`El::native_view` + wry)
-   8. the rest of `PARITY.md`
-7. **Cutover:** the Rune app becomes `waffle`. Delete the gpui app, `vendor/gpui-*` and their patches, and rewrite
+   overlays and popovers. Fix the shape of the app state `S` and how it splits into slices.
+6. **Reference ports, then the porting guide.** Port three units by hand with the strong model, chosen to cover the
+   patterns: one simple view (a settings page), one long list (the channel list, `virtual_rows`), and one floating
+   surface (a popover or menu). Then write `docs/rune-port/GUIDE.md` from them (contents below).
+7. **Parallel port.** Many cheaper agents port the remaining units one-to-one from the guide (see "Running the port in
+   parallel").
+8. **Hard units stay with the strong model:** chat (message list, composer on `rune-edit` with mention and emoji pills),
+   call stage and video tiles (`rune-media`), Activities (`El::native_view` + wry), the window frame, and anything with
+   `unsafe` or platform code.
+9. **Cutover:** the Rune app becomes `waffle`. Delete the gpui app, `vendor/gpui-*` and their patches, and rewrite
    `CLAUDE.md` for Rune.
+
+Steps 1 to 6 run in order, in one session, with the strong model: they set the patterns every agent copies. Steps 7
+and 8 run at the same time.
+
+## The porting guide (`docs/rune-port/GUIDE.md`)
+
+The guide is what makes cheap agents safe: they follow it instead of inventing patterns. It holds:
+
+- **A concept map, gpui to Rune, with a before/after snippet for each row:**
+  - `Entity` + `Render` → a slice of `S` + a `view` function
+  - `cx.notify()` → nothing (state changes recommit)
+  - `cx.listener` → `.on_press(|s: &mut S, tx| …)`
+  - `cx.spawn` / `background_spawn` → `rune::task::spawn`; debounced search → `rune::Latest`
+  - `list` / `uniform_list` + `ListState` → `El::virtual_rows`
+  - cached views → `memo` / `region`
+  - `anchored` / `deferred` / `ui::Popover::floating` → Rune's popover and overlay
+  - `InputState` / `TextInput` → `rune-edit`
+  - gpui animations / `gpui-motion-kit` → `motion` springs
+  - per-entity tickers (meters, `VideoPlayer`) → `Live<T>`
+  - actions and key bindings → Rune's keymap
+  - tooltips → Rune's help elements
+- **A component map:** each `crate::ui` component (shadcn name) to its Rune-side version. The names stay the same, so
+  most ports change imports and builder calls, not structure.
+- **State rules:** where a unit's state lives in `S`, how it reads shared data (guilds, users, messages), and how it
+  sends events to `waffle-core`.
+- **The per-unit checklist:**
+  - it compiles; clippy passes
+  - `--snap` goldens in both themes; `--tree` shows the expected roles and labels
+  - worst-case data (the longest name, 99+ counts, an empty list, a missing avatar, the minimum window width)
+  - the Rune-side lint is clean
+  - every behaviour in the gpui file is kept, including its comments' reasons
+- **The three worked examples** from step 6, with their diffs.
+- **An open questions list:** agents append to it rather than guessing. When two agents hit the same gap, the lead
+  answers it in the guide (and adds a component or helper if one is missing) before more agents start.
+
+## Running the port in parallel
+
+- **Manifest:** `docs/rune-port/manifest.tsv` lists every UI unit with columns: unit, gpui files, lines, depends on,
+  tier, status, branch.
+  - A unit is one module or view, about 1.5k gpui lines at most.
+  - Tier is `cheap` or `strong` (step 8's list, plus anything the guide doesn't cover).
+  - Order by dependency: leaf components and dialogs first, then views, then the columns that hold them.
+- **One agent per unit**, on the cheaper model (Sonnet for 1:1 ports). Each agent:
+  - works in its own worktree and branch
+  - reads `GUIDE.md`, its gpui files and the Rune versions of what they use
+  - writes only its unit's new files
+  - runs the checklist
+  - reports gaps to the open questions list instead of working around them
+- **No two agents share a file.** The lead (strong model) alone owns the shared pieces: the app state `S`, the
+  design-system crate, `GUIDE.md` and the manifest. An agent that needs a new field or component asks for it in its
+  report; it doesn't add it.
+- **Waves:** run a wave of units whose dependencies are done. Then the lead reviews and merges the wave, updates the
+  guide from its open questions, and starts the next wave. A strong-model reviewer checks each unit's diff and
+  snapshots against the gpui original before merge.
+- **Scale:** in Claude Code, ask for it in words ("use a workflow" or "fan out agents") so the session may run many
+  agents at once. The default guideline is under 10 agents per workflow unless you say otherwise; raise it in
+  `/config` (Dynamic workflow size) or in the request.
+- **Rune bumps pause during a wave.** Bump between waves, so every agent in a wave ports against the same rev.
 
 ## Notes for the Mac session
 
