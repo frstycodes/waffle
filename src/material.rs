@@ -5,27 +5,29 @@ use std::cell::Cell;
 
 use gpui_kit::WindowBackgroundAppearance;
 
+mod glass;
+pub use glass::{install as install_glass, layer as glass_layer};
 use serde::{Deserialize, Serialize};
 
 // Windows 11's backdrops, as its own apps name them: Mica tints with the wallpaper, Mica Alt more strongly
-// (the tabbed windows' look), None keeps the chrome solid.
+// (the tabbed windows' look), None keeps the chrome solid. Glass is Waffle's own, after macOS 27's sidebar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Backdrop {
-    // A "Glass" saved by a development build that had Waffle's own glass reads back as Mica.
     #[default]
-    #[serde(alias = "Glass")]
     Mica,
     MicaAlt,
+    Glass,
     None,
 }
 
 impl Backdrop {
-    pub const ALL: [Backdrop; 3] = [Backdrop::Mica, Backdrop::MicaAlt, Backdrop::None];
+    pub const ALL: [Backdrop; 4] = [Backdrop::Mica, Backdrop::MicaAlt, Backdrop::Glass, Backdrop::None];
 
     pub fn label(self) -> &'static str {
         match self {
             Backdrop::Mica => "Mica",
             Backdrop::MicaAlt => "Mica Alt",
+            Backdrop::Glass => "Glass",
             Backdrop::None => "None",
         }
     }
@@ -35,7 +37,8 @@ impl Backdrop {
         match self {
             Backdrop::Mica => WindowBackgroundAppearance::MicaBackdrop,
             Backdrop::MicaAlt => WindowBackgroundAppearance::MicaAltBackdrop,
-            Backdrop::None => WindowBackgroundAppearance::Opaque,
+            // Waffle draws Glass itself, on an opaque window.
+            Backdrop::Glass | Backdrop::None => WindowBackgroundAppearance::Opaque,
         }
     }
 }
@@ -44,6 +47,10 @@ thread_local! {
     // Whether this frame draws over the native material; set by `sync_sidebar_material` at the top of
     // each frame, before anything reads it.
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
+    // Whether that material is Waffle's own glass, which it draws under the chrome.
+    static GLASS: Cell<bool> = const { Cell::new(false) };
+    // Whether this frame is in the dark theme, which the glass shades for.
+    static DARK: Cell<bool> = const { Cell::new(true) };
 }
 
 // What the system calls its sidebar material, or None where Waffle can't show one (the setting is hidden).
@@ -60,6 +67,15 @@ pub fn window_background() -> WindowBackgroundAppearance {
         (true, true) => WindowBackgroundAppearance::MicaBackdrop,
         (true, false) => WindowBackgroundAppearance::Transparent,
     }
+}
+
+// Whether this frame draws Waffle's own glass under the chrome.
+fn glass() -> bool {
+    GLASS.get()
+}
+
+fn dark() -> bool {
+    DARK.get()
 }
 
 // Whether this frame's sidebar is unpainted over the native material.
@@ -81,6 +97,8 @@ pub fn sync_sidebar_material(window: &mut gpui_kit::Window, width: f32, dark: bo
     };
     let on = backdrop != Backdrop::None && !window.is_fullscreen();
     ACTIVE.set(on);
+    GLASS.set(on && backdrop == Backdrop::Glass);
+    DARK.set(dark);
     // `width` is in layout units; AppKit's sidebar is sized in window points, which zoom scales.
     apply(window, if on { backdrop } else { Backdrop::None }, width * window.zoom(), dark);
 }

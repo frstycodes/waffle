@@ -70,6 +70,7 @@ pub(crate) fn open_main(splash: Option<gpui_kit::WindowHandle<splash::Splash>>, 
             })
             .expect("clear root background");
     }
+    handle.0.update(cx, |_, window, cx| material::install_glass(window, cx)).ok();
     cx.activate(true);
     background_watch(handle.0, cx);
     idle_sweep(cx);

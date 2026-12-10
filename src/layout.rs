@@ -65,6 +65,8 @@ impl Waffle {
             .track_focus(&self.focus)
             .size_full()
             .when(!crate::material::active(), |d| d.bg(theme.title_bar))
+            // First, so it lies under everything else.
+            .children(crate::material::glass_layer(cx))
             .text_color(theme.foreground)
             .text_size(ui::TEXT_MD)
             .on_key_down(cx.listener(Self::on_root_key))

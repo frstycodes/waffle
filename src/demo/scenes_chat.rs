@@ -234,6 +234,8 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         "appearance" => waffle.open_settings(crate::settings::Page::Appearance, window, cx),
         // The chat with the side panel closed: the main frame keeps its margin at the window's right edge.
         "chat-solo" => waffle.panel_open = false,
+        // Waffle's own glass under the chrome, whatever the saved backdrop.
+        "chat-glass" => waffle.prefs.backdrop = crate::material::Backdrop::Glass,
         // A thread open beside its channel, in its own frame.
         "thread-panel" => waffle.open_thread_panel(super::scenes_people::demo_thread(), window, cx),
         "settings-accessibility" => waffle.open_settings(crate::settings::Page::Accessibility, window, cx),
