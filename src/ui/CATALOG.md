@@ -328,6 +328,19 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 - `ui::Tooltip` — The design's tooltip: inverted ink, 12px semibold, entering with the window's plain fade (the same as every floating surface).
 
+## src/ui/transport.rs
+
+- `ui::ShuffleMode` — Shuffle's three modes, as music players show them.
+- `ui::artwork` — Cover art at `size`, square-cornered like a sleeve; the muted fill shows while it loads and when there is none.
+- `ui::art_edit` — `art` that shows a pen and `label` on a dark wash while hovered: a cover you can change by clicking it.
+- `ui::now_playing` — `art` with the playing bars over it on a dark wash, Spotify's mark for the song that's on.
+- `ui::equalizer` — Three bars bouncing at their own paces while something plays, held still while it's paused.
+- `ui::record` — A record `size` across with `label` (cover art) at its centre; its shine turns while it plays.
+- `ui::mode_dot` — The dot under a key whose mode is on (shuffle, repeat), Spotify's mark; the key's own glyph takes `ink` too.
+- `ui::play_pause` — Play, or pause while `playing`: the triangle's two halves morph into the two bars.
+- `ui::skip` — Next, or previous mirrored: each press (counted in `presses`) slides the front triangle off, moves the back one up and grows a new one in be
+- `ui::shuffle` — Shuffle in `mode`: turning it on (counted in `nudges`) pushes the arrows forward; Smart pulls the crossing line back and spins a soft sparkl
+
 ## src/ui/tri.rs
 
 - `ui::Tri`

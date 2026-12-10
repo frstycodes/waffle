@@ -11,6 +11,7 @@ impl Waffle {
         self.token = Some(token);
         self.client = Some(client);
         self.watch_games(cx);
+        self.watch_spotify(cx);
         self.status = Status::Connecting;
         self._session = Some(cx.spawn(async move |this, cx| {
             while let Some(event) = events.next().await {
@@ -106,6 +107,10 @@ impl Waffle {
         if let Event::Presence { user_id, presence } = event {
             return self.presences.update(cx, |p, cx| p.set(user_id, presence, cx));
         }
+        if let Event::MyPresence(presence) = event {
+            let Some(me) = self.me.as_ref().map(|m| m.id.clone()) else { return };
+            return self.presences.update(cx, |p, cx| p.set(me, presence, cx));
+        }
         // Member list updates, many a second in a busy server, go to the members store, which redraws what shows
         // members; only what copied a member (an author's name in a feed, a voice row) is redrawn besides.
         if let Event::MemberList { .. } | Event::MembersChunk { .. } = &event {
@@ -150,8 +155,8 @@ impl Waffle {
                 self.me = Some(ready.me);
                 self.custom_status = ready.custom_status;
                 self.expire_custom_status_later(cx);
-                // The identify went out with no activities; a game already running goes back in.
-                if self.games.mine.is_some() {
+                // The identify went out with no activities; a game running or a track playing goes back in.
+                if self.games.mine.is_some() || self.spotify.playing.is_some() {
                     self.publish_presence();
                 }
                 for channel in ready.guilds.iter().flat_map(|g| &g.channels).chain(&ready.dms) {
@@ -385,6 +390,8 @@ impl Waffle {
             }
             Event::Typing { channel_id, user_id, name } => self.on_typing(channel_id, user_id, name, cx),
             Event::Presence { user_id, presence } => self.presences.update(cx, |p, cx| p.set(user_id, presence, cx)),
+            // Taken at the top of on_event, before anything redraws.
+            Event::MyPresence(_) => {}
             Event::MemberList { guild_id, groups, ops } => {
                 // Only the presences these ops carry: the rest of the list holds older copies, which would undo
                 // any PRESENCE_UPDATE that landed since.

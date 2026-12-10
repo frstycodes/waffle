@@ -42,5 +42,8 @@ src/settings/voice_pages.rs	full-refresh	1
 src/sidebar/rail.rs	render-scan	1
 src/sidebar/tiles.rs	allow-without-reference	1
 src/soundboard.rs	waffle-notify	1
+src/spotify/about.rs	allow-without-bound	1
+src/spotify/about.rs	raw-col	1
+src/spotify/about.rs	raw-floating	2
 src/startup.rs	full-refresh	1
 src/video.rs	full-refresh	1

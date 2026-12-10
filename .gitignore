@@ -5,3 +5,4 @@
 .DS_Store
 .claude/worktrees/
 dhat-heap.json
+vendor/*/target/

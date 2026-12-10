@@ -69,6 +69,8 @@ mod scroll_area;
 mod select;
 mod sonner;
 mod signal_bars;
+mod transport;
+mod edge_pill;
 mod spinner;
 mod looping;
 mod textarea;
@@ -120,6 +122,8 @@ pub use scroll_area::{ScrollArea};
 pub use select::{Select};
 pub use sonner::{Sonner};
 pub use signal_bars::{signal_bars};
+pub use edge_pill::edge_pill;
+pub use transport::{ShuffleMode, art_edit, artwork, equalizer, mode_dot, now_playing, play_pause, record, shuffle, skip};
 pub use spinner::{Spinner};
 pub use looping::Looping;
 pub use table::{Table};
@@ -164,7 +168,7 @@ pub use face::{AvatarBadge, Badged, MarkFill, Shape, Spot, app_tile, avatar_badg
 use face::{avatar, monogram};
 pub use status_mark::{status_mark};
 pub use layout::{FLOAT_EDGES, rich_line, room_above, col, line, row, sized, visible_rows};
-use layout::{floating, floating_at};
+use layout::{floating, floating_at, floating_from};
 
 /// Rounds an element with the design's soft squircle.
 pub trait Squircle: Styled + Sized {

@@ -196,25 +196,11 @@ pub(super) fn parse_presence(p: &Value) -> Presence {
         let emoji = a["emoji"]["name"].as_str().filter(|_| a["emoji"]["id"].is_null()).map(|e| format!("{e} ")).unwrap_or_default();
         Some(format!("{emoji}{text}"))
     });
-    let others: Vec<&Value> = activities.iter().filter(|a| a["type"] != 4).collect();
-    let line = |a: &Value| {
-        let name = a["name"].as_str()?;
-        let (kind, text) = match a["type"].as_u64() {
-            Some(1) => (ActivityKind::Streaming, a["details"].as_str().unwrap_or(name)),
-            Some(2) => (ActivityKind::Listening, a["state"].as_str().unwrap_or(name)),
-            Some(3) => (ActivityKind::Watching, name),
-            Some(5) => (ActivityKind::Competing, name),
-            _ => (ActivityKind::Playing, name),
-        };
-        Some((kind, text.to_owned()))
-    };
-    let mut lines = others.iter().filter_map(|a| line(a));
-    let first = lines.next().map(|(kind, text)| Activity { kind, text, rest: lines.collect() });
-    let activities = others.iter().filter_map(|a| parse_rich(a)).collect();
     let clients = &p["client_status"];
     let mobile_only = !clients["mobile"].is_null() && clients["desktop"].is_null() && clients["web"].is_null();
-    let streaming = others.iter().any(|a| a["type"] == 1);
-    Presence { status: Status::parse(p["status"].as_str().unwrap_or("offline")), custom, activity: first, activities, mobile_only, streaming }
+    let mut presence = Presence { status: Status::parse(p["status"].as_str().unwrap_or("offline")), custom, mobile_only, ..Default::default() };
+    presence.set_activities(activities.iter().filter(|a| a["type"] != 4).filter_map(parse_rich).collect());
+    presence
 }
 
 // Field names from the diself crate's model (src/model/user.rs), not from Discord's docs (the endpoint is undocumented).
@@ -414,7 +400,7 @@ pub(super) fn activity_image(a: &Value, slot: &str) -> Option<String> {
     Some(format!("{CDN}/app-assets/{}/{key}.png", a["application_id"].as_str()?))
 }
 
-pub(super) fn parse_rich(a: &Value) -> Option<RichPresence> {
+pub fn parse_rich(a: &Value) -> Option<RichPresence> {
     const JOIN: u64 = 1 << 1;
     let text = |k: &str| a[k].as_str().filter(|t| !t.is_empty()).map(str::to_owned);
     let size = a["party"]["size"].as_array().map(|s| s.iter().filter_map(Value::as_u64).collect::<Vec<_>>());

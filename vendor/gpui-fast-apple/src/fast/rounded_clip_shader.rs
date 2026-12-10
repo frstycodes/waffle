@@ -44,7 +44,9 @@ struct FastRoundedClip {
   float4 bounds;
   float4 horizontal;
   float4 vertical;
+  float4 shape;
 };
+float corner_superellipse_sdf(float2 corner_center_to_point, float2 radii, float corner_exponent);
 float fast_rounded_clip_coverage(float2 position, constant FastRoundedClip &shape) {
   float2 extent = shape.bounds.zw - shape.bounds.xy;
   if (extent.x <= 0 || extent.y <= 0) return 0;
@@ -56,7 +58,10 @@ float fast_rounded_clip_coverage(float2 position, constant FastRoundedClip &shap
     bool right = corner == 1 || corner == 2;
     bool bottom = corner >= 2;
     float2 inward = float2(right ? extent.x - local.x : local.x, bottom ? extent.y - local.y : local.y);
-    if (inward.x < radius.x && inward.y < radius.y) {
+    // Waffle patch: a squircle (exponent other than 2) clips along the curve the quad shader paints.
+    if (inward.x < radius.x && inward.y < radius.y && shape.shape.x != 2.0f) {
+      distance = max(distance, corner_superellipse_sdf(radius - inward, radius, shape.shape.x));
+    } else if (inward.x < radius.x && inward.y < radius.y) {
       float2 q = (inward - radius) / radius;
       float length_q = length(q);
       float gradient = length(q / radius) / max(length_q, 0.000001f);

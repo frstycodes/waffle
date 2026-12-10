@@ -19,6 +19,7 @@ _Spacing: gpui's scale (gap_2, p_1p5, mt_3 … see ui/tokens.rs). Sizes: a ui to
 - `src/settings/accessibility.rs` — the gap before a group is the user's message-spacing setting, a size computed from data
 - `src/settings/profile_preview.rs` — the avatar overlaps the banner by half its size plus its ring, offsets computed from those consts
 - `src/settings/profiles.rs` — the slide-in distance is computed from the animation progress
+- `src/spotify/dock.rs` — the sidebar's width, read from the window as it was dragged.
 - `src/ui/rolling_number.rs` — the smear's trail, computed from the digit's speed
 
 ## raw-floating
@@ -362,6 +363,10 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/soundboard.rs` — the soundboard's playing sounds and tile effects draw on the call tiles and in its picker
 - `src/soundboard/picker.rs` — the soundboard picker is drawn by the root's overlays, over every column
 - `src/soundboard/picker.rs` — the soundboard picker is drawn by the root's overlays, over every column
+- `src/spotify/client.rs` — a Spotify menu's facts landed, and the menu is drawn by the root
+- `src/spotify/client.rs` — the channel list, the chat and the panel come back
+- `src/spotify/client.rs` — the client takes the channel list's and the chat's place, and the panel closes
+- `src/spotify/client.rs` — the library's width resizes the columns the root lays out
 - `src/stage_dialogs.rs` — the topic dialog is an overlay, which only follows the app
 - `src/stage_dialogs.rs` — the topic dialog is an overlay, which only follows the app
 - `src/stage_dialogs.rs` — the topic dialog is an overlay, which only follows the app
@@ -471,6 +476,7 @@ _Floating or raised surface: ui::PopoverContent, ui::Popover, ui::Sonner, ui::Di
 - `src/settings/profiles.rs` — ui::badged places marks on a face's corner but can't reveal one on hover, and ui::Button has no corner placement
 - `src/soundboard/picker.rs` — ui::PopoverContent::new lacks an in-picker popover card anchored under the speaker
 - `src/splash.rs` — ui::PopoverContent::new is the overlay fill with a drop shadow; the splash is a raised fill with an inset hairline in a borderless window.
+- `src/spotify/artist.rs` — ui::panel is the raised fill with a hairline; this banner is the artist's photo under a shade, no fill or edge.
 
 ## custom-divider
 
@@ -545,6 +551,8 @@ _A mark on a face's or control's corner: ui::badged with a Spot (it places the m
 - `src/sidebar/tiles.rs` — ui::badged marks a face's corner; this ring surrounds the whole tile.
 - `src/sidebar/voice.rs` — ui::media_label is a label over media; this is a hover scrim over the thumbnail holding the watch button.
 - `src/soundboard/picker.rs` — ui::PopoverContent::new lacks an in-picker popover card anchored under the speaker
+- `src/spotify/browse.rs` — ui::badged takes status marks sized to a face; this is a play key over cover art, shown under the pointer.
+- `src/spotify/full.rs` — ui::Popover::bar floats over a page's foot; this one pins to the list's top, over the hero it replaces.
 - `src/stickers.rs` — ui::badged hangs a mark past a tile's corner; this play mark sits 4px inside the cell's
 - `src/user_panel.rs` — ui::PopoverContent::new adds a ring and shadow this docked card doesn't draw
 - `src/user_panel.rs` — ui::status_mark's ring is presence grey; this is push to talk's red or green ring
@@ -677,6 +685,19 @@ _A scrolling list that builds every row: list/uniform_list with a ListState draw
 - `src/panel/lists.rs` — one channel's active threads, which Discord caps at a thousand a server and few channels near.
 - `src/profile/popovers.rs` — a server's assignable roles, a few dozen at most (Discord caps a server at 250).
 - `src/soundboard/picker.rs` — a guild's soundboard, a few dozen sounds at most (the server's sound slots)
+- `src/spotify/about.rs` — Spotify's top cities, five.
+- `src/spotify/about.rs` — an artist's pages elsewhere, a handful.
+- `src/spotify/artist.rs` — an artist's popular songs, ten at most.
+- `src/spotify/browse.rs` — Spotify's home, a dozen shelves of ten cards at most.
+- `src/spotify/compose.rs` — a search's songs or your latest 30 liked, a few dozen at most.
+- `src/spotify/compose.rs` — songs picked by hand in one sitting, a few dozen at most.
+- `src/spotify/details.rs` — a song's credits, a few dozen people at most.
+- `src/spotify/disc.rs` — twenty remembered tracks and Spotify's queue page (twenty) at most.
+- `src/spotify/genres.rs` — Spotify's genres, about seventy at most.
+- `src/spotify/lyrics.rs` — a song's lines, about a hundred at most.
+- `src/spotify/nowplaying.rs` — five parts at most (art, name, Lyrics, About, Next), not a list of rows.
+- `src/spotify/popups.rs` — the devices signed in to one Spotify account, a handful at most.
+- `src/spotify/saveto.rs` — the playlists you can edit, a couple of hundred at most.
 - `src/stickers.rs` — Discord's packs and yours, a few dozen stickers each, a few hundred cells at most
 
 ## render-work
@@ -696,6 +717,7 @@ _Work on the render path runs on every redraw: sort, parse, read files or build 
 - `src/reactions.rs` — sorts at most four runs (three names and a link) of one small card
 - `src/server_settings/members.rs` — one member's roles, a few dozen at most, sorted per visible row
 - `src/settings.rs` — one page's groups, a dozen at most
+- `src/spotify/full.rs` — sort_by runs in the row's click handler; this builds the menu's six rows.
 - `src/ui/looping.rs` — made once per place (or when a place changes what it loops), then taken from PLACES
 - `src/video.rs` — built once per attachment, then every later render takes it from the map above
 
@@ -985,6 +1007,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/soundboard.rs` — one fetch: ends when the request returns, or when Waffle is dropped (update fails)
 - `src/soundboard.rs` — the demo loop ends when Waffle is dropped (update fails)
 - `src/soundboard.rs` — the subscription ends when the search input or Waffle is dropped
+- `src/spotify/menu.rs` — the subscription ends with the input, which the next menu's facts replace.
 - `src/startup.rs` — an app-lifetime sweep owned by the process, not a view
 - `src/startup.rs` — an app-lifetime watcher owned by the process; it returns when the presence channel closes
 - `src/startup.rs` — one 100ms wait then a compaction, then the task ends
@@ -1093,6 +1116,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/soundboard.rs` — one entry per joined server, a few dozen at most
 - `src/soundboard.rs` — one id per joined server, a few dozen at most
 - `src/soundboard.rs` — the files of sounds played this session, a few dozen at most, each a few seconds long
+- `src/spotify/saveto.rs` — one per playlist you can edit, and the picker goes when it closes.
 - `src/ui/looping.rs` — swept above SWEEP_ABOVE entries, forgetting places not drawn for FORGET_AFTER
 - `src/video.rs` — one player per video attachment shown this session, a few hundred at most
 - `src/voice/gpu_frames.rs` — keyed by capture texture, cleared past a handful (the frame pool reuses two or three)
