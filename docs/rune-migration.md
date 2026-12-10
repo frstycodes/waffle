@@ -9,6 +9,8 @@ records what was found and decided; nothing below has been built or run yet.
 - **Full rewrite onto Rune, no spike.** The user is fine rewriting all UI code; agents do the work.
 - **Track Rune `dev` closely:** bump the pinned rev about every other day (process below).
 - **Waffle keeps shipping on gpui until the Rune app reaches parity**, then gpui and `vendor/gpui-*` go.
+- **Components first.** Before any screen, build the whole shadcn/ui library natively with proper variants
+  (enums, not placement methods like `on_sidebar()`), folding Waffle's one-offs in through a triage.
 - **Port in parallel, as much as possible.** The strong model sets the foundations and writes a gpui-to-Rune porting
   guide; then many cheaper agents port the plain one-to-one units from it at once.
 
@@ -84,15 +86,11 @@ only; none of this has been tested.
 
 ## Plan
 
-1. **Workspace split.** Move the gpui-free code into a `waffle-core` crate (Discord client and types, gateway, voice,
-   updater, storage), with no gpui types in its API. Untangle the three `discord/` files that touch gpui. The gpui app
-   then depends on `waffle-core` and keeps shipping.
-2. **Rune app beside it.** Add a `waffle-rune` binary crate. Put Rune's `[patch.crates-io]` entries (`winit`,
-   `sctk-adwaita`, `parley_engine`, `wgpu-hal`, `naga`, at one rev; check Rune's root `Cargo.toml` for the current
-   list) in the workspace root. **Check first** that these patches don't collide with the gpui stack's own `wgpu`,
-   `naga` or `winit` versions. If they do, build the Rune app in its own workspace (or a long-lived branch) that
-   depends on `waffle-core` by path.
-3. **Bump tooling, before any UI.** Write a `make rune-bump` script that:
+1. **Rune crate, pins and bump tooling.** Add a `waffle-rune` crate (a library for the components, a binary for the
+   app). Put Rune's `[patch.crates-io]` entries (`winit`, `sctk-adwaita`, `parley_engine`, `wgpu-hal`, `naga`, at one
+   rev; check Rune's root `Cargo.toml` for the current list) in the workspace root. **Check first** that these patches
+   don't collide with the gpui stack's own `wgpu`, `naga` or `winit` versions. If they do, give the Rune side its own
+   workspace (or a long-lived branch). Then write a `make rune-bump` script that:
    - sets one rev on `rune` and every patch entry, taking the patch list from `git show <rev>:Cargo.toml`
    - runs Rune's `scripts/check_rune_pins.py`
    - fails on any Cargo "Patch … was not used" warning
@@ -100,12 +98,15 @@ only; none of this has been tested.
 
    Each bump is one commit with nothing else in it, the changelog entries since the last rev are reviewed, and no bump
    lands right before a release.
-4. **Design system on Rune.**
-   - Port `design/tokens.css` into Rune theme tokens.
-   - Rebuild the shadcn-named components on `rune-kit`/`rune-headless`, keeping the names and props in `CLAUDE.md`.
-   - Rebuild the design-system page as a Rune scene, with `--snap` goldens in both themes.
-   - Retarget `tools/ui_find.py` and `tools/ui_lint.py` to the new crate. Drop the rules that only fought gpui's
-     redraw model (`global-notify`, `waffle-notify`, `hot-notify`, `full-refresh`, cached-column rules).
+2. **Workspace split, alongside everything below.** Move the gpui-free code into a `waffle-core` crate (Discord client
+   and types, gateway, voice, updater, storage), with no gpui types in its API. Untangle the three `discord/` files
+   that touch gpui. The gpui app then depends on `waffle-core` and keeps shipping. It touches no UI, so a separate
+   session can do it while steps 3 and 4 run.
+3. **Triage the one-offs** (section below). Every allowed exception in `src/ui/ONE_OFFS.md` becomes a variant, a new
+   component, a composition of existing ones, a kept one-off, or nothing on Rune. Done first, so the component API
+   includes what the app needs.
+4. **The component library** (section below): shadcn's library, component for component and variant for variant,
+   with a gallery that mirrors ui.shadcn.com. Nothing app-specific is built until it's done.
 5. **App shell:** window, title bar and frame, backdrop (Mica on Windows, system material on macOS), three columns,
    overlays and popovers. Fix the shape of the app state `S` and how it splits into slices.
 6. **Reference ports, then the porting guide.** Port three units by hand with the strong model, chosen to cover the
@@ -119,8 +120,111 @@ only; none of this has been tested.
 9. **Cutover:** the Rune app becomes `waffle`. Delete the gpui app, `vendor/gpui-*` and their patches, and rewrite
    `CLAUDE.md` for Rune.
 
-Steps 1 to 6 run in order, in one session, with the strong model: they set the patterns every agent copies. Steps 7
+Steps 1, 3, 4, 5 and 6 run in order with the strong model leading: they set the patterns every agent copies. Step 2
+runs beside them. Inside steps 3 and 4, the mechanical parts fan out to cheaper agents (see each section). Steps 7
 and 8 run at the same time.
+
+## The component library
+
+The current `crate::ui` borrows shadcn's names but not its discipline. Looks are bolted on as methods named after
+where a component sits: `Field::on_sidebar()`, `Control::on_stage()` / `flat()` / `round()` / `stacked()`,
+`Face::bare()`, `Button::bordered()` / `danger()` / `round()`, `Progress::thin()`, `Tabs::accent()`,
+`FeedCard::positive_icon()`. Only 8 components have proper enums (`ButtonVariant`, `ButtonSize`, `ButtonScope`,
+`BadgeVariant`, `InputSize`, `SliderVariant`, `TabsVariant`, `ToggleSize`). The rewrite fixes that.
+
+**Goal:** the library as shadcn/ui ships it on ui.shadcn.com, natively: the same components, the same anatomy, the
+same variants and sizes, the same props, the same behaviour, in Waffle's tokens (honey `primary`, `accent_wash` for
+shadcn's `accent`).
+
+**Rules for variants (write them into `CLAUDE.md` for the Rune crate):**
+- **A look is an enum, never a method.** Every component that shadcn styles with `cva` gets `variant` and `size`
+  enums with exactly shadcn's names and defaults (`Button`: `Default`, `Destructive`, `Outline`, `Secondary`, `Ghost`,
+  `Link`; sizes `Default`, `Sm`, `Lg`, `Icon`, `IconSm`, `IconLg`), and one `match` that says what each looks like.
+  Waffle-only looks are extra members of the same enum, each with a doc comment saying why shadcn's set lacks it.
+- **Booleans only where shadcn has them:** `disabled`, `checked`, `pressed`, `open`, `required`, `invalid`
+  (`aria-invalid`). No boolean that changes a look.
+- **Where it sits isn't a variant.**
+  - When shadcn has a part for a place, use that part. `on_sidebar()` becomes shadcn's `SidebarInput`, and sidebar
+    buttons become `SidebarMenuButton`.
+  - When a surface has its own ink (call stage, media, art), it's a token scope that the region sets: a subtree that
+    overrides theme tokens, the way shadcn scopes CSS variables or `.dark`. A component never knows where it sits.
+    `on_stage()` and `ButtonScope` both become a scope.
+- **Compound anatomy as shadcn has it:**
+  - `Card` → `CardHeader`, `CardTitle`, `CardDescription`, `CardAction`, `CardContent`, `CardFooter`
+  - `Dialog` → `DialogTrigger`, `DialogContent`, `DialogHeader`, `DialogFooter`, `DialogTitle`, `DialogDescription`,
+    `DialogClose`
+  - and the same for `DropdownMenu`, `Select`, `Field`, `Item`, `Sidebar`, `Tabs` and the rest
+
+  Each part is a component with its own props.
+- **Behaviour from `rune-headless`** (WAI-ARIA, like Radix under shadcn): focus, keyboard, roles and labels. Looks
+  come from the component. Check `rune-kit` for pieces worth wrapping, but the API is shadcn's, not rune-kit's.
+- **Controlled and uncontrolled as shadcn:** `.value()` with `.on_value_change()`, `.checked()` with
+  `.on_checked_change()`, `.open()` with `.on_open_change()`, and a `default_*` for each.
+
+**Scope: every component on ui.shadcn.com,** including those Waffle doesn't use yet, because the library comes
+before the app:
+- Accordion, Alert, Alert Dialog, Aspect Ratio, Avatar, Badge, Breadcrumb
+- Button, Button Group, Calendar, Card, Carousel, Chart, Checkbox, Collapsible, Combobox, Command, Context Menu
+- Data Table, Date Picker, Dialog, Drawer, Dropdown Menu, Empty, Field, Hover Card
+- Input, Input Group, Input OTP, Item, Kbd, Label, Menubar, Native Select, Navigation Menu
+- Pagination, Popover, Progress, Radio Group, Resizable, Scroll Area, Select, Separator, Sheet, Sidebar
+- Skeleton, Slider, Sonner, Spinner, Switch, Table, Tabs, Textarea, Toggle, Toggle Group, Tooltip, Typography
+
+Read the live site and the shadcn source (`apps/v4/registry/new-york-v4/ui/*.tsx` in `shadcn-ui/ui`) for each
+component's variants, sizes and parts at the time of the port. The list above is from memory, as of late 2026.
+Web-only pieces (Form's react-hook-form glue) become the native equivalent (`Field` with validation state).
+
+**The gallery:** a Rune app (`WAVE_DESIGN=1` successor) laid out like ui.shadcn.com.
+- A sidebar of components; each page shows the demo, every example from shadcn's docs page, every variant and size,
+  and the props table.
+- It's checked in both themes with `--snap` goldens per page, plus `--tree` checks for roles and keyboard.
+- The goldens become the library's regression tests.
+
+**Order and parallelism:**
+1. **Lead (strong model) builds the foundations:**
+   - tokens from `design/tokens.css`
+   - the token-scope mechanism
+   - the variant/size pattern
+   - the gallery shell
+   - three reference components covering the patterns:
+     - `Button` (variants and sizes)
+     - `Dialog` (compound, overlay, focus trap)
+     - `Select` (headless behaviour, popover, keyboard)
+2. **Cheaper agents, one component each, in parallel.** Each gets: its shadcn source and docs page, the three
+   references, and the triage rows that land on it. Each delivers the component, its gallery page and goldens.
+   Dependencies set the waves (`Command` before `Combobox`, `Popover` before `DatePicker`, `Button` before almost
+   everything).
+3. **Lead review:** each component's API against shadcn's, and its goldens against the shadcn site in both themes.
+
+## Triage of the one-offs
+
+`src/ui/ONE_OFFS.md` lists about 1,000 allowed exceptions. Most belong to gpui's redraw and task model and don't
+carry over (`global-notify` 366; `detached-task` 278, `unbounded-growth` 76, `hot-notify` 3, `render-work` 15,
+`main-thread-io` 9 and `endless-animation` 10 get re-checked as each unit is ported). The ones that shape the
+component library, about 230, are:
+- `raw-margin` 64, `custom-mark` 35, `custom-button` 28, `custom-component` 27, `custom-badge` 23
+- `custom-surface` 19, `raw-floating` 12, `raw-px` 12, `unvirtualized-list` 12, `raw-truncate` 6
+- `custom-divider` 5, `titlebar-clearance` 3
+
+Each of these gets one verdict:
+- **Variant:** a new enum member on an existing component. Example: "`ui::round_button` lacks an accent-filled play
+  button" becomes `Button` variant or size.
+- **Component:** a new component. It takes the shadcn name if shadcn has the thing, otherwise it's a Waffle component
+  in its own file with a shadcn-style API.
+- **Part:** a part of a compound component, like `SidebarMenuAction` or `CardAction`.
+- **Composition:** existing components arranged together, with nothing new.
+- **Keep:** a real one-off, with its reason restated.
+- **Gone:** a gpui-only problem with no equivalent on Rune.
+
+The output is `docs/rune-port/one-offs-triage.tsv`, with columns: rule, file, allow reason, verdict, target
+component, new variant/part name, notes.
+- **Cheaper agents draft it in parallel, one batch of rules each.** They read only: the allow line, the code around
+  it, and shadcn's docs for the candidate component.
+- **The lead decides.** It merges duplicates (the lint already flags near-identical allows), and checks that a new
+  variant really is a look and not a placement. Most of the 35 `custom-mark`s should collapse into a few `Badge`
+  variants and one corner-mark part.
+- **Approved rows go to the components they land on** and the component agents in step 4 build them.
+- **Nothing triaged as Variant, Part or Component may stay a one-off in the Rune app.**
 
 ## The porting guide (`docs/rune-port/GUIDE.md`)
 
@@ -139,8 +243,9 @@ The guide is what makes cheap agents safe: they follow it instead of inventing p
   - per-entity tickers (meters, `VideoPlayer`) → `Live<T>`
   - actions and key bindings → Rune's keymap
   - tooltips → Rune's help elements
-- **A component map:** each `crate::ui` component (shadcn name) to its Rune-side version. The names stay the same, so
-  most ports change imports and builder calls, not structure.
+- **A component map:** each old `crate::ui` call to its new form. Old placement methods map to the new variant, part
+  or scope (`Field::on_sidebar()` → `SidebarInput`, `Control::on_stage()` → the stage token scope). Each triaged
+  one-off maps to the variant, part or component that replaced it, from `one-offs-triage.tsv`.
 - **State rules:** where a unit's state lives in `S`, how it reads shared data (guilds, users, messages), and how it
   sends events to `waffle-core`.
 - **The per-unit checklist:**
