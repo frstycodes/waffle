@@ -74,8 +74,17 @@ pub(super) fn parse_ready(d: &Value) -> Ready {
             .into_iter()
             .flatten()
             .filter_map(|p| Some((p["user"]["id"].as_str().or(p["user_id"].as_str())?.to_owned(), parse_presence(p))))
+            .chain(d["user"]["id"].as_str().zip(parse_sessions(&d["sessions"])).map(|(id, p)| (id.to_owned(), p)))
             .collect(),
     }
+}
+
+// Your own presence, which no PRESENCE_UPDATE carries: your sessions (READY's `sessions`, SESSIONS_REPLACE), from
+// which Discord's client reads the merged one ("all"), else the active one's, as its SessionsStore does.
+pub fn parse_sessions(sessions: &Value) -> Option<Presence> {
+    let sessions = sessions.as_array()?;
+    let merged = sessions.iter().find(|s| s["session_id"] == "all").or_else(|| sessions.iter().find(|s| s["active"] == true)).or(sessions.first())?;
+    Some(parse_presence(merged))
 }
 
 pub(super) fn parse_guild(g: &Value) -> Option<Guild> {

@@ -371,6 +371,7 @@ pub(super) fn dispatch(kind: &str, d: &Value) -> Option<Event> {
             name: d["member"]["user"].is_object().then(|| parse_member_user(&d["member"], &d["member"]["user"], d["guild_id"].as_str()).name),
         }),
         "PRESENCE_UPDATE" => Some(Event::Presence { user_id: s(&d["user"]["id"]), presence: parse_presence(d) }),
+        "SESSIONS_REPLACE" => parse_sessions(d).map(Event::MyPresence),
         "GUILD_MEMBER_LIST_UPDATE" => Some(Event::MemberList {
             guild_id: s(&d["guild_id"]),
             // Group counts arrive here; the group items inside the list ops carry only ids.

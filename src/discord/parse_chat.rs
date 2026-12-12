@@ -414,7 +414,7 @@ pub(super) fn activity_image(a: &Value, slot: &str) -> Option<String> {
     Some(format!("{CDN}/app-assets/{}/{key}.png", a["application_id"].as_str()?))
 }
 
-pub(super) fn parse_rich(a: &Value) -> Option<RichPresence> {
+pub fn parse_rich(a: &Value) -> Option<RichPresence> {
     const JOIN: u64 = 1 << 1;
     let text = |k: &str| a[k].as_str().filter(|t| !t.is_empty()).map(str::to_owned);
     let size = a["party"]["size"].as_array().map(|s| s.iter().filter_map(Value::as_u64).collect::<Vec<_>>());

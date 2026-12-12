@@ -427,6 +427,8 @@ pub enum Event {
     PollVote { channel_id: String, message_id: String, user_id: String, answer_id: u32, added: bool },
     Typing { channel_id: String, user_id: String, name: Option<String> },
     Presence { user_id: String, presence: Presence },
+    // Yours, merged across your sessions (this one, the desktop app, a phone).
+    MyPresence(Presence),
     MemberList { guild_id: String, groups: Vec<(String, u32)>, ops: Vec<ListOp> },
     MembersChunk { guild_id: String, members: Vec<(User, Vec<String>)>, facts: Vec<MemberFacts> },
     // `manual`: Mark Unread from any of our devices, carrying the mention count after `message_id`.

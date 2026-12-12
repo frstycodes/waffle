@@ -139,6 +139,7 @@ mod key_hook;
 mod sounds;
 mod soundboard;
 mod soundboard_fx;
+mod spotify;
 mod system_message;
 #[cfg(target_os = "windows")]
 mod tray;
@@ -827,6 +828,7 @@ pub struct Waffle {
     reactors: HashMap<(String, String), reactions::Reactors>,
     reactions_dialog: Option<reactions::ReactionsDialog>,
     games: games::Games,
+    spotify: spotify::Spotify,
     emoji_picker: Option<EmojiTarget>,
     emoji_search: Entity<SearchState>,
     soundboard: soundboard::Soundboard,
