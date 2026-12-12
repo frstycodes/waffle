@@ -182,11 +182,15 @@ impl Waffle {
         self.call.as_ref().is_some_and(|c| c.channel.raw_type == discord::STAGE_TYPE) && self.my_voice_state().is_some_and(|v| v.suppress)
     }
 
-    // The panel's second line at rest, Discord's: what you're doing (a stream, your game, the call you're in) with
-    // your custom status after it, else your custom status, else your status word. Invisible shows no activity.
+    // The panel's second line at rest, Discord's: what you're doing (a stream, your game, your Spotify track, the
+    // call you're in) with your custom status after it, else your custom status, else your status word. What you're
+    // doing is your merged presence, as your member row reads it, so the desktop app's activities show too; the game
+    // detected here leads until the gateway reports it back. Invisible shows no activity.
     fn my_status_line(&self, me: &discord::User, cx: &App) -> AnyElement {
         let custom = self.custom_status.as_ref().map(|_| self.status_line()).filter(|line| !line.is_empty());
-        let activity = self.shared_game().map(|game| discord::Activity { kind: discord::ActivityKind::Playing, text: game.name.clone(), rest: Vec::new() });
+        let game = self.shared_game().map(|game| discord::Activity { kind: discord::ActivityKind::Playing, text: game.name.clone(), rest: Vec::new() });
+        let merged = self.presences.read(cx).get(&me.id).and_then(|p| p.activity.clone());
+        let activity = merged.or(game);
         let presence = discord::Presence { status: self.my_status, custom, activity, ..Default::default() };
         let voice = self.call.as_ref().map(|call| (call.sharing.is_some(), call.channel.clone()));
         match crate::panel::activity_status(me, &presence, voice) {

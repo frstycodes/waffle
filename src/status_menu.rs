@@ -194,8 +194,8 @@ impl Waffle {
         let until = minutes.map(|m| Local::now() + TimeDelta::minutes(m));
         self.status_until = until;
         if let Some(client) = self.client.clone() {
-            let (custom, game, activity) = (self.custom_status.clone(), self.shared_game().cloned(), self.activity_presence());
-            crate::discord::runtime().spawn(async move { client.set_status(status, custom.as_ref(), game.as_ref(), activity).await });
+            let activities = self.presence_activities();
+            crate::discord::runtime().spawn(async move { client.set_status(status, activities).await });
         }
         if let Some(until) = until {
             self.run_at(until, move |this, cx| {
@@ -242,8 +242,15 @@ impl Waffle {
 
     pub(crate) fn publish_presence(&self) {
         if let Some(client) = &self.client {
-            client.send_presence(self.my_status, self.custom_status.as_ref(), self.shared_game(), self.activity_presence());
+            client.send_presence(self.my_status, self.presence_activities());
         }
+    }
+
+    // A custom status travels as a type-4 activity, an activity you're in (Discord's embedded app) as a type-0
+    // entry, which leads the rest, the game you're playing as type 0, and your Spotify track as type 2.
+    pub(crate) fn presence_activities(&self) -> Vec<serde_json::Value> {
+        let custom = self.custom_status.as_ref().map(CustomStatus::activity);
+        custom.into_iter().chain(self.activity_presence()).chain(self.shared_game().map(crate::games::Game::activity)).chain(self.listening_activity()).collect()
     }
 
     fn run_at(&self, at: DateTime<Local>, then: impl FnOnce(&mut Waffle, &mut Context<Waffle>) + 'static, cx: &mut Context<Self>) {
