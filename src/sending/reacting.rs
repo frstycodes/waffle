@@ -35,6 +35,9 @@ impl Waffle {
             return;
         }
         let add = !message.reactions.iter().any(|r| r.emoji == emoji && r.me);
+        if add && crate::reactions::reaction_limit_reached(&message.reactions, &emoji) {
+            return self.notice("We appreciate the enthusiasm, but...", "Your reaction was not added because there are too many reactions on this message.", "Okay", cx);
+        }
         if add {
             self.update_prefs(cx, |p| p.record_emoji(&emoji));
             self.save_reaction_frecency(cx);
