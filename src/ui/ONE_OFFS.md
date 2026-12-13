@@ -219,6 +219,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/navigation.rs` — the fullscreen call lays out its chat and tiles outside the columns
 - `src/navigation.rs` — the panel's width and the header's pressed Pins button change with it
 - `src/navigation.rs` — the pins panel is drawn in its cached column, which redraws only with the app
+- `src/navigation.rs` — the pins popover is drawn by the overlays, which render with the app
 - `src/overlays.rs` — closes whichever of many surfaces was open, some drawn in the columns
 - `src/overlays.rs` — the draft shows in the chat column and the closed profile card in the overlay layer
 - `src/overlays/emoji.rs` — a pick closes the picker and changes the chat's reactions, draft or poll
@@ -911,6 +912,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/name_fonts.rs` — ends when the font fetcher drops its sender, and holds no view.
 - `src/navigation.rs` — one 32ms wait, then it ends
 - `src/navigation.rs` — one JUMP_FLASH timer, then it ends
+- `src/navigation.rs` — one request for a page of pins, then it ends
 - `src/navigation.rs` — one request for older messages, then it ends
 - `src/navigation.rs` — one request for the latest messages, then it ends
 - `src/navigation.rs` — one request for the messages around the target, then it ends

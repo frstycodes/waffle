@@ -277,6 +277,14 @@ pub(super) fn parse_pins(body: &Value) -> Vec<Message> {
     }
 }
 
+// Where the next page of pins starts: the last pin's `pinned_at`, while Discord says there are more.
+pub(super) fn pins_next_page(body: &Value) -> Option<String> {
+    if !body["has_more"].as_bool().unwrap_or(false) {
+        return None;
+    }
+    body["items"].as_array()?.last()?["pinned_at"].as_str().map(str::to_owned)
+}
+
 // An attachment's `flags` bit for a spoiler (Discord's IS_SPOILER).
 pub(super) const ATTACHMENT_SPOILER: u64 = 8;
 

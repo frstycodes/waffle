@@ -2,8 +2,8 @@
 // in its three flavours (New Message, Add to DM, Invite to Group DM), Edit Group, Leave Group, and the
 // owner's member actions. Friends only; 10 members including you, drawn as a ten-segment meter.
 //
-// GAP: no group invite links ("Or, send an invite link"), no icon in the new-group form, no non-friends
-// through invites, and no duplicate-group guard ("Confirm New Group").
+// GAP: no group invite links ("Or, send an invite link"), no icon in the new-group form, and no non-friends
+// through invites.
 use std::path::PathBuf;
 
 use gpui_kit::{
@@ -192,15 +192,33 @@ impl Waffle {
                 self.group_dialog = None;
                 self.message_user(picks[0].clone(), window, cx);
             }
-            (Flavour::Invite, Some(group)) => self.add_to_group(group.id, picks, cx),
+            (Flavour::Invite, Some(group)) => {
+                let members = group.recipients.iter().map(|u| u.id.clone()).chain(picks.iter().cloned()).collect();
+                let group_id = group.id.clone();
+                self.confirm_new_group(members, Some(group.id), move |this, _, cx| this.add_to_group(group_id.clone(), picks.clone(), cx), window, cx);
+            }
             (flavour, dm) => {
                 let mut recipients: Vec<String> = dm.filter(|_| flavour == Flavour::AddToDm).and_then(|d| d.recipient).map(|r| r.id).into_iter().collect();
                 recipients.extend(picks);
                 let name = (flavour == Flavour::New).then_some(name).filter(|n| !n.is_empty());
-                self.create_group(recipients, name, window, cx);
+                self.confirm_new_group(recipients.clone(), None, move |this, window, cx| this.create_group(recipients.clone(), name.clone(), window, cx), window, cx);
             }
         }
         self.redraw_overlays(cx);
+    }
+
+    // Discord's "Confirm New Group": when a group with exactly these people exists, offer it before making another.
+    fn confirm_new_group(&mut self, members: Vec<String>, skip: Option<String>, proceed: impl Fn(&mut Waffle, &mut Window, &mut Context<Waffle>) + 'static, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(existing) = existing_groups(&self.dms, &members, skip.as_deref()).into_iter().next().cloned() else { return proceed(self, window, cx) };
+        self.confirm("Confirm New Group", "You already have a group with these people! Are you sure you want to create a new one?", "Create Group", proceed, cx);
+        let name = if existing.name.is_empty() { auto_name(&existing) } else { existing.name.clone() };
+        self.set_dialog_instead(format!("Open {name}"), move |this, window, cx| {
+            this.group_dialog = None;
+            this.open_channel(existing.clone(), window, cx);
+        });
+        if let Some(dialog) = &mut self.dialog {
+            dialog.danger = false;
+        }
     }
 
     fn picker_failed(&mut self, error: String, cx: &mut Context<Self>) {
@@ -631,6 +649,28 @@ fn member_meter(members: usize, picked: usize, cx: &Context<Waffle>) -> gpui_kit
         .child(div().flex_none().text_size(ui::TEXT_XS).text_color(ink).child(format!("{} of {LIMIT}", total.min(LIMIT))))
 }
 
+// The group DMs whose members, besides you, are exactly `members`, most recently active first.
+fn existing_groups<'a>(dms: &'a [Channel], members: &[String], skip: Option<&str>) -> Vec<&'a Channel> {
+    let mut wanted: Vec<&str> = members.iter().map(String::as_str).collect();
+    wanted.sort_unstable();
+    wanted.dedup();
+    let mut found: Vec<&Channel> = dms
+        .iter()
+        .filter(|g| g.raw_type == 3 && Some(g.id.as_str()) != skip)
+        .filter(|g| {
+            let mut have: Vec<&str> = g.recipients.iter().map(|u| u.id.as_str()).collect();
+            have.sort_unstable();
+            have == wanted
+        })
+        .collect();
+    // Snowflakes: a longer id is a later one.
+    found.sort_by_key(|g| {
+        let last = g.last_message_id.clone().unwrap_or_else(|| g.id.clone());
+        std::cmp::Reverse((last.len(), last))
+    });
+    found
+}
+
 // A group's name when it has none of its own: its members', as Discord shows it.
 fn auto_name(group: &Channel) -> String {
     group.recipients.iter().map(|u| u.name.as_str()).collect::<Vec<_>>().join(", ")
@@ -736,6 +776,23 @@ mod tests {
         assert_eq!(create_label(Flavour::New, 2), "Create Group Message");
         assert_eq!(create_label(Flavour::AddToDm, 1), "Create Group Message");
         assert_eq!(create_label(Flavour::Invite, 3), "Add");
+    }
+
+    #[test]
+    fn finds_the_groups_with_exactly_these_people() {
+        let group = |id: &str, last: &str, people: &[&str], raw_type: u8| {
+            let mut channel = crate::discord::parse_channel(&json!({ "id": id, "type": 0 }), "g").unwrap();
+            channel.raw_type = raw_type;
+            channel.last_message_id = Some(last.into());
+            channel.recipients = people.iter().map(|p| User { id: (*p).into(), ..Default::default() }).collect();
+            channel
+        };
+        let dms = [group("1", "100", &["a", "b"], 3), group("2", "900", &["b", "a"], 3), group("3", "500", &["a", "b", "c"], 3), group("4", "999", &["a", "b"], 1)];
+        let ids = |found: Vec<&Channel>| found.into_iter().map(|g| g.id.clone()).collect::<Vec<_>>();
+        let members = ["a".to_owned(), "b".to_owned()];
+        assert_eq!(ids(existing_groups(&dms, &members, None)), ["2", "1"]);
+        assert_eq!(ids(existing_groups(&dms, &members, Some("2"))), ["1"]);
+        assert!(existing_groups(&dms, &["a".to_owned()], None).is_empty());
     }
 
     #[test]
