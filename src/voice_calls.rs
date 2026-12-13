@@ -424,12 +424,15 @@ impl Waffle {
             None => format!("call:{}:{}", call.channel.id, me.id),
         })
     }
+    // Whether the call's server is one where Discord can tell friends we went live: 31 to 50 members.
+    pub(crate) fn go_live_can_notify(&self) -> bool {
+        let guild = self.call.as_ref().and_then(|c| c.guild_id.as_ref()).and_then(|id| self.guilds.iter().find(|g| &g.id == id));
+        guild.is_some_and(|g| (GO_LIVE_NOTIFY_FROM..=GO_LIVE_NOTIFY_UP_TO).contains(&g.member_count))
+    }
     // Discord tells friends we went live in a server of 31 to 50 members, when the setting is on.
     fn notify_go_live(&mut self, cx: &mut Context<Self>) {
-        let guild = self.call.as_ref().and_then(|c| c.guild_id.as_ref()).and_then(|id| self.guilds.iter().find(|g| &g.id == id));
-        let mid_size = guild.is_some_and(|g| (GO_LIVE_NOTIFY_FROM..=GO_LIVE_NOTIFY_UP_TO).contains(&g.member_count));
         let (Some(client), Some(key)) = (self.client.clone(), self.own_stream_key()) else { return };
-        if !mid_size || !self.account_settings.notify_friends_on_go_live {
+        if !self.go_live_can_notify() || !self.account_settings.notify_friends_on_go_live {
             return;
         }
         cx.background_spawn(async move {

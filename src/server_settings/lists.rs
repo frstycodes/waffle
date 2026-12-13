@@ -14,6 +14,7 @@ use gpui_kit::{
 use serde_json::Value;
 
 mod audit_page;
+mod bans;
 
 // The width of the invite expiry column.
 const EXPIRES_WIDTH: f32 = 90.;
@@ -115,6 +116,7 @@ pub struct Lists {
     pub audit: AuditView,
     pub bans: Load<Vec<Person>>,
     pub ban_search: Entity<InputState>,
+    pub ban_hits: bans::Hits,
     pub onboarding: Load<Value>,
     pub templates: Load<Vec<Template>>,
     pub template_name: Entity<InputState>,
@@ -130,7 +132,7 @@ impl Lists {
             cx.subscribe(&state, |_, _, _: &InputEvent, cx| cx.notify()).detach(); // lint-allow(detached-task): the subscription ends when the input entity it watches is dropped with the settings state
             state
         };
-        Lists {
+        let lists = Lists {
             emojis: Load::Loading,
             stickers: Load::Loading,
             sounds: Load::Loading,
@@ -145,11 +147,14 @@ impl Lists {
             audit: AuditView { loading: true, ..Default::default() },
             bans: Load::Loading,
             ban_search: input("Search bans by name or id"),
+            ban_hits: Default::default(),
             onboarding: Load::Loading,
             templates: Load::Loading,
             template_name: input("Who is this server for? A school club, an art crew"),
             asking: None,
-        }
+        };
+        bans::watch(&lists.ban_search, cx);
+        lists
     }
 }
 
@@ -689,47 +694,6 @@ impl Waffle {
                 cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
             }))
             .into_any_element()
-    }
-
-    fn ss_bans_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let Some(view) = self.server_settings.as_ref() else { return Vec::new() };
-        let guild_id = view.guild_id.clone();
-        let bans = match &view.lists.bans {
-            Load::Loading => return vec![loading_rows()],
-            Load::Failed(e) => return vec![failed("Couldn't load bans", e, cx)],
-            Load::Ready(bans) => bans.clone(),
-        };
-        let query = view.lists.ban_search.read(cx).value().to_lowercase();
-        let search = ui::InputGroup::search("ss-ban-search", &view.lists.ban_search, cx);
-        let shown: Vec<&Person> = bans.iter().filter(|b| query.is_empty() || b.name.to_lowercase().contains(&query) || b.id.contains(&query)).collect();
-        let rows: Vec<AnyElement> = shown
-            .iter()
-            .enumerate()
-            .map(|(i, b)| {
-                let avatar: AnyElement = match &b.avatar {
-                    Some(url) => ui::Avatar::new(url.clone(), 32.).flex_none().into_any_element(),
-                    None => ui::AvatarFallback::new(&b.name, 32.).flex_none().into_any_element(),
-                };
-                let (g, id, label) = (guild_id.clone(), b.id.clone(), format!("Unbanned {}", b.name));
-                let unban = ui::Button::new(SharedString::from(format!("ss-unban-{}", b.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Unban").on_click(cx.listener(move |this, _, _, cx| {
-                    let (g2, id2, label) = (g.clone(), id.clone(), label.clone());
-                    if let Some(Load::Ready(bans)) = this.lists().map(|l| &mut l.bans) {
-                        bans.retain(|b| b.id != id2);
-                    }
-                    this.server_call(api::unban(&g, &id), move |this, r, cx| match r {
-                        Ok(_) => this.offer_undo(label, api::ban(&g2, &id2, 0), cx),
-                        Err(e) => {
-                            this.show_toast(e, cx);
-                            this.reload_server_page(Page::Bans, cx);
-                        }
-                    }, cx);
-                    cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
-                }));
-                ui::Item::setting(SharedString::from(format!("ss-ban-{}", b.id)), i > 0, cx).child(avatar).child(ui::settings_text(b.name.clone(), Some(b.note.clone().unwrap_or_else(|| "No reason given".into())), cx)).child(unban).into_any_element()
-            })
-            .collect();
-        let empty = rows.is_empty().then(|| ui::settings_caption(if bans.is_empty() { "Nobody is banned." } else { "No bans match." }, cx));
-        vec![search.into_any_element(), ui::settings_group(plural(bans.len() as u64, "ban", "bans"), cx).child(ui::Card::new(cx).id("ss-bans").children(rows)).children(empty).into_any_element()]
     }
 
     fn ss_community_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {

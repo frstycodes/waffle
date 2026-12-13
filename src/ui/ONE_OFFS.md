@@ -164,6 +164,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/go_live.rs` — the share picker is an overlay, which only follows the app
 - `src/go_live.rs` — the share picker is an overlay, which only follows the app
 - `src/go_live.rs` — the share picker is an overlay, which only follows the app
+- `src/go_live.rs` — the share picker is an overlay, which only follows the app
 - `src/home.rs` — a DM moving between lists changes the DM list (nav) and the open DM's header (main)
 - `src/home.rs` — opening Friends or a server home changes the channel list (nav), the content (main) and the member list (panel)
 - `src/home.rs` — saved marks show in message menus (overlays, which only follow the app) and message rows
@@ -265,8 +266,8 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/server_settings/lists.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/lists.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/lists.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
-- `src/server_settings/lists.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/lists/audit_page.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/lists/bans.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/member_bulk.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/member_bulk.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/member_dates.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
@@ -952,6 +953,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/sending/reacting.rs` — one reaction request, then it ends
 - `src/server_settings/lists.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/lists.rs` — the subscription ends when the input entity it watches is dropped with the settings state
+- `src/server_settings/lists/bans.rs` — the subscription ends when the input entity it watches is dropped with the settings state
 - `src/server_settings/member_bulk.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/member_dates.rs` — the subscription ends when the input entity it watches is dropped with the settings state
 - `src/server_settings/members.rs` — holds a WeakEntity and ends when its work finishes or the update fails
