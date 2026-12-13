@@ -158,6 +158,14 @@ fn pins_parse_both_the_new_and_the_deprecated_shape() {
 }
 
 #[test]
+fn pins_page_on_from_the_last_pinned_at_while_there_are_more() {
+    let items = json!([{ "pinned_at": "2026-02-01T00:00:00+00:00" }, { "pinned_at": "2026-01-01T00:00:00+00:00" }]);
+    assert_eq!(pins_next_page(&json!({ "items": items, "has_more": true })).as_deref(), Some("2026-01-01T00:00:00+00:00"));
+    assert_eq!(pins_next_page(&json!({ "items": items, "has_more": false })), None);
+    assert_eq!(pins_next_page(&json!([])), None);
+}
+
+#[test]
 fn upload_limit_is_the_higher_of_nitro_and_boosts() {
     assert_eq!(upload_limit(0, 0), 10 << 20);
     assert_eq!(upload_limit(0, 1), 10 << 20, "boost level 1 adds nothing");

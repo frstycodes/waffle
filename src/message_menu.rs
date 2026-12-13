@@ -78,6 +78,13 @@ impl Waffle {
         if let Some(url) = message.files.first().filter(|_| message.is_voice()).map(|f| f.url.clone()) {
             out.push(item("Save File", move |_, _, cx| cx.open_url(&url)).icon(Glyph::Download).entry());
         }
+        if message.poll.as_ref().is_some_and(|p| p.can_end(facts.mine, chrono::Utc::now())) {
+            let (channel_id, id) = (message.channel_id.clone(), message.id.clone());
+            out.push(item("End Poll Now", move |this, _, cx| {
+                let (channel_id, id) = (channel_id.clone(), id.clone());
+                this.confirm("End Poll Now?", "This will close the poll immediately and reveal the results.", "Okay", move |this, _, cx| this.end_poll(channel_id.clone(), id.clone(), cx), cx);
+            }).icon(Glyph::Clock).entry());
+        }
         if cfg!(target_os = "macos") && !message.content.is_empty() {
             let text = message.content.clone();
             out.push(item("Speak Message", move |this, _, _| speak(&text, this.prefs.tts_rate)).icon(Glyph::Soundboard).entry());

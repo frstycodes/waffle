@@ -23,6 +23,8 @@ pub(crate) struct MainProfile {
     // The server whose tag you wear.
     pub tag_guild: Option<String>,
     pub avatar: AvatarChoice,
+    // The old-username badge is off your profile.
+    pub hide_legacy: bool,
 }
 
 // What Save does to your avatar. What Discord has is always `Current`.
@@ -64,6 +66,7 @@ pub(crate) enum Field {
     BannerColour,
     AboutMe,
     ServerTag,
+    LegacyUsername,
     ServerNickname,
     ServerPronouns,
 }
@@ -77,6 +80,7 @@ impl Field {
             Field::BannerColour => "Banner colour",
             Field::AboutMe => "About me",
             Field::ServerTag => "Server tag",
+            Field::LegacyUsername => "Legacy Username Badge",
             Field::ServerNickname => "Server nickname",
         }
     }
@@ -88,6 +92,8 @@ impl Field {
 pub(crate) enum Request {
     User(Value),
     Profile(Value),
+    // A change to the account's settings proto, base64.
+    Setting(String),
     ServerTag(Option<String>),
     Member { guild_id: String, body: Value },
     GuildProfile { guild_id: String, body: Value },
@@ -101,6 +107,7 @@ pub(crate) fn main_changes(saved: &MainProfile, draft: &MainProfile) -> Vec<Fiel
         (Field::BannerColour, saved.accent != draft.accent),
         (Field::AboutMe, saved.bio.trim_end() != draft.bio.trim_end()),
         (Field::ServerTag, saved.tag_guild != draft.tag_guild),
+        (Field::LegacyUsername, saved.hide_legacy != draft.hide_legacy),
     ]
     .into_iter()
     .filter_map(|(field, changed)| changed.then_some(field))
@@ -119,6 +126,7 @@ pub(crate) fn main_requests(saved: &MainProfile, draft: &MainProfile) -> Vec<Req
     let mut user = Map::new();
     let mut profile = Map::new();
     let mut tag = None;
+    let mut setting = None;
     for field in changes {
         match field {
             Field::DisplayName => {
@@ -147,6 +155,7 @@ pub(crate) fn main_requests(saved: &MainProfile, draft: &MainProfile) -> Vec<Req
                 profile.insert("accent_color".into(), json!(draft.accent));
             }
             Field::ServerTag => tag = Some(draft.tag_guild.clone()),
+            Field::LegacyUsername => setting = Some(crate::settings::proto::hide_legacy_username(draft.hide_legacy)),
             Field::ServerNickname | Field::ServerPronouns => {}
         }
     }
@@ -157,6 +166,7 @@ pub(crate) fn main_requests(saved: &MainProfile, draft: &MainProfile) -> Vec<Req
     if !profile.is_empty() {
         out.push(Request::Profile(Value::Object(profile)));
     }
+    out.extend(setting.map(Request::Setting));
     out.extend(tag.map(Request::ServerTag));
     out
 }
@@ -186,7 +196,7 @@ fn text_or_null(text: &str) -> Value {
 
 // From `GET /users/{id}/profile`.
 // Not verified: `user.primary_guild.identity_guild_id` on this endpoint's user, and `user_profile.accent_color`.
-pub(crate) fn main_from(body: &Value) -> MainProfile {
+pub(crate) fn main_from(body: &Value, hide_legacy: bool) -> MainProfile {
     let (user, profile) = (&body["user"], &body["user_profile"]);
     let guild = &user["primary_guild"];
     let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
@@ -197,7 +207,14 @@ pub(crate) fn main_from(body: &Value) -> MainProfile {
         accent: profile["accent_color"].as_u64().or(user["accent_color"].as_u64()).map(|c| c as u32),
         tag_guild: guild["identity_guild_id"].as_str().filter(|_| guild["identity_enabled"].as_bool() != Some(false)).map(str::to_owned),
         avatar: AvatarChoice::Current,
+        hide_legacy,
     }
+}
+
+// The old username the profile carries, if it has one.
+// Not verified: `legacy_username` at the top of this endpoint's body (Discord's client reads it there).
+pub(crate) fn legacy_username_from(body: &Value) -> Option<String> {
+    body["legacy_username"].as_str().filter(|n| !n.is_empty()).map(str::to_owned)
 }
 
 // From `GET /users/{id}/profile?guild_id=…`.
@@ -230,7 +247,7 @@ mod tests {
     use super::*;
 
     fn saved() -> MainProfile {
-        MainProfile { display_name: "Juno".into(), pronouns: String::new(), bio: "Plays support.".into(), accent: Some(0x3498DB), tag_guild: Some("g1".into()), avatar: AvatarChoice::Current }
+        MainProfile { display_name: "Juno".into(), pronouns: String::new(), bio: "Plays support.".into(), accent: Some(0x3498DB), tag_guild: Some("g1".into()), avatar: AvatarChoice::Current, hide_legacy: false }
     }
 
     #[test]
@@ -244,8 +261,9 @@ mod tests {
         draft.display_name = "Juniper".into();
         draft.accent = None;
         draft.avatar = AvatarChoice::Recent("a1".into());
-        assert_eq!(main_changes(&base, &draft), [Field::DisplayName, Field::Avatar, Field::BannerColour]);
-        assert_eq!(changed_names(&main_changes(&base, &draft)), "Display name, Avatar, Banner colour");
+        draft.hide_legacy = true;
+        assert_eq!(main_changes(&base, &draft), [Field::DisplayName, Field::Avatar, Field::BannerColour, Field::LegacyUsername]);
+        assert_eq!(changed_names(&main_changes(&base, &draft)), "Display name, Avatar, Banner colour, Legacy Username Badge");
         let server = ServerProfile { nick: "J".into(), pronouns: String::new() };
         assert_eq!(server_changes(&server, &ServerProfile { nick: "J".into(), pronouns: "she/her".into() }), [Field::ServerPronouns]);
     }
@@ -259,9 +277,10 @@ mod tests {
         draft.bio = "Heals.".into();
         draft.display_name = "  ".into();
         draft.avatar = AvatarChoice::Recent("a1".into());
+        draft.hide_legacy = true;
         assert_eq!(
             main_requests(&base, &draft),
-            [Request::User(json!({ "global_name": null, "avatar_id": "a1" })), Request::Profile(json!({ "bio": "Heals." })), Request::ServerTag(None)]
+            [Request::User(json!({ "global_name": null, "avatar_id": "a1" })), Request::Profile(json!({ "bio": "Heals." })), Request::Setting(crate::settings::proto::hide_legacy_username(true)), Request::ServerTag(None)]
         );
         let mut colour = base.clone();
         colour.accent = None;
@@ -278,7 +297,9 @@ mod tests {
     #[test]
     fn loads_profile_avatars_and_tags() {
         let body = json!({ "user": { "global_name": "Juno", "primary_guild": { "identity_guild_id": "g1", "identity_enabled": true } }, "user_profile": { "bio": "hi", "pronouns": "she/her", "accent_color": 255 } });
-        assert_eq!(main_from(&body), MainProfile { display_name: "Juno".into(), pronouns: "she/her".into(), bio: "hi".into(), accent: Some(255), tag_guild: Some("g1".into()), avatar: AvatarChoice::Current });
+        assert_eq!(main_from(&body, false), MainProfile { display_name: "Juno".into(), pronouns: "she/her".into(), bio: "hi".into(), accent: Some(255), tag_guild: Some("g1".into()), avatar: AvatarChoice::Current, hide_legacy: false });
+        assert_eq!(legacy_username_from(&json!({ "legacy_username": "juno#1234" })).as_deref(), Some("juno#1234"));
+        assert_eq!(legacy_username_from(&json!({ "legacy_username": "" })), None);
         let avatars = json!({ "avatars": (0..8).map(|i| json!({ "id": format!("a{i}"), "storage_hash": "h" })).collect::<Vec<_>>() });
         let recent = recent_from(&avatars, "u");
         assert_eq!(recent.len(), RECENT_AVATARS);

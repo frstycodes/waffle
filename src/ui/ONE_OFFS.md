@@ -165,6 +165,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/go_live.rs` — the share picker is an overlay, which only follows the app
 - `src/go_live.rs` — the share picker is an overlay, which only follows the app
 - `src/go_live.rs` — the share picker is an overlay, which only follows the app
+- `src/go_live.rs` — the share picker is an overlay, which only follows the app
 - `src/home.rs` — a DM moving between lists changes the DM list (nav) and the open DM's header (main)
 - `src/home.rs` — opening Friends or a server home changes the channel list (nav), the content (main) and the member list (panel)
 - `src/home.rs` — saved marks show in message menus (overlays, which only follow the app) and message rows
@@ -219,6 +220,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/navigation.rs` — the fullscreen call lays out its chat and tiles outside the columns
 - `src/navigation.rs` — the panel's width and the header's pressed Pins button change with it
 - `src/navigation.rs` — the pins panel is drawn in its cached column, which redraws only with the app
+- `src/navigation.rs` — the pins popover is drawn by the overlays, which render with the app
 - `src/overlays.rs` — closes whichever of many surfaces was open, some drawn in the columns
 - `src/overlays.rs` — the draft shows in the chat column and the closed profile card in the overlay layer
 - `src/overlays/emoji.rs` — a pick closes the picker and changes the chat's reactions, draft or poll
@@ -266,8 +268,8 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/server_settings/lists.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/lists.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/lists.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
-- `src/server_settings/lists.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/lists/audit_page.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/lists/bans.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/member_bulk.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/member_bulk.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/member_dates.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
@@ -353,6 +355,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/settings/voice_pages.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/voice_pages.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/voice_pages.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
+- `src/soundboard.rs` — the soundboard picker is drawn by the root's overlays, over every column
 - `src/soundboard.rs` — the soundboard picker is drawn by the root's overlays, over every column
 - `src/soundboard.rs` — the soundboard picker is drawn by the root's overlays, over every column
 - `src/soundboard.rs` — the soundboard picker is drawn by the root's overlays, over every column
@@ -931,6 +934,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/name_fonts.rs` — ends when the font fetcher drops its sender, and holds no view.
 - `src/navigation.rs` — one 32ms wait, then it ends
 - `src/navigation.rs` — one JUMP_FLASH timer, then it ends
+- `src/navigation.rs` — one request for a page of pins, then it ends
 - `src/navigation.rs` — one request for older messages, then it ends
 - `src/navigation.rs` — one request for the latest messages, then it ends
 - `src/navigation.rs` — one request for the messages around the target, then it ends
@@ -973,6 +977,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/sending/reacting.rs` — one reaction request, then it ends
 - `src/server_settings/lists.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/lists.rs` — the subscription ends when the input entity it watches is dropped with the settings state
+- `src/server_settings/lists/bans.rs` — the subscription ends when the input entity it watches is dropped with the settings state
 - `src/server_settings/member_bulk.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/member_dates.rs` — the subscription ends when the input entity it watches is dropped with the settings state
 - `src/server_settings/members.rs` — holds a WeakEntity and ends when its work finishes or the update fails
@@ -1004,6 +1009,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/soundboard.rs` — a one-shot timer: ends after the clip's length, or when Waffle is dropped
 - `src/soundboard.rs` — a one-shot timer: ends after the effect's life, or when Waffle is dropped
 - `src/soundboard.rs` — one clip fetch: ends when the request returns, or when Waffle is dropped
+- `src/soundboard.rs` — one fetch: ends when the request returns, or when Waffle is dropped (update fails)
 - `src/soundboard.rs` — one fetch: ends when the request returns, or when Waffle is dropped (update fails)
 - `src/soundboard.rs` — the demo loop ends when Waffle is dropped (update fails)
 - `src/soundboard.rs` — the subscription ends when the search input or Waffle is dropped
@@ -1110,12 +1116,16 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/settings/prefs.rs` — one entry per distinct emoji you have sent, a few hundred in practice
 - `src/settings/prefs.rs` — one entry per distinct emoji you have sent, a few hundred in practice, each keeping only its last FRECENCY_SAMPLES times
 - `src/settings/prefs.rs` — one entry per distinct sticker you have sent, a few dozen in practice
+- `src/settings/prefs.rs` — one entry per sound ever played, a few dozen at most
+- `src/settings/prefs.rs` — one entry per sound ever played, a few dozen at most
 - `src/settings/prefs.rs` — one entry per voice channel you turned it off in, a few dozen at most
 - `src/settings/prefs.rs` — one volume per person whose volume you moved, a few dozen at most
 - `src/settings/prefs.rs` — the posts whose bump notice you hid, a few dozen at most
 - `src/soundboard.rs` — one entry per joined server, a few dozen at most
+- `src/soundboard.rs` — one entry per server we've been in a call with, a few dozen at most
 - `src/soundboard.rs` — one id per joined server, a few dozen at most
 - `src/soundboard.rs` — the files of sounds played this session, a few dozen at most, each a few seconds long
+- `src/soundboard.rs` — the servers whose top sounds are on their way, emptied as each reply lands
 - `src/spotify/saveto.rs` — one per playlist you can edit, and the picker goes when it closes.
 - `src/ui/looping.rs` — swept above SWEEP_ABOVE entries, forgetting places not drawn for FORGET_AFTER
 - `src/video.rs` — one player per video attachment shown this session, a few hundred at most

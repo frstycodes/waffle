@@ -341,8 +341,7 @@ impl Waffle {
             .child(
                 ui::col()
                     .gap_0p5()
-                    // GAP: the engine keeps a median, not Discord's average.
-                    .child(row("Median ping", dash(format!("{} ms", stats.median_ping_ms))))
+                    .child(row("Average ping", dash(format!("{} ms", stats.average_ping_ms))))
                     .child(row("Last ping", dash(format!("{} ms", stats.ping_ms))))
                     .child(row("Outbound packet loss", dash(stats.outbound_loss_pct.map_or("—".into(), |loss| format!("{loss:.1}%")))))
                     .child(row("Server", dash(host))),

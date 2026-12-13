@@ -294,6 +294,8 @@ pub struct AccountSettings {
     pub message_requests: bool,
     // Discord's NotificationSettings.notify_friends_on_go_live; unset reads as off, as its client does.
     pub notify_friends_on_go_live: bool,
+    // PrivacySettings.hide_legacy_username: the old-username badge is off your profile.
+    pub hide_legacy_username: bool,
     // Servers whose members can't DM you, and servers that don't see your activity.
     pub restricted_guilds: Vec<String>,
     pub activity_restricted_guilds: Vec<String>,
@@ -325,6 +327,7 @@ impl Default for AccountSettings {
             dm_spam_filter: 0,
             message_requests: true,
             notify_friends_on_go_live: false,
+            hide_legacy_username: false,
             restricted_guilds: Vec::new(),
             activity_restricted_guilds: Vec::new(),
             default_guilds_activity_restricted: 0,

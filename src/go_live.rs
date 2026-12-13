@@ -156,6 +156,8 @@ pub struct SharePicker {
     icons: Vec<(i32, Arc<RenderImage>)>, // lint-allow(unbounded-growth): one per app with a shareable window, a few dozen at most, dropped with the picker
     // Whether the user has picked; the preselection lands without motion.
     picked: bool,
+    // The "Notify my friends in the server" switch; saved when you go live, as Discord does.
+    notify_friends: bool,
 }
 
 // Our Go Live as the voice panel shows it: the source's name and, for an app or window, the app's icon.
@@ -226,7 +228,7 @@ impl Waffle {
 
     pub(crate) fn empty_share_picker(&mut self, cx: &mut Context<Self>) {
         self.close_share_picker(cx);
-        self.share_picker = Some(SharePicker { tab: ShareTab::Windows, windows: None, screens: None, thumbs: Vec::new(), icons: Vec::new(), picked: false });
+        self.share_picker = Some(SharePicker { tab: ShareTab::Windows, windows: None, screens: None, thumbs: Vec::new(), icons: Vec::new(), picked: false, notify_friends: self.account_settings.notify_friends_on_go_live });
         self.share_choice = None;
         self.share_choice_label = None;
         cx.notify(); // lint-allow(global-notify): the share picker is an overlay, which only follows the app
@@ -281,6 +283,11 @@ impl Waffle {
         let Some(source) = self.share_choice.take() else { return };
         let label = self.share_choice_label.take().unwrap_or_default();
         let windows = self.share_picker.as_ref().and_then(|p| p.windows.as_ref()?.as_ref().ok().cloned()).unwrap_or_default();
+        if let Some(on) = self.share_picker.as_ref().map(|p| p.notify_friends).filter(|on| self.go_live_can_notify() && *on != self.account_settings.notify_friends_on_go_live) {
+            let before = self.account_settings.clone();
+            self.account_settings.notify_friends_on_go_live = on;
+            self.save_settings_proto(before, crate::settings::proto::notify_friends_on_go_live(on), cx);
+        }
         self.share_and_remember(source, label, &windows, cx);
     }
 
@@ -311,6 +318,7 @@ impl Waffle {
             .child(self.share_sources(picker, cx))
             .child(self.share_quality(window, cx))
             .child(self.share_audio(window, cx))
+            .children(self.go_live_can_notify().then(|| self.share_notify(picker, cx)))
             .child(self.share_footer(cx));
         let backdrop = div().id("share-backdrop").absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
             this.close_share_picker(cx);
@@ -437,6 +445,23 @@ impl Waffle {
             .child(div().flex_1().min_w_0().child(div().font_weight(FontWeight::NORMAL).text_color(palette::strong(cx)).child("Share audio")).child(ui::line(what).text_size(ui::TEXT_XS).text_color(palette::muted(cx))))
             .child(ui::Switch::new("stream-audio-switch").checked(self.prefs.stream_audio))
             .on_click(cx.listener(|this, _, _, cx| this.update_prefs(cx, |p| p.stream_audio = !p.stream_audio)))
+    }
+
+    // Whether friends hear about the stream: only in servers where Discord sends that.
+    fn share_notify(&self, picker: &SharePicker, cx: &mut Context<Self>) -> impl IntoElement {
+        ui::row()
+            .id("stream-notify")
+            .py_2p5()
+            .gap_3()
+            .cursor_pointer()
+            .child(div().flex_1().min_w_0().child(div().font_weight(FontWeight::NORMAL).text_color(palette::strong(cx)).child("Notify my friends in the server")))
+            .child(ui::Switch::new("stream-notify-switch").checked(picker.notify_friends))
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(picker) = &mut this.share_picker {
+                    picker.notify_friends = !picker.notify_friends;
+                }
+                cx.notify(); // lint-allow(global-notify): the share picker is an overlay, which only follows the app
+            }))
     }
 
     // The footer: who can watch (or the keybind), Cancel, and Go live.

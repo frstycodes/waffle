@@ -328,19 +328,21 @@ pub(super) fn demo_mod_view(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
 
 // Wren pings @Rustacean and its card is open: five of its fourteen members loaded (kiwi owns the server,
 // toma and moss boost it), the rest counted under "+9 more".
-pub(super) fn demo_role_popout(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
+// `extra` more members hold the role, enough to scroll the card.
+pub(super) fn demo_role_popout(waffle: &mut Waffle, extra: u32, cx: &mut Context<Waffle>) {
     let member = |id: &str, name: &str, roles: &[&str], boosting: bool| {
         let mut user = user(id, name);
         user.boosting_since = boosting.then(|| "2025-03-14T10:00:00+00:00".into());
         (user, roles.iter().map(|r| r.to_string()).collect())
     };
-    let members = vec![
+    let mut members = vec![
         member("4194304", "kiwi", &["r1", "r2"], false),
         member("16777216", "toma reed", &["r2"], true),
         member("12582912", "moss lantern", &["r2"], true),
         member("8388608", "Wren", &["r2"], false),
         member("31000001", "Dhalon", &["r2"], false),
     ];
+    members.extend((0..extra).map(|i| member(&format!("9{i:07}"), &format!("member {i:03}"), &["r2"], false)));
     waffle.on_event(Event::MembersChunk { guild_id: "1".into(), members, facts: Vec::new() }, cx);
     waffle.presences.update(cx, |p, cx| p.set("31000001".into(), Presence { status: Presence_::Online, ..Default::default() }, cx));
     if let Some(feed) = waffle.feeds.get_mut("general") {
@@ -350,7 +352,7 @@ pub(super) fn demo_role_popout(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
         messages.push(Message { id: "990".into(), channel_id: "general".into(), guild_id: Some("1".into()), author, roles: Some(vec!["r2".into()]), content: "<@&r2> can someone check the build".into(), timestamp: at, ..Default::default() });
         feed.messages = std::sync::Arc::new(messages);
     }
-    waffle.role_popout.seed_counts("1", [("r2".to_owned(), 14)].into());
+    waffle.role_popout.seed_counts("1", [("r2".to_owned(), 14 + extra)].into());
     waffle.open_role_popout(Some("r2".into()), demo_at(470., 300.), cx);
 }
 

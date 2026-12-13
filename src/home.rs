@@ -347,6 +347,22 @@ impl Waffle {
         self.submit(false, window, cx);
     }
 
+    /// Puts the GIF's link in the draft at the caret, set off by a space, and closes the picker without sending.
+    pub(crate) fn insert_gif_link(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.gif_picker = None;
+        self.composer.update(cx, |state, cx| {
+            let text = state.value();
+            if !text.is_empty() && !text.ends_with(' ') {
+                state.insert(" ", window, cx);
+            }
+            state.insert(url, window, cx);
+            state.focus(window, cx);
+        });
+        self.has_draft = true;
+        self.redraw(Column::Main, cx);
+        self.redraw_overlays(cx);
+    }
+
     /// The Friends row at the top of the DM list (.ch.navrow).
     pub(crate) fn friends_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let selected = self.guild_id.is_none() && self.channel.is_none() && self.requests_page.is_none();

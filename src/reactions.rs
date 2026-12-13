@@ -186,6 +186,14 @@ pub(crate) fn rail_order(reactions: &[Reaction]) -> Vec<&Reaction> {
     order
 }
 
+// Discord's cap on different emoji per message; one more is refused (error 30010).
+const REACTIONS_MAX: usize = 20;
+
+// Adding `emoji` would be the message's 21st kind. Joining a reaction already there never is.
+pub(crate) fn reaction_limit_reached(reactions: &[Reaction], emoji: &crate::discord::Emoji) -> bool {
+    reactions.len() >= REACTIONS_MAX && !reactions.iter().any(|r| r.emoji == *emoji)
+}
+
 // You first, where your Remove is; everyone else in the order they reacted.
 fn people_order<'a>(users: &'a [Reactor], me: &str) -> Vec<&'a Reactor> {
     let (mine, rest): (Vec<&Reactor>, Vec<&Reactor>) = users.iter().partition(|u| u.user.id == me);
@@ -504,6 +512,15 @@ mod tests {
 
     fn user(id: &str) -> Reactor {
         Reactor { user: crate::discord::User { id: id.into(), ..Default::default() }, ..Default::default() }
+    }
+
+    #[test]
+    fn the_twenty_first_kind_of_emoji_is_refused() {
+        let kind = |i: usize| Reaction { emoji: crate::discord::Emoji { id: None, name: format!("e{i}"), animated: false }, count: 1, me: false };
+        let full: Vec<_> = (0..REACTIONS_MAX).map(kind).collect();
+        assert!(reaction_limit_reached(&full, &kind(REACTIONS_MAX).emoji));
+        assert!(!reaction_limit_reached(&full, &kind(3).emoji));
+        assert!(!reaction_limit_reached(&full[1..], &kind(REACTIONS_MAX).emoji));
     }
 
     #[test]

@@ -333,10 +333,13 @@ impl Client {
 
     /// Newest pin first. Discord moved pins to `/messages/pins`, which wraps each as `{ pinned_at, message }`;
     /// the old `/pins` route is deprecated.
-    // ponytail: first page only (50); page with `before` = the last `pinned_at` if a channel needs more.
-    pub async fn pins(&self, channel_id: &str) -> Result<Vec<Message>, String> {
-        let body = self.run(self.request(crate::discord::Method::GET, &format!("/channels/{channel_id}/messages/pins?limit=50"))).await?;
-        Ok(parse_pins(&body))
+    /// One page of 50, older than `before` (a `pinned_at`) when given, and the `before` that fetches the next
+    /// page, None on the last.
+    pub async fn pins(&self, channel_id: &str, before: Option<&str>) -> Result<(Vec<Message>, Option<String>), String> {
+        let mut query = vec![("limit", "50")];
+        query.extend(before.map(|b| ("before", b)));
+        let body = self.run(self.request(crate::discord::Method::GET, &format!("/channels/{channel_id}/messages/pins")).query(&query)).await?;
+        Ok((parse_pins(&body), pins_next_page(&body)))
     }
 
     pub async fn edit_message(&self, channel_id: &str, id: &str, content: &str) -> Result<(), String> {

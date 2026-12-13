@@ -382,9 +382,19 @@ impl Waffle {
                         // Discord's GIF menu: Copy Link, only.
                         .on_mouse_down(gpui_kit::MouseButton::Right, cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| {
                             let link = link.clone();
-                            this.open_menu(e.position, vec![crate::menu::item("Copy Link", move |this, _, cx| this.copy_text(link.clone(), cx)).icon(Glyph::Link).entry()], cx);
+                            this.open_menu(e.position, vec![crate::menu::item("Copy Link", move |this, _, cx| {
+                                this.copy_text(link.clone(), cx);
+                                this.show_toast("Link Copied!", cx);
+                            }).icon(Glyph::Link).entry()], cx);
                         }))
-                        .on_click(cx.listener(move |this, _, window, cx| this.send_gif(url.clone(), window, cx)))
+                        // Shift keeps the link in the draft instead of sending it, as Discord does.
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if window.modifiers().shift {
+                                this.insert_gif_link(&url, window, cx);
+                            } else {
+                                this.send_gif(url.clone(), window, cx);
+                            }
+                        }))
                 }))
                 .into_any_element(),
         };
