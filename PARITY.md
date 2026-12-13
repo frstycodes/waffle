@@ -35,18 +35,18 @@ Each is under half a day. Start at the top.
 - [ ] Message hover bar quick reactions: the tooltip names the emoji and flips to remove once you've reacted
   ("Click to react with :x:" / "Click to remove :x:"), and emoji you can't use here are skipped. Ours says
   "Click to react" on all three and can offer a locked server emoji. `src/chat/attachments.rs:285`, `src/chat.rs:502`
-- [ ] End poll early: creator's End Poll, `POST /channels/{c}/polls/{m}/expire`. §1.5, `src/poll.rs`
+- [x] End poll early: creator's End Poll, `POST /channels/{c}/polls/{m}/expire`. §1.5, `src/poll.rs`
 - [ ] Emoji skin tones: the selector beside search. `src/overlays/emoji.rs:240` (GAP)
 - [ ] Code block language label above the block. §1.14, `src/chat/attachments.rs:139` (GAP)
 - [ ] Image attachments: file-size badge and hover Download button (file cards have both). `src/chat/attachments.rs:100`
 - [ ] Apps button in the composer, opening the command picker. §1.6, `src/chat/composer.rs:34`
-- [ ] GIF picker: Shift+click inserts the URL, right-click copies the link. §1.20, `src/gif.rs`
+- [x] GIF picker: Shift+click inserts the URL, right-click copies the link. §1.20, `src/gif.rs`
 - [ ] Lock on emoji you can't use in `:` autocomplete. §1.2, `src/composer_emoji.rs`
 - [ ] Sticker "Join to use" reason and hover card for other servers' stickers. §1.1, `src/stickers.rs`
 - [ ] Forward picker: grey out places you can't post in, with Discord's reason. §1.4, `src/forward.rs`
-- [ ] Reaction limit: block the 21st distinct emoji on a message. §1.11
-- [ ] Reaction picker opens beside the message, not at the pointer. `src/overlays/emoji.rs:55`
-- [ ] Pins list loads only the first 50. Page with `before`. `src/discord/client.rs:336`
+- [x] Reaction limit: block the 21st distinct emoji on a message. §1.11
+- [x] Reaction picker opens beside the message, not at the pointer. `src/overlays/emoji.rs:55`
+- [x] Pins list loads only the first 50. Page with `before`. `src/discord/client.rs:336`
 - [ ] Emoticon conversion happens silently on send; offer it inline as Discord does. §1.2, `src/emoticons.rs:36`
 
 ### Navigation, threads, DMs
@@ -55,32 +55,32 @@ Each is under half a day. Start at the top.
 - [ ] Thread menu: Mute Thread and Notification Settings are disabled; wire them to the channel versions. §2.8
 - [ ] Forum channel settings: Hide After Inactivity picker (1h, 24h, 3d, 1w). §2.9, `src/channel_settings/pages.rs:76`
 - [ ] "+" beside the Direct Messages header, opening New Message. `src/sidebar/channels.rs:158`
-- [ ] Duplicate group guard: "Confirm New Group" when a group with the same members exists. §2.3, `src/group_dm.rs:5`
+- [x] Duplicate group guard: "Confirm New Group" when a group with the same members exists. §2.3, `src/group_dm.rs:5`
 - [ ] Folder Settings: colour picker (rename works). `src/channel_menu/server.rs:337`
-- [ ] Bans page search covers only the loaded page. `src/server_settings/lists.rs:694`
+- [x] Bans page search covers only the loaded page. `src/server_settings/lists.rs:694`
 
 ### Profiles
-- [ ] Note button opens a small popover on the card, not the full profile. §3.1, `src/profile.rs:391` (GAP)
-- [ ] "Notify friends when you go live" switch: the setting is read but has no control. `src/settings/proto.rs:48`
-- [ ] Role popout and @role card stop at 100 members: virtualise and show everyone cached. `src/role_popout.rs:22` (GAP)
-- [ ] Legacy username toggle on Main Profile (`legacy_username`). `src/settings/profiles.rs`
+- [x] Note button: not a gap. Discord's opens the full profile at its Note, as ours does.
+- [x] "Notify friends when you go live" switch: the setting is read but has no control. `src/settings/proto.rs:48`
+- [x] Role popout and @role card stop at 100 members: virtualise and show everyone cached. `src/role_popout.rs:22` (GAP)
+- [x] Legacy username toggle on Main Profile (`legacy_username`). `src/settings/profiles.rs`
 - [ ] Application identities in connections (`/users/{id}/application-identities`). `src/profile/connections.rs`
 - [ ] Verified recolour and tooltip for Twitter, Bluesky and Mastodon connections. `src/profile/connections.rs:44`
 - [ ] Registered games: Edit name and Report in the More menu. `src/settings/games.rs`
 
 ### Voice and calls
 - [ ] Per-user volume goes to 200%; Discord's goes to 400% with a value readout. `src/user_menu.rs:222`
-- [ ] Push-to-talk press delay, and push-to-mute press and release delays (only PTT release exists). `src/settings/voice_pages.rs:344`
+- [x] Push-to-talk delays: not a gap. Discord has only the release delay (0 to 2000ms), which we have.
 - [ ] Call tiles tint from a hash of the user ID; Discord uses the banner colour. `src/call/tiles.rs:299`
-- [ ] Connection details: median, not average, over Discord's window. `src/call/dock.rs:312`
-- [ ] Soundboard picker: Discord's top sounds and sort by use. §4.2
+- [x] Connection details: Discord's card shows the average ping, not a median; ours now does too. `src/call/dock.rs:312`
+- [x] Soundboard picker: Discord's top sounds and sort by use. §4.2
 - [ ] Camera-on sound cue. `src/sounds.rs`
 
 ### Settings and keyboard
-- [ ] ⌘/Ctrl+, opens Settings. `src/app_keys.rs`
-- [ ] ⌘/Ctrl+B, I, U wrap the selection in bold, italic, underline. §5.6, `src/chat/composer.rs`
-- [ ] Ctrl+Alt+←/→ between servers and Ctrl+Alt+@ for mentions, beside the bindings we already have. §5.6, `src/shortcuts.rs:125`
-- [ ] Keybinds: say which action a recorded combo already belongs to. §5.6, `src/settings.rs:856`
+- [x] ⌘/Ctrl+, opens Settings. `src/app_keys.rs`
+- [x] ⌘/Ctrl+B, I, U wrap the selection in bold, italic, underline. §5.6, `src/chat/composer.rs`
+- [ ] Ctrl+Alt+←/→ between servers (⌘/Ctrl+Shift+[ ] already switch servers) and Ctrl+Alt+@ for mentions, beside the bindings we already have. §5.6, `src/shortcuts.rs:125`
+- [x] Keybinds: say which action a recorded combo already belongs to. §5.6, `src/settings.rs:856`
 
 ### Server settings
 - [ ] Rename emoji, stickers and soundboard sounds (`PATCH` each). `src/server_settings/api.rs:267`, `:282`, `:295`

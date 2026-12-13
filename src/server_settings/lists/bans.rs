@@ -8,7 +8,7 @@ use gpui_kit::{
 
 use super::super::{
     api::Call,
-    view::{failed, loading_line, plural},
+    view::{failed, loading_rows, plural},
 };
 use super::{Person, api, list, parse_ban};
 use crate::{Waffle, channel_settings::Load, ui};
@@ -38,7 +38,7 @@ impl Waffle {
         let Some(view) = self.server_settings.as_ref() else { return Vec::new() };
         let guild_id = view.guild_id.clone();
         let bans = match &view.lists.bans {
-            Load::Loading => return vec![loading_line("Loading bans…", cx)],
+            Load::Loading => return vec![loading_rows()],
             Load::Failed(e) => return vec![failed("Couldn't load bans", e, cx)],
             Load::Ready(bans) => bans.clone(),
         };
