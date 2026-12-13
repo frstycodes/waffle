@@ -219,6 +219,15 @@ impl Waffle {
         cx.notify();
     }
 
+    // ⌘, : in a call it opens on Voice & Video, as the User Settings button does; a no-op while any settings view is open.
+    pub(crate) fn open_settings_shortcut(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.me.is_none() || self.settings_open() {
+            return;
+        }
+        let page = if self.call.is_some() { Page::VoiceVideo } else { Page::Account };
+        self.open_settings(page, window, cx);
+    }
+
     fn open_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(s) = &mut self.settings {
             (s.page, s.section, s.select, s.recording, s.asking, s.camera_test) = (page, 0, None, None, None, None);
@@ -834,7 +843,7 @@ fn expander_row(id: &'static str, line: bool, title: &str, summary: &str, open: 
     ui::settings_choice(ui::Item::setting(id, line, cx), cx).child(ui::settings_text(title.to_owned(), (!open).then(|| summary.to_owned()), cx)).child(chev)
 }
 
-fn error_line(text: &'static str, cx: &App) -> Div {
+fn error_line(text: impl Into<SharedString>, cx: &App) -> Div {
     ui::row()
         .px_0p5()
         .items_start()
@@ -843,7 +852,7 @@ fn error_line(text: &'static str, cx: &App) -> Div {
         .font_weight(FontWeight::NORMAL)
         .text_color(palette::danger_ink(cx))
         .child(div().pt_px().flex_none().child(Icon::new(Glyph::WarningCircle).size(ui::ICON_SM)))
-        .child(text)
+        .child(text.into())
 }
 
 // Keycaps for a recorded binding, with the platform's own key names.

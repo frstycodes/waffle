@@ -122,7 +122,7 @@ const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: Navigation,
         label: "Navigate between servers",
-        keys: &[on("secondary+alt+up", bind::<ServerPrev>), on("secondary+alt+down", bind::<ServerNext>), also("ctrl+shift+tab", bind::<ServerPrev>), also("ctrl+tab", bind::<ServerNext>)],
+        keys: &[on("secondary+alt+up", bind::<ServerPrev>), on("secondary+alt+down", bind::<ServerNext>), also("ctrl+shift+tab", bind::<ServerPrev>), also("ctrl+tab", bind::<ServerNext>), also("secondary+shift+[", bind::<ServerPrev>), also("secondary+shift+]", bind::<ServerNext>)],
     },
     Shortcut { group: Navigation, label: "Navigate between channels", keys: &[listed("alt+up"), listed("alt+down")] },
     Shortcut { group: Navigation, label: "Navigate forward and backward in page history", keys: HISTORY },

@@ -18,6 +18,8 @@ const DM_SPAM_FILTER_V2: u64 = 27;
 // PrivacySettings.default_message_request_restricted, a google.protobuf.BoolValue.
 const DEFAULT_MESSAGE_REQUEST_RESTRICTED: u64 = 17;
 const BOOL_VALUE: u64 = 1;
+// PrivacySettings.hide_legacy_username, a google.protobuf.BoolValue.
+const HIDE_LEGACY_USERNAME: u64 = 22;
 // PrivacySettings.default_guilds_activity_restricted, enum GuildActivityStatusRestrictionDefault: OFF 0 (share
 // in all servers), ON_FOR_LARGE_GUILDS 1 (only servers of 200 or fewer), ON 2 (no servers).
 // Not verified: which of this and default_guilds_activity_restricted_v2 (29) Discord's select writes today.
@@ -47,6 +49,9 @@ impl AccountSettings {
         if let Some(Field::Bytes(notify)) = find(&bytes, &[NOTIFICATIONS, NOTIFY_FRIENDS_ON_GO_LIVE]) {
             self.notify_friends_on_go_live = matches!(find(notify, &[BOOL_VALUE]), Some(Field::Varint(1..)));
         }
+        if let Some(Field::Bytes(hidden)) = find(&bytes, &[PRIVACY, HIDE_LEGACY_USERNAME]) {
+            self.hide_legacy_username = matches!(find(hidden, &[BOOL_VALUE]), Some(Field::Varint(1..)));
+        }
         if let Some(Field::Bytes(quiet)) = find(&bytes, &[NOTIFICATIONS, QUIET_MODE]) {
             self.quiet_mode = matches!(find(quiet, &[BOOL_VALUE]), Some(Field::Varint(1..)));
         }
@@ -65,6 +70,14 @@ pub fn spam_filter(value: u8) -> String {
 pub fn message_requests(on: bool) -> String {
     let restricted = message(DEFAULT_MESSAGE_REQUEST_RESTRICTED, &varint_field(BOOL_VALUE, (!on).into()));
     STANDARD.encode(message(PRIVACY, &restricted))
+}
+
+pub fn notify_friends_on_go_live(on: bool) -> String {
+    STANDARD.encode(message(NOTIFICATIONS, &message(NOTIFY_FRIENDS_ON_GO_LIVE, &varint_field(BOOL_VALUE, on.into()))))
+}
+
+pub fn hide_legacy_username(hide: bool) -> String {
+    STANDARD.encode(message(PRIVACY, &message(HIDE_LEGACY_USERNAME, &varint_field(BOOL_VALUE, hide.into()))))
 }
 
 pub fn guild_activity_default(level: u8) -> String {
@@ -171,6 +184,16 @@ mod tests {
         assert!(read(&message_requests(true)).message_requests);
         assert_eq!(read(&guild_activity_default(1)).default_guilds_activity_restricted, 1);
         assert_eq!(read(&guild_activity_default(9)).default_guilds_activity_restricted, 2);
+    }
+
+    #[test]
+    fn go_live_and_legacy_username_round_trip() {
+        assert!(read(&notify_friends_on_go_live(true)).notify_friends_on_go_live);
+        assert!(!read(&notify_friends_on_go_live(false)).notify_friends_on_go_live);
+        assert!(read(&hide_legacy_username(true)).hide_legacy_username);
+        assert!(!read(&hide_legacy_username(false)).hide_legacy_username);
+        // notifications (7) { notify_friends_on_go_live (2) { value (1) = true } }
+        assert_eq!(STANDARD.decode(notify_friends_on_go_live(true)).unwrap(), [0x3a, 4, 0x12, 2, 0x08, 1]);
     }
 
     #[test]

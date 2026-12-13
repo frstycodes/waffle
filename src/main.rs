@@ -843,6 +843,7 @@ pub struct Waffle {
     guard: chat_guard::GuardClock,
     // The header pin button's centre, where Pinned Messages opens from wherever it's asked for.
     pins_list: ListState,
+    pins_page: navigation::PinsPage,
     pip: pip::Pip,
     copied: Option<String>,
     focus: FocusHandle,

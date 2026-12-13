@@ -26,6 +26,7 @@ use crate::{
 };
 
 mod picker;
+mod ranking;
 
 use self::picker::*;
 
@@ -41,7 +42,6 @@ const TOOL_SIZE: f32 = 22.;
 const DEMO_AT: f32 = 640.;
 
 const FAVORITES_LIMIT: usize = 250;
-const FREQUENT_COUNT: usize = 6;
 const PICKER_SIZE: (f32, f32) = (452., 420.);
 // The tile burst (design §3): six copies, 90ms apart, each rising 220px over 1.8s.
 // The playing label and the soundboard ring stay at least this long, past a short effect.
@@ -63,6 +63,11 @@ pub struct Soundboard {
     defaults_requested: bool,
     // lint-allow(unbounded-growth): one id per joined server, a few dozen at most
     requested: HashSet<String>,
+    // The server's top sounds by call server, and when each was fetched; a day old is asked for again.
+    // lint-allow(unbounded-growth): one entry per server we've been in a call with, a few dozen at most
+    top: HashMap<String, (Vec<String>, Instant)>,
+    // lint-allow(unbounded-growth): the servers whose top sounds are on their way, emptied as each reply lands
+    top_fetching: HashSet<String>,
     // lint-allow(unbounded-growth): the files of sounds played this session, a few dozen at most, each a few seconds long
     clips: HashMap<String, Clip>,
     // Sound id to when it stops playing.
@@ -128,6 +133,8 @@ impl Soundboard {
             defaults: Vec::new(),
             defaults_requested: false,
             requested: HashSet::new(),
+            top: HashMap::new(),
+            top_fetching: HashSet::new(),
             clips: HashMap::new(),
             playing: HashMap::new(),
             effects: Vec::new(),
@@ -307,7 +314,30 @@ impl Waffle {
             state.focus(window, cx);
         });
         self.fetch_soundboard(cx);
+        self.fetch_top_sounds(cx);
         cx.notify(); // lint-allow(global-notify): the soundboard picker is drawn by the root's overlays, over every column
+    }
+
+    // The call server's top sounds, as Discord's picker leads with: asked for when the picker opens, then
+    // kept a day. A failed ask leaves the section out until the next open.
+    fn fetch_top_sounds(&mut self, cx: &mut Context<Self>) {
+        let (Some(client), Some(guild_id)) = (self.client.clone(), self.call.as_ref().and_then(|c| c.guild_id.clone())) else { return };
+        let fresh = self.soundboard.top.get(&guild_id).is_some_and(|(_, at)| at.elapsed() < ranking::TOP_TTL);
+        if fresh || !self.soundboard.top_fetching.insert(guild_id.clone()) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let reply = client.call(crate::discord::Method::GET, format!("/guilds/{guild_id}/top-soundboard-sounds"), None).await;
+            this.update(cx, |this, cx| {
+                this.soundboard.top_fetching.remove(&guild_id);
+                if let Ok(reply) = reply {
+                    this.soundboard.top.insert(guild_id, (ranking::top_sound_ids(&reply), Instant::now()));
+                    cx.notify(); // lint-allow(global-notify): the soundboard picker is drawn by the root's overlays, over every column
+                }
+            })
+            .ok();
+        })
+        .detach(); // lint-allow(detached-task): one fetch: ends when the request returns, or when Waffle is dropped (update fails)
     }
 
     // Click: plays to everyone in the call, here at once (Discord doesn't wait for its echo), then tells Discord.
@@ -320,10 +350,7 @@ impl Waffle {
         self.play_clip(format!("{me}-{}", sound.id), sound.id.clone(), self.sound_gain(sound.volume), Some(channel_id.clone()), cx);
         self.add_tile_effect(me, sound.emoji.clone(), Family::random(), Some(sound.name.clone()), cx);
         let id = sound.id.clone();
-        self.update_prefs(cx, |p| match p.soundboard_uses.iter_mut().find(|(s, _)| *s == id) {
-            Some((_, n)) => *n += 1,
-            None => p.soundboard_uses.push((id, 1)),
-        });
+        self.update_prefs(cx, |p| ranking::record_play(p, &id, ranking::now_ms()));
         let Some(client) = self.client.clone() else { return };
         let key = self.soundboard.next_id();
         // A failed play is silent, as Discord's: it has no error UI for it.
@@ -535,7 +562,11 @@ pub fn demo(waffle: &mut Waffle, open: bool, window: &mut Window, cx: &mut Conte
     board.defaults = vec![sound("1", "0", "quack", "🦆"), sound("2", "0", "airhorn", "🔊"), sound("3", "0", "cricket", "🦗"), sound("4", "0", "golf clap", "👏"), sound("5", "0", "sad horn", "👻"), sound("6", "0", "ba dum tss", "🥁")];
     board.defaults_requested = true;
     waffle.prefs.soundboard_favorites = vec!["1".into(), "6".into()];
-    waffle.prefs.soundboard_uses = vec![("101".into(), 9), ("103".into(), 4)];
+    for (id, plays) in [("101", 9), ("103", 4)] {
+        for _ in 0..plays {
+            ranking::record_play(&mut waffle.prefs, id, ranking::now_ms());
+        }
+    }
     waffle.soundboard.playing.insert("1".into(), Instant::now() + Duration::from_secs(3600));
     if open {
         waffle.soundboard.picker = Some(Picker { from: Some(CALL_CONTROL), at: point(px(DEMO_AT), px(DEMO_AT)), volume_open: false, over_limit: false, scroll: ScrollHandle::new() });

@@ -24,6 +24,17 @@ pub const SHARE_KEYS: &str = if cfg!(target_os = "macos") { "shift+cmd+l" } else
 // Toggle Overlay's default, Discord's Shift + `.
 pub const OVERLAY_KEYS: &str = "shift+`";
 
+// The action of another row bound to the same keys, whatever order they were pressed in.
+pub fn clashing_action(keybinds: &[Keybind], index: usize) -> Option<Action> {
+    fn chord(bind: &Keybind) -> Option<Vec<&str>> {
+        let mut keys: Vec<&str> = bind.keys.as_deref()?.split('+').collect();
+        keys.sort_unstable();
+        Some(keys)
+    }
+    let mine = chord(keybinds.get(index)?)?;
+    keybinds.iter().enumerate().filter(|(i, _)| *i != index).find(|(_, other)| chord(other).as_ref() == Some(&mine)).map(|(_, other)| other.action)
+}
+
 impl Action {
     pub const ALL: [Action; 10] = [
         Action::Unassigned,
@@ -381,6 +392,15 @@ mod tests {
         h.update(vec!["`"]);
         h.bind(&[]);
         assert_eq!(h.update(vec![]), vec![(Action::PushToTalk, false)]);
+    }
+
+    #[test]
+    fn names_the_action_a_chord_already_belongs_to() {
+        let bind = |action, keys: Option<&str>| Keybind { action, keys: keys.map(str::to_owned) };
+        let binds = [bind(Action::ToggleMute, Some("shift+cmd+m")), bind(Action::ToggleDeafen, Some("cmd+m+shift")), bind(Action::Disconnect, Some("cmd+m")), bind(Action::Unassigned, None)];
+        assert_eq!(clashing_action(&binds, 1), Some(Action::ToggleMute));
+        assert_eq!(clashing_action(&binds, 2), None);
+        assert_eq!(clashing_action(&binds, 3), None);
     }
 
     #[test]
