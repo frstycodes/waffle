@@ -142,6 +142,8 @@ pub struct Stats {
     pub ping_ms: u32,
     // The median of the kept pings: one slow heartbeat can't make the whole call read as poor.
     pub median_ping_ms: u32,
+    // The mean of the kept pings, which the connection card shows as Discord's "Average ping".
+    pub average_ping_ms: u32,
     pub last_pings: Vec<u32>,
     // How much of our audio the server says it lost, averaged over the last LOSS_WINDOW of reports;
     // None until it has reported.
@@ -938,6 +940,9 @@ mod tests {
         assert_eq!(median([40, 300, 45, 50].into_iter()), 47, "two middles average; one spike doesn't move it");
         assert_eq!(median([40, 300, 45].into_iter()), 45);
         assert_eq!(median(std::iter::empty()), 0);
+        assert_eq!(mean([40, 300, 45, 50].into_iter()), 109, "the mean follows a spike; the median doesn't");
+        assert_eq!(mean([40, 45].into_iter()), 43, "rounded to a whole ms like toFixed(0)");
+        assert_eq!(mean(std::iter::empty()), 0);
         let mut window = LossWindow::default();
         assert_eq!(window.push(None), None, "unknown until the server reports");
         assert_eq!(window.push(Some(4.0)), Some(4.0));
@@ -1152,8 +1157,8 @@ mod tests {
         let mut pings = Pings::default();
         let now = chrono::Utc::now().timestamp_millis();
         (0..25).for_each(|_| pings.record(now - 40));
-        let (last, avg, all) = pings.stats();
-        assert!((40..60).contains(&last) && (40..60).contains(&avg), "{last} {avg}");
+        let (last, median, average, all) = pings.stats();
+        assert!((40..60).contains(&last) && (40..60).contains(&median) && (40..60).contains(&average), "{last} {median} {average}");
         assert_eq!(all.len(), PINGS_KEPT);
     }
 }

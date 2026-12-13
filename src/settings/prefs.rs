@@ -148,7 +148,11 @@ pub struct Prefs {
     // Soundboard favorites by sound id, oldest first, and how often we've played each sound. Discord syncs
     // both in its frecency settings; Waffle keeps them here.
     pub soundboard_favorites: Vec<String>,
+    // lint-allow(unbounded-growth): one entry per sound ever played, a few dozen at most
     pub soundboard_uses: Vec<(String, u32)>,
+    // When we last played each sound (unix ms, the latest ten, oldest first): what its frecency weighs.
+    // lint-allow(unbounded-growth): one entry per sound ever played, a few dozen at most
+    pub soundboard_recent: Vec<(String, Vec<u64>)>,
     // Voice channels where our own Go Live's preview is hidden (Discord's per-channel "Hide Preview").
     pub hidden_self_streams: Vec<String>,
     // Registered games: ids not to detect, programs added as games, and every game seen here.
@@ -273,6 +277,7 @@ impl Default for Prefs {
             soundboard_volume: 100.,
             soundboard_favorites: Vec::new(),
             soundboard_uses: Vec::new(),
+            soundboard_recent: Vec::new(),
             hidden_self_streams: Vec::new(),
             games_off: Vec::new(),
             folded_threads: Vec::new(),

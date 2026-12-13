@@ -356,6 +356,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/soundboard.rs` — the soundboard picker is drawn by the root's overlays, over every column
 - `src/soundboard.rs` — the soundboard picker is drawn by the root's overlays, over every column
 - `src/soundboard.rs` — the soundboard picker is drawn by the root's overlays, over every column
+- `src/soundboard.rs` — the soundboard picker is drawn by the root's overlays, over every column
 - `src/soundboard.rs` — the soundboard's playing sounds and tile effects draw on the call tiles and in its picker
 - `src/soundboard.rs` — the soundboard's playing sounds and tile effects draw on the call tiles and in its picker
 - `src/soundboard.rs` — the soundboard's playing sounds and tile effects draw on the call tiles and in its picker
@@ -983,6 +984,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/soundboard.rs` — a one-shot timer: ends after the effect's life, or when Waffle is dropped
 - `src/soundboard.rs` — one clip fetch: ends when the request returns, or when Waffle is dropped
 - `src/soundboard.rs` — one fetch: ends when the request returns, or when Waffle is dropped (update fails)
+- `src/soundboard.rs` — one fetch: ends when the request returns, or when Waffle is dropped (update fails)
 - `src/soundboard.rs` — the demo loop ends when Waffle is dropped (update fails)
 - `src/soundboard.rs` — the subscription ends when the search input or Waffle is dropped
 - `src/startup.rs` — an app-lifetime sweep owned by the process, not a view
@@ -1087,12 +1089,16 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/settings/prefs.rs` — one entry per distinct emoji you have sent, a few hundred in practice
 - `src/settings/prefs.rs` — one entry per distinct emoji you have sent, a few hundred in practice, each keeping only its last FRECENCY_SAMPLES times
 - `src/settings/prefs.rs` — one entry per distinct sticker you have sent, a few dozen in practice
+- `src/settings/prefs.rs` — one entry per sound ever played, a few dozen at most
+- `src/settings/prefs.rs` — one entry per sound ever played, a few dozen at most
 - `src/settings/prefs.rs` — one entry per voice channel you turned it off in, a few dozen at most
 - `src/settings/prefs.rs` — one volume per person whose volume you moved, a few dozen at most
 - `src/settings/prefs.rs` — the posts whose bump notice you hid, a few dozen at most
 - `src/soundboard.rs` — one entry per joined server, a few dozen at most
+- `src/soundboard.rs` — one entry per server we've been in a call with, a few dozen at most
 - `src/soundboard.rs` — one id per joined server, a few dozen at most
 - `src/soundboard.rs` — the files of sounds played this session, a few dozen at most, each a few seconds long
+- `src/soundboard.rs` — the servers whose top sounds are on their way, emptied as each reply lands
 - `src/ui/looping.rs` — swept above SWEEP_ABOVE entries, forgetting places not drawn for FORGET_AFTER
 - `src/video.rs` — one player per video attachment shown this session, a few hundred at most
 - `src/voice/gpu_frames.rs` — keyed by capture texture, cleared past a handful (the frame pool reuses two or three)
