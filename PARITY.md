@@ -40,7 +40,6 @@ Each is under half a day. Start at the top.
 - [ ] Code block language label above the block. §1.14, `src/chat/attachments.rs:139` (GAP)
 - [ ] Image attachments: file-size badge and hover Download button (file cards have both). `src/chat/attachments.rs:100`
 - [ ] Apps button in the composer, opening the command picker. §1.6, `src/chat/composer.rs:34`
-- [ ] Gift button in the composer (disabled, since Waffle can't buy). `src/components.rs:639`
 - [ ] GIF picker: Shift+click inserts the URL, right-click copies the link. §1.20, `src/gif.rs`
 - [ ] Lock on emoji you can't use in `:` autocomplete. §1.2, `src/composer_emoji.rs`
 - [ ] Sticker "Join to use" reason and hover card for other servers' stickers. §1.1, `src/stickers.rs`
@@ -55,7 +54,6 @@ Each is under half a day. Start at the top.
   `auto_archive_duration`). §2.8, `src/channel_menu/thread.rs`
 - [ ] Thread menu: Mute Thread and Notification Settings are disabled; wire them to the channel versions. §2.8
 - [ ] Forum channel settings: Hide After Inactivity picker (1h, 24h, 3d, 1w). §2.9, `src/channel_settings/pages.rs:76`
-- [ ] Back and Forward buttons in the title bar (mouse buttons and ⌘[ ⌘] already work). §2.1, `src/layout.rs`
 - [ ] "+" beside the Direct Messages header, opening New Message. `src/sidebar/channels.rs:158`
 - [ ] Duplicate group guard: "Confirm New Group" when a group with the same members exists. §2.3, `src/group_dm.rs:5`
 - [ ] Folder Settings: colour picker (rename works). `src/channel_menu/server.rs:337`
@@ -83,7 +81,6 @@ Each is under half a day. Start at the top.
 - [ ] ⌘/Ctrl+B, I, U wrap the selection in bold, italic, underline. §5.6, `src/chat/composer.rs`
 - [ ] Ctrl+Alt+←/→ between servers and Ctrl+Alt+@ for mentions, beside the bindings we already have. §5.6, `src/shortcuts.rs:125`
 - [ ] Keybinds: say which action a recorded combo already belongs to. §5.6, `src/settings.rs:856`
-- [ ] Title bar Help button (⌘/Ctrl+Shift+H works). `src/shortcuts.rs:172`
 
 ### Server settings
 - [ ] Rename emoji, stickers and soundboard sounds (`PATCH` each). `src/server_settings/api.rs:267`, `:282`, `:295`
@@ -184,7 +181,11 @@ These are deliberate. Change them only on purpose.
   delete account. `src/settings/registry.rs:140`
 - **Server settings link out** for server tag, rules screening, onboarding editing, insights and vanity URL: their
   routes are undocumented or closed to user accounts.
-- **Nothing can be bought**: Nitro, Shop, boosts and gifts.
+- **Nothing can be bought**: Nitro, Shop, boosts and gifts, so the composer has no Gift button.
+- **No Back and Forward buttons**, in the title bar or anywhere else. History is the mouse's side buttons and
+  ⌘[ ⌘] only. §2.1
+- **No buttons in the title bar.** It is a slim strip only where the traffic lights show, carrying the server's
+  name. Help is ⌘/Ctrl+Shift+H.
 
 ## 5. Built but not verified
 
