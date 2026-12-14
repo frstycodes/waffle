@@ -85,6 +85,25 @@ pub fn sync_sidebar_material(window: &mut gpui_kit::Window, width: f32, dark: bo
     apply(window, if on { backdrop } else { Backdrop::None }, width * window.zoom(), dark);
 }
 
+// The window's own ground under the chrome: `solid` without the material. Over AppKit's glass, clear across the
+// sidebar and rising to the solid chrome colour toward the right, so the headers and panels read calmer than the
+// sidebar; Mica is already calm, so Windows keeps it bare.
+pub fn window_ground(sidebar_width: f32, window_width: f32, solid: gpui_kit::Hsla, cx: &gpui_kit::App) -> gpui_kit::Background {
+    use gpui_kit::{linear_color_stop, linear_gradient};
+    if !active() {
+        return solid.into();
+    }
+    if cfg!(target_os = "windows") {
+        return gpui_kit::transparent_black().into();
+    }
+    let chrome = crate::palette::surface(crate::palette::Level::Sidebar, cx);
+    let start = (sidebar_width / window_width.max(1.)).clamp(0., 1.);
+    linear_gradient(90., linear_color_stop(chrome.opacity(0.), start), linear_color_stop(chrome.opacity(RIGHT_WASH), 1.))
+}
+
+// How much of the solid chrome colour lies over the glass at the window's right edge.
+const RIGHT_WASH: f32 = 0.6;
+
 pub fn sidebar_fill(cx: &gpui_kit::App) -> gpui_kit::Hsla {
     behind_sidebar(crate::palette::surface(crate::palette::Level::Sidebar, cx))
 }
@@ -166,9 +185,9 @@ fn supported() -> bool {
     objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion().majorVersion >= 27
 }
 
-// AppKit's own sidebar: an NSSplitViewController whose sidebar item is pinned to the rail and channel
-// list's width, under GPUI's view, so the system draws the sidebar background (its glass, tinted by the
-// wallpaper and not the windows behind). Claude's desktop app does the same. Made on first use and taken
+// AppKit's own sidebar: an NSSplitViewController under GPUI's view whose sidebar item spans the window, so the
+// system draws its glass (tinted by the wallpaper and not the windows behind) under the headers and panels too,
+// one surface as Mica is on Windows. Its minimum is the rail and channel list's width. Made on first use and taken
 // out of the window while off: even hidden, it sends clicks on full screen's traffic lights to the content
 // under them. One main window, so one split view.
 #[cfg(target_os = "macos")]
@@ -245,6 +264,8 @@ fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, width: f32, dark: bo
         let rest: *mut AnyObject = msg_send![class(c"NSSplitViewItem"), splitViewItemWithViewController: pane(bounds)];
         let _: () = msg_send![split, addSplitViewItem: sidebar];
         let _: () = msg_send![split, addSplitViewItem: rest];
+        // The other pane held at nothing, so the sidebar's glass fills the window.
+        let _: () = msg_send![rest, setMaximumThickness: 0f64];
         pin(sidebar, width);
         let view: *mut AnyObject = msg_send![split, view];
         let _: () = msg_send![view, setFrame: bounds];
@@ -297,13 +318,17 @@ fn match_theme(window: &gpui_kit::Window, dark: bool) {
     }
 }
 
+// The sidebar item at least `width` and free to grow across the window; never pinned to the window's width,
+// which would stop the window shrinking.
 #[cfg(target_os = "macos")]
 fn pin(item: *mut objc2::runtime::AnyObject, width: f32) {
     use objc2::msg_send;
+    // NSSplitViewItemUnspecifiedDimension.
+    const UNSPECIFIED: f64 = -1.;
     // SAFETY: a live NSSplitViewItem, on the main thread.
     unsafe {
         let _: () = msg_send![item, setMinimumThickness: width as f64];
-        let _: () = msg_send![item, setMaximumThickness: width as f64];
+        let _: () = msg_send![item, setMaximumThickness: UNSPECIFIED];
     }
 }
 
