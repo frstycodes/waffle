@@ -12,6 +12,7 @@ use crate::{
     discord::{ChannelKind, Message, Relation, Status},
 };
 
+mod alerts;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
