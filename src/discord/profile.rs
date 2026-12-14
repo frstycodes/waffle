@@ -70,6 +70,8 @@ pub struct Connection {
     pub id: String,
     pub name: String,
     pub verified: bool,
+    // `metadata.twitter_verified` == "1": X's own blue check, which Discord shows on its own seal.
+    pub twitter_verified: bool,
 }
 
 // A profile frame: art drawn around the card, authored on a card `inner_width` wide (Discord's 1200) and scaled to

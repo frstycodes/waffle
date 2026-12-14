@@ -4,6 +4,9 @@ use gpui_kit::{FontWeight, Hsla, Stateful, svg};
 use super::*;
 use crate::{discord::Connection, ui::RADIUS_SM};
 
+// The blue check Discord draws on a verified X account.
+const TWITTER_BLUE: u32 = 0x1D9BF0;
+
 // The full profile's accounts as wrapping chips.
 pub(super) fn connection_list(list: &[Connection], ink: Ink, cx: &App) -> Option<Div> {
     if list.is_empty() {
@@ -25,6 +28,10 @@ fn connection_chip(i: usize, c: &Connection, ink: Ink, cx: &App) -> Stateful<Div
     let name = if c.name.is_empty() { platform.to_owned() } else { c.name.clone() };
     // The seal takes the info ink on the plain card; on a themed one, the card's own ink reads better.
     let seal = if ink.border.is_some() { ink.strong } else { palette::info_ink(cx) };
+    let (seal, seal_tip) = match c.twitter_verified {
+        true => (palette::data_color(TWITTER_BLUE), "Verified on Twitter"),
+        false => (seal, "Verified Connection"),
+    };
     let hover = ink.strong.opacity(0.16);
     // lint-allow(custom-button): ui::Toggle is a palette-toned filter that toggles; this one wears the card's themed ink and opens the account.
     ui::row()
@@ -41,7 +48,7 @@ fn connection_chip(i: usize, c: &Connection, ink: Ink, cx: &App) -> Stateful<Div
         .text_color(ink.strong)
         .child(brand_tile(&c.kind, platform, color))
         .child(ui::line(name))
-        .when(c.verified, |d| d.child(Icon::new(Glyph::CheckCircle).size(ui::ICON_SM).flex_none().text_color(seal)))
+        .when(c.verified, |d| d.child(ui::row().id(("profile-connection-seal", i)).flex_none().child(Icon::new(Glyph::CheckCircle).size(ui::ICON_SM).text_color(seal)).tooltip(move |window, cx| ui::Tooltip::new(seal_tip).build(window, cx))))
         .tooltip(move |window, cx| ui::Tooltip::new(tip.clone()).build(window, cx))
         .when_some(url, |d, url| d.cursor_pointer().hover(move |s| s.bg(hover)).child(Icon::new(Glyph::Open).size(ui::ICON_SM).flex_none().text_color(ink.muted)).on_click(move |_, _, cx| cx.open_url(&url)))
 }
