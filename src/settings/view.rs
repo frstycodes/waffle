@@ -6,7 +6,7 @@ use gpui_kit::{AnyElement, App, Context, InteractiveElement, IntoElement, KeyDow
 use serde_json::json;
 
 use super::{
-    RoleStyle, Section, Spoilers,
+    ReactionNotifications, RoleStyle, Section, Spoilers,
     registry::{self, Choice, Control, Setting, Toggle},
 };
 use crate::{
@@ -85,6 +85,9 @@ impl Waffle {
         match toggle {
             Toggle::DesktopNotifications => self.prefs.desktop_notifications,
             Toggle::DockBadge => self.prefs.dock_badge,
+            Toggle::FriendOnlineNotifications => self.prefs.friend_online_notifications,
+            Toggle::OpenAtLogin => self.prefs.open_at_login,
+            Toggle::StartMinimized => self.prefs.start_minimized,
             Toggle::Clock24 => self.prefs.clock_24h,
             Toggle::ImageDescriptions => self.prefs.show_image_descriptions,
             Toggle::AutoDownloadUpdates => self.prefs.auto_download_updates,
@@ -125,6 +128,7 @@ impl Waffle {
     pub(super) fn toggle_blocked(&self, toggle: Toggle) -> Option<&'static str> {
         match toggle {
             Toggle::CompactAvatars if !self.account_settings.message_display_compact => Some("To hide avatars, go to Accessibility and select Compact under Chat message display."),
+            Toggle::StartMinimized if !self.prefs.open_at_login => Some("Turn on Open Waffle first"),
             Toggle::ReduceMotion if self.prefs.reduce_motion_sync => Some("Following your computer's setting"),
             Toggle::GifAutoPlay | Toggle::AnimateEmoji if self.prefs.reduces_motion() => Some("This setting has been automatically disabled because of your reduced motion setting."),
             _ => None,
@@ -140,6 +144,14 @@ impl Waffle {
             Toggle::DockBadge => {
                 self.update_prefs(cx, |p| p.dock_badge = on);
                 return self.update_badge();
+            }
+            Toggle::FriendOnlineNotifications => return self.update_prefs(cx, |p| p.friend_online_notifications = on),
+            Toggle::OpenAtLogin | Toggle::StartMinimized => {
+                self.update_prefs(cx, |p| match toggle {
+                    Toggle::OpenAtLogin => p.open_at_login = on,
+                    _ => p.start_minimized = on,
+                });
+                return crate::autostart::apply(self.prefs.open_at_login, self.prefs.start_minimized);
             }
             Toggle::Clock24 => return self.update_prefs(cx, |p| p.clock_24h = on),
             Toggle::ImageDescriptions => {
@@ -241,6 +253,7 @@ impl Waffle {
         match choice {
             Choice::DmFilter => self.account_settings.explicit_content_filter,
             Choice::Spoilers => self.prefs.spoilers as u8,
+            Choice::ReactionNotifications => self.prefs.reaction_notifications as u8,
             Choice::RoleStyle => self.prefs.role_style as u8,
             Choice::StickerAnimation => self.account_settings.animate_stickers,
             // GAP: unset, Discord derives the filter from age and the explicit-content setting; we show its usual result.
@@ -263,6 +276,10 @@ impl Waffle {
             Choice::Spoilers => {
                 let spoilers = [Spoilers::OnClick, Spoilers::IfModerator, Spoilers::Always][value.min(2) as usize];
                 return self.update_prefs(cx, |p| p.spoilers = spoilers);
+            }
+            Choice::ReactionNotifications => {
+                let mode = [ReactionNotifications::Everywhere, ReactionNotifications::DmsOnly, ReactionNotifications::Never][value.min(2) as usize];
+                return self.update_prefs(cx, |p| p.reaction_notifications = mode);
             }
             Choice::RoleStyle => {
                 let style = [RoleStyle::InNames, RoleStyle::NextToNames, RoleStyle::Hidden][value.min(2) as usize];

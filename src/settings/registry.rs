@@ -44,6 +44,9 @@ pub enum Control {
 pub enum Toggle {
     DesktopNotifications,
     DockBadge,
+    FriendOnlineNotifications,
+    OpenAtLogin,
+    StartMinimized,
     Clock24,
     ImageDescriptions,
     AutoDownloadUpdates,
@@ -82,6 +85,7 @@ pub enum Toggle {
 pub enum Choice {
     DmFilter,
     Spoilers,
+    ReactionNotifications,
     RoleStyle,
     StickerAnimation,
     SpamFilter,
@@ -99,6 +103,7 @@ impl Choice {
                 (0, "Don't filter direct messages", None),
             ],
             Choice::Spoilers => &[(0, "On click", None), (1, "On servers I moderate", None), (2, "Always", None)],
+            Choice::ReactionNotifications => &[(0, "Everywhere", None), (1, "Only in DMs", None), (2, "Never", None)],
             Choice::RoleStyle => &[(0, "In names", None), (1, "Next to names", None), (2, "Don't show role colors", None)],
             Choice::StickerAnimation => &[
                 (0, "Always animate", None),
@@ -222,6 +227,8 @@ pub static SETTINGS: &[Setting] = &[
     // Notifications
     s("desktop-notifications", Notifications, "Desktop", "Desktop notifications", Some("For DMs, mentions and what your server settings ask for"), &["alerts", "banner", "popup", "toast", "notify"], Switch(Toggle::DesktopNotifications)),
     s("dock-badge", Notifications, "Desktop", "Unread badge on the Dock icon", Some("Counts unread mentions and DMs"), &["badge", "count", "dock", "mentions", "unread"], Switch(Toggle::DockBadge)),
+    s("friend-online-notifications", Notifications, "Desktop", "Friend online notifications", Some("When a friend comes online"), &["friend", "online", "presence", "status", "notify"], Switch(Toggle::FriendOnlineNotifications)),
+    s("reaction-notifications", Notifications, "Reactions", "Notify me about reactions to my messages", Some("A desktop notification when someone reacts to a message you sent"), &["reaction", "react", "emoji", "notify"], Control::Choice(Choice::ReactionNotifications)),
     s("message-sounds", Notifications, "Sounds", "Message and mention sounds", None, &["sound", "ding", "ping", "audio"], Custom),
     // Keybinds
     s("keybinds", Keybinds, "Your keybinds", "Your keybinds", Some("Shortcuts that work while another app is in front"), &["shortcut", "hotkey", "global", "push to talk key"], Custom),
@@ -229,6 +236,8 @@ pub static SETTINGS: &[Setting] = &[
     // Advanced
     s("developer-mode", Advanced, "Developer", "Developer mode", Some("Adds Copy ID to the menus of servers, channels, people and messages"), &["copy id", "developer", "debug", "ids"], Switch(Toggle::DeveloperMode)),
     s("show-fps", Advanced, "Developer", "Show framerate counter", Some("A readout of how many frames the app draws each second; it keeps the window drawing while it is on."), &["fps", "frame rate", "framerate", "performance", "debug", "counter"], Switch(Toggle::ShowFps)),
+    s("open-at-login", Advanced, "System", "Open Waffle", Some("Open Waffle when you log in to your computer"), &["startup", "login", "boot", "autostart", "launch"], Switch(Toggle::OpenAtLogin)),
+    s("start-minimized", Advanced, "System", "Start minimized", Some("Open Waffle in the background when it starts at login"), &["startup", "login", "minimised", "background", "hidden"], Switch(Toggle::StartMinimized)),
     // Listed while Developer mode is on.
     s("crash-logs", Advanced, "Crash logs", "Crash logs", Some("Save a crash report to attach to a bug"), &["crash", "log", "report", "bug", "debug", "panic"], Custom),
     // Experiments: changes on trial, listed while Developer mode is on and removed once they're the default.

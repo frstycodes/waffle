@@ -36,6 +36,15 @@ pub enum Spoilers {
     Always,
 }
 
+// Who reacting to your message gets you a desktop notification.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum ReactionNotifications {
+    Everywhere,
+    DmsOnly,
+    #[default]
+    Never,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum InputProfile {
     VoiceIsolation,
@@ -191,6 +200,11 @@ pub struct Prefs {
     pub account: Option<String>,
     pub desktop_notifications: bool,
     pub dock_badge: bool,
+    pub reaction_notifications: ReactionNotifications,
+    pub friend_online_notifications: bool,
+    // The login item (autostart.rs); the file or registry value is rewritten on every change.
+    pub open_at_login: bool,
+    pub start_minimized: bool,
     pub clock_24h: bool,
     // Discord keeps this in its protobuf settings (textAndImages.viewImageDescriptions), which Waffle
     // doesn't sync, so it's local.
@@ -299,6 +313,10 @@ impl Default for Prefs {
             account: None,
             desktop_notifications: true,
             dock_badge: true,
+            reaction_notifications: ReactionNotifications::Never,
+            friend_online_notifications: false,
+            open_at_login: false,
+            start_minimized: false,
             clock_24h: false,
             show_image_descriptions: false,
             tts_command: true,
