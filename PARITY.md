@@ -32,7 +32,7 @@ Each is under half a day. Start at the top.
 - [x] **Drafts lose their reply target on restart.** The reply target is saved with the draft. `src/drafts.rs`
 
 ### Messages and composer
-- [ ] Message hover bar quick reactions: the tooltip names the emoji and flips to remove once you've reacted
+- [x] Message hover bar quick reactions: the tooltip names the emoji and flips to remove once you've reacted
   ("Click to react with :x:" / "Click to remove :x:"), and emoji you can't use here are skipped. Ours says
   "Click to react" on all three and can offer a locked server emoji. `src/chat/attachments.rs:285`, `src/chat.rs:502`
 - [x] End poll early: creator's End Poll, `POST /channels/{c}/polls/{m}/expire`. §1.5, `src/poll.rs`
@@ -52,7 +52,7 @@ Each is under half a day. Start at the top.
 ### Navigation, threads, DMs
 - [ ] Edit Thread: name, slowmode, Hide After Inactivity (`PATCH` name, `rate_limit_per_user`,
   `auto_archive_duration`). §2.8, `src/channel_menu/thread.rs`
-- [ ] Thread menu: Mute Thread and Notification Settings are disabled; wire them to the channel versions. §2.8
+- [x] Thread menu: Mute Thread and Notification Settings work once you've joined; Discord disables them until then too. §2.8
 - [ ] Forum channel settings: Hide After Inactivity picker (1h, 24h, 3d, 1w). §2.9, `src/channel_settings/pages.rs:76`
 - [ ] "+" beside the Direct Messages header, opening New Message. `src/sidebar/channels.rs:158`
 - [x] Duplicate group guard: "Confirm New Group" when a group with the same members exists. §2.3, `src/group_dm.rs:5`
@@ -69,9 +69,9 @@ Each is under half a day. Start at the top.
 - [ ] Registered games: Edit name and Report in the More menu. `src/settings/games.rs`
 
 ### Voice and calls
-- [ ] Per-user volume goes to 200%; Discord's goes to 400% with a value readout. `src/user_menu.rs:222`
+- [x] Per-user volume goes to 400% with a value readout, as Discord's. `src/user_menu.rs:222`
 - [x] Push-to-talk delays: not a gap. Discord has only the release delay (0 to 2000ms), which we have.
-- [ ] Call tiles tint from a hash of the user ID; Discord uses the banner colour. `src/call/tiles.rs:299`
+- [x] Call tiles fall back to the banner colour before a hash of the user ID, as Discord. `src/call/tiles.rs:299`
 - [x] Connection details: Discord's card shows the average ping, not a median; ours now does too. `src/call/dock.rs:312`
 - [x] Soundboard picker: Discord's top sounds and sort by use. §4.2
 - [ ] Camera-on sound cue. `src/sounds.rs`
@@ -79,7 +79,7 @@ Each is under half a day. Start at the top.
 ### Settings and keyboard
 - [x] ⌘/Ctrl+, opens Settings. `src/app_keys.rs`
 - [x] ⌘/Ctrl+B, I, U wrap the selection in bold, italic, underline. §5.6, `src/chat/composer.rs`
-- [ ] Ctrl+Alt+←/→ between servers (⌘/Ctrl+Shift+[ ] already switch servers) and Ctrl+Alt+@ for mentions, beside the bindings we already have. §5.6, `src/shortcuts.rs:125`
+- [x] ⌘/Ctrl+Alt+← jumps to the call's channel, as Discord binds it beside ⌘/Ctrl+Alt+Shift+V (Discord has no Ctrl+Alt+@, and ⌘/Ctrl+Alt+→ already toggles the last server). §5.6, `src/shortcuts.rs`
 - [x] Keybinds: say which action a recorded combo already belongs to. §5.6, `src/settings.rs:856`
 
 ### Server settings
@@ -108,7 +108,7 @@ Each is under half a day. Start at the top.
 - [ ] Menu items not built: Translate, Bookmarks and Reminders. `src/message_menu.rs`
 
 ### Navigation, threads, DMs
-- [ ] Threads open in a resizable split pane beside the channel. §2.8, `src/chat.rs:130`
+- [x] Threads open in a resizable split pane beside the channel. §2.8, `src/chat.rs:130`
 - [ ] Threads browser: Joined, Active and Archived tabs, archived search. §2.8
 - [ ] Private threads (type 12, invitable flag). §2.8
 - [ ] Group DM invite links. §2.3

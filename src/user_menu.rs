@@ -10,7 +10,7 @@ use crate::{
     discord::{ChannelKind, Guild, OnStage, Relation, User, VoiceState, channel_flag, perm},
     stage::STAGE,
     icons::Glyph,
-    menu::{Entry, HeadLead, header, item, slider, submenu},
+    menu::{Entry, HeadLead, header, item, slider_scaled, submenu},
 };
 
 mod overflow;
@@ -219,7 +219,7 @@ impl Waffle {
         if media && !is_me {
             let volume = self.prefs.user_volumes.get(&target).copied().unwrap_or(1.);
             let id = target.clone();
-            out.push(slider("User volume", format!("user-volume-{target}"), volume / 2., move |this, f, cx| this.set_user_volume(&id, f * 2., cx)));
+            out.push(slider_scaled("User volume", format!("user-volume-{target}"), volume / 4., 4., move |this, f, cx| this.set_user_volume(&id, f * 4., cx)));
             out.push(Entry::Separator);
         }
 

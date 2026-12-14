@@ -32,6 +32,8 @@ const MAX_QUEUE: usize = FRAME_LEN * 10;
 // How often the audio thread checks for a device change.
 const DEVICE_POLL: Duration = Duration::from_millis(200);
 pub const MAX_VOLUME: f32 = 2.0;
+// Discord's per-user slider goes to 400%; the global input and output sliders stop at MAX_VOLUME.
+pub const MAX_USER_VOLUME: f32 = 4.0;
 pub const SILENCE_DB: f32 = -100.0;
 
 // A volume slider's value (0..=MAX_VOLUME, shown as 0..200%) as the gain samples are scaled by. Ears
@@ -39,7 +41,15 @@ pub const SILENCE_DB: f32 = -100.0;
 // Discord's curve: below 100% the gain is the value to the power 2.8 (50% ≈ -17 dB); above it, each
 // further 100% adds 6 dB, so 200% is about 2x. Continuous at 100% = 1.
 pub fn volume_gain(volume: f32) -> f32 {
-    let volume = volume.clamp(0.0, MAX_VOLUME);
+    slider_curve(volume.clamp(0.0, MAX_VOLUME))
+}
+
+// A per-user slider's value (0..=MAX_USER_VOLUME) as its gain; the same curve, with the higher cap.
+pub fn user_volume_gain(volume: f32) -> f32 {
+    slider_curve(volume.clamp(0.0, MAX_USER_VOLUME))
+}
+
+fn slider_curve(volume: f32) -> f32 {
     if volume <= 1.0 { volume.powf(2.8) } else { 10f32.powf((volume - 1.0) * 6.0 / 20.0) }
 }
 
@@ -513,6 +523,9 @@ mod tests {
         assert!((-18.0..-16.0).contains(&half_db), "50% is well quieter, got {half_db} dB");
         assert!(volume_gain(0.1) < 0.002, "10% is near silent");
         assert!((volume_gain(MAX_VOLUME) - 2.0).abs() < 0.01, "200% is about double");
+        assert_eq!(volume_gain(MAX_USER_VOLUME), volume_gain(MAX_VOLUME), "global sliders stop at 200%");
+        assert!((user_volume_gain(MAX_USER_VOLUME) - 10f32.powf(0.9)).abs() < 0.01, "400% is about 8x");
+        assert_eq!(user_volume_gain(1.5), volume_gain(1.5), "same curve below the global cap");
         assert!(volume_gain(1.01) > 1.0 && volume_gain(0.99) < 1.0, "monotonic through 100%");
     }
 }

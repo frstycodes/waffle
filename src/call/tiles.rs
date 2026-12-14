@@ -295,15 +295,25 @@ impl Waffle {
         self.set_call_fullscreen(true, window, cx);
     }
 
-    // A person's tile ground: their avatar's colour, as Discord takes its dominant one; until it's fetched a dark
-    // tint from their id, so the grid isn't one grey.
+    // A person's tile ground: their avatar's colour, as Discord takes its dominant one; until it's fetched their
+    // banner colour if their profile is already cached, else a dark tint from their id, so the grid isn't one grey.
     pub(super) fn tile_fill(&self, user_id: &str) -> Hsla {
         if let Some(color) = self.avatar_colors.get(user_id).copied().flatten() {
             return color;
         }
+        if let Some(accent) = self.profiles.peek(&crate::profile::profile_key(user_id, None)).and_then(|p| p.accent) {
+            return banner_tile_color(accent);
+        }
         let hue = user_id.bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32)) as f32 % 360.;
         palette::oklch(0.24, 0.02, hue)
     }
+}
+
+// A banner colour as a tile ground, held as dark as the avatar's colour so white names stay readable.
+fn banner_tile_color(rgb: u32) -> Hsla {
+    let mut color = palette::data_color(rgb);
+    color.l = color.l.clamp(0.2, 0.45);
+    color
 }
 
 // A camera cropped to fill its card, unless it's portrait (a phone held upright): that one keeps its
@@ -366,3 +376,14 @@ fn paused_notice(mine: bool, name: &str, radius: f32) -> gpui_kit::Div {
 
 // How much of the paused picture the notice covers.
 const PAUSED_SCRIM: f32 = 0.85;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn banner_colour_stays_dark_enough_for_white_names() {
+        assert!(banner_tile_color(0xFFFFFF).l <= 0.45);
+        assert!(banner_tile_color(0x000000).l >= 0.2);
+    }
+}
