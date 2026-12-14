@@ -14,6 +14,8 @@ impl SidebarInset {
     pub fn new(cx: &App) -> Div {
         let drop = palette::shade(cx).opacity(if dark(cx) { 0.32 } else { 0.07 });
         edge(super::col().relative().flex_1().min_w_0().min_h_0(), top(RADIUS_LG))
+            // The feed clips to its own rectangle; this clips what scrolls past the squircled corners.
+            .overflow_hidden()
             .bg(palette::surface(palette::Level::Page, cx))
             .shadow(vec![shadow(drop, 0., 0., 18., 0., false)])
     }
