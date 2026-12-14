@@ -57,16 +57,14 @@ impl Waffle {
         // A message select whose menu closed sends its picks (Discord's send on close).
         self.settle_select(cx);
         // First, so every fill below knows whether it sits on the native material this frame.
-        // Spotify's chrome (its top bar around the page card) sits on the glass too, so the material spans the window.
         let sidebar_width = if self.settings_open() { self.settings_width } else { RAIL_WIDTH + self.shown_list_width(window, cx) };
-        let glass_fills = self.spotify.open && !self.settings_open();
-        crate::material::sync_sidebar_material(window, sidebar_width, glass_fills, cx.theme().is_dark(), &self.prefs);
+        crate::material::sync_sidebar_material(window, sidebar_width, cx.theme().is_dark(), &self.prefs);
         let theme = cx.theme().clone();
         let root = ui::col()
             .id("waffle")
             .track_focus(&self.focus)
             .size_full()
-            .when(!crate::material::active(), |d| d.bg(theme.title_bar))
+            .bg(crate::material::window_ground(sidebar_width, window.viewport_size().width.into(), theme.title_bar, cx))
             .text_color(theme.foreground)
             .text_size(ui::TEXT_MD)
             .on_key_down(cx.listener(Self::on_root_key))

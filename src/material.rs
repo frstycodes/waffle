@@ -69,9 +69,7 @@ pub fn active() -> bool {
 
 // Called first thing each frame: decides whether the material shows (supported, turned on, not in full
 // screen) and keeps the native side in step.
-// With `fill` the material spans the whole window (Spotify's chrome sits on it), while `width` stays the smallest
-// the window may shrink to.
-pub fn sync_sidebar_material(window: &mut gpui_kit::Window, width: f32, fill: bool, dark: bool, prefs: &crate::settings::Prefs) {
+pub fn sync_sidebar_material(window: &mut gpui_kit::Window, width: f32, dark: bool, prefs: &crate::settings::Prefs) {
     if !supported() {
         return;
     }
@@ -84,8 +82,27 @@ pub fn sync_sidebar_material(window: &mut gpui_kit::Window, width: f32, fill: bo
     let on = backdrop != Backdrop::None && !window.is_fullscreen();
     ACTIVE.set(on);
     // `width` is in layout units; AppKit's sidebar is sized in window points, which zoom scales.
-    apply(window, if on { backdrop } else { Backdrop::None }, width * window.zoom(), fill, dark);
+    apply(window, if on { backdrop } else { Backdrop::None }, width * window.zoom(), dark);
 }
+
+// The window's own ground under the chrome: `solid` without the material. Over AppKit's glass, clear across the
+// sidebar and rising to the solid chrome colour toward the right, so the headers and panels read calmer than the
+// sidebar; Mica is already calm, so Windows keeps it bare.
+pub fn window_ground(sidebar_width: f32, window_width: f32, solid: gpui_kit::Hsla, cx: &gpui_kit::App) -> gpui_kit::Background {
+    use gpui_kit::{linear_color_stop, linear_gradient};
+    if !active() {
+        return solid.into();
+    }
+    if cfg!(target_os = "windows") {
+        return gpui_kit::transparent_black().into();
+    }
+    let chrome = crate::palette::surface(crate::palette::Level::Sidebar, cx);
+    let start = (sidebar_width / window_width.max(1.)).clamp(0., 1.);
+    linear_gradient(90., linear_color_stop(chrome.opacity(0.), start), linear_color_stop(chrome.opacity(RIGHT_WASH), 1.))
+}
+
+// How much of the solid chrome colour lies over the glass at the window's right edge.
+const RIGHT_WASH: f32 = 0.6;
 
 pub fn sidebar_fill(cx: &gpui_kit::App) -> gpui_kit::Hsla {
     behind_sidebar(crate::palette::surface(crate::palette::Level::Sidebar, cx))
@@ -122,7 +139,7 @@ fn supported() -> bool {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn apply(_: &mut gpui_kit::Window, _: Backdrop, _: f32, _: bool, _: bool) {}
+fn apply(_: &mut gpui_kit::Window, _: Backdrop, _: f32, _: bool) {}
 
 // DWM's backdrops arrived in build 22621 (Windows 11 22H2), so the setting starts there too.
 #[cfg(target_os = "windows")]
@@ -143,7 +160,7 @@ fn supported() -> bool {
 // Sets the backdrop when it changes, and tints it for the app's theme rather than the system's: Mica
 // drawn dark under a light theme would put dark glass behind dark ink.
 #[cfg(target_os = "windows")]
-fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, _: f32, _: bool, dark: bool) {
+fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, _: f32, dark: bool) {
     thread_local! {
         static SHOWN: Cell<Option<(Backdrop, bool)>> = const { Cell::new(None) };
     }
@@ -168,13 +185,13 @@ fn supported() -> bool {
     objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion().majorVersion >= 27
 }
 
-// AppKit's own sidebar: an NSSplitViewController whose sidebar item is pinned to the rail and channel
-// list's width, under GPUI's view, so the system draws the sidebar background (its glass, tinted by the
-// wallpaper and not the windows behind). Claude's desktop app does the same. Made on first use and taken
+// AppKit's own sidebar: an NSSplitViewController under GPUI's view whose sidebar item spans the window, so the
+// system draws its glass (tinted by the wallpaper and not the windows behind) under the headers and panels too,
+// one surface as Mica is on Windows. Its minimum is the rail and channel list's width. Made on first use and taken
 // out of the window while off: even hidden, it sends clicks on full screen's traffic lights to the content
 // under them. One main window, so one split view.
 #[cfg(target_os = "macos")]
-fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, width: f32, fill: bool, dark: bool) {
+fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, width: f32, dark: bool) {
     let on = backdrop != Backdrop::None;
     use objc2::{
         msg_send,
@@ -185,11 +202,9 @@ fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, width: f32, fill: bo
     #[derive(Clone, Copy)]
     struct Native {
         sidebar: *mut AnyObject,
-        rest: *mut AnyObject,
         view: *mut AnyObject,
         content: *mut AnyObject,
         width: f32,
-        fill: bool,
         dark: bool,
         on: bool,
     }
@@ -197,8 +212,8 @@ fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, width: f32, fill: bo
         static NATIVE: Cell<Option<Native>> = const { Cell::new(None) };
     }
     if let Some(mut native) = NATIVE.get() {
-        if (native.width, native.fill) != (width, fill) {
-            pin(native.sidebar, native.rest, width, fill);
+        if native.width != width {
+            pin(native.sidebar, width);
             // Resizing the sidebar item lays out the title bar, which puts the traffic lights back where
             // AppKit keeps them; gpui only moves them again on its next window event, so they jumped
             // while the list was dragged. Lay out now and move them back in the same pass.
@@ -215,7 +230,7 @@ fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, width: f32, fill: bo
         if native.on != on {
             attach(native.view, native.content, on);
         }
-        (native.width, native.fill, native.dark, native.on) = (width, fill, dark, on);
+        (native.width, native.dark, native.on) = (width, dark, on);
         NATIVE.set(Some(native));
         return;
     }
@@ -249,13 +264,15 @@ fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, width: f32, fill: bo
         let rest: *mut AnyObject = msg_send![class(c"NSSplitViewItem"), splitViewItemWithViewController: pane(bounds)];
         let _: () = msg_send![split, addSplitViewItem: sidebar];
         let _: () = msg_send![split, addSplitViewItem: rest];
-        pin(sidebar, rest, width, fill);
+        // The other pane held at nothing, so the sidebar's glass fills the window.
+        let _: () = msg_send![rest, setMaximumThickness: 0f64];
+        pin(sidebar, width);
         let view: *mut AnyObject = msg_send![split, view];
         let _: () = msg_send![view, setFrame: bounds];
         // NSViewWidthSizable | NSViewHeightSizable
         let _: () = msg_send![view, setAutoresizingMask: 2usize | 16usize];
         attach(view, content, on);
-        NATIVE.set(Some(Native { sidebar, rest, view, content, width, fill, dark, on }));
+        NATIVE.set(Some(Native { sidebar, view, content, width, dark, on }));
     }
 }
 
@@ -301,19 +318,17 @@ fn match_theme(window: &gpui_kit::Window, dark: bool) {
     }
 }
 
+// The sidebar item at least `width` and free to grow across the window; never pinned to the window's width,
+// which would stop the window shrinking.
 #[cfg(target_os = "macos")]
-// The sidebar item at exactly `width`, or with `fill` across the whole window: the other pane held at nothing and
-// the sidebar free to grow, never pinned to the window's width, which would stop the window shrinking.
-fn pin(sidebar: *mut objc2::runtime::AnyObject, rest: *mut objc2::runtime::AnyObject, width: f32, fill: bool) {
+fn pin(item: *mut objc2::runtime::AnyObject, width: f32) {
     use objc2::msg_send;
     // NSSplitViewItemUnspecifiedDimension.
     const UNSPECIFIED: f64 = -1.;
-    let (sidebar_max, rest_max) = if fill { (UNSPECIFIED, 0.) } else { (width as f64, UNSPECIFIED) };
-    // SAFETY: live NSSplitViewItems, on the main thread.
+    // SAFETY: a live NSSplitViewItem, on the main thread.
     unsafe {
-        let _: () = msg_send![sidebar, setMinimumThickness: width as f64];
-        let _: () = msg_send![sidebar, setMaximumThickness: sidebar_max];
-        let _: () = msg_send![rest, setMaximumThickness: rest_max];
+        let _: () = msg_send![item, setMinimumThickness: width as f64];
+        let _: () = msg_send![item, setMaximumThickness: UNSPECIFIED];
     }
 }
 
