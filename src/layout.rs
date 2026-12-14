@@ -64,7 +64,7 @@ impl Waffle {
             .id("waffle")
             .track_focus(&self.focus)
             .size_full()
-            .when(!crate::material::active(), |d| d.bg(theme.title_bar))
+            .bg(crate::material::window_ground(sidebar_width, window.viewport_size().width.into(), theme.title_bar, cx))
             .text_color(theme.foreground)
             .text_size(ui::TEXT_MD)
             .on_key_down(cx.listener(Self::on_root_key))
