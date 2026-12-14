@@ -277,8 +277,11 @@ impl Waffle {
             _ if self.in_favorites() => rows.extend(self.favorite_rows(window, cx)),
             true => {
                 // Beside the carried channel: "Move to Archive" while it's aimed into another category.
-                let tag = self.channel_board.dragged().zip(self.channel_board.hint()).and_then(|(moved, hint)| self.category_move(moved, hint.target.as_deref()?));
-                self.drag_motion.set_tag(tag);
+                // Only a channel drag owns the tag: a person carried over a voice channel sets their own.
+                if let Some(moved) = self.channel_board.dragged() {
+                    let tag = self.channel_board.hint().and_then(|hint| self.category_move(moved, hint.target.as_deref()?));
+                    self.drag_motion.set_tag(tag, cx);
+                }
                 for row in self.guild_rows(window, cx) {
                     rows.push(match row {
                         GuildRow::Built(element) => element,
@@ -533,7 +536,7 @@ impl Waffle {
                     .children(meta.filter(|_| !actions_shown).map(|icon| ui::row().items_stretch().flex_none().text_color(faint).child(icon)))
                     .when(actions_shown, |r| r.child(self.row_actions(channel, guild, cx)))
                     .when(mentions > 0, |r| r.child(ui::Badge::count(mentions)));
-                let row = row.when(carried == RowDrag::Hidden, |r| r.invisible()).when(welcomes, |r| r.bg(palette::accent_soft(cx)).text_color(palette::strong(cx)));
+                let row = row.when(carried == RowDrag::Hidden, |r| r.invisible()).when(welcomes, |r| r.text_color(palette::strong(cx)));
                 match status_line {
                     Some(status) => row.h_auto().py(px((row_height() - 20.) / 2.)).flex_col().items_stretch().gap_0p5().child(line.min_h_5()).child(status),
                     None => row.when(topic.is_some(), |r| r.h(px(STAGE_ROW_HEIGHT))).child(line.h_full()),
@@ -573,11 +576,18 @@ impl Waffle {
                 let (channel, guild_id) = (channel.clone(), guild.id.clone());
                 cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| this.open_channel_menu(channel.clone(), guild_id.clone(), e.position, cx))
             });
-        let mut rows = vec![ChannelRow { keep: keep || in_call, element: row.into_any_element() }];
         // A carried channel takes its people along in the ghost.
-        if carried == RowDrag::Rest {
-            rows.extend(self.voice_rows(channel, guild, in_call, window, cx).into_iter().map(|element| ChannelRow { keep: in_call, element }));
+        let people = match carried {
+            RowDrag::Rest => self.voice_rows(channel, guild, in_call, window, cx),
+            _ => Vec::new(),
+        };
+        // Held over by someone being moved, the channel and everyone in it light up as one place to drop.
+        if welcomes {
+            let block = ui::col().gap(px(row_gap())).squircle(ui::RADIUS_SM).bg(palette::accent_soft(cx)).child(row).children(people);
+            return vec![ChannelRow { keep: keep || in_call, element: block.into_any_element() }];
         }
+        let mut rows = vec![ChannelRow { keep: keep || in_call, element: row.into_any_element() }];
+        rows.extend(people.into_iter().map(|element| ChannelRow { keep: in_call, element }));
         rows
     }
 

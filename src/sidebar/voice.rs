@@ -239,12 +239,16 @@ impl Waffle {
                 (true, _, false) => {
                     let joining = this.me.as_ref().is_some_and(|me| me.id == e.drag(cx).user_id);
                     let home = this.guilds.iter().flat_map(|g| &g.voice_states).any(|v| v.user_id == e.drag(cx).user_id && v.channel_id.as_ref() == Some(&target));
+                    // Their own channel claims the drag on its first move, as it's picked up: no tick for that.
+                    let from = this.drag_motion.voice_ticked.clone().or(home.then(|| target.clone()));
+                    crate::sounds::drag_tick(from.as_ref(), Some(&target));
+                    this.drag_motion.voice_ticked = Some(target.clone());
                     this.drag_motion.voice_target = claim;
-                    this.drag_motion.set_tag((!home).then(|| format!("{} {name}", if joining { "Join" } else { "Move to" }).into()));
+                    this.drag_motion.set_tag((!home).then(|| format!("{} {name}", if joining { "Join" } else { "Move to" }).into()), cx);
                 }
                 (_, false, true) => {
                     this.drag_motion.voice_target = None;
-                    this.drag_motion.set_tag(None);
+                    this.drag_motion.set_tag(None, cx);
                 }
                 _ => return,
             }
@@ -253,7 +257,7 @@ impl Waffle {
         .on_drop(cx.listener(move |this, drag: &crate::drag::VoiceDrag, _, cx| this.drop_voice_user(drag, drop_target.clone(), cx)))
     }
 
-    // Held over this voice channel by someone from elsewhere: it lights up and opens a slot.
+    // Held over this voice channel by someone from elsewhere: it lights up, people and all.
     pub(super) fn welcomes_voice_drop(&self, channel: &Channel, guild: &Guild) -> bool {
         let targeted = self.drag_motion.voice_target.as_ref().is_some_and(|(id, _)| *id == channel.id);
         targeted && !guild.voice_states.iter().any(|v| v.channel_id.as_ref() == Some(&channel.id) && self.drag_motion.row(&format!("voice-{}", v.user_id)) == RowDrag::Hole)
@@ -386,13 +390,6 @@ impl Waffle {
         }
         if !audience.is_empty() {
             rows.push(audience_row(audience.len(), cx).into_any_element());
-        }
-        // .vd-slot: where the person held over this channel will sit.
-        if self.welcomes_voice_drop(channel, guild) {
-            let slot = div().id(SharedString::from(format!("voice-slot-{}", channel.id))).h(px(VOICE_ROW)).pl_8().flex_none();
-            // The slot is part of the channel's target, so the pointer can rest on it without closing it.
-            let slot = self.voice_drop_zone(slot, SharedString::from(format!("voice-slot-{}", channel.id)), channel, cx);
-            rows.push(slot.child(div().size_full().squircle(ui::RADIUS_SM).border(px(THICK_LINE)).border_color(palette::accent()).bg(palette::accent_soft(cx))).into_any_element());
         }
         rows
     }
