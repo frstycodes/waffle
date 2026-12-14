@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "tight-leading",
+        "value": "*",
+        "files": [
+          "design/brand/index.html"
+        ],
+        "createdAt": "2026-12-04T15:25:22.316Z",
+        "reason": "Claude: display headings in Caprasimo use 1.0-1.05 leading on purpose; body copy is 1.6"
+      }
+    ]
+  }
+}

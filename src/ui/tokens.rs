@@ -20,6 +20,9 @@ pub const TEXT_LEAD: Pixels = px(15.);
 pub const TEXT_MD: Pixels = px(16.);
 pub const TEXT_LG: Pixels = px(20.);
 pub const TEXT_XL: Pixels = px(28.);
+// A media page's title (a playlist, an album), and the step it takes down to for a long name.
+pub const TEXT_DISPLAY: Pixels = px(64.);
+pub const TEXT_HEADLINE: Pixels = px(40.);
 
 // Line heights, for `line_height(relative(..))`: titles, then running text.
 pub const LEADING_TIGHT: f32 = 1.2;
@@ -31,6 +34,8 @@ pub const LINE_SM: Pixels = px(20.);
 pub const LINE_LEAD: Pixels = px(22.);
 pub const LINE_LG: Pixels = px(24.);
 pub const LINE_XL: Pixels = px(28.);
+pub const LINE_DISPLAY: Pixels = px(64.);
+pub const LINE_HEADLINE: Pixels = px(44.);
 
 // Radius tiers: tags and tooltips, rows and menu items, controls, cards and tiles, dialogs. Sized for the
 // squircle, whose curve hugs the corner tighter than a circular arc of the same radius. Applied with
@@ -49,6 +54,8 @@ pub const ICON_SM: Pixels = px(14.);
 pub const ICON_MD: Pixels = px(16.);
 pub const ICON_LG: Pixels = px(18.);
 pub const ICON_XL: Pixels = px(20.);
+// A page's own actions (a big play key, a list's save and shuffle).
+pub const ICON_XXL: Pixels = px(24.);
 
 // People, for `avatar` and the stacks built on it.
 pub const AVATAR_XS: f32 = 16.;

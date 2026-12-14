@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spotify vs Waffle: Create and right-click menus</title>
+<meta name="description" content="Spotify's Create flow and right-click menus beside Waffle's Spotify side, with the gaps ranked.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..800&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/@phosphor-icons/web@2.1.1"></script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="css/primitives.css">
+<script>try{const p=JSON.parse(localStorage.getItem("waffle-ds")||"{}"),r=document.documentElement;if(p.theme)r.dataset.theme=p.theme}catch{}</script>
+<style>
+  main { max-width: 1440px; }
+  .vs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+  .vs > figure { margin: 0; display: grid; gap: var(--space-2); min-width: 0; }
+  .vs figcaption { font-size: var(--text-xs); color: var(--text-faint); font-weight: var(--weight-semibold); }
+  .vs img { width: 100%; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); display: block; }
+  .diffs { margin: var(--space-3) 0 0; padding-left: 20px; color: var(--text); font-size: var(--text-sm); line-height: 1.5; max-width: 90ch; }
+  .diffs b { color: var(--text-strong); }
+  .src { font-size: var(--text-xs); color: var(--text-faint); margin: var(--space-2) 0 0; max-width: 90ch; line-height: 1.5; }
+  @media (max-width: 900px) { .vs { grid-template-columns: minmax(0, 1fr); } }
+
+  /* Spotify's own dark look; it ignores Waffle's theme. */
+  .sp { --s-bg: #121212; --s-menu: #282828; --s-hover: #3e3e3e; --s-line: rgb(255 255 255 / 0.1); --s-text: #e8e8e8; --s-sub: #b3b3b3; --s-green: #1ed760;
+        font: 400 14px/1.4 "Figtree", system-ui, sans-serif; color: var(--s-text); background: var(--s-bg); border-radius: 12px; border: 1px solid #2a2a2a; padding: 16px; display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  .s-menu { width: 260px; background: var(--s-menu); border-radius: 4px; padding: 4px; box-shadow: 0 16px 24px rgb(0 0 0 / 0.3), 0 6px 8px rgb(0 0 0 / 0.2); display: grid; }
+  .s-menu.wide { width: 330px; }
+  .s-mi { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 8px 0 12px; border-radius: 2px; color: var(--s-text); }
+  .s-mi i { font-size: 16px; color: var(--s-sub); flex: none; }
+  .s-mi .chev { margin-left: auto; }
+  .s-mi.hl { background: var(--s-hover); }
+  .s-mi .why { margin-left: auto; font-size: 12px; color: var(--s-sub); }
+  .s-sep { height: 1px; background: var(--s-line); margin: 2px 0; }
+  .s-big { display: flex; gap: 12px; align-items: center; padding: 8px 12px; border-radius: 4px; }
+  .s-big.hl { background: var(--s-hover); }
+  .s-big .tile { width: 48px; height: 48px; border-radius: 50%; background: #3e3e3e; display: grid; place-items: center; flex: none; }
+  .s-big .tile i { font-size: 22px; color: #fff; }
+  .s-big b { display: block; font-weight: 700; font-size: 16px; }
+  .s-big span { display: block; color: var(--s-sub); font-size: 14px; }
+  .s-head { display: flex; align-items: center; justify-content: space-between; width: 280px; padding: 4px 0 12px; font-weight: 700; font-size: 16px; }
+  .s-create { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px 0 10px; border-radius: 999px; background: #1f1f1f; font-weight: 700; font-size: 14px; }
+  .s-page { width: 100%; display: grid; gap: 14px; }
+  .s-hero { display: flex; gap: 20px; align-items: flex-end; }
+  .s-cover { width: 132px; height: 132px; background: #282828; display: grid; place-items: center; border-radius: 4px; box-shadow: 0 4px 60px rgb(0 0 0 / 0.5); flex: none; }
+  .s-cover i { font-size: 52px; color: var(--s-sub); }
+  .s-hero small { font-size: 12px; } .s-hero h3 { margin: 4px 0; font-size: 40px; line-height: 1; font-weight: 800; }
+  .s-cur { border-top: 1px solid var(--s-line); padding-top: 18px; display: grid; gap: 12px; }
+  .s-cur h4 { margin: 0; font-size: 22px; font-weight: 700; }
+  .s-search { width: 360px; max-width: 100%; height: 40px; background: #2a2a2a; border-radius: 4px; display: flex; align-items: center; gap: 10px; padding: 0 12px; color: var(--s-sub); }
+  .s-res { display: flex; align-items: center; gap: 12px; } .s-res .art { width: 40px; height: 40px; background: #3e3e3e; border-radius: 2px; }
+  .s-res .add { margin-left: auto; height: 32px; padding: 0 16px; border: 1px solid #878787; border-radius: 999px; display: grid; place-items: center; font-weight: 700; font-size: 14px; }
+  .s-dialog { width: 520px; max-width: 100%; background: #282828; border-radius: 8px; padding: 24px; display: grid; gap: 16px; box-shadow: 0 4px 60px rgb(0 0 0 / 0.5); }
+  .s-dialog h4 { margin: 0; font-size: 24px; font-weight: 700; display: flex; justify-content: space-between; }
+  .s-dialog .body { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px; }
+  .s-dialog .photo { height: 180px; background: #3e3e3e; display: grid; place-items: center; border-radius: 4px; color: var(--s-sub); }
+  .s-dialog .fields { display: grid; gap: 12px; align-content: start; }
+  .s-field { background: #3e3e3e; border-radius: 4px; padding: 10px 12px; color: var(--s-text); }
+  .s-field.tall { height: 98px; color: var(--s-sub); }
+  .s-save { justify-self: end; height: 48px; padding: 0 32px; background: #fff; color: #000; border-radius: 999px; font-weight: 700; display: grid; place-items: center; }
+  .s-fine { font-size: 12px; color: var(--s-sub); }
+
+  /* Surface-by-surface table */
+  .grid3 { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+  .grid3 th, .grid3 td { text-align: left; vertical-align: top; padding: 10px 12px; border-top: 1px solid var(--line); }
+  .grid3 th { font-weight: var(--weight-semibold); color: var(--text-strong); width: 160px; }
+  .grid3 thead th { color: var(--text-faint); font-size: var(--text-xs); border-top: 0; }
+  .grid3 ol { margin: 0; padding-left: 18px; line-height: 1.6; }
+  .grid3 .none { color: var(--text-faint); }
+  .tag { display: inline-block; font-size: 12px; font-weight: var(--weight-semibold); padding: 0 6px; border-radius: 999px; margin-left: 4px; vertical-align: 1px; }
+  .tag.have { background: color-mix(in oklab, var(--accent-ink) 18%, transparent); color: var(--accent-ink); }
+  .tag.can { background: var(--selected); color: var(--text); }
+  .tag.no { background: transparent; color: var(--text-muted); border: 1px solid var(--line-strong); }
+  .tag.trace { background: transparent; color: var(--text-muted); border: 1px dashed var(--line-strong); }
+  .legend { display: flex; gap: var(--space-3); flex-wrap: wrap; font-size: var(--text-xs); color: var(--text-muted); margin: 0 0 var(--space-3); }
+  .rank { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+  .rank td, .rank th { text-align: left; vertical-align: top; padding: 10px 12px; border-top: 1px solid var(--line); line-height: 1.5; }
+  .rank th { color: var(--text-faint); font-size: var(--text-xs); border-top: 0; }
+  .rank td:first-child { font-weight: var(--weight-semibold); color: var(--text-strong); white-space: nowrap; }
+</style>
+</head>
+<body>
+<header id="top"></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Page"></nav>
+<main>
+<section id="intro">
+  <h1>Spotify vs Waffle: Create and right-click menus</h1>
+  <p class="lede">Spotify desktop 1.3.12 on the left, Waffle's Spotify side on the right. Spotify's side is drawn here, not screenshotted: its labels and item order come from Spotify's own strings and menu code. Where that code wasn't traced, the item list is from memory and marked <em>believed</em>. Waffle's side is screenshots from the running app plus what the code does today.</p>
+</section>
+
+<section id="create-menu">
+  <h2>Create menu</h2>
+  <div class="vs">
+    <figure><figcaption>Spotify</figcaption><div class="sp">
+      <div style="display:grid;gap:8px">
+        <div class="s-head"><span>Your Library</span><span class="s-create"><i class="ph-bold ph-plus"></i>Create</span></div>
+        <div class="s-menu wide">
+          <div class="s-big hl"><span class="tile"><i class="ph ph-music-notes-plus"></i></span><div><b>Playlist</b><span>Create a playlist with songs or episodes</span></div></div>
+          <div class="s-sep"></div>
+          <div class="s-big"><span class="tile"><i class="ph ph-circles-three"></i></span><div><b>Blend</b><span>Combine your friends' tastes into a playlist</span></div></div>
+          <div class="s-big"><span class="tile"><i class="ph ph-folder"></i></span><div><b>Folder</b><span>Organize your playlists</span></div></div>
+          <div class="s-big"><span class="tile"><i class="ph ph-speaker-hifi"></i></span><div><b>Jam</b><span>Listen together from anywhere</span></div></div>
+        </div>
+        <p class="s-fine">Tooltip: "Create a playlist, folder, or Jam". Mixed and Prompted playlist rows also appear behind feature flags.</p>
+      </div>
+    </div></figure>
+    <figure><figcaption>Waffle, light and dark</figcaption>
+      <img src="compare-spotify/waffle-create-light.jpg" alt="Waffle's library header: a plus button opens a menu with Playlist and Playlist folder">
+      <img src="compare-spotify/waffle-create-dark.jpg" alt="The same menu in the dark theme">
+    </figure>
+  </div>
+  <ul class="diffs">
+    <li><b>Trigger:</b> Spotify's is a labelled pill, "+ Create". Waffle's is an icon-only "+" that reads faint at that size, especially in the dark theme.</li>
+    <li><b>Rows:</b> Spotify gives each row an icon tile, a bold title and a one-line subtitle. Waffle's rows are plain one-line items.</li>
+    <li><b>Labels:</b> Spotify says <b>Folder</b>, Waffle says "Playlist folder".</li>
+    <li><b>Blend and Jam:</b> Waffle has neither feature. Leave them out rather than show dead rows.</li>
+    <li><b>Drop target:</b> Spotify's Create button also takes a drop: drag songs, an album or a playlist onto it and you get a new playlist holding them. Waffle has nothing like that.</li>
+  </ul>
+</section>
+
+<section id="create-flow">
+  <h2>After "Playlist"</h2>
+  <div class="vs">
+    <figure><figcaption>Spotify</figcaption><div class="sp">
+      <div class="s-page">
+        <div class="s-hero"><div class="s-cover"><i class="ph ph-music-notes"></i></div><div><small>Public Playlist</small><h3>My Playlist #7</h3><small>frsty</small></div></div>
+        <div class="s-cur">
+          <h4>Let's find something for your playlist</h4>
+          <div class="s-search"><i class="ph ph-magnifying-glass"></i>Search for songs or episodes</div>
+          <div class="s-res"><span class="art"></span><div>Song title<br><span style="color:var(--s-sub)">Artist</span></div><span class="add">Add</span></div>
+          <div class="s-res"><span class="art"></span><div>Song title<br><span style="color:var(--s-sub)">Artist</span></div><span class="add">Add</span></div>
+        </div>
+      </div>
+      <div class="s-dialog">
+        <h4>Edit details<i class="ph ph-x" style="font-size:20px;color:var(--s-sub)"></i></h4>
+        <div class="body"><div class="photo"><i class="ph ph-pencil-simple" style="font-size:40px"></i></div>
+          <div class="fields"><div class="s-field">My Playlist #7</div><div class="s-field tall">Add an optional description</div></div></div>
+        <span class="s-save">Save</span>
+        <p class="s-fine">Opens from the title, the cover, or the Edit details menu item. Name, description, photo, Make public / Make private.</p>
+      </div>
+    </div></figure>
+    <figure><figcaption>Waffle</figcaption>
+      <img src="compare-spotify/waffle-after-create-light.jpg" alt="Waffle's library after creating: New Folder and My Playlist rows at the top">
+      <p class="src">The new playlist opens on Waffle's listing page, which shows the empty state "Let's find something for your playlist / Songs you add show here." There's no search box and no way to rename it.</p>
+    </figure>
+  </div>
+  <ul class="diffs">
+    <li><b>Naming (the real gap):</b> Spotify lets you rename straight away: click the title for <b>Edit details</b> (name, description, photo, public or private). Waffle creates "My Playlist #N" and gives you no way to rename it, so every playlist made in Waffle stays named that unless you rename it in Spotify.</li>
+    <li><b>Filling it:</b> Spotify's empty playlist page has an inline search, "Search for songs or episodes", with an <b>Add</b> on each result. Waffle's has the same title but nothing to act on. You have to leave the page, find a song, then use Save to…</li>
+    <li><b>Where it lands:</b> Spotify puts the new item inside the folder you have open, right after it. Waffle always puts it at the top of your library and closes the folder.</li>
+    <li><b>Folder:</b> Spotify names a new folder "New Folder" (Waffle now uses the same name, confirmed against Spotify's own string) and you rename it from the folder's title or its menu. In Waffle a folder can't be renamed, so every folder made there stays "New Folder".</li>
+    <li><b>Speed:</b> Spotify shows the new item immediately. Waffle's library only shows it once Spotify's library answer catches up, a second or more and up to 10 seconds.</li>
+  </ul>
+</section>
+
+<section id="menus">
+  <h2>Right-click menus, surface by surface</h2>
+  <div class="legend"><span><span class="tag have">has</span> Waffle has it</span><span><span class="tag can">can</span> Waffle can back it with endpoints it already uses</span><span><span class="tag trace">trace</span> needs Spotify's endpoint traced first</span><span><span class="tag no">skip</span> no real backing in Waffle; leave it out</span></div>
+  <table class="grid3">
+    <thead><tr><th>Surface</th><th>Spotify, in order</th><th>Waffle today</th></tr></thead>
+    <tbody>
+      <tr><th>Song row</th>
+        <td><ol>
+          <li>Add to playlist ▸ <span class="tag have">has</span> (as Save to…)</li>
+          <li>Remove from this playlist <span class="tag have">has</span></li>
+          <li>Save to your Liked Songs <span class="tag have">has</span></li>
+          <li>Add to queue <span class="tag have">has</span></li>
+          <li>Exclude from your taste profile <span class="tag trace">trace</span></li>
+          <li>Go to song radio <span class="tag trace">trace</span></li>
+          <li>Go to artist <span class="tag have">has</span> · Go to album <span class="tag have">has</span></li>
+          <li>View credits <span class="tag trace">trace</span></li>
+          <li>Share ▸ Copy Song Link <span class="tag have">has</span> · Embed track <span class="tag no">skip</span></li>
+        </ol></td>
+        <td>Right-click and ⋯ both work, also on multi-selection: Add to queue, Save to…, Save to / Remove from your Liked Songs, Remove from this playlist; then Go to artist, Go to album, Copy song link. Waffle's order puts queue first; Spotify's puts Add to playlist first.</td></tr>
+      <tr><th>Your playlist (library row, card, page header)</th>
+        <td><ol>
+          <li>Add to queue <span class="tag can">can</span></li>
+          <li>Add to profile / Remove from profile <span class="tag trace">trace</span></li>
+          <li>Edit details <span class="tag can">can</span> (playlist attributes op)</li>
+          <li>Delete <span class="tag can">can</span> (rootlist remove)</li>
+          <li>Download <span class="tag no">skip</span></li>
+          <li>Make private / public <span class="tag trace">trace</span> · Invite collaborators <span class="tag no">skip</span></li>
+          <li>Exclude from your taste profile <span class="tag trace">trace</span></li>
+          <li>Move to folder ▸ <span class="tag can">can</span> (rootlist move)</li>
+          <li>Add to other playlist ▸ <span class="tag can">can</span></li>
+          <li>Pin playlist <span class="tag trace">trace</span></li>
+          <li>Share ▸ Copy link to playlist <span class="tag can">can</span></li>
+        </ol></td>
+        <td class="none">Nothing. Right-click on a library row, a Home card or a search result does nothing.</td></tr>
+      <tr><th>Someone else's playlist</th>
+        <td><ol>
+          <li>Remove from Your Library / Add to Your Library <span class="tag can">can</span></li>
+          <li>Add to queue <span class="tag can">can</span></li>
+          <li>Exclude from your taste profile <span class="tag trace">trace</span></li>
+          <li>Move to folder ▸ <span class="tag can">can</span> · Add to other playlist ▸ <span class="tag can">can</span></li>
+          <li>Pin playlist <span class="tag trace">trace</span></li>
+          <li>Share ▸ Copy link to playlist <span class="tag can">can</span></li>
+        </ol></td>
+        <td class="none">Nothing.</td></tr>
+      <tr><th>Folder</th>
+        <td><ol>
+          <li>Rename <span class="tag can">can</span> (rewrite the start-group marker)</li>
+          <li>Delete <span class="tag can">can</span></li>
+          <li>Pin folder <span class="tag trace">trace</span></li>
+          <li>Create playlist <span class="tag can">can</span> (inside the folder) · Create folder <span class="tag can">can</span></li>
+          <li>Move to folder ▸ <span class="tag can">can</span></li>
+        </ol></td>
+        <td class="none">Nothing.</td></tr>
+      <tr><th>Album <em>(believed)</em></th>
+        <td><ol>
+          <li>Add to / Remove from Your Library <span class="tag can">can</span></li>
+          <li>Add to queue <span class="tag can">can</span></li>
+          <li>Go to artist radio <span class="tag trace">trace</span> · Go to artist <span class="tag can">can</span></li>
+          <li>Add to playlist ▸ <span class="tag can">can</span></li>
+          <li>Share ▸ Copy album link <span class="tag can">can</span></li>
+        </ol></td>
+        <td class="none">Nothing.</td></tr>
+      <tr><th>Artist <em>(believed)</em></th>
+        <td><ol>
+          <li>Follow / Unfollow <span class="tag can">can</span></li>
+          <li>Go to artist radio <span class="tag trace">trace</span></li>
+          <li>Pin artist <span class="tag trace">trace</span></li>
+          <li>Share ▸ Copy link to artist <span class="tag can">can</span></li>
+        </ol></td>
+        <td class="none">Nothing.</td></tr>
+      <tr><th>Library empty space</th>
+        <td><ol><li>Create playlist · Create folder <span class="tag can">can</span></li></ol></td>
+        <td class="none">Nothing; Create is only on the "+".</td></tr>
+    </tbody>
+  </table>
+  <p class="src">Song, playlist and folder menus: traced from Spotify's menu code. Album and artist: from memory, not traced. "Open in Desktop app" (web player only) and Download are left out on purpose.</p>
+  <div class="vs" style="margin-top:var(--space-4)">
+    <figure><figcaption>Spotify: your playlist</figcaption><div class="sp">
+      <div class="s-menu">
+        <div class="s-mi"><i class="ph ph-queue"></i>Add to queue</div>
+        <div class="s-sep"></div>
+        <div class="s-mi"><i class="ph ph-user"></i>Remove from profile</div>
+        <div class="s-sep"></div>
+        <div class="s-mi hl"><i class="ph ph-pencil-simple"></i>Edit details</div>
+        <div class="s-mi"><i class="ph ph-minus-circle"></i>Delete</div>
+        <div class="s-mi"><i class="ph ph-arrow-circle-down"></i>Download</div>
+        <div class="s-sep"></div>
+        <div class="s-mi"><i class="ph ph-lock-simple"></i>Make private</div>
+        <div class="s-mi"><i class="ph ph-user-plus"></i>Invite collaborators</div>
+        <div class="s-mi"><i class="ph ph-prohibit"></i>Exclude from your taste profile</div>
+        <div class="s-mi"><i class="ph ph-folder"></i>Move to folder<i class="ph ph-caret-right chev"></i></div>
+        <div class="s-mi"><i class="ph ph-plus"></i>Add to other playlist<i class="ph ph-caret-right chev"></i></div>
+        <div class="s-mi"><i class="ph ph-push-pin"></i>Pin playlist</div>
+        <div class="s-sep"></div>
+        <div class="s-mi"><i class="ph ph-export"></i>Share<i class="ph ph-caret-right chev"></i></div>
+      </div>
+      <div class="s-menu">
+        <div class="s-mi hl"><i class="ph ph-pencil-simple"></i>Rename</div>
+        <div class="s-mi"><i class="ph ph-minus-circle"></i>Delete</div>
+        <div class="s-sep"></div>
+        <div class="s-mi"><i class="ph ph-push-pin"></i>Pin folder</div>
+        <div class="s-mi"><i class="ph ph-music-notes-plus"></i>Create playlist</div>
+        <div class="s-mi"><i class="ph ph-folder-plus"></i>Create folder</div>
+        <div class="s-mi"><i class="ph ph-folder"></i>Move to folder<i class="ph ph-caret-right chev"></i></div>
+      </div>
+    </div></figure>
+    <figure><figcaption>Waffle: the same right-click</figcaption>
+      <div style="border:1px dashed var(--line-strong);border-radius:var(--radius-lg);padding:var(--space-6);color:var(--text-muted);font-size:var(--text-sm)">No menu opens. Of all the Spotify surfaces, only song rows have a right-click menu today.</div>
+    </figure>
+  </div>
+</section>
+
+<section id="gaps">
+  <h2>Gaps, ranked</h2>
+  <table class="rank">
+    <thead><tr><th>Severity</th><th>Gap</th><th>Fix</th></tr></thead>
+    <tbody>
+      <tr><td>P1</td><td>A playlist or folder made in Waffle can't be renamed.</td><td>An <b>Edit details</b> dialog (name and description first; photo later) for playlists, and <b>Rename</b> for folders. Open it right after creating, as Spotify does from the title. Both use the same playlist and rootlist endpoints Create already uses.</td></tr>
+      <tr><td>P1</td><td>Library rows, cards and the playlist header have no right-click menu.</td><td>One menu per kind of item, built on the existing song menu (<code>Popover::floating_at</code> at the pointer, the same row component). Show only the <span class="tag can">can</span> items; leave out <span class="tag trace">trace</span> items until their endpoint is confirmed.</td></tr>
+      <tr><td>P2</td><td>An empty playlist offers nothing to do.</td><td>Put an inline search under "Let's find something for your playlist", with an Add button on each result. Waffle's search already exists, and so does adding to a playlist (Save to…).</td></tr>
+      <tr><td>P2</td><td>Create ignores the open folder.</td><td>Create inside the open folder and stay in it; "Create playlist" from the folder menu does the same.</td></tr>
+      <tr><td>P3</td><td>The Create menu reads thin.</td><td>Add a subtitle line to each row, rename "Playlist folder" to "Folder", and consider the labelled "+ Create" trigger.</td></tr>
+      <tr><td>P3</td><td>The new item takes up to 10 seconds to appear.</td><td>Add it to the library list right away and let the refetch replace it.</td></tr>
+    </tbody>
+  </table>
+  <p class="src">Not verified: the album and artist menu lists; the endpoints for profile, pin, taste profile, radio and credits. Waffle's Create rows were checked in the app in both themes last session. The "+" reading faint is from the screenshots above.</p>
+</section>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

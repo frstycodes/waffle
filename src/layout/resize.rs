@@ -20,6 +20,7 @@ impl Waffle {
         let (edge, start_x, start_width) = (drag.edge, drag.start_x, drag.start_width);
         let dx = f32::from(event.position.x) - start_x;
         match edge {
+            Edge::Channels if self.spotify.open => self.resize_library(start_width + dx),
             Edge::Channels => self.channels_width = (start_width + dx).clamp(CHANNELS_RANGE.0, CHANNELS_RANGE.1),
             // The member list grows leftward.
             Edge::Panel => self.resize_panel(start_width - dx, window),
@@ -115,6 +116,7 @@ impl Waffle {
 
     fn edge_width(&self, edge: Edge, window: &Window) -> f32 {
         match edge {
+            Edge::Channels if self.spotify.open => self.library_width(),
             Edge::Channels => self.channels_width,
             Edge::Panel => self.panel_column_width().unwrap_or(self.panel_width),
             Edge::Settings => self.settings_width,

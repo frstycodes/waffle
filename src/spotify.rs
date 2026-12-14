@@ -6,10 +6,52 @@
 // GAP: Discord also hides the track while you're idle, which Waffle doesn't track.
 use std::time::Duration;
 
+mod about;
+mod api;
+mod artist;
+mod browse;
+mod catalog;
+mod client;
+mod compose;
+mod create;
+mod rootlist;
+mod write;
+mod disc;
+mod dock;
+#[cfg(target_os = "macos")]
+mod fairplay;
+mod fill;
+mod genres;
+mod full;
+mod glow;
+mod internal;
+mod link;
+mod library;
+mod listing;
+mod lyrics;
+mod mini;
+mod menu;
+mod item_menu;
+mod cover;
+mod details;
+mod local;
+mod model;
+mod nav;
+mod nowplaying;
+mod player;
+mod popups;
+mod row;
+mod saveto;
+mod side;
+mod sync;
+mod top;
+
+pub use player::SpotifyPlayer;
+
 use futures::{SinkExt, StreamExt, channel::mpsc};
-use gpui_kit::{Context, Task};
-use serde_json::{Map, Value, json};
 use tokio_tungstenite::tungstenite::Message;
+use gpui_kit::{AppContext, Context, Entity, Task};
+use serde_json::{Map, Value, json};
 
 use crate::{
     Waffle,
@@ -34,8 +76,43 @@ const SYNC_AND_PLAY: u64 = 16 | 32;
 #[derive(Default)]
 pub struct Spotify {
     pub playing: Option<Listening>,
+    // The disc, its queue and the full player; made when the account connects.
+    pub view: Option<Entity<SpotifyPlayer>>,
+    // Your own Spotify session, once you sign in; kept across Discord reconnects.
+    pub linked: api::Linked,
+    // Whether the rail's Spotify tile is open: the client takes the channel list's and the chat's place.
+    pub open: bool,
+    // The library's own width, apart from the channel list's; None until dragged.
+    pub library_width: Option<f32>,
+    // The list's width this frame, part way through folding the library; set by the layout before the list draws.
+    list_shown: f32,
+    // The rail's tile and the library in the channel list's place; views of their own (client.rs).
+    tile: Option<Entity<client::SpotifyTile>>,
+    library: Option<Entity<client::SpotifyLibrary>>,
+    // The library header's Create key and its menu (create.rs).
+    create: Option<Entity<create::SpotifyCreate>>,
+    // The bar across the window's top while the client is open (top.rs).
+    top: Option<Entity<top::SpotifyTopBar>>,
+    // What plays, across the window's foot in the user area's place while the client is open.
+    dock: Option<Entity<dock::SpotifyDock>>,
+    events: Option<gpui_kit::Subscription>,
+    // Signing in or resuming; dropping it abandons the attempt.
+    linking: Option<Task<()>>,
+    resumed: bool,
     // Dropping it ends the socket.
     watch: Option<Task<()>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Linking {
+    SignIn,
+    Resume,
+}
+
+// What the socket reports: the track for your presence (None while paused or idle), and the whole player for the disc.
+enum Change {
+    Listening(Option<Listening>),
+    Player(Option<model::PlayerState>),
 }
 
 /// A track (or podcast episode) playing, and when it started by the wall clock.
@@ -46,37 +123,66 @@ pub struct Listening {
     pub started: i64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Track {
     // None for a local file, which can't be listened along to.
     pub id: Option<String>,
+    // What playing it asks for; None for a local file.
+    pub uri: Option<String>,
     pub name: String,
     // (id, name), in Spotify's order.
     pub artists: Vec<(String, String)>,
     pub album_id: String,
     pub album: String,
+    // "album", "single", "compilation", or "show" for an episode.
     pub album_kind: String,
+    // The album's largest art and its smallest, for rows.
     pub cover: Option<String>,
+    pub thumb: Option<String>,
     pub duration_ms: i64,
     // "track" or "episode".
     pub kind: String,
     pub context_uri: Option<String>,
+    // When it went into the playlist it was read from (ISO 8601, which sorts as text).
+    pub added_at: Option<String>,
+    // Its place in a playlist, which taking it out names.
+    pub uid: Option<String>,
 }
 
 impl Waffle {
-    // Follows your linked Spotify account; a new connection replaces the old socket.
+    // Listens for the signed-in account; a new connection replaces the old socket.
     pub(crate) fn watch_spotify(&mut self, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else { return };
         self.spotify.playing = None;
+        let token = api::Token::default();
+        let linked = self.spotify.linked.clone();
+        let api = api::Api::new(client.clone(), token.clone(), linked.clone());
+        // Signing in or out keeps the client and what it shows; only its session changes, and it reloads.
+        match self.spotify.view.clone() {
+            Some(player) => player.update(cx, |player, cx| player.relink(api, cx)),
+            None => {
+                let player = cx.new(|cx| SpotifyPlayer::new(api, cx));
+                self.mount_spotify(player.clone(), cx);
+                self.spotify.view = Some(player);
+            }
+        }
         let (send, mut changes) = mpsc::unbounded();
         // Ends itself once `watch` (the receiver) is dropped.
-        discord::runtime().spawn(listen(client, send));
+        discord::runtime().spawn(listen(client, token, linked, send));
+        self.resume_spotify(cx);
         self.spotify.watch = Some(cx.spawn(async move |this, cx| {
-            while let Some(playing) = changes.next().await {
-                let shown = this.update(cx, |this, _| {
-                    this.spotify.playing = playing;
-                    // Your rows and profile follow when the gateway reports your merged presence back (SESSIONS_REPLACE).
-                    this.publish_presence();
+            while let Some(change) = changes.next().await {
+                let shown = this.update(cx, |this, cx| match change {
+                    Change::Listening(playing) => {
+                        this.spotify.playing = playing;
+                        // Your rows and profile follow when the gateway reports your merged presence back (SESSIONS_REPLACE).
+                        this.publish_presence();
+                    }
+                    Change::Player(state) => {
+                        if let Some(view) = this.spotify.view.clone() {
+                            view.update(cx, |view, cx| view.set_state(state, cx));
+                        }
+                    }
                 });
                 if shown.is_err() {
                     break;
@@ -85,20 +191,81 @@ impl Waffle {
         }));
     }
 
+    // Opens Spotify's sign-in in the browser; once it comes back, Waffle is a Connect device and the player runs on
+    // your own session.
+    pub(crate) fn sign_in_spotify(&mut self, cx: &mut Context<Self>) {
+        self.link_spotify(Linking::SignIn, cx);
+    }
+
+    // The session from last time, once per launch.
+    fn resume_spotify(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.spotify.resumed, true) {
+            return;
+        }
+        self.link_spotify(Linking::Resume, cx);
+    }
+
+    fn link_spotify(&mut self, how: Linking, cx: &mut Context<Self>) {
+        self.spotify.linking = Some(cx.spawn(async move |this, cx| {
+            let linked = discord::runtime()
+                .spawn(async move {
+                    match how {
+                        Linking::SignIn => Some(link::sign_in().await),
+                        Linking::Resume => link::resume().await,
+                    }
+                })
+                .await
+                .ok()
+                .flatten();
+            this.update(cx, |this, cx| {
+                match linked {
+                    Some(Ok(link)) => {
+                        this.spotify.linked.set(Some(link));
+                        // The socket and the player start over on the session's token.
+                        this.watch_spotify(cx);
+                    }
+                    Some(Err(why)) => {
+                        eprintln!("spotify: {why}");
+                        if how == Linking::SignIn {
+                            this.show_toast("Couldn't sign in to Spotify. Try again.".to_owned(), cx);
+                        }
+                    }
+                    None => {}
+                }
+                this.spotify.linking = None;
+            })
+            .ok();
+        }));
+    }
+
+    pub(crate) fn sign_out_spotify(&mut self, cx: &mut Context<Self>) {
+        if let Some(link) = self.spotify.linked.get() {
+            link.sign_out();
+        }
+        self.spotify.linked.set(None);
+        self.watch_spotify(cx);
+    }
+
     // Your track as your presence carries it.
     pub(crate) fn listening_activity(&self) -> Option<Value> {
         Some(self.spotify.playing.as_ref()?.activity(&self.me.as_ref()?.id))
     }
 }
 
-// Sends the track whenever it changes (None: stopped or paused) until the receiver is gone. Each session gets a
-// fresh token (they last an hour), so a dropped socket reconnects with one.
-async fn listen(client: discord::Client, send: mpsc::UnboundedSender<Option<Listening>>) {
+// Sends the track whenever it changes (None: stopped or paused), and the player on every report, until the
+// receiver is gone. Each session gets a fresh token (they last an hour), shared with the player's own requests,
+// so a dropped socket reconnects with one.
+async fn listen(client: discord::Client, shared: api::Token, linked: api::Linked, send: mpsc::UnboundedSender<Change>) {
     let mut player = Player { send, current: None };
     let mut retry = Duration::from_secs(1);
     while !player.send.is_closed() {
-        match client.spotify_token().await {
+        if let Some(link) = linked.get() {
+            follow(&link, &mut player).await;
+            continue;
+        }
+        match api::fresh_token(&client, &linked).await {
             Ok(Some(token)) => {
+                shared.set(Some(token.clone()));
                 let began = std::time::Instant::now();
                 if let Err(e) = session(&client, &token, &mut player).await {
                     eprintln!("spotify: {e}");
@@ -106,24 +273,53 @@ async fn listen(client: discord::Client, send: mpsc::UnboundedSender<Option<List
                 retry = if began.elapsed() > RETRY_MAX { Duration::from_secs(1) } else { (retry * 2).min(RETRY_MAX) };
                 tokio::time::sleep(retry).await;
             }
-            Ok(None) => tokio::time::sleep(LINK_CHECK_EVERY).await,
+            Ok(None) => {
+                shared.set(None);
+                player.send.unbounded_send(Change::Player(None)).ok();
+                tokio::time::sleep(LINK_CHECK_EVERY).await
+            }
             Err(_) => tokio::time::sleep(RETRY_MAX).await,
         }
     }
 }
 
+// Signed in: Spotify Connect's cluster and Waffle's own playback as they change, until the player goes or the session's dealer closes.
+async fn follow(link: &link::Link, player: &mut Player) {
+    let mut cluster = link.cluster.clone();
+    let mut local = link.local.subscribe();
+    loop {
+        let now = cluster.borrow_and_update().clone();
+        let here = local.borrow_and_update().clone();
+        if let Some(now) = now {
+            let uri: Vec<String> = internal::playing_uri(&now, &here).into_iter().collect();
+            let item = internal::tracks(link, &uri).await.into_iter().next().unwrap_or(Value::Null);
+            player.show(&internal::player(&now, link.session.device_id(), &here, item, chrono::Utc::now().timestamp_millis()));
+            // The next track's details, fetched ahead so a skip shows its title at once; ends with the one request.
+            let next: Vec<String> = internal::next_uris(&now).into_iter().take(1).collect();
+            let ahead = link.clone();
+            tokio::spawn(async move { internal::tracks(&ahead, &next).await });
+        }
+        tokio::select! {
+            changed = cluster.changed() => if changed.is_err() { return },
+            changed = local.changed() => if changed.is_err() { return },
+            _ = tokio::time::sleep(PING_EVERY) => if player.send.is_closed() { return },
+        }
+    }
+}
+
 struct Player {
-    send: mpsc::UnboundedSender<Option<Listening>>,
+    send: mpsc::UnboundedSender<Change>,
     current: Option<Listening>,
 }
 
 impl Player {
     fn show(&mut self, state: &Value) {
         let now = chrono::Utc::now().timestamp_millis();
+        self.send.unbounded_send(Change::Player(model::state(state, now))).ok();
         let found = parse_player(state).map(|(track, progress)| listening(track, progress, self.current.as_ref(), now));
         if found != self.current {
             self.current = found;
-            self.send.unbounded_send(self.current.clone()).ok();
+            self.send.unbounded_send(Change::Listening(self.current.clone())).ok();
         }
     }
 }
@@ -206,37 +402,10 @@ pub fn parse_player(body: &Value) -> Option<(Track, i64)> {
     if body["is_playing"] != true {
         return None;
     }
-    let mut track = track(&body["item"])?;
+    let mut track = model::track(&body["item"])?;
     // GAP: Discord also names a public playlist as the context, which takes a fetch to tell from a private one.
     track.context_uri = body["context"].as_object().filter(|c| c.get("type").and_then(Value::as_str) == Some("album")).and_then(|c| c.get("uri")?.as_str().map(str::to_owned));
     Some((track, body["progress_ms"].as_i64().unwrap_or(0)))
-}
-
-// A track or an episode as the Web API reports it; anything else (an ad) is nothing.
-fn track(item: &Value) -> Option<Track> {
-    let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
-    let (kind, album) = match item["type"].as_str()? {
-        "episode" => ("episode", &item["show"]),
-        "track" => ("track", &item["album"]),
-        _ => return None,
-    };
-    let artists = item["artists"].as_array().into_iter().flatten();
-    let artists = artists.filter_map(|a| Some((a["id"].as_str().filter(|s| !s.is_empty())?.to_owned(), a["name"].as_str().filter(|s| !s.is_empty())?.to_owned())));
-    // A track relinked for your market keeps the id the others' clients know.
-    let id = item["linked_from"]["id"].as_str().or(item["id"].as_str()).filter(|_| item["is_local"] != true);
-    Some(Track {
-        id: id.map(str::to_owned),
-        name: item["name"].as_str()?.to_owned(),
-        artists: artists.collect(),
-        album_id: text(&album["id"]),
-        album: text(&album["name"]),
-        album_kind: album["album_type"].as_str().unwrap_or(if kind == "episode" { "show" } else { "album" }).to_owned(),
-        // Spotify lists images largest first.
-        cover: album["images"][0]["url"].as_str().map(str::to_owned),
-        duration_ms: item["duration_ms"].as_i64()?,
-        kind: kind.to_owned(),
-        context_uri: None,
-    })
 }
 
 impl Listening {

@@ -1,0 +1,9 @@
+#!/bin/sh
+# A new worktree starts with the main checkout's target/ as an APFS clone: a warm build that costs no disk
+# until files diverge. Darwin and same volume only; elsewhere cp would make a real multi-GB copy.
+[ "$1" = 0000000000000000000000000000000000000000 ] || exit 0
+[ "$(uname)" = Darwin ] || exit 0
+main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+[ -d "$main/target" ] && [ ! -e target ] || exit 0
+[ "$(stat -f %d "$main/target")" = "$(stat -f %d .)" ] || exit 0
+cp -c -R "$main/target" target || rm -rf target

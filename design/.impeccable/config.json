@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "design/spotify-client.html"
+        ],
+        "createdAt": "2026-12-08T08:41:29.509Z",
+        "reason": "Claude: only hit is the .proto prototype control strip (24px segs centred in a 44px bar), not product UI"
+      },
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "design/spotify-client.html"
+        ],
+        "createdAt": "2026-12-08T08:41:29.531Z",
+        "reason": "Claude: only hit is .skeleton::after, the design-system loading shimmer from css/primitives.css, shown only while loading"
+      }
+    ]
+  }
+}

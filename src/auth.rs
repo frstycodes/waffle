@@ -23,6 +23,7 @@ const REMOTE_AUTH: &str = "wss://remote-auth-gateway.discord.gg/?v=2";
 #[cfg(not(debug_assertions))]
 const KEYRING_SERVICE: &str = "waffle";
 const KEYRING_USER: &str = "discord-token";
+const SECRET_PREFIX: &str = "waffle-secret";
 
 pub enum AuthEvent {
     Qr(String),
@@ -51,6 +52,19 @@ pub fn forget_token(user_id: &str) {
     if let Some(slot) = slot(user_id) {
         delete(&slot);
     }
+}
+
+// A secret of Waffle's own rather than an account's token (a linked service's session), kept the same way.
+pub fn stored_secret(name: &'static str) -> Option<String> {
+    read(&format!("{SECRET_PREFIX}-{name}"))
+}
+
+pub fn store_secret(name: &'static str, value: &str) {
+    write(&format!("{SECRET_PREFIX}-{name}"), value);
+}
+
+pub fn forget_secret(name: &'static str) {
+    delete(&format!("{SECRET_PREFIX}-{name}"));
 }
 
 // Ids are snowflakes; anything else never names a Keychain entry or a file.

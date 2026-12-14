@@ -461,12 +461,21 @@ impl Client {
     }
 
     /// Spotify's Web API with your linked account's token: `GET /me/player` (null when nothing plays: 204),
-    /// `PUT /me/notifications/player` (the dealer socket's subscription). A PUT goes with an empty body, which
-    /// Spotify's player wants.
+    /// `PUT /me/notifications/player` (the dealer socket's subscription).
     pub async fn spotify(&self, method: crate::discord::Method, path: &str, token: &str) -> Result<Value, String> {
-        let put = matches!(method, crate::discord::Method::PUT);
+        self.spotify_with(method, path, token, None).await
+    }
+
+    /// `spotify` with a JSON body; a PUT or POST without one still sends an empty body, which Spotify's player wants.
+    pub async fn spotify_with(&self, method: crate::discord::Method, path: &str, token: &str, body: Option<Value>) -> Result<Value, String> {
+        let bodied = matches!(method, crate::discord::Method::PUT | crate::discord::Method::POST);
         let req = transport::plain(method, format!("https://api.spotify.com/v1{path}")).header(transport::header::AUTHORIZATION, format!("Bearer {token}"));
-        self.run(if put { req.body("") } else { req }).await
+        let req = match body {
+            Some(body) => req.json(&body),
+            None if bodied => req.body(""),
+            None => req,
+        };
+        self.run(req).await
     }
 
     /// An application's icon hash; `/rpc` is the public subset of the application, readable by anyone.

@@ -55,7 +55,9 @@ impl Waffle {
         }
         // The rail's slot in the header row holds macOS's traffic lights while they show (Home then leads the
         // rail under the row); otherwise Home sits in it, inset like the header's other controls.
-        let lights = crate::layout::traffic_lights_shown(window);
+        // Under Spotify's top bar the rail neither holds the lights nor drags: Home leads it, just under the bar.
+        let under_bar = self.spotify.open;
+        let lights = crate::layout::traffic_lights_shown(window) || under_bar;
         let separator = div().w_6().h_0p5().flex_none().rounded_full().bg(palette::line_strong(cx));
         // Under the lights the rail starts below a strip the channel header's height (so their edges meet in one line),
         // its first tile just under that edge.
@@ -96,7 +98,7 @@ impl Waffle {
             .when(mentions, |b| b.child(ui::Badge::dot().absolute().top_1p5().right_1p5()))
             .on_click(cx.listener(|this, _, _, cx| this.open_inbox(cx)));
         // Under the traffic lights a strip sits above the tiles, a hard edge they scroll up to (ui::hard_edge).
-        let lights = crate::layout::traffic_lights_shown(window);
+        let lights = crate::layout::traffic_lights_shown(window) && !self.spotify.open;
         let strip = lights.then(|| ui::hard_edge(self.sidebar_scrolled(window), cx).h(px(crate::layout::HEADER_HEIGHT)).window_control_area(gpui_kit::WindowControlArea::Drag));
         ui::col()
             .w(px(RAIL_WIDTH))
@@ -105,6 +107,7 @@ impl Waffle {
             .items_center()
             .children(strip)
             .child(div().relative().flex_1().min_h_0().w_full().child(self.render_rail(window, cx)))
+            .children(self.spotify_in_rail().map(|tile| div().flex_none().pt(px(rail_gap())).child(tile)))
             .child(div().flex_none().pt(px(rail_gap())).pb_2().child(inbox))
             .child(div().flex_none().h(self.user_panel_clearance()))
     }

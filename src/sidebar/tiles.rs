@@ -180,6 +180,17 @@ pub(super) fn letters_tile(label: &str, size: f32, radius: f32, cx: &App) -> Div
 // The hairline between home, the servers and the actions.
 // Add and Discover: a quiet tile that lifts to the raised tone on hover.
 pub(super) fn rail_action(id: &'static str, icon: Icon, tooltip: &'static str, cx: &App) -> Stateful<Div> {
+    rail_tile(id, icon.size(ui::ICON_XL), tooltip, cx)
+}
+
+// A rail tile that isn't a server: anything on the lifted raised tone, its tooltip to the side.
+pub(crate) fn rail_tile(id: impl Into<gpui_kit::ElementId>, content: impl IntoElement, tooltip: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
+    let tooltip = tooltip.into();
+    rail_tile_bare(id, content, true, cx).tooltip(move |window, cx| ui::Tooltip::new(tooltip.clone()).build(window, cx)).tooltip_placement(TooltipPlacement::Side)
+}
+
+// A rail tile without its tooltip, for one that shows a hover card in its place; unframed, it has no raised fill.
+pub(crate) fn rail_tile_bare(id: impl Into<gpui_kit::ElementId>, content: impl IntoElement, framed: bool, cx: &App) -> Stateful<Div> {
     let (raised, strong) = (crate::material::lifted(palette::surface(palette::Level::Raised, cx), cx), palette::strong(cx));
     // lint-allow(custom-button): ui::icon_button(...).sized(44) takes a Glyph and fills on hover; the rail's actions use Nav icons on the lifted raised tone.
     ui::row()
@@ -189,12 +200,10 @@ pub(super) fn rail_action(id: &'static str, icon: Icon, tooltip: &'static str, c
         .squircle(ui::RADIUS_LG)
         .justify_center()
         .cursor_pointer()
-        .bg(raised)
         .text_color(palette::muted(cx))
-        .hover(move |s| s.bg(raised).text_color(strong))
-        .child(icon.size(ui::ICON_XL))
-        .tooltip(move |window, cx| ui::Tooltip::new(tooltip).build(window, cx))
-        .tooltip_placement(TooltipPlacement::Side)
+        .when(framed, |t| t.bg(raised))
+        .hover(move |s| if framed { s.bg(raised).text_color(strong) } else { s.text_color(strong) })
+        .child(content)
 }
 
 // What a server's icon badge shows, as Discord's GuildMediaStateStore decides it; the highest wins.

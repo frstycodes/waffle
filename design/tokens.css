@@ -24,6 +24,8 @@
   --text-md: 16px;   /* message body */
   --text-lg: 20px;   /* panel and dialog titles */
   --text-xl: 28px;   /* empty states, onboarding */
+  --text-display: 64px;  /* a media page's title: a playlist, an album */
+  --text-headline: 40px; /* the same title when the name runs long */
   --leading-tight: 1.2;
   --leading-body: 1.45;
   --line-xs: 16px;
@@ -32,6 +34,8 @@
   --line-lead: 22px;
   --line-lg: 24px;
   --line-xl: 28px;
+  --line-display: 64px;
+  --line-headline: 44px;
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;

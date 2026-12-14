@@ -25,7 +25,7 @@ use crate::{
 
 pub type Act = Rc<dyn Fn(&mut Waffle, &mut Window, &mut Context<Waffle>)>;
 pub(crate) mod dialog;
-pub use dialog::Dialog;
+pub use dialog::{Dialog, DialogWidth};
 
 type Build = Rc<dyn Fn(&Waffle, &App) -> Vec<Entry>>;
 type OnConfirm = Rc<dyn Fn(&mut Waffle, String, &mut Window, &mut Context<Waffle>)>;

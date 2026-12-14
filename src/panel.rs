@@ -45,7 +45,7 @@ const THREADS_WIDTH: f32 = 400.;
 impl Waffle {
     // Whether the side panel is on screen: a server's (unless hidden), or search results anywhere.
     pub(crate) fn panel_shown(&self) -> bool {
-        if !self.panel_open {
+        if !self.panel_open || self.spotify.open {
             return false;
         }
         match self.right_panel {

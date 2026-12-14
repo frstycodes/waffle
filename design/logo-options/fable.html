@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waffle — logo options</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700&family=Fraunces:ital,wght@1,600&family=Fredoka:wght@600&family=Inter+Tight:wght@600&family=Outfit:wght@600&family=Space+Grotesk:wght@600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: light-dark(#F7F6F3, #0E0E10);
+    --panel: light-dark(#FFFFFF, #17171A);
+    --line: light-dark(#E4E2DC, #2A2A30);
+    --fg: light-dark(#16161A, #F2F2EF);
+    --muted: light-dark(#66666C, #9C9CA4);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page); color: var(--fg);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1240px; margin: 0 auto; padding: 56px 28px 96px; }
+  header { max-width: 720px; margin-bottom: 56px; }
+  h1 { font-size: 34px; line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 12px; }
+  header p { color: var(--muted); margin: 0 0 8px; }
+  .eyebrow { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+
+  .option { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 36px;
+    padding: 44px 0; border-top: 1px solid var(--line); }
+  @media (max-width: 920px) { .option { grid-template-columns: 1fr; } }
+
+  .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-content: start; }
+  .cell { background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    min-height: 150px; padding: 18px; position: relative;
+    display: flex; align-items: center; justify-content: center; gap: 20px; }
+  .cell > small { position: absolute; left: 12px; top: 9px; font-size: 11px; color: var(--muted); letter-spacing: .04em; }
+  .big { grid-column: span 2; grid-row: span 2; }
+  .wide { grid-column: span 2; }
+  .full { grid-column: 1 / -1; min-height: 170px; }
+  .black { background: #000; color: #fff; --bg: #000; border-color: #000; }
+  .white { background: #fff; color: #000; --bg: #fff; }
+  .black > small { color: #8a8a8a; } .white > small { color: #777; }
+  .mono { --a: currentColor; --b: currentColor; --c: currentColor; }
+  @media (max-width: 560px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  svg { display: block; flex: none; }
+  .tile { display: grid; place-items: center; flex: none; border-radius: 22.5%;
+    box-shadow: 0 1px 2px rgb(0 0 0 / .18), 0 8px 22px rgb(0 0 0 / .14); }
+  .tile.s { box-shadow: none; }
+  .sizes { display: flex; align-items: flex-end; gap: 18px; }
+  .sizes figure { margin: 0; display: grid; justify-items: center; gap: 6px; }
+  .sizes figcaption { font-size: 10px; color: var(--muted); }
+  .stack { display: grid; gap: 18px; justify-items: center; }
+  .lockup { display: flex; align-items: center; gap: 16px; min-width: 0; }
+  .word { font-size: clamp(36px, 6vw, 58px); line-height: 1; white-space: nowrap; }
+
+  .notes h2 { font-size: 24px; letter-spacing: -0.01em; margin: 4px 0 2px; }
+  .notes .style { color: var(--muted); margin: 0 0 18px; }
+  dl { margin: 0; display: grid; gap: 14px; }
+  dt { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+  dd { margin: 0; }
+  .sw { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .sw span { display: inline-flex; align-items: center; gap: 6px; font: 12px ui-monospace, Menlo, Consolas, monospace; }
+  .sw i { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--line); }
+  .pick { border: 1px solid var(--line); background: var(--panel); border-radius: 14px; padding: 20px 22px; margin-top: 24px; max-width: 720px; }
+  .pick b { display: block; margin-bottom: 4px; }
+</style>
+</head>
+<body>
+
+<!-- Marks: every one is drawn on a 64 grid and coloured through --a / --b / --c -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <mask id="k2" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <path d="M8 16 24 48 40 16" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+
+  <!-- 1 Pocket bubble -->
+  <symbol id="m1" viewBox="0 0 64 64">
+    <g style="fill:var(--a)">
+      <path fill-rule="evenodd" d="M22 5h20a14 14 0 0 1 14 14v18a14 14 0 0 1-14 14h-20a14 14 0 0 1-14-14v-18a14 14 0 0 1 14-14z
+        M19.5 13h6a3.5 3.5 0 0 1 3.5 3.5v5a3.5 3.5 0 0 1-3.5 3.5h-6a3.5 3.5 0 0 1-3.5-3.5v-5a3.5 3.5 0 0 1 3.5-3.5z
+        M38.5 13h6a3.5 3.5 0 0 1 3.5 3.5v5a3.5 3.5 0 0 1-3.5 3.5h-6a3.5 3.5 0 0 1-3.5-3.5v-5a3.5 3.5 0 0 1 3.5-3.5z
+        M19.5 31h6a3.5 3.5 0 0 1 3.5 3.5v5a3.5 3.5 0 0 1-3.5 3.5h-6a3.5 3.5 0 0 1-3.5-3.5v-5a3.5 3.5 0 0 1 3.5-3.5z
+        M38.5 31h6a3.5 3.5 0 0 1 3.5 3.5v5a3.5 3.5 0 0 1-3.5 3.5h-6a3.5 3.5 0 0 1-3.5-3.5v-5a3.5 3.5 0 0 1 3.5-3.5z"/>
+      <path d="M12 44v14.4a1.6 1.6 0 0 0 2.6 1.3L30 49z"/>
+    </g>
+  </symbol>
+
+  <!-- 2 Crossed Vs -->
+  <symbol id="m2" viewBox="0 0 64 64">
+    <g fill="none" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 16 24 48 40 16" style="stroke:var(--a)"/>
+      <path d="M24 16 40 48 56 16" style="stroke:var(--b)"/>
+      <path d="M24 16 40 48 56 16" style="stroke:var(--c)" mask="url(#k2)"/>
+    </g>
+  </symbol>
+
+  <!-- 3 Mascot -->
+  <symbol id="m3" viewBox="0 0 64 64">
+    <g transform="rotate(-6 32 32)">
+      <rect x="8" y="8" width="48" height="48" rx="15" style="fill:var(--a)"/>
+      <rect x="19" y="21" width="9" height="12" rx="3.5" style="fill:var(--b)"/>
+      <rect x="36" y="21" width="9" height="12" rx="3.5" style="fill:var(--b)"/>
+      <path d="M22.5 40.5q9.5 8 19 0" fill="none" stroke-width="4.5" stroke-linecap="round" style="stroke:var(--b)"/>
+    </g>
+  </symbol>
+
+  <!-- 4 Shared slice -->
+  <symbol id="m4" viewBox="0 0 64 64">
+    <g style="fill:var(--a)">
+      <path d="M29.5 29.5H6.12A26 26 0 0 1 29.5 6.12z"/>
+      <path d="M34.5 34.5H57.88A26 26 0 0 1 34.5 57.88z"/>
+      <path d="M29.5 34.5V57.88A26 26 0 0 1 6.12 34.5z"/>
+    </g>
+    <path d="M57.88 6.12H34.5A23.38 23.38 0 0 0 57.88 29.5z" style="fill:var(--b)"/>
+  </symbol>
+
+  <!-- 5 ff / hash -->
+  <symbol id="m5" viewBox="0 0 64 64">
+    <g transform="translate(31 32) skewX(-9) translate(-32 -32)" fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" style="stroke:var(--a)">
+      <path d="M23 57V19a9 9 0 0 1 9-9h2"/>
+      <path d="M41 57V19a9 9 0 0 1 9-9h3"/>
+      <path d="M10 27H54"/>
+      <path d="M10 44H54"/>
+    </g>
+  </symbol>
+
+  <!-- 6 Voice pills -->
+  <symbol id="m6" viewBox="0 0 64 64">
+    <rect x="6" y="10" width="8" height="26" rx="4" style="fill:var(--a)"/>
+    <rect x="17" y="28" width="8" height="26" rx="4" style="fill:var(--b)"/>
+    <rect x="28" y="16" width="8" height="26" rx="4" style="fill:var(--c)"/>
+    <rect x="39" y="28" width="8" height="26" rx="4" style="fill:var(--b)"/>
+    <rect x="50" y="10" width="8" height="26" rx="4" style="fill:var(--a)"/>
+  </symbol>
+</svg>
+
+<main>
+  <header>
+    <div class="eyebrow">Waffle · identity exploration · round 1</div>
+    <h1>Six directions for the Waffle mark</h1>
+    <p>Waffle is a desktop app for hanging out with friends: text channels, voice and video, and servers for small groups. Each direction below is a different idea in a different visual language, shown large, as an app icon, at 16/32/64 px, in one colour, and locked up with the wordmark.</p>
+    <p>Sizes are real pixels. Judge the 16 px column first: an app icon that fails there fails everywhere it is seen most.</p>
+  </header>
+
+  <div id="options"></div>
+
+  <div class="pick">
+    <b>Recommendation: 05, Double-f, with 01 as the safe fallback.</b>
+    It is the only direction where the name, the product and the food are one shape: the two f's of Waffle, a channel hash, and a waffle grid. It is also a single colour and a single stroke weight, so it survives 16 px and one-colour use without a special version. Its risk is that a hash is a shared symbol; the f hooks and the italic slant are what make it Waffle's, so they must never be simplified away. 01 is the choice if the client wants instant, literal recognition over an idea that takes a second look.
+  </div>
+</main>
+
+<script>
+const LD = (l, d) => `light-dark(${l},${d})`;
+const OPTIONS = [
+  {
+    n: 1, name: 'Pocket bubble', style: 'Geometric pictogram: one solid shape with counters, in the manner of modern app icons.',
+    tile: { bg: '#FFB224', a: '#2B1708', scale: .66 },
+    page: { a: LD('#F09A00', '#FFB224') },
+    font: 'font-family:Outfit,sans-serif;font-weight:600;letter-spacing:-0.02em',
+    colours: [['Honey', '#FFB224'], ['Espresso', '#2B1708'], ['Cream', '#FFF4DC']],
+    idea: 'A speech bubble whose inside is a waffle. Four pockets are also four seats: a small group in one conversation.',
+    built: 'A 48 × 46 rounded rectangle (radius 14) with a 2 × 2 grid of 13 × 12 pockets knocked out, 6 units apart, and a single tail at the lower left. One closed shape, no strokes.',
+    type: 'Outfit SemiBold. Its round, single-storey geometry repeats the radii of the bubble, and the double f sits evenly without a ligature.',
+    plus: 'Says "chat" and "waffle" in one glance with no explanation. One shape, so it is trivially one-colour and embosses, stamps and animates easily. Pockets stay open at 16 px.',
+    minus: 'Speech bubbles are the most used shape in the category; the grid carries all the distinctiveness. Honey on a white page is low contrast, so the bare mark on light needs the darker amber or the tile.',
+  },
+  {
+    n: 2, name: 'Crossed Vs', style: 'Overlapping monogram: flat colour, transparency-style overlap, soft round terminals.',
+    tile: { bg: '#2A0F1D', a: '#FF7A1A', b: '#E0245E', c: '#FFC56B', scale: .7 },
+    page: { a: '#FF7A1A', b: '#E0245E', c: LD('#7D0F35', '#FFC56B') },
+    mono: { c: 'var(--bg)' },
+    font: "font-family:'Bricolage Grotesque',sans-serif;font-weight:700;letter-spacing:-0.03em",
+    colours: [['Tangerine', '#FF7A1A'], ['Berry', '#E0245E'], ['Glaze', '#FFC56B'], ['Plum', '#2A0F1D']],
+    idea: 'A W made of two people-shaped Vs that cross. Where they meet, a diamond lights up: the shared space, and one pocket of a waffle turned 45°.',
+    built: 'Two identical V strokes, 9 units thick with round caps, on a 16-unit module. The second is shifted exactly one module right so the arms cross at the centre of the grid; the overlap is its own colour.',
+    type: 'Bricolage Grotesque Bold. Slightly irregular, warm grotesque with ink-trap character that keeps the monogram from feeling corporate.',
+    plus: 'A real initial, so it works as a monogram and avatar. The overlap is a natural motion idea (two Vs sliding together when a call connects). Strong colour pairing that holds on dark and light.',
+    minus: 'Needs three colours to tell its story; in one colour the overlap becomes a knocked-out diamond and the "two people" reading weakens. Crossed-stroke Ws exist elsewhere, so the colours carry part of the ownership.',
+  },
+  {
+    n: 3, name: 'Waff, the mascot', style: 'Character mark: a face you can give expressions to, drawn with three shapes.',
+    tile: { bg: '#FF8A3D', a: '#FFD23F', b: '#2A1B12', scale: .82 },
+    page: { a: '#FFD23F', b: '#2A1B12' },
+    mono: { b: 'var(--bg)' },
+    font: 'font-family:Fredoka,sans-serif;font-weight:600;letter-spacing:-0.01em',
+    colours: [['Butter', '#FFD23F'], ['Apricot', '#FF8A3D'], ['Cocoa', '#2A1B12']],
+    idea: 'A friend, not a tool. A waffle with a face whose eyes are two of its own pockets. It can wink, sleep, wear a headset and react, giving the product a voice in empty states and notifications.',
+    built: 'A 48-unit rounded square (radius 15), two 9 × 12 pocket eyes, one 4.5-unit smile stroke, all tilted 6° so it looks at you rather than sitting on a grid.',
+    type: 'Fredoka SemiBold. Fully rounded terminals match the smile stroke; it reads as friendly without becoming a toy font.',
+    plus: 'Highest warmth and the most to build on: stickers, loading states, status expressions. Eyes and smile survive at 16 px because they are large relative to the body.',
+    minus: 'Friendly faces on rounded squares are common, so it depends on the expression system to become ownable. Skews young and playful; harder to take into a serious or community-admin context.',
+  },
+  {
+    n: 4, name: 'Shared slice', style: 'Swiss reduction: pure circle geometry, two colours, nothing drawn that is not structural.',
+    tile: { bg: '#F4F1EA', a: '#141414', b: '#FF4F1F', scale: .7 },
+    page: { a: LD('#141414', '#F4F1EA'), b: '#FF4F1F' },
+    font: "font-family:'Inter Tight',sans-serif;font-weight:600;letter-spacing:-0.035em",
+    colours: [['Ink', '#141414'], ['Paper', '#F4F1EA'], ['Vermilion', '#FF4F1F']],
+    idea: 'A round waffle cut in four, seen from above: four friends at one table. One quarter is turned to face outward, handed to someone. Turned that way it becomes a speech-bubble tail: the one who is talking.',
+    built: 'A circle of radius 26 divided by a 5-unit cross into four quarters. The top-right quarter is rotated 180° inside its own square, so its right angle points out and its arc faces the centre.',
+    type: 'Inter Tight SemiBold, tightly tracked. Neutral and precise, it lets the single turned quarter be the only gesture in the identity.',
+    plus: 'The most timeless and the most systematic: the quarter becomes a pattern, a loading spinner, a presence indicator. Reads in one colour because the idea is in the shape, not the colour.',
+    minus: 'The coolest direction emotionally; "waffle" is implied, not shown. Quartered circles are familiar territory, so the turned slice must always be present and always top-right.',
+  },
+  {
+    n: 5, name: 'Double-f', style: 'Typographic mark: a letterform taken from the name itself, with an editorial, café feel.',
+    tile: { bg: '#0F3D2E', a: '#F6EBD3', scale: .68 },
+    page: { a: LD('#0F3D2E', '#F6EBD3') },
+    font: 'font-family:Fraunces,serif;font-style:italic;font-weight:600;letter-spacing:-0.02em',
+    colours: [['Pine', '#0F3D2E'], ['Cream', '#F6EBD3'], ['Butter', '#F2C94C']],
+    idea: 'The "ff" in the middle of Waffle, drawn as a ligature, is a hash: the sign for a channel. And a hash is a waffle grid. Name, product and food in one shape.',
+    built: 'Two italic f stems with hooked tops and two shared crossbars, all one 7-unit round stroke, slanted 9°. The hooks are what separate it from a keyboard hash.',
+    type: 'Fraunces SemiBold Italic. A soft, slightly old-style serif whose own italic f has the same hook, so the mark looks cut out of the wordmark.',
+    plus: 'The strongest idea of the set and the one hardest to copy, because it comes from the word. One colour, one weight; nothing to simplify for small sizes. Unusual palette for the category.',
+    minus: 'A hash is a shared symbol (and a real f has one bar, not two), so some people will read only "#". At 16 px the hooks shrink to a pixel and it is close to a plain hash.',
+  },
+  {
+    n: 6, name: 'Voice pills', style: 'Motion-native: a mark designed as a still frame of an animation, in cool digital colour.',
+    tile: { bg: '#0B1026', a: '#4D6BFF', b: '#18B6FF', c: '#3DEBB1', scale: .68 },
+    page: { a: '#4D6BFF', b: '#18B6FF', c: LD('#12C48D', '#3DEBB1') },
+    font: "font-family:'Space Grotesk',sans-serif;font-weight:600;letter-spacing:-0.03em",
+    colours: [['Signal', '#4D6BFF'], ['Sky', '#18B6FF'], ['Mint', '#3DEBB1'], ['Night', '#0B1026']],
+    idea: 'Five voices in a call. Each pill is a person speaking; together their levels trace a W. The logo is the product\'s speaking indicator, frozen.',
+    built: 'Five identical 8 × 26 pills on an 11-unit pitch, offset vertically to the five points of a W (high, low, middle, low, high). Colour steps inward from blue to mint.',
+    type: 'Space Grotesk SemiBold. Technical but quirky; its W and double f have enough character to stand beside an abstract mark.',
+    plus: 'Comes alive in motion: it can bounce with real audio levels in the call UI and the dock. Clearly different from the warm food palettes competitors would expect from the name.',
+    minus: 'The least "waffle" of the six and the W is a suggestion, not a letter. Audio-bar marks are common in voice products, and at 16 px the pills are under 2 px wide.',
+  },
+];
+
+const vars = (o) => Object.entries(o || {}).filter(([k]) => 'abc'.includes(k)).map(([k, v]) => `--${k}:${v}`).join(';');
+const mark = (n, size, style = '', label = '') =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 64 64" style="${style}" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'}><use href="#m${n}"/></svg>`;
+const tile = (o, size, small) =>
+  `<div class="tile${small ? ' s' : ''}" style="width:${size}px;height:${size}px;background:${o.tile.bg}">${mark(o.n, Math.round(size * o.tile.scale), vars(o.tile))}</div>`;
+const sizes = (render) => `<div class="sizes">${[16, 32, 64].map((s) => `<figure>${render(s)}<figcaption>${s}</figcaption></figure>`).join('')}</div>`;
+
+document.getElementById('options').innerHTML = OPTIONS.map((o) => {
+  const page = vars(o.page), mono = vars(o.mono);
+  return `
+  <section class="option">
+    <div class="board">
+      <div class="cell big"><small>Mark</small>${mark(o.n, 220, page, `${o.name} mark`)}</div>
+      <div class="cell wide"><small>App icon</small>${tile(o, 112)}${tile(o, 48)}</div>
+      <div class="cell wide"><small>Real sizes: mark, icon</small><div class="stack">${sizes((s) => mark(o.n, s, page))}${sizes((s) => tile(o, s, true))}</div></div>
+      <div class="cell wide white mono" style="${mono}"><small>One colour, black</small>${mark(o.n, 88)}${mark(o.n, 16)}</div>
+      <div class="cell wide black mono" style="${mono}"><small>One colour, white</small>${mark(o.n, 88)}${mark(o.n, 16)}</div>
+      <div class="cell full"><small>Lockup</small><div class="lockup">${mark(o.n, 62, page)}<span class="word" style="${o.font}">Waffle</span></div></div>
+    </div>
+    <div class="notes">
+      <div class="eyebrow">Option 0${o.n}</div>
+      <h2>${o.name}</h2>
+      <p class="style">${o.style}</p>
+      <dl>
+        <div><dt>Idea</dt><dd>${o.idea}</dd></div>
+        <div><dt>Construction</dt><dd>${o.built}</dd></div>
+        <div><dt>Colours</dt><dd class="sw">${o.colours.map(([name, hex]) => `<span><i style="background:${hex}"></i>${name} ${hex}</span>`).join('')}</dd></div>
+        <div><dt>Typeface</dt><dd>${o.type}</dd></div>
+        <div><dt>Strengths</dt><dd>${o.plus}</dd></div>
+        <div><dt>Weaknesses</dt><dd>${o.minus}</dd></div>
+      </dl>
+    </div>
+  </section>`;
+}).join('');
+</script>
+</body>
+</html>

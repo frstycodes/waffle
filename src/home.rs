@@ -137,6 +137,7 @@ impl Waffle {
 
     /// Friends, which is a stop in Back/Forward like Discord's /channels/@me route.
     pub(crate) fn open_home(&mut self, cx: &mut Context<Self>) {
+        self.close_spotify(cx);
         if self.guild_id.is_some() || self.channel.is_some() {
             self.history.visit(self.here());
         }
@@ -182,6 +183,7 @@ impl Waffle {
     }
 
     pub(crate) fn open_inbox(&mut self, cx: &mut Context<Self>) {
+        self.close_spotify(cx);
         self.inbox_open = true;
         self.fetch_mentions(cx);
     }

@@ -19,6 +19,9 @@ use crate::{
 pub(crate) struct Shape {
     pub(crate) bounds: Bounds<ScaledPixels>,
     pub(crate) radii: Corners<Size<ScaledPixels>>,
+    // Waffle patch: the element's corner shape, so a squircle clips its children along the squircle it paints
+    // (a circular clip let the fill show past them at each corner). See `CornerShape::exponent`.
+    pub(crate) exponent: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -55,6 +58,7 @@ impl ClipOperation {
                     shape.radii.bottom_right.height,
                     shape.radii.bottom_left.width,
                     shape.radii.bottom_left.height,
+                    ScaledPixels(shape.exponent),
                 ] {
                     hasher.write_u32(value.0.to_bits());
                 }
@@ -100,6 +104,7 @@ impl Shape {
                 bottom_right: inner(radii.bottom_right, widths.right, widths.bottom),
                 bottom_left: inner(radii.bottom_left, widths.left, widths.bottom),
             },
+            exponent: style.corner_shape.exponent(),
         })
     }
 

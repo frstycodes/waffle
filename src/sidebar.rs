@@ -67,7 +67,7 @@ const PROFILE_LIFT: f32 = 40.;
 // The gap before a category or the DM heading, at Default density.
 const SECTION_GAP: f32 = 16.;
 // The channel header's left inset, before the traffic lights' overhang.
-const HEADER_PAD: f32 = 8.;
+pub(crate) const HEADER_PAD: f32 = 8.;
 // A category's fold chevron.
 pub(crate) const CARET_SIZE: f32 = 11.;
 // The server name button that heads the channel list.

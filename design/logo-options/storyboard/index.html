@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A Saturday in the city: modern-retro storyboard</title>
+<style>
+:root { color-scheme: light dark; --bg: #F3EEE7; --ink: #0F4237; --muted: #3d6359; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0c2a23; --ink: #F3EEE7; --muted: #b9cfc8; } }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 system-ui, sans-serif; }
+main { max-width: 1240px; margin-inline: auto; padding: 48px 24px 96px; display: grid; gap: 32px; }
+h1 { margin: 0; font: 900 clamp(2.2rem, 5vw, 3.6rem)/1.1 Georgia, serif; letter-spacing: -0.02em; }
+p { margin: 0; color: var(--muted); max-width: 70ch; }
+ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 24px; counter-reset: f; }
+li { display: grid; gap: 10px; counter-increment: f; }
+img { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 20px; display: block; outline: 1px solid rgb(0 0 0 / 0.08); outline-offset: -1px; }
+li span::before { content: counter(f) ". "; font-weight: 800; color: var(--ink); }
+li span { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>A Saturday in the city</h1>
+  <p>A six-frame storyboard in option 5's modern-retro style: cut-paper shapes, flat matte fills, evergreen, ice blue and eggshell, with one muted tomato accent. Made with Codex image gen, using option 5 as the style reference.</p>
+  <ol>
+    <li><img src="frame-1.png" alt="A cat stretching on a sunny windowsill above city rooftops"><span>Morning: the cat stretches on the windowsill.</span></li>
+    <li><img src="frame-2.png" alt="A cyclist with a red scarf rides past shopfronts, a dog running alongside"><span>A bike ride past the shops, the dog keeping up.</span></li>
+    <li><img src="frame-3.png" alt="A café table from above with two cups, a croissant and a newspaper"><span>Café table: two cups, a croissant, the paper.</span></li>
+    <li><img src="frame-4.png" alt="Hands flipping through a crate of records"><span>Record shop: digging through the crate.</span></li>
+    <li><img src="frame-5.png" alt="Three friends lounging on a picnic blanket under a big tree"><span>Picnic under the big tree with friends.</span></li>
+    <li><img src="frame-6.png" alt="City skyline at night under a full moon with lit windows"><span>Night: the moon over the skyline.</span></li>
+  </ol>
+</main>
+</body>
+</html>

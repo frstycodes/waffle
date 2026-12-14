@@ -23,6 +23,13 @@ impl Popover {
         super::floating(id, content)
     }
 
+    /// `floating` hung off a corner of the element it's a child of (which must be `relative`): `TopRight` opens
+    /// under its right edge, `BottomRight` above it, 4px clear. A press outside both calls `on_dismiss`; a press on
+    /// the control is left to its own toggle.
+    pub fn floating_from(id: impl Into<ElementId>, corner: Anchor, content: impl IntoElement, on_dismiss: impl Fn(&mut Window, &mut App) + 'static) -> Div {
+        super::floating_from(id, corner, content, on_dismiss)
+    }
+
     /// `floating` with its `corner` pinned to the window point `at` (a click, a button's edge).
     pub fn floating_at(id: impl Into<ElementId>, at: Point<Pixels>, corner: Anchor, content: impl IntoElement) -> Deferred {
         super::floating_at(id, at, corner, content)

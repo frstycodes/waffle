@@ -67,6 +67,7 @@ impl Waffle {
     }
 
     pub(crate) fn open_requests(&mut self, tab: RequestsTab, cx: &mut Context<Self>) {
+        self.close_spotify(cx);
         self.inbox_page = false;
         self.guild_id = None;
         self.channel = None;

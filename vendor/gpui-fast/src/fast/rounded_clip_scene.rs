@@ -93,7 +93,8 @@ pub(crate) fn compile(scene: &mut Scene) {
                         bounds: Default::default(),
                     },
                     transformation: crate::TransformationMatrix::unit(),
-                    corner_exponent: crate::CornerShape::Round.exponent(),
+                    // Waffle patch: the clip's own corner shape (see `Shape::exponent`).
+                    corner_exponent: shape.exponent,
                     pad2: 0,
                 });
             }

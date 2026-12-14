@@ -410,6 +410,7 @@ impl Waffle {
     }
 
     pub(crate) fn open_guild_page(&mut self, page: GuildPage, cx: &mut Context<Self>) {
+        self.close_spotify(cx);
         self.guild_page = Some(page);
         self.inbox_page = false;
         cx.notify(); // lint-allow(global-notify): the page opens in the main column and its row lights up in the nav's channel list

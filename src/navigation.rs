@@ -25,6 +25,7 @@ impl Waffle {
         }
     }
     pub(crate) fn open_guild(&mut self, guild_id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_spotify(cx);
         self.guild_id = guild_id.clone();
         self.favorites_open = None;
         self.guild_page = None;
@@ -50,6 +51,7 @@ impl Waffle {
         }
     }
     pub(crate) fn open_channel(&mut self, channel: Channel, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_spotify(cx);
         self.inbox_page = false;
         self.requests_page = None;
         self.held_unread = None;

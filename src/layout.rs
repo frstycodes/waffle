@@ -59,7 +59,7 @@ impl Waffle {
         // A message select whose menu closed sends its picks (Discord's send on close).
         self.settle_select(cx);
         // First, so every fill below knows whether it sits on the native material this frame.
-        let sidebar_width = if self.settings_open() { self.settings_width } else { RAIL_WIDTH + self.channels_width };
+        let sidebar_width = if self.settings_open() { self.settings_width } else { RAIL_WIDTH + self.shown_list_width(window, cx) };
         crate::material::sync_sidebar_material(window, sidebar_width, cx.theme().is_dark(), &self.prefs);
         let theme = cx.theme().clone();
         let root = ui::col()
@@ -154,8 +154,12 @@ impl Waffle {
             true => (Some(over_the_game(layer)), None),
             false => (None, Some(div().absolute().inset_0().children(layer))),
         };
+        let dock = (!self.settings_open()).then(|| self.spotify_dock()).flatten();
+        let top_bar = (!self.settings_open()).then(|| self.spotify_top_bar()).flatten();
         self.pip_drop_zone(root, cx)
+            .children(top_bar)
             .child(body)
+            .children(dock)
             .children(pip)
             .children(deferred)
             .children(crate::window_controls::render(window, cx))
@@ -172,6 +176,9 @@ impl Waffle {
     }
 
     fn render_main_content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(spotify) = self.spotify_main() {
+            return spotify;
+        }
         match self.call_view.then(|| self.render_call_with_chat(window, cx)).flatten() {
             Some(call) => div().flex_1().min_w_0().h_full().child(call).into_any_element(),
             None if self.inbox_page => self.render_inbox_page(window, cx),
@@ -352,19 +359,19 @@ impl Waffle {
         if CHANNELS_SCROLLED.swap(scrolled, std::sync::atomic::Ordering::Relaxed) != scrolled {
             self.redraw(Column::Rail, cx);
         }
-        let user_panel = self.me.clone().map(|me| self.user_panel(me, window, cx));
+        let user_panel = self.me.clone().filter(|_| !self.spotify.open).map(|me| self.user_panel(me, window, cx));
         ui::col()
             .relative()
             .h_full()
             .flex_none()
             .bg(crate::material::sidebar_fill(cx))
-            .child(ui::row().items_stretch().flex_1().min_h_0().child(self.part(Column::Rail, StyleRefinement::default().w(px(RAIL_WIDTH)).h_full().flex_none(), cx)).child(self.render_channels(window, cx)))
+            .child(ui::row().items_stretch().flex_1().min_h_0().child(self.part(Column::Rail, StyleRefinement::default().w(px(RAIL_WIDTH)).h_full().flex_none(), cx)).child(self.nav_list(window, cx)))
             .children(user_panel)
     }
 
     /// Room the columns leave at their foot so their last rows scroll clear of the user area.
     pub(crate) fn user_panel_clearance(&self) -> gpui_kit::Pixels {
-        match self.me.is_some() {
+        match self.me.is_some() && !self.spotify.open {
             true => px(self.panel_stack_height() + 16.),
             false => gpui_kit::Pixels::ZERO,
         }

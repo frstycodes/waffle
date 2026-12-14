@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waffle logo options: Fable and Codex</title>
+<style>
+:root { color-scheme: light dark; --bg: #f6f6f4; --surface: #fff; --line: #e3e2de; --text: #1c1d21; --muted: #5d5f66; }
+@media (prefers-color-scheme: dark) { :root { --bg: #17181b; --surface: #202125; --line: #33343a; --text: #eeede9; --muted: #a9a8a3; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, sans-serif; }
+main { max-width: 1240px; margin-inline: auto; padding: 48px 24px 96px; display: grid; gap: 48px; }
+h1, h2, h3 { margin: 0; line-height: 1.15; }
+h1 { font-size: 2.4rem; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+section { display: grid; gap: 20px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 20px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; display: grid; }
+.card img { width: 100%; aspect-ratio: 1; display: block; }
+.card div { padding: 20px; display: grid; gap: 8px; }
+.card dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 15px; }
+.card dt { font-weight: 700; }
+.card dd { margin: 0; color: var(--muted); }
+iframe { width: 100%; height: 90vh; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:grid; gap:12px; max-width:72ch">
+    <h1>Waffle logo options</h1>
+    <p class="muted">Two independent sets made from the same neutral brief (what Waffle is, nothing about the current logo or its colours). Fable drew six options as SVG; Codex generated five images.</p>
+  </header>
+
+  <section>
+    <h2>Mascot, round 2 · 5 palettes</h2>
+    <p class="muted">The Codex mascot with a separate waving arm, a flatter base and option 5's lettering, in five palettes instead of pink and plum. <a href="mascot/NOTES.md">Notes</a> · <a href="storyboard/index.html">Storyboard in option 5's style</a>.</p>
+    <div class="cards"><article class="card"><img src="mascot/mascot-1.png" alt="Waffle mascot, Ice blue on evergreen"><div><h3>1 · Ice blue on evergreen</h3><p class="muted">Upright arm, open palm. Option 5's own palette; the most ghost-like of the five.</p><dl><dt>Colours</dt><dd>#BAE5FD · #0F4237</dd></dl></div></article><article class="card"><img src="mascot/mascot-2.png" alt="Waffle mascot, Honey on graphite"><div><h3>2 · Honey on graphite</h3><p class="muted">Arm reaching out on a diagonal; the clearest wave at 16px. Keeps Waffle's current honey accent.</p><dl><dt>Colours</dt><dd>#EFA831 · #1D1F24</dd></dl></div></article><article class="card"><img src="mascot/mascot-3.png" alt="Waffle mascot, Tomato on eggshell"><div><h3>3 · Tomato on eggshell</h3><p class="muted">Broader, lower bean with a mitten hand. Strongest single colour; the light tile vanishes on light backgrounds.</p><dl><dt>Colours</dt><dd>#E2553A · #F3EEE7</dd></dl></div></article><article class="card"><img src="mascot/mascot-4.png" alt="Waffle mascot, Butter on cocoa"><div><h3>4 · Butter on cocoa</h3><p class="muted">Tilted oval eyes, a touch more expressive. Warm and breakfast-y.</p><dl><dt>Colours</dt><dd>#F6D365 · #3B2418</dd></dl></div></article><article class="card"><img src="mascot/mascot-5.png" alt="Waffle mascot, Sage on ink"><div><h3>5 · Sage on ink</h3><p class="muted">Taller bean leaning into the wave. Calm, the least playful.</p><dl><dt>Colours</dt><dd>#A8C686 · #1B1F1A</dd></dl></div></article></div>
+  </section>
+
+  <section>
+    <h2>Codex image gen · 5 options</h2>
+    <p class="muted">Hex values are sampled from the images. These are rasters: a chosen one gets redrawn as vector. <a href="codex/NOTES.md">Full notes and prompts</a>.</p>
+    <div class="cards">
+      <article class="card"><img src="codex/option-1-flat-geometric.png" alt="Four chartreuse capsules around an open centre on an ink tile, Waffle wordmark below"><div><h3>1 · Flat geometric, "The table"</h3><p class="muted">Four capsules around an empty square, like friends seated round a table from above; they double as waffle pockets.</p><dl><dt>Colours</dt><dd>#D4EC42 · #1F261C · #F3F0E8</dd><dt>Type</dt><dd>Heavy neo-grotesk, wide W</dd><dt>16px</dt><dd>Holds well; could read as a frame or focus icon</dd><dt>1 colour</dt><dd>Clean</dd></dl></div></article>
+      <article class="card"><img src="codex/option-2-mascot.png" alt="Pink blob character waving on a plum tile, Waffle wordmark below"><div><h3>2 · Mascot, "The regular"</h3><p class="muted">A pink bean-shaped character with two eyes, waving hello; the hand is part of one silhouette.</p><dl><dt>Colours</dt><dd>#FD82B0 · #38162D · #FDEDF1</dd><dt>Type</dt><dd>Chunky rounded</dd><dt>16px</dt><dd>Eyes survive, the wave becomes a bump</dd><dt>1 colour</dt><dd>Body with knocked-out eyes</dd></dl></div></article>
+      <article class="card"><img src="codex/option-3-woven-monogram.png" alt="Angular ivory W on a cobalt tile, Waffle wordmark in navy serif below"><div><h3>3 · Woven monogram, "The weave"</h3><p class="muted">One folded ribbon makes an asymmetric W, with a deeper left valley so it isn't a stock W.</p><dl><dt>Colours</dt><dd>#1235C8 · #FBF7ED · #17234D</dd><dt>Type</dt><dd>Bold wedge serif</dd><dt>16px</dt><dd>Legible</dd><dt>1 colour</dt><dd>Single shape, clean</dd></dl></div></article>
+      <article class="card"><img src="codex/option-4-sculpted-intercom.png" alt="3D clay-orange intercom tile with dark opening and cream button, Waffle wordmark below"><div><h3>4 · Sculpted intercom, "The open line"</h3><p class="muted">A soft 3D intercom: one big speaker opening and a cream button, which also reads as a face.</p><dl><dt>Colours</dt><dd>#F86E2E · #47261F · #F7DCB5 · #F2EAE0</dd><dt>Type</dt><dd>Bold humanist sans</dd><dt>16px</dt><dd>Shapes hold; may read as a doorbell or camera</dd><dt>1 colour</dt><dd>Needs a flat redraw</dd></dl></div></article>
+      <article class="card"><img src="codex/option-5-hand-cut-spark.png" alt="Pale blue paper-cut star on a forest green tile, Waffle wordmark in retro serif below"><div><h3>5 · Hand-cut spark, "The room comes alive"</h3><p class="muted">An irregular paper-cut star leaning up-right, with a small diamond cut out at its centre.</p><dl><dt>Colours</dt><dd>#BAE5FD · #0F4237 · #F3EEE7</dd><dt>Type</dt><dd>Retro hand-lettered slab serif</dd><dt>16px</dt><dd>Outline holds, centre diamond fades</dd><dt>1 colour</dt><dd>Fine as one shape</dd></dl></div></article>
+    </div>
+  </section>
+
+  <section>
+    <h2>Fable · 6 options</h2>
+    <p class="muted">Fable's own page, unedited, with its explanations and recommendation. <a href="fable.html">Open it on its own</a>.</p>
+    <iframe src="fable.html" title="Fable's Waffle logo options"></iframe>
+  </section>
+</main>
+</body>
+</html>

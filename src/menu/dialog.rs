@@ -24,7 +24,27 @@ pub struct Dialog {
     // A muted line under the body.
     note: Option<SharedString>,
     other: Other,
+    width: DialogWidth,
     on_confirm: OnConfirm,
+}
+
+// How wide the card is: a confirm or one field; a form with art beside its fields (Edit details); a form that
+// works across two columns (a new playlist and its songs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DialogWidth {
+    Narrow,
+    Wide,
+    Large,
+}
+
+impl DialogWidth {
+    fn px(self) -> f32 {
+        match self {
+            Self::Narrow => 420.,
+            Self::Wide => 524.,
+            Self::Large => 820.,
+        }
+    }
 }
 
 // The button beside the confirm: Cancel, none (a notice the confirm only closes), or a second way through
@@ -72,7 +92,7 @@ impl Waffle {
             state.set_value(value.to_owned(), window, cx);
             state.focus(window, cx);
         });
-        self.dialog = Some(Dialog { title: title.into(), body: body.into(), confirm: confirm.into(), danger: false, warn: false, input: true, key: None, preview: None, view: None, tip: None, note: None, other: Other::Cancel, on_confirm: Rc::new(on_confirm) });
+        self.dialog = Some(Dialog { title: title.into(), body: body.into(), confirm: confirm.into(), danger: false, warn: false, input: true, key: None, preview: None, view: None, tip: None, note: None, other: Other::Cancel, width: DialogWidth::Narrow, on_confirm: Rc::new(on_confirm) });
         cx.notify(); // lint-allow(global-notify): the menu and its dialogs are drawn by the root, over the columns
     }
 
@@ -99,6 +119,7 @@ impl Waffle {
             tip: None,
             note: None,
             other: Other::Cancel,
+            width: DialogWidth::Narrow,
             on_confirm: Rc::new(move |this, _, window, cx| on_confirm(this, window, cx)),
         });
         cx.notify(); // lint-allow(global-notify): the menu and its dialogs are drawn by the root, over the columns
@@ -153,6 +174,12 @@ impl Waffle {
     pub(crate) fn set_dialog_key(&mut self, key: &'static str) {
         if let Some(dialog) = &mut self.dialog {
             dialog.key = Some(key);
+        }
+    }
+
+    pub(crate) fn set_dialog_width(&mut self, width: DialogWidth) {
+        if let Some(dialog) = &mut self.dialog {
+            dialog.width = width;
         }
     }
 
@@ -235,6 +262,6 @@ impl Waffle {
             this.dialog = None;
             cx.notify(); // lint-allow(global-notify): the menu and its dialogs are drawn by the root, over the columns
         }));
-        Some(ui::Dialog::modal(backdrop, ui::Dialog::new("dialog", 420., body, window, cx), cx))
+        Some(ui::Dialog::modal(backdrop, ui::Dialog::new("dialog", dialog.width.px(), body, window, cx), cx))
     }
 }

@@ -7,7 +7,7 @@
 // The pointer: gpui hit-tests front to back until something occludes, so a surface drawn over others
 // passes hover and clicks to what's behind it unless it blocks them (CLAUDE.md, "nothing floats without
 // occluding"). `floating` and `floating_at` occlude for you.
-use gpui_kit::{Anchor, AnyElement, App, AvailableSpace, Canvas, Deferred, Div, ElementId, Edges, InteractiveElement, IntoElement, ParentElement, Pixels, Point, SharedString, Size, Styled, Window, anchored, canvas, deferred, div};
+use gpui_kit::{Anchor, AnyElement, App, AvailableSpace, Bounds, Canvas, Deferred, Div, ElementId, Edges, InteractiveElement, IntoElement, ParentElement, Pixels, Point, SharedString, Size, Styled, Window, anchored, canvas, deferred, div};
 
 use std::ops::Range;
 
@@ -52,6 +52,30 @@ pub fn room_above(window: &Window, bottom: f32) -> f32 {
 /// window, under its title line. It occludes, so nothing under it lights up or takes its clicks.
 pub fn floating(id: impl Into<ElementId>, content: impl IntoElement) -> Deferred {
     deferred(anchored().snap_to_window_with_margin(FLOAT_EDGES).child(div().id(id).occlude().child(content)))
+}
+
+/// `floating` hung off a corner of the element it's a child of (which must be `relative`): `TopRight` opens under
+/// its right edge, `BottomRight` above it, 4px clear, so a popup opens from the control that opened it. A press
+/// outside both calls `on_dismiss`; a press on the control is left to its own toggle, which would reopen it.
+// Keywords: popup, anchored popover, button popover, dropdown position, corner, click outside, dismiss
+pub fn floating_from(id: impl Into<ElementId>, corner: Anchor, content: impl IntoElement, on_dismiss: impl Fn(&mut Window, &mut App) + 'static) -> Div {
+    let trigger = std::rc::Rc::new(std::cell::Cell::new(None::<Bounds<Pixels>>));
+    let record = trigger.clone();
+    let card = div().child(content).on_mouse_down_out(move |event, window, cx| {
+        if !trigger.get().is_some_and(|t| t.contains(&event.position)) {
+            on_dismiss(window, cx);
+        }
+    });
+    let float = deferred(anchored().anchor(corner).snap_to_window_with_margin(FLOAT_EDGES).child(div().id(id).occlude().child(card)));
+    let spot = match corner {
+        Anchor::TopLeft | Anchor::TopRight => div().absolute().top_full().pt_1(),
+        _ => div().absolute().bottom_full().pb_1(),
+    };
+    let spot = match corner {
+        Anchor::TopLeft | Anchor::BottomLeft => spot.left_0(),
+        _ => spot.right_0(),
+    };
+    div().absolute().inset_0().child(canvas(move |b, _, _| record.set(Some(b)), |_, _, _, _| {}).absolute().size_full()).child(spot.child(float))
 }
 
 /// `floating` with its `corner` pinned to the window point `at` (a click, a button's edge).

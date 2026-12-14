@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waffle brand identity</title>
+<link rel="icon" href="logo/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caprasimo&family=Figtree:wght@400;500;600;700&family=Barlow+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: light dark;
+  --tangerine: #E8742C;
+  --mustard: #E3A82B;
+  --chocolate: #4A2716;
+  --cream: #F6EAD3;
+
+  --bg: var(--cream);
+  --surface: #FBF3E4;
+  --text: var(--chocolate);
+  --muted: #6E4A35;
+  --line: #E6D6B8;
+  --display: "Caprasimo", "Cooper Black", Georgia, serif;
+  --body: "Figtree", system-ui, sans-serif;
+  --label: "Barlow Condensed", "Arial Narrow", sans-serif;
+}
+:root[data-theme="dark"] { --bg: #2E180D; --surface: #3A2014; --text: var(--cream); --muted: #D8C3A4; --line: #573522; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #2E180D; --surface: #3A2014; --text: var(--cream); --muted: #D8C3A4; --line: #573522; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 var(--body); -webkit-font-smoothing: antialiased; }
+main { max-width: 1200px; margin-inline: auto; padding: 32px 24px 120px; display: grid; gap: 96px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 400; margin: 0; line-height: 1.05; text-wrap: balance; }
+h1 { font-size: clamp(4rem, 12vw, 9rem); letter-spacing: -0.01em; }
+h2 { font-size: clamp(2.4rem, 5vw, 3.6rem); }
+h3 { font-size: 1.5rem; line-height: 1.2; }
+p { margin: 0; text-wrap: pretty; }
+.muted { color: var(--muted); }
+.label { font: 600 15px/1.2 var(--label); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+section { display: grid; gap: 32px; }
+section > header { display: grid; gap: 12px; max-width: 68ch; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 24px; padding: 28px; display: grid; gap: 12px; align-content: start; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
+.cols-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 24px; }
+img { display: block; max-width: 100%; border-radius: 24px; }
+.wordmark { display: block; height: auto; }
+.wordmark.on-dark { display: none; }
+:root[data-theme="dark"] .wordmark.on-light { display: none; } :root[data-theme="dark"] .wordmark.on-dark { display: block; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .wordmark.on-light { display: none; } :root:not([data-theme="light"]) .wordmark.on-dark { display: block; } }
+a { color: inherit; }
+.art { background: var(--cream); border-radius: 24px; outline: 1px solid rgb(74 39 22 / 0.08); outline-offset: -1px; }
+figure { margin: 0; display: grid; gap: 10px; }
+figcaption { color: var(--muted); font-size: 15px; }
+ul { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.theme { font: 600 15px var(--body); color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 8px 18px; cursor: pointer; }
+.theme:focus-visible { outline: 2px solid var(--tangerine); outline-offset: 2px; }
+
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: center; }
+@media (max-width: 820px) { .hero { grid-template-columns: minmax(0, 1fr); } }
+.hero .lede { font-size: 1.35rem; max-width: 34ch; }
+
+.swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.swatch { border-radius: 24px; padding: 24px; min-height: 220px; display: grid; align-content: end; gap: 4px; border: 1px solid var(--line); }
+.swatch b { font: 400 1.6rem/1.1 var(--display); }
+.swatch span { font-size: 15px; font-variant-numeric: tabular-nums; }
+.ratio { display: flex; height: 48px; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); }
+.ratio div { display: grid; place-items: center; font: 600 14px var(--label); letter-spacing: 0.06em; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; font-variant-numeric: tabular-nums; }
+th, td { text-align: start; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+th { font: 600 14px var(--label); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.chip { display: inline-block; padding: 6px 12px; border-radius: 999px; font-weight: 600; }
+
+.specimen { font-family: var(--display); font-size: clamp(3rem, 8vw, 6rem); line-height: 1; }
+.scale { display: grid; gap: 14px; }
+.scale div { display: flex; align-items: baseline; gap: 20px; flex-wrap: wrap; }
+.scale .tag { font: 600 13px var(--label); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); width: 120px; flex: none; }
+
+.webhero { position: relative; border-radius: 28px; overflow: hidden; background: var(--cream); color: var(--chocolate); }
+.webhero img { border-radius: 0; width: 100%; }
+.webhero .copy { position: absolute; inset: 0 auto 0 0; width: 42%; padding: 5%; display: grid; align-content: center; gap: 16px; }
+.webhero .copy h3 { font-size: clamp(1.8rem, 4vw, 3.4rem); }
+.webhero .btn { justify-self: start; background: var(--chocolate); color: var(--cream); font: 600 16px var(--body); padding: 12px 22px; border-radius: 999px; }
+.appwin { background: #FBF3E4; color: var(--chocolate); border-radius: 24px; border: 1px solid #E6D6B8; padding: 40px 24px; display: grid; justify-items: center; gap: 10px; text-align: center; }
+.appwin img { width: 200px; border-radius: 16px; }
+.appwin p { color: #6E4A35; max-width: 34ch; }
+.do b { color: #2F7A3D; } .dont b { color: #B4361C; }
+:root[data-theme="dark"] .do b { color: #8FD39A; } :root[data-theme="dark"] .dont b { color: #F49A7E; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .do b { color: #8FD39A; } :root:not([data-theme="light"]) .dont b { color: #F49A7E; } }
+</style>
+<script>try{const t=localStorage.getItem("brand-theme");if(t)document.documentElement.dataset.theme=t}catch{}</script>
+</head>
+<body>
+<main>
+  <div class="top"><span class="label">Waffle · brand identity · v1</span><button class="theme" id="theme" type="button">Switch theme</button></div>
+
+  <section class="hero">
+    <div style="display:grid; gap:24px">
+      <h1>Waffle</h1>
+      <p class="lede">A sunny place to hang out with your friends. Warm, a little 70s, never in a hurry.</p><p class="muted">The website and marketing wear the full Sunset theme. The app stays neutral.</p>
+    </div>
+    <img src="logo/icon.svg" alt="Waffle app icon: a honey-coloured bean mascot waving on a chocolate tile" style="width:min(100%, 420px); justify-self:center">
+  </section>
+
+  <section>
+    <header><span class="label">01 · Idea</span><h2>Come hang out</h2><p class="muted">Most chat apps look like office software or a gaming rig. Waffle borrows from a 70s California summer instead: a sunny beach, a van full of friends, nowhere to be. Everything in the brand should feel like an invitation, not a dashboard.</p></header>
+    <div class="cols">
+      <div class="card"><h3>Warm</h3><p class="muted">Cream, honey and chocolate. Soft shapes, round letters, nothing cold or sharp.</p></div>
+      <div class="card"><h3>Playful</h3><p class="muted">A mascot that waves, rainbows and daisies, and copy that sounds like a friend.</p></div>
+      <div class="card"><h3>Laid-back</h3><p class="muted">Calm compositions with room to breathe. One subject at a time, three colours at most.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <header><span class="label">02 · Logo</span><h2>Mascot mark and wordmark</h2><p class="muted">The app icon is the mascot waving on a chocolate tile; inside the app's neutral chrome it sits on the app's own dark grey. The rainbow version is for marketing, at 64px and up. The wordmark is Caprasimo, outlined and kerned, the same soft retro serif the whole brand uses. Every piece is vector: <a href="logo/">logo/</a>.</p></header>
+    <div class="cols-2">
+      <figure><div class="card" style="grid-template-columns:repeat(2, minmax(0,1fr)); gap:20px; align-items:end">
+        <img src="logo/icon.svg" alt="App icon: honey mascot waving on a chocolate squircle">
+        <img src="logo/icon-neutral.svg" alt="App icon on the app's neutral dark grey">
+        <img src="logo/icon-rainbow.svg" alt="Marketing icon: the mascot waving under a tangerine and honey rainbow">
+        <div style="display:flex; align-items:end; gap:14px"><img src="logo/icon.svg" alt="" style="width:64px"><img src="logo/icon.svg" alt="" style="width:32px"><img src="logo/icon.svg" alt="" style="width:16px"></div>
+      </div><figcaption>Chocolate tile (default), the app's neutral tile, the rainbow version for marketing, and 64, 32 and 16px.</figcaption></figure>
+      <div class="card" style="align-content:center; justify-items:center; gap:28px">
+        <img class="wordmark on-light" src="logo/wordmark.svg" alt="Waffle" style="width:min(100%, 380px)"><img class="wordmark on-dark" src="logo/wordmark-cream.svg" alt="Waffle" style="width:min(100%, 380px)">
+        <div style="display:flex; align-items:center; gap:16px"><img src="logo/icon.svg" alt="" style="width:72px"><img class="wordmark on-light" src="logo/wordmark.svg" alt="Waffle" style="width:180px"><img class="wordmark on-dark" src="logo/wordmark-cream.svg" alt="Waffle" style="width:180px"></div>
+        <p class="muted" style="text-align:center">Wordmark and horizontal lockup, as outlines. Clear space around the logo is at least the height of the "a".</p>
+      </div>
+    </div>
+    <div class="cols">
+      <div class="card do"><b>Do</b><ul class="muted"><li>Chocolate wordmark on cream, cream on chocolate</li><li>Use the plain icon below 64px; the rainbow is for big sizes</li><li>Give the logo clear space</li></ul></div>
+      <div class="card dont"><b>Don't</b><ul class="muted"><li>Set the wordmark in tangerine or mustard on cream (fails contrast)</li><li>Recolour the mascot outside the palette</li><li>Stretch, outline or add shadows</li></ul></div>
+    </div>
+  </section>
+
+  <section>
+    <header><span class="label">03 · Mascot</span><h2>Meet the bean</h2><p class="muted">A honey-coloured bean with two big eyes and one little arm that's always ready to wave. It carries every empty state, error, celebration and sticker. Working name: Honey (not final).</p></header>
+    <figure><img class="art" src="assets/expressions.png" alt="Mascot expression sheet: waving, laughing, sleepy, surprised, holding coffee, surfing"><figcaption>Expressions: hello, laughing, sleepy, surprised, coffee, surfing.</figcaption></figure>
+    <div class="cols">
+      <div class="card"><h3>Always</h3><p class="muted">Mustard body, chocolate outline and eyes, one separate arm. Simple enough to draw in four strokes.</p></div>
+      <div class="card"><h3>Emotion</h3><p class="muted">Shown through eyes, arm and a few motion ticks in tangerine. No eyebrows, no extra limbs, no accessories bigger than the bean.</p></div>
+      <div class="card"><h3>Where it shows up</h3><p class="muted">Empty states, onboarding, notifications that need warmth, stickers and merch. Not on every button.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <header><span class="label">04 · Colour</span><h2>Sunset palette, for the website</h2><p class="muted">The website, posters, social and merch use three colours on cream. Chocolate does the reading; tangerine and mustard do the shining. The app does not use this palette; see below.</p></header>
+    <div class="swatches">
+      <div class="swatch" style="background:var(--cream); color:var(--chocolate)"><b>Cream</b><span>#F6EAD3 · background</span></div>
+      <div class="swatch" style="background:var(--chocolate); color:var(--cream)"><b>Chocolate</b><span>#4A2716 · text, outlines, tiles</span></div>
+      <div class="swatch" style="background:var(--mustard); color:var(--chocolate)"><b>Mustard</b><span>#E3A82B · the mascot, highlights</span></div>
+      <div class="swatch" style="background:var(--tangerine); color:var(--chocolate)"><b>Tangerine</b><span>#E8742C · rainbows, suns, accents</span></div>
+    </div>
+    <figure>
+      <div class="ratio" aria-hidden="true"><div style="flex:60; background:var(--cream)"></div><div style="flex:25; background:var(--chocolate)"></div><div style="flex:10; background:var(--mustard)"></div><div style="flex:5; background:var(--tangerine)"></div></div>
+      <figcaption>Proportions: cream 60%, chocolate 25%, mustard 10%, tangerine 5%.</figcaption>
+    </figure>
+    <div class="card">
+      <h3>Contrast (WCAG)</h3>
+      <table>
+        <thead><tr><th>Pair</th><th>Ratio</th><th>Use</th></tr></thead>
+        <tbody>
+          <tr><td><span class="chip" style="background:var(--cream); color:var(--chocolate); outline:1px solid var(--line)">Chocolate on cream</span></td><td>11.1 : 1</td><td>All text</td></tr>
+          <tr><td><span class="chip" style="background:var(--mustard); color:var(--chocolate)">Chocolate on mustard</span></td><td>6.2 : 1</td><td>Buttons, badges, any text</td></tr>
+          <tr><td><span class="chip" style="background:var(--chocolate); color:var(--mustard)">Mustard on chocolate</span></td><td>6.2 : 1</td><td>Highlights on dark</td></tr>
+          <tr><td><span class="chip" style="background:var(--tangerine); color:var(--chocolate)">Chocolate on tangerine</span></td><td>4.4 : 1</td><td>Large text only (18px bold+)</td></tr>
+          <tr><td><span class="chip" style="background:var(--cream); color:var(--tangerine); outline:1px solid var(--line)">Tangerine on cream</span></td><td>2.5 : 1</td><td>Never for text; shapes only</td></tr>
+          <tr><td><span class="chip" style="background:var(--cream); color:var(--mustard); outline:1px solid var(--line)">Mustard on cream</span></td><td>1.8 : 1</td><td>Never for text; shapes only</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <header><span class="label">05 · The app</span><h2>Neutral in the app</h2><p class="muted">The app stays quiet so people's conversations are the colour. It keeps its near-neutral greys (a faint cool cast, chroma 0.004) and one accent, honey, which is the mascot's colour. The brand shows up in the app only through the mascot in empty states and onboarding, and in the icon.</p></header>
+    <div class="cols-2">
+      <div class="card">
+        <span class="label">Dark</span>
+        <div class="swatches" style="grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px">
+          <div class="swatch" style="min-height:110px; padding:14px; background:oklch(0.150 0.004 260); color:#eee"><span>Rail</span></div>
+          <div class="swatch" style="min-height:110px; padding:14px; background:oklch(0.180 0.004 260); color:#eee"><span>Sidebar</span></div>
+          <div class="swatch" style="min-height:110px; padding:14px; background:oklch(0.210 0.004 260); color:#eee"><span>Page</span></div>
+          <div class="swatch" style="min-height:110px; padding:14px; background:#EFA831; color:#2A1C00"><span>Honey #EFA831</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <span class="label">Light</span>
+        <div class="swatches" style="grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px">
+          <div class="swatch" style="min-height:110px; padding:14px; background:oklch(0.905 0.0048 260); color:#222"><span>Rail</span></div>
+          <div class="swatch" style="min-height:110px; padding:14px; background:oklch(0.948 0.004 260); color:#222"><span>Sidebar</span></div>
+          <div class="swatch" style="min-height:110px; padding:14px; background:oklch(0.982 0.0024 260); color:#222"><span>Page</span></div>
+          <div class="swatch" style="min-height:110px; padding:14px; background:#EFA831; color:#2A1C00"><span>Honey #EFA831</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="cols">
+      <div class="card"><h3>Same honey</h3><p class="muted">The website's mustard (#E3A82B) and the app's honey (#EFA831) are the same idea a step apart, so the mascot looks at home in both.</p></div>
+      <div class="card"><h3>Same type, different jobs</h3><p class="muted">Figtree runs the app. Caprasimo appears in the app only for big moments: empty-state titles and onboarding.</p></div>
+      <div class="card"><h3>App icon</h3><p class="muted">One icon everywhere. On the neutral dock or taskbar it carries the brand on its own.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <header><span class="label">06 · Type</span><h2>Soft serif, friendly sans</h2><p class="muted">Caprasimo is the voice of the brand, taken from the lettering of the original concept: heavy, round, Cooper Black in spirit. Figtree does the reading, as it already does in the app. Condensed caps carry small details.</p></header>
+    <div class="cols-2">
+      <div class="card"><span class="label">Display · Caprasimo</span><span class="specimen">Hang out</span><p class="muted">Logos, headlines, posters, big moments. One weight. Free (OFL) on Google Fonts.</p></div>
+      <div class="card"><span class="label">Body and UI · Figtree</span><span style="font: 600 3rem/1.1 var(--body)">Talk, play, chill.</span><p class="muted">Everything people read in the app and on the site. 400 for text, 600 for emphasis.</p></div>
+    </div>
+    <div class="card scale">
+      <div><span class="tag">Display 96</span><span style="font: 400 clamp(3rem, 7vw, 6rem)/1 var(--display)">Come hang out</span></div>
+      <div><span class="tag">Heading 40</span><span style="font: 400 2.5rem/1.1 var(--display)">Voice is here</span></div>
+      <div><span class="tag">Title 24 · Figtree</span><span style="font: 600 1.5rem/1.3 var(--body)">Your friends are online</span></div>
+      <div><span class="tag">Body 17 · Figtree</span><span style="font: 400 1.06rem/1.6 var(--body)">Jump into a voice channel and see who's around.</span></div>
+      <div><span class="tag">Label · condensed</span><span style="font: 600 15px var(--label); letter-spacing:0.08em; text-transform:uppercase">For Mac and Windows · Free</span></div>
+    </div>
+  </section>
+
+  <section>
+    <header><span class="label">07 · Illustration</span><h2>Calm 70s groovy</h2><p class="muted">Clean chocolate outlines, flat fills, a little screen-print grain. Rainbow arches, striped suns, a few chunky daisies, surf and sun. One subject per picture and plenty of cream around it.</p></header>
+    <div class="cols">
+      <img class="art" src="assets/sunset-a.png" alt="Van under a rainbow arch">
+      <img class="art" src="assets/sunset-b.png" alt="Surfer in a striped wave">
+      <img class="art" src="assets/sunset-c.png" alt="Friends by a bonfire at sunset">
+    </div>
+    <figure><img class="art" src="assets/stickers.png" alt="Sticker sheet: mascot over a rainbow, daisy, striped sun, mascot hugging a waffle, daisy speech bubble, hi! badge"><figcaption>Supporting graphics and stickers.</figcaption></figure>
+    <div class="cols">
+      <div class="card do"><b>Do</b><ul class="muted"><li>Three colours plus cream</li><li>3 to 6 flowers, not a wall of them</li><li>Leave at least a third of the frame empty</li></ul></div>
+      <div class="card dont"><b>Don't</b><ul class="muted"><li>Add a fifth colour, gradients or neon</li><li>Fill every corner (that's the maximal version we rejected)</li><li>Draw people with detailed faces next to the mascot</li></ul></div>
+    </div>
+  </section>
+
+  <section>
+    <header><span class="label">08 · Voice</span><h2>Sounds like a friend</h2><p class="muted">Short, warm, a bit playful. Say what's happening, then get out of the way.</p></header>
+    <div class="cols">
+      <div class="card"><span class="label">Instead of</span><p class="muted">"No members are currently online."</p><span class="label">Say</span><p>"No one's around yet. Grab a coffee?"</p></div>
+      <div class="card"><span class="label">Instead of</span><p class="muted">"Connection failed. Error 1006."</p><span class="label">Say</span><p>"We lost the connection. Trying again…"</p></div>
+      <div class="card"><span class="label">Instead of</span><p class="muted">"Voice channel functionality enabled."</p><span class="label">Say</span><p>"Voice is here. Say hi!"</p></div>
+    </div>
+  </section>
+
+  <section>
+    <header><span class="label">09 · In use</span><h2>Out in the world</h2></header>
+    <div class="webhero">
+      <img src="assets/web-hero.png" alt="Website hero: the mascot and three bean friends on a beach blanket under a striped sun">
+      <div class="copy"><span class="label" style="color:#6E4A35">Waffle for Mac and Windows</span><h3>Your friends are waiting</h3><span class="btn">Download Waffle</span></div>
+    </div>
+    <div class="cols-2">
+      <figure><img class="art" src="assets/poster-launch.png" alt="Launch poster: Come hang out, mascot under a rainbow"><figcaption>Launch poster.</figcaption></figure>
+      <figure><img class="art" src="assets/poster-cafe.png" alt="Sunny Side café opening poster in the same style"><figcaption>Style test: a café poster in the same system.</figcaption></figure>
+    </div>
+    <figure><img class="art" src="assets/merch.png" alt="Merch: tote bag, T-shirt, enamel pin and mug with the mascot"><figcaption>Merch: tote, tee, pin, mug.</figcaption></figure>
+    <div class="cols-2">
+      <figure><img class="art" src="assets/social.png" alt="Social post: Voice is here! with the mascot in headphones"><figcaption>Social announcement.</figcaption></figure>
+      <figure><div class="appwin"><img src="assets/empty-state.png" alt="Mascot asleep on a striped towel"><h3 style="font-size:1.6rem">No one's around yet</h3><p>When your friends hop on, they'll show up here. Grab a coffee?</p></div><figcaption>In-app empty state: spot art over a playful title and one muted line.</figcaption></figure>
+    </div>
+  </section>
+</main>
+<script>
+document.getElementById("theme").addEventListener("click", () => {
+  const r = document.documentElement;
+  const dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  r.dataset.theme = dark ? "light" : "dark";
+  try { localStorage.setItem("brand-theme", r.dataset.theme) } catch {}
+});
+</script>
+</body>
+</html>

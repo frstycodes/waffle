@@ -148,6 +148,22 @@ impl Presence {
         self.activities.first()
     }
 
+    // Every activity but the custom status, and what follows from them: the row's line and the streaming mark.
+    pub fn set_activities(&mut self, activities: Vec<RichPresence>) {
+        let line = |r: &RichPresence| {
+            let text = match r.kind {
+                ActivityKind::Streaming => r.details.as_ref(),
+                ActivityKind::Listening => r.state.as_ref(),
+                _ => None,
+            };
+            (r.kind, text.unwrap_or(&r.name).clone())
+        };
+        let mut lines = activities.iter().map(line);
+        self.activity = lines.next().map(|(kind, text)| Activity { kind, text, rest: lines.collect() });
+        self.streaming = activities.iter().any(|r| r.kind == ActivityKind::Streaming);
+        self.activities = activities;
+    }
+
     // What the avatar corner shows: Discord swaps online for a phone when they are only on mobile,
     // and any shown status for the streaming mark while they stream.
     pub fn mark(&self) -> Mark {
