@@ -112,6 +112,7 @@ pub struct Lists {
     pub integrations: Load<Vec<Expression>>,
     pub webhooks: Load<Vec<Hook>>,
     pub rules: Load<Vec<Rule>>,
+    pub hook_edit: Option<super::webhooks::HookEdit>,
     pub words: Entity<InputState>,
     pub audit: AuditView,
     pub bans: Load<Vec<Person>>,
@@ -143,6 +144,7 @@ impl Lists {
             integrations: Load::Loading,
             webhooks: Load::Loading,
             rules: Load::Loading,
+            hook_edit: None,
             words: input("Words to block, separated by commas"),
             audit: AuditView { loading: true, ..Default::default() },
             bans: Load::Loading,
@@ -252,7 +254,7 @@ pub fn custom_words(text: &str) -> Vec<String> {
 const PRUNE_DAYS: [u8; 4] = [1, 7, 14, 30];
 
 impl Waffle {
-    fn lists(&mut self) -> Option<&mut Lists> {
+    pub(super) fn lists(&mut self) -> Option<&mut Lists> {
         self.server_settings.as_mut().map(|v| &mut v.lists)
     }
 
@@ -441,7 +443,7 @@ impl Waffle {
     }
 
     // Delete, then in place: Keep / Delete <name>.
-    fn ss_delete_control(&self, ask_id: &str, label: &str, call: api::Call, page: Page, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn ss_delete_control(&self, ask_id: &str, label: &str, call: api::Call, page: Page, cx: &mut Context<Self>) -> AnyElement {
         let ask = ask_id.to_owned();
         if !self.asking(ask_id) {
             return ui::Button::new(SharedString::from(format!("ss-{ask_id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text(format!("Delete {label}")).on_click(cx.listener(move |this, _, _, cx| this.ask(ask.clone(), cx))).into_any_element();
@@ -588,31 +590,8 @@ impl Waffle {
             out.push(ui::settings_group("Bots and apps", cx).child(ui::Card::new(cx).id("ss-integrations").children(apps)).into_any_element());
         }
         if manage_hooks {
-            let channels = self.text_channels(&guild_id, ChannelKind::Text);
-            let hooks: Vec<AnyElement> = match &view.lists.webhooks {
-                Load::Loading => vec![loading_rows()],
-                Load::Failed(e) => vec![failed("Couldn't load webhooks", e, cx)],
-                Load::Ready(hooks) => hooks
-                    .iter()
-                    .enumerate()
-                    .map(|(i, hook)| {
-                        let channel = channels.iter().find(|(id, _)| *id == hook.channel_id).map(|(_, n)| n.clone()).unwrap_or_default();
-                        let copy = hook.url.clone().map(|url| ui::Button::new(SharedString::from(format!("ss-hook-copy-{}", hook.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Copy URL").on_click(cx.listener(move |this, _, _, cx| this.copy_text(url.clone(), cx))));
-                        let remove = self.ss_delete_control(&format!("hook-{}", hook.id), &hook.name, api::delete_webhook(&hook.id), Page::Integrations, cx);
-                        let detail = match &hook.by {
-                            Some(by) => format!("{channel} · made by {by}"),
-                            None => channel,
-                        };
-                        ui::Item::setting(SharedString::from(format!("ss-hook-{}", hook.id)), i > 0, cx).child(ui::settings_text(hook.name.clone(), Some(detail), cx)).children(copy).child(remove).into_any_element()
-                    })
-                    .collect(),
-            };
-            let first = channels.first().map(|(id, _)| id.clone());
-            let create = first.map(|channel| {
-                ui::Button::new("ss-hook-new").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child(Icon::new(Glyph::Plus).size(ui::ICON_MD)).child("New webhook").on_click(cx.listener(move |this, _, _, cx| this.act_and_reload(api::create_webhook(&channel, "Captain Hook"), Page::Integrations, cx)))
-            });
             out.push(self.followed_channels_group(&guild_id, cx));
-            out.push(ui::settings_group("Webhooks", cx).child(ui::Card::new(cx).id("ss-webhooks").children(hooks)).child(ui::row().items_stretch().justify_end().children(create)).into_any_element());
+            out.push(self.ss_webhooks_group(&guild_id, cx));
         }
         out.push(link_out("app-directory", "App directory", "Find and add apps on Discord.", format!("https://discord.com/application-directory?guild_id={guild_id}"), cx));
         out

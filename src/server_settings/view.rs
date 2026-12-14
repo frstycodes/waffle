@@ -68,6 +68,8 @@ pub enum Select {
     SystemChannel,
     AfkChannel,
     AfkTimeout,
+    SafetyChannel,
+    HookChannel,
     WidgetChannel,
     AuditUser,
     AuditAction,
@@ -580,9 +582,14 @@ impl Waffle {
             let row = ui::Item::setting(SharedString::from(format!("ss-filter-{value}")), value > 0, cx).child(ui::RadioGroupItem::mark(draft.explicit_content_filter == value)).child(ui::settings_text(title, Some(detail), cx));
             ui::settings_choice(row, cx).on_click(cx.listener(move |this, _, _, cx| this.edit_server_draft(cx, |d| d.explicit_content_filter = value))).into_any_element()
         });
+        let channels = self.text_channels(&view.guild_id, ChannelKind::Text);
+        let mut alerts = vec![(String::new(), "No alerts channel".to_owned())];
+        alerts.extend(channels);
+        let alerts_row = ui::Item::setting("ss-safety-alerts", false, cx).child(ui::settings_text("Safety alerts channel", Some("Where Discord sends raid and spam alerts to moderators"), cx)).child(div().w(px(SELECT_WIDTH)).flex_none().child(self.ss_select(Select::SafetyChannel, &alerts, draft.safety_alerts_channel_id.as_deref().unwrap_or_default(), cx)));
         vec![
             ui::settings_group("Who can chat", cx).child(ui::Card::new(cx).children(level_rows)).child(ui::settings_caption("Members with a role skip these checks.", cx)).into_any_element(),
             ui::settings_group("Sensitive images", cx).child(ui::Card::new(cx).children(filter_rows)).into_any_element(),
+            ui::settings_group("Alerts", cx).child(ui::Card::new(cx).child(alerts_row)).into_any_element(),
         ]
     }
 
@@ -651,6 +658,8 @@ impl Waffle {
             Select::SystemChannel => self.edit_server_draft(cx, |d| d.system_channel_id = some),
             Select::AfkChannel => self.edit_server_draft(cx, |d| d.afk_channel_id = some),
             Select::AfkTimeout => self.edit_server_draft(cx, |d| d.afk_timeout = id.parse().unwrap_or(300)),
+            Select::SafetyChannel => self.edit_server_draft(cx, |d| d.safety_alerts_channel_id = some),
+            Select::HookChannel => self.pick_hook_channel(id, cx),
             Select::WidgetChannel => {
                 let enabled = matches!(self.server_settings.as_ref().map(|v| &v.widget), Some(Load::Ready((true, _))));
                 if let Some(view) = &mut self.server_settings {

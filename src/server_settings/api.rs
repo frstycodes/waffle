@@ -57,6 +57,7 @@ pub struct Overview {
     pub system_channel_id: Option<String>,
     pub system_channel_flags: u64,
     pub afk_channel_id: Option<String>,
+    pub safety_alerts_channel_id: Option<String>,
     pub afk_timeout: u32,
     pub default_message_notifications: u8,
     pub verification_level: u8,
@@ -88,6 +89,7 @@ impl Overview {
             system_channel_id: s("system_channel_id"),
             system_channel_flags: n("system_channel_flags"),
             afk_channel_id: s("afk_channel_id"),
+            safety_alerts_channel_id: s("safety_alerts_channel_id"),
             afk_timeout: g["afk_timeout"].as_u64().unwrap_or(300) as u32,
             default_message_notifications: n("default_message_notifications") as u8,
             verification_level: n("verification_level") as u8,
@@ -113,6 +115,7 @@ pub fn overview_patch(saved: &Overview, draft: &Overview) -> Map<String, Value> 
     put("system_channel_id", json!(saved.system_channel_id), json!(draft.system_channel_id));
     put("system_channel_flags", json!(saved.system_channel_flags), json!(draft.system_channel_flags));
     put("afk_channel_id", json!(saved.afk_channel_id), json!(draft.afk_channel_id));
+    put("safety_alerts_channel_id", json!(saved.safety_alerts_channel_id), json!(draft.safety_alerts_channel_id));
     put("afk_timeout", json!(saved.afk_timeout), json!(draft.afk_timeout));
     put("default_message_notifications", json!(saved.default_message_notifications), json!(draft.default_message_notifications));
     put("verification_level", json!(saved.verification_level), json!(draft.verification_level));
@@ -345,6 +348,15 @@ pub fn webhooks(guild_id: &str) -> Call {
 // Discord's "New webhook" names it for you; the editor renames it.
 pub fn create_webhook(channel_id: &str, name: &str) -> Call {
     Call::new(Method::POST, format!("/channels/{channel_id}/webhooks"), Some(json!({ "name": name })))
+}
+
+// The avatar is a data URI, sent only when replaced.
+pub fn edit_webhook(webhook_id: &str, name: &str, channel_id: &str, avatar: Option<&str>) -> Call {
+    let mut body = json!({ "name": name, "channel_id": channel_id });
+    if let Some(avatar) = avatar {
+        body["avatar"] = json!(avatar);
+    }
+    Call::new(Method::PATCH, format!("/webhooks/{webhook_id}"), Some(body))
 }
 
 pub fn delete_webhook(webhook_id: &str) -> Call {
@@ -780,6 +792,8 @@ mod tests {
         assert_eq!(ban("1", "2", 999_999).body.unwrap(), json!({ "delete_message_seconds": 604_800 }));
         assert_eq!(revoke_invite("abc"), Call::new(Method::DELETE, "/invites/abc".into(), None));
         assert_eq!(create_webhook("4", "Bot").body.unwrap(), json!({ "name": "Bot" }));
+        assert_eq!(edit_webhook("9", "Bot", "4", None), Call::new(Method::PATCH, "/webhooks/9".into(), Some(json!({ "name": "Bot", "channel_id": "4" }))));
+        assert_eq!(edit_webhook("9", "Bot", "4", Some("data:x")).body.unwrap()["avatar"], json!("data:x"));
         assert_eq!(image_data("image/png", b"hi"), "data:image/png;base64,aGk=");
         let community = enable_community("1", &["NEWS".into()], None, Some("8")).body.unwrap();
         assert_eq!(community["features"], json!(["NEWS", "COMMUNITY"]));
