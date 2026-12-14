@@ -132,7 +132,7 @@ const SHORTCUTS: &[Shortcut] = &[
         label: "Navigate between unread channels with mentions",
         keys: &[on("secondary+alt+shift+up", bind::<MentionPrev>), on("secondary+alt+shift+down", bind::<MentionNext>)],
     },
-    Shortcut { group: Navigation, label: "Navigate to current call", keys: &[on("secondary+alt+shift+v", bind::<JumpToCall>)] },
+    Shortcut { group: Navigation, label: "Navigate to current call", keys: &[on("secondary+alt+shift+v", bind::<JumpToCall>), also("secondary+alt+left", bind::<JumpToCall>)] },
     Shortcut { group: Navigation, label: "Toggle between last server and DMs", keys: &[on("secondary+alt+right", bind::<ToggleLastServer>)] },
     Shortcut { group: Navigation, label: "Toggle QuickSwitcher", keys: &[listed("secondary+k")] },
     Shortcut {

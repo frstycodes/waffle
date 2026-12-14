@@ -1619,6 +1619,15 @@
         ],
         "createdAt": "2026-12-08T15:52:57.621Z",
         "reason": "agent: the only infinite animation is the Create button's loading spinner, shown only while creating; no auto-scrolling content"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "design/explore-resize-glow.html"
+        ],
+        "createdAt": "2026-12-14T18:01:46.323Z",
+        "reason": "Claude: the mock window copies the app's own column padding as a fixture for a resize-handle demo; not a page layout"
       }
     ]
   }

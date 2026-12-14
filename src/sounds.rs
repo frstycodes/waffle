@@ -3,7 +3,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use rodio::Source;
@@ -33,6 +33,7 @@ pub enum Cue {
     ActivityEnd,
     ActivityUserJoin,
     ActivityUserLeft,
+    DragTick,
 }
 
 impl Cue {
@@ -60,6 +61,7 @@ impl Cue {
             Cue::ActivityEnd => include_bytes!("../assets/sounds/activity_end.mp3"),
             Cue::ActivityUserJoin => include_bytes!("../assets/sounds/activity_user_join.mp3"),
             Cue::ActivityUserLeft => include_bytes!("../assets/sounds/activity_user_left.mp3"),
+            Cue::DragTick => include_bytes!("../assets/sounds/drag_tick.mp3"),
         }
     }
 }
@@ -82,6 +84,30 @@ pub fn play(cue: Cue) {
         return;
     }
     preview(cue);
+}
+
+// A dragged item's drop target moved from `old` to `new`: tick, unless one ticked under TICK_EVERY ago, so a
+// fast drag across a long list stays a run of ticks, not a buzz.
+pub fn drag_tick<T: PartialEq>(old: T, new: T) {
+    static LAST: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+    if old == new || silenced(Cue::DragTick) {
+        return;
+    }
+    let now = Instant::now();
+    let Ok(mut last) = LAST.lock() else { return };
+    if !tick_due(*last, now) {
+        return;
+    }
+    *last = Some(now);
+    // A percent either way each time, so repeats don't grate.
+    let jitter = rand::Rng::gen_range(&mut rand::thread_rng(), 0.99..=1.01);
+    request(Request::Cue(Cue::DragTick, None, jitter));
+}
+
+const TICK_EVERY: Duration = Duration::from_millis(25);
+
+fn tick_due(last: Option<Instant>, now: Instant) -> bool {
+    last.is_none_or(|at| now.duration_since(at) >= TICK_EVERY)
 }
 
 pub fn preview(cue: Cue) {
@@ -181,12 +207,12 @@ fn ogg_packets(mut bytes: &[u8]) -> Vec<Vec<u8>> {
 }
 
 fn send(cue: Cue, looping: Option<Arc<AtomicBool>>) {
-    request(Request::Cue(cue, looping));
+    request(Request::Cue(cue, looping, 1.));
 }
 
 enum Request {
-    // A cue sent with a stop flag loops until the flag is set.
-    Cue(Cue, Option<Arc<AtomicBool>>),
+    // A cue sent with a stop flag loops until the flag is set; the last field is its playback speed.
+    Cue(Cue, Option<Arc<AtomicBool>>, f32),
     Clip { key: String, bytes: bytes::Bytes, volume: f32 },
     StopClips,
 }
@@ -202,10 +228,10 @@ fn request(request: Request) {
             let mut clips: std::collections::HashMap<String, Arc<AtomicBool>> = std::collections::HashMap::new();
             for request in receive {
                 match request {
-                    Request::Cue(cue, looping) => {
+                    Request::Cue(cue, looping, speed) => {
                         let Ok(sound) = rodio::Decoder::try_from(std::io::Cursor::new(cue.bytes())) else { continue };
                         match looping {
-                            None => sink.mixer().add(sound),
+                            None => sink.mixer().add(sound.speed(speed)),
                             Some(stop) => sink.mixer().add(sound.buffered().repeat_infinite().stoppable().periodic_access(Duration::from_millis(50), stopper(stop))),
                         }
                     }
@@ -255,6 +281,14 @@ mod tests {
         assert!(samples.iter().any(|s| s.abs() > 0.1), "silent");
         let length = super::clip_length(&bytes::Bytes::from_static(OPUS)).expect("measured");
         assert!((length.as_secs_f32() - 0.2).abs() < 0.03);
+    }
+
+    #[test]
+    fn drag_ticks_wait_out_the_throttle() {
+        let now = std::time::Instant::now();
+        assert!(super::tick_due(None, now));
+        assert!(!super::tick_due(Some(now), now + super::TICK_EVERY / 2));
+        assert!(super::tick_due(Some(now), now + super::TICK_EVERY));
     }
 
     #[test]

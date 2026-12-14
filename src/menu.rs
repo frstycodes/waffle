@@ -64,7 +64,8 @@ pub enum Entry {
     Header { lead: HeadLead, title: SharedString, subtitle: Option<SharedString> },
     // Quick reactions on top of the message menu: recent emoji, one click each, then the full picker.
     Emojis { quick: Vec<(Emoji, Act)>, more: Act },
-    Slider { label: SharedString, key: SharedString, value: f32, on_set: SetValue },
+    // `scale` is the value at the track's end: 2.0 reads 0 to 200%, 4.0 reads 0 to 400%.
+    Slider { label: SharedString, key: SharedString, value: f32, scale: f32, on_set: SetValue },
     // A field atop the rows that filters them as you type; it holds the keyboard while the menu is open.
     Search(Entity<InputState>),
     // A group's name over its rows (Sort & View's "Sort by").
@@ -126,7 +127,11 @@ pub fn submenu(label: impl Into<SharedString>, entries: Vec<Entry>) -> Item {
 }
 
 pub fn slider(label: impl Into<SharedString>, key: impl Into<SharedString>, value: f32, on_set: impl Fn(&mut Waffle, f32, &mut Context<Waffle>) + 'static) -> Entry {
-    Entry::Slider { label: label.into(), key: key.into(), value, on_set: Rc::new(on_set) }
+    slider_scaled(label, key, value, 2., on_set)
+}
+
+pub fn slider_scaled(label: impl Into<SharedString>, key: impl Into<SharedString>, value: f32, scale: f32, on_set: impl Fn(&mut Waffle, f32, &mut Context<Waffle>) + 'static) -> Entry {
+    Entry::Slider { label: label.into(), key: key.into(), value, scale, on_set: Rc::new(on_set) }
 }
 
 pub fn label(text: impl Into<SharedString>) -> Entry {
@@ -555,7 +560,7 @@ impl Waffle {
             .map(|(i, entry)| match entry {
                 Entry::Separator => separator().into_any_element(),
                 Entry::Header { lead, title, subtitle } => menu_header(lead, title.clone(), subtitle.clone(), cx).into_any_element(),
-                Entry::Slider { label, key, value, on_set } => self.menu_range(label.clone(), key.clone(), *value, on_set.clone(), cx).into_any_element(),
+                Entry::Slider { label, key, value, scale, on_set } => self.menu_range(label.clone(), key.clone(), *value, *scale, on_set.clone(), cx).into_any_element(),
                 Entry::Emojis { quick, more } => quick_reactions(quick, more.clone(), cx).into_any_element(),
                 Entry::Label(text) => menu_label(text.clone(), cx).into_any_element(),
                 Entry::Search(input) => div().h(px(SEARCH_ROW)).pb_1().child(ui::InputGroup::search(SharedString::from(format!("menu-search-{path:?}")), input, cx)).into_any_element(),
@@ -569,7 +574,7 @@ impl Waffle {
         ui::PopoverContent::new(cx).w(px(width)).id(SharedString::from(format!("menu-{path:?}"))).absolute().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).children(rows)
     }
 
-    fn menu_range(&self, label: SharedString, key: SharedString, value: f32, on_set: SetValue, cx: &mut Context<Self>) -> Div {
+    fn menu_range(&self, label: SharedString, key: SharedString, value: f32, scale: f32, on_set: SetValue, cx: &mut Context<Self>) -> Div {
         ui::col()
             .h(px(SLIDER_ROW))
             .pt_1p5()
@@ -584,7 +589,7 @@ impl Waffle {
                     .font_weight(FontWeight::NORMAL)
                     .text_color(palette::text(cx))
                     .child(label)
-                    .child(div().text_color(palette::muted(cx)).child(format!("{:.0}%", value * 200.))),
+                    .child(div().text_color(palette::muted(cx)).child(format!("{:.0}%", value * scale * 100.))),
             )
             .child(self.range(key, value, Fill::Accent, move |this, f, cx| on_set(this, f.clamp(0., 1.), cx), cx))
     }

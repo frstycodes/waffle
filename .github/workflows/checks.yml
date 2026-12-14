@@ -28,6 +28,8 @@ jobs:
         run: python3 tools/ui_lint.py --check
       - name: The lint's own tests
         run: python3 tools/test_ui_lint.py
+      - name: The release planner's tests
+        run: python3 tools/test_release_plan.py
       # The baseline only falls: no rule dropped and no rule's total raised against the branch this merges into.
       - name: Ratchet held against the base branch
         run: python3 tools/ui_lint.py --against "origin/${{ github.base_ref || 'main' }}"
