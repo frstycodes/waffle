@@ -1,0 +1,19 @@
+# A PR's title is what the nightly release reads (tools/release_plan.py), so it must be a Conventional Commit:
+# `type(scope)!: subject`, type one of the list below. `!` marks a breaking change.
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+jobs:
+  conventional:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if ! printf '%s' "$TITLE" | grep -Eq '^(feat|fix|perf|revert|refactor|chore|docs|ci|build|test|style)(\([a-z0-9._/-]+\))?!?: .+'; then
+            echo "::error::PR title \"$TITLE\" isn't a Conventional Commit. Use type(scope): subject, e.g. \"fix(chat): keep the scroll on resize\". Types: feat fix perf revert refactor chore docs ci build test style."
+            exit 1
+          fi
