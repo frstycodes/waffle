@@ -32,6 +32,7 @@ _Floating surface: ui::Popover::floating / ui::Popover::floating_at. They occlud
 - `src/chat.rs` — hangs at absolute offsets from the field, not anchored; the card occludes itself.
 - `src/drag.rs` — a drag ghost must not occlude the drop targets under it.
 - `src/layout.rs` — a transparent full-window layer must not occlude; each overlay in it occludes itself
+- `src/layout.rs` — ui::Popover::floating draws a card; this is an empty layer over the whole window that only takes the hover while an edge is held
 - `src/pip/stack.rs` — a transparent full-window layer must not occlude; each card in it occludes itself
 - `src/profile.rs` — placed inside the overlay backdrop, with a measured top margin floating_at can't take.
 - `src/role_popout.rs` — placed inside the overlay backdrop, with a measured top margin floating_at can't take.
@@ -187,11 +188,12 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/launch.rs` — READY changes every column
 - `src/launch.rs` — disk reads land for profiles, icons, previews and feeds across every column
 - `src/launch.rs` — the whole shell appears at once, every column changes
-- `src/layout.rs` — a dragged edge resizes columns the root's layout sizes, so all of them redraw
-- `src/layout.rs` — a dragged edge resizes columns the root's layout sizes, so all of them redraw
 - `src/layout.rs` — shift swaps the actions on message rows (main), menus and popovers (overlays, which only follow the app)
-- `src/layout.rs` — the root's layout sizes every column, so a finished drag redraws them all
 - `src/layout.rs` — the update row (nav) and the Updates settings page (an overlay, which only follows the app) both show the status
+- `src/layout/resize.rs` — a dragged edge resizes columns the root's layout sizes, so all of them redraw
+- `src/layout/resize.rs` — a dragged edge resizes columns the root's layout sizes, so all of them redraw
+- `src/layout/resize.rs` — the root's layout sizes every column, so a finished drag redraws them all
+- `src/layout/resize.rs` — the settings views cover the window from the root, outside every column
 - `src/link_preview.rs` — link previews draw in the feed, the thread panel and the pins popover
 - `src/menu.rs` — `apply` can change what any column draws
 - `src/menu.rs` — `then` can change what any column draws

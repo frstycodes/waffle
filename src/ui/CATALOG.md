@@ -97,6 +97,11 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::DropdownMenu` — A floating panel under its trigger (`top` is the trigger's height), dismissed by a press anywhere else: a select's list, or a picker with it
 - `ui::DropdownMenuItem` — A row inside a floating surface (menu, popover, picker): no fill until hovered, then the hover fill and the strong ink fade in.
 
+## src/ui/edge_glow.rs
+
+- `ui::EdgeLight` — The lit edge of a resizable column: an overlay for a surface whose side the light runs along, bending round its top corner.
+- `ui::Glow` — How a lit edge shows: resting under the pointer, held, or fading after either.
+
 ## src/ui/empty.rs
 
 - `ui::Empty` — An empty or waiting state: spot art (the mascot, or an illustration where Discord leads with one), what's missing, and room for one action.
