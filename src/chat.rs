@@ -722,11 +722,11 @@ mod tests {
     #[test]
     fn jumbo_emoji_detection() {
         assert_eq!(custom_emoji("<:blob:1> <a:dance:2>").len(), 2);
-        let dance = emoji_image("a:dance:2", true).unwrap();
+        let dance = emoji_image("a:dance:2", true, 22.).unwrap();
         assert!(dance.contains("/emojis/2.gif") && dance.contains(r#"alt=":dance:""#) && dance.contains(r#"width="22""#));
-        assert!(emoji_image(":blob:1", true).unwrap().contains("/emojis/1.webp"));
-        assert!(emoji_image("a:dance:2", false).unwrap().contains("/emojis/2.webp"));
-        assert_eq!(emoji_image(":bad:x1", true), None);
+        assert!(emoji_image(":blob:1", true, 22.).unwrap().contains("/emojis/1.webp"));
+        assert!(emoji_image("a:dance:2", false, 22.).unwrap().contains("/emojis/2.webp"));
+        assert_eq!(emoji_image(":bad:x1", true, 22.), None);
         let jumbo = |t: &str| jumbo_parts(t).map(|p| p.len());
         assert_eq!(jumbo("🧇 🍯<:blob:1>"), Some(3));
         assert_eq!(jumbo("👨‍👩‍👧"), Some(1));

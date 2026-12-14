@@ -1,12 +1,13 @@
 // A voice channel's status (docs/discord-voice-channel-status-re.md): the line under its sidebar row and the
 // call's title, and Discord's "What are we chatting about?" dialog that sets it, in Waffle's look
 // (design/explore-voice-extras.html §1-3).
-// GAP: shown as plain text with custom emoji as `:name:`; Discord's emphasis and spoiler markers show as typed.
+// GAP: a status's spoiler markers (`||`) show as typed; its other inline markdown and custom emoji render.
 use gpui_kit::{
     AnyElement, AppContext, Context, Div, Entity, Focusable, FontWeight, InteractiveElement, KeyDownEvent, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Window,
     component::{
         Icon,
         input::{Input, InputEvent, InputState as SearchState},
+        text::TextView,
     },
     div, img,
     px,
@@ -22,8 +23,16 @@ use crate::{
     ui::{self},
 };
 
+// A voice channel's status as sent, and as inline markdown with its custom emoji as images, made when it changes.
+pub(crate) struct ChannelStatus {
+    wire: String,
+    markdown: SharedString,
+}
+
 // The line heights of the status line under a channel and of the dialog's prompt.
 const STATUS_LINE: f32 = 14.;
+// A custom emoji in a status line, at Discord's 1.375em of the 12px text.
+const STATUS_EMOJI: f32 = 16.;
 const PROMPT_LINE: f32 = 26.;
 
 pub(crate) const ART: &str = "illustrations/voice-status.png";
@@ -63,12 +72,16 @@ impl Waffle {
     fn set_voice_status(&mut self, channel_id: String, status: String) {
         match status.is_empty() {
             true => self.voice_status.remove(&channel_id),
-            false => self.voice_status.insert(channel_id, status),
+            false => self.voice_status.insert(channel_id, ChannelStatus { markdown: status_markdown(&status), wire: status }),
         };
     }
 
+    fn voice_status_markdown_of(&self, channel_id: &str) -> Option<&SharedString> {
+        self.voice_status.get(channel_id).map(|status| &status.markdown)
+    }
+
     pub(crate) fn voice_status_of(&self, channel_id: &str) -> Option<&str> {
-        self.voice_status.get(channel_id).map(String::as_str)
+        self.voice_status.get(channel_id).map(|status| status.wire.as_str())
     }
 
     fn connected_to(&self, channel_id: &str) -> bool {
@@ -199,11 +212,11 @@ impl Waffle {
     // The sidebar row's second line: the status, or, for someone in the channel who may set one, the way to.
     // Clicking it opens the dialog only for them; for everyone else it's inert text.
     pub(crate) fn voice_row_status(&self, channel: &Channel, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let status = self.voice_status_of(&channel.id).filter(|_| guild_voice(channel));
+        let status = self.voice_status_markdown_of(&channel.id).filter(|_| guild_voice(channel));
         let editable = self.can_edit_voice_status(channel);
         let line = ui::row().id(SharedString::from(format!("voice-status-{}", channel.id))).pl(px(LINE_INDENT)).gap_1p5().text_size(ui::TEXT_XS).line_height(ui::LINE_XS);
         let line = match status {
-            Some(status) => line.text_color(palette::muted(cx)).font_weight(FontWeight::NORMAL).child(ui::line(plain_status(status))),
+            Some(status) => line.text_color(palette::muted(cx)).font_weight(FontWeight::NORMAL).child(status_text(format!("voice-status-text-{}", channel.id), status)),
             None if editable => {
                 let strong = palette::strong(cx);
                 line.text_color(palette::text(cx)).font_weight(FontWeight::MEDIUM).hover(move |s| s.text_color(strong)).child("Set a channel status").child(Icon::new(Glyph::Pen).size(ui::ICON_SM))
@@ -222,8 +235,8 @@ impl Waffle {
 
     // Under the call's title: the status while it has one, opening the dialog for those who may change it.
     pub(crate) fn call_status_line(&self, channel: &Channel, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let status = self.voice_status_of(&channel.id).filter(|_| guild_voice(channel))?;
-        let line = ui::line(plain_status(status)).id("call-status").text_size(ui::TEXT_XS).line_height(px(STATUS_LINE)).font_weight(FontWeight::NORMAL).text_color(palette::stage::muted());
+        let status = self.voice_status_markdown_of(&channel.id).filter(|_| guild_voice(channel))?;
+        let line = status_text("call-status-text".to_owned(), status).id("call-status").text_size(ui::TEXT_XS).line_height(px(STATUS_LINE)).font_weight(FontWeight::NORMAL).text_color(palette::stage::muted());
         if !self.can_edit_voice_status(channel) {
             return Some(line);
         }
@@ -308,6 +321,37 @@ fn guild_voice(channel: &Channel) -> bool {
     channel.kind == ChannelKind::Voice && channel.raw_type != 13
 }
 
+// One line of the status's inline markdown, ending in an ellipsis when it doesn't fit.
+fn status_text(id: String, markdown: &SharedString) -> Div {
+    ui::rich_line(TextView::markdown(SharedString::from(id), markdown.clone()))
+}
+
+// A status as markdown for one line: breaks flattened, block syntax kept literal, custom emoji as images.
+fn status_markdown(status: &str) -> SharedString {
+    let line = status.replace(['\r', '\n'], " ");
+    let line = line.trim();
+    let escape_at = block_marker_end(line);
+    let escaped = match escape_at {
+        Some(at) => format!("{}\\{}", &line[..at], &line[at..]),
+        None => line.to_owned(),
+    };
+    crate::chat::inline_emoji_sized(&escaped, STATUS_EMOJI).into()
+}
+
+// Where a line opens a block (heading, quote, list item) so a backslash there keeps it plain text.
+fn block_marker_end(line: &str) -> Option<usize> {
+    let bytes = line.as_bytes();
+    match bytes.first()? {
+        b'#' | b'>' => Some(0),
+        b'-' | b'+' | b'*' => (bytes.get(1) == Some(&b' ')).then_some(0),
+        b'0'..=b'9' => {
+            let digits = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+            (matches!(bytes.get(digits), Some(b'.' | b')')) && bytes.get(digits + 1) == Some(&b' ')).then_some(digits)
+        }
+        _ => None,
+    }
+}
+
 // Each custom emoji in a status as (`:name:`, `<:name:id>`).
 fn custom_emoji(status: &str) -> Vec<(String, String)> {
     let mut found = Vec::new();
@@ -333,6 +377,17 @@ pub(crate) fn plain_status(status: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_markdown_is_one_inline_line() {
+        assert_eq!(status_markdown("**lofi** and *chill*"), "**lofi** and *chill*");
+        assert_eq!(status_markdown("# loud\nsecond"), "\\# loud second", "a heading stays text");
+        assert_eq!(status_markdown("- a"), "\\- a");
+        assert_eq!(status_markdown("2. a"), "2\\. a");
+        assert_eq!(status_markdown("-fine"), "-fine");
+        let emoji = status_markdown("hi <a:dance:7> ~~x~~");
+        assert!(emoji.contains("/emojis/7.gif") && emoji.contains(r#"width="16""#) && emoji.ends_with(" ~~x~~"), "{emoji}");
+    }
 
     #[test]
     fn custom_emoji_read_as_names() {

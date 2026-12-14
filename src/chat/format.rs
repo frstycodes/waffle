@@ -27,7 +27,7 @@ pub(super) fn readable_with(content: &str, ctx: &RowContext, inline_emoji: bool)
         } else if let Some(stamp) = token.strip_prefix("t:") {
             discord_timestamp(stamp)
         } else if let Some(name) = token.strip_prefix("a:").or_else(|| token.strip_prefix(':')) {
-            match (inline_emoji, emoji_image(token, ctx.media.emoji)) {
+            match (inline_emoji, emoji_image(token, ctx.media.emoji, EMOJI_SIZE)) {
                 (true, Some(html)) => Some(html),
                 _ => name.split(':').next().map(|n| format!(":{n}:")),
             }
@@ -100,13 +100,18 @@ pub(crate) fn relative(delta: chrono::TimeDelta) -> String {
 
 // Custom emoji as inline images and nothing else changed: markdown outside a message (a profile bio).
 pub(crate) fn inline_emoji(text: &str) -> String {
+    inline_emoji_sized(text, EMOJI_SIZE)
+}
+
+// `inline_emoji` with the images `size` px square, for text smaller than a message's.
+pub(crate) fn inline_emoji_sized(text: &str, size: f32) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find('<') {
         let tail = &rest[start..];
         let Some(end) = tail.find('>') else { break };
         out.push_str(&rest[..start]);
-        match emoji_image(&tail[1..end], true) {
+        match emoji_image(&tail[1..end], true, size) {
             Some(html) => out.push_str(&html),
             None => out.push_str(&tail[..=end]),
         }
@@ -116,9 +121,11 @@ pub(crate) fn inline_emoji(text: &str) -> String {
     out
 }
 
+const EMOJI_SIZE: f32 = 22.;
+
 // `a:name:id` or `:name:id` as an inline image the markdown view lays out in the text flow. Its
 // images carry element ids, so animated emoji play unless `animate` is off. 22px is Discord's 1.375em at 16px text.
-pub(super) fn emoji_image(token: &str, animate: bool) -> Option<String> {
+pub(super) fn emoji_image(token: &str, animate: bool, size: f32) -> Option<String> {
     let animated = animate && token.starts_with("a:");
     let mut parts = token.trim_start_matches("a:").trim_start_matches(':').split(':');
     let (name, id) = (parts.next()?, parts.next()?);
@@ -126,7 +133,7 @@ pub(super) fn emoji_image(token: &str, animate: bool) -> Option<String> {
         return None;
     }
     let url = Emoji { id: Some(id.to_owned()), name: name.to_owned(), animated }.url()?;
-    Some(format!(r#"<img src="{url}" alt=":{name}:" width="22" height="22" />"#))
+    Some(format!(r#"<img src="{url}" alt=":{name}:" width="{size}" height="{size}" />"#))
 }
 
 pub(super) fn custom_emoji(content: &str) -> Vec<Emoji> {
