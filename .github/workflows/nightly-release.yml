@@ -1,0 +1,61 @@
+# Every night, if PRs merged into main since the last release call for one, cut it: tools/release_plan.py picks the
+# version from their Conventional Commit titles (feat → minor, fix/perf/revert → patch, breaking → minor while 0.x) and
+# writes notes grouped by type, crediting each PR's author and welcoming first-time contributors. A night of only
+# chore/docs/ci/refactor/test ships nothing.
+#
+# It commits the bump to main, tags it, opens the release as a draft with those notes, then runs release.yml's builds
+# for the tag. That's a call, not a tag push: a tag pushed with GITHUB_TOKEN starts no other workflow.
+name: Nightly release
+
+on:
+  schedule:
+    # 03:00 in Nepal (UTC+5:45).
+    - cron: "15 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: nightly-release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: plan
+        run: python3 tools/release_plan.py --repo "$GITHUB_REPOSITORY" --notes notes.md --apply
+      - name: Commit, tag and draft the release
+        if: steps.plan.outputs.tag != ''
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(release): ${TAG#v}"
+          git tag "$TAG"
+          # Fails if main moved since checkout; the next night picks it all up.
+          git push origin HEAD:main "$TAG"
+          gh release create "$TAG" --title "Waffle $TAG" --notes-file notes.md --draft
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.tag != ''
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.plan.outputs.tag }}
+    permissions:
+      contents: write

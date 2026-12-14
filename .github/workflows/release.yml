@@ -1,4 +1,4 @@
-# Push a `v*` tag matching Cargo.toml's version to build and publish a release: installers (.dmg,
+# Push a `v*` tag matching Cargo.toml's version (or let nightly-release.yml call this with `tag`) to build and publish a release: installers (.dmg,
 # setup .exe) for people, plus the zipped .app and zipped Waffle.exe the updater swaps in. Asset names
 # must match `asset_name` in src/updater.rs; each asset gets a `<name>.sha256` the updater verifies.
 # Pushes to main run the same builds and packaging without publishing, which keeps every target
@@ -9,20 +9,28 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 env:
-  TAG: ${{ github.ref_name }}
+  TAG: ${{ inputs.tag || github.ref_name }}
   GH_TOKEN: ${{ github.token }}
 
 jobs:
   create:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # A tag push, or a call with a tag (`inputs.tag` is empty on a push).
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.tag, 'v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - name: Tag matches Cargo.toml
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
@@ -54,6 +62,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       # The macOS image is nearly full: two release builds plus their .dmgs ran out of space. Waffle needs
       # none of the preinstalled Android SDK, simulators, other Xcodes or language toolchains. The build's
       # own files stay, since the cache saves them on main.
@@ -150,7 +160,7 @@ jobs:
         run: Copy-Item Waffle.exe waffle-windows-x86_64-setup.exe
 
       - name: Upload
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.tag, 'v')
         run: |
           # Git Bash on Windows has sha256sum; macOS has shasum. Both print "<hex> <name>".
           if command -v sha256sum >/dev/null; then sum="sha256sum"; else sum="shasum -a 256"; fi
@@ -162,7 +172,7 @@ jobs:
   # Only once every target uploaded; a failed build leaves the release a draft and `latest` where it was.
   publish:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.tag, 'v')
     runs-on: ubuntu-latest
     steps:
       - run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
