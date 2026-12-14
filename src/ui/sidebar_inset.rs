@@ -18,6 +18,8 @@ impl SidebarInset {
             .overflow_hidden()
             .bg(palette::surface(palette::Level::Page, cx))
             .shadow(vec![shadow(drop, 0., 0., 18., 0., false)])
+            // A dragged column edge beside it lights its side, round the top corner.
+            .children(EdgeLight::frame(RADIUS_LG, cx))
     }
 
     // The inset with the side rail beside it when one is open; with none, the chrome keeps a margin at the

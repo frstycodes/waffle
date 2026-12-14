@@ -222,6 +222,11 @@ pub struct DragMotion {
     spots: Rc<RefCell<HashMap<SharedString, Bounds<Pixels>>>>,
     // The voice channel a person is held over, and which of its rows the pointer is on.
     pub voice_target: Option<(String, SharedString)>,
+    // The voice channel the drag last ticked for: the gaps between a channel's rows drop the target, and coming
+    // back onto the same channel mustn't tick again.
+    pub voice_ticked: Option<String>,
+    // The drag's ghost view, redrawn when its tag changes.
+    ghost: Option<WeakEntity<Ghost>>,
 }
 
 struct Landing {
@@ -257,9 +262,15 @@ impl DragMotion {
         }
     }
 
-    pub fn set_tag(&self, tag: Option<SharedString>) {
-        if let Some(hand) = &self.hand {
-            hand.borrow_mut().tag = tag;
+    // A held (rigid) ghost draws only when told, so a new tag redraws it.
+    pub fn set_tag(&self, tag: Option<SharedString>, cx: &mut App) {
+        let Some(hand) = &self.hand else { return };
+        if hand.borrow().tag == tag {
+            return;
+        }
+        hand.borrow_mut().tag = tag;
+        if let Some(ghost) = self.ghost.as_ref().and_then(WeakEntity::upgrade) {
+            ghost.update(cx, |_, cx| cx.notify());
         }
     }
 
@@ -301,6 +312,7 @@ pub fn pick_up<T: 'static>(
         let hand = Rc::new(RefCell::new(Held { key: key.clone(), look: look.clone(), size, offset, carry, tag: None, lock_x: axis_locked.then_some(origin.x), rigid: false }));
         this.update(cx, |this, cx| {
             this.drag_motion.hand = Some(hand.clone());
+            this.drag_motion.ghost = None;
             this.drag_motion.landing = None;
             cx.notify();
         })
@@ -314,13 +326,16 @@ pub fn hold<T: 'static>(this: WeakEntity<Waffle>, key: SharedString, look: Look,
     move |_, offset, window, cx| {
         let carry = Carry::new(window.mouse_position() - offset, 1., 0.);
         let hand = Rc::new(RefCell::new(Held { key: key.clone(), look: look.clone(), size, offset, carry, tag: None, lock_x: None, rigid: true }));
+        let ghost = cx.new(|_| Ghost { hand: hand.clone() });
+        let weak = ghost.downgrade();
         this.update(cx, |this, cx| {
-            this.drag_motion.hand = Some(hand.clone());
+            this.drag_motion.hand = Some(hand);
+            this.drag_motion.ghost = Some(weak);
             this.drag_motion.landing = None;
             this.redraw(crate::part::Column::Nav, cx);
         })
         .ok();
-        cx.new(|_| Ghost { hand })
+        ghost
     }
 }
 
@@ -447,6 +462,8 @@ impl Waffle {
         }
         let Some(hand) = self.drag_motion.hand.take() else { return };
         self.drag_motion.voice_target = None;
+        self.drag_motion.voice_ticked = None;
+        self.drag_motion.ghost = None;
         if hand.borrow().rigid {
             return;
         }

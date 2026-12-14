@@ -1,14 +1,16 @@
 // Waffle's frame (design/navigation.html): the rail, channel list, chat and side panel run to the window's
 // top, each column's own header doubling as the title bar; the user area sits at the foot of the channel list.
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, Hsla, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, NavigationDirection,
+    AnyElement, Context, Div, FontWeight, Hsla, IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, NavigationDirection,
     Render, SharedString, Stateful, StyleRefinement, Window,
     component::{ActiveTheme, Icon},
     div, img, linear_color_stop, linear_gradient, prelude::*, px,
 };
 
+mod resize;
+
 use crate::{
-    Waffle, Drag, Edge, Status,
+    Waffle, Edge, Status,
     discord,
     icons::Glyph,
     login, palette,
@@ -79,7 +81,12 @@ impl Waffle {
             }))
             .on_mouse_down(MouseButton::Navigate(NavigationDirection::Back), cx.listener(|this, _, window, cx| this.navigate(false, window, cx)))
             .on_mouse_down(MouseButton::Navigate(NavigationDirection::Forward), cx.listener(|this, _, window, cx| this.navigate(true, window, cx)))
-            .when(self.drag.is_some(), |root| root.child(window_drag(cx, Self::on_drag_move, Self::end_drag)));
+            .when(self.drag.is_some(), |root| {
+                // While an edge is held nothing under the pointer lights up: a shield over the window takes the hover.
+                let shield = div().id("resize-shield").absolute().inset_0().occlude().cursor_col_resize();
+                // lint-allow(raw-floating): ui::Popover::floating draws a card; this is an empty layer over the whole window that only takes the hover while an edge is held
+                root.child(window_drag(cx, Self::on_drag_move, Self::end_drag)).child(gpui_kit::deferred(shield).with_priority(3))
+            });
         let root = self.listen_shortcuts(root, cx);
         self.restore_last_channel(window, cx);
         if let Status::SignedOut(login) = &self.status {
@@ -325,66 +332,6 @@ impl Waffle {
         // the close button, which sits below the caption buttons.
         let main = ui::row().items_stretch().relative().flex_1().h_full().child(main).child(title_drag_band());
         ui::settings_window(id, nav, main, cx)
-    }
-
-    fn end_drag(&mut self, cx: &mut Context<Self>) {
-        let Some(drag) = self.drag.take() else { return };
-        if drag.edge == Edge::CallChat {
-            self.prefs.save();
-        }
-        cx.notify(); // lint-allow(global-notify): the root's layout sizes every column, so a finished drag redraws them all
-    }
-
-    fn on_drag_move(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(drag) = &self.drag else { return };
-        let dx = f32::from(event.position.x) - drag.start_x;
-        match drag.edge {
-            Edge::Channels => self.channels_width = (drag.start_width + dx).clamp(CHANNELS_RANGE.0, CHANNELS_RANGE.1),
-            // The member list grows leftward.
-            Edge::Panel => self.resize_panel(drag.start_width - dx, window),
-            Edge::Settings => self.settings_width = (drag.start_width + dx).clamp(SETTINGS_RANGE.0, SETTINGS_RANGE.1),
-            Edge::CallChat => self.prefs.call_chat_width = crate::call::chat_width(drag.start_width - dx, f32::from(window.viewport_size().width)),
-        }
-        cx.notify(); // lint-allow(global-notify): a dragged edge resizes columns the root's layout sizes, so all of them redraw
-    }
-
-    /// An 8px grab strip over a column's edge drawing a 2px line: accent at 60% on hover, full while
-    /// dragging (.panel-grip). Dragging it resizes the column.
-    pub(crate) fn resize_handle(&self, edge: Edge, cx: &mut Context<Self>) -> impl IntoElement {
-        let active = self.drag.as_ref().is_some_and(|d| d.edge == edge);
-        let grows_left = matches!(edge, Edge::Panel | Edge::CallChat);
-        let accent = palette::accent();
-        ui::row()
-            .id(match edge {
-                Edge::Channels => "resize-channels",
-                Edge::Panel => "resize-panel",
-                Edge::Settings => "resize-settings",
-                Edge::CallChat => "resize-call-chat",
-            })
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .w_2()
-            .when(!grows_left, |h| h.right_neg_1())
-            .when(grows_left, |h| h.left_neg_1())
-            .group("resize-grip")
-            .cursor_col_resize()
-            .justify_center()
-            .child(div().w_0p5().h_full().rounded_xs().when(active, |l| l.bg(accent)).when(!active, |l| l.group_hover("resize-grip", |l| l.bg(accent.opacity(0.6)))))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    let start_width = match edge {
-                        Edge::Channels => this.channels_width,
-                        Edge::Panel => this.panel_column_width().unwrap_or(this.panel_width),
-                        Edge::Settings => this.settings_width,
-                        Edge::CallChat => this.call_chat_width(window),
-                    };
-                    this.drag = Some(Drag { edge, start_x: f32::from(event.position.x), start_width });
-                    cx.stop_propagation();
-                    cx.notify(); // lint-allow(global-notify): a dragged edge resizes columns the root's layout sizes, so all of them redraw
-                }),
-            )
     }
 
     /// The room a header running to the window's right edge leaves for Windows' caption buttons.

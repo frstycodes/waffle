@@ -643,7 +643,11 @@ impl Waffle {
         if self.favorites.channels.is_empty() {
             return vec![favorites_empty(cx)];
         }
-        self.drag_motion.set_tag(self.favorite_move_tag());
+        // Only a favorite's drag owns the tag.
+        if self.favorite_board.dragged().is_some() {
+            let tag = self.favorite_move_tag();
+            self.drag_motion.set_tag(tag, cx);
+        }
         let sections = self.favorites.sections();
         let category_order = sections.iter().filter_map(|(c, _)| c.map(|c| c.to_string())).collect();
         let categories = self.favorite_board.list(CATEGORY_LIST, category_order, window, cx);

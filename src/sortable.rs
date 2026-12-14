@@ -82,6 +82,8 @@ struct Shared {
     shown: RefCell<HashMap<String, f32>>,
     // Per list, the last opening, kept while the pointer is onto an item.
     openings: RefCell<HashMap<SharedString, usize>>,
+    // Per list, its items as last drawn during a drag, so a hint can say which gap it opens.
+    orders: RefCell<HashMap<SharedString, Vec<String>>>,
     // Bumped when a drag ends, so offsets start at rest instead of easing back from where the list was
     // (the drop has already reordered it).
     generation: Cell<u32>,
@@ -106,6 +108,7 @@ impl Board {
         let dragged = self.dragged.take()?;
         self.shared.generation.set(self.shared.generation.get().wrapping_add(1));
         self.shared.openings.borrow_mut().clear();
+        self.shared.orders.borrow_mut().clear();
         Some(Finished { dragged, hint })
     }
 
@@ -167,14 +170,41 @@ impl Board {
         if self.dragged.is_none() || self.hint.as_ref() == Some(&hint) {
             return;
         }
+        // Just lifted, the drag has no hint yet and sits in its own slot.
+        let old = self.hint.as_ref().map_or(Spot::Home, |old| self.spot(old));
+        crate::sounds::drag_tick(old, self.spot(&hint));
         self.hint = Some(hint);
         cx.notify();
+    }
+
+    // Where `hint` would drop, so the halves either side of one gap (after an item, before the next) are one
+    // spot, as are both halves of the carried item's own slot.
+    fn spot<'a>(&self, hint: &'a Hint) -> Spot<'a> {
+        let orders = self.shared.orders.borrow();
+        let order = orders.get(&hint.list).map_or(&[][..], Vec::as_slice);
+        let at = |key: &String| order.iter().position(|k| k == key);
+        let gap = match (&hint.target, hint.place) {
+            (None, _) => 0,
+            (Some(target), Place::Into) => return Spot::Onto(target),
+            (Some(target), place) => match at(target) {
+                Some(i) => i + usize::from(place == Place::After),
+                None => return Spot::Beside(hint),
+            },
+        };
+        // Either side of the carried item is its own slot.
+        match self.dragged.as_ref().and_then(at) {
+            Some(s) if gap == s || gap == s + 1 => Spot::Home,
+            _ => Spot::Gap(&hint.list, gap),
+        }
     }
 
     // `list`'s items, top to bottom, positioned for the drag in progress.
     pub fn list(&self, list: impl Into<SharedString>, order: Vec<String>, window: &mut Window, cx: &mut App) -> List {
         let list = list.into();
         let shared = &self.shared;
+        if self.dragged.is_some() {
+            shared.orders.borrow_mut().insert(list.clone(), order.clone());
+        }
         let slots = shared.slots.borrow();
         let heights = slot_heights(&order, &slots);
         let source = self.dragged.as_ref().and_then(|d| order.iter().position(|k| k == d));
@@ -222,6 +252,17 @@ impl Board {
     pub fn slot(&self, key: &str) -> Option<Bounds<Pixels>> {
         self.shared.slots.borrow().get(key).copied()
     }
+}
+
+#[derive(PartialEq)]
+enum Spot<'a> {
+    // The carried item's own slot.
+    Home,
+    // Before the `usize`th item of a list.
+    Gap(&'a SharedString, usize),
+    Onto(&'a String),
+    // A target whose list hasn't drawn during this drag yet.
+    Beside(&'a Hint),
 }
 
 pub struct List {

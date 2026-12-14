@@ -1565,6 +1565,15 @@
         ],
         "createdAt": "2026-12-04T11:06:46.457Z",
         "reason": "agent triage: nothing auto-scrolls; the only animation is a one-shot 520ms stroke draw-in (variant D) that runs once and stops"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "design/explore-resize-glow.html"
+        ],
+        "createdAt": "2026-12-14T18:01:46.323Z",
+        "reason": "Claude: the mock window copies the app's own column padding as a fixture for a resize-handle demo; not a page layout"
       }
     ]
   }

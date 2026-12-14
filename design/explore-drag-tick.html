@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drag tick</title>
+<meta name="claude:search" content="A sound picker for a tick that plays when a dragged row passes another. The Mochi picker tick, pitched by depth, as cards, a volume slider, and a short draggable channel list to try each one live. Like a sound-design audition board.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Candidate tick sounds for a dragged item crossing another, played live in a draggable list.">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..700&display=swap" rel="stylesheet">
+<style>
+  :root, :root[data-theme="dark"] { color-scheme: dark; --bg: oklch(0.180 0.004 260); --page: oklch(0.210 0.004 260); --raised: oklch(0.260 0.005 260); --selected: oklch(1 0 0 / 0.08); --line: oklch(1 0 0 / 0.08); --strong: oklch(0.97 0.004 260); --text: oklch(0.88 0.008 260); --muted: oklch(0.72 0.012 260); --accent: #efa831; --on-accent: #2a1c00; }
+  :root[data-theme="light"] { color-scheme: light; --bg: oklch(0.948 0.004 260); --page: oklch(0.982 0.0024 260); --raised: oklch(0.998 0.001 260); --selected: oklch(0.3 0.008 260 / 0.08); --line: oklch(0.3 0.008 260 / 0.1); --strong: oklch(0.20 0.009 260); --text: oklch(0.30 0.009 260); --muted: oklch(0.46 0.009 260); }
+  @media (prefers-color-scheme: light) { :root:not([data-theme]) { color-scheme: light; --bg: oklch(0.948 0.004 260); --page: oklch(0.982 0.0024 260); --raised: oklch(0.998 0.001 260); --selected: oklch(0.3 0.008 260 / 0.08); --line: oklch(0.3 0.008 260 / 0.1); --strong: oklch(0.20 0.009 260); --text: oklch(0.30 0.009 260); --muted: oklch(0.46 0.009 260); } }
+  body { margin: 0; overflow-x: clip; background: var(--bg); color: var(--text); font: 16px "Figtree", system-ui, sans-serif; }
+  main { max-width: 880px; margin: 0 auto; padding-block: 32px 64px; padding-left: max(5vw,16px,env(safe-area-inset-left,0px)); padding-right: max(5vw,16px,env(safe-area-inset-right,0px)); }
+  * { box-sizing: border-box; min-width: 0; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  h1 { font-size: 24px; margin: 0; color: var(--strong); flex: 1; }
+  p { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 0 0 20px; max-width: 70ch; }
+  .btn { font: inherit; font-size: 14px; font-weight: 600; color: var(--strong); background: var(--selected); border: 0; border-radius: 11px; height: 32px; padding: 0 14px; cursor: pointer; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin-bottom: 24px; }
+  .opt { text-align: left; font: inherit; color: var(--text); background: var(--page); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; cursor: pointer; }
+  .opt b { display: block; color: var(--strong); font-size: 15px; margin-bottom: 2px; }
+  .opt span { font-size: 13px; color: var(--muted); }
+  .opt[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .controls { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; margin-bottom: 16px; font-size: 14px; color: var(--muted); }
+  .controls label { display: flex; gap: 8px; align-items: center; }
+  .list { background: var(--page); border-radius: 20px; padding: 8px; max-width: 360px; user-select: none; }
+  .item { height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: 12px; color: var(--text); font-size: 15px; cursor: grab; transition: transform 160ms cubic-bezier(.2,.8,.2,1); }
+  .item:hover { background: var(--selected); }
+  .item .dot { width: 24px; height: 24px; border-radius: 8px; background: var(--raised); flex: none; }
+  .item.held { background: var(--raised); box-shadow: 0 6px 18px oklch(0 0 0 / 0.25); cursor: grabbing; transition: none; position: relative; z-index: 2; }
+  h2 { font-size: 15px; color: var(--strong); margin: 0 0 8px; }
+</style>
+</head>
+<body>
+<script>try{const t=localStorage.getItem("tick-theme");if(t)document.documentElement.dataset.theme=t}catch{}</script>
+<main>
+  <header><h1>Drag tick</h1><button class="btn" id="theme">Light / dark</button></header>
+  <p>Pick a sound, then drag a row in the list: it ticks each time the row passes another, higher the nearer the top, like water filling a bottle, at most once per 25ms, as the app will. Click it to hear it once. It is Mochi's picker tick, with its pitch set by the slot.</p>
+  <div class="grid" id="opts"></div>
+  <div class="controls">
+    <label>Volume <input type="range" id="vol" min="0" max="1" step="0.05" value="0.5"></label>
+    <label><input type="checkbox" id="vary" checked> Pitch rises toward the top</label>
+  </div>
+  <h2>Try it</h2>
+  <div class="list" id="list"></div>
+</main>
+<script>
+const ac = new (window.AudioContext || window.webkitAudioContext)();
+// Each sound is synthesised from a recipe so the picked one can be rendered to the app's asset exactly.
+const SOUNDS = {
+  mochi: { name: "Mochi tick", note: "Mochi's picker tick: 1.2kHz noise tap + 3.2kHz ring, ±1% jitter", play: (t, p, v) => mochiTick(t, p, v) },
+};
+// Ported from Mochi's tick.ts: a dull band-passed noise tap with a one-sample impulse ringing a narrow band above it.
+function mochiTick(t, p, v) {
+  const master = new GainNode(ac, { gain: 0.55 * v * 2 });
+  master.connect(new DynamicsCompressorNode(ac, { threshold: -18, ratio: 4, attack: 0.001, release: 0.05 })).connect(ac.destination);
+  const jitter = hz => hz * p * (0.99 + Math.random() * 0.02);
+  const nb = ac.createBuffer(1, Math.ceil(ac.sampleRate * 0.02), ac.sampleRate), d = nb.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const tap = new AudioBufferSourceNode(ac, { buffer: nb }), tg = new GainNode(ac, { gain: 0 });
+  tg.gain.setValueAtTime(0.5, t); tg.gain.exponentialRampToValueAtTime(0.0001, t + 0.006);
+  tap.connect(new BiquadFilterNode(ac, { type: "bandpass", frequency: jitter(1200), Q: 2 })).connect(tg).connect(master);
+  tap.start(t); tap.stop(t + 0.018);
+  const ib = ac.createBuffer(1, 64, ac.sampleRate); ib.getChannelData(0)[0] = 1;
+  const ring = new AudioBufferSourceNode(ac, { buffer: ib });
+  ring.connect(new BiquadFilterNode(ac, { type: "bandpass", frequency: jitter(3200), Q: 10 })).connect(new GainNode(ac, { gain: 2 })).connect(master);
+  ring.start(t);
+}
+function env(t, dur, peak) {
+  const g = ac.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + 0.0015); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); g.connect(ac.destination); return g;
+}
+function tone(t, f0, f1, dur, v) {
+  const o = ac.createOscillator(); o.type = "sine"; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  o.connect(env(t, dur, v)); o.start(t); o.stop(t + dur + 0.01);
+}
+function noise(t, dur, freq, q, v) {
+  const len = Math.ceil(ac.sampleRate * (dur + 0.01)), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  const s = ac.createBufferSource(); s.buffer = buf; const bp = ac.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = freq; bp.Q.value = q;
+  s.connect(bp); bp.connect(env(t, dur, v * 2)); s.start(t); s.stop(t + dur + 0.01);
+}
+let pick = "mochi", last = 0;
+try { const saved = localStorage.getItem("tick-pick"); if (saved in SOUNDS) pick = saved; } catch {}
+// Like water filling a bottle: the higher the slot, the higher the tick, rising faster near the top.
+const bottle = depth => 0.85 / Math.sqrt(1 - 0.6 * (1 - depth));
+function tick(force, depth = 0.5) {
+  const now = performance.now(); if (!force && now - last < 25) return; last = now;
+  if (ac.state === "suspended") ac.resume();
+  const pitch = document.getElementById("vary").checked ? bottle(depth) : 1;
+  SOUNDS[pick].play(ac.currentTime + 0.002, pitch, +document.getElementById("vol").value);
+}
+const opts = document.getElementById("opts");
+for (const [key, s] of Object.entries(SOUNDS)) {
+  const b = document.createElement("button"); b.className = "opt"; b.innerHTML = `<b>${s.name}</b><span>${s.note}</span>`;
+  b.setAttribute("aria-pressed", key === pick);
+  b.onclick = () => { pick = key; try { localStorage.setItem("tick-pick", key); } catch {} for (const o of opts.children) o.setAttribute("aria-pressed", o === b); tick(true); };
+  opts.append(b);
+}
+// A list sorted by dragging: rows shift aside as the held one passes them, ticking at each crossing.
+const NAMES = ["# general", "# memes", "# clips", "# lobby", "# music", "# art", "# dev"], ROW = 40;
+const list = document.getElementById("list");
+let order = NAMES.map((n, i) => i);
+const rows = NAMES.map(n => { const r = document.createElement("div"); r.className = "item"; r.innerHTML = `<span class="dot"></span>${n}`; list.append(r); return r; });
+rows.forEach((row, id) => row.onpointerdown = e => {
+  row.setPointerCapture(e.pointerId); row.classList.add("held");
+  const from = order.indexOf(id), y0 = e.clientY; let at = from;
+  row.onpointermove = m => {
+    const dy = m.clientY - y0; row.style.transform = `translateY(${dy}px)`;
+    const to = Math.max(0, Math.min(order.length - 1, from + Math.round(dy / ROW)));
+    if (to !== at) { at = to; tick(false, to / (order.length - 1)); }
+    order.forEach((other, slot) => {
+      if (other === id) return;
+      const shift = from < at && slot > from && slot <= at ? -ROW : from > at && slot < from && slot >= at ? ROW : 0;
+      rows[other].style.transform = `translateY(${shift}px)`;
+    });
+  };
+  row.onpointerup = () => {
+    row.onpointermove = null; row.classList.remove("held");
+    order.splice(from, 1); order.splice(at, 0, id);
+    list.append(...order.map(i => rows[i])); rows.forEach(r => r.style.transform = "");
+  };
+});
+document.getElementById("theme").onclick = () => {
+  const root = document.documentElement, dark = root.dataset.theme ? root.dataset.theme === "dark" : !matchMedia("(prefers-color-scheme: light)").matches;
+  root.dataset.theme = dark ? "light" : "dark"; try { localStorage.setItem("tick-theme", root.dataset.theme); } catch {}
+};
+</script>
+</body>
+</html>
