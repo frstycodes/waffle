@@ -478,6 +478,10 @@ pub fn volume_gain(volume: f32) -> f32 {
     audio::volume_gain(volume)
 }
 
+pub fn user_volume_gain(volume: f32) -> f32 {
+    audio::user_volume_gain(volume)
+}
+
 // Spamming mute or deafen sent an update per press, and Discord rate-limits the gateway (about 120
 // messages a minute): updates were dropped, the shown state went stale, and rejoining could fail. Presses
 // now coalesce into one update with the latest flags, at most one per `FLAGS_GAP`.
@@ -707,7 +711,6 @@ impl VoiceSession {
         self.shared.audio.set_output_volume(volume);
     }
 
-    // How loud `user_id` plays for us, 0..=2.0. Local only.
     // The volume of `user_id`'s Go Live while watching it (0..=2), apart from their voice.
     pub fn set_stream_volume(&self, user_id: &str, volume: f32) {
         if let Ok(mut volumes) = self.shared.stream_volume.lock() {
@@ -715,9 +718,10 @@ impl VoiceSession {
         }
     }
 
+    // How loud `user_id` plays for us, 0..=4.0. Local only.
     pub fn set_user_volume(&self, user_id: &str, volume: f32) {
         if let Ok(mut listening) = self.shared.listening.lock() {
-            listening.entry(user_id.to_owned()).or_insert((1.0, false)).0 = volume_gain(volume);
+            listening.entry(user_id.to_owned()).or_insert((1.0, false)).0 = user_volume_gain(volume);
         }
     }
 
