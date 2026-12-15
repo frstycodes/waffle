@@ -2,8 +2,9 @@
 // in its three flavours (New Message, Add to DM, Invite to Group DM), Edit Group, Leave Group, and the
 // owner's member actions. Friends only; 10 members including you, drawn as a ten-segment meter.
 //
-// GAP: no group invite links ("Or, send an invite link"), no icon in the new-group form, and no non-friends
-// through invites.
+// GAP: no icon in the new-group form, and no non-friends through invites.
+mod invite;
+
 use std::path::PathBuf;
 
 use gpui_kit::{
@@ -64,6 +65,7 @@ pub(crate) struct Picker {
     search: Entity<SearchState>,
     name: Entity<SearchState>,
     picked: Vec<User>,
+    invite: invite::Link,
     error: Option<SharedString>,
     busy: bool,
     _subscriptions: [Subscription; 2],
@@ -123,7 +125,10 @@ impl Waffle {
         ];
         search.update(cx, |state, cx| state.focus(window, cx));
         self.menu = None;
-        self.group_dialog = Some(GroupDialog::Picker(Box::new(Picker { flavour, channel, search, name, picked: Vec::new(), error: None, busy: false, _subscriptions })));
+        self.group_dialog = Some(GroupDialog::Picker(Box::new(Picker { flavour, channel, search, name, picked: Vec::new(), invite: invite::Link::default(), error: None, busy: false, _subscriptions })));
+        if flavour == Flavour::Invite {
+            self.make_group_invite(cx);
+        }
         self.redraw_overlays(cx);
     }
 
@@ -460,6 +465,7 @@ impl Waffle {
             .child(list)
             .children(name)
             .children(picker.error.clone().map(|e| ui::FieldError::new(e, cx)))
+            .children(self.invite_footer(members, cx))
             .children(footer)
     }
 
