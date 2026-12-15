@@ -305,6 +305,8 @@ enum SuggestLead {
     Emoji(discord::Emoji),
     // A built-in command (/tts): its glyph.
     Command(icons::Glyph),
+    // The emoji you can't send without Nitro, as one row after the others; it can't be chosen.
+    Upsell(Vec<discord::Emoji>),
 }
 
 struct Autocomplete {

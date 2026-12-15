@@ -473,6 +473,7 @@ impl Waffle {
         };
         let rows = auto.items.iter().enumerate().map(|(i, item)| {
             let lead = suggest_lead(&item.lead, cx);
+            let upsell = matches!(item.lead, crate::SuggestLead::Upsell(_));
             let detail = item.detail.clone().map(|d| ui::line(d).flex_none().max_w(px(SUGGEST_DETAIL_MAX)).text_size(ui::TEXT_XS).text_color(muted));
             // lint-allow(custom-button): ui::DropdownMenuItem::new fills on hover but has no persistent selected state driven by the arrow keys
             ui::row()
@@ -482,19 +483,20 @@ impl Waffle {
                 .px_2p5()
                 .gap_2p5()
                 .squircle(RADIUS_LG)
-                .cursor_pointer()
                 .text_color(text)
                 .when(i == auto.selected, |r| r.bg(selected))
-                .when(i != auto.selected, |r| r.hover(move |s| s.bg(hover)))
+                .when(!upsell && i != auto.selected, |r| r.hover(move |s| s.bg(hover)))
                 .child(lead)
-                .child(ui::line(item.label.clone()).flex_1().font_weight(FontWeight::MEDIUM).text_color(strong))
+                .child(ui::line(item.label.clone()).flex_1().font_weight(FontWeight::MEDIUM).text_color(if upsell { muted } else { strong }))
                 .children(detail)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(auto) = &mut this.autocomplete {
-                        auto.selected = i;
-                    }
-                    this.accept_suggestion(window, cx);
-                }))
+                .when(!upsell, |r| {
+                    r.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {
+                        if let Some(auto) = &mut this.autocomplete {
+                            auto.selected = i;
+                        }
+                        this.accept_suggestion(window, cx);
+                    }))
+                })
         });
         // msg-pop: it grows from 95% at its bottom centre as it fades in.
         Some(
