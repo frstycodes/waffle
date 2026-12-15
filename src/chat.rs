@@ -177,7 +177,7 @@ impl Waffle {
         let threads = (crate::panel::has_threads(channel) && self.guild_id.is_some()).then(|| {
             ui::Button::new("threads-button").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).icon(Glyph::Thread).tooltip_text("Threads")
                 .occlude()
-                .toggled(self.panel_showing(|p| matches!(p, crate::RightPanel::Threads)))
+                .toggled(self.panel_showing(|p| matches!(p, crate::RightPanel::Threads(_))))
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_threads_panel(cx)))
         });
         let pins = ui::Button::new("pins-button").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).icon(Glyph::Pin).tooltip_text("Pinned Messages")

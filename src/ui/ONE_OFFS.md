@@ -97,6 +97,14 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/call_previews.rs` — the call preview cards are an overlay, which only follows the app
 - `src/channel_menu.rs` — mute and notification settings show in the rail, the channel list and the chat
 - `src/channel_menu.rs` — mute and notification settings show in the rail, the channel list and the chat
+- `src/channel_menu/folder_settings.rs` — notifies the FolderSettings entity, which draws only the open dialog's fields
+- `src/channel_menu/folder_settings.rs` — notifies the FolderSettings entity, which draws only the open dialog's fields
+- `src/channel_menu/thread_form.rs` — notifies the form entity, which draws only the open dialog's fields
+- `src/channel_menu/thread_form.rs` — notifies the form entity, which draws only the open dialog's fields
+- `src/channel_menu/thread_form.rs` — notifies the form entity, which draws only the open dialog's fields
+- `src/channel_menu/thread_form.rs` — notifies the form entity, which draws only the open dialog's fields
+- `src/channel_menu/thread_form.rs` — notifies the form entity, which draws only the open dialog's fields
+- `src/channel_menu/thread_form.rs` — notifies the form entity, which draws only the open dialog's fields
 - `src/channel_settings.rs` — the dialog is built by render_root, not by a column
 - `src/channel_settings.rs` — the dialog is built by render_root, not by a column
 - `src/channel_settings.rs` — the dialog is built by render_root, not by a column
@@ -338,6 +346,8 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/settings/profiles.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/profiles.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/profiles.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
+- `src/settings/profiles/looks.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
+- `src/settings/profiles/server.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/view.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/view.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/view.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
@@ -686,8 +696,10 @@ _A scrolling list that builds every row: list/uniform_list with a ListState draw
 - `src/game_overlay/widgets.rs` — a voice channel's people, a few dozen at most
 - `src/game_overlay/widgets.rs` — the call chat's last lines, CHAT_LINES (30) at most
 - `src/overlays/emoji.rs` — the Unicode groups hold under 2,000 emoji and a server adds a few hundred at most.
-- `src/panel/lists.rs` — one channel's active threads, which Discord caps at a thousand a server and few channels near.
+- `src/panel/browser.rs` — a name search's hits, which Discord answers a page at a time, a few dozen at most.
+- `src/panel/browser.rs` — one channel's threads: its active ones (Discord caps a server at a thousand, few channels near it) and the archived pages loaded so far, a few hundred at most.
 - `src/profile/popovers.rs` — a server's assignable roles, a few dozen at most (Discord caps a server at 250).
+- `src/settings/profiles/looks.rs` — the decorations or effects you own, a few dozen at most.
 - `src/soundboard/picker.rs` — a guild's soundboard, a few dozen sounds at most (the server's sound slots)
 - `src/stickers.rs` — Discord's packs and yours, a few dozen stickers each, a few hundred cells at most
 
@@ -816,6 +828,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/call_previews.rs` — ends after its one timer fires, holding a WeakEntity
 - `src/channel_menu.rs` — ends when Discord answers the request, and holds only a WeakEntity.
 - `src/channel_menu/thread.rs` — ends when Discord answers the request, and holds only a WeakEntity.
+- `src/channel_menu/thread_form.rs` — ends when Discord answers the request, and holds only a WeakEntity.
+- `src/channel_menu/thread_form.rs` — the observation ends with the form that owns the field
 - `src/channel_settings.rs` — one request that ends when Discord answers the save, holding only a WeakEntity
 - `src/channel_settings.rs` — one request that ends when the lists land, holding only a WeakEntity
 - `src/channel_settings.rs` — one timer that ends after the highlight fades, holding only a WeakEntity
@@ -837,6 +851,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/create_server.rs` — ends itself once its request or file prompt resolves, and holds only a weak handle
 - `src/create_server.rs` — ends itself once its request or file prompt resolves, and holds only a weak handle
 - `src/create_server.rs` — ends itself when the captcha channel closes with its request, and holds no entity
+- `src/create_server/template.rs` — ends itself once its request resolves, and holds only a weak handle
+- `src/create_server/template.rs` — ends itself once its request resolves, and holds only a weak handle
 - `src/demo/scenes_apps.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_apps.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_calls.rs` — the loop returns once the view is gone and the update fails
@@ -888,6 +904,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/group_dm.rs` — ends when Discord answers the save, and holds only a WeakEntity.
 - `src/group_dm.rs` — ends when the file dialog closes, and holds only a WeakEntity.
 - `src/group_dm.rs` — ends when the group is made, and holds only a WeakEntity.
+- `src/group_dm/invite.rs` — ends itself once its request resolves, and holds only a weak handle
+- `src/group_dm/invite.rs` — ends itself once its timer resolves, and holds only a weak handle
 - `src/home.rs` — a one-shot debounce that ends after its timer fires, holding a WeakEntity
 - `src/home.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
 - `src/home.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
@@ -932,6 +950,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/notify.rs` — ends when Waffle is dropped (the update fails) or the click channel closes.
 - `src/overlays.rs` — ends when the DM request returns, and holds only a WeakEntity.
 - `src/overlays/read.rs` — ends when Discord answers the delete, and holds only a WeakEntity.
+- `src/panel/browser.rs` — ends when Discord answers the one request, and holds only a weak handle
+- `src/panel/browser.rs` — ends when Discord answers the one request, and holds only a weak handle
 - `src/poll.rs` — one send: ends when the request returns, or when Waffle is dropped
 - `src/poll.rs` — the subscription ends when the input or Waffle is dropped
 - `src/profile.rs` — ends itself when the card closes, and holds only a WeakEntity.
@@ -946,6 +966,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/profile/popovers.rs` — ends after one timer, holding only a WeakEntity.
 - `src/profile/popovers.rs` — the observation lives as long as the field, dropped with the popover.
 - `src/profile/popovers.rs` — the subscription lives as long as the field, dropped with the popover.
+- `src/profile/tag_card.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
+- `src/profile/tag_card.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/reactions.rs` — one page fetch: ends when the request returns, or when Waffle is dropped
 - `src/report.rs` — one request that ends when the menu lands, holding only a WeakEntity
 - `src/report.rs` — one request that ends when the report is sent, holding only a WeakEntity
@@ -993,6 +1015,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/settings/profiles.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings/profiles.rs` — the subscription ends with the entity it watches, which the view owns
 - `src/settings/profiles.rs` — the subscription ends with the entity it watches, which the view owns
+- `src/settings/profiles/looks.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings/view.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings/view.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings/view.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
@@ -1089,6 +1112,8 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/members.rs` — one per member Discord has sent this session, as when it lived on Waffle
 - `src/members.rs` — one per member Discord has sent this session, as when it lived on Waffle
 - `src/members.rs` — one per server opened this session
+- `src/panel/browser.rs` — a page of 25 per press of Show more, and the whole browser drops when the panel shows anything else.
+- `src/panel/browser.rs` — one message per listed thread, dropped with the browser.
 - `src/presences.rs` — one per user Discord has told us about this session, as when it lived on Waffle
 - `src/profile.rs` — one entry per profile effect sku seen, a catalogue of a few hundred at most
 - `src/query.rs` — a key leaves once its cooldown is over and it's asked for again, or once it's stored

@@ -63,6 +63,14 @@ struct Face {
 
 static FACES: LazyLock<RwLock<HashMap<u32, Face>>> = LazyLock::new(Default::default);
 
+// The font a name has when its style names none.
+pub(crate) const DEFAULT_FONT: u32 = 11;
+
+// The faces a name can take, the default first: Discord's id and its name for each.
+pub(crate) fn choices() -> Vec<(u32, &'static str)> {
+    std::iter::once((DEFAULT_FONT, "Default")).chain(TABLE.iter().map(|(id, alias, _)| (*id, *alias))).collect()
+}
+
 // The name in its style's font, at the face's own weight (Discord ships one weight per font), once loaded.
 pub(crate) fn styled<E: Styled>(element: E, style: Option<&NameStyle>) -> E {
     let face = style.and_then(|s| FACES.read().ok()?.get(&s.font).cloned());
