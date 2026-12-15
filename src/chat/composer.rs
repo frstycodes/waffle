@@ -1,6 +1,7 @@
 use super::*;
 
 mod emoticon;
+mod spell;
 
 // The composer row's vertical padding, and the card's hairline edge.
 const ROW_PAD_Y: f32 = 8.;
@@ -153,7 +154,7 @@ impl Waffle {
         let field = Textarea::new(&self.composer).context_menu(menu).appearance(false).with_size(Size::XSmall).text_size(ui::TEXT_MD).line_height(ui::LINE_LEAD).text_color(ink).token(composer_tokens(cx));
         // XSmall gives the editor 0/4px padding of its own; with these, the design's 4/6.
         // The option boxes paint after the field: they read where its text landed this frame.
-        div().relative().flex_1().min_w_0().child(field.py_1().px_0p5()).children(self.option_boxes(cx)).into_any_element()
+        div().relative().flex_1().min_w_0().child(field.py_1().px_0p5()).children(self.option_boxes(cx)).children(self.spelling_squiggles(cx)).into_any_element()
     }
 
     // A mention badge's click: a person's profile at the click, a role's card at `beside` (just off the
@@ -525,7 +526,8 @@ impl Waffle {
 }
 
 // Discord's text box menu (its desktop app's), drawn as Waffle's menu instead of the OS one: Cut and Copy
-// with a selection, then Paste. Spellcheck, AI rewrites and Paste as Plain Text need what Waffle lacks.
+// with a selection, then Paste, under the spelling suggestions when the click is on a misspelled word. AI rewrites and
+// Paste as Plain Text need what Waffle lacks.
 fn text_box_entries(selected: bool) -> Vec<crate::menu::Entry> {
     use crate::menu::item;
     use gpui_kit::component::input::{Copy, Cut, Paste};
@@ -541,7 +543,9 @@ fn text_box_entries(selected: bool) -> Vec<crate::menu::Entry> {
 impl Waffle {
     pub(crate) fn open_text_box_menu(&mut self, at: gpui_kit::Point<Pixels>, cx: &mut Context<Self>) {
         let selected = self.composer.read(cx).selected_text().len() > 0;
-        self.open_menu(at, text_box_entries(selected), cx);
+        let mut entries = self.spelling_entries(at, cx);
+        entries.extend(text_box_entries(selected));
+        self.open_menu(at, entries, cx);
     }
 
     fn composer_action(&mut self, action: &dyn gpui_kit::Action, window: &mut Window, cx: &mut Context<Self>) {
