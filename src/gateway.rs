@@ -151,6 +151,7 @@ impl Waffle {
                 self.my_status = ready.status;
                 self.remember_account(&ready.me);
                 self.gateway_session = ready.session_id.clone();
+                self.auth_session_hash = ready.auth_session_hash.clone();
                 self.fetch_saved_ids(cx);
                 self.fetch_reminders(cx);
                 self.age_gate = crate::age_gate::AgeGate::load(&ready.me.id);
@@ -340,6 +341,7 @@ impl Waffle {
                             guild.my_roles = std::mem::take(&mut existing.my_roles);
                         }
                         guild.timed_out_until = guild.timed_out_until.or(existing.timed_out_until);
+                        guild.viewing_as = existing.viewing_as.take();
                         // Same for our membership state: GUILD_CREATE doesn't carry it.
                         guild.me = std::mem::take(&mut existing.me);
                         for thread in existing.threads.drain(..) {

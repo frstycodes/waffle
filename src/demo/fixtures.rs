@@ -99,6 +99,7 @@ pub(super) fn ready(me: User) -> Ready {
         status: Presence_::Dnd,
         custom_status: None,
         session_id: String::new(),
+        auth_session_hash: "this".into(),
         guilds: vec![
             {
                 let mut g = guild("1", "Night Owls", channels, lounge_states);

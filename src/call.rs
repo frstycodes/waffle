@@ -13,6 +13,7 @@ use gpui_kit::{
 };
 
 mod entry;
+mod zoom;
 mod fit;
 mod grid;
 mod previews;
@@ -28,6 +29,7 @@ use dock::*;
 pub(crate) use dock::VoicePopover;
 pub(crate) use previews::avatar_color;
 pub(crate) use layouts::StageUi;
+pub(crate) use zoom::Zoom;
 
 use crate::{
     call_issues::failure_line,

@@ -339,6 +339,7 @@ impl Waffle {
             voice_notice: None,
             last_call: None,
             gateway_session: String::new(),
+            auth_session_hash: String::new(),
             call_switched: false,
             viewer: None,
             profile_card: None,
