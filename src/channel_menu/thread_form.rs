@@ -152,11 +152,13 @@ impl Render for ThreadForm {
     }
 }
 
+type OnConfirm = Box<dyn Fn(&mut Waffle, ThreadChoice, &mut Window, &mut Context<Waffle>)>;
+
 // What a form's dialog says and does; kept so a refused confirm can open it again.
 struct Ask {
     title: &'static str,
     confirm: &'static str,
-    on_confirm: Box<dyn Fn(&mut Waffle, ThreadChoice, &mut Window, &mut Context<Waffle>)>,
+    on_confirm: OnConfirm,
 }
 
 impl Waffle {
