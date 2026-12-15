@@ -25,6 +25,7 @@ pub mod perm;
 mod client;
 mod feed;
 mod gateway;
+mod gifs;
 mod guild;
 mod http;
 mod identity;
@@ -41,6 +42,7 @@ pub use transport::Method;
 
 pub use client::*;
 pub use feed::*;
+pub use gifs::*;
 pub use guild::*;
 pub use http::*;
 pub use identity::{identity, load_build_number};
