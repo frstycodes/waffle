@@ -9,17 +9,19 @@ use gpui_kit::{
     },
     div,
     prelude::*,
+    px,
 };
 use crate::discord::Method;
 use serde_json::json;
 
 use crate::{
     EmojiTarget, Waffle,
-    discord::{Emoji, Message, Poll, PollAnswer, PollDraft, SendState},
+    discord::{Emoji, Message, Poll, PollAnswer, PollDraft, SendState, User},
+    part::Column,
     icons::Glyph,
     menu::{self, emoji_face},
     palette,
-    ui::{self},
+    ui::{self, Squircle},
 };
 
 // Discord's limits for a poll.
@@ -510,6 +512,180 @@ fn under_field(problem: Option<&'static str>, count: Option<String>, over: bool,
         .text_size(ui::TEXT_XS)
         .child(div().flex_1().min_w_0().children(problem.map(|p| ui::FieldError::new(p, cx))))
         .children(count.map(|c| div().flex_none().text_color(if over { palette::danger_ink(cx) } else { palette::faint(cx) }).child(c)))
+}
+
+// Who voted for each answer: the popout under an answer's count. The lists live in a global beside the polls, since
+// they belong to no one message row and are asked for only when a count is clicked.
+const VOTERS_PAGE: usize = 100;
+const VOTERS_STEP: usize = 10;
+const VOTERS_WIDTH: f32 = 260.;
+const VOTERS_HEIGHT: f32 = 300.;
+
+type VoterKey = (String, u32);
+
+#[derive(Default)]
+struct VoterBook {
+    open: Option<VoterKey>,
+    lists: std::collections::HashMap<VoterKey, Voters>,
+}
+
+#[derive(Default)]
+struct Voters {
+    channel_id: String,
+    users: Vec<User>,
+    shown: usize,
+    loading: bool,
+    done: bool,
+    failed: bool,
+}
+
+#[derive(Clone, Default)]
+struct VoterBooks(std::rc::Rc<std::cell::RefCell<VoterBook>>);
+
+impl gpui_kit::Global for VoterBooks {}
+
+// An answer's "N votes", which opens the list of who chose it.
+pub(crate) fn votes_chip(message: &Message, answer: &PollAnswer, this: gpui_kit::WeakEntity<Waffle>, cx: &gpui_kit::App) -> AnyElement {
+    let key: VoterKey = (message.id.clone(), answer.id);
+    let book = cx.try_global::<VoterBooks>().map(|b| b.0.clone());
+    let open = book.as_ref().is_some_and(|b| b.borrow().open.as_ref() == Some(&key));
+    let id = SharedString::from(format!("voters-{}-{}", message.id, answer.id));
+    let (channel_id, click_key) = (message.channel_id.clone(), key.clone());
+    let chip = ui::Button::new(id.clone())
+        .variant(ui::ButtonVariant::Ghost)
+        .size(ui::ButtonSize::Sm)
+        .h_6()
+        .px_1p5()
+        .child(votes_label(answer.count))
+        .on_click({
+            let this = this.clone();
+            move |_, _, cx| {
+                cx.stop_propagation();
+                let (channel_id, key) = (channel_id.clone(), click_key.clone());
+                this.update(cx, |this, cx| this.toggle_voters(channel_id, key, cx)).ok();
+            }
+        });
+    let popout = open.then(|| book.map(|book| voters_popout(&id, &book.borrow(), &key, answer, this, cx))).flatten();
+    div().relative().flex_none().child(chip).children(popout).into_any_element()
+}
+
+fn voters_popout(id: &SharedString, book: &VoterBook, key: &VoterKey, answer: &PollAnswer, this: gpui_kit::WeakEntity<Waffle>, cx: &gpui_kit::App) -> AnyElement {
+    let voters = book.lists.get(key);
+    let shown = voters.map_or(0, |v| v.users.len().min(v.shown));
+    let more = voters.is_some_and(|v| v.users.len() > shown || !v.done);
+    let rows = voters.into_iter().flat_map(|v| v.users.iter().take(shown)).map(|user| {
+        ui::row().h_8().px_2().gap_2().squircle(ui::RADIUS_SM).child(ui::Avatar::new(user.avatar.clone(), 20.)).child(ui::line(user.name.clone()).flex_1().text_size(ui::TEXT_SM).text_color(palette::strong(cx)))
+    });
+    let status = voters.and_then(|v| match (v.failed, v.loading, v.users.is_empty()) {
+        (true, _, _) => Some("Couldn't load the voters"),
+        (_, true, true) => Some("Loading…"),
+        _ => None,
+    });
+    let (dismiss, more_this, more_key) = (this.clone(), this, key.clone());
+    let content = ui::PopoverContent::new(cx)
+        .id(SharedString::from(format!("{id}-popout")))
+        .occlude()
+        .flex_col()
+        .w(px(VOTERS_WIDTH))
+        .p_2()
+        .gap_0p5()
+        .child(div().px_2().pt_1p5().pb_1().text_size(ui::TEXT_XS).font_weight(FontWeight::SEMIBOLD).text_color(palette::muted(cx)).child(format!("{} · {}", answer.text, answer.count)))
+        .child(
+            // lint-allow(unvirtualized-list): one page of voters, 100 at most, shown ten at a time
+            ui::col().id(SharedString::from(format!("{id}-list"))).max_h(px(VOTERS_HEIGHT)).overflow_y_scroll().children(rows),
+        )
+        .children(status.map(|text| div().px_2().py_1p5().text_size(ui::TEXT_SM).text_color(palette::faint(cx)).child(text)))
+        .when(more && status.is_none(), |d| {
+            let left = voters.map_or(0, |v| v.users.len() - shown);
+            let label = if left > 0 { format!("Show {} more", left.min(VOTERS_STEP)) } else { "Show more".to_owned() };
+            d.child(ui::Button::new(SharedString::from(format!("{id}-more"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).child(label).on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                let key = more_key.clone();
+                more_this.update(cx, |this, cx| this.show_more_voters(key, cx)).ok();
+            }))
+        })
+        .on_mouse_down_out(move |_, _, cx| {
+            dismiss.update(cx, |this, cx| this.close_voters(cx)).ok();
+        });
+    // Under the count, its left edge on the count's (the window keeps it in view).
+    ui::Popover::floating(SharedString::from(format!("{id}-float")), div().pt_7().child(content)).into_any_element()
+}
+
+impl Waffle {
+    fn voter_book(cx: &mut Context<Self>) -> std::rc::Rc<std::cell::RefCell<VoterBook>> {
+        cx.default_global::<VoterBooks>().0.clone()
+    }
+
+    fn redraw_polls(&mut self, cx: &mut Context<Self>) {
+        // Polls draw in the feed and in the side panel's results.
+        self.redraw(Column::Main, cx);
+        self.redraw(Column::Panel, cx);
+    }
+
+    fn toggle_voters(&mut self, channel_id: String, key: VoterKey, cx: &mut Context<Self>) {
+        let book = Self::voter_book(cx);
+        let closing = book.borrow().open.as_ref() == Some(&key);
+        book.borrow_mut().open = (!closing).then(|| key.clone());
+        if !closing && !book.borrow().lists.contains_key(&key) {
+            book.borrow_mut().lists.insert(key.clone(), Voters { channel_id: channel_id.clone(), shown: VOTERS_STEP, ..Default::default() });
+            self.fetch_voters(key, None, cx);
+        }
+        self.redraw_polls(cx);
+    }
+
+    fn close_voters(&mut self, cx: &mut Context<Self>) {
+        let book = Self::voter_book(cx);
+        if book.borrow_mut().open.take().is_some() {
+            self.redraw_polls(cx);
+        }
+    }
+
+    // Ten more rows; once the loaded ones run out, the next page.
+    fn show_more_voters(&mut self, key: VoterKey, cx: &mut Context<Self>) {
+        let book = Self::voter_book(cx);
+        let next = {
+            let mut book = book.borrow_mut();
+            let Some(voters) = book.lists.get_mut(&key) else { return };
+            voters.shown += VOTERS_STEP;
+            (voters.users.len() < voters.shown && !voters.done && !voters.loading).then(|| voters.users.last().map(|u| u.id.clone()))
+        };
+        if let Some(after) = next {
+            self.fetch_voters(key, after, cx);
+        }
+        self.redraw_polls(cx);
+    }
+
+    fn fetch_voters(&mut self, key: VoterKey, after: Option<String>, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else { return };
+        let book = Self::voter_book(cx);
+        let channel_id = match book.borrow_mut().lists.get_mut(&key) {
+            Some(voters) => {
+                voters.loading = true;
+                voters.failed = false;
+                voters.channel_id.clone()
+            }
+            None => return,
+        };
+        cx.spawn(async move |this, cx| {
+            let result = client.poll_voters(&channel_id, &key.0, key.1, after.as_deref(), VOTERS_PAGE).await;
+            this.update(cx, |this, cx| {
+                if let Some(voters) = book.borrow_mut().lists.get_mut(&key) {
+                    voters.loading = false;
+                    match result {
+                        Ok(page) => {
+                            voters.done = page.len() < VOTERS_PAGE;
+                            voters.users.extend(page);
+                        }
+                        Err(_) => voters.failed = true,
+                    }
+                }
+                this.redraw_polls(cx);
+            })
+            .ok();
+        })
+        // lint-allow(detached-task): one page fetch: ends when the request returns, or when Waffle is dropped
+        .detach();
+    }
 }
 
 #[cfg(test)]

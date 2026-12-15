@@ -374,6 +374,15 @@ impl Client {
         Ok(body.as_array().map(|users| users.iter().map(reactor).collect()).unwrap_or_default())
     }
 
+    /// One page of who voted for poll answer `answer_id`, starting after the user id `after`.
+    pub async fn poll_voters(&self, channel_id: &str, message_id: &str, answer_id: u32, after: Option<&str>, limit: usize) -> Result<Vec<User>, String> {
+        let after = after.map(|id| format!("&after={id}")).unwrap_or_default();
+        // type 2 is the reaction type Discord gives votes
+        let path = format!("/channels/{channel_id}/polls/{message_id}/answers/{answer_id}?limit={limit}&type=2{after}");
+        let body = self.run(self.request(crate::discord::Method::GET, &path)).await?;
+        Ok(body["users"].as_array().map(|users| users.iter().map(parse_user).collect()).unwrap_or_default())
+    }
+
     pub async fn typing(&self, channel_id: &str) {
         let _ = self.run(self.request(crate::discord::Method::POST, &format!("/channels/{channel_id}/typing"))).await;
     }

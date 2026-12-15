@@ -412,7 +412,7 @@ pub(super) fn poll_card(message: &Message, poll: &Poll, ctx: &RowContext, cx: &A
     let results = closed || voted || ctx.poll_peek.contains(&message.id);
     let picks = ctx.poll_picks.get(&message.id).cloned().unwrap_or_default();
     let options: Vec<AnyElement> = match results {
-        true => poll.answers.iter().zip(poll.shares()).map(|(answer, share)| poll_share(answer, share, cx)).collect(),
+        true => poll.answers.iter().zip(poll.shares()).map(|(answer, share)| poll_share(message, answer, share, ctx, cx)).collect(),
         false => poll.answers.iter().map(|answer| poll_choice(message, poll, answer, picks.contains(&answer.id), pending, ctx, cx)).collect(),
     };
     let key = |part: &str| SharedString::from(format!("poll-{}-{part}", message.id));
@@ -474,7 +474,7 @@ pub(super) fn poll_choice(message: &Message, poll: &Poll, answer: &PollAnswer, o
 }
 
 // An answer's result: its share as a bar behind it, the percentage at the end, and a check on yours.
-pub(super) fn poll_share(answer: &PollAnswer, share: u32, cx: &App) -> AnyElement {
+pub(super) fn poll_share(message: &Message, answer: &PollAnswer, share: u32, ctx: &RowContext, cx: &App) -> AnyElement {
     let strong = palette::strong(cx);
     let bar = if answer.me { palette::accent_soft(cx) } else { strong.opacity(0.10) };
     // lint-allow(custom-badge): ui::Badge is a small solid label; this is a result row with its share drawn as a fill behind the text
@@ -494,6 +494,7 @@ pub(super) fn poll_share(answer: &PollAnswer, share: u32, cx: &App) -> AnyElemen
         .children(answer.emoji.as_ref().map(|e| div().flex_none().child(crate::menu::emoji_face(e, 20.))))
         .child(div().flex_1().min_w_0().child(answer.text.clone()))
         .when(answer.me, |d| d.child(Icon::new(Glyph::CheckCircle).size(ui::ICON_LG).flex_none().text_color(palette::accent_ink(cx))))
+        .child(crate::poll::votes_chip(message, answer, ctx.this.clone(), cx))
         .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(strong).child(format!("{share}%")))
         .into_any_element()
 }
