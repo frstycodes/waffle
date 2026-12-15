@@ -16,3 +16,4 @@ pub mod perms;
 pub mod registry;
 pub mod roles;
 pub mod view;
+pub mod webhooks;

@@ -304,6 +304,11 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/server_settings/view.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/view.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it; the subscription ends when the input entity it watches is dropped with the settings state
 - `src/server_settings/view.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it; the subscription ends when the input entity it watches is dropped with the settings state
+- `src/server_settings/webhooks.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/webhooks.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/webhooks.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/webhooks.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/webhooks.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it; the subscription ends when the input entity it watches is dropped with the editor
 - `src/settings.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
@@ -968,6 +973,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/server_settings/view.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/view.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it; the subscription ends when the input entity it watches is dropped with the settings state
 - `src/server_settings/view.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it; the subscription ends when the input entity it watches is dropped with the settings state
+- `src/server_settings/webhooks.rs` — holds a WeakEntity and ends when its work finishes or the update fails
+- `src/server_settings/webhooks.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it; the subscription ends when the input entity it watches is dropped with the editor
 - `src/settings.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings/advanced.rs` — ends after the one save-dialog answer and copy, and only updates the view if it is still alive
