@@ -1,5 +1,7 @@
 use super::*;
 
+mod emoticon;
+
 // The composer row's vertical padding, and the card's hairline edge.
 const ROW_PAD_Y: f32 = 8.;
 const GLASS_EDGE: f32 = 0.5;
@@ -43,6 +45,7 @@ impl Waffle {
             .when(locked.is_none(), |card| {
                 card.children(self.autocomplete_popup(cx))
                     .children(self.command_popup(cx))
+                    .children(self.emoticon_popup(cx))
                     .children(self.hold_up_popout(cx))
                     .children(self.request_bar(cx))
                     .children(self.queued_bar(cx))
@@ -100,6 +103,9 @@ impl Waffle {
                 }
                 if this.autocomplete.is_some() {
                     this.accept_suggestion(window, cx);
+                    return cx.stop_propagation();
+                }
+                if this.accept_emoticon(window, cx) {
                     cx.stop_propagation();
                 }
             }))
