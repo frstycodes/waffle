@@ -35,6 +35,7 @@ mod modify_attachment;
 mod restart;
 mod feed_keys;
 mod auth;
+mod autostart;
 mod ban;
 mod cache;
 mod downloads;
@@ -203,6 +204,7 @@ fn main() {
         return;
     }
     crash::install();
+    autostart::read_launch_args();
     #[cfg(feature = "dhat-heap")]
     memory::start_heap_profile();
     memory::start_reporting();
@@ -217,7 +219,12 @@ fn main() {
         cx.text_system().set_font_smoothing(false);
         cx.set_http_client(std::sync::Arc::new(discord::Images::default()));
         cx.set_reduce_motion(settings::Prefs::load().reduces_motion());
-        settings::Prefs::load().app_icon.apply();
+        let prefs = settings::Prefs::load();
+        prefs.app_icon.apply();
+        // Re-pointed each launch, so a moved or updated app keeps its login item.
+        if prefs.open_at_login {
+            autostart::apply(true, prefs.start_minimized);
+        }
         // WAVE_DESIGN=1 opens only the design system gallery, no sign-in needed.
         #[cfg(debug_assertions)]
         if std::env::var_os("WAVE_DESIGN").is_some() {
@@ -238,7 +245,8 @@ fn main() {
         }
         // Signed in: a small splash window shows while the main window loads hidden behind it.
         let demo = cfg!(debug_assertions) && std::env::var_os("WAFFLE_DEMO").is_some();
-        let splash = if signed_in && !demo { splash::open("Signing in…", cx) } else { None };
+        // A minimized start has no window to cover, so no splash either.
+        let splash = if signed_in && !demo && !autostart::start_minimized() { splash::open("Signing in…", cx) } else { None };
         startup::open_main(splash, cx);
     });
 }

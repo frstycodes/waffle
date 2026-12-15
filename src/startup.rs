@@ -70,7 +70,11 @@ pub(crate) fn open_main(splash: Option<gpui_kit::WindowHandle<splash::Splash>>, 
             })
             .expect("clear root background");
     }
-    cx.activate(true);
+    if autostart::take_minimized_start() {
+        handle.0.update(cx, |_, window, _| window.minimize_window()).ok();
+    } else {
+        cx.activate(true);
+    }
     background_watch(handle.0, cx);
     idle_sweep(cx);
 }

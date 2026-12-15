@@ -105,6 +105,7 @@ impl Waffle {
     pub fn on_event(&mut self, event: Event, cx: &mut Context<Self>) {
         // A presence redraws, through its own store, only what shows presences: the rest of the app is unchanged.
         if let Event::Presence { user_id, presence } = event {
+            self.notify_friend_online(&user_id, presence.status, cx);
             return self.presences.update(cx, |p, cx| p.set(user_id, presence, cx));
         }
         if let Event::MyPresence(presence) = event {
@@ -380,6 +381,9 @@ impl Waffle {
                     if let Some(m) = self.message_mut(&channel_id, &message_id) {
                         adjust_reaction(m, &emoji, added, mine, true);
                     }
+                }
+                if added && !mine {
+                    self.notify_reaction(&channel_id, &message_id, &user_id, &emoji, cx);
                 }
             }
             Event::PollVote { channel_id, message_id, user_id, answer_id, added } => {

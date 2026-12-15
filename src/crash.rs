@@ -1,7 +1,7 @@
 // Crash logs: a panic on any thread writes `crash-<unix seconds>.log` (message, where, thread, version,
 // OS, backtrace) under the data dir's `crashes`, newest kept, oldest dropped past `KEEP`. Settings ›
 // Advanced lists them while Developer mode is on.
-// GAP: only Rust panics; a native crash (a signal in a driver or AppKit) leaves only macOS's own report.
+// A native crash (SIGSEGV, SIGBUS, SIGABRT, SIGILL on unix) leaves a short note, no backtrace; macOS keeps its own report.
 use std::{
     io::Write as _,
     path::{Path, PathBuf},
@@ -17,6 +17,8 @@ pub fn install() {
         }
         previous(info);
     }));
+    #[cfg(unix)]
+    signals::install();
 }
 
 pub fn dir() -> Option<PathBuf> {
@@ -50,8 +52,9 @@ pub fn saved() -> Vec<Log> {
 fn read(path: &Path) -> Log {
     let unix = path.file_stem().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("crash-")).and_then(|n| n.parse().ok()).unwrap_or(0);
     let text = std::fs::read_to_string(path).unwrap_or_default();
-    // The message is the line after "… panicked at …".
-    let summary = text.lines().skip_while(|l| !l.contains(" panicked at ")).nth(1).unwrap_or("(no message)").trim().to_owned();
+    // The message is the line after "… panicked at …"; a native crash's is its "native crash, signal …" line.
+    let panic = text.lines().skip_while(|l| !l.contains(" panicked at ")).nth(1);
+    let summary = panic.or_else(|| text.lines().find(|l| l.starts_with("native crash"))).unwrap_or("(no message)").trim().to_owned();
     Log { path: path.to_owned(), unix, summary }
 }
 
@@ -83,9 +86,163 @@ fn report(info: &std::panic::PanicHookInfo, unix: u64) -> String {
     )
 }
 
+// A signal handler may only call async-signal-safe functions: everything it prints is formatted ahead of time
+// (the file's descriptor, the version line) and written with write(2); nothing allocates or locks.
+#[cfg(unix)]
+mod signals {
+    use std::{
+        ffi::CString,
+        sync::atomic::{AtomicI32, Ordering},
+    };
+
+    const PENDING: &str = "native-crash.pending";
+    const SIGNALS: [libc::c_int; 4] = [libc::SIGSEGV, libc::SIGBUS, libc::SIGABRT, libc::SIGILL];
+    // Opened (empty) at startup so the handler needn't create a file; a launch that crashes leaves it non-empty and
+    // the next launch files it as a crash log. -1 until then.
+    static FD: AtomicI32 = AtomicI32::new(-1);
+    static HEADER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+    pub(super) fn install() {
+        let Some(dir) = super::dir() else { return };
+        if std::fs::create_dir_all(&dir).is_err() {
+            return;
+        }
+        keep_last_native_crash(&dir);
+        let path = dir.join(PENDING);
+        let Ok(c_path) = CString::new(path.as_os_str().as_encoded_bytes()) else { return };
+        // SAFETY: a valid NUL-terminated path; the result is checked.
+        let fd = unsafe { libc::open(c_path.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC | libc::O_CLOEXEC, 0o644) };
+        if fd < 0 {
+            return;
+        }
+        FD.store(fd, Ordering::Relaxed);
+        let _ = HEADER.set(format!("Waffle {} ({} {})\n", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH));
+        set_handlers();
+    }
+
+    fn set_handlers() {
+        for signal in SIGNALS {
+            // SAFETY: `action` is fully initialised; the handler is `extern "C"` and async-signal-safe.
+            unsafe {
+                let mut action: libc::sigaction = std::mem::zeroed();
+                action.sa_sigaction = handle as extern "C" fn(libc::c_int) as usize;
+                action.sa_flags = libc::SA_RESETHAND | libc::SA_NODEFER;
+                libc::sigemptyset(&mut action.sa_mask);
+                libc::sigaction(signal, &action, std::ptr::null_mut());
+            }
+        }
+    }
+
+    // The previous launch's note, if it wrote one, becomes a crash log named for when it was written.
+    fn keep_last_native_crash(dir: &std::path::Path) {
+        let pending = dir.join(PENDING);
+        let Ok(meta) = std::fs::metadata(&pending) else { return };
+        if meta.len() == 0 {
+            return;
+        }
+        let at = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).unwrap_or_default().as_secs();
+        if std::fs::rename(&pending, dir.join(format!("crash-{at:010}.log"))).is_ok() {
+            for old in super::logs_in(dir).into_iter().skip(super::KEEP) {
+                let _ = std::fs::remove_file(old);
+            }
+        }
+    }
+
+    extern "C" fn handle(signal: libc::c_int) {
+        let fd = FD.load(Ordering::Relaxed);
+        if fd >= 0 {
+            if let Some(header) = HEADER.get() {
+                write_all(fd, header.as_bytes());
+            }
+            write_all(fd, b"native crash, signal ");
+            write_number(fd, signal as u64);
+            write_all(fd, b" (");
+            write_all(fd, name(signal).as_bytes());
+            write_all(fd, b")\nunix time ");
+            // SAFETY: time(2) is async-signal-safe.
+            write_number(fd, unsafe { libc::time(std::ptr::null_mut()) } as u64);
+            write_all(fd, b"\n");
+            // SAFETY: fsync and close are async-signal-safe.
+            unsafe {
+                libc::fsync(fd);
+                libc::close(fd);
+            }
+        }
+        // SA_RESETHAND restored the default action; raising again lets it dump core or hand macOS its report.
+        // SAFETY: raise(3) is async-signal-safe on the platforms this builds for.
+        unsafe { libc::raise(signal) };
+    }
+
+    #[cfg(test)]
+    pub(super) fn crash_in_child(path: &std::path::Path) -> libc::c_int {
+        use std::os::fd::IntoRawFd as _;
+        // SAFETY: the child only stores, installs handlers and raises; the parent waits for it.
+        unsafe {
+            let pid = libc::fork();
+            if pid == 0 {
+                FD.store(std::fs::File::create(path).unwrap().into_raw_fd(), Ordering::Relaxed);
+                let _ = HEADER.set("Waffle test\n".into());
+                set_handlers();
+                libc::raise(libc::SIGABRT);
+                libc::_exit(0);
+            }
+            let mut status = 0;
+            libc::waitpid(pid, &mut status, 0);
+            status
+        }
+    }
+
+    fn name(signal: libc::c_int) -> &'static str {
+        match signal {
+            libc::SIGSEGV => "SIGSEGV",
+            libc::SIGBUS => "SIGBUS",
+            libc::SIGABRT => "SIGABRT",
+            libc::SIGILL => "SIGILL",
+            _ => "unknown",
+        }
+    }
+
+    fn write_all(fd: libc::c_int, mut bytes: &[u8]) {
+        while !bytes.is_empty() {
+            // SAFETY: a valid buffer and length.
+            let n = unsafe { libc::write(fd, bytes.as_ptr().cast(), bytes.len()) };
+            if n <= 0 {
+                return;
+            }
+            bytes = &bytes[n as usize..];
+        }
+    }
+
+    // Decimal digits into a stack buffer: no allocation.
+    fn write_number(fd: libc::c_int, mut n: u64) {
+        let mut digits = [0u8; 20];
+        let mut at = digits.len();
+        loop {
+            at -= 1;
+            digits[at] = b'0' + (n % 10) as u8;
+            n /= 10;
+            if n == 0 {
+                break;
+            }
+        }
+        write_all(fd, &digits[at..]);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_native_signal_leaves_a_note_and_the_process_still_dies_of_it() {
+        let path = std::env::temp_dir().join(format!("waffle-signal-test-{}.log", std::process::id()));
+        let status = signals::crash_in_child(&path);
+        let note = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(libc::WIFSIGNALED(status) && libc::WTERMSIG(status) == libc::SIGABRT, "status {status}");
+        assert!(note.starts_with("Waffle test\nnative crash, signal 6 (SIGABRT)\nunix time "), "{note}");
+    }
 
     #[test]
     fn a_panic_writes_a_log_and_old_ones_are_listed_newest_first() {
