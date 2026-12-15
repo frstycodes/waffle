@@ -159,24 +159,42 @@ pub(super) fn media_frame(message: &Message, i: usize, size: (f32, f32), corners
     let key = format!("media-{}-{i}", message.id);
     let mine = ctx.me.as_ref().is_some_and(|me| me.id == message.author.id) && message.state == SendState::Sent;
     let editable = mine && item.id.is_some() && !matches!(item.kind, MediaKind::Gif { .. });
+    // A sent picture upload names its file, which carries the size the chip shows and the Download.
+    let file = (message.state == SendState::Sent && matches!(item.kind, MediaKind::Image)).then(|| message.media_files.iter().find(|f| item.id.as_deref() == Some(f.id.as_str()))).flatten();
     let hovered = ctx.hovered_tile.as_deref() == Some(key.as_str());
-    let modify = (editable && hovered).then(|| {
-        let (this, msg) = (ctx.this.clone(), message.clone());
-        floating_bar(SharedString::from(format!("media-actions-{}-{i}", message.id)), cx)
-            .top_1p5()
-            .right_1p5()
-            .on_hover(track_tile_hover(ctx.this.clone(), key.clone()))
-            .child(ui::Button::new(SharedString::from(format!("modify-media-{}-{i}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Pen).tooltip_text("Modify Attachment").on_click(move |_, window, cx| {
+    let tools = ((editable || file.is_some()) && hovered).then(|| {
+        let bar = floating_bar(SharedString::from(format!("media-actions-{}-{i}", message.id)), cx).top_1p5().right_1p5().on_hover(track_tile_hover(ctx.this.clone(), key.clone()));
+        let tool = |name: &str, glyph: Glyph, tip: &'static str| ui::Button::new(SharedString::from(format!("{name}-media-{}-{i}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tip);
+        let chip = file.map(|f| div().px_2().text_size(ui::TEXT_XS).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child(format_size(f.size)));
+        let downloads = file.map(|f| {
+            let (this, url, name, open) = (ctx.this.clone(), f.url.clone(), f.name.clone(), f.url.clone());
+            [
+                tool("download", Glyph::Download, "Download").on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    let name = name.clone();
+                    this.update(cx, |this, cx| this.save_download(url.clone(), move |_| name.clone(), cx)).ok();
+                }),
+                tool("open", Glyph::Link, "Open in Browser").on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    cx.open_url(&open);
+                }),
+            ]
+        });
+        let modify = editable.then(|| {
+            let (this, msg) = (ctx.this.clone(), message.clone());
+            tool("modify", Glyph::Pen, "Modify Attachment").on_click(move |_, window, cx| {
                 cx.stop_propagation();
                 this.update(cx, |this, cx| this.open_modify_sent(msg.clone(), i, window, cx)).ok();
-            }))
+            })
+        });
+        bar.children(chip).children(downloads.into_iter().flatten()).children(modify)
     });
     div()
         .id(SharedString::from(format!("media-frame-{}-{i}", message.id)))
         .relative()
-        .when(editable, |f| f.on_hover(track_tile_hover(ctx.this.clone(), key)))
+        .when(editable || file.is_some(), |f| f.on_hover(track_tile_hover(ctx.this.clone(), key)))
         .child(media_tile(message, i, size, corners, paging, ctx, cx))
-        .children(modify)
+        .children(tools)
 }
 
 // The alt text to show for item `i`: the setting is on, there is some, and it isn't a hidden spoiler.
