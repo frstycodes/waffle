@@ -15,12 +15,14 @@ pub(super) fn audience_row(count: usize, cx: &App) -> Div {
         .child(ui::line(format!("{count} in audience")).flex_1())
 }
 
-// A voice occupant's avatar; while they speak, a green ring sits 1px clear of it, as Discord's does, and
-// while their soundboard sound plays it takes the accent, as their call tile does.
-pub(super) fn speaking_avatar(avatar: &str, talking: bool, sounding: bool, cx: &App) -> Div {
+// A voice occupant's avatar in its decoration, which plays while they speak; then a green ring sits 1px clear
+// of it, as Discord's does, and while their soundboard sound plays the ring takes the accent, as their call
+// tile does.
+pub(super) fn speaking_avatar(user_id: &str, avatar: &str, decoration: Option<&str>, talking: bool, sounding: bool, cx: &App) -> Div {
     let ring = if sounding { Some(palette::accent()) } else { talking.then(|| palette::status_in(crate::discord::Status::Online, cx)) };
     let mark = ring.map(|color| ui::speaking_ring(VOICE_AVATAR, color));
-    div().relative().flex_none().size(px(VOICE_AVATAR)).child(ui::Avatar::new(avatar.to_owned(), VOICE_AVATAR)).children(mark)
+    let face = crate::profile::speaking_face(&format!("voice-{user_id}"), avatar, decoration, VOICE_AVATAR, talking, None, palette::surface(palette::Level::Sidebar, cx));
+    div().relative().flex_none().size(px(VOICE_AVATAR)).child(face).children(mark)
 }
 
 // What a voice occupant's row shows at its end, as Discord's: their mute and deafen (server ones red),
@@ -325,6 +327,8 @@ impl Waffle {
         for state in present {
             let name = state.user.as_ref().map(|u| u.name.clone()).unwrap_or_else(|| self.user_name(&state.user_id, cx));
             let avatar = avatar_of(state);
+            let decoration = state.user.as_ref().and_then(|u| u.decoration.clone());
+            let name_style = state.user.as_ref().and_then(|u| u.name_style.clone()).filter(|_| self.prefs.display_name_styles);
             let talking = speaking.contains(&state.user_id);
             let is_watched = watching.contains(&state.user_id);
             let hover_key = stream_hover_key(&state.user_id);
@@ -368,8 +372,8 @@ impl Waffle {
                     .text_color(if talking { palette::strong(cx) } else { palette::muted(cx) })
                     .hover(move |s| s.bg(hover).text_color(text))
                     // You, in this call from another client (not this app): avatar and name faded, as Discord does.
-                    .child(speaking_avatar(&avatar, talking, self.soundboard_playing(&state.user_id), cx).when(elsewhere(&state.user_id), |a| a.opacity(0.45)))
-                    .child(ui::row().flex_1().gap_1().child(ui::line(name.clone())).children(tag).when(elsewhere(&state.user_id), |n| n.opacity(0.45)))
+                    .child(speaking_avatar(&state.user_id, &avatar, decoration.as_deref(), talking, self.soundboard_playing(&state.user_id), cx).when(elsewhere(&state.user_id), |a| a.opacity(0.45)))
+                    .child(ui::row().flex_1().gap_1().child(crate::profile::styled_name(&name, name_style.as_ref(), palette::surface(palette::Level::Sidebar, cx))).children(tag).when(elsewhere(&state.user_id), |n| n.opacity(0.45)))
                     .children(game.map(|g| g.when(elsewhere(&state.user_id), |g| g.opacity(0.45))))
                     .children(end)
                     .on_mouse_down(gpui_kit::MouseButton::Right, {
