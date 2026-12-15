@@ -825,9 +825,9 @@ mod tests {
         assert_eq!(edit_webhook("9", "Bot", "4", None), Call::new(Method::PATCH, "/webhooks/9".into(), Some(json!({ "name": "Bot", "channel_id": "4" }))));
         assert_eq!(edit_webhook("9", "Bot", "4", Some("data:x")).body.unwrap()["avatar"], json!("data:x"));
         assert_eq!(image_data("image/png", b"hi"), "data:image/png;base64,aGk=");
-        let community = enable_community("1", &["NEWS".into()], None, Some("8")).body.unwrap();
+        let community = enable_community("1", &["NEWS".into()], Some("7"), Some("8")).body.unwrap();
         assert_eq!(community["features"], json!(["NEWS", "COMMUNITY"]));
-        assert_eq!((community["rules_channel_id"].as_str(), community["public_updates_channel_id"].as_str()), (Some("1"), Some("8")));
+        assert_eq!((community["rules_channel_id"].as_str(), community["public_updates_channel_id"].as_str()), (Some("7"), Some("8")));
         assert_eq!(disable_community("1", &["NEWS".into(), "COMMUNITY".into()]).body.unwrap(), json!({ "features": ["NEWS"] }));
     }
 }
