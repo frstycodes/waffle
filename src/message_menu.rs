@@ -1,6 +1,6 @@
 // Discord's message context menu (navId "message"), item-for-item from its menu code
-// (docs/discord-menus-user-message.md §5). Items for features Waffle doesn't have yet (translate,
-// bookmarks, reminders, apps, report to mods) are left out. Report is hidden on your own messages and call records;
+// (docs/discord-menus-user-message.md §5). Items for features Waffle doesn't have yet (apps, report to mods) are
+// left out, and Translate: Discord offers it to its staff only. Report is hidden on your own messages and call records;
 // GAP: Discord also hides it on system-user messages and type 67 (friend request accepted), which `Message` doesn't carry.
 use gpui_kit::{Context, Pixels, Point};
 use crate::discord::Method;
@@ -69,7 +69,9 @@ impl Waffle {
         out.push(Entry::Separator);
 
         // G5: secondary.
-        out.extend([MessageAction::CopyText, MessageAction::Pin, MessageAction::MarkUnread, MessageAction::Save].into_iter().filter_map(action));
+        let reminded = self.reminders.has(&message.id);
+        out.extend([MessageAction::CopyText, MessageAction::Pin, MessageAction::MarkUnread, MessageAction::Save].into_iter().filter(|a| !(reminded && *a == MessageAction::Save)).filter_map(action));
+        out.extend(self.reminder_entries(message));
         let m = message.clone();
         out.push(item("Copy Message Link", move |this, _, cx| {
             let link = this.message_link(&m);

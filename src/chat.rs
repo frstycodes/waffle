@@ -94,6 +94,9 @@ impl Waffle {
             return main.bg(page).child(empty_state("idle", Mood::Idle, "No channel open", "Pick a server on the left, then a channel to start reading.", cx));
         };
         let header = self.channel_header(&channel, window, cx);
+        if let Some(gate) = self.age_gate_for(&channel) {
+            return main.child(header).child(ui::SidebarInset::new(cx).child(self.render_age_gate(gate, cx)));
+        }
         let unread_bar = self.unread_bar(&channel.id, cx);
         // The feed starts below the unread bar, so it never covers the first rows: opened on its first unread,
         // the NEW line sits just under the bar.

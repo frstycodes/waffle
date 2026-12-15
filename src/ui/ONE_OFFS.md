@@ -64,6 +64,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/activity_launcher.rs` — the launcher is drawn by the root, over the columns
 - `src/activity_launcher.rs` — the launcher is drawn by the root, over the columns
 - `src/activity_launcher.rs` — the launcher is drawn by the root, over the columns
+- `src/age_gate.rs` — leaving the channel changes the sidebar's selection, the header and the main column
 - `src/announcements.rs` — a message's publish bump draws in the main column and a thread's side panel
 - `src/announcements.rs` — a message's publish bump draws in the main column and a thread's side panel
 - `src/announcements.rs` — a message's publish bump draws in the main column and a thread's side panel
@@ -266,9 +267,15 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/profile/activity_voice.rs` — joining or opening a call changes the rail, the channel list and the call stage
 - `src/rail_drag.rs` — folders show in the rail and in the server menus, and the root draws the landing ghost
 - `src/rail_drag.rs` — the landing ghost is drawn by the root over the rail, whose tile was held as a hole under it
+- `src/reminders.rs` — the dialog is drawn by the root's overlays, over every column
+- `src/reminders.rs` — the dialog is drawn by the root's overlays, over every column
+- `src/reminders.rs` — the dialog is drawn by the root's overlays, over every column
+- `src/reminders.rs` — the dialog is drawn by the root's overlays, over every column
+- `src/reminders.rs` — the dialog is drawn by the root's overlays, over every column
 - `src/requests.rs` — opening the page changes the rail, the channel list and the main column
 - `src/requests.rs` — the requests count shows on the rail, in the channel list and on the page
 - `src/requests.rs` — the requests count shows on the rail, in the channel list and on the page
+- `src/requests/pane.rs` — closing the panel resizes the main column beside it
 - `src/restart.rs` — the update row draws in the user panel and in settings
 - `src/role_popout.rs` — the role card is drawn by Overlays, which only redraws with the app
 - `src/role_popout.rs` — the role card is drawn by Overlays, which only redraws with the app
@@ -981,6 +988,11 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/profile/tag_card.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/profile/tag_card.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/reactions.rs` — one page fetch: ends when the request returns, or when Waffle is dropped
+- `src/reminders.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity.
+- `src/reminders.rs` — ends when the request returns, and holds only a WeakEntity.
+- `src/reminders.rs` — ends when the request returns, and holds only a WeakEntity.
+- `src/reminders.rs` — the subscription ends when the date picker, held by the dialog, drops
+- `src/reminders.rs` — the subscription ends when the time picker, held by the dialog, drops
 - `src/report.rs` — one request that ends when the menu lands, holding only a WeakEntity
 - `src/report.rs` — one request that ends when the report is sent, holding only a WeakEntity
 - `src/requests.rs` — ends after its last batch (or the first refusal), and holds only a WeakEntity.

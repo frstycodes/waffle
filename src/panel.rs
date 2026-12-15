@@ -20,7 +20,7 @@ use crate::{
 
 mod browser;
 mod lists;
-mod thread;
+pub(crate) mod thread;
 pub(crate) use browser::ThreadsBrowser;
 pub(crate) use lists::has_threads;
 pub(crate) use thread::ThreadPane;

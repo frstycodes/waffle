@@ -252,6 +252,8 @@ pub struct MyAccount {
     pub premium: bool,
     // 0 none, 1 Nitro Classic, 2 Nitro, 3 Nitro Basic: sets the upload cap (`upload_limit`).
     pub premium_type: u8,
+    // Discord's answer on viewing age-restricted channels: None until asked, Some(false) under 18.
+    pub nsfw_allowed: Option<bool>,
 }
 
 impl MyAccount {
@@ -264,6 +266,7 @@ impl MyAccount {
             banner,
             premium: user["premium_type"].as_u64().is_some_and(|t| t > 0),
             premium_type: user["premium_type"].as_u64().unwrap_or(0) as u8,
+            nsfw_allowed: user["nsfw_allowed"].as_bool(),
         }
     }
 }

@@ -120,16 +120,23 @@ pub(super) fn demo_requests(waffle: &mut Waffle, scene: &str, window: &mut Windo
             waffle.profiles.seed(&crate::profile::profile_key(id, None), profile);
         }
     }
+    let panel = scene.starts_with("request-panel");
     if scene != "request-open" {
-        let tab = if scene == "requests-spam" { RequestsTab::Spam } else { RequestsTab::Requests };
-        return waffle.open_requests(tab, cx);
+        let tab = if scene == "requests-spam" || scene == "request-panel-spam" { RequestsTab::Spam } else { RequestsTab::Requests };
+        waffle.open_requests(tab, cx);
+        if !panel {
+            return;
+        }
     }
-    let dm = waffle.dm_requests[0].clone();
+    let dm = waffle.dm_requests.iter().find(|d| d.props.spam == (scene == "request-panel-spam")).unwrap_or(&waffle.dm_requests[0]).clone();
     let ago = |mins: i64| (chrono::Utc::now() - chrono::Duration::minutes(mins)).to_rfc3339();
     let author = dm.recipient.clone().unwrap_or_default();
     let messages = vec![Message { id: "501".into(), channel_id: dm.id.clone(), author, timestamp: ago(120), content: "hey! saw your post in #art, do you take commissions?".into(), ..Default::default() }];
     waffle.feeds.insert(dm.id.clone(), Feed { messages: std::sync::Arc::new(messages), loaded: true, ..Default::default() });
-    waffle.open_channel(dm, window, cx);
+    match panel {
+        true => waffle.open_request_panel(&dm.id, window, cx),
+        false => waffle.open_channel(dm, window, cx),
+    }
 }
 
 pub(super) fn demo_dm_start(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Context<Waffle>) {

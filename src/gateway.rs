@@ -153,6 +153,8 @@ impl Waffle {
                 self.gateway_session = ready.session_id.clone();
                 self.auth_session_hash = ready.auth_session_hash.clone();
                 self.fetch_saved_ids(cx);
+                self.fetch_reminders(cx);
+                self.age_gate = crate::age_gate::AgeGate::load(&ready.me.id);
                 self.load_reaction_frecency(cx);
                 self.me = Some(ready.me);
                 self.custom_status = ready.custom_status;
