@@ -743,7 +743,7 @@ mod tests {
 
     #[test]
     fn connection_urls() {
-        let c = |kind: &str, id: &str, name: &str| Connection { kind: kind.into(), id: id.into(), name: name.into(), verified: false };
+        let c = |kind: &str, id: &str, name: &str| Connection { kind: kind.into(), id: id.into(), name: name.into(), verified: false, twitter_verified: false };
         assert_eq!(connection_url(&c("github", "1", "wren lark")).as_deref(), Some("https://github.com/wren%20lark"));
         assert_eq!(connection_url(&c("bluesky", "did:plc:abc", "wren.bsky.social")).as_deref(), Some("https://bsky.app/profile/did:plc:abc"));
         assert_eq!(connection_url(&c("spotify", "31x", "Wren")).as_deref(), Some("https://open.spotify.com/user/31x"));

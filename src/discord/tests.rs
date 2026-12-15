@@ -795,7 +795,7 @@ fn parses_profile() {
         "mutual_friend_count": 5,
         "mutual_guilds": [{ "id": "g", "nick": null }, { "id": "h", "nick": "wrenny" }, { "nick": "no id" }],
         "guild_member": { "roles": ["r"], "joined_at": "2022-06-18T10:00:00+00:00" },
-        "connected_accounts": [{ "type": "spotify", "id": "s1", "name": "wren", "verified": true }, { "type": "steam", "id": "7656" }, { "name": "no type" }],
+        "connected_accounts": [{ "type": "spotify", "id": "s1", "name": "wren", "verified": true }, { "type": "steam", "id": "7656" }, { "type": "twitter", "id": "t1", "name": "wren", "verified": true, "metadata": { "twitter_verified": "1" } }, { "name": "no type" }],
         "guild_member_profile": { "collectibles": [{ "sku_id": "old", "type": 1, "expires_at": "2001-01-01T00:00:00+00:00" }] },
     });
     let p = parse_profile("9", &body);
@@ -811,7 +811,8 @@ fn parses_profile() {
     assert!(p.decoration.unwrap().contains("/avatar-decoration-presets/deco.png"));
     assert_eq!(p.roles, ["r"]);
     assert_eq!(p.joined.as_deref(), Some("2022-06-18T10:00:00+00:00"));
-    assert_eq!(p.connections.iter().map(|c| (c.kind.as_str(), c.name.as_str(), c.verified)).collect::<Vec<_>>(), [("spotify", "wren", true), ("steam", "", false)]);
+    assert_eq!(p.connections.iter().map(|c| (c.kind.as_str(), c.name.as_str(), c.verified)).collect::<Vec<_>>(), [("spotify", "wren", true), ("steam", "", false), ("twitter", "wren", true)]);
+    assert_eq!(p.connections.iter().map(|c| c.twitter_verified).collect::<Vec<_>>(), [false, false, true]);
     assert_eq!(p.effect_sku, None);
     let worn = parse_profile("9", &json!({ "user_profile": { "collectibles": [{ "sku_id": "frame", "type": 2 }, { "sku_id": "fx", "type": 1, "expires_at": null }] } }));
     assert_eq!(worn.effect_sku.as_deref(), Some("fx"));

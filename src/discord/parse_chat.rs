@@ -265,7 +265,7 @@ pub(crate) fn parse_profile(user_id: &str, body: &Value) -> Profile {
             .into_iter()
             .flatten()
             .filter_map(|c| {
-                Some(Connection { kind: c["type"].as_str()?.to_owned(), id: c["id"].as_str()?.to_owned(), name: c["name"].as_str().unwrap_or_default().to_owned(), verified: c["verified"].as_bool() == Some(true) })
+                Some(Connection { kind: c["type"].as_str()?.to_owned(), id: c["id"].as_str()?.to_owned(), name: c["name"].as_str().unwrap_or_default().to_owned(), verified: c["verified"].as_bool() == Some(true), twitter_verified: c["metadata"]["twitter_verified"].as_str() == Some("1") })
             })
             .collect(),
         effect_sku: effect_sku(&body["guild_member_profile"]["collectibles"]).or_else(|| effect_sku(&profile["collectibles"])),

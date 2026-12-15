@@ -78,9 +78,9 @@ pub(super) fn demo_profile(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
         games: ["peek", "riso", "blueprint", "sticker", "paper"].iter().map(|n| format!("brand/icons/{n}.png")).collect(),
         joined: Some("2022-06-18T19:30:00+00:00".into()),
         connections: vec![
-            Connection { kind: "spotify".into(), id: "31wrenlark".into(), name: "wren.lark".into(), verified: true },
-            Connection { kind: "twitch".into(), id: "88".into(), name: "wrenplays_after_dark".into(), verified: false },
-            Connection { kind: "xbox".into(), id: "77".into(), name: "WrenLark".into(), verified: false },
+            Connection { kind: "spotify".into(), id: "31wrenlark".into(), name: "wren.lark".into(), verified: true, twitter_verified: false },
+            Connection { kind: "twitch".into(), id: "88".into(), name: "wrenplays_after_dark".into(), verified: false, twitter_verified: false },
+            Connection { kind: "xbox".into(), id: "77".into(), name: "WrenLark".into(), verified: false, twitter_verified: false },
         ],
         ..Default::default()
     };
