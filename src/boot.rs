@@ -364,6 +364,7 @@ impl Waffle {
             composer_height: Rc::new(std::cell::Cell::new(86.)),
             guard: Default::default(),
             age_gate: Default::default(),
+            reminders: Default::default(),
             pins_list: ListState::new(0, ListAlignment::Top, px(PINS_OVERDRAW)),
             pins_page: Default::default(),
             pip: Default::default(),

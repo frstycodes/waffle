@@ -59,6 +59,10 @@ impl Waffle {
             .child(close)
     }
 
+    pub(crate) fn thread_pane_feed(&self, pane: &ThreadPane, cx: &mut Context<Self>) -> AnyElement {
+        self.side_feed(&pane.thread, &pane.list, self.side_widths.thread - PANE_CHROME, pane.composer_height.get(), cx)
+    }
+
     pub(crate) fn thread_pane_body(&self, pane: &ThreadPane, cx: &mut Context<Self>) -> AnyElement {
         if pane.thread.is_request() {
             return self.request_pane_body(pane, cx);

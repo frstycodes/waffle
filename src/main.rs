@@ -58,6 +58,7 @@ mod dm_start;
 mod announcements;
 mod chat;
 mod age_gate;
+mod reminders;
 mod chat_guard;
 mod composer_emoji;
 #[cfg(debug_assertions)]
@@ -851,6 +852,7 @@ pub struct Waffle {
     composer_height: Rc<std::cell::Cell<f32>>,
     guard: chat_guard::GuardClock,
     age_gate: age_gate::AgeGate,
+    reminders: reminders::Reminders,
     // The header pin button's centre, where Pinned Messages opens from wherever it's asked for.
     pins_list: ListState,
     pins_page: navigation::PinsPage,
