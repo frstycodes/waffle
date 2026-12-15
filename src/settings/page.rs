@@ -14,6 +14,7 @@ pub enum Page {
     Notifications,
     Keybinds,
     Advanced,
+    WaffleP2p,
     Updates,
     ActivityPrivacy,
     GameOverlay,
@@ -35,6 +36,7 @@ impl Page {
             Page::Notifications => "Notifications",
             Page::Keybinds => "Keybinds",
             Page::Advanced => "Advanced",
+            Page::WaffleP2p => "Waffle P2P",
             Page::Updates => "Updates",
             Page::ActivityPrivacy => "Activity privacy",
             Page::GameOverlay => "Game overlay",
@@ -56,6 +58,7 @@ impl Page {
             Page::Notifications => Glyph::Bell,
             Page::Keybinds => Glyph::Keyboard,
             Page::Advanced => Glyph::Settings,
+            Page::WaffleP2p => Glyph::P2p,
             Page::Updates => Glyph::Download,
             Page::ActivityPrivacy => Glyph::Game,
             Page::GameOverlay => Glyph::AppWindow,
@@ -81,7 +84,7 @@ impl Page {
 // is listed while Developer mode is on, as Discord's is.
 pub(super) const NAV: [(&str, &[Page]); 4] = [
     ("User settings", &[Page::Profiles, Page::ContentSocial, Page::AuthorizedApps, Page::Devices]),
-    ("App settings", &[Page::Appearance, Page::Accessibility, Page::VoiceVideo, Page::Chat, Page::Notifications, Page::Keybinds, Page::Advanced, Page::Updates]),
+    ("App settings", &[Page::Appearance, Page::Accessibility, Page::VoiceVideo, Page::Chat, Page::Notifications, Page::Keybinds, Page::WaffleP2p, Page::Advanced, Page::Updates]),
     ("Activity settings", &[Page::ActivityPrivacy, Page::GameOverlay]),
     (DEVELOPER_ONLY, &[Page::Experiments]),
 ];

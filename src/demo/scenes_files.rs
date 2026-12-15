@@ -208,6 +208,100 @@ pub(super) const DEMO_AUDIO: [(&str, f32); 6] = [
     ("ping.wav", 7.),
 ];
 
+pub(super) fn demo_attachments_fit(waffle: &mut Waffle, window: &mut Window, cx: &mut Context<Waffle>) {
+    let dir = std::env::temp_dir().join("waffle-demo-fit");
+    let _ = std::fs::create_dir_all(&dir); // lint-allow(main-thread-io): fixture file written while the demo scene builds the window, before its first frame
+    // Noise barely compresses, so this PNG is well over the 10 MB limit, like a large phone photo.
+    let mut seed = 7u32;
+    let noisy = image::RgbImage::from_fn(3000, 2000, |x, y| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        image::Rgb([(seed >> 16) as u8 / 2 + (x / 24) as u8, (seed >> 8) as u8 / 3 + (y / 16) as u8, 120])
+    });
+    let photo = dir.join("IMG_4821.png");
+    let _ = noisy.save(&photo); // lint-allow(main-thread-io): fixture file written while the demo scene builds the window, before its first frame
+    waffle.add_files(vec![photo.clone()], window, cx);
+    // A second card held at Compressing, to show that state beside the finished one.
+    if let Some(mut held) = waffle.pending_files.first().cloned() {
+        held.path = dir.join("held.png");
+        held.source = held.path.clone();
+        held.name = "harbour-panorama.png".into();
+        waffle.pending_files.push(held);
+    }    // Real videos to try compressing and Clip on: `WAFFLE_DEMO_FILES=a.mp4:b.mov make demo SCENE=attachments-fit`.
+    if let Ok(files) = std::env::var("WAFFLE_DEMO_FILES") {
+        waffle.add_files(files.split(':').map(std::path::PathBuf::from).collect(), window, cx);
+    }
+    // `WAFFLE_DEMO_SEND_P2P=1` switches the last file to Waffle P2P while it compresses.
+    if std::env::var("WAFFLE_DEMO_SEND_P2P").is_ok() {
+        waffle.send_with_p2p(waffle.pending_files.len().saturating_sub(1), cx);
+    }
+    // `WAFFLE_DEMO_CLIP=1` opens Clip Video on the last file.
+    if std::env::var("WAFFLE_DEMO_CLIP").is_ok() {
+        let last = waffle.pending_files.len().saturating_sub(1);
+        waffle.open_clip(last, window, cx);
+    }
+}
+
+// Every Waffle P2P card: a file offered by someone, one downloading from three people, one saved, and one of
+// your own being shared. Held in place, with no network.
+pub(super) fn demo_p2p(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
+    use crate::p2p::{
+        app::share_text,
+        disk::Role,
+        manifest::{Manifest, VideoShape},
+        transfer::{Face, Phase, Transfer, stage},
+    };
+    let Some(me) = waffle.me.clone() else { return };
+    let people = [user("12582912", "moss lantern"), user("8388608", "Wren"), user("4194304", "juniper")];
+    let face = |u: &crate::discord::User, proven: bool| Face { name: u.name.clone(), avatar: u.avatar.clone(), proven };
+    let file = |n: u8, name: &str, size: u64, sender: &crate::discord::User| Manifest {
+        name: name.into(),
+        size,
+        mime: "video/mp4".into(),
+        root: [n; 32],
+        key: [n; 32],
+        sender_id: sender.id.clone(),
+        sender_node: [n; 32],
+        video: Some(VideoShape { secs: 372., width: 1920, height: 1080 }),
+    };
+    let weak = cx.entity().downgrade();
+    let names = ["Wren", "moss lantern", "juniper", "pixel otter", "Bram", "sunny-side", "Ola", "tidepool", "Fennel", "quiet hours", "Marlo", "kettle"];
+    let crowd: Vec<Face> = names.iter().enumerate().map(|(i, n)| face(&user(&format!("{}", 8388608 + i * 4096), n), i == 0)).collect();
+    let cards = [
+        (file(1, "skate day (final cut).mp4", 2_400_000_000, &people[0]), Role::Receiving, Phase::Offered, 0, vec![], &people[0]),
+        (file(2, "ep4-crew-raw-footage-all-angles-2026-11-14.mov", 8_600_000_000, &people[1]), Role::Receiving, Phase::Fetching, 0, crowd.clone(), &people[1]),
+        (file(3, "soundboard-pack.zip", 640_000_000, &people[2]), Role::Receiving, Phase::Saved(std::path::PathBuf::from("/tmp")), 0, vec![face(&people[2], true)], &people[2]),
+        (file(4, "holiday-photos.zip", 1_200_000_000, &me), Role::Sending, Phase::Sharing, 0, vec![face(&people[0], false), face(&people[1], false)], &me),
+    ];
+    let mut posts = Vec::new();
+    for (i, (manifest, role, phase, _, faces, author)) in cards.into_iter().enumerate() {
+        let count = crate::p2p::crypt::piece_count(manifest.size) as u32;
+        let have = if phase == Phase::Fetching { count * 42 / 100 } else { 0 };
+        posts.push(Message {
+            id: format!("p2p-{i}"),
+            channel_id: "general".into(),
+            guild_id: Some("1".into()),
+            author: author.clone(),
+            content: share_text(&manifest),
+            timestamp: "2026-11-14T08:30:00Z".into(),
+            ..Default::default()
+        });
+        let mut transfer = Transfer::new(manifest, role, phase, weak.clone());
+        (transfer.have, transfer.faces, transfer.sender_name) = (have, faces, author.name.clone());
+        // The crowded one is helping share without saving: Contribute on, Download still offered.
+        transfer.share_only = i == 1;
+        let staged = stage(transfer, cx);
+        // `WAFFLE_DEMO_SEEDERS=1` opens People sharing it on the card with a crowd.
+        if i == 1 && std::env::var("WAFFLE_DEMO_SEEDERS").is_ok() {
+            waffle.p2p_seeders(staged, cx);
+        }
+    }
+    let Some(feed) = waffle.feeds.get_mut("general") else { return };
+    let mut messages = feed.messages.as_ref().clone();
+    messages.extend(posts);
+    feed.messages = std::sync::Arc::new(messages);
+    waffle.list.reset(waffle.feeds.get("general").map_or(0, |f| f.messages.len()));
+}
+
 pub(super) fn demo_voice_messages(waffle: &mut Waffle) {
     use crate::discord::File;
     let _ = crate::discord::DEMO_MEDIA.set(demo_media);

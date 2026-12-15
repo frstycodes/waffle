@@ -371,6 +371,7 @@ pub(super) fn gutter_clock(timestamp: &str) -> String {
 
 pub(crate) fn format_size(bytes: u64) -> String {
     match bytes {
+        b if b >= 1 << 30 => format!("{:.1} GB", b as f64 / (1 << 30) as f64),
         b if b >= 1 << 20 => format!("{:.1} MB", b as f64 / (1 << 20) as f64),
         b if b >= 1 << 10 => format!("{:.0} KB", b as f64 / (1 << 10) as f64),
         b => format!("{b} bytes"),

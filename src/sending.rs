@@ -2,6 +2,7 @@
 
 use crate::*;
 
+pub(crate) mod fitting;
 pub(crate) mod reacting;
 
 impl Waffle {
@@ -9,7 +10,7 @@ impl Waffle {
     /// first opens Hold Up!, unless it's `confirmed` there.
     pub(crate) fn submit(&mut self, confirmed: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.held_unread = None;
-        let (Some(client), Some(channel), Some(me)) = (self.client.clone(), self.compose_channel().cloned(), self.me.clone()) else { return };
+        let (Some(_), Some(channel), Some(me)) = (self.client.as_ref(), self.compose_channel().cloned(), self.me.clone()) else { return };
         let typed = wire_text(&self.composer.read(cx).content());
         let typed = match self.account_settings.convert_emoticons {
             true => emoticons::convert(&typed),
@@ -19,8 +20,25 @@ impl Waffle {
         if typed.is_empty() && self.pending_files.is_empty() {
             return;
         }
+        if self.pending_files.iter().any(|f| f.fit.compressing()) {
+            self.send_error = Some("Your files are being prepared. Please wait.".into());
+            return self.redraw_main(cx);
+        }
+        if let Some(file) = self.pending_files.iter().find(|f| f.fit == attachments::Fit::TooLong) {
+            self.send_error = Some(format!("{} is too long to fit your {} upload limit. Clip it to send.", file.name, chat::format_size(self.upload_limit())).into());
+            return self.redraw_main(cx);
+        }
         if self.composer_guard().is_some() || (self.editing.is_none() && self.hold_for_slowmode(&channel.id, cx)) {
             return;
+        }
+        // Waffle P2P files leave the tray here and post their own message once ready.
+        if self.editing.is_none() && self.pending_files.iter().any(|f| f.fit == attachments::Fit::P2p) {
+            let (p2p, rest) = std::mem::take(&mut self.pending_files).into_iter().partition(|f| f.fit == attachments::Fit::P2p);
+            self.pending_files = rest;
+            self.p2p_share(p2p, cx);
+            if typed.is_empty() && self.pending_files.is_empty() {
+                return self.redraw_main(cx);
+            }
         }
         // An edit keeps its text as typed: Discord reads @silent and /tts only on a new message.
         let (content, options) = match self.editing {
@@ -62,9 +80,16 @@ impl Waffle {
         if !self.pending_files.is_empty() {
             return self.send_files(content, options, cx);
         }
-        let nonce = nonce();
         let reply = self.replying.take();
         let ping = self.reply_ping;
+        self.send_text(channel, me, content, reply, ping, options, cx);
+    }
+
+    // Posts `content` as a new message: shown at once as sending, settled when Discord answers.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn send_text(&mut self, channel: Channel, me: User, content: String, reply: Option<Message>, ping: bool, options: discord::SendOptions, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else { return };
+        let nonce = nonce();
         let pending = Message {
             id: format!("pending-{nonce}"),
             channel_id: channel.id.clone(),
@@ -213,8 +238,10 @@ impl Waffle {
     /// Picked, dropped or pasted files join the composer within Discord's caps, which say what they left out.
     pub(crate) fn add_files(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         let files = paths.into_iter().filter_map(attachments::PendingFile::new).collect();
-        let limit = discord::upload_limit(self.my_account.premium_type, self.guild().map_or(0, |g| g.premium_tier));
+        let limit = self.upload_limit();
+        let before = self.pending_files.len();
         self.send_error = attachments::admit(&mut self.pending_files, files, limit).map(Into::into);
+        self.fit_pending(before, limit, cx);
         self.has_draft |= !self.pending_files.is_empty();
         self.load_previews(cx);
         self.composer.update(cx, |state, cx| state.focus(window, cx));
@@ -231,7 +258,11 @@ impl Waffle {
             self.file_previews.insert(file.path.clone(), None);
             let (path, kind) = (file.path.clone(), file.kind());
             let picture = cx.background_spawn(async move {
-                let thumb = (kind != attachments::FileKind::Other).then(|| os_image::thumbnail(&path, SIDE)).flatten();
+                let thumb = match kind {
+                    attachments::FileKind::Video => fitting::video_preview(&path, SIDE).or_else(|| os_image::thumbnail(&path, SIDE)),
+                    attachments::FileKind::Image => os_image::thumbnail(&path, SIDE),
+                    attachments::FileKind::Other => None,
+                };
                 thumb.or_else(|| os_image::file_icon(&path, SIDE))
             });
             let path = file.path.clone();

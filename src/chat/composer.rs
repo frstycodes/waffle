@@ -2,6 +2,8 @@ use super::*;
 
 mod emoticon;
 mod spell;
+mod tray_fit;
+use tray_fit::{p2p_switch, size_line};
 
 // The composer row's vertical padding, and the card's hairline edge.
 const ROW_PAD_Y: f32 = 8.;
@@ -326,17 +328,21 @@ impl Waffle {
             .pb_0p5()
             .gap_px()
             .child(ui::line(file.name.clone()).text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)))
-            .child(div().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(format_size(file.size)));
+            .child(size_line(i, file, self.upload_limit(), cx));
         let (spoiler_glyph, spoiler_tip) = match file.spoiler {
             true => (Glyph::EyeSlash, "Remove Spoiler"),
             false => (Glyph::Eye, "Spoiler Attachment"),
         };
+        let clippable = crate::attachments::clippable(&file.source) && !file.fit.compressing();
+        let switch = p2p_switch(i, file, cx);
         let actions = hovered.then(|| {
             floating_bar(SharedString::from(format!("tray-actions-{i}")), cx)
                 .top_3()
                 .right_3()
                 .on_hover(track_tile_hover(cx.weak_entity(), format!("tray-{i}")))
                 .child(ui::Button::new(SharedString::from(format!("spoiler-file-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(spoiler_glyph).tooltip_text(spoiler_tip).on_click(cx.listener(move |this, _, _, cx| this.toggle_spoiler(i, cx))))
+                .children(switch)
+                .when(clippable, |bar| bar.child(ui::Button::new(SharedString::from(format!("clip-file-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Scissors).tooltip_text("Clip Video").on_click(cx.listener(move |this, _, window, cx| this.open_clip(i, window, cx)))))
                 .child(ui::Button::new(SharedString::from(format!("modify-file-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Pen).tooltip_text("Modify Attachment").on_click(cx.listener(move |this, _, window, cx| this.open_modify_pending(i, window, cx))))
                 .child(ui::Button::new(SharedString::from(format!("remove-file-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Remove Attachment").on_click(cx.listener(move |this, _, _, cx| this.remove_file(i, cx))))
         });
@@ -359,7 +365,7 @@ impl Waffle {
     // While files are dragged over the chat: the whole pane says where they'll go, and takes the drop
     // anywhere, the composer included. Invisible otherwise; its hitbox blocks nothing beneath.
     pub(super) fn drop_zone(&self, channel: &Channel, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let limit = format_size(crate::discord::upload_limit(self.my_account.premium_type, self.guild().map_or(0, |g| g.premium_tier)));
+        let limit = format_size(self.upload_limit());
         let accent = palette::accent_ink(cx);
         let card = ui::col()
             .size_full()

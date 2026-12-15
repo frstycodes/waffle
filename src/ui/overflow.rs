@@ -1,5 +1,7 @@
 // What a "+n" hides: hovering the stack lists everything in it, and a list longer than SHOWN gets a Show all
-// that unfolds the rest in place, scrolling past MAX_HEIGHT.
+// that unfolds the rest in place, scrolling past MAX_HEIGHT, or opens the caller's dialog of everyone.
+use std::rc::Rc;
+
 use gpui_kit::{AnyView, App, AppContext, Context, ElementId, FontWeight, IntoElement, ParentElement, Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, prelude::*, px};
 
 use super::{RADIUS_XS, avatar, media, surface};
@@ -29,17 +31,27 @@ impl Entry {
 // Shows the full list when `el` is hovered; the card itself stays up while the pointer is on it.
 pub fn overflow_list<E: StatefulInteractiveElement>(el: E, title: impl Into<SharedString>, entries: Vec<Entry>) -> E {
     let title = title.into();
-    el.hoverable_tooltip(move |_, cx| list_view(title.clone(), entries.clone(), cx))
+    el.hoverable_tooltip(move |_, cx| list_view(title.clone(), entries.clone(), None, cx))
 }
 
-fn list_view(title: SharedString, entries: Vec<Entry>, cx: &mut App) -> AnyView {
-    cx.new(|_| OverflowList { title, entries, expanded: false }).into()
+// As `overflow_list`, with Show all opening `show_all` (a dialog with more about each) instead of unfolding.
+// Keywords: show all dialog, hover list, who's in it, people list, seeders, reactors, overflow list
+pub fn overflow_list_with_dialog<E: StatefulInteractiveElement>(el: E, title: impl Into<SharedString>, entries: Vec<Entry>, show_all: impl Fn(&mut Window, &mut App) + 'static) -> E {
+    let (title, show_all): (SharedString, ShowAll) = (title.into(), Rc::new(show_all));
+    el.hoverable_tooltip(move |_, cx| list_view(title.clone(), entries.clone(), Some(show_all.clone()), cx))
+}
+
+type ShowAll = Rc<dyn Fn(&mut Window, &mut App)>;
+
+fn list_view(title: SharedString, entries: Vec<Entry>, show_all: Option<ShowAll>, cx: &mut App) -> AnyView {
+    cx.new(|_| OverflowList { title, entries, expanded: false, show_all }).into()
 }
 
 struct OverflowList {
     title: SharedString,
     entries: Vec<Entry>,
     expanded: bool,
+    show_all: Option<ShowAll>,
 }
 
 impl Render for OverflowList {
@@ -61,7 +73,10 @@ impl Render for OverflowList {
                 .text_color(palette::info_ink(cx))
                 .hover(|s| s.underline())
                 .child(format!("Show all {}", self.entries.len()))
-                .on_click(cx.listener(|this, _, _, cx| {
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if let Some(show_all) = this.show_all.clone() {
+                        return show_all(window, cx);
+                    }
                     this.expanded = true;
                     cx.notify();
                 }))

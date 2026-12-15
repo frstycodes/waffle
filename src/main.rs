@@ -32,6 +32,8 @@ mod crash;
 mod create_channel;
 mod create_server;
 mod modify_attachment;
+mod p2p;
+mod clip_dialog;
 mod restart;
 mod feed_keys;
 mod auth;
@@ -121,6 +123,7 @@ mod part;
 mod perf;
 mod completion;
 use completion::{complete_mention, complete_text, wire_text};
+use sending::reacting::adjust_reaction;
 mod rail_drag;
 mod role_popout;
 mod sidebar;
@@ -682,6 +685,7 @@ pub struct Waffle {
     notification_settings: Option<notification_settings::NotificationSettings>,
     stage_topic: Option<stage_dialogs::StageTopic>,
     modify_attachment: Option<modify_attachment::ModifyAttachment>,
+    clip_dialog: Option<clip_dialog::ClipDialog>,
     dialog_input: Entity<SearchState>,
     // Modify Attachment's Description (Alt Text).
     alt_input: Entity<TextareaState>,
@@ -915,30 +919,6 @@ fn render_image(frame: Arc<voice::VideoFrame>) -> Option<Arc<RenderImage>> {
     let bgra = Arc::try_unwrap(frame).map_or_else(|shared| shared.bgra.clone(), |frame| frame.bgra);
     let buffer = image::RgbaImage::from_raw(width, height, bgra)?;
     Some(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
-}
-
-/// Applies a reaction change. `from_gateway` echoes of our own toggles are already counted.
-fn adjust_reaction(message: &mut Message, emoji: &Emoji, added: bool, mine: bool, from_gateway: bool) {
-    if from_gateway && mine && message.reactions.iter().any(|r| &r.emoji == emoji && r.me == added) {
-        return;
-    }
-    if from_gateway && mine && !added && !message.reactions.iter().any(|r| &r.emoji == emoji) {
-        return;
-    }
-    match message.reactions.iter().position(|r| &r.emoji == emoji) {
-        Some(ix) => {
-            let r = &mut message.reactions[ix];
-            r.count = if added { r.count + 1 } else { r.count.saturating_sub(1) };
-            if mine {
-                r.me = added;
-            }
-            if r.count == 0 {
-                message.reactions.remove(ix);
-            }
-        }
-        None if added => message.reactions.push(discord::Reaction { emoji: emoji.clone(), count: 1, me: mine }),
-        None => {}
-    }
 }
 
 fn apply_list_op(list: &mut Vec<ListItem>, op: ListOp) {

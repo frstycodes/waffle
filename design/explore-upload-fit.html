@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upload fit</title>
+<meta name="description" content="Images and videos over the upload limit compress to fit; videos that would turn to mush open a trimmer; any video can be clipped.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..700&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/@phosphor-icons/web@2.1.1"></script>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  *, *::before, *::after { box-sizing: border-box; corner-shape: superellipse(1.4); }
+  body { margin: 0; background: var(--bg-page); color: var(--text); font-family: var(--font-ui); font-size: var(--text-md); }
+  main { max-width: 1000px; margin: 0 auto; padding: 32px 16px 64px; }
+  header.top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+  h1 { font-size: 24px; margin: 0; color: var(--text-strong); flex: 1; }
+  h2 { font-size: var(--text-md); color: var(--text-strong); margin: 48px 0 4px; }
+  h3.state { font-size: var(--text-xs); font-weight: 600; color: var(--text-faint); margin: 0 0 8px; }
+  p.lede, p.note { color: var(--text-muted); margin: 0 0 16px; max-width: 72ch; line-height: var(--leading-body); font-size: var(--text-sm); }
+  p.note b, p.lede b { color: var(--text-strong); font-weight: 600; }
+  code { font-family: var(--font-mono); font-size: 0.92em; }
+
+  .btn { font: inherit; font-size: var(--text-sm); font-weight: 600; color: var(--text-strong); background: var(--selected); border: 0; border-radius: var(--radius-md); height: 32px; padding: 0 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+  .btn:hover { background: var(--line-strong); }
+  .btn.primary { background: var(--accent); color: var(--on-accent); }
+  .btn.primary:hover { background: var(--accent-hover); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn.ghost { background: none; }
+  .btn.ghost:hover { background: var(--hover); }
+  :is(.btn, .iconbtn, .handle):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--radius-md); background: var(--selected); }
+  .seg button { font: inherit; font-size: var(--text-sm); font-weight: 600; height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-muted); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--bg-raised); color: var(--text-strong); }
+
+  .iconbtn { width: 28px; height: 28px; border: 0; border-radius: 9px; background: transparent; color: var(--text-muted); font-size: 18px; cursor: pointer; display: grid; place-items: center; position: relative; }
+  .iconbtn:hover { background: var(--hover); color: var(--text-strong); }
+  [data-tip] { position: relative; }
+  [data-tip]:hover::after { content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: 50%; translate: -50% 0; width: max-content; max-width: 260px; white-space: normal; text-align: left; font-size: var(--text-detail); font-weight: 600; line-height: var(--leading-body); padding: 6px 10px; border-radius: 9px; background: var(--bg-overlay); color: var(--text-strong); box-shadow: var(--shadow-pop); z-index: 20; pointer-events: none; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+  .board { background: var(--bg-page); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 16px; min-width: 0; }
+
+  /* "Photos" and "footage": flat stand-ins so the page needs no media. */
+  .pic { background: radial-gradient(circle at 30% 70%, #f0c27a 0 18%, transparent 19%), linear-gradient(160deg, #7fb3d5, #2f5e7d 70%, #23455c); }
+  .pic.b { background: radial-gradient(circle at 70% 40%, #fff3 0 12%, transparent 13%), linear-gradient(200deg, #e7a86b, #9b4f39 70%); }
+  .pic.c { background: linear-gradient(120deg, #8fbf8a, #3f6b45); }
+  .pic.d { background: radial-gradient(ellipse at 50% 120%, #efa83199 0 30%, transparent 31%), linear-gradient(180deg, #2b3445, #141821); }
+
+  /* Composer and its tray, as chat/composer.rs draws it: 184px cards, a 140px well, name and size under it. */
+  .composer { background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+  .tray { display: flex; align-items: flex-end; gap: 8px; padding: 10px; border-bottom: 1px solid var(--line); }
+  .up { position: relative; flex: none; width: 184px; padding: 6px; border-radius: var(--radius-lg); background: var(--selected); display: flex; flex-direction: column; gap: 6px; }
+  .well { position: relative; height: 140px; border-radius: var(--radius-md); overflow: hidden; display: grid; place-items: center; color: var(--text-muted); background-color: var(--bg-raised); }
+  .well > i { font-size: 40px; }
+  .tags { position: absolute; left: 6px; bottom: 6px; display: flex; gap: 4px; z-index: 2; }
+  .tag { font-size: 11px; font-weight: 700; padding: 1px 5px; border-radius: 6px; background: oklch(0.15 0.005 260 / 0.72); color: oklch(0.97 0.004 260); font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 3px; }
+  .play { position: absolute; inset: 0; display: grid; place-items: center; color: oklch(0.97 0.004 260); font-size: 28px; }
+  .play i { width: 44px; height: 44px; border-radius: 50%; corner-shape: round; display: grid; place-items: center; background: oklch(0.15 0.005 260 / 0.6); }
+  .meta { min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 0 6px 2px; }
+  .meta b { font-size: var(--text-sm); font-weight: 600; color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta small { font-size: var(--text-xs); color: var(--text-faint); font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
+  .meta small .ok { color: var(--accent-ink); font-weight: 600; }
+  .meta small .bad { color: var(--danger-ink); font-weight: 600; }
+  .meta small i { font-size: 13px; flex: none; }
+  .acts { position: absolute; top: 12px; right: 12px; z-index: 3; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-sm); background: var(--bg-overlay); box-shadow: var(--shadow-pop); opacity: 0; transition: opacity var(--dur-hover); }
+  .up:is(:hover, :focus-within) .acts, .acts.shown { opacity: 1; }
+
+  /* Compressing: the well dims and a split bar runs along its foot. */
+  .working::before { content: ""; position: absolute; inset: 0; background: oklch(0.12 0.005 260 / 0.45); z-index: 1; }
+  .working .pct { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; color: oklch(0.97 0.004 260); font-weight: 700; font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
+  .split { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 4px; display: flex; gap: 3px; z-index: 2; }
+  .split i { border-radius: var(--radius-full); corner-shape: round; }
+  .split .done { background: var(--accent); }
+  .split .left { flex: 1; background: oklch(1 0 0 / 0.3); }
+
+  .input { display: flex; align-items: center; gap: 4px; padding: 8px; min-height: 48px; }
+  .input .text { flex: 1; min-width: 0; padding: 4px 6px; color: var(--text-faint); line-height: 24px; }
+  .hint { display: flex; align-items: center; gap: 6px; padding: 0 14px 10px; font-size: var(--text-xs); color: var(--text-muted); }
+  .hint i { font-size: 14px; }
+
+  /* Trimmer dialog. */
+  .scrim { border-radius: var(--radius-lg); background: var(--scrim); padding: 32px 16px; display: grid; place-items: center; }
+  .dialog { width: min(100%, 560px); background: var(--bg-raised); border-radius: var(--radius-xl); box-shadow: var(--shadow-pop); padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; }
+  .dialog h3 { margin: 0; font-size: var(--text-lg); color: var(--text-strong); display: flex; align-items: center; gap: 8px; }
+  .dialog h3 span { flex: 1; min-width: 0; }
+  .notice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius-md); background: var(--accent-soft); color: var(--text-strong); font-size: var(--text-sm); line-height: var(--leading-body); }
+  .notice[hidden] { display: none; }
+  .notice i { color: var(--accent-ink); font-size: 18px; flex: none; margin-top: 1px; }
+  .stage { position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius-lg); overflow: hidden; }
+  .stage .time { position: absolute; left: 10px; bottom: 10px; }
+
+  .strip { position: relative; height: 56px; margin: 0 8px; touch-action: none; user-select: none; }
+  .frames { position: absolute; inset: 0; display: flex; border-radius: var(--radius-md); overflow: hidden; }
+  .frames > .f { flex: 1; border-right: 1px solid oklch(0 0 0 / 0.25); }
+  .frames > .f:nth-child(3n+1) { filter: brightness(0.85); }
+  .frames > .f:nth-child(4n+2) { filter: hue-rotate(-12deg); }
+  .shade { position: absolute; top: 0; bottom: 0; background: oklch(0.1 0.005 260 / 0.62); pointer-events: none; }
+  .sel { position: absolute; top: 0; bottom: 0; border: 3px solid var(--accent); border-radius: var(--radius-md); pointer-events: none; }
+  .sel.over { border-color: var(--danger-ink); }
+  .handle { position: absolute; top: 0; bottom: 0; width: 16px; translate: -50% 0; background: var(--accent); border-radius: var(--radius-xs); cursor: ew-resize; display: grid; place-items: center; border: 0; padding: 0; }
+  .handle::after { content: ""; width: 3px; height: 18px; border-radius: 2px; background: var(--on-accent); opacity: 0.55; }
+  .handle::before { content: ""; position: absolute; inset: 0 -8px; }
+  .over ~ .handle, .strip.over .handle { background: var(--danger-ink); }
+  .head { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--text-strong); border-radius: 1px; pointer-events: none; }
+  .range { display: flex; padding: 0 8px; justify-content: space-between; font-size: var(--text-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; margin-top: -8px; }
+  .range b { color: var(--text-strong); font-weight: 600; }
+
+  .fit { display: flex; flex-direction: column; gap: 6px; }
+  .fit .row { display: flex; align-items: baseline; gap: 8px; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+  .fit .row .size { color: var(--text-strong); font-weight: 600; }
+  .fit .row .q { margin-left: auto; color: var(--text-muted); display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .meter { height: 6px; display: flex; gap: 3px; }
+  .meter i { border-radius: var(--radius-full); corner-shape: round; transition: background var(--dur-hover) var(--ease-out); }
+  .foot { display: flex; justify-content: flex-end; gap: 8px; }
+
+  /* A sent message. */
+  .msg { display: grid; grid-template-columns: 40px 1fr; gap: 0 12px; }
+  .av { width: 40px; height: 40px; border-radius: 50%; corner-shape: round; background: linear-gradient(135deg, #e9a84b, #b96a2a); }
+  .mhead { display: flex; align-items: baseline; gap: 8px; }
+  .name { color: var(--text-strong); font-weight: 600; }
+  .when { color: var(--text-faint); font-size: var(--text-xs); }
+  .sent { position: relative; margin-top: 6px; width: min(100%, 400px); aspect-ratio: 16 / 9; border-radius: var(--radius-lg); overflow: hidden; }
+
+  table { border-collapse: collapse; font-size: var(--text-sm); width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--text-muted); font-weight: 600; font-size: var(--text-xs); }
+  td { color: var(--text); }
+  .scroll-x { overflow-x: auto; }
+  .meta small .ugh, .suggest i { color: var(--warning-ink); }
+  .meta small .ugh { font-weight: 600; }
+  .suggest { display: flex; align-items: center; gap: 8px; padding: 8px 14px 0; font-size: var(--text-detail); color: var(--text-muted); }
+  .suggest span { flex: 1; min-width: 0; }
+  .suggest i { font-size: 16px; flex: none; }
+  .btn.small { height: 26px; padding: 0 10px; font-size: var(--text-xs); border-radius: var(--radius-sm); }
+  .stage-blur { position: absolute; inset: 0; z-index: 1; transition: backdrop-filter var(--dur-hover) var(--ease-out); }
+  .stage .play { z-index: 2; }
+  .stage .tag { z-index: 3; }
+  .stage .res { position: absolute; right: 10px; bottom: 10px; }
+  .meter i { flex: 1; background: var(--selected); }
+  .meter i.on { background: var(--text-muted); }
+  .fit[data-level="-1"] .meter i { background: var(--danger-ink); opacity: 0.5; }
+  .fit[data-level="1"] #tier, .fit[data-level="0"] #tier { color: var(--warning-ink); }
+  .fit[data-level="-1"] #tier, .fit[data-level="-1"] .q { color: var(--danger-ink); }
+  .ends { display: flex; justify-content: space-between; font-size: var(--text-xs); color: var(--text-faint); }
+</style>
+</head>
+<body>
+<main>
+<header class="top">
+  <h1>Upload fit</h1>
+  <div class="seg" role="group" aria-label="Theme">
+    <button data-theme-set="dark" aria-pressed="false">Dark</button>
+    <button data-theme-set="light" aria-pressed="false">Light</button>
+  </div>
+</header>
+<p class="lede">Today a file over the upload limit is turned away with “<b>cat.mov is over your 10 MB upload limit.</b>” This mock makes it fit instead: pictures are compressed quietly, videos are compressed however long they are, and the card says how watchable the result will be. It warns when the video gets blurry and suggests <b>Clip</b>, but still lets you send it. Any video can be trimmed with Clip. Sizes are for a free account (10 MB); the logic is the same at 50, 100 and 500 MB. Feasibility: <code>design/explore-upload-fit.md</code>. Files compression can't help (a 2.4 GB zip, a video past the floor) go to <a href="explore-waffle-p2p.html" style="color: var(--link)">Waffle P2P</a>.</p>
+
+<!-- 1. Images -->
+<h2>1. Picture over the limit: compressed to fit</h2>
+<p class="note">Discord already does this (“Send Compressed”, and an “Auto-compress Images” setting). Waffle does it without asking: the card shows a progress bar while it works, then a quiet line saying what changed. There's no “send original”, because the original is the file Discord refuses; the tooltip on the line says so. Enter while compressing shows Discord's own wait line and sends once it's done.</p>
+<div class="grid">
+  <div class="board">
+    <h3 class="state">Compressing</h3>
+    <div class="composer">
+      <div class="tray">
+        <div class="up">
+          <div class="well pic working"><div class="pct">62%</div><div class="split"><i class="done" style="flex: 0 0 62%"></i><i class="left"></i></div></div>
+          <div class="meta"><b>IMG_4821.HEIC</b><small>Compressing… 24.1 MB</small></div>
+        </div>
+      </div>
+      <div class="input"><div class="text">Message #general</div></div>
+      <div class="hint"><i class="ph-fill ph-hourglass-medium" aria-hidden="true"></i>Your files are currently being prepared. Please wait.</div>
+    </div>
+  </div>
+  <div class="board">
+    <h3 class="state">Done</h3>
+    <div class="composer">
+      <div class="tray">
+        <div class="up">
+          <div class="well pic"></div>
+          <div class="meta"><b>IMG_4821.jpg</b><small data-tip="Compressed to fit your 10 MB upload limit. The original is too big to send."><i class="ph-bold ph-arrows-in-simple ok" aria-hidden="true"></i>24.1 MB → <span class="ok">9.6 MB</span></small></div>
+          <div class="acts shown">
+            <button class="iconbtn" data-tip="Spoiler Attachment" aria-label="Spoiler Attachment"><i class="ph-fill ph-eye"></i></button>
+            <button class="iconbtn" data-tip="Modify Attachment" aria-label="Modify Attachment"><i class="ph-fill ph-pencil-simple"></i></button>
+            <button class="iconbtn" data-tip="Remove Attachment" aria-label="Remove Attachment"><i class="ph-bold ph-x"></i></button>
+          </div>
+        </div>
+      </div>
+      <div class="input"><div class="text">Message #general</div></div>
+    </div>
+    <p class="note" style="margin: 10px 0 0">Hover the size line for why. A HEIC becomes a JPEG, so the name changes with it.</p>
+  </div>
+  <div class="board">
+    <h3 class="state">With transparency</h3>
+    <div class="composer">
+      <div class="tray">
+        <div class="up">
+          <div class="well pic c"></div>
+          <div class="meta"><b>map-render-8k.png</b><small data-tip="Compressed to fit your 10 MB upload limit: scaled to 4096 × 2304 and kept as PNG to keep its transparency."><i class="ph-bold ph-arrows-in-simple ok" aria-hidden="true"></i>38.0 MB → <span class="ok">8.8 MB</span> · 4096 px</small></div>
+        </div>
+      </div>
+      <div class="input"><div class="text">Message #general</div></div>
+    </div>
+    <p class="note" style="margin: 10px 0 0">A picture with see-through pixels stays PNG and is scaled down instead, so the line names the new width.</p>
+  </div>
+</div>
+
+<!-- 2. Video, compress -->
+<h2>2. Video over the limit: compressed, however long</h2>
+<p class="note">A video always compresses to fit, and the card says how watchable the result is. The size that fits sets the total bitrate: <b>limit × 0.97 ÷ duration</b>. Audio gets its share first (128, 96, 64 or 32 kbps as the budget shrinks). The picture then takes the largest size, from the source down through 1080, 720, 540, 480, 360 and 240p, where it still gets <b>0.07 bits per pixel</b> at 30 fps. Once 240p can't get that, the bitrate keeps dropping. That gives five tiers: <b>Sharp</b> (720p and up), <b>Clear</b> (480–540p), <b>Soft</b> (360p), <b>Blurry</b> (240p), and <b>Very blurry</b> (240p, starved). Sharp and Clear stay quiet. Soft gets a muted note. Blurry and Very blurry get a warning that suggests Clip. All of them still send. The one block is when less than 100 kbps would be left for the picture: then there's nothing to encode, and Clip is the only way to send.</p>
+<div class="grid">
+  <div class="board">
+    <h3 class="state">Compressing</h3>
+    <div class="composer">
+      <div class="tray">
+        <div class="up">
+          <div class="well pic b working"><div class="pct">31%</div><div class="split"><i class="done" style="flex: 0 0 31%"></i><i class="left"></i></div></div>
+          <div class="meta"><b>cat-zoomies.mov</b><small>Compressing… about 8s left</small></div>
+          <div class="acts shown"><button class="iconbtn" data-tip="Remove Attachment" aria-label="Remove Attachment"><i class="ph-bold ph-x"></i></button></div>
+        </div>
+      </div>
+      <div class="input"><div class="text">Message #general</div></div>
+    </div>
+  </div>
+  <div class="board">
+    <h3 class="state">Done: Sharp</h3>
+    <div class="composer">
+      <div class="tray">
+        <div class="up">
+          <div class="well pic b"><div class="play"><i class="ph-fill ph-play"></i></div><div class="tags"><span class="tag">0:24</span></div></div>
+          <div class="meta"><b>cat-zoomies.mp4</b><small data-tip="Compressed to fit your 10 MB upload limit: 1080p to 720p at 3.3 Mbps. The original is too big to send."><i class="ph-bold ph-arrows-in-simple ok" aria-hidden="true"></i>31.2 MB → <span class="ok">9.7 MB</span> · 720p</small></div>
+          <div class="acts shown">
+            <button class="iconbtn" data-tip="Clip" aria-label="Clip"><i class="ph-fill ph-scissors"></i></button>
+            <button class="iconbtn" data-tip="Modify Attachment" aria-label="Modify Attachment"><i class="ph-fill ph-pencil-simple"></i></button>
+            <button class="iconbtn" data-tip="Remove Attachment" aria-label="Remove Attachment"><i class="ph-bold ph-x"></i></button>
+          </div>
+        </div>
+      </div>
+      <div class="input"><div class="text">Message #general</div></div>
+    </div>
+    <p class="note" style="margin: 10px 0 0">Quiet: the same line as a picture's, plus the new size.</p>
+  </div>
+  <div class="board">
+    <h3 class="state">Done: Very blurry</h3>
+    <div class="composer">
+      <div class="tray">
+        <div class="up">
+          <div class="well pic d"><div class="play"><i class="ph-fill ph-play"></i></div><div class="tags"><span class="tag">6:12</span></div></div>
+          <div class="meta"><b>ranked-vod.mp4</b><small data-tip="To fit your 10 MB upload limit, this 6:12 video drops to 240p at 187 kbps and will be very blurry. Clip a shorter part to keep it sharp, or send it as it is."><i class="ph-fill ph-warning ugh" aria-hidden="true"></i><span class="ugh">Very blurry</span> · 240p</small></div>
+          <div class="acts shown">
+            <button class="iconbtn" data-tip="Clip" aria-label="Clip"><i class="ph-fill ph-scissors"></i></button>
+            <button class="iconbtn" data-tip="Remove Attachment" aria-label="Remove Attachment"><i class="ph-bold ph-x"></i></button>
+          </div>
+        </div>
+      </div>
+      <div class="suggest"><i class="ph-fill ph-warning" aria-hidden="true"></i><span>ranked-vod.mp4 will be very blurry at 10 MB.</span><button class="btn small">Clip it</button></div>
+      <div class="input"><div class="text">Message #general</div></div>
+    </div>
+    <p class="note" style="margin: 10px 0 0">Sendable. A line above the text field suggests Clip once, with no dialog. Enter sends it as it is.</p>
+  </div>
+  <div class="board">
+    <h3 class="state">Too long to send at all</h3>
+    <div class="composer">
+      <div class="tray">
+        <div class="up">
+          <div class="well pic d"><div class="play"><i class="ph-fill ph-play"></i></div><div class="tags"><span class="tag">42:10</span></div></div>
+          <div class="meta"><b>stream-full.mp4</b><small data-tip="Even at the lowest quality, 42:10 doesn't fit your 10 MB upload limit. Clip up to 10:17 of it to send."><i class="ph-fill ph-warning-circle bad" aria-hidden="true"></i><span class="bad">Too long</span> · clip under 10:17</small></div>
+          <div class="acts shown">
+            <button class="iconbtn" data-tip="Clip" aria-label="Clip"><i class="ph-fill ph-scissors"></i></button>
+            <button class="iconbtn" data-tip="Remove Attachment" aria-label="Remove Attachment"><i class="ph-bold ph-x"></i></button>
+          </div>
+        </div>
+      </div>
+      <div class="input"><div class="text">Message #general</div></div>
+    </div>
+    <p class="note" style="margin: 10px 0 0">The only hard stop, and it's physical: under 100 kbps of picture there's nothing to watch. Send is off until it's clipped or removed.</p>
+  </div>
+  <div class="board">
+    <h3 class="state">Can't compress</h3>
+    <div class="composer">
+      <div class="tray">
+        <div class="up">
+          <div class="well"><i class="ph-fill ph-file-video" aria-hidden="true"></i></div>
+          <div class="meta"><b>screen-recording.mkv</b><small data-tip="Waffle can't read this video's format, so it can't be made smaller. The original is over your 10 MB upload limit."><i class="ph-fill ph-warning-circle bad" aria-hidden="true"></i><span class="bad">64.0 MB</span> · can't compress</small></div>
+          <div class="acts shown"><button class="iconbtn" data-tip="Remove Attachment" aria-label="Remove Attachment"><i class="ph-bold ph-x"></i></button></div>
+        </div>
+      </div>
+      <div class="input"><div class="text">Message #general</div></div>
+    </div>
+    <p class="note" style="margin: 10px 0 0">A codec the OS can't decode (VP9 or AV1 without hardware support). There's no Clip here either, since trimming has to decode the video too.</p>
+  </div>
+</div>
+
+<!-- 3. Trimmer -->
+<h2>3. Clip Video</h2>
+<p class="note">Live: drag the handles or the selection, or focus a handle and use the arrow keys (Shift moves 5 seconds). The preview blurs to match the quality the clip will send at, and the meter shows how watchable it is. The line under the meter gives the resolution, bitrate and size. A clip short enough to fit untouched keeps its original quality. <b>Save Clip</b> is always on, except past the hard floor.</p>
+<div class="seg" role="group" aria-label="Trimmer opened from" style="margin-bottom: 12px">
+  <button data-open="warn" aria-pressed="true">Opened from the warning</button>
+  <button data-open="clip" aria-pressed="false">Opened from Clip</button>
+</div>
+<div class="scrim">
+  <div class="dialog" role="dialog" aria-labelledby="trim-title">
+    <h3><span id="trim-title">Clip Video</span><button class="iconbtn" aria-label="Close"><i class="ph-bold ph-x"></i></button></h3>
+    <div class="notice" id="notice"><i class="ph-fill ph-scissors" aria-hidden="true"></i><span>To fit 10 MB, all of <b>ranked-vod.mp4</b> would be very blurry. Keep under <b id="sharp-len">0:40</b> for it to stay sharp.</span></div>
+    <div class="stage pic d"><div class="stage-blur" id="stage-blur"></div><div class="play"><i class="ph-fill ph-play"></i></div><span class="tag time" id="stage-time">0:00</span><span class="tag res" id="stage-res">Preview at 240p</span></div>
+    <div class="strip" id="strip">
+      <div class="frames"><div class="f pic d"></div><div class="f pic d"></div><div class="f pic d"></div><div class="f pic d"></div><div class="f pic d"></div><div class="f pic d"></div><div class="f pic d"></div><div class="f pic d"></div><div class="f pic d"></div><div class="f pic d"></div><div class="shade" id="shade-l"></div><div class="shade" id="shade-r"></div></div>
+      <div class="sel" id="sel"></div>
+      <div class="head" id="head"></div>
+      <button class="handle" id="h-start" aria-label="Clip start"></button>
+      <button class="handle" id="h-end" aria-label="Clip end"></button>
+    </div>
+    <div class="range"><span id="t-start">0:00.0</span><b id="t-len">40.0s</b><span id="t-end">0:40.0</span></div>
+    <div class="fit" id="fit">
+      <div class="row"><span class="size" id="tier">Sharp</span><span class="q" id="spec">720p · 1.9 Mbps · 9.7 MB</span></div>
+      <div class="meter" id="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="ends"><span>Very blurry</span><span>Sharp</span></div>
+    </div>
+    <div class="foot"><button class="btn ghost">Cancel</button><button class="btn primary" id="save">Save Clip</button></div>
+  </div>
+</div>
+<!-- 4. Clip on any video, then send -->
+<h2>4. Clip any video, then send</h2>
+<p class="note">Clip sits first in the video card's hover bar, under the limit or not. A clipped card shows its new length on the tag and the part it kept on the size line; Clip again reopens the trimmer at that part. The sent message is an ordinary video.</p>
+<div class="grid">
+  <div class="board">
+    <h3 class="state">Hover on a video under the limit</h3>
+    <div class="composer">
+      <div class="tray">
+        <div class="up">
+          <div class="well pic b"><div class="play"><i class="ph-fill ph-play"></i></div><div class="tags"><span class="tag">0:52</span></div></div>
+          <div class="meta"><b>skate-park.mp4</b><small>6.8 MB</small></div>
+          <div class="acts shown">
+            <button class="iconbtn" data-tip="Clip" aria-label="Clip"><i class="ph-fill ph-scissors"></i></button>
+            <button class="iconbtn" data-tip="Spoiler Attachment" aria-label="Spoiler Attachment"><i class="ph-fill ph-eye"></i></button>
+            <button class="iconbtn" data-tip="Modify Attachment" aria-label="Modify Attachment"><i class="ph-fill ph-pencil-simple"></i></button>
+            <button class="iconbtn" data-tip="Remove Attachment" aria-label="Remove Attachment"><i class="ph-bold ph-x"></i></button>
+          </div>
+        </div>
+      </div>
+      <div class="input"><div class="text">Message #general</div></div>
+    </div>
+  </div>
+  <div class="board">
+    <h3 class="state">Clipped</h3>
+    <div class="composer">
+      <div class="tray">
+        <div class="up">
+          <div class="well pic d"><div class="play"><i class="ph-fill ph-play"></i></div><div class="tags"><span class="tag"><i class="ph-fill ph-scissors" aria-hidden="true"></i>0:38</span></div></div>
+          <div class="meta"><b>ranked-vod.mp4</b><small>2:14–2:52 · <span class="ok">9.7 MB</span> · Sharp</small></div>
+        </div>
+      </div>
+      <div class="input"><div class="text">Message #general</div></div>
+    </div>
+  </div>
+  <div class="board">
+    <h3 class="state">Sent</h3>
+    <div class="msg">
+      <div class="av"></div>
+      <div>
+        <div class="mhead"><span class="name">kiwi</span><span class="when">Today at 21:14</span></div>
+        <div class="sent pic d"><div class="play"><i class="ph-fill ph-play"></i></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Numbers -->
+<h2>The tiers, worked</h2>
+<p class="note">How long a 1080p video can run and stay in each tier, for each limit. These come from the same rule as the trimmer's script. Past the last column, Clip is required.</p>
+<div class="scroll-x board">
+<table>
+  <thead><tr><th>Limit</th><th>Who</th><th>Sharp</th><th>Clear</th><th>Soft</th><th>Blurry</th><th>Very blurry</th></tr></thead>
+  <tbody>
+    <tr><td>10 MB</td><td>Free, servers below level 2</td><td>to 0:40</td><td>to 1:26</td><td>to 2:29</td><td>to 5:30</td><td>to 10:17</td></tr>
+    <tr><td>50 MB</td><td>Nitro Basic or Classic, level 2 servers</td><td>to 3:18</td><td>to 7:06</td><td>to 12:23</td><td>to 27:30</td><td>to 51:23</td></tr>
+    <tr><td>100 MB</td><td>Level 3 servers</td><td>to 6:35</td><td>to 14:11</td><td>to 24:46</td><td>to 54:59</td><td>to 1:42:45</td></tr>
+    <tr><td>500 MB</td><td>Nitro</td><td>to 32:52</td><td>to 1:10:53</td><td>to 2:03:47</td><td>to 4:34:57</td><td>to 8:33:53</td></tr>
+  </tbody>
+</table>
+</div>
+</main>
+
+<script>
+  const root = document.documentElement;
+  const themeButtons = document.querySelectorAll("[data-theme-set]");
+  function setTheme(theme) {
+    root.dataset.theme = theme;
+    themeButtons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.themeSet === theme)));
+  }
+  themeButtons.forEach(b => b.addEventListener("click", () => setTheme(b.dataset.themeSet)));
+  setTheme(matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+
+  // The rule from section 2, so the trimmer's numbers are the real ones.
+  const MB = 1048576, LIMIT = 10 * MB, BUDGET = LIMIT * 0.97, FLOOR_BPP = 0.07, FLOOR_VIDEO = 100000, FPS = 30;
+  const SOURCE = { duration: 372, height: 1080, size: 890 * MB };
+  const RUNGS = [[1080, 1920], [720, 1280], [540, 960], [480, 854], [360, 640], [240, 426]];
+  const TIERS = ["Very blurry", "Blurry", "Soft", "Clear", "Sharp"];
+  const audioFor = total => total >= 2e6 ? 128000 : total >= 8e5 ? 96000 : total >= 3e5 ? 64000 : 32000;
+
+  function estimate(seconds) {
+    const originalBytes = SOURCE.size * seconds / SOURCE.duration;
+    if (originalBytes <= BUDGET) return { level: 4, label: "Original quality", res: `${SOURCE.height}p`, bits: originalBytes * 8 / seconds, bytes: originalBytes };
+    const total = BUDGET * 8 / seconds, video = total - audioFor(total);
+    if (video < FLOOR_VIDEO) return { level: -1, label: "Too long to send", bytes: (FLOOR_VIDEO + 32000) * seconds / 8 };
+    for (const [h, w] of RUNGS.filter(([h]) => h <= SOURCE.height)) {
+      const bpp = video / (w * h * FPS);
+      if (bpp < FLOOR_BPP && h > 240) continue;
+      const level = h >= 720 ? 4 : h >= 480 ? 3 : h >= 360 ? 2 : bpp >= FLOOR_BPP ? 1 : 0;
+      return { level, label: TIERS[level], res: `${h}p`, bits: video, bytes: BUDGET };
+    }
+  }
+  const longestAt = level => { let s = 1; while (s < SOURCE.duration && estimate(s + 1).level >= level) s++; return s; };
+  const SHARP_LEN = longestAt(4), FLOOR_LEN = longestAt(0);
+
+  const el = id => document.getElementById(id);
+  const strip = el("strip"), hStart = el("h-start"), hEnd = el("h-end");
+  const BLUR = ["6px", "3.5px", "1.6px", "0.6px", "0px"];
+  let start = 0, end = SOURCE.duration;
+
+  const clock = (s, tenths) => `${Math.floor(s / 60)}:${(s % 60).toFixed(tenths ? 1 : 0).padStart(tenths ? 4 : 2, "0")}`;
+  const rate = bits => bits >= 1e6 ? `${(bits / 1e6).toFixed(1)} Mbps` : `${Math.round(bits / 1000)} kbps`;
+
+  function render() {
+    const pct = s => `${(s / SOURCE.duration) * 100}%`;
+    const len = end - start, fit = estimate(len), blocked = fit.level < 0;
+    hStart.style.left = pct(start); hEnd.style.left = pct(end);
+    el("sel").style.left = pct(start); el("sel").style.right = `calc(100% - ${pct(end)})`;
+    el("shade-l").style.left = "0"; el("shade-l").style.width = pct(start);
+    el("shade-r").style.left = pct(end); el("shade-r").style.right = "0";
+    el("head").style.left = pct(start);
+    el("sel").classList.toggle("over", blocked); strip.classList.toggle("over", blocked);
+    el("t-start").textContent = clock(start, true); el("t-end").textContent = clock(end, true);
+    el("t-len").textContent = len >= 60 ? clock(len) : `${len.toFixed(1)}s`;
+    el("stage-time").textContent = clock(start);
+    el("tier").textContent = fit.label;
+    el("spec").textContent = blocked ? `Cut ${clock(Math.ceil(len - FLOOR_LEN))} more to send` : `${fit.res} · ${rate(fit.bits)} · ${(fit.bytes / MB).toFixed(1)} MB`;
+    el("fit").dataset.level = fit.level;
+    [...el("meter").children].forEach((seg, i) => seg.classList.toggle("on", i <= fit.level));
+    el("stage-blur").style.backdropFilter = `blur(${BLUR[Math.max(fit.level, 0)]})`;
+    el("stage-res").textContent = blocked ? "Can't send" : fit.label === "Original quality" ? "Original" : `Preview at ${fit.res}`;
+    el("save").disabled = blocked;
+    hStart.setAttribute("aria-valuetext", clock(start, true)); hEnd.setAttribute("aria-valuetext", clock(end, true));
+  }
+
+  const MIN_LEN = 1;
+  function drag(target, ev) {
+    const box = strip.getBoundingClientRect();
+    const at = x => Math.max(0, Math.min(SOURCE.duration, ((x - box.left) / box.width) * SOURCE.duration));
+    const grab = at(ev.clientX), from = [start, end];
+    const move = e => {
+      const t = at(e.clientX);
+      if (target === "start") start = Math.min(t, end - MIN_LEN);
+      else if (target === "end") end = Math.max(t, start + MIN_LEN);
+      else {
+        const len = from[1] - from[0];
+        start = Math.max(0, Math.min(SOURCE.duration - len, from[0] + t - grab));
+        end = start + len;
+      }
+      render();
+    };
+    const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); };
+    addEventListener("pointermove", move); addEventListener("pointerup", up);
+    ev.preventDefault();
+  }
+  hStart.addEventListener("pointerdown", e => { e.stopPropagation(); drag("start", e); });
+  hEnd.addEventListener("pointerdown", e => { e.stopPropagation(); drag("end", e); });
+  strip.addEventListener("pointerdown", e => drag("body", e));
+  for (const [handle, which] of [[hStart, "start"], [hEnd, "end"]]) {
+    handle.addEventListener("keydown", e => {
+      const step = e.shiftKey ? 5 : 0.5, dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (!dir) return;
+      if (which === "start") start = Math.max(0, Math.min(end - MIN_LEN, start + dir * step));
+      else end = Math.min(SOURCE.duration, Math.max(start + MIN_LEN, end + dir * step));
+      render(); e.preventDefault();
+    });
+  }
+
+  el("sharp-len").textContent = clock(SHARP_LEN + 1);
+  document.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll("[data-open]").forEach(o => o.setAttribute("aria-pressed", String(o === b)));
+    el("notice").hidden = b.dataset.open !== "warn";
+    [start, end] = [0, SOURCE.duration];
+    render();
+  }));
+  render();
+</script>
+</body>
+</html>

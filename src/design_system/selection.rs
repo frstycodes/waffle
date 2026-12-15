@@ -83,6 +83,17 @@ impl DesignSystem {
             }
         });
         let field = ui::Field::new("Mira's volume", cx).w_80().child(ui::row().gap_2().child(div().flex_1().min_w_0().child(volume)).child(div().min_w_11().text_right().text_color(palette::strong(cx)).child(format!("{}%", (self.volume * 200.).round()))));
+        let strip = ui::row().size_full().children((0..8).map(|i| div().flex_1().h_full().bg(if i % 2 == 0 { palette::surface(palette::Level::Raised, cx) } else { palette::selected(cx) })));
+        let range = ui::SliderRange::new("range").value(self.clip_range).min_gap(0.05).content(strip).on_value_change({
+            let this = this.clone();
+            move |v, _, cx| {
+                this.update(cx, |this, cx| {
+                    this.clip_range = v;
+                    cx.notify();
+                })
+                .ok();
+            }
+        });
         let quiet = ui::Slider::new("volume-quiet").variant(ui::SliderVariant::Quiet).value(self.volume).on_value_change(move |v, _, cx| {
             this.update(cx, |this, cx| {
                 this.volume = v;
@@ -91,6 +102,7 @@ impl DesignSystem {
             .ok();
         });
         vec![
+            variant("Slider / Range", "Two handles over the content behind them, as Clip Video trims a strip of frames; the nearer handle follows a press.", ui::col().w_80().h_16().child(range), cx),
             variant("Slider / State", "Press anywhere on the track to jump there, drag to follow, arrows step 1%.", ui::col().child(field), cx),
             variant("Slider / Quiet", "A secondary level: thin and neutral until the pointer is on it.", ui::col().w_80().child(quiet), cx),
         ]

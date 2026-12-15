@@ -9,6 +9,11 @@ use gpui_kit::{ClipboardEntry, ClipboardItem, ImageFormat};
 
 use crate::discord::{MAX_FILES, Upload};
 
+pub mod fit;
+#[cfg(target_os = "macos")]
+pub mod transcode;
+pub mod watch;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PendingFile {
     pub path: PathBuf,
@@ -18,6 +23,38 @@ pub struct PendingFile {
     pub spoiler: bool,
     // Alt text, for pictures and videos.
     pub description: Option<String>,
+    pub fit: Fit,
+    // The file as it was added: compressing and clipping always start from it, never from an earlier copy.
+    pub source: PathBuf,
+}
+
+// A picture or video over the upload limit is compressed to fit before it can be sent; a video can also be
+// clipped to a part of itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Fit {
+    #[default]
+    Original,
+    // `done` in percent; pictures don't count theirs.
+    Compressing { done: u8 },
+    // `from` is the original's size, for the tray's "24.1 MB → 9.6 MB"; a video also says how it looks.
+    Compressed { from: u64, look: Option<Look> },
+    // A video no compression can fit: it waits to be clipped.
+    TooLong,
+    // Too big to upload and nothing can shrink it: it goes from this computer with Waffle P2P.
+    P2p,
+}
+
+// How watchable a compressed video came out: its tier and the short side of its frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    pub tier: watch::Tier,
+    pub short_side: u32,
+}
+
+impl Fit {
+    pub fn compressing(self) -> bool {
+        matches!(self, Fit::Compressing { .. })
+    }
 }
 
 impl PendingFile {
@@ -25,7 +62,7 @@ impl PendingFile {
     pub fn new(path: PathBuf) -> Option<Self> {
         let meta = std::fs::metadata(&path).ok().filter(|m| m.is_file())?;
         let name = path.file_name()?.to_string_lossy().into_owned();
-        Some(Self { path, name, size: meta.len(), spoiler: false, description: None })
+        Some(Self { source: path.clone(), path, name, size: meta.len(), spoiler: false, description: None, fit: Fit::Original })
     }
 
     pub fn kind(&self) -> FileKind {
@@ -56,35 +93,43 @@ impl FileKind {
     }
 }
 
-/// Adds `new` to `pending` within Discord's caps: `limit` bytes a file and MAX_FILES a message. Returns
-/// why any were left out, in Discord's words where it has them.
+/// Whether a file over the limit can be made to fit: pictures the `image` crate reads, and on macOS videos
+/// AVFoundation reads.
+pub fn compressible(file: &PendingFile) -> bool {
+    match file.kind() {
+        FileKind::Image => fit::can_fit(&file.path),
+        FileKind::Video => clippable(&file.path),
+        FileKind::Other => false,
+    }
+}
+
+/// Videos Waffle can re-encode: what AVFoundation opens, on macOS.
+pub fn clippable(path: &Path) -> bool {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
+    cfg!(target_os = "macos") && matches!(ext.as_str(), "mp4" | "mov" | "m4v")
+}
+
+/// Adds `new` to `pending` within Discord's cap of MAX_FILES a message. A file over `limit` that can be
+/// compressed comes in as compressing; one that can't goes with Waffle P2P. Returns why any were left out, in
+/// Discord's words.
 pub fn admit(pending: &mut Vec<PendingFile>, new: Vec<PendingFile>, limit: u64) -> Option<String> {
-    let (mut too_big, mut over_count) = (Vec::new(), 0);
+    let mut over_count = 0;
     for file in new {
         if pending.iter().any(|p| p.path == file.path) {
-            continue;
-        }
-        if file.size > limit {
-            too_big.push(file.name);
             continue;
         }
         if pending.len() >= MAX_FILES {
             over_count += 1;
             continue;
         }
-        pending.push(file);
+        let fit = match (file.size > limit, compressible(&file)) {
+            (false, _) => Fit::Original,
+            (true, true) => Fit::Compressing { done: 0 },
+            (true, false) => Fit::P2p,
+        };
+        pending.push(PendingFile { fit, ..file });
     }
-    let limit = crate::chat::format_size(limit);
-    let size = match too_big.as_slice() {
-        [] => None,
-        [name] => Some(format!("{name} is over your {limit} upload limit.")),
-        names => Some(format!("{} files are over your {limit} upload limit.", names.len())),
-    };
-    let count = (over_count > 0).then(|| format!("You can only attach {MAX_FILES} files to a message."));
-    match (size, count) {
-        (Some(a), Some(b)) => Some(format!("{a} {b}")),
-        (a, b) => a.or(b),
-    }
+    (over_count > 0).then(|| format!("You can only attach {MAX_FILES} files to a message."))
 }
 
 #[derive(Debug, PartialEq)]
@@ -161,7 +206,7 @@ mod tests {
     use super::*;
 
     fn file(name: &str, size: u64) -> PendingFile {
-        PendingFile { path: PathBuf::from(format!("/tmp/{name}")), name: name.into(), size, spoiler: false, description: None }
+        PendingFile { path: PathBuf::from(format!("/tmp/{name}")), source: PathBuf::from(format!("/tmp/{name}")), name: name.into(), size, spoiler: false, description: None, fit: Fit::Original }
     }
 
     #[test]
@@ -173,13 +218,23 @@ mod tests {
     }
 
     #[test]
-    fn refuses_files_over_the_limit_by_name() {
+    fn what_nothing_can_shrink_goes_with_waffle_p2p() {
         let mut pending = Vec::new();
-        let note = admit(&mut pending, vec![file("small.png", 1 << 20), file("huge.mov", 11 << 20)], 10 << 20);
-        assert_eq!(pending, vec![file("small.png", 1 << 20)]);
-        assert_eq!(note.as_deref(), Some("huge.mov is over your 10.0 MB upload limit."));
-        let note = admit(&mut pending, vec![file("a.mov", 11 << 20), file("b.mov", 11 << 20)], 10 << 20);
-        assert_eq!(note.as_deref(), Some("2 files are over your 10.0 MB upload limit."));
+        let note = admit(&mut pending, vec![file("small.png", 1 << 20), file("huge.zip", 11 << 20)], 10 << 20);
+        assert_eq!(note, None);
+        let fits: Vec<(&str, Fit)> = pending.iter().map(|f| (f.name.as_str(), f.fit)).collect();
+        assert_eq!(fits, vec![("small.png", Fit::Original), ("huge.zip", Fit::P2p)]);
+    }
+
+    #[test]
+    fn a_picture_over_the_limit_comes_in_to_be_compressed() {
+        let mut pending = Vec::new();
+        let note = admit(&mut pending, vec![file("photo.jpg", 24 << 20), file("anim.gif", 24 << 20), file("clip.mov", 24 << 20), file("clip.webm", 24 << 20)], 10 << 20);
+        assert_eq!(note, None);
+        let fits: Vec<(&str, Fit)> = pending.iter().map(|f| (f.name.as_str(), f.fit)).collect();
+        let squeeze = Fit::Compressing { done: 0 };
+        let mov = if cfg!(target_os = "macos") { squeeze } else { Fit::P2p };
+        assert_eq!(fits, vec![("photo.jpg", squeeze), ("anim.gif", Fit::P2p), ("clip.mov", mov), ("clip.webm", Fit::P2p)]);
     }
 
     #[test]

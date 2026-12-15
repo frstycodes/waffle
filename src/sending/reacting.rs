@@ -104,6 +104,30 @@ impl Waffle {
     }
 }
 
+/// Applies a reaction change. `from_gateway` echoes of our own toggles are already counted.
+pub(crate) fn adjust_reaction(message: &mut Message, emoji: &Emoji, added: bool, mine: bool, from_gateway: bool) {
+    if from_gateway && mine && message.reactions.iter().any(|r| &r.emoji == emoji && r.me == added) {
+        return;
+    }
+    if from_gateway && mine && !added && !message.reactions.iter().any(|r| &r.emoji == emoji) {
+        return;
+    }
+    match message.reactions.iter().position(|r| &r.emoji == emoji) {
+        Some(ix) => {
+            let r = &mut message.reactions[ix];
+            r.count = if added { r.count + 1 } else { r.count.saturating_sub(1) };
+            if mine {
+                r.me = added;
+            }
+            if r.count == 0 {
+                message.reactions.remove(ix);
+            }
+        }
+        None if added => message.reactions.push(discord::Reaction { emoji: emoji.clone(), count: 1, me: mine }),
+        None => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Next, ReactionSync};
