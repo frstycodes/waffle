@@ -36,6 +36,7 @@ mod media;
 mod parts;
 mod popovers;
 mod social;
+mod tag_card;
 use activity::game_collection;
 use connections::*;
 pub(crate) use media::{BANNER, banner};
