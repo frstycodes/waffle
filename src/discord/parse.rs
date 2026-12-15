@@ -7,6 +7,7 @@ pub(super) fn parse_ready(d: &Value) -> Ready {
         status: Status::parse(d["user_settings"]["status"].as_str().unwrap_or("online")),
         custom_status: CustomStatus::parse(&d["user_settings"]["custom_status"], chrono::Utc::now()),
         session_id: d["session_id"].as_str().unwrap_or_default().to_owned(),
+        auth_session_hash: d["auth_session_id_hash"].as_str().unwrap_or_default().to_owned(),
         guilds: d["guilds"]
             .as_array()
             .into_iter()

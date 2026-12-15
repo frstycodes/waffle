@@ -316,6 +316,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/settings.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
+- `src/settings/access.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/games.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/profile.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/profile.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
@@ -532,6 +533,7 @@ _A mark on a face's or control's corner: ui::badged with a Spot (it places the m
 - `src/call/layouts.rs` — ui::media_label lacks a full-tile scrim over the focused tile's strip copy
 - `src/call/tiles.rs` — ui::badged places marks on a corner; this scrim covers the whole tile and rounds itself because the tile's clip can't be a squircle
 - `src/call/tiles.rs` — ui::speaking_ring lacks a double ring sized by the tile's computed radius
+- `src/call/zoom.rs` — ui::media_label has no buttons and ui::pill is a role chip; this is a control bar floating over the stream, not a corner mark
 - `src/chat.rs` — ui::Alert::new is inline, not floating over a list; ui::Popover::bar docks at the foot, this one hangs from the feed's top
 - `src/chat/attachments.rs` — ui::toolbar occludes the wheel too, and this bar must let the feed scroll under it; it also rides above its row's edge
 - `src/chat/composer.rs` — ui::PopoverContent::new isn't positioned off its parent's top edge; ui::Popover::floating_at anchors to a window point, not to the composer card
@@ -706,6 +708,8 @@ _Work on the render path runs on every redraw: sort, parse, read files or build 
 - `src/reactions.rs` — sorts at most four runs (three names and a link) of one small card
 - `src/server_settings/members.rs` — one member's roles, a few dozen at most, sorted per visible row
 - `src/settings.rs` — one page's groups, a dozen at most
+- `src/settings/access.rs` — a person's authorized apps, a few dozen at most
+- `src/settings/access.rs` — a person's signed-in devices, a few dozen at most
 - `src/ui/looping.rs` — made once per place (or when a place changes what it loops), then taken from PLACES
 - `src/video.rs` — built once per attachment, then every later render takes it from the map above
 
@@ -977,6 +981,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/server_settings/webhooks.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it; the subscription ends when the input entity it watches is dropped with the editor
 - `src/settings.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
+- `src/settings/access.rs` — one fetch: ends when the request returns, or when Waffle is dropped (update fails)
 - `src/settings/advanced.rs` — ends after the one save-dialog answer and copy, and only updates the view if it is still alive
 - `src/settings/profile.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings/profile.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
