@@ -85,16 +85,13 @@ pub fn sync_sidebar_material(window: &mut gpui_kit::Window, width: f32, dark: bo
     apply(window, if on { backdrop } else { Backdrop::None }, width * window.zoom(), dark);
 }
 
-// The window's own ground under the chrome: `solid` without the material. Over AppKit's glass, clear across the
-// sidebar and rising to the solid chrome colour toward the right, so the headers and panels read calmer than the
-// sidebar; Mica is already calm, so Windows keeps it bare.
+// The window's own ground under the chrome: `solid` without the material. Over the material (AppKit's glass,
+// Mica), clear across the sidebar and rising to the solid chrome colour toward the right, so the headers and
+// panels read calmer than the sidebar.
 pub fn window_ground(sidebar_width: f32, window_width: f32, solid: gpui_kit::Hsla, cx: &gpui_kit::App) -> gpui_kit::Background {
     use gpui_kit::{linear_color_stop, linear_gradient};
     if !active() {
         return solid.into();
-    }
-    if cfg!(target_os = "windows") {
-        return gpui_kit::transparent_black().into();
     }
     let chrome = crate::palette::surface(crate::palette::Level::Sidebar, cx);
     let start = (sidebar_width / window_width.max(1.)).clamp(0., 1.);
