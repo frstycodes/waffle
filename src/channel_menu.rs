@@ -6,6 +6,7 @@ use gpui_kit::{Context, Pixels, Point, SharedString, Window};
 use crate::discord::Method;
 use serde_json::{Value, json};
 
+mod folder_settings;
 mod server;
 mod thread;
 

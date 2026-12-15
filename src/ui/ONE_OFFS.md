@@ -97,6 +97,8 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/call_previews.rs` — the call preview cards are an overlay, which only follows the app
 - `src/channel_menu.rs` — mute and notification settings show in the rail, the channel list and the chat
 - `src/channel_menu.rs` — mute and notification settings show in the rail, the channel list and the chat
+- `src/channel_menu/folder_settings.rs` — notifies the FolderSettings entity, which draws only the open dialog's fields
+- `src/channel_menu/folder_settings.rs` — notifies the FolderSettings entity, which draws only the open dialog's fields
 - `src/channel_settings.rs` — the dialog is built by render_root, not by a column
 - `src/channel_settings.rs` — the dialog is built by render_root, not by a column
 - `src/channel_settings.rs` — the dialog is built by render_root, not by a column
@@ -836,6 +838,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/create_server.rs` — ends itself once its request or file prompt resolves, and holds only a weak handle
 - `src/create_server.rs` — ends itself once its request or file prompt resolves, and holds only a weak handle
 - `src/create_server.rs` — ends itself when the captcha channel closes with its request, and holds no entity
+- `src/create_server/template.rs` — ends itself once its request resolves, and holds only a weak handle
+- `src/create_server/template.rs` — ends itself once its request resolves, and holds only a weak handle
 - `src/demo/scenes_apps.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_apps.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_calls.rs` — the loop returns once the view is gone and the update fails
@@ -887,6 +891,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/group_dm.rs` — ends when Discord answers the save, and holds only a WeakEntity.
 - `src/group_dm.rs` — ends when the file dialog closes, and holds only a WeakEntity.
 - `src/group_dm.rs` — ends when the group is made, and holds only a WeakEntity.
+- `src/group_dm/invite.rs` — ends itself once its request resolves, and holds only a weak handle
+- `src/group_dm/invite.rs` — ends itself once its timer resolves, and holds only a weak handle
 - `src/home.rs` — a one-shot debounce that ends after its timer fires, holding a WeakEntity
 - `src/home.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
 - `src/home.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
