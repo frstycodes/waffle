@@ -173,6 +173,13 @@ impl MfEncoder {
         }
     }
 
+    pub fn set_bitrate(&mut self, bitrate: u32) {
+        if let Some(codec) = &self.codec {
+            // SAFETY: a COM call with a VARIANT that lives for the call.
+            let _ = unsafe { codec.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &variant_u32(bitrate)) };
+        }
+    }
+
     /// One Annex-B access unit, or None while the encoder is still working on it. Err means the
     /// hardware path broke and the caller should switch to software.
     pub fn encode(&mut self, frame: &VideoFrame) -> Result<Option<Vec<u8>>, String> {

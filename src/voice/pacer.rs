@@ -21,6 +21,15 @@ impl Pacer {
         Self { bits_per_second: f64::from(bitrate) * PACING_FACTOR, next: Instant::now() }
     }
 
+    pub(super) fn set_bitrate(&mut self, bitrate: u32) {
+        self.bits_per_second = f64::from(bitrate) * PACING_FACTOR;
+    }
+
+    // How far behind real time the queued packets are.
+    pub(super) fn backlog(&self) -> Duration {
+        self.next.saturating_duration_since(Instant::now())
+    }
+
     pub(super) fn wait(&mut self, bytes: usize) {
         let now = Instant::now();
         if self.next > now + PACING_SLACK {

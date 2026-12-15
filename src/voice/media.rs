@@ -113,6 +113,8 @@ pub struct Link {
     // What the server last asked of our camera (op 15's want, 100 = full), which sets its size and bitrate.
     pub sink_want: AtomicU8,
     pub counters: Arc<Counters>,
+    // The server's reports on our video, which the send loop's bitrate follows.
+    pub video_loss: super::rate::LossReport,
     // From `connection_id`: tags this connection's tracks in the shared mixer.
     pub connection: u32,
 }
@@ -586,11 +588,14 @@ fn handle_rtcp(link: &Link, feedback: &Feedback, packet: &[u8]) {
             (_, Some(sender)) => &sender.reports,
             _ => continue,
         };
-        // What the server says we lose of our stream's video (2004 past 10%).
-        if matches!(link.role, Role::Broadcast(..))
+        // What the server says we lose of our video (2004 past 10% of a stream's).
+        if link.video_ssrc != 0
             && let Some(loss) = reported_loss(reports, link.video_ssrc)
         {
-            link.shared.issue(&link.my_id, issues::STREAM_SEND_HIGH_PACKET_LOSS, loss > issues::LOSS_LINE);
+            link.video_loss.record(loss);
+            if matches!(link.role, Role::Broadcast(..)) {
+                link.shared.issue(&link.my_id, issues::STREAM_SEND_HIGH_PACKET_LOSS, loss > issues::LOSS_LINE);
+            }
         }
         if let Some(loss) = reported_loss(reports, link.ssrc) {
             if super::debug() {
@@ -713,6 +718,7 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, feed
     };
     let mut last_keyframe: Option<Instant> = None;
     let mut pacer = super::pacer::Pacer::new(bitrate);
+    let mut adapt = super::rate::AdaptiveRate::new(bitrate);
     while !stop.load(Ordering::Relaxed) {
         // Every viewer's request forces one, and each is the largest frame there is: answering them
         // all would flood the link and lose more packets, which brings more requests.
@@ -778,6 +784,7 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, feed
                 if want != rung.want && let Ok(rebuilt) = VideoEncoder::new(fps, super::ladder::rung(want).bitrate()) {
                     (rung, encoder) = (super::ladder::rung(want), rebuilt);
                     pacer = super::pacer::Pacer::new(rung.bitrate());
+                    adapt = super::rate::AdaptiveRate::new(rung.bitrate());
                 }
                 if link.shared.self_speaking.load(Ordering::Relaxed) {
                     spoke = Instant::now();
@@ -796,6 +803,10 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, feed
         };
         // Behind (a slow encode): the next frame is due now rather than in a burst catching up.
         due = (due + interval).max(Instant::now());
+        if let Some(target) = adapt.next(Instant::now(), &link.video_loss, pacer.backlog()) {
+            encoder.set_bitrate(target);
+            pacer.set_bitrate(target);
+        }
         let unit = encoder.encode_picture(&frame);
         last = Some(frame);
         let Some(unit) = unit else { continue };

@@ -38,6 +38,7 @@ pub use wants::VideoWants;
 use reconnect::{Backoff, Reconnect, close_label, reconnect};
 mod media;
 mod pacer;
+mod rate;
 mod held_camera;
 mod rtp;
 mod vad;

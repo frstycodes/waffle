@@ -11967,6 +11967,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-user-notifications",
  "openh264",
+ "openh264-sys2",
  "opus",
  "percent-encoding",
  "qrcode",

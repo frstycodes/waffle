@@ -7,6 +7,7 @@
 // encode on macOS if CPU use while streaming matters.
 
 use std::{
+    ffi::c_int,
     collections::BTreeMap,
     sync::Arc,
     time::{Duration, Instant},
@@ -19,6 +20,7 @@ use openh264::{
     encoder::{BitRate, Encoder, EncoderConfig, FrameRate, IntraFramePeriod, UsageType},
     formats::{BgraSliceU8, YUVBuffer, YUVSource},
 };
+use openh264_sys2::{ENCODER_OPTION_BITRATE, SBitrateInfo, SPATIAL_LAYER_ALL};
 use rtp::{codecs::h264::H264Packet, packet::Packet, packetizer::Depacketizer};
 
 const START_CODE: [u8; 4] = [0, 0, 0, 1];
@@ -252,6 +254,18 @@ impl VideoEncoder {
         }
     }
 
+    // Follows the network between frames; a reopened hardware encoder starts from the same figure.
+    pub fn set_bitrate(&mut self, bitrate: u32) {
+        self.bitrate = bitrate;
+        match &mut self.backend {
+            Backend::Software(encoder) => set_software_bitrate(encoder, bitrate),
+            #[cfg(target_os = "windows")]
+            Backend::Hardware(encoder) => encoder.set_bitrate(bitrate),
+            #[cfg(target_os = "windows")]
+            Backend::Undecided => {}
+        }
+    }
+
     /// Which encoder is in use: "OpenH264", the hardware encoder's name, or "undecided" before the first frame.
     #[cfg(test)]
     pub fn backend_name(&self) -> String {
@@ -396,6 +410,17 @@ fn software(fps: u32, bitrate: u32) -> Result<Encoder, String> {
         .max_frame_rate(FrameRate::from_hz(fps as f32))
         .intra_frame_period(IntraFramePeriod::from_num_frames(fps * 3));
     Encoder::with_api_config(OpenH264API::from_source(), config).map_err(|e| e.to_string())
+}
+
+fn set_software_bitrate(encoder: &mut Encoder, bitrate: u32) {
+    let mut info = SBitrateInfo { iLayer: SPATIAL_LAYER_ALL, iBitrate: bitrate.try_into().unwrap_or(c_int::MAX) };
+    // SAFETY: `ENCODER_OPTION_BITRATE` takes a pointer to an `SBitrateInfo`, which `info` is and which
+    // outlives the call. It is the documented way to change a running encoder's rate, and touches none
+    // of the options `Encoder` itself relies on (trace level, data format, dimensions).
+    let status = unsafe { encoder.raw_api().set_option(ENCODER_OPTION_BITRATE, (&raw mut info).cast()) };
+    if status != 0 && super::debug() {
+        eprintln!("voice: openh264 bitrate {bitrate}: status {status}");
+    }
 }
 
 /// The NAL unit types in an Annex-B access unit, in order.
