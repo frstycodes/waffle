@@ -169,7 +169,6 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/home.rs` — a DM moving between lists changes the DM list (nav) and the open DM's header (main)
 - `src/home.rs` — opening Friends or a server home changes the channel list (nav), the content (main) and the member list (panel)
 - `src/home.rs` — saved marks show in message menus (overlays, which only follow the app) and message rows
-- `src/home.rs` — the GIF picker is a popover, an overlay that only follows the app
 - `src/home.rs` — the inbox page replaces the content (main) and lights the inbox button (nav)
 - `src/home.rs` — the mentions list shows in the inbox popover, an overlay that only follows the app
 - `src/home.rs` — the mentions list shows in the inbox popover, an overlay that only follows the app
@@ -226,6 +225,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/overlays.rs` — the draft shows in the chat column and the closed profile card in the overlay layer
 - `src/overlays/emoji.rs` — a pick closes the picker and changes the chat's reactions, draft or poll
 - `src/overlays/emoji.rs` — notifies the hovered entry's own entity, not Waffle
+- `src/overlays/emoji/skin_tone.rs` — notifies the open flag's own entity, not Waffle
 - `src/overlays/read.rs` — the mention list draws in the Inbox popover and on the Inbox page
 - `src/overlays/read.rs` — the unread marks draw in the rail, the channel list and the chat
 - `src/overlays/read.rs` — the unread marks draw in the rail, the channel list and the chat
@@ -884,13 +884,11 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/group_dm.rs` — ends when Discord answers the save, and holds only a WeakEntity.
 - `src/group_dm.rs` — ends when the file dialog closes, and holds only a WeakEntity.
 - `src/group_dm.rs` — ends when the group is made, and holds only a WeakEntity.
-- `src/home.rs` — a one-shot debounce that ends after its timer fires, holding a WeakEntity
 - `src/home.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
 - `src/home.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
 - `src/home.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
 - `src/home.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
 - `src/home.rs` — a one-shot request that ends when it returns, holding a WeakEntity
-- `src/home.rs` — a one-shot search that ends when the request returns, holding a WeakEntity
 - `src/home.rs` — a one-shot sync that ends when the request returns, holding a WeakEntity
 - `src/home.rs` — ends when the captcha channel closes with the request, holding no entity
 - `src/interactions.rs` — a one-shot timer: ends after MODAL_TIMEOUT, or when Waffle is dropped
@@ -927,6 +925,9 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/notification_settings.rs` — the input subscription ends with its entity
 - `src/notify.rs` — ends when Waffle is dropped (the update fails) or the click channel closes.
 - `src/overlays.rs` — ends when the DM request returns, and holds only a WeakEntity.
+- `src/overlays/gifs.rs` — a one-shot debounce that ends after its timer fires, holding a WeakEntity
+- `src/overlays/gifs.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
+- `src/overlays/gifs.rs` — a one-shot search that ends when the request returns, holding a WeakEntity
 - `src/overlays/read.rs` — ends when Discord answers the delete, and holds only a WeakEntity.
 - `src/poll.rs` — one send: ends when the request returns, or when Waffle is dropped
 - `src/poll.rs` — the subscription ends when the input or Waffle is dropped
