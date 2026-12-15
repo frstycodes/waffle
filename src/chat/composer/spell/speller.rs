@@ -99,6 +99,7 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
+    #[ignore = "the OS spell service answers only inside an app's run loop: a test binary gets nothing on a worker thread and hangs on the main one"]
     fn the_os_speller_flags_a_misspelling_and_suggests_the_word() {
         let text = "that was recieved yesterday";
         let words = misspelled(text);
