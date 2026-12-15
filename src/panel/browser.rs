@@ -264,7 +264,14 @@ impl Waffle {
                 .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(format!("{}:", self.user_name(&message.author.id, cx))))
                 .child(ui::line(message.content.clone()).flex_1())
                 .child(div().flex_none().child(format!("• {}", since(&message.id)))),
-            None => ui::row().child(ui::line(format!("No recent messages • {}", since(thread.last_message_id.as_deref().unwrap_or(&thread.id))))),
+            None => {
+                let id = thread.last_message_id.as_deref().unwrap_or(&thread.id);
+                let text = match crate::system_message::snowflake_ms(id) {
+                    0 => "No recent messages".to_string(),
+                    _ => format!("No recent messages • {}", since(id)),
+                };
+                ui::row().child(ui::line(text))
+            }
         };
         let glyph = if thread.raw_type == 12 { Glyph::HashtagLock } else { Glyph::Thread };
         let open = thread.clone();
