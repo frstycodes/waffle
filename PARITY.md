@@ -14,12 +14,12 @@ days, **L** more, or new infrastructure.
 
 | Area | State | Biggest gaps |
 |---|---|---|
-| Messaging and composer | Mostly works | Lottie, code highlighting, voice message recording, super reactions |
-| Navigation, servers, DMs | Mostly works | Thread split pane, archived threads, private threads, group invite links |
-| Profiles and presence | Mostly works | Collectibles and name-style editing, game profiles, Ask to Join |
+| Messaging and composer | Mostly works | Lottie, voice message recording, super reactions |
+| Navigation, servers, DMs | Mostly works | Forum Hide After Inactivity, Friends Since and friend wave |
+| Profiles and presence | Mostly works | Game profiles, Ask to Join, per-server banner |
 | Voice, video and calls | Mostly works | Camera and Go Live sending unverified, Streamer Mode, clips, attenuation off Windows |
 | Settings and the app | Mostly works | Account security links out, open at login, Windows taskbar badge, localisation |
-| Server settings and moderation | Mostly works | AutoMod actions, View Server As Role, welcome screen |
+| Server settings and moderation | Mostly works | Require 2FA for moderation |
 | Linux | Missing | No build: capture, tray, key hook, game detection, updater all absent |
 
 ## 1. Easy wins (S), most visible first
@@ -36,27 +36,27 @@ Each is under half a day. Start at the top.
   ("Click to react with :x:" / "Click to remove :x:"), and emoji you can't use here are skipped. Ours says
   "Click to react" on all three and can offer a locked server emoji. `src/chat/attachments.rs:285`, `src/chat.rs:502`
 - [x] End poll early: creator's End Poll, `POST /channels/{c}/polls/{m}/expire`. §1.5, `src/poll.rs`
-- [ ] Emoji skin tones: the selector beside search. `src/overlays/emoji.rs:240` (GAP)
-- [ ] Code block language label above the block. §1.14, `src/chat/attachments.rs:139` (GAP)
-- [ ] Image attachments: file-size badge and hover Download button (file cards have both). `src/chat/attachments.rs:100`
-- [ ] Apps button in the composer, opening the command picker. §1.6, `src/chat/composer.rs:34`
+- [x] Emoji skin tones: the selector beside search. `src/overlays/emoji.rs:240` (GAP)
+- [x] Code block language label above the block. §1.14, `src/chat/attachments.rs:139` (GAP) Shipped as a file-type icon top right beside Copy, the name in its tooltip.
+- [x] Image attachments: file-size badge and hover Download button (file cards have both). `src/chat/attachments.rs:100`
+- [x] Apps button in the composer, opening the command picker. §1.6, `src/chat/composer.rs:34`
 - [x] GIF picker: Shift+click inserts the URL, right-click copies the link. §1.20, `src/gif.rs`
-- [ ] Lock on emoji you can't use in `:` autocomplete. §1.2, `src/composer_emoji.rs`
+- [x] Lock on emoji you can't use in `:` autocomplete. §1.2, `src/composer_emoji.rs` Shipped as one Nitro row in the suggestions.
 - [ ] Sticker "Join to use" reason and hover card for other servers' stickers. §1.1, `src/stickers.rs`
 - [ ] Forward picker: grey out places you can't post in, with Discord's reason. §1.4, `src/forward.rs`
 - [x] Reaction limit: block the 21st distinct emoji on a message. §1.11
 - [x] Reaction picker opens beside the message, not at the pointer. `src/overlays/emoji.rs:55`
 - [x] Pins list loads only the first 50. Page with `before`. `src/discord/client.rs:336`
-- [ ] Emoticon conversion happens silently on send; offer it inline as Discord does. §1.2, `src/emoticons.rs:36`
+- [x] Emoticon conversion happens silently on send; offer it inline as Discord does. §1.2, `src/emoticons.rs:36` Tab swaps it.
 
 ### Navigation, threads, DMs
-- [ ] Edit Thread: name, slowmode, Hide After Inactivity (`PATCH` name, `rate_limit_per_user`,
+- [x] Edit Thread: name, slowmode, Hide After Inactivity (`PATCH` name, `rate_limit_per_user`,
   `auto_archive_duration`). §2.8, `src/channel_menu/thread.rs`
 - [x] Thread menu: Mute Thread and Notification Settings work once you've joined; Discord disables them until then too. §2.8
 - [ ] Forum channel settings: Hide After Inactivity picker (1h, 24h, 3d, 1w). §2.9, `src/channel_settings/pages.rs:76`
-- [ ] "+" beside the Direct Messages header, opening New Message. `src/sidebar/channels.rs:158`
+- [x] "+" beside the Direct Messages header, opening New Message. `src/sidebar/channels.rs:158`
 - [x] Duplicate group guard: "Confirm New Group" when a group with the same members exists. §2.3, `src/group_dm.rs:5`
-- [ ] Folder Settings: colour picker (rename works). `src/channel_menu/server.rs:337`
+- [x] Folder Settings: colour picker (rename works). `src/channel_menu/server.rs:337`
 - [x] Bans page search covers only the loaded page. `src/server_settings/lists.rs:694`
 
 ### Profiles
@@ -83,44 +83,44 @@ Each is under half a day. Start at the top.
 - [x] Keybinds: say which action a recorded combo already belongs to. §5.6, `src/settings.rs:856`
 
 ### Server settings
-- [ ] Rename emoji, stickers and soundboard sounds (`PATCH` each). `src/server_settings/api.rs:267`, `:282`, `:295`
-- [ ] Webhooks: rename, move channel, change avatar. `src/server_settings/api.rs:335`
-- [ ] Roles → Members: Add Members (the call exists, only undo uses it). `src/server_settings/roles.rs:515`
-- [ ] Role editor: role icon (fields are parsed, not editable). `src/server_settings/api.rs:171`
-- [ ] Safety: safety alerts channel, and Require 2FA for moderation (owner). `src/server_settings/view.rs:570`
-- [ ] Welcome screen: `GET`/`PATCH /guilds/{id}/welcome-screen`.
-- [ ] Enable Community: let the owner pick the rules and updates channels instead of always creating them.
+- [x] Rename emoji, stickers and soundboard sounds (`PATCH` each). `src/server_settings/api.rs:267`, `:282`, `:295`
+- [x] Webhooks: rename, move channel, change avatar. `src/server_settings/api.rs:335`
+- [x] Roles → Members: Add Members (the call exists, only undo uses it). `src/server_settings/roles.rs:515`
+- [x] Role editor: role icon (fields are parsed, not editable). `src/server_settings/api.rs:171`
+- [ ] Safety: Require 2FA for moderation (owner); the safety alerts channel is done. `src/server_settings/view.rs:570`
+- [x] Welcome screen: `GET`/`PATCH /guilds/{id}/welcome-screen`.
+- [x] Enable Community: let the owner pick the rules and updates channels instead of always creating them.
   `src/server_settings/api.rs:130`
 
 ## 2. Medium (M)
 
 ### Messages and composer
-- [ ] Code syntax highlighting by language tag. §1.14, `src/chat/markdown.rs:135`
-- [ ] Spoilers: a grey veil that fades on click, not a run of █. `src/chat/markdown.rs:347`
-- [ ] Poll voter list per answer. §1.5
-- [ ] GIF picker opens on categories (Trending, Favourites, moods). `src/overlays.rs:361`
-- [ ] Age-restricted channel gate (Continue / Nope). §1.10, `src/chat_guard.rs`
-- [ ] Spellcheck in the composer. §1.20, `src/chat/composer.rs:523`
-- [ ] Spotify and Twitter/Bluesky special embed cards. §1.15
-- [ ] Rendered `.md` uploads with tables. §1.20, `src/text_file.rs`
+- [x] Code syntax highlighting by language tag. §1.14, `src/chat/markdown.rs:135` Already shipped.
+- [x] Spoilers: a grey veil that fades on click, not a run of █. `src/chat/markdown.rs:347` Text only; images keep their own veil.
+- [x] Poll voter list per answer. §1.5
+- [x] GIF picker opens on categories (Trending, Favourites, moods). `src/overlays.rs:361` No Favourites yet.
+- [x] Age-restricted channel gate (Continue / Nope). §1.10, `src/chat_guard.rs`
+- [x] Spellcheck in the composer. §1.20, `src/chat/composer.rs:523` macOS only (the system speller).
+- [x] Spotify and Twitter/Bluesky special embed cards. §1.15
+- [x] Rendered `.md` uploads with tables. §1.20, `src/text_file.rs` Tables not checked.
 - [ ] Text-box preview setting (emoji, mentions, markdown while typing). §5.5
-- [ ] Message requests open in Discord's side panel, with a Not Spam confirm. §1.19, `src/requests.rs`
-- [ ] Menu items not built: Translate, Bookmarks and Reminders. `src/message_menu.rs`
+- [x] Message requests open in Discord's side panel, with a Not Spam confirm. §1.19, `src/requests.rs`
+- [x] Menu items not built: Translate, Bookmarks and Reminders. `src/message_menu.rs` Bookmarks and Reminders; Translate is staff-only.
 
 ### Navigation, threads, DMs
 - [x] Threads open in a resizable split pane beside the channel. §2.8, `src/chat.rs:130`
-- [ ] Threads browser: Joined, Active and Archived tabs, archived search. §2.8
-- [ ] Private threads (type 12, invitable flag). §2.8
-- [ ] Group DM invite links. §2.3
-- [ ] Create server from a template link, with preview. §2.5, `src/create_server.rs`
-- [ ] Members page safety flags (new account, unusual DM activity). §2.16
+- [x] Threads browser: Joined, Active and Archived tabs, archived search. §2.8 Discord's sections, not tabs.
+- [x] Private threads (type 12, invitable flag). §2.8
+- [x] Group DM invite links. §2.3
+- [x] Create server from a template link, with preview. §2.5, `src/create_server.rs`
+- [x] Members page safety flags (new account, unusual DM activity). §2.16 Not a gap: already built.
 - [ ] Friends Since, friend wave, Remind Friends (2026 additions; confirm in Discord first). §2.4
 
 ### Profiles
-- [ ] Display-name style picker for your own name (font, effect, colours). §3.2
-- [ ] Decoration, nameplate, effect and frame pickers (owned collectibles). §3.2, `src/settings/profiles.rs:503`
-- [ ] Per-server avatar, banner and bio editing. §3.2, `src/settings/profile_draft.rs:172`
-- [ ] Server tag card: member counts and Join. §3.1, `src/profile/popovers.rs:120`
+- [x] Display-name style picker for your own name (font, effect, colours). §3.2 Nitro only.
+- [x] Decoration, nameplate, effect and frame pickers (owned collectibles). §3.2, `src/settings/profiles.rs:503`
+- [x] Per-server avatar, banner and bio editing. §3.2, `src/settings/profile_draft.rs:172` Banner left out.
+- [x] Server tag card: member counts and Join. §3.1, `src/profile/popovers.rs:120`
 - [ ] Ask to Join on activity cards. `src/profile/activity_card.rs:65`
 - [ ] Game Collection row: find the live data source (only demo data fills it). `src/discord/profile.rs:23` (GAP)
 
@@ -129,9 +129,9 @@ Each is under half a day. Start at the top.
 - [ ] Attenuation (lower other apps while people talk) works on Windows only. `src/voice/attenuation.rs:67`
 - [ ] Voice channel status: render custom emoji and markdown, not `:name:`. §4.5, `src/voice_status.rs:4`
 - [ ] Pop out one stream instead of the whole stage. `src/call/popout.rs`
-- [ ] Zoom and pan inside a stream tile.
-- [ ] Go Live bitrate presets.
-- [ ] Entrance sounds. §4.2
+- [x] Zoom and pan inside a stream tile. 100 to 400%, with Reset.
+- [x] Go Live bitrate presets. Dropped: the bitrate now adapts to packet loss.
+- [x] Entrance sounds. §4.2 One global sound.
 - [ ] Soundboard and voice-effect art: Discord's emoji animations, not procedural particles. `src/soundboard_fx.rs`
 - [ ] Activities pop-out window on Windows. `src/activity_frame.rs:330`
 - [ ] Game overlay on displays other than the primary, and chat scrollback. `src/game_overlay.rs:189`
@@ -141,15 +141,15 @@ Each is under half a day. Start at the top.
 - [ ] Windows taskbar badge (ITaskbarList3). §5.7, `src/notify.rs:236`
 - [ ] Text-to-speech on Windows (macOS uses `say`). `src/message_menu.rs:409`
 - [ ] Notifications: friend-online frequency and reaction notifications. §5.7
-- [ ] Devices (sessions, log out all) and Authorized Apps natively instead of links. §5.2
+- [x] Devices (sessions, log out all) and Authorized Apps natively instead of links. §5.2
 - [ ] Ash and Onyx themes. §5.3
 - [ ] Native crash capture (only Rust panics are saved). `src/crash.rs`
 
 ### Server settings and moderation
-- [ ] AutoMod: actions beyond Block, exempt roles and channels (the UI sends empty lists). `src/server_settings/api.rs:377`
-- [ ] View Server As Role.
-- [ ] Channel settings for forums: tags, default sort and layout, default reaction.
-- [ ] Channel settings: add a member overwrite.
+- [x] AutoMod: actions beyond Block, exempt roles and channels (the UI sends empty lists). `src/server_settings/api.rs:377`
+- [x] View Server As Role.
+- [x] Channel settings for forums: tags, default sort and layout, default reaction.
+- [x] Channel settings: add a member overwrite.
 
 ## 3. Large (L) or new infrastructure
 
