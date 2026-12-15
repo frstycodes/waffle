@@ -171,6 +171,8 @@ pub struct Prefs {
     pub games_added: Vec<crate::games::Added>,
     pub games_seen: Vec<crate::games::Seen>,
     pub game_overlay: crate::game_overlay::OverlayPrefs,
+    // The skin tone the emoji picker gives every emoji that has them: 0 is the default yellow, 1..=5 light to dark.
+    pub emoji_skin_tone: u8,
     // How often we've reacted with each emoji, for the "frequently used" rows.
     // lint-allow(unbounded-growth): one entry per distinct emoji you have sent, a few hundred in practice
     pub emoji_uses: Vec<(crate::discord::Emoji, u32)>,
@@ -298,6 +300,7 @@ impl Default for Prefs {
             games_added: Vec::new(),
             games_seen: Vec::new(),
             game_overlay: Default::default(),
+            emoji_skin_tone: 0,
             emoji_uses: Vec::new(),
             emoji_times: Vec::new(),
             sticker_uses: Vec::new(),

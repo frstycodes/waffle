@@ -51,6 +51,16 @@ pub(crate) fn convert(text: &str) -> String {
     })
 }
 
+// The emoticon the draft ends with, and its emoji: what the composer offers to swap in with Tab. Only where
+// `convert` would: after whitespace or at the start, and outside code.
+pub(crate) fn trailing(draft: &str) -> Option<(&str, &'static str)> {
+    if draft.matches('`').count() % 2 == 1 {
+        return None;
+    }
+    let word = draft.rsplit(char::is_whitespace).next()?;
+    Some((word, emoji(word)?))
+}
+
 fn emoji(emoticon: &str) -> Option<&'static str> {
     let (code, _) = EMOTICONS.iter().find(|(_, faces)| faces.contains(&emoticon))?;
     emojis::get_by_shortcode(code).map(emojis::Emoji::as_str)
@@ -75,5 +85,16 @@ mod tests {
         assert_eq!(convert("a:) :)b http://x.io/:) :p"), "a:) :)b http://x.io/:) :p");
         assert_eq!(convert(":)\tx"), ":)\tx", "a tab after doesn't end it");
         assert_eq!(convert("`:)` ```\n;)\n``` ;)"), "`:)` ```\n;)\n``` 😉");
+    }
+
+    #[test]
+    fn the_draft_offers_only_an_emoticon_that_would_convert() {
+        assert_eq!(trailing("see you at 5 :)"), Some((":)", "🙂")));
+        assert_eq!(trailing(":D"), Some((":D", "😄")));
+        assert_eq!(trailing("see you at 5:)"), None);
+        assert_eq!(trailing("see you :) "), None, "typing on dismisses it");
+        assert_eq!(trailing("`code :)"), None);
+        assert_eq!(trailing("```\nx ;)"), None);
+        assert_eq!(trailing("`a` ;)"), Some((";)", "😉")));
     }
 }

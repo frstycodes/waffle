@@ -2,6 +2,9 @@
 
 use crate::*;
 
+// How many of the locked emoji the Nitro row shows.
+const UPSELL_FACES: usize = 3;
+
 impl Waffle {
     pub(crate) fn on_composer(&mut self, _: &Entity<ComposerState>, event: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
@@ -107,7 +110,7 @@ impl Waffle {
     pub(crate) fn suggest(&self, text: &str, cx: &gpui_kit::App) -> Option<Autocomplete> {
         let last = text.rsplit(char::is_whitespace).next()?;
         if let Some(query) = composer_emoji::emoji_query(last) {
-            let items: Vec<Suggestion> = self
+            let mut items: Vec<Suggestion> = self
                 .emoji_suggestions(query)
                 .into_iter()
                 .map(|m| {
@@ -119,6 +122,11 @@ impl Waffle {
                     Suggestion { label: shown, insert: wire.clone(), wire, lead: SuggestLead::Emoji(m.emoji), detail: m.server }
                 })
                 .collect();
+            let locked = self.locked_emoji(query);
+            // The Nitro row only follows emoji you can pick: Enter would otherwise have nothing to take.
+            if !items.is_empty() && !locked.is_empty() {
+                items.push(Suggestion { label: format!("Get {} more matching emoji with Nitro", locked.len()), insert: String::new(), wire: String::new(), lead: SuggestLead::Upsell(locked.into_iter().take(UPSELL_FACES).collect()), detail: None });
+            }
             return (!items.is_empty()).then(|| Autocomplete { token: last.to_owned(), items, selected: 0 });
         }
         // A bare `@` or `#` already lists everyone or every channel, as Discord does.
@@ -170,7 +178,7 @@ impl Waffle {
     }
     pub(crate) fn move_suggestion(&mut self, delta: isize, cx: &mut Context<Self>) {
         let Some(auto) = &mut self.autocomplete else { return };
-        auto.selected = (auto.selected as isize + delta).rem_euclid(auto.items.len() as isize) as usize;
+        auto.selected = (auto.selected as isize + delta).rem_euclid(auto.chooseable() as isize) as usize;
         self.autocomplete_scroll.scroll_to_item(auto.selected);
         self.redraw_main(cx);
     }

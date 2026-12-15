@@ -1,5 +1,8 @@
 use super::*;
 
+mod emoticon;
+mod spell;
+
 // The composer row's vertical padding, and the card's hairline edge.
 const ROW_PAD_Y: f32 = 8.;
 const GLASS_EDGE: f32 = 0.5;
@@ -32,6 +35,7 @@ impl Waffle {
             // XSmall gives the editor 0/4px padding of its own; with these, the design's 4/6.
             .child(self.composer_editor(strong, cx))
             .children(self.slowmode_timer(cx))
+            .child(ui::Button::new("composer-apps").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::AppWindow).tooltip_text("Apps").toggled(self.command_picker.is_open()).on_click(cx.listener(|this, _, window, cx| this.toggle_command_picker(window, cx))))
             .children([(ComposerPicker::Gifs, "composer-gif", Glyph::Gif, "Open GIF picker"), (ComposerPicker::Stickers, "composer-sticker", Glyph::Sticker, "Open sticker picker"), (ComposerPicker::Emoji, "composer-emoji", Glyph::Emoji, "Select Emoji")].map(|(picker, id, glyph, label)| {
                 ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(label).toggled(open_picker == Some(picker)).on_click(cx.listener(move |this, _, window, cx| this.show_composer_picker(picker, window, cx)))
             }))
@@ -42,6 +46,7 @@ impl Waffle {
             .when(locked.is_none(), |card| {
                 card.children(self.autocomplete_popup(cx))
                     .children(self.command_popup(cx))
+                    .children(self.emoticon_popup(cx))
                     .children(self.hold_up_popout(cx))
                     .children(self.request_bar(cx))
                     .children(self.queued_bar(cx))
@@ -99,6 +104,9 @@ impl Waffle {
                 }
                 if this.autocomplete.is_some() {
                     this.accept_suggestion(window, cx);
+                    return cx.stop_propagation();
+                }
+                if this.accept_emoticon(window, cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -146,7 +154,7 @@ impl Waffle {
         let field = Textarea::new(&self.composer).context_menu(menu).appearance(false).with_size(Size::XSmall).text_size(ui::TEXT_MD).line_height(ui::LINE_LEAD).text_color(ink).token(composer_tokens(cx));
         // XSmall gives the editor 0/4px padding of its own; with these, the design's 4/6.
         // The option boxes paint after the field: they read where its text landed this frame.
-        div().relative().flex_1().min_w_0().child(field.py_1().px_0p5()).children(self.option_boxes(cx)).into_any_element()
+        div().relative().flex_1().min_w_0().child(field.py_1().px_0p5()).children(self.option_boxes(cx)).children(self.spelling_squiggles(cx)).into_any_element()
     }
 
     // A mention badge's click: a person's profile at the click, a role's card at `beside` (just off the
@@ -466,6 +474,7 @@ impl Waffle {
         };
         let rows = auto.items.iter().enumerate().map(|(i, item)| {
             let lead = suggest_lead(&item.lead, cx);
+            let upsell = matches!(item.lead, crate::SuggestLead::Upsell(_));
             let detail = item.detail.clone().map(|d| ui::line(d).flex_none().max_w(px(SUGGEST_DETAIL_MAX)).text_size(ui::TEXT_XS).text_color(muted));
             // lint-allow(custom-button): ui::DropdownMenuItem::new fills on hover but has no persistent selected state driven by the arrow keys
             ui::row()
@@ -475,19 +484,20 @@ impl Waffle {
                 .px_2p5()
                 .gap_2p5()
                 .squircle(RADIUS_LG)
-                .cursor_pointer()
                 .text_color(text)
                 .when(i == auto.selected, |r| r.bg(selected))
-                .when(i != auto.selected, |r| r.hover(move |s| s.bg(hover)))
+                .when(!upsell && i != auto.selected, |r| r.hover(move |s| s.bg(hover)))
                 .child(lead)
-                .child(ui::line(item.label.clone()).flex_1().font_weight(FontWeight::MEDIUM).text_color(strong))
+                .child(ui::line(item.label.clone()).flex_1().font_weight(FontWeight::MEDIUM).text_color(if upsell { muted } else { strong }))
                 .children(detail)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(auto) = &mut this.autocomplete {
-                        auto.selected = i;
-                    }
-                    this.accept_suggestion(window, cx);
-                }))
+                .when(!upsell, |r| {
+                    r.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {
+                        if let Some(auto) = &mut this.autocomplete {
+                            auto.selected = i;
+                        }
+                        this.accept_suggestion(window, cx);
+                    }))
+                })
         });
         // msg-pop: it grows from 95% at its bottom centre as it fades in.
         Some(
@@ -516,7 +526,8 @@ impl Waffle {
 }
 
 // Discord's text box menu (its desktop app's), drawn as Waffle's menu instead of the OS one: Cut and Copy
-// with a selection, then Paste. Spellcheck, AI rewrites and Paste as Plain Text need what Waffle lacks.
+// with a selection, then Paste, under the spelling suggestions when the click is on a misspelled word. AI rewrites and
+// Paste as Plain Text need what Waffle lacks.
 fn text_box_entries(selected: bool) -> Vec<crate::menu::Entry> {
     use crate::menu::item;
     use gpui_kit::component::input::{Copy, Cut, Paste};
@@ -532,7 +543,9 @@ fn text_box_entries(selected: bool) -> Vec<crate::menu::Entry> {
 impl Waffle {
     pub(crate) fn open_text_box_menu(&mut self, at: gpui_kit::Point<Pixels>, cx: &mut Context<Self>) {
         let selected = self.composer.read(cx).selected_text().len() > 0;
-        self.open_menu(at, text_box_entries(selected), cx);
+        let mut entries = self.spelling_entries(at, cx);
+        entries.extend(text_box_entries(selected));
+        self.open_menu(at, entries, cx);
     }
 
     fn composer_action(&mut self, action: &dyn gpui_kit::Action, window: &mut Window, cx: &mut Context<Self>) {

@@ -1,7 +1,5 @@
 // The Direct Messages home: Discord's Friends page, the Friends row atop the DM list, the Inbox and the
 // GIF picker actions, and reopening the last channel on launch.
-use std::time::Duration;
-
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::{
     AnyElement, App, Context, Entity, Focusable, FontWeight, Hsla, SharedString, Window, WindowControlArea,
@@ -302,48 +300,6 @@ impl Waffle {
             .ok();
         })
         .detach(); // lint-allow(detached-task): a one-shot fetch that ends when the request returns, holding a WeakEntity
-    }
-
-    pub(crate) fn open_gifs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.gif_picker = Some(None);
-        self.picker_tab = crate::stickers::PickerTab::Gifs;
-        self.gif_search.update(cx, |state, cx| {
-            state.set_value("", window, cx);
-            state.focus(window, cx);
-        });
-        self.search_gifs(String::new(), cx);
-    }
-
-    pub(crate) fn on_gif_search(&mut self, state: &Entity<SearchState>, event: &InputEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let InputEvent::Change = event else { return };
-        let query = state.read(cx).value().to_string();
-        // Waits for a pause in typing, then searches if the text is still the same.
-        let input = state.clone();
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(300)).await;
-            this.update(cx, |this, cx| {
-                if input.read(cx).value() == query.as_str() {
-                    this.search_gifs(query, cx);
-                }
-            })
-            .ok();
-        })
-        .detach(); // lint-allow(detached-task): a one-shot debounce that ends after its timer fires, holding a WeakEntity
-    }
-
-    fn search_gifs(&mut self, query: String, cx: &mut Context<Self>) {
-        let Some(client) = self.client.clone() else { return };
-        cx.spawn(async move |this, cx| {
-            let result = client.gifs(query.trim()).await;
-            this.update(cx, |this, cx| {
-                if this.gif_picker.is_some() {
-                    this.gif_picker = Some(Some(result.map_err(Into::into)));
-                }
-                cx.notify(); // lint-allow(global-notify): the GIF picker is a popover, an overlay that only follows the app
-            })
-            .ok();
-        })
-        .detach(); // lint-allow(detached-task): a one-shot search that ends when the request returns, holding a WeakEntity
     }
 
     /// Sends the GIF the way Discord does: its Tenor link, which Discord embeds.

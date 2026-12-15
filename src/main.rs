@@ -171,7 +171,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use discord::{Channel, ChannelKind, Client, Emoji, Event, Folder, Gif, Guild, ListItem, ListOp, Message, ReadState, Relationship, SendState, User};
+use discord::{Channel, ChannelKind, Client, Emoji, Event, Folder, Guild, ListItem, ListOp, Message, ReadState, Relationship, SendState, User};
 use futures::StreamExt;
 use gpui_kit::{
     AppContext, Bounds, Context, Entity, FocusHandle, Hsla, RenderImage, ListAlignment, ListOffset, ListState, SharedString, Task, TitlebarOptions, Window, WindowBounds,
@@ -307,6 +307,8 @@ enum SuggestLead {
     Emoji(discord::Emoji),
     // A built-in command (/tts): its glyph.
     Command(icons::Glyph),
+    // The emoji you can't send without Nitro, as one row after the others; it can't be chosen.
+    Upsell(Vec<discord::Emoji>),
 }
 
 struct Autocomplete {
@@ -774,8 +776,8 @@ pub struct Waffle {
     join: joining::Join,
     // A server page open in the content column instead of a channel (Server Guide, Channels & Roles).
     guild_page: Option<joining::GuildPage>,
-    // The GIF picker: None closed, Some(None) loading, Some(Some(..)) results.
-    gif_picker: Option<Option<Result<Vec<Gif>, SharedString>>>,
+    // The GIF picker: None closed.
+    gif_picker: Option<overlays::GifPicker>,
     // Which tab the GIF picker shows; stickers share its frame.
     picker_tab: stickers::PickerTab,
     sticker_packs: Option<Result<Vec<discord::StickerPack>, SharedString>>,

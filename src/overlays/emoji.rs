@@ -1,6 +1,8 @@
 // The emoji picker: its sections, rail, grid and the pick.
 use super::*;
 
+mod skin_tone;
+
 // How far in from a message row's right edge a reaction's picker sits: under Discord's hover bar.
 const REACTION_PICKER_INSET: f32 = 16.;
 
@@ -260,13 +262,12 @@ impl Waffle {
                             .child(div().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child(source)),
                     )
             }));
-        // GAP: the design's skin-tone button sits beside search; Waffle has no skin tones yet.
-        let head = div().p_2p5().child(ui::InputGroup::search("emoji-search", &self.emoji_search, cx));
-        vec![
-            head.into_any_element(),
+        let mut content = self.emoji_head(window, cx);
+        content.extend([
             ui::row().items_stretch().flex_1().min_h_0().child(rail).child(ui::row().items_stretch().flex_1().h_full().relative().child(grid).child(gpui_kit::component::scroll::Scrollbar::vertical(&scroll))).into_any_element(),
             foot.into_any_element(),
-        ]
+        ]);
+        content
     }
 
     // What the picker lists for the current search: recent (only before you search), the server's own, then Unicode by group.
@@ -288,8 +289,8 @@ impl Waffle {
         for group in emojis::Group::iter() {
             let items: Vec<Emoji> = group
                 .emojis()
-                .filter(|e| query.is_empty() || e.name().contains(&query) || e.shortcodes().any(|s| s.contains(&query)))
-                .map(|e| Emoji::unicode(e.as_str()))
+                .filter(|e| skin_tone::is_listed(e) && (query.is_empty() || e.name().contains(&query) || e.shortcodes().any(|s| s.contains(&query))))
+                .map(|e| Emoji::unicode(skin_tone::toned(e, self.prefs.emoji_skin_tone).as_str()))
                 .collect();
             if !items.is_empty() {
                 let (name, glyph) = group_name(group);

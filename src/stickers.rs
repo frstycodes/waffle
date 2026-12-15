@@ -72,7 +72,15 @@ struct Section {
     lead: Lead,
     name: SharedString,
     stickers: Vec<Sticker>,
+    // Another server's stickers without Nitro: shown, not sendable.
+    locked: bool,
 }
+
+// How faint a locked sticker sits in the grid: readable, plainly not for picking.
+const LOCKED_DIM: f32 = 0.55;
+
+// Why a locked sticker can't go out, in Discord's words.
+const LOCKED_REASON: &str = "This sticker is from one of your servers. Get Nitro to use it everywhere.";
 
 enum Lead {
     Recent,
@@ -161,25 +169,26 @@ impl Waffle {
         .detach(); // lint-allow(detached-task): one send: ends when the request returns, or when Waffle is dropped
     }
 
-    // Recently used (before you search), this server's, your other servers' (Nitro only, as Discord allows),
-    // then Discord's packs; a search keeps the stickers whose name or tags match.
+    // Recently used (before you search), this server's, your other servers' (locked without Nitro, as Discord
+    // shows them), then Discord's packs; a search keeps the stickers whose name or tags match.
     fn sticker_sections(&self, query: &str) -> Vec<Section> {
         let query = query.trim();
         let mut sections = Vec::new();
         if query.is_empty() {
             let recent = self.prefs.frequent_stickers(RECENT);
             if !recent.is_empty() {
-                sections.push(Section { lead: Lead::Recent, name: "Recently used".into(), stickers: recent });
+                sections.push(Section { lead: Lead::Recent, name: "Recently used".into(), stickers: recent, locked: false });
             }
         }
         let here = self.guild_id.as_deref();
-        let mut guilds: Vec<_> = self.guilds.iter().filter(|g| !g.stickers.is_empty() && (Some(g.id.as_str()) == here || self.my_account.premium)).collect();
-        guilds.sort_by_key(|g| Some(g.id.as_str()) != here);
+        let usable = |id: &str| Some(id) == here || self.my_account.premium;
+        let mut guilds: Vec<_> = self.guilds.iter().filter(|g| !g.stickers.is_empty()).collect();
+        guilds.sort_by_key(|g| (!usable(&g.id), Some(g.id.as_str()) != here));
         for guild in guilds {
-            sections.push(Section { lead: Lead::Server { icon: guild.icon.clone(), name: guild.name.clone() }, name: guild.name.clone().into(), stickers: guild.stickers.clone() });
+            sections.push(Section { lead: Lead::Server { icon: guild.icon.clone(), name: guild.name.clone() }, name: guild.name.clone().into(), stickers: guild.stickers.clone(), locked: !usable(&guild.id) });
         }
         for pack in self.sticker_packs.iter().flatten().flatten() {
-            sections.push(Section { lead: Lead::Pack(pack.stickers[0].clone()), name: pack.name.clone().into(), stickers: pack.stickers.clone() });
+            sections.push(Section { lead: Lead::Pack(pack.stickers[0].clone()), name: pack.name.clone().into(), stickers: pack.stickers.clone(), locked: false });
         }
         // GAP: Lottie stickers (most of Discord's own packs) are left out until there's a Lottie player.
         for section in &mut sections {
@@ -200,6 +209,7 @@ impl Waffle {
         let hovered = window.use_keyed_state("sticker-hovered", cx, |_, _| None::<(Sticker, SharedString)>);
         let motion = self.media_prefs().stickers;
         let preview = hovered.read(cx).clone().or_else(|| sections.first().and_then(|s| Some((s.stickers.first()?.clone(), s.name.clone()))));
+        let preview_locked = preview.as_ref().is_some_and(|(sticker, pack)| sections.iter().any(|s| s.locked && s.name == *pack && s.stickers.iter().any(|t| t.id == sticker.id)));
         let head = div().p_2p5().child(ui::InputGroup::search("sticker-search", &self.sticker_search, cx));
         let loading = self.sticker_packs.is_none() && sections.is_empty();
         let body: AnyElement = match (&self.sticker_packs, sections.is_empty()) {
@@ -209,7 +219,7 @@ impl Waffle {
             (_, true) => note("No stickers yet", cx),
             _ => ui::row().items_stretch().flex_1().min_h_0().child(self.sticker_rail(&sections, &scroll, motion, cx)).child(sticker_grid(sections, &scroll, &hovered, motion, cx)).into_any_element(),
         };
-        vec![head.into_any_element(), body, sticker_foot(preview, motion, cx).into_any_element()]
+        vec![head.into_any_element(), body, sticker_foot(preview, preview_locked, motion, cx).into_any_element()]
     }
 
     fn sticker_rail(&self, sections: &[Section], scroll: &ScrollHandle, motion: StickerMotion, cx: &mut Context<Self>) -> impl IntoElement {
@@ -263,7 +273,7 @@ fn sticker_grid(sections: Vec<Section>, scroll: &ScrollHandle, hovered: &Entity<
         .children(sections.into_iter().map(|section| {
             let mut cells = Vec::with_capacity(section.stickers.len());
             for (i, sticker) in section.stickers.iter().enumerate() {
-                cells.push(sticker_cell(sticker, &section.name, format!("sticker-{}-{i}", section.name), hovered, motion, cx));
+                cells.push(sticker_cell(sticker, &section.name, section.locked, format!("sticker-{}-{i}", section.name), hovered, motion, cx));
             }
             ui::col()
                 .pb_1()
@@ -272,12 +282,14 @@ fn sticker_grid(sections: Vec<Section>, scroll: &ScrollHandle, hovered: &Entity<
         }))
 }
 
-// Four to a row; animated ones carry a small play mark (the design's answer to "nothing says it moves").
-fn sticker_cell(sticker: &Sticker, pack: &SharedString, key: String, hovered: &Entity<Option<(Sticker, SharedString)>>, motion: StickerMotion, cx: &mut Context<Waffle>) -> AnyElement {
+// Four to a row; animated ones carry a small play mark (the design's answer to "nothing says it moves"), and a locked
+// sticker a lock in its place.
+fn sticker_cell(sticker: &Sticker, pack: &SharedString, locked: bool, key: String, hovered: &Entity<Option<(Sticker, SharedString)>>, motion: StickerMotion, cx: &mut Context<Waffle>) -> AnyElement {
     let plays = motion.plays(hovered.read(cx).as_ref().is_some_and(|(h, _)| h.id == sticker.id));
     let (picked, shown) = (sticker.clone(), (sticker.clone(), pack.clone()));
     let hovered = hovered.clone();
-    let mark = sticker.animated().then(|| {
+    let glyph = if locked { Some(Glyph::HashtagLock) } else { sticker.animated().then_some(Glyph::Play) };
+    let mark = glyph.map(|glyph| {
         // lint-allow(custom-mark): ui::badged hangs a mark past a tile's corner; this play mark sits 4px inside the cell's
         ui::row()
             .absolute()
@@ -290,7 +302,7 @@ fn sticker_cell(sticker: &Sticker, pack: &SharedString, key: String, hovered: &E
             .border_1()
             .border_color(palette::line(cx))
             .text_color(palette::muted(cx))
-            .child(Icon::new(Glyph::Play).size(ui::ICON_XS))
+            .child(Icon::new(glyph).size(ui::ICON_XS))
     });
     ui::pressable(div().id(SharedString::from(key)), 0.95)
         .relative()
@@ -298,8 +310,8 @@ fn sticker_cell(sticker: &Sticker, pack: &SharedString, key: String, hovered: &E
         .h(px(TILE_HEIGHT))
         .p_2()
         .squircle(RADIUS_MD)
-        .cursor_pointer()
-        .hover(|s| s.bg(palette::selected(cx)))
+        .when(!locked, |cell| cell.cursor_pointer().hover(|s| s.bg(palette::selected(cx))))
+        .when(locked, |cell| cell.opacity(LOCKED_DIM))
         .child(picture(sticker, 68., plays))
         .children(mark)
         .on_hover(move |on: &bool, _, cx| {
@@ -310,11 +322,15 @@ fn sticker_cell(sticker: &Sticker, pack: &SharedString, key: String, hovered: &E
                 });
             }
         })
-        .on_click(cx.listener(move |this, _, _, cx| this.send_sticker(picked.clone(), cx)))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if !locked {
+                this.send_sticker(picked.clone(), cx);
+            }
+        }))
         .into_any_element()
 }
 
-fn sticker_foot(preview: Option<(Sticker, SharedString)>, motion: StickerMotion, cx: &App) -> Div {
+fn sticker_foot(preview: Option<(Sticker, SharedString)>, locked: bool, motion: StickerMotion, cx: &App) -> Div {
     ui::row()
         .min_h(px(FOOT_HEIGHT))
         .flex_none()
@@ -330,8 +346,10 @@ fn sticker_foot(preview: Option<(Sticker, SharedString)>, motion: StickerMotion,
                 .child(div().size_11().flex_none().child(picture(&sticker, 44., motion.plays(true))))
                 .child(
                     ui::col()
+                        .min_w_0()
                         .child(ui::line(format!(":{}:", sticker.name)).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)))
-                        .child(ui::line(detail).text_size(ui::TEXT_XS).text_color(palette::muted(cx))),
+                        .child(ui::line(detail).text_size(ui::TEXT_XS).text_color(palette::muted(cx)))
+                        .when(locked, |col| col.child(div().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child(LOCKED_REASON))),
                 )
         }))
 }

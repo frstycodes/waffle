@@ -214,6 +214,9 @@ pub(crate) fn bar_label(label: StyledText) -> Div {
     div().min_w_0().truncate().child(label).flex_1()
 }
 
+// How faint the Nitro row's emoji sit: you can see them, not pick them.
+const UPSELL_DIM: f32 = 0.55;
+
 // A keycap and what it does, for the edit bar.
 // A suggestion's face: an avatar, a channel's #, an emoji.
 pub(crate) fn suggest_lead(lead: &crate::SuggestLead, cx: &App) -> AnyElement {
@@ -221,6 +224,7 @@ pub(crate) fn suggest_lead(lead: &crate::SuggestLead, cx: &App) -> AnyElement {
         crate::SuggestLead::Avatar(url) => ui::Avatar::new(url.clone(), 28.).into_any_element(),
         crate::SuggestLead::Channel => ui::row().size_7().flex_none().rounded_full().bg(palette::selected(cx)).text_color(palette::muted(cx)).justify_center().child(Icon::new(Glyph::Hashtag).size(ui::ICON_MD)).into_any_element(),
         crate::SuggestLead::Emoji(emoji) => ui::row().size_7().flex_none().justify_center().child(crate::menu::emoji_face(emoji, 22.)).into_any_element(),
+        crate::SuggestLead::Upsell(emojis) => ui::row().h_7().flex_none().gap_1().opacity(UPSELL_DIM).children(emojis.iter().map(|e| crate::menu::emoji_face(e, 22.))).child(Icon::new(Glyph::HashtagLock).size(ui::ICON_SM)).into_any_element(),
         crate::SuggestLead::Command(glyph) => ui::row().size_7().flex_none().justify_center().text_color(palette::muted(cx)).child(Icon::new(*glyph).size(ui::ICON_XL)).into_any_element(),
     }
 }
