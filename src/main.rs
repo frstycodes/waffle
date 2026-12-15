@@ -734,7 +734,7 @@ pub struct Waffle {
     // Voice channel → when its current session began (Unix seconds), from CHANNEL_INFO.
     voice_start: HashMap<String, u64>,
     // Voice channel → its status as Discord sends it (custom emoji as `<:name:id>`); absent when it has none.
-    voice_status: HashMap<String, String>,
+    voice_status: HashMap<String, voice_status::ChannelStatus>,
     voice_status_dialog: Option<voice_status::VoiceStatusDialog>,
     // Servers whose channel info we've asked for since connecting.
     channel_info_requested: HashSet<String>,
