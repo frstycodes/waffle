@@ -46,6 +46,26 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
             waffle.stage_ui.join = Some(lounge);
             waffle.call_view = true;
         }
+        // Offline: the connecting screen after the grace period, the trouble line from 10s; `reconnected`
+        // comes back after 4s and fades to the app.
+        "reconnecting" | "reconnected" => {
+            waffle.on_event(Event::Disconnected("demo".into()), cx);
+            if scene == "reconnected" {
+                cx.spawn(async |this, cx| {
+                    cx.background_executor().timer(std::time::Duration::from_secs(4)).await;
+                    this.update(cx, |this, cx| this.on_event(Event::Resumed, cx)).ok();
+                })
+                // lint-allow(detached-task): one demo timer, then it ends
+                .detach();
+            }
+        }
+        // On lounge's join screen, then Server Guide: the guide takes the main column.
+        "voice-join-guide" => {
+            let Some(lounge) = waffle.guild().and_then(|g| g.channels.iter().find(|c| c.id == "lounge").cloned()) else { return };
+            waffle.stage_ui.join = Some(lounge);
+            waffle.call_view = true;
+            waffle.open_guild_page(crate::joining::GuildPage::Guide, cx);
+        }
         "home" | "add-friend" => {
             waffle.restore = None;
             waffle.open_home(cx);

@@ -3,13 +3,8 @@ use std::time::Duration;
 use gpui_kit::base::{Easing as Curve, LinearStop};
 use gpui_motion_kit::core::{Bezier, Easing, Spring, Transition};
 
-// Critically damped and quick (Apple's damping 1.0, ~220ms): settles without wobble and retargets from
-// its live value, so it can be interrupted mid-flight.
-pub fn spring() -> Transition {
-    Transition::Spring(Spring::visual(Duration::from_millis(220), 0.).expect("valid spring"))
-}
-
-// SwiftUI's `.snappy` bounce (0.15) on `spring`'s 220ms: its own 0.5s read as slow.
+// SwiftUI's `.snappy` bounce (0.15) at the house 220ms: its own 0.5s read as slow. Retargets from its live
+// value, so it can be interrupted mid-flight.
 pub fn snappy() -> Transition {
     Transition::Spring(Spring::visual(Duration::from_millis(220), 0.15).expect("valid spring"))
 }

@@ -304,37 +304,6 @@ impl Waffle {
                 }
             }
         }
-        let reconnecting = match &self.status {
-            Status::Reconnecting(reason) => Some(reason.clone()),
-            _ => None,
-        };
-        let banner = self.motions.frame_one(
-            Part::Banner,
-            Motion::new(Target::default())
-                .initial(Target::default().y(10.).opacity(0.))
-                .exit(Target::default().y(10.).opacity(0.))
-                .present(reconnecting.is_some())
-                .transition(motion::spring()),
-            window,
-            cx,
-        );
-        let warning = cx.theme().warning;
-        let banner = banner.render(|frame| {
-            ui::col().px_2().pb_2().child(
-                frame.apply(
-                    // lint-allow(custom-badge): ui::Alert::new leads with an icon and a title; this banner is a dot and one line, slid in by its motion frame.
-                    ui::row()
-                        .px_3()
-                        .py_2()
-                        .squircle(ui::RADIUS_MD)
-                        .bg(warning.opacity(0.12))
-                        .text_size(ui::TEXT_XS)
-                        .gap_2()
-                        .child(ui::Badge::dot().size_1p5().bg(warning))
-                        .child(ui::line(format!("Reconnecting… {}", reconnecting.clone().unwrap_or_default()))),
-                ),
-            )
-        });
         // The header row: 8px in, like the list below, so the name lines up with the channel rows; below
         // 100% zoom the traffic lights outgrow the rail and push it further in.
         let header = ui::row()
@@ -365,7 +334,6 @@ impl Waffle {
                     .on_drop(cx.listener(|this, drag: &crate::drag::VoiceDrag, _, cx| this.drop_on_held_voice(drag, cx))),
                 &self.channels_scroll,
             ))
-            .child(banner)
             .child(div().flex_none().h(self.user_panel_clearance()))
             .child(self.resize_handle(Edge::Channels, cx))
     }

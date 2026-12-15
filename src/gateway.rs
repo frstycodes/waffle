@@ -32,7 +32,7 @@ impl Waffle {
             self.forget_rejected_account();
             return self.sign_in(cx);
         }
-        self.status = Status::Reconnecting("Checking your sign-in…".into());
+        self.status = Status::Reconnecting;
         cx.spawn(async move |this, cx| {
             let refused = client.call(crate::discord::Method::GET, "/users/@me".into(), None).await.err().is_some_and(|e| crate::discord::is_unauthorized(&e));
             this.update(cx, |this, cx| match refused {
@@ -141,6 +141,7 @@ impl Waffle {
             }
             Event::Ready(ready) => {
                 let ready = *ready;
+                self.connection_restored(cx);
                 self.channel_info_requested.clear();
                 self.command_picker.mark_indexes_stale();
                 self.auth_retried = false;
@@ -553,12 +554,14 @@ impl Waffle {
                 self.stream_viewers.remove(&key);
                 self.stream_paused.remove(&key);
             }
-            Event::Disconnected(reason) => {
+            Event::Disconnected(_) => {
                 self.splash_stage(0, "Reconnecting…", cx);
-                self.status = Status::Reconnecting(reason.into());
+                self.status = Status::Reconnecting;
+                self.connection_lost(cx);
             }
             Event::Resumed => {
                 self.status = Status::Online;
+                self.connection_restored(cx);
                 self.command_picker.mark_indexes_stale();
             }
             Event::AuthFailed => self.verify_rejected_token(cx),

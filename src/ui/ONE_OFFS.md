@@ -554,7 +554,6 @@ _Label: ui::Badge (`.variant`, `Badge::count`, `Badge::dot`), ui::pill or ui::ro
 - `src/profile/parts.rs` — ui::Badge is a 20px solid label in 11px type; the guild tag is 22px in the card's 14px type and ink.
 - `src/profile/social.rs` — ui::Alert::strip takes a palette fill; this notice wears the profile theme's tint (Ink), as the card's other tiles do.
 - `src/settings/accessibility.rs` — ui::Card::new has no body-font-size option; this card sets the preview's message size
-- `src/sidebar/channels.rs` — ui::Alert::new leads with an icon and a title; this banner is a dot and one line, slid in by its motion frame.
 - `src/sidebar/tiles.rs` — ui::Badge is a label; this is a server's letter tile, scaled with the rail tile.
 - `src/soundboard/picker.rs` — ui::badged lacks a sound tile with a lock mark and a name
 - `src/user_panel.rs` — ui::PopoverContent::new adds a ring and shadow this docked card doesn't draw
@@ -906,6 +905,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/create_server/template.rs` — ends itself once its request resolves, and holds only a weak handle
 - `src/demo/scenes_apps.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_apps.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
+- `src/demo/scenes_calls.rs` — one demo timer, then it ends
 - `src/demo/scenes_calls.rs` — the loop returns once the view is gone and the update fails
 - `src/demo/scenes_calls.rs` — the loop returns once the view is gone and the update fails
 - `src/demo/scenes_calls.rs` — the loop returns once the view is gone and the update fails
@@ -1226,6 +1226,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 
 _A title-line header (a WindowControlArea::Drag) shares the window's top with Windows' caption buttons (top right, window_controls::WIDTH x HEADER_HEIGHT) and macOS's traffic lights (top left): end it with self.caption_clearance(reaches_right_edge), start it past layout::traffic_lights_overhang, or build it on panel_frame. Derive reaches_right_edge from the same fact that places the header, never a nearby flag. A strip that only drags, under nothing interactive, carries lint-allow(titlebar-clearance) saying so. Cases: design/titlebar-overlaps.html._
 
+- `src/connection_notice.rs` — ends at window_controls::WIDTH from the right; the traffic lights are native and draw over it
 - `src/layout.rs` — a bare drag band under the caption buttons, which occlude it; nothing in it to cover
 - `src/login.rs` — the whole screen drags; its content is centred, clear of both window corners
 - `src/setup.rs` — the setup window opens with titlebar: None, so no caption buttons or traffic lights share its top; its own close button ends this row.
