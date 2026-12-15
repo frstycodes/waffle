@@ -41,6 +41,7 @@ pub struct Parts {
     panel: Option<Entity<Part>>,
     overlays: Option<Entity<Overlays>>,
     dialogs: Option<Entity<Overlays>>,
+    pub(crate) connection: Option<Entity<crate::connection_notice::ConnectionNotice>>,
 }
 
 #[derive(Clone, Copy)]

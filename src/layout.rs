@@ -109,7 +109,8 @@ impl Waffle {
             let (menu, dialog) = (self.render_menu(window, cx), self.dialogs(cx));
             let combos = self.render_keyboard_combos(window, cx);
             let layer = std::iter::once(overlays).chain(call_overlays).chain(self.render_toast(cx)).chain(menu).chain(dialog).chain(combos);
-            return root.child(call).children(self.call_window(cx)).child(over_the_game(layer)).into_any_element();
+            let offline = self.connection_notice(cx);
+            return root.child(call).children(self.call_window(cx)).child(offline).child(over_the_game(layer)).into_any_element();
         }
         // A settings view covers the whole window and its nav takes the sidebar's place, so the app under it
         // isn't drawn: over the native material its own sidebar would show through the settings nav.
@@ -157,6 +158,8 @@ impl Waffle {
         self.pip_drop_zone(root, cx)
             .child(body)
             .children(pip)
+            // Offline, the connecting screen covers the app; menus, dialogs and the window's own controls stay over it.
+            .child(self.connection_notice(cx))
             .children(deferred)
             .children(crate::window_controls::render(window, cx))
             .children(self.render_landing(window, cx))
