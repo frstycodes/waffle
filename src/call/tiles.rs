@@ -212,7 +212,7 @@ impl Waffle {
                 .squircle(radius)
                 .bg(self.tile_fill(&state.user_id))
                 .justify_center()
-                .child(ui::Avatar::new(user.avatar.clone(), if w < TILE_AVATAR_FROM { ui::AVATAR_XL } else { TILE_AVATAR }).when(local_muted, |a| a.opacity(0.5)).when(connecting, |a| a.opacity(CONNECTING_FACE)))
+                .child(self.tile_face(&user, if w < TILE_AVATAR_FROM { ui::AVATAR_XL } else { TILE_AVATAR }, talking).when(local_muted, |a| a.opacity(0.5)).when(connecting, |a| a.opacity(CONNECTING_FACE)))
                 .into_any_element(),
         };
         let marks = match is_stream {
