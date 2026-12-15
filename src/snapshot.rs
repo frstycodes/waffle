@@ -175,7 +175,7 @@ impl Snapshot {
 
     pub fn my_account(&self) -> MyAccount {
         let a = &self.my_account;
-        MyAccount { username: a.username.clone(), global_name: a.global_name.clone(), banner: a.banner.clone(), premium: a.premium_type > 0, premium_type: a.premium_type }
+        MyAccount { username: a.username.clone(), global_name: a.global_name.clone(), banner: a.banner.clone(), premium: a.premium_type > 0, premium_type: a.premium_type, nsfw_allowed: None }
     }
 
     pub fn account_settings(&self) -> AccountSettings {

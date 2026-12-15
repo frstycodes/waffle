@@ -88,6 +88,13 @@ pub(super) fn demo_channel_settings(waffle: &mut Waffle, scene: &str, window: &m
                 c.props.slowmode = 30;
                 c.props.archive_after = 4320;
                 c.overwrites = vec![ow("1", 0, ATTACH, false), ow("r2", ATTACH, MENTION_EVERYONE, false), ow("8388608", 1 << 13, 0, true)];
+                if scene == "channel-settings-forum" {
+                    use crate::discord::{Emoji, ForumTag};
+                    let tag = |id: &str, name: &str, emoji: Option<&str>, moderated: bool| ForumTag { id: id.into(), name: name.into(), emoji: emoji.map(Emoji::unicode), moderated };
+                    c.raw_type = 15;
+                    c.props.tags = vec![tag("t1", "Bug", Some("\u{1f41b}"), false), tag("t2", "Idea", Some("\u{1f4a1}"), false), tag("t3", "Announcement", None, true)];
+                    c.props.default_reaction = Some(Emoji::unicode("\u{1f44d}"));
+                }
             }
             "lounge" => {
                 c.raw_type = 2;
@@ -101,12 +108,15 @@ pub(super) fn demo_channel_settings(waffle: &mut Waffle, scene: &str, window: &m
     let Some(channel) = waffle.guild().and_then(|g| g.channels.iter().find(|c| c.id == id).cloned()) else { return };
     waffle.open_channel_settings(channel, "1".into(), window, cx);
     let page = match scene {
-        "channel-settings-perms" | "channel-settings-voice-perms" => Page::Permissions,
+        "channel-settings-perms" | "channel-settings-voice-perms" | "channel-settings-member-add" => Page::Permissions,
         "channel-settings-invites" => Page::Invites,
         _ => Page::Overview,
     };
     if let Some(view) = waffle.channel_settings.as_mut() {
         view.demo(page);
+    }
+    if scene == "channel-settings-member-add" {
+        waffle.demo_channel_member_adder(window, cx);
     }
     if scene == "channel-settings-search" {
         waffle.demo_channel_search("slow", window, cx);

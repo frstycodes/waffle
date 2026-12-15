@@ -6,6 +6,8 @@
 pub mod access;
 pub mod api;
 pub mod audit;
+pub mod automod_rule;
+pub mod community_setup;
 #[cfg(debug_assertions)]
 pub mod demo;
 pub mod lists;
@@ -13,7 +15,9 @@ pub mod member_bulk;
 pub mod member_dates;
 pub mod members;
 pub mod perms;
+pub mod picker;
 pub mod registry;
 pub mod roles;
 pub mod view;
+pub mod welcome;
 pub mod webhooks;

@@ -224,6 +224,8 @@ pub struct Ready {
     pub status: Status,
     pub custom_status: Option<CustomStatus>,
     pub session_id: String,
+    // Which of the account's signed-in sessions this is, as `GET /auth/sessions` names them.
+    pub auth_session_hash: String,
     pub guilds: Vec<Guild>,
     pub dms: Vec<Channel>,
     pub read_states: Vec<(String, ReadState)>,
@@ -250,6 +252,8 @@ pub struct MyAccount {
     pub premium: bool,
     // 0 none, 1 Nitro Classic, 2 Nitro, 3 Nitro Basic: sets the upload cap (`upload_limit`).
     pub premium_type: u8,
+    // Discord's answer on viewing age-restricted channels: None until asked, Some(false) under 18.
+    pub nsfw_allowed: Option<bool>,
 }
 
 impl MyAccount {
@@ -262,6 +266,7 @@ impl MyAccount {
             banner,
             premium: user["premium_type"].as_u64().is_some_and(|t| t > 0),
             premium_type: user["premium_type"].as_u64().unwrap_or(0) as u8,
+            nsfw_allowed: user["nsfw_allowed"].as_bool(),
         }
     }
 }
@@ -305,6 +310,8 @@ pub struct AccountSettings {
     pub default_guilds_activity_restricted: u8,
     // NotificationSettings.quiet_mode: Discord's account-wide switch that silences every notification.
     pub quiet_mode: bool,
+    // The soundboard sound that plays when you join a voice channel, as (sound id, the server it belongs to; "0" is Discord's own).
+    pub join_sound: Option<(String, String)>,
 }
 
 impl Default for AccountSettings {
@@ -334,6 +341,7 @@ impl Default for AccountSettings {
             activity_restricted_guilds: Vec::new(),
             default_guilds_activity_restricted: 0,
             quiet_mode: false,
+            join_sound: None,
         }
     }
 }

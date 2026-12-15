@@ -5,6 +5,8 @@ pub enum Page {
     Account,
     Profiles,
     ContentSocial,
+    AuthorizedApps,
+    Devices,
     Appearance,
     Accessibility,
     VoiceVideo,
@@ -24,6 +26,8 @@ impl Page {
             Page::Account => "My account",
             Page::Profiles => "Profiles",
             Page::ContentSocial => "Content and social",
+            Page::AuthorizedApps => "Authorized Apps",
+            Page::Devices => "Devices",
             Page::Appearance => "Appearance",
             Page::Accessibility => "Accessibility",
             Page::VoiceVideo => "Voice and video",
@@ -43,6 +47,8 @@ impl Page {
             Page::Account => Glyph::UserCircle,
             Page::Profiles => Glyph::Id,
             Page::ContentSocial => Glyph::Shield,
+            Page::AuthorizedApps => Glyph::Link,
+            Page::Devices => Glyph::DeviceMobile,
             Page::Appearance => Glyph::Palette,
             Page::Accessibility => Glyph::Eye,
             Page::VoiceVideo => Glyph::Mic,
@@ -74,7 +80,7 @@ impl Page {
 // Discord's headings. My account sits on its own as the identity row at the top of the nav; Developer only
 // is listed while Developer mode is on, as Discord's is.
 pub(super) const NAV: [(&str, &[Page]); 4] = [
-    ("User settings", &[Page::Profiles, Page::ContentSocial]),
+    ("User settings", &[Page::Profiles, Page::ContentSocial, Page::AuthorizedApps, Page::Devices]),
     ("App settings", &[Page::Appearance, Page::Accessibility, Page::VoiceVideo, Page::Chat, Page::Notifications, Page::Keybinds, Page::Advanced, Page::Updates]),
     ("Activity settings", &[Page::ActivityPrivacy, Page::GameOverlay]),
     (DEVELOPER_ONLY, &[Page::Experiments]),

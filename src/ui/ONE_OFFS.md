@@ -64,6 +64,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/activity_launcher.rs` — the launcher is drawn by the root, over the columns
 - `src/activity_launcher.rs` — the launcher is drawn by the root, over the columns
 - `src/activity_launcher.rs` — the launcher is drawn by the root, over the columns
+- `src/age_gate.rs` — leaving the channel changes the sidebar's selection, the header and the main column
 - `src/announcements.rs` — a message's publish bump draws in the main column and a thread's side panel
 - `src/announcements.rs` — a message's publish bump draws in the main column and a thread's side panel
 - `src/announcements.rs` — a message's publish bump draws in the main column and a thread's side panel
@@ -97,6 +98,14 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/call_previews.rs` — the call preview cards are an overlay, which only follows the app
 - `src/channel_menu.rs` — mute and notification settings show in the rail, the channel list and the chat
 - `src/channel_menu.rs` — mute and notification settings show in the rail, the channel list and the chat
+- `src/channel_menu/folder_settings.rs` — notifies the FolderSettings entity, which draws only the open dialog's fields
+- `src/channel_menu/folder_settings.rs` — notifies the FolderSettings entity, which draws only the open dialog's fields
+- `src/channel_menu/thread_form.rs` — notifies the form entity, which draws only the open dialog's fields
+- `src/channel_menu/thread_form.rs` — notifies the form entity, which draws only the open dialog's fields
+- `src/channel_menu/thread_form.rs` — notifies the form entity, which draws only the open dialog's fields
+- `src/channel_menu/thread_form.rs` — notifies the form entity, which draws only the open dialog's fields
+- `src/channel_menu/thread_form.rs` — notifies the form entity, which draws only the open dialog's fields
+- `src/channel_menu/thread_form.rs` — notifies the form entity, which draws only the open dialog's fields
 - `src/channel_settings.rs` — the dialog is built by render_root, not by a column
 - `src/channel_settings.rs` — the dialog is built by render_root, not by a column
 - `src/channel_settings.rs` — the dialog is built by render_root, not by a column
@@ -116,6 +125,13 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/channel_settings.rs` — the input subscription ends with its entity, and the dialog it redraws is built by render_root
 - `src/channel_settings.rs` — the input subscription ends with its entity, and the dialog it redraws is built by render_root
 - `src/channel_settings.rs` — the input subscription ends with its entity, and the dialog it redraws is built by render_root
+- `src/channel_settings/forum.rs` — the dialog is built by render_root, not by a column
+- `src/channel_settings/forum.rs` — the dialog is built by render_root, not by a column
+- `src/channel_settings/forum.rs` — the dialog is built by render_root, not by a column
+- `src/channel_settings/member_picker.rs` — the dialog is built by render_root, not by a column
+- `src/channel_settings/member_picker.rs` — the dialog is built by render_root, not by a column
+- `src/channel_settings/member_picker.rs` — the dialog is built by render_root, not by a column
+- `src/channel_settings/member_picker.rs` — the dialog is built by render_root, not by a column
 - `src/channel_settings/pages.rs` — the dialog is built by render_root, not by a column
 - `src/channel_settings/pages.rs` — the dialog is built by render_root, not by a column
 - `src/channel_settings/pages.rs` — the dialog is built by render_root, not by a column
@@ -169,7 +185,6 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/home.rs` — a DM moving between lists changes the DM list (nav) and the open DM's header (main)
 - `src/home.rs` — opening Friends or a server home changes the channel list (nav), the content (main) and the member list (panel)
 - `src/home.rs` — saved marks show in message menus (overlays, which only follow the app) and message rows
-- `src/home.rs` — the GIF picker is a popover, an overlay that only follows the app
 - `src/home.rs` — the inbox page replaces the content (main) and lights the inbox button (nav)
 - `src/home.rs` — the mentions list shows in the inbox popover, an overlay that only follows the app
 - `src/home.rs` — the mentions list shows in the inbox popover, an overlay that only follows the app
@@ -226,6 +241,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/overlays.rs` — the draft shows in the chat column and the closed profile card in the overlay layer
 - `src/overlays/emoji.rs` — a pick closes the picker and changes the chat's reactions, draft or poll
 - `src/overlays/emoji.rs` — notifies the hovered entry's own entity, not Waffle
+- `src/overlays/emoji/skin_tone.rs` — notifies the open flag's own entity, not Waffle
 - `src/overlays/read.rs` — the mention list draws in the Inbox popover and on the Inbox page
 - `src/overlays/read.rs` — the unread marks draw in the rail, the channel list and the chat
 - `src/overlays/read.rs` — the unread marks draw in the rail, the channel list and the chat
@@ -258,17 +274,29 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/profile/activity_voice.rs` — joining or opening a call changes the rail, the channel list and the call stage
 - `src/rail_drag.rs` — folders show in the rail and in the server menus, and the root draws the landing ghost
 - `src/rail_drag.rs` — the landing ghost is drawn by the root over the rail, whose tile was held as a hole under it
+- `src/reminders.rs` — the dialog is drawn by the root's overlays, over every column
+- `src/reminders.rs` — the dialog is drawn by the root's overlays, over every column
+- `src/reminders.rs` — the dialog is drawn by the root's overlays, over every column
+- `src/reminders.rs` — the dialog is drawn by the root's overlays, over every column
+- `src/reminders.rs` — the dialog is drawn by the root's overlays, over every column
 - `src/requests.rs` — opening the page changes the rail, the channel list and the main column
 - `src/requests.rs` — the requests count shows on the rail, in the channel list and on the page
 - `src/requests.rs` — the requests count shows on the rail, in the channel list and on the page
+- `src/requests/pane.rs` — closing the panel resizes the main column beside it
 - `src/restart.rs` — the update row draws in the user panel and in settings
 - `src/role_popout.rs` — the role card is drawn by Overlays, which only redraws with the app
 - `src/role_popout.rs` — the role card is drawn by Overlays, which only redraws with the app
 - `src/search_menu.rs` — closes the filters card in the side panel and clears the pick in the header's search menu
 - `src/sending.rs` — a new local message shows in the feed and can reorder the sidebar's DM list
+- `src/server_settings/automod_rule.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/automod_rule.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/automod_rule.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/automod_rule.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it; the subscription ends when the input entity it watches is dropped with the editor
+- `src/server_settings/community_setup.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/lists.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/lists.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/lists.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/lists/assets.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/lists/audit_page.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/lists/bans.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/member_bulk.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
@@ -281,12 +309,18 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/server_settings/members.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/members.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/members.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/picker.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/roles.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/roles.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/roles.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/roles.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/roles.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/roles.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/roles/members.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/roles/members.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/roles/members.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/roles/view_as.rs` — a role's permissions change what every column lists
+- `src/server_settings/roles/view_as.rs` — a role's permissions change what every column lists
 - `src/server_settings/view.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/view.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/view.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
@@ -316,6 +350,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/settings.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
+- `src/settings/access.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/games.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/profile.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/profile.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
@@ -337,6 +372,8 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/settings/profiles.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/profiles.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/profiles.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
+- `src/settings/profiles/looks.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
+- `src/settings/profiles/server.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/view.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/view.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/view.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
@@ -532,6 +569,7 @@ _A mark on a face's or control's corner: ui::badged with a Spot (it places the m
 - `src/call/layouts.rs` — ui::media_label lacks a full-tile scrim over the focused tile's strip copy
 - `src/call/tiles.rs` — ui::badged places marks on a corner; this scrim covers the whole tile and rounds itself because the tile's clip can't be a squircle
 - `src/call/tiles.rs` — ui::speaking_ring lacks a double ring sized by the tile's computed radius
+- `src/call/zoom.rs` — ui::media_label has no buttons and ui::pill is a role chip; this is a control bar floating over the stream, not a corner mark
 - `src/chat.rs` — ui::Alert::new is inline, not floating over a list; ui::Popover::bar docks at the foot, this one hangs from the feed's top
 - `src/chat/attachments.rs` — ui::toolbar occludes the wheel too, and this bar must let the feed scroll under it; it also rides above its row's edge
 - `src/chat/composer.rs` — ui::PopoverContent::new isn't positioned off its parent's top edge; ui::Popover::floating_at anchors to a window point, not to the composer card
@@ -650,6 +688,7 @@ _A function named like a component (a split, a joined pair of controls is ui::Bu
 - `src/call/tiles.rs` — ui::Empty::new lacks a compact stage tile with a close action
 - `src/call/tiles.rs` — ui::Empty::new lacks a compact stage tile with a close action
 - `src/chat/markdown.rs` — ui::Badge is a 20px block, and a mention must run inside a line of text at its size
+- `src/chat/markdown.rs` — ui::Badge is a 20px block, and a veil must run inside a line of text at its size
 - `src/command_picker/render.rs` — ui::server_tile lacks a section rail tile with a selected bar
 - `src/components.rs` — ui::Select::options is the open list; this builds a modal's select field from app data and wraps the kit's select
 - `src/components/parts.rs` — ui::DropdownMenu::panel lacks an anchor wrapper keyed by a control key
@@ -684,8 +723,12 @@ _A scrolling list that builds every row: list/uniform_list with a ListState draw
 - `src/game_overlay/widgets.rs` — a voice channel's people, a few dozen at most
 - `src/game_overlay/widgets.rs` — the call chat's last lines, CHAT_LINES (30) at most
 - `src/overlays/emoji.rs` — the Unicode groups hold under 2,000 emoji and a server adds a few hundred at most.
-- `src/panel/lists.rs` — one channel's active threads, which Discord caps at a thousand a server and few channels near.
+- `src/panel/browser.rs` — a name search's hits, which Discord answers a page at a time, a few dozen at most.
+- `src/panel/browser.rs` — one channel's threads: its active ones (Discord caps a server at a thousand, few channels near it) and the archived pages loaded so far, a few hundred at most.
+- `src/poll.rs` — one page of voters, 100 at most, shown ten at a time
 - `src/profile/popovers.rs` — a server's assignable roles, a few dozen at most (Discord caps a server at 250).
+- `src/server_settings/roles/members.rs` — one search answer, at most 100 members
+- `src/settings/profiles/looks.rs` — the decorations or effects you own, a few dozen at most.
 - `src/soundboard/picker.rs` — a guild's soundboard, a few dozen sounds at most (the server's sound slots)
 - `src/stickers.rs` — Discord's packs and yours, a few dozen stickers each, a few hundred cells at most
 
@@ -704,8 +747,12 @@ _Work on the render path runs on every redraw: sort, parse, read files or build 
 - `src/pip.rs` — made once, on the first draw (get_or_insert_with), then kept.
 - `src/profile/actions.rs` — one member's roles in this server, a few dozen at most.
 - `src/reactions.rs` — sorts at most four runs (three names and a link) of one small card
+- `src/server_settings/lists/assets.rs` — made once per item, the first time its row draws, 50 at most
+- `src/server_settings/lists/assets.rs` — with its field, once
 - `src/server_settings/members.rs` — one member's roles, a few dozen at most, sorted per visible row
 - `src/settings.rs` — one page's groups, a dozen at most
+- `src/settings/access.rs` — a person's authorized apps, a few dozen at most
+- `src/settings/access.rs` — a person's signed-in devices, a few dozen at most
 - `src/ui/looping.rs` — made once per place (or when a place changes what it loops), then taken from PLACES
 - `src/video.rs` — built once per attachment, then every later render takes it from the map above
 
@@ -730,6 +777,12 @@ _A notify in a pointer-move, hover or scroll handler, or a timer loop, runs doze
 - `src/demo/scenes_calls.rs` — one step per 1.5 s, and each step changes a rail unread badge
 - `src/forum/composer.rs` — ticks once a second only while a post slowmode runs down, redrawing the dialog's clock, and stops when it ends
 - `src/ui/elapsed.rs` — the label is whole seconds, so it changes on every tick; the view is just this text.
+
+## render-scan
+
+_A scan of every server, channel or DM on the render path runs on every redraw, once per row in a list: look it up through a map keyed by id, or derive it when its inputs change and keep it in state (CLAUDE.md, Rendering)._
+
+- `src/server_settings/automod_rule.rs` — one lookup of the open server per redraw, only while a rule's editor is open
 
 ## endless-animation
 
@@ -812,12 +865,18 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/call_previews.rs` — ends after its one timer fires, holding a WeakEntity
 - `src/channel_menu.rs` — ends when Discord answers the request, and holds only a WeakEntity.
 - `src/channel_menu/thread.rs` — ends when Discord answers the request, and holds only a WeakEntity.
+- `src/channel_menu/thread_form.rs` — ends when Discord answers the request, and holds only a WeakEntity.
+- `src/channel_menu/thread_form.rs` — the observation ends with the form that owns the field
 - `src/channel_settings.rs` — one request that ends when Discord answers the save, holding only a WeakEntity
 - `src/channel_settings.rs` — one request that ends when the lists land, holding only a WeakEntity
 - `src/channel_settings.rs` — one timer that ends after the highlight fades, holding only a WeakEntity
 - `src/channel_settings.rs` — the input subscription ends with its entity, and the dialog it redraws is built by render_root
 - `src/channel_settings.rs` — the input subscription ends with its entity, and the dialog it redraws is built by render_root
 - `src/channel_settings.rs` — the input subscription ends with its entity, and the dialog it redraws is built by render_root
+- `src/channel_settings/forum.rs` — the subscription ends with the input entity it watches
+- `src/channel_settings/forum.rs` — the subscription ends with the input entity it watches
+- `src/channel_settings/member_picker.rs` — the subscription ends with the input entity it watches
+- `src/channel_settings/member_picker.rs` — two timers that end on their own, holding only a WeakEntity
 - `src/chat_guard.rs` — the loop ends itself when tick_slowmode says the countdowns are done, or when the app is gone
 - `src/command_picker.rs` — one index fetch: ends when the request returns, or when Waffle is dropped
 - `src/command_picker.rs` — one sync: ends when the request returns, or when Waffle is dropped
@@ -833,6 +892,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/create_server.rs` — ends itself once its request or file prompt resolves, and holds only a weak handle
 - `src/create_server.rs` — ends itself once its request or file prompt resolves, and holds only a weak handle
 - `src/create_server.rs` — ends itself when the captcha channel closes with its request, and holds no entity
+- `src/create_server/template.rs` — ends itself once its request resolves, and holds only a weak handle
+- `src/create_server/template.rs` — ends itself once its request resolves, and holds only a weak handle
 - `src/demo/scenes_apps.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_apps.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_calls.rs` — the loop returns once the view is gone and the update fails
@@ -884,13 +945,13 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/group_dm.rs` — ends when Discord answers the save, and holds only a WeakEntity.
 - `src/group_dm.rs` — ends when the file dialog closes, and holds only a WeakEntity.
 - `src/group_dm.rs` — ends when the group is made, and holds only a WeakEntity.
-- `src/home.rs` — a one-shot debounce that ends after its timer fires, holding a WeakEntity
+- `src/group_dm/invite.rs` — ends itself once its request resolves, and holds only a weak handle
+- `src/group_dm/invite.rs` — ends itself once its timer resolves, and holds only a weak handle
 - `src/home.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
 - `src/home.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
 - `src/home.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
 - `src/home.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
 - `src/home.rs` — a one-shot request that ends when it returns, holding a WeakEntity
-- `src/home.rs` — a one-shot search that ends when the request returns, holding a WeakEntity
 - `src/home.rs` — a one-shot sync that ends when the request returns, holding a WeakEntity
 - `src/home.rs` — ends when the captcha channel closes with the request, holding no entity
 - `src/interactions.rs` — a one-shot timer: ends after MODAL_TIMEOUT, or when Waffle is dropped
@@ -927,7 +988,13 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/notification_settings.rs` — the input subscription ends with its entity
 - `src/notify.rs` — ends when Waffle is dropped (the update fails) or the click channel closes.
 - `src/overlays.rs` — ends when the DM request returns, and holds only a WeakEntity.
+- `src/overlays/gifs.rs` — a one-shot debounce that ends after its timer fires, holding a WeakEntity
+- `src/overlays/gifs.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
+- `src/overlays/gifs.rs` — a one-shot search that ends when the request returns, holding a WeakEntity
 - `src/overlays/read.rs` — ends when Discord answers the delete, and holds only a WeakEntity.
+- `src/panel/browser.rs` — ends when Discord answers the one request, and holds only a weak handle
+- `src/panel/browser.rs` — ends when Discord answers the one request, and holds only a weak handle
+- `src/poll.rs` — one page fetch: ends when the request returns, or when Waffle is dropped
 - `src/poll.rs` — one send: ends when the request returns, or when Waffle is dropped
 - `src/poll.rs` — the subscription ends when the input or Waffle is dropped
 - `src/profile.rs` — ends itself when the card closes, and holds only a WeakEntity.
@@ -942,7 +1009,14 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/profile/popovers.rs` — ends after one timer, holding only a WeakEntity.
 - `src/profile/popovers.rs` — the observation lives as long as the field, dropped with the popover.
 - `src/profile/popovers.rs` — the subscription lives as long as the field, dropped with the popover.
+- `src/profile/tag_card.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
+- `src/profile/tag_card.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/reactions.rs` — one page fetch: ends when the request returns, or when Waffle is dropped
+- `src/reminders.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity.
+- `src/reminders.rs` — ends when the request returns, and holds only a WeakEntity.
+- `src/reminders.rs` — ends when the request returns, and holds only a WeakEntity.
+- `src/reminders.rs` — the subscription ends when the date picker, held by the dialog, drops
+- `src/reminders.rs` — the subscription ends when the time picker, held by the dialog, drops
 - `src/report.rs` — one request that ends when the menu lands, holding only a WeakEntity
 - `src/report.rs` — one request that ends when the report is sent, holding only a WeakEntity
 - `src/requests.rs` — ends after its last batch (or the first refusal), and holds only a WeakEntity.
@@ -960,8 +1034,9 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/sending.rs` — settle runs inside that task, so it ends itself
 - `src/sending.rs` — the progress loop stops itself once the upload settles or fails
 - `src/sending/reacting.rs` — one reaction request, then it ends
-- `src/server_settings/lists.rs` — holds a WeakEntity and ends when its work finishes or the update fails
+- `src/server_settings/automod_rule.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it; the subscription ends when the input entity it watches is dropped with the editor
 - `src/server_settings/lists.rs` — the subscription ends when the input entity it watches is dropped with the settings state
+- `src/server_settings/lists/assets.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/lists/bans.rs` — the subscription ends when the input entity it watches is dropped with the settings state
 - `src/server_settings/member_bulk.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/member_dates.rs` — the subscription ends when the input entity it watches is dropped with the settings state
@@ -969,6 +1044,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/server_settings/members.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/members.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/roles.rs` — the subscription ends when the input entity it watches is dropped with the settings state
+- `src/server_settings/roles/icon.rs` — holds a WeakEntity and ends when its work finishes or the update fails
+- `src/server_settings/roles/members.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/view.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/view.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/view.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it; the subscription ends when the input entity it watches is dropped with the settings state
@@ -977,6 +1054,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/server_settings/webhooks.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it; the subscription ends when the input entity it watches is dropped with the editor
 - `src/settings.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
+- `src/settings/access.rs` — one fetch: ends when the request returns, or when Waffle is dropped (update fails)
 - `src/settings/advanced.rs` — ends after the one save-dialog answer and copy, and only updates the view if it is still alive
 - `src/settings/profile.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings/profile.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
@@ -988,6 +1066,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/settings/profiles.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings/profiles.rs` — the subscription ends with the entity it watches, which the view owns
 - `src/settings/profiles.rs` — the subscription ends with the entity it watches, which the view owns
+- `src/settings/profiles/looks.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings/view.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings/view.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings/view.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
@@ -1084,6 +1163,8 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/members.rs` — one per member Discord has sent this session, as when it lived on Waffle
 - `src/members.rs` — one per member Discord has sent this session, as when it lived on Waffle
 - `src/members.rs` — one per server opened this session
+- `src/panel/browser.rs` — a page of 25 per press of Show more, and the whole browser drops when the panel shows anything else.
+- `src/panel/browser.rs` — one message per listed thread, dropped with the browser.
 - `src/presences.rs` — one per user Discord has told us about this session, as when it lived on Waffle
 - `src/profile.rs` — one entry per profile effect sku seen, a catalogue of a few hundred at most
 - `src/query.rs` — a key leaves once its cooldown is over and it's asked for again, or once it's stored
@@ -1097,7 +1178,12 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/server_settings/api.rs` — parsed whole from one rule, one per action type (block, alert, timeout)
 - `src/server_settings/audit.rs` — one fetched page of at most 50 entries, replaced by the next fetch
 - `src/server_settings/audit.rs` — the changes of one audit entry, a handful at most
+- `src/server_settings/automod_rule.rs` — Discord allows at most 20 exempt roles, and the picker drops what's chosen
+- `src/server_settings/automod_rule.rs` — Discord allows at most 50 exempt channels, and the picker drops what's chosen
 - `src/server_settings/lists.rs` — pages of 50 loaded on demand while the window is open, dropped when it closes
+- `src/server_settings/lists.rs` — parsed whole from one rule, at most one per action type
+- `src/server_settings/lists/assets.rs` — one per uploaded item (50 emoji at most), dropped with the settings window
+- `src/server_settings/welcome.rs` — Discord allows five channels on the screen, and they only leave or reorder here
 - `src/settings/prefs.rs` — domains you chose to trust one by one, a few dozen at most
 - `src/settings/prefs.rs` — one entry per distinct emoji you have sent, a few hundred in practice
 - `src/settings/prefs.rs` — one entry per distinct emoji you have sent, a few hundred in practice, each keeping only its last FRECENCY_SAMPLES times

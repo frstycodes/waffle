@@ -22,9 +22,11 @@ pub(crate) const VIEW_CHANNEL: u64 = 1 << 10;
 
 pub mod perm;
 
+mod access;
 mod client;
 mod feed;
 mod gateway;
+mod gifs;
 mod guild;
 mod http;
 mod identity;
@@ -39,8 +41,10 @@ mod tests;
 pub mod transport;
 pub use transport::Method;
 
+pub use access::*;
 pub use client::*;
 pub use feed::*;
+pub use gifs::*;
 pub use guild::*;
 pub use http::*;
 pub use identity::{identity, load_build_number};

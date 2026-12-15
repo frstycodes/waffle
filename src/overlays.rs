@@ -23,6 +23,7 @@ use crate::{
 };
 
 mod emoji;
+mod gifs;
 mod read;
 mod switcher;
 
@@ -140,6 +141,7 @@ impl Waffle {
             | self.take_app_modal()
             | self.close_events()
             | self.forward_dialog.take().is_some()
+            | self.reminders.close_custom()
             | self.voice_status_dialog.take().is_some()
             | self.dismiss_announcement_dialog()
             | self.report_dialog.take().is_some()
@@ -174,6 +176,7 @@ impl Waffle {
         out.extend(self.app_modal_overlay(window, cx));
         out.extend(self.events_overlay(window, cx));
         out.extend(self.forward_overlay(window, cx));
+        out.extend(self.reminder_overlay(window, cx));
         out.extend(self.voice_status_overlay(window, cx));
         out.extend(self.announcement_overlay(window, cx));
         out.extend(self.report_overlay(window, cx));
@@ -358,52 +361,6 @@ impl Waffle {
         }
     }
 
-    fn gif_tab(&self, results: &Option<Result<Vec<crate::discord::Gif>, SharedString>>, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let theme = cx.theme().clone();
-        let column_width = (PICKER_SIZE.0 - 28.) / 2.;
-        let body: AnyElement = match results {
-            None => div().p_4().child(ui::Skeleton::tiles("gif-wait", 8, column_width - 16.)).into_any_element(),
-            Some(Err(error)) => div().p_4().text_color(theme.danger).child(error.clone()).into_any_element(),
-            Some(Ok(gifs)) => ui::row().items_stretch()
-                .flex_wrap()
-                .gap_1()
-                .children(gifs.iter().enumerate().map(|(i, g)| {
-                    let (url, link) = (g.url.clone(), g.url.clone());
-                    let height = column_width * g.height / g.width.max(1.);
-                    ui::pressable(div().id(SharedString::from(format!("gif-{i}"))), 0.97)
-                        .w(px(column_width))
-                        .h(px(height))
-                        .squircle(RADIUS_MD)
-                        .overflow_hidden()
-                        .bg(theme.background)
-                        .cursor_pointer()
-                        .hover(|s| s.opacity(0.85))
-                        .child(img(g.preview.clone()).size_full().object_fit(gpui_kit::ObjectFit::Cover).squircle(RADIUS_MD))
-                        // Discord's GIF menu: Copy Link, only.
-                        .on_mouse_down(gpui_kit::MouseButton::Right, cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| {
-                            let link = link.clone();
-                            this.open_menu(e.position, vec![crate::menu::item("Copy Link", move |this, _, cx| {
-                                this.copy_text(link.clone(), cx);
-                                this.show_toast("Link Copied!", cx);
-                            }).icon(Glyph::Link).entry()], cx);
-                        }))
-                        // Shift keeps the link in the draft instead of sending it, as Discord does.
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if window.modifiers().shift {
-                                this.insert_gif_link(&url, window, cx);
-                            } else {
-                                this.send_gif(url.clone(), window, cx);
-                            }
-                        }))
-                }))
-                .into_any_element(),
-        };
-        vec![
-            div().p_2p5().child(ui::InputGroup::search("gif-search", &self.gif_search, cx)).into_any_element(),
-            div().id("gif-scroll").flex_1().min_h_0().overflow_y_scrollbar().px_2().pb_2().child(body).into_any_element(),
-        ]
-    }
-
     // The pins panel's body: newest first, each the message as search draws it.
     pub(crate) fn pins_body(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
@@ -457,6 +414,7 @@ fn picker_frame(id: &'static str, height: f32, cx: &App) -> gpui_kit::Stateful<g
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
 
+pub(crate) use self::gifs::GifPicker;
 pub(crate) use crate::ui::rich_line;
 
 pub(crate) fn backdrop(id: &'static str, cx: &mut Context<Waffle>) -> gpui_kit::Stateful<gpui_kit::Div> {

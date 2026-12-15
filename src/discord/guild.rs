@@ -9,7 +9,17 @@ pub mod message_flag {
 impl Guild {
     // Server-wide permissions (no channel overwrites): owner and Administrator have everything.
     pub fn permissions(&self, me: &str) -> u64 {
-        self.permissions_with(me, &self.my_roles)
+        let (user, roles) = self.acting_as(me);
+        self.permissions_with(user, roles)
+    }
+
+    // Who the permission checks speak for: us with our roles, or, in View Server As Role, a member who is
+    // nobody in particular (no ownership, no personal overwrite) holding the picked roles.
+    fn acting_as<'a>(&'a self, me: &'a str) -> (&'a str, &'a [String]) {
+        match &self.viewing_as {
+            Some(roles) => ("", roles),
+            None => (me, &self.my_roles),
+        }
     }
 
     pub(super) fn permissions_with(&self, user: &str, roles: &[String]) -> u64 {
@@ -27,7 +37,8 @@ impl Guild {
     // Discord's order: server permissions, then the @everyone overwrite, then all our roles' overwrites
     // together, then one for us personally. Threads follow their parent channel.
     pub fn channel_permissions(&self, me: &str, channel: &Channel) -> u64 {
-        self.channel_permissions_with(me, &self.my_roles, channel)
+        let (user, roles) = self.acting_as(me);
+        self.channel_permissions_with(user, roles, channel)
     }
 
     // `user` holding `roles`: our own permissions with `my_roles`, someone else's with theirs from the member list.
@@ -334,4 +345,10 @@ pub struct ThreadMeta {
     pub applied_tags: Vec<String>,
     #[serde(default)]
     pub pinned: bool,
+    // Minutes of silence before the thread leaves the list (auto_archive_duration); 0 when Discord sent none.
+    #[serde(default)]
+    pub archive_after: u32,
+    // A private thread's members may invite others; moderators and the owner always can.
+    #[serde(default)]
+    pub invitable: bool,
 }

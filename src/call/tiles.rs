@@ -178,6 +178,7 @@ impl Waffle {
         let watching = call.watched(&state.user_id).is_some();
         let watchable = is_stream && !watching && !me;
         let loading = is_stream && live_frame.is_none() && (me || watching);
+        let zoom = call.watched(&state.user_id).filter(|_| is_stream && live_frame.is_some()).map(|w| w.zoom.clone());
         // Focused, the picture keeps its whole frame (bars on the axis that doesn't fit); a card is cropped to fill.
         let fit = if big { gpui_kit::ObjectFit::Contain } else { gpui_kit::ObjectFit::Cover };
         let connecting = me && !is_stream && Link::of(call.stage, call.stats.as_ref()) == Link::Connecting;
@@ -212,8 +213,12 @@ impl Waffle {
                 .squircle(radius)
                 .bg(self.tile_fill(&state.user_id))
                 .justify_center()
-                .child(ui::Avatar::new(user.avatar.clone(), if w < TILE_AVATAR_FROM { ui::AVATAR_XL } else { TILE_AVATAR }).when(local_muted, |a| a.opacity(0.5)).when(connecting, |a| a.opacity(CONNECTING_FACE)))
+                .child(self.tile_face(&user, if w < TILE_AVATAR_FROM { ui::AVATAR_XL } else { TILE_AVATAR }, talking).when(local_muted, |a| a.opacity(0.5)).when(connecting, |a| a.opacity(CONNECTING_FACE)))
                 .into_any_element(),
+        };
+        let face = match &zoom {
+            Some(zoom) => self.zoomed_picture(face, zoom, size),
+            None => face,
         };
         let marks = match is_stream {
             true => Vec::new(),
@@ -240,18 +245,37 @@ impl Waffle {
         };
         let paused = (is_stream && (me || watching) && w > COMPACT && self.stream_paused(&state.user_id)).then(|| paused_notice(me, &user.name, radius));
         let (card, double, menu_user) = (tile.clone(), tile.clone(), state.user_id.clone());
+        let streamer = state.user_id.clone();
         size.shape(div().id(group.clone()))
             .group(group.clone())
             .relative()
             .child(face)
+            .children(zoom.as_ref().map(|zoom| self.zoom_probe(zoom)))
             .children(paused)
             .when(watchable, |d| d.child(ui::row().absolute().inset_0().justify_center().child(self.watch_cta(tile, w, cx))))
             .when(!matches!(size, TileSize::Focus { .. }), |d| d.children(self.tile_overlay(&overlay, cx)))
             .children((!is_stream).then(|| self.soundboard_tile_effect(&state.user_id, effect_area(size), cx)).flatten())
-            .cursor_pointer()
-            .on_click(cx.listener(move |this, e: &gpui_kit::ClickEvent, window, cx| match e.click_count() {
-                1 => this.toggle_card(&card, cx),
-                _ => this.fullscreen_tile(&double, window, cx),
+            .children(zoom.as_ref().filter(|_| w > COMPACT).map(|zoom| self.zoom_bar(&state.user_id, zoom, group.clone(), size, cx)))
+            .cursor(zoom.as_ref().map_or(gpui_kit::CursorStyle::PointingHand, Self::zoom_cursor))
+            .when(zoom.is_some(), |d| {
+                let (wheel, press, drag, release) = (streamer.clone(), streamer.clone(), streamer.clone(), streamer.clone());
+                d.on_scroll(cx.listener(move |this, e: &gpui_kit::ScrollEvent, _, cx| this.zoom_wheel(&wheel, e, size, cx)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, _| this.zoom_press(&press, e.position)))
+                    .on_mouse_move(cx.listener(move |this, e: &gpui_kit::MouseMoveEvent, _, cx| this.zoom_drag(&drag, e, size, cx)))
+                    .on_mouse_up(MouseButton::Left, cx.listener(move |this, _, _, _| this.zoom_release(&release)))
+                    .on_mouse_up_out(MouseButton::Left, cx.listener({
+                        let release = streamer.clone();
+                        move |this, _, _, _| this.zoom_release(&release)
+                    }))
+            })
+            .on_click(cx.listener(move |this, e: &gpui_kit::ClickEvent, window, cx| {
+                if this.zoom_took_click(&streamer) {
+                    return;
+                }
+                match e.click_count() {
+                    1 => this.toggle_card(&card, cx),
+                    _ => this.fullscreen_tile(&double, window, cx),
+                }
             }))
             .when(talking || sounding, |d| d.child(tile_ring(sounding, local_muted, radius)))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| match is_stream {

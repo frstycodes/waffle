@@ -77,7 +77,7 @@ pub(crate) fn category_head(group: SharedString, label: Stateful<Div>, static_: 
     )
 }
 
-// The + at a category's end: creates a channel there (or, on Direct messages, starts a conversation).
+// The + at a category's end: creates a channel there (or, on Direct messages, opens the New Message picker).
 // With `reveal_on`, it shows only while that header group is hovered.
 pub(super) fn cat_add(id: impl Into<gpui_kit::ElementId>, reveal_on: Option<SharedString>, tooltip: &'static str, cx: &App) -> Stateful<Div> {
     category_action(id, Nav::Plus.icon(), reveal_on, tooltip, cx)
@@ -293,7 +293,7 @@ impl Waffle {
                 rows.push(div().pb_2().child(dm_find(cx).on_click(cx.listener(|this, _, window, cx| this.open_switcher(window, cx)))).into_any_element());
                 rows.push(self.friends_row(cx));
                 rows.extend(self.requests_row(cx));
-                let start = cat_add("dm-start", None, "Start a conversation", cx).on_click(cx.listener(|this, _, window, cx| this.open_switcher(window, cx)));
+                let start = cat_add("dm-start", None, "Create DM", cx).on_click(cx.listener(|this, _, window, cx| this.open_group_picker(None, window, cx)));
                 rows.push(div().pt(px(ui::density_pad(SECTION_GAP))).child(category_head("dm-head".into(), div().id("dm-head").child("Direct messages"), true, cx).child(start)).into_any_element());
                 match self.dms.is_empty() {
                     true => rows.push(muted_line("No direct messages yet", cx)),

@@ -58,11 +58,25 @@ impl Waffle {
         emoji_matches(query, servers.chain(unicode), |e| uses.iter().find(|(u, _)| u == e).map_or(0, |(_, n)| *n))
     }
 
+    // Matching emoji from your other servers, which only Nitro sends: Discord counts them in one row.
+    pub(crate) fn locked_emoji(&self, query: &str) -> Vec<Emoji> {
+        let here = self.guild_id.as_deref();
+        let others = self.guilds.iter().filter(|g| Some(g.id.as_str()) != here).flat_map(|g| g.emojis.iter().cloned());
+        locked_matches(query, others.filter(|_| !self.my_account.premium))
+    }
+
     // Whether you can react or send with an emoji in the open server (or DM), the server looked up once.
     pub(crate) fn emoji_usable_here(&self) -> impl Fn(&Emoji) -> bool + '_ {
         let here = self.guild();
         move |emoji| emoji_usable(emoji, here, self.my_account.premium)
     }
+}
+
+/// The emoji of `candidates` whose names hold `query` (separators ignored), each once, for the Nitro row.
+pub(crate) fn locked_matches(query: &str, candidates: impl IntoIterator<Item = Emoji>) -> Vec<Emoji> {
+    let query = squash(query);
+    let mut seen = std::collections::HashSet::new();
+    candidates.into_iter().filter(|e| squash(&e.name).contains(&query) && seen.insert(e.id.clone())).collect()
 }
 
 /// Discord's rule for using an emoji in a place: Unicode always; a custom one only while available, and from
@@ -74,6 +88,16 @@ pub(crate) fn emoji_usable(emoji: &Emoji, here: Option<&Guild>, premium: bool) -
         return false;
     }
     premium || here.is_some_and(|g| g.emojis.iter().any(|e| e.id.as_ref() == Some(id)))
+}
+
+impl crate::Autocomplete {
+    /// The rows Up and Down reach: the Nitro row at the end can't be chosen.
+    pub(crate) fn chooseable(&self) -> usize {
+        match self.items.last() {
+            Some(last) if matches!(last.lead, crate::SuggestLead::Upsell(_)) => self.items.len() - 1,
+            _ => self.items.len(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -95,6 +119,16 @@ mod tests {
         assert!(emoji_usable(&custom("elsewhere"), Some(&here), true));
         assert!(!emoji_usable(&custom("gone"), Some(&here), false));
         assert!(!emoji_usable(&custom("gone"), Some(&here), true));
+    }
+
+    #[test]
+    fn the_nitro_row_counts_each_matching_emoji_once() {
+        let custom = |id: &str, name: &str| Emoji { id: Some(id.into()), name: name.into(), animated: false };
+        let all = [custom("1", "pandadance"), custom("2", "pat_pat"), custom("1", "pandadance"), custom("3", "party")];
+        let names = |q: &str| locked_matches(q, all.clone()).into_iter().map(|e| e.name).collect::<Vec<_>>();
+        assert_eq!(names("pa"), ["pandadance", "pat_pat", "party"]);
+        assert_eq!(names("patp"), ["pat_pat"]);
+        assert!(names("zz").is_empty());
     }
 
     #[test]

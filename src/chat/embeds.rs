@@ -1,5 +1,7 @@
 use super::*;
 
+mod social;
+
 // An embed description's fade height and its Show more toggle's height; the play disc over a video still, its
 // glyph and the Open Link corner button's size.
 const EMBED_FADE: f32 = 72.;
@@ -46,6 +48,9 @@ pub(crate) fn can_remove_embeds(message: &Message, me: Option<&str>, manage_mess
 pub(super) fn embed_card(embed: &Embed, row: Option<&Message>, poll_message: Option<&str>, key: String, ctx: &RowContext, cx: &App) -> AnyElement {
     if let Some(poll) = &embed.poll {
         return poll_result(poll, poll_message, &key, ctx, cx);
+    }
+    if let Some(site) = social::site_of(embed) {
+        return social::unfurl(site, embed, row, key, ctx, cx);
     }
     let (strong, faint) = (palette::strong(cx), palette::faint(cx));
     let fill = palette::surface(Level::Sidebar, cx);
@@ -191,8 +196,16 @@ pub(super) fn embed_card(embed: &Embed, row: Option<&Message>, poll_message: Opt
     });
     let sections = [top.map(IntoElement::into_any_element), media, footer.map(IntoElement::into_any_element)];
     let full = !embed.images.is_empty() || !embed.fields.is_empty();
-    // The bar is the card's own left 4px, following its squircle like a CSS inset shadow: a strip as wide as
-    // both left corners, cut to the card's corner shape, painted bar-coloured to 4px and clear past it.
+    let card = card_shell(bar, full, width, cx)
+        .children(sections.into_iter().flatten())
+        .children(row.filter(|m| !embed.inline() && remove_embeds_shown(m, ctx)).map(|m| remove_embeds_button(m, &key, ctx, cx)));
+    div().pt(px(ACCESSORY_GAP)).child(card).into_any_element()
+}
+
+// An embed's card: its fill, padding and gap, with `bar` as the card's own left 4px, following its squircle like a CSS
+// inset shadow: a strip as wide as both left corners, cut to the card's corner shape, painted bar-coloured to 4px
+// and clear past it. `full` runs the card the whole `width`; otherwise it hugs its content.
+pub(super) fn card_shell(bar: Hsla, full: bool, width: f32, cx: &App) -> Div {
     let cut = EMBED_BAR / EMBED_BAR_STRIP;
     let strip = ui::edge(div(), Corners { top_left: px(RADIUS_LG - 1.), bottom_left: px(RADIUS_LG - 1.), top_right: Pixels::ZERO, bottom_right: Pixels::ZERO })
         .absolute()
@@ -201,7 +214,7 @@ pub(super) fn embed_card(embed: &Embed, row: Option<&Message>, poll_message: Opt
         .bottom_0()
         .w(px(EMBED_BAR_STRIP))
         .bg(linear_gradient(90., linear_color_stop(bar, cut), linear_color_stop(bar.opacity(0.), cut + 0.02)));
-    let card = ui::panel(cx)
+    ui::panel(cx)
         .relative()
         .when(full, |d| d.w(px(width)))
         .when(!full, |d| d.self_start().min_w(px(EMBED_MIN.min(width))))
@@ -211,13 +224,10 @@ pub(super) fn embed_card(embed: &Embed, row: Option<&Message>, poll_message: Opt
         .pb(px(EMBED_PAD.2))
         .pl(px(EMBED_PAD.3 + EMBED_BAR))
         .gap(px(EMBED_GAP))
-        .bg(fill)
+        .bg(palette::surface(Level::Sidebar, cx))
         .text_size(ui::TEXT_SM)
         .line_height(gpui_kit::relative(1.45))
         .child(strip)
-        .children(sections.into_iter().flatten())
-        .children(row.filter(|m| !embed.inline() && remove_embeds_shown(m, ctx)).map(|m| remove_embeds_button(m, &key, ctx, cx)));
-    div().pt(px(ACCESSORY_GAP)).child(card).into_any_element()
 }
 
 // While the row is hovered or keyboard-focused.
@@ -412,7 +422,7 @@ pub(super) fn poll_card(message: &Message, poll: &Poll, ctx: &RowContext, cx: &A
     let results = closed || voted || ctx.poll_peek.contains(&message.id);
     let picks = ctx.poll_picks.get(&message.id).cloned().unwrap_or_default();
     let options: Vec<AnyElement> = match results {
-        true => poll.answers.iter().zip(poll.shares()).map(|(answer, share)| poll_share(answer, share, cx)).collect(),
+        true => poll.answers.iter().zip(poll.shares()).map(|(answer, share)| poll_share(message, answer, share, ctx, cx)).collect(),
         false => poll.answers.iter().map(|answer| poll_choice(message, poll, answer, picks.contains(&answer.id), pending, ctx, cx)).collect(),
     };
     let key = |part: &str| SharedString::from(format!("poll-{}-{part}", message.id));
@@ -474,7 +484,7 @@ pub(super) fn poll_choice(message: &Message, poll: &Poll, answer: &PollAnswer, o
 }
 
 // An answer's result: its share as a bar behind it, the percentage at the end, and a check on yours.
-pub(super) fn poll_share(answer: &PollAnswer, share: u32, cx: &App) -> AnyElement {
+pub(super) fn poll_share(message: &Message, answer: &PollAnswer, share: u32, ctx: &RowContext, cx: &App) -> AnyElement {
     let strong = palette::strong(cx);
     let bar = if answer.me { palette::accent_soft(cx) } else { strong.opacity(0.10) };
     // lint-allow(custom-badge): ui::Badge is a small solid label; this is a result row with its share drawn as a fill behind the text
@@ -494,6 +504,7 @@ pub(super) fn poll_share(answer: &PollAnswer, share: u32, cx: &App) -> AnyElemen
         .children(answer.emoji.as_ref().map(|e| div().flex_none().child(crate::menu::emoji_face(e, 20.))))
         .child(div().flex_1().min_w_0().child(answer.text.clone()))
         .when(answer.me, |d| d.child(Icon::new(Glyph::CheckCircle).size(ui::ICON_LG).flex_none().text_color(palette::accent_ink(cx))))
+        .child(crate::poll::votes_chip(message, answer, ctx.this.clone(), cx))
         .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(strong).child(format!("{share}%")))
         .into_any_element()
 }

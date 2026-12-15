@@ -24,6 +24,15 @@ const HIDE_LEGACY_USERNAME: u64 = 22;
 // in all servers), ON_FOR_LARGE_GUILDS 1 (only servers of 200 or fewer), ON 2 (no servers).
 // Not verified: which of this and default_guilds_activity_restricted_v2 (29) Discord's select writes today.
 const DEFAULT_GUILDS_ACTIVITY_RESTRICTED: u64 = 14;
+// PreloadedUserSettings.guilds, an AllGuildSettings: a map (field 1) from fixed64 server id, "0" for the global
+// entry, to GuildSettings, whose join_sound (6) is a CustomCallSound: sound_id (1) and guild_id (2), both fixed64.
+const GUILDS: u64 = 3;
+const GUILD_ENTRIES: u64 = 1;
+const ENTRY_KEY: u64 = 1;
+const ENTRY_VALUE: u64 = 2;
+const JOIN_SOUND: u64 = 6;
+const SOUND_ID: u64 = 1;
+const SOUND_GUILD_ID: u64 = 2;
 
 // DmSpamFilterV2: DEFAULT_UNSET 0, DISABLED 1, NON_FRIENDS 2, FRIENDS_AND_NON_FRIENDS 3.
 pub const SPAM_FILTER_NON_FRIENDS: u8 = 2;
@@ -32,6 +41,7 @@ pub const SPAM_FILTER_NON_FRIENDS: u8 = 2;
 enum Field<'a> {
     Varint(u64),
     Bytes(&'a [u8]),
+    Fixed64(u64),
     Fixed,
 }
 
@@ -58,6 +68,7 @@ impl AccountSettings {
         if let Some(Field::Varint(level)) = find(&bytes, &[PRIVACY, DEFAULT_GUILDS_ACTIVITY_RESTRICTED]) {
             self.default_guilds_activity_restricted = level.min(2) as u8;
         }
+        self.join_sound = global_join_sound(&bytes);
     }
 }
 
@@ -82,6 +93,37 @@ pub fn hide_legacy_username(hide: bool) -> String {
 
 pub fn guild_activity_default(level: u8) -> String {
     STANDARD.encode(message(PRIVACY, &varint_field(DEFAULT_GUILDS_ACTIVITY_RESTRICTED, level.min(2).into())))
+}
+
+// The entrance sound set for every server: the "0" entry of the guilds map. A sound id of 0 is how it is cleared.
+// Not verified: that Discord's server reads an all-zero CustomCallSound as no sound, which is all a partial write
+// can say (it can't drop a field).
+fn global_join_sound(bytes: &[u8]) -> Option<(String, String)> {
+    let entries = fields(bytes).filter(|(n, _)| *n == GUILDS).filter_map(|(_, f)| bytes_of(f)).flat_map(fields).filter(|(n, _)| *n == GUILD_ENTRIES).filter_map(|(_, f)| bytes_of(f));
+    entries
+        .filter(|entry| find(entry, &[ENTRY_KEY]) == Some(Field::Fixed64(0)))
+        .filter_map(|entry| {
+            let Some(Field::Fixed64(sound)) = find(entry, &[ENTRY_VALUE, JOIN_SOUND, SOUND_ID]) else { return None };
+            let Some(Field::Fixed64(guild)) = find(entry, &[ENTRY_VALUE, JOIN_SOUND, SOUND_GUILD_ID]) else { return None };
+            (sound != 0).then(|| (sound.to_string(), guild.to_string()))
+        })
+        .last()
+}
+
+fn bytes_of(field: Field<'_>) -> Option<&[u8]> {
+    match field {
+        Field::Bytes(bytes) => Some(bytes),
+        _ => None,
+    }
+}
+
+// Writes the global entrance sound: (sound id, its server) or, for none, the zeroed sound.
+pub fn join_sound(sound: Option<(&str, &str)>) -> String {
+    let id = |v: &str| v.parse::<u64>().unwrap_or(0);
+    let (sound_id, guild_id) = sound.map_or((0, 0), |(s, g)| (id(s), id(g)));
+    let custom = [fixed64_field(SOUND_ID, sound_id), fixed64_field(SOUND_GUILD_ID, guild_id)].concat();
+    let entry = [fixed64_field(ENTRY_KEY, 0), message(ENTRY_VALUE, &message(JOIN_SOUND, &custom))].concat();
+    STANDARD.encode(message(GUILDS, &message(GUILD_ENTRIES, &entry)))
 }
 
 // The field at `path`, nested messages first. A repeated message merges, so the last value found wins.
@@ -110,8 +152,9 @@ fn fields(mut bytes: &[u8]) -> impl Iterator<Item = (u64, Field<'_>)> {
                 Field::Bytes(value)
             }
             1 => {
-                bytes = bytes.get(8..)?;
-                Field::Fixed
+                let (value, rest) = bytes.split_first_chunk::<8>()?;
+                bytes = rest;
+                Field::Fixed64(u64::from_le_bytes(*value))
             }
             5 => {
                 bytes = bytes.get(4..)?;
@@ -148,6 +191,13 @@ fn varint_field(number: u64, value: u64) -> Vec<u8> {
     let mut out = Vec::new();
     put_varint(&mut out, number << 3);
     put_varint(&mut out, value);
+    out
+}
+
+fn fixed64_field(number: u64, value: u64) -> Vec<u8> {
+    let mut out = Vec::new();
+    put_varint(&mut out, (number << 3) | 1);
+    out.extend_from_slice(&value.to_le_bytes());
     out
 }
 
@@ -194,6 +244,27 @@ mod tests {
         assert!(!read(&hide_legacy_username(false)).hide_legacy_username);
         // notifications (7) { notify_friends_on_go_live (2) { value (1) = true } }
         assert_eq!(STANDARD.decode(notify_friends_on_go_live(true)).unwrap(), [0x3a, 4, 0x12, 2, 0x08, 1]);
+    }
+
+    #[test]
+    fn the_entrance_sound_round_trips_and_clears() {
+        // guilds (3) { entries (1) { key (1) = fixed64 0, value (2) { join_sound (6) { sound_id (1), guild_id (2) } } } }
+        let set = STANDARD.decode(join_sound(Some(("12", "0")))).unwrap();
+        assert_eq!(&set[..4], [0x1a, 33, 0x0a, 31], "{set:?}");
+        assert_eq!(read(&join_sound(Some(("1100", "9")))).join_sound, Some(("1100".into(), "9".into())));
+        assert_eq!(read(&join_sound(None)).join_sound, None, "the zeroed sound is no sound");
+        assert_eq!(read(&spam_filter(1)).join_sound, None);
+    }
+
+    #[test]
+    fn only_the_global_entry_sets_the_entrance_sound() {
+        let elsewhere = |guild: u64| {
+            let custom = [fixed64_field(SOUND_ID, 5), fixed64_field(SOUND_GUILD_ID, 0)].concat();
+            let entry = [fixed64_field(ENTRY_KEY, guild), message(ENTRY_VALUE, &message(JOIN_SOUND, &custom))].concat();
+            STANDARD.encode(message(GUILDS, &message(GUILD_ENTRIES, &entry)))
+        };
+        assert_eq!(read(&elsewhere(77)).join_sound, None);
+        assert_eq!(read(&elsewhere(0)).join_sound, Some(("5".into(), "0".into())));
     }
 
     #[test]

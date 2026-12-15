@@ -23,6 +23,8 @@ use crate::{
     ui::{self, Notice, Squircle},
 };
 
+mod forum;
+mod member_picker;
 mod pages;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -164,6 +166,7 @@ pub fn patch_body(before: &Channel, draft: &Draft) -> Map<String, Value> {
     if new.archive_after != old.archive_after {
         body.insert("default_auto_archive_duration".into(), json!(new.archive_after));
     }
+    forum::patch(before.raw_type, old, new, &mut body);
     body
 }
 
@@ -186,7 +189,7 @@ const TARGET_LIST_WIDTH: f32 = 200.;
 const EXPIRES_WIDTH: f32 = 90.;
 
 // Discord client's slowmode stops; the API takes 0-21600 seconds.
-const SLOWMODE: [(u32, &str); 14] = [
+pub(crate) const SLOWMODE: [(u32, &str); 14] = [
     (0, "Off"),
     (5, "5 seconds"),
     (10, "10 seconds"),
@@ -296,6 +299,8 @@ pub struct ChannelSettings {
     regions: Vec<(String, String)>,
     scroll: ScrollHandle,
     search: Entity<InputState>,
+    forum: forum::ForumUi,
+    members: member_picker::MemberPicker,
 }
 
 // Demo scenes: a page, and made-up invites, webhooks and regions in place of Discord's.
@@ -381,6 +386,8 @@ impl Waffle {
             regions: Vec::new(),
             scroll: ScrollHandle::new(),
             search,
+            forum: forum::ForumUi::new(&channel.props, window, cx),
+            members: member_picker::MemberPicker::new(window, cx),
         });
         self.menu = None;
         self.load_channel_lists(&channel, cx);

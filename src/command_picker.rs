@@ -41,6 +41,7 @@ mod autocomplete;
 mod render;
 mod boxes;
 mod listing;
+mod launcher;
 
 pub(crate) use self::{autocomplete::now_ms, boxes::{END_CHIP, OPTION_GAP}, render::{RailTint, rail_slot}};
 use self::{autocomplete::*, listing::*};

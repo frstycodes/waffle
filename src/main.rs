@@ -57,6 +57,8 @@ mod dm_call;
 mod dm_start;
 mod announcements;
 mod chat;
+mod age_gate;
+mod reminders;
 mod chat_guard;
 mod composer_emoji;
 #[cfg(debug_assertions)]
@@ -169,7 +171,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use discord::{Channel, ChannelKind, Client, Emoji, Event, Folder, Gif, Guild, ListItem, ListOp, Message, ReadState, Relationship, SendState, User};
+use discord::{Channel, ChannelKind, Client, Emoji, Event, Folder, Guild, ListItem, ListOp, Message, ReadState, Relationship, SendState, User};
 use futures::StreamExt;
 use gpui_kit::{
     AppContext, Bounds, Context, Entity, FocusHandle, Hsla, RenderImage, ListAlignment, ListOffset, ListState, SharedString, Task, TitlebarOptions, Window, WindowBounds,
@@ -274,7 +276,7 @@ struct Feed {
 enum RightPanel {
     Members,
     Pins,
-    Threads,
+    Threads(Box<panel::ThreadsBrowser>),
     Thread(Box<panel::ThreadPane>),
     Search(Box<search_results::Results>),
     ModView(Box<mod_view::ModView>),
@@ -305,6 +307,8 @@ enum SuggestLead {
     Emoji(discord::Emoji),
     // A built-in command (/tts): its glyph.
     Command(icons::Glyph),
+    // The emoji you can't send without Nitro, as one row after the others; it can't be chosen.
+    Upsell(Vec<discord::Emoji>),
 }
 
 struct Autocomplete {
@@ -413,6 +417,8 @@ pub(crate) struct Watching {
     // end it on stop, since leaving a stream and ending one are the same gateway op.
     watch: Option<voice::StreamWatch>,
     pub(crate) state: WatchState,
+    // Zoom and pan in its tile.
+    pub(crate) zoom: call::Zoom,
     // Reconnects in a row without a frame in between, which stretch the wait before the next.
     rejoins: u8,
 }
@@ -445,7 +451,7 @@ const LIVE_LAPSE: Duration = Duration::from_secs(180);
 impl Watching {
     pub(crate) fn new(streamer_id: String, frame: Option<Arc<RenderImage>>, watch: Option<voice::StreamWatch>) -> Self {
         let state = if watch.is_some() { WatchState::Connecting(Some(Instant::now())) } else { WatchState::Active };
-        Self { streamer_id, frame, arrivals: Default::default(), watch, state, rejoins: 0 }
+        Self { streamer_id, frame, arrivals: Default::default(), watch, state, rejoins: 0, zoom: Default::default() }
     }
 
     fn ended(&self) -> bool {
@@ -770,8 +776,8 @@ pub struct Waffle {
     join: joining::Join,
     // A server page open in the content column instead of a channel (Server Guide, Channels & Roles).
     guild_page: Option<joining::GuildPage>,
-    // The GIF picker: None closed, Some(None) loading, Some(Some(..)) results.
-    gif_picker: Option<Option<Result<Vec<Gif>, SharedString>>>,
+    // The GIF picker: None closed.
+    gif_picker: Option<overlays::GifPicker>,
     // Which tab the GIF picker shows; stickers share its frame.
     picker_tab: stickers::PickerTab,
     sticker_packs: Option<Result<Vec<discord::StickerPack>, SharedString>>,
@@ -802,6 +808,8 @@ pub struct Waffle {
     last_call: Option<VoiceNotice>,
     // Our gateway session, to tell our voice state apart from another client's.
     gateway_session: String,
+    // Which of the account's signed-in sessions this app is (Settings › Devices lists it first).
+    auth_session_hash: String,
     // The call connecting now replaced one in the same server (our pick or a moderator's move):
     // it ended that one without a disconnect, and connecting sounds as a move.
     call_switched: bool,
@@ -849,6 +857,8 @@ pub struct Waffle {
     // The floating composer's height, measured as it paints; the feed keeps that much room at its foot.
     composer_height: Rc<std::cell::Cell<f32>>,
     guard: chat_guard::GuardClock,
+    age_gate: age_gate::AgeGate,
+    reminders: reminders::Reminders,
     // The header pin button's centre, where Pinned Messages opens from wherever it's asked for.
     pins_list: ListState,
     pins_page: navigation::PinsPage,

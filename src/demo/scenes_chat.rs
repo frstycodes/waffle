@@ -237,6 +237,13 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         "chat-solo" => waffle.panel_open = false,
         // A thread open beside its channel, in its own frame.
         "thread-panel" => waffle.open_thread_panel(super::scenes_people::demo_thread(), window, cx),
+        "thread-edit" => waffle.open_edit_thread(super::scenes_people::demo_thread(), window, cx),
+        "thread-create" => {
+            if let Some(channel) = waffle.channel.clone() {
+                waffle.open_create_thread(channel, window, cx);
+            }
+        }
+        "threads-browser" => waffle.open_threads_panel(cx),
         "settings-accessibility" => waffle.open_settings(crate::settings::Page::Accessibility, window, cx),
         // The nav scrolled up under its header strip, where the traffic lights sit.
         "appearance-scrolled" => {

@@ -92,13 +92,14 @@ pub(super) fn ready(me: User) -> Ready {
     Ready {
         developer_mode: true,
         account_settings: crate::discord::AccountSettings { developer_mode: true, ..Default::default() },
-        my_account: crate::discord::MyAccount { username: "kiwi.dev".into(), global_name: Some("kiwi".into()), banner: None, premium: false, premium_type: 0 },
+        my_account: crate::discord::MyAccount { username: "kiwi.dev".into(), global_name: Some("kiwi".into()), banner: None, premium: false, premium_type: 0, nsfw_allowed: None },
         guild_settings: Vec::new(),
         ignored: Vec::new(),
         me,
         status: Presence_::Dnd,
         custom_status: None,
         session_id: String::new(),
+        auth_session_hash: "this".into(),
         guilds: vec![
             {
                 let mut g = guild("1", "Night Owls", channels, lounge_states);
