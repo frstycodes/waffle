@@ -151,6 +151,7 @@ impl Waffle {
                 self.my_status = ready.status;
                 self.remember_account(&ready.me);
                 self.gateway_session = ready.session_id.clone();
+                self.auth_session_hash = ready.auth_session_hash.clone();
                 self.fetch_saved_ids(cx);
                 self.load_reaction_frecency(cx);
                 self.me = Some(ready.me);

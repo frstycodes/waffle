@@ -235,6 +235,7 @@ impl Waffle {
         let always_preview = self.switch_row(SwitchRow { id: "set-always-preview-video", title: "Always preview video", detail: Some("Shows your camera before it turns on in a call"), on: prefs.always_preview_video, enabled: true, field: |p| &mut p.always_preview_video }, false, window, cx);
         out.push(Section::with_anchor("Camera", ui::settings_group("Camera", cx).child(card_pad(cx).child(camera)).child(ui::Card::new(cx).child(always_preview))));
         out.push(Section::with_anchor("Sounds", self.sounds_group(window, cx)));
+        out.push(self.entrance_group(cx));
         out.push(Section::with_anchor("Advanced", ui::settings_group("Advanced", cx).child(ui::Card::new(cx).child(self.reset_row(cx)))));
         out
     }
@@ -791,6 +792,10 @@ impl Waffle {
         if select == Select::JoinActivity {
             return self.set_join_activity_default(id.parse().unwrap_or(0), cx);
         }
+        if select == Select::EntranceSound {
+            let guild = self.soundboard.entrance_choices().into_iter().find(|s| s.id == id).map(|s| s.guild_id);
+            return self.set_entrance_sound(guild.map(|g| (id.to_owned(), g)), cx);
+        }
         if matches!(select, Select::UiFont | Select::MonoFont) {
             self.update_prefs(cx, |p| match select {
                 Select::UiFont => p.ui_font = id.to_owned(),
@@ -809,7 +814,7 @@ impl Waffle {
                     bind.action = action;
                 }
             }
-            Select::UiFont | Select::MonoFont | Select::JoinActivity => {}
+            Select::UiFont | Select::MonoFont | Select::JoinActivity | Select::EntranceSound => {}
         });
         if select == Select::Camera && self.settings.as_ref().is_some_and(|s| s.camera_test.is_some()) {
             self.test_camera(cx);

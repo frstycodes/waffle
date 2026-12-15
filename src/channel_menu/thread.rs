@@ -39,6 +39,8 @@ impl Waffle {
             .entry());
         }
         if manage || (owner && !meta.locked) {
+            let edit = thread.clone();
+            out.push(item("Edit Thread", move |this, window, cx| this.open_edit_thread(edit.clone(), window, cx)).icon(Glyph::Pen).entry());
             let (id, archived) = (thread.id.clone(), meta.archived);
             out.push(item(if archived { "Open thread" } else { "Close thread" }, move |this, _, cx| {
                 this.channel_optimistic(&id, Method::PATCH, json!({ "archived": !archived }), move |c| {
@@ -57,6 +59,16 @@ impl Waffle {
                     }
                 }, cx)
             }).icon(Glyph::HashtagLock).entry());
+        }
+        if thread.raw_type == 12 && (manage || owner) {
+            let (id, invitable) = (thread.id.clone(), meta.invitable);
+            out.push(item("Anyone can invite", move |this, _, cx| {
+                this.channel_optimistic(&id, Method::PATCH, json!({ "invitable": !invitable }), move |c| {
+                    if let Some(meta) = c.thread.as_mut() {
+                        meta.invitable = !invitable;
+                    }
+                }, cx)
+            }).checked(invitable).entry());
         }
         let link = format!("https://discord.com/channels/{guild_id}/{}", thread.id);
         out.push(item("Copy link", move |this, _, cx| this.copy_text(link.clone(), cx)).icon(Glyph::Link).entry());

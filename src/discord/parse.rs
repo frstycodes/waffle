@@ -7,6 +7,7 @@ pub(super) fn parse_ready(d: &Value) -> Ready {
         status: Status::parse(d["user_settings"]["status"].as_str().unwrap_or("online")),
         custom_status: CustomStatus::parse(&d["user_settings"]["custom_status"], chrono::Utc::now()),
         session_id: d["session_id"].as_str().unwrap_or_default().to_owned(),
+        auth_session_hash: d["auth_session_id_hash"].as_str().unwrap_or_default().to_owned(),
         guilds: d["guilds"]
             .as_array()
             .into_iter()
@@ -177,6 +178,8 @@ pub(crate) fn parse_channel(c: &Value, guild_id: &str) -> Option<Channel> {
         flags: c["member"]["flags"].as_u64().unwrap_or(0),
         applied_tags: strings(&c["applied_tags"]),
         pinned: c["flags"].as_u64().unwrap_or(0) & 2 != 0,
+        archive_after: meta["auto_archive_duration"].as_u64().unwrap_or(0) as u32,
+        invitable: meta["invitable"].as_bool().unwrap_or(true),
     });
     let overwrites: Vec<Overwrite> = c["permission_overwrites"]
         .as_array()

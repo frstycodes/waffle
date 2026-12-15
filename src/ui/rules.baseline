@@ -31,7 +31,7 @@ src/mod_view.rs	render-scan	1
 src/notification_settings.rs	render-scan	1
 src/profile.rs	render-scan	2
 src/profile/actions.rs	render-scan	1
-src/profile/popovers.rs	render-scan	2
+src/profile/popovers.rs	render-scan	1
 src/role_popout.rs	render-scan	1
 src/server_settings/demo.rs	waffle-notify	1
 src/server_settings/lists.rs	waffle-notify	1

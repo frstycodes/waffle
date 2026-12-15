@@ -321,8 +321,8 @@ impl Waffle {
             .entry(),
         );
         entries.push(Entry::Separator);
-        let (fid, name) = (folder_id.clone(), folder.name.clone().unwrap_or_default());
-        entries.push(item("Folder settings", move |this, window, cx| this.rename_folder(fid.clone(), name.clone(), window, cx)).icon(Glyph::Settings).entry());
+        let fid = folder_id.clone();
+        entries.push(item("Folder settings", move |this, window, cx| this.open_folder_settings(fid.clone(), window, cx)).icon(Glyph::Settings).entry());
         if !self.open_folders.is_empty() {
             entries.push(item("Close all folders", |this, _, cx| {
                 this.open_folders.clear();
@@ -332,19 +332,5 @@ impl Waffle {
             .entry());
         }
         entries
-    }
-
-    // ponytail: Discord's Folder Settings also picks a colour; this renames only.
-    pub(super) fn rename_folder(&mut self, folder_id: String, current: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.prompt("Folder settings", "Folder name", &current, "Done", move |this, name, _, cx| {
-            if let Some(folder) = this.folders.iter_mut().find(|f| f.id == folder_id) {
-                folder.name = (!name.trim().is_empty()).then(|| name.trim().to_owned());
-            }
-            let folders = this.folders.clone();
-            if let Some(client) = this.client.clone() {
-                crate::discord::runtime().spawn(async move { client.set_guild_folders(folders).await });
-            }
-            this.redraw(Column::Nav, cx);
-        }, window, cx);
     }
 }
