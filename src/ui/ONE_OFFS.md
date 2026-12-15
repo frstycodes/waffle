@@ -136,6 +136,9 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/channel_settings/pages.rs` — the dialog is built by render_root, not by a column
 - `src/channel_settings/pages.rs` — the dialog is built by render_root, not by a column
 - `src/chat.rs` — reading a channel clears its unread bar here and its dot in the nav column
+- `src/clip_dialog.rs` — the dialog is drawn by the dialogs view, which closing one swaps out
+- `src/clip_dialog.rs` — the dialog is drawn by the dialogs view, which closing one swaps out
+- `src/clip_dialog.rs` — the dialog is drawn by the dialogs view, which opening one swaps in
 - `src/command_picker/typing.rs` — clears the draft the channel list marks and adds the pending message to the feed
 - `src/components.rs` — a message's price tag draws in the feed, the thread panel and the pins popover
 - `src/components.rs` — a message's select draws in the feed, the thread panel and the pins popover
@@ -723,6 +726,7 @@ _A scrolling list that builds every row: list/uniform_list with a ListState draw
 - `src/game_overlay/widgets.rs` — a voice channel's people, a few dozen at most
 - `src/game_overlay/widgets.rs` — the call chat's last lines, CHAT_LINES (30) at most
 - `src/overlays/emoji.rs` — the Unicode groups hold under 2,000 emoji and a server adds a few hundred at most.
+- `src/p2p/seeders.rs` — the people in one transfer, a few dozen at most
 - `src/panel/browser.rs` — a name search's hits, which Discord answers a page at a time, a few dozen at most.
 - `src/panel/browser.rs` — one channel's threads: its active ones (Discord caps a server at a thousand, few channels near it) and the archived pages loaded so far, a few hundred at most.
 - `src/poll.rs` — one page of voters, 100 at most, shown ten at a time
@@ -740,6 +744,7 @@ _Work on the render path runs on every redraw: sort, parse, read files or build 
 - `src/design_system.rs` — sorts the current page's handful of frames (a dozen at most)
 - `src/gif.rs` — made once per place a GIF is drawn, then taken from TILES
 - `src/joining/browse.rs` — sorts one server's onboarding questions, a dozen at most
+- `src/p2p/app.rs` — a few hundred bytes of base64 per link, only in messages that carry one
 - `src/part.rs` — made once, on the column's first draw (get_or_insert_with), then kept.
 - `src/part.rs` — made once, on the first draw (get_or_insert_with), then kept.
 - `src/part.rs` — made once, on the first draw (get_or_insert_with), then kept.
@@ -753,6 +758,7 @@ _Work on the render path runs on every redraw: sort, parse, read files or build 
 - `src/settings.rs` — one page's groups, a dozen at most
 - `src/settings/access.rs` — a person's authorized apps, a few dozen at most
 - `src/settings/access.rs` — a person's signed-in devices, a few dozen at most
+- `src/settings/p2p.rs` — a stat per cached file, a few dozen at most, while this page is open
 - `src/ui/looping.rs` — made once per place (or when a place changes what it loops), then taken from PLACES
 - `src/video.rs` — built once per attachment, then every later render takes it from the map above
 
@@ -760,6 +766,8 @@ _Work on the render path runs on every redraw: sort, parse, read files or build 
 
 _Blocking I/O on the UI thread stalls every frame: move it into cx.background_spawn (or the background executor) and send the result back._
 
+- `src/demo/scenes_files.rs` — fixture file written while the demo scene builds the window, before its first frame
+- `src/demo/scenes_files.rs` — fixture file written while the demo scene builds the window, before its first frame
 - `src/demo/scenes_files.rs` — fixture file written while the demo scene builds the window, before its first frame
 - `src/demo/scenes_files.rs` — fixture file written while the demo scene builds the window, before its first frame
 - `src/demo/scenes_files.rs` — fixture file written while the demo scene builds the window, before its first frame
@@ -783,6 +791,7 @@ _A notify in a pointer-move, hover or scroll handler, or a timer loop, runs doze
 _A scan of every server, channel or DM on the render path runs on every redraw, once per row in a list: look it up through a map keyed by id, or derive it when its inputs change and keep it in state (CLAUDE.md, Rendering)._
 
 - `src/server_settings/automod_rule.rs` — one lookup of the open server per redraw, only while a rule's editor is open
+- `src/settings/p2p.rs` — the groups someone chose by hand, looked up only while this page is open
 
 ## endless-animation
 
@@ -878,6 +887,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/channel_settings/member_picker.rs` — the subscription ends with the input entity it watches
 - `src/channel_settings/member_picker.rs` — two timers that end on their own, holding only a WeakEntity
 - `src/chat_guard.rs` — the loop ends itself when tick_slowmode says the countdowns are done, or when the app is gone
+- `src/clip_dialog.rs` — one read of the video, then it ends; a closed dialog drops the result
 - `src/command_picker.rs` — one index fetch: ends when the request returns, or when Waffle is dropped
 - `src/command_picker.rs` — one sync: ends when the request returns, or when Waffle is dropped
 - `src/command_picker/autocomplete.rs` — a one-shot interact call holding a WeakEntity; it ends when the request returns
@@ -992,6 +1002,9 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/overlays/gifs.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
 - `src/overlays/gifs.rs` — a one-shot search that ends when the request returns, holding a WeakEntity
 - `src/overlays/read.rs` — ends when Discord answers the delete, and holds only a WeakEntity.
+- `src/p2p/transfer.rs` — one decrypt, then it ends
+- `src/p2p/transfer.rs` — one encryption and one post, then it ends
+- `src/p2p/transfer.rs` — one join, then it ends; the entity it updates may be gone
 - `src/panel/browser.rs` — ends when Discord answers the one request, and holds only a weak handle
 - `src/panel/browser.rs` — ends when Discord answers the one request, and holds only a weak handle
 - `src/poll.rs` — one page fetch: ends when the request returns, or when Waffle is dropped
@@ -1033,6 +1046,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/sending.rs` — one thumbnail job, then it ends
 - `src/sending.rs` — settle runs inside that task, so it ends itself
 - `src/sending.rs` — the progress loop stops itself once the upload settles or fails
+- `src/sending/fitting.rs` — one compression, then it ends; a file removed meanwhile is just not found
+- `src/sending/fitting.rs` — the progress loop stops once its file is no longer compressing
 - `src/sending/reacting.rs` — one reaction request, then it ends
 - `src/server_settings/automod_rule.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it; the subscription ends when the input entity it watches is dropped with the editor
 - `src/server_settings/lists.rs` — the subscription ends when the input entity it watches is dropped with the settings state
@@ -1163,6 +1178,8 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/members.rs` — one per member Discord has sent this session, as when it lived on Waffle
 - `src/members.rs` — one per member Discord has sent this session, as when it lived on Waffle
 - `src/members.rs` — one per server opened this session
+- `src/p2p/auto.rs` — people the user adds by hand, one at a time, and removes the same way
+- `src/p2p/transfer.rs` — one per Waffle P2P link drawn this session; each holds a few hundred bytes until a download starts
 - `src/panel/browser.rs` — a page of 25 per press of Show more, and the whole browser drops when the panel shows anything else.
 - `src/panel/browser.rs` — one message per listed thread, dropped with the browser.
 - `src/presences.rs` — one per user Discord has told us about this session, as when it lived on Waffle

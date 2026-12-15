@@ -70,6 +70,7 @@ pub const MONO_FONT: &str = "Roboto Mono";
 #[serde(default)]
 pub struct Prefs {
     pub theme: ThemePref,
+    pub p2p: crate::p2p::app::P2pPrefs,
     // macOS's Liquid Glass behind the sidebar, where the system has it.
     pub native_sidebar: bool,
     // Windows 11's backdrop behind the chrome: Mica, Mica Alt or none.
@@ -237,6 +238,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             theme: ThemePref::System,
+            p2p: Default::default(),
             native_sidebar: true,
             backdrop: crate::material::Backdrop::Mica,
             ui_font: UI_FONT.into(),

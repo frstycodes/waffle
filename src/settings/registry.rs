@@ -235,6 +235,9 @@ pub static SETTINGS: &[Setting] = &[
     // Keybinds
     s("keybinds", Keybinds, "Your keybinds", "Your keybinds", Some("Shortcuts that work while another app is in front"), &["shortcut", "hotkey", "global", "push to talk key"], Custom),
     s("default-keybinds", Keybinds, "Default keybinds", "Default keybinds", None, &["shortcut", "hotkey", "keyboard"], Custom),
+    // Waffle P2P
+    s("p2p-auto", WaffleP2p, "Auto-download", "Auto-download", Some("Fetch Waffle P2P files before you open them, from the people you choose"), &["p2p", "peer", "auto download", "big files", "large files"], Custom),
+    s("p2p-cache", WaffleP2p, "Cache", "Cache", Some("How much space Waffle P2P files may take, and Clear Cache"), &["p2p", "cache", "storage", "disk", "space", "clear"], Custom),
     // Advanced
     s("developer-mode", Advanced, "Developer", "Developer mode", Some("Adds Copy ID to the menus of servers, channels, people and messages"), &["copy id", "developer", "debug", "ids"], Switch(Toggle::DeveloperMode)),
     s("show-fps", Advanced, "Developer", "Show framerate counter", Some("A readout of how many frames the app draws each second; it keeps the window drawing while it is on."), &["fps", "frame rate", "framerate", "performance", "debug", "counter"], Switch(Toggle::ShowFps)),
@@ -328,7 +331,7 @@ fn word_score<P: Scope>(setting: &Setting<P>, word: &str) -> Option<u32> {
 mod tests {
     use super::*;
 
-    const ALL: [Page; 16] = [Account, Profiles, ContentSocial, AuthorizedApps, Devices, Appearance, Accessibility, VoiceVideo, Chat, Notifications, Keybinds, Advanced, Updates, ActivityPrivacy, GameOverlay, Experiments];
+    const ALL: [Page; 17] = [Account, Profiles, ContentSocial, AuthorizedApps, Devices, Appearance, Accessibility, VoiceVideo, Chat, Notifications, Keybinds, WaffleP2p, Advanced, Updates, ActivityPrivacy, GameOverlay, Experiments];
 
     #[test]
     fn ids_and_rows_are_unique() {

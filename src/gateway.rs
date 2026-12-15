@@ -157,6 +157,7 @@ impl Waffle {
                 self.age_gate = crate::age_gate::AgeGate::load(&ready.me.id);
                 self.load_reaction_frecency(cx);
                 self.me = Some(ready.me);
+                self.p2p_restore(cx);
                 self.custom_status = ready.custom_status;
                 self.expire_custom_status_later(cx);
                 // The identify went out with no activities; a game running or a track playing goes back in.

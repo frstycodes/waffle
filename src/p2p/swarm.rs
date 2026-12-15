@@ -1,0 +1,354 @@
+// One shared file on this computer: its encrypted pieces on disk, which ones are here, who else has which, and
+// which to fetch next.
+use std::{
+    collections::{HashMap, HashSet},
+    fs::File,
+    path::Path,
+    sync::{Arc, Mutex, MutexGuard},
+};
+
+use sha2::{Digest, Sha256};
+use tokio::sync::{Notify, broadcast};
+
+use iroh::EndpointId;
+
+use super::crypt::{self, CHUNK, TAG, root_of};
+
+const SEALED: u64 = (CHUNK + TAG) as u64;
+// How far past the playhead pieces are fetched in order, before rarest-first takes over: 4 MiB of video.
+const STREAM_AHEAD: u32 = 64;
+
+pub type PeerKey = u64;
+
+pub struct Share {
+    pub root: [u8; 32],
+    pub key: [u8; 32],
+    pub size: u64,
+    pub count: u32,
+    // The sender as the link names them: who they are on Discord and their endpoint's public key.
+    pub sender: (String, EndpointId),
+    file: File,
+    state: Mutex<State>,
+    pub changed: Notify,
+    pub haves: broadcast::Sender<u32>,
+    // Where the piece list is saved once known, so a restart can resume.
+    hashes_path: Mutex<Option<std::path::PathBuf>>,
+    // Set once this side stops sharing it: every session on it ends.
+    stop: tokio::sync::watch::Sender<bool>,
+}
+
+#[derive(Default)]
+struct State {
+    have: Vec<bool>,
+    hashes: Option<Arc<Vec<[u8; 32]>>>,
+    inflight: HashSet<u32>,
+    // How many connected peers have each piece.
+    available: Vec<u16>,
+    playhead: Option<u32>,
+    peers: HashMap<PeerKey, Peer>,
+    next_peer: PeerKey,
+}
+
+pub struct Peer {
+    pub id: EndpointId,
+    pub user_id: String,
+    // True only when the connection's key matches the one in the link; any other user id is the peer's own claim.
+    pub is_sender: bool,
+    pub have: Vec<bool>,
+    pub pieces_from: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PeerSummary {
+    pub user_id: String,
+    pub is_sender: bool,
+    pub pieces_from: u32,
+}
+
+impl Share {
+    /// Ends every session on this file, now and later.
+    pub fn stop(&self) {
+        self.stop.send_replace(true);
+    }
+
+    /// Resolves once `stop` has been called.
+    pub async fn stopped(&self) {
+        let _ = self.stop.subscribe().wait_for(|s| *s).await;
+    }
+
+    /// Encrypts `plain` into `store` piece by piece and shares it from there.
+    pub fn seed(plain: &Path, store: &Path, key: [u8; 32], sender: (String, EndpointId)) -> anyhow::Result<Arc<Self>> {
+        use std::io::Read;
+        let size = std::fs::metadata(plain)?.len();
+        let count = crypt::piece_count(size) as u32;
+        let mut input = File::open(plain)?;
+        let file = File::options().read(true).write(true).create(true).truncate(true).open(store)?;
+        let mut hashes = Vec::with_capacity(count as usize);
+        let mut buf = vec![0u8; CHUNK];
+        for i in 0..count {
+            let len = plain_len(size, i);
+            input.read_exact(&mut buf[..len])?;
+            let sealed = crypt::seal(&key, i as u64, i + 1 == count, &buf[..len]);
+            write_at(&file, &sealed, i as u64 * SEALED)?;
+            hashes.push(Sha256::digest(&sealed).into());
+        }
+        let root = root_of(&hashes);
+        std::fs::write(hashes_path(store), hashes.concat())?;
+        let state = State { have: vec![true; count as usize], hashes: Some(Arc::new(hashes)), ..State::new(count) };
+        Ok(Self::new(root, key, size, sender, file, state))
+    }
+
+    /// A file to fetch, from what its link says. Picks up where an earlier run left off: whatever pieces are
+    /// already in `store` and match the saved piece list count as had.
+    pub fn join(root: [u8; 32], key: [u8; 32], size: u64, sender: (String, EndpointId), store: &Path) -> anyhow::Result<Arc<Self>> {
+        let file = File::options().read(true).write(true).create(true).truncate(false).open(store)?;
+        let share = Self::new(root, key, size, sender, file, State::new(crypt::piece_count(size) as u32));
+        *share.hashes_path.lock().unwrap_or_else(|p| p.into_inner()) = Some(hashes_path(store));
+        if let Ok(saved) = std::fs::read(hashes_path(store))
+            && share.accept_hashes(&saved)
+        {
+            share.recheck();
+        }
+        Ok(share)
+    }
+
+    // Marks every stored piece that still matches its hash as had. Reads the whole file once.
+    fn recheck(&self) {
+        let Some(hashes) = self.hashes() else { return };
+        let have: Vec<bool> = (0..self.count)
+            .map(|i| {
+                let mut buf = vec![0u8; plain_len(self.size, i) + TAG];
+                read_at(&self.file, &mut buf, i as u64 * SEALED).is_ok() && Sha256::digest(&buf)[..] == hashes[i as usize][..]
+            })
+            .collect();
+        self.state().have = have;
+    }
+
+    fn new(root: [u8; 32], key: [u8; 32], size: u64, sender: (String, EndpointId), file: File, state: State) -> Arc<Self> {
+        let count = state.have.len() as u32;
+        let (haves, _) = broadcast::channel(256);
+        Arc::new(Self { root, key, size, count, sender, file, state: Mutex::new(state), changed: Notify::new(), haves, hashes_path: Mutex::default(), stop: tokio::sync::watch::Sender::new(false) })
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn have(&self) -> Vec<bool> {
+        self.state().have.clone()
+    }
+
+    pub fn complete(&self) -> bool {
+        self.state().have.iter().all(|&h| h)
+    }
+
+    pub fn hashes(&self) -> Option<Arc<Vec<[u8; 32]>>> {
+        self.state().hashes.clone()
+    }
+
+    /// Takes the piece list a peer sent if it matches the link's root.
+    pub fn accept_hashes(&self, bytes: &[u8]) -> bool {
+        if bytes.len() != self.count as usize * 32 {
+            return false;
+        }
+        let hashes: Vec<[u8; 32]> = bytes.chunks(32).map(|h| h.try_into().expect("32-byte chunks")).collect();
+        if root_of(&hashes) != self.root {
+            return false;
+        }
+        if let Some(path) = &*self.hashes_path.lock().unwrap_or_else(|p| p.into_inner()) {
+            let _ = std::fs::write(path, bytes);
+        }
+        self.state().hashes = Some(Arc::new(hashes));
+        true
+    }
+
+    pub fn add_peer(&self, id: EndpointId, user_id: String, have: Vec<bool>) -> PeerKey {
+        let is_sender = user_id == self.sender.0 && id == self.sender.1;
+        let mut state = self.state();
+        for (count, &h) in state.available.iter_mut().zip(&have) {
+            *count += h as u16;
+        }
+        let key = state.next_peer;
+        state.next_peer += 1;
+        state.peers.insert(key, Peer { id, user_id, is_sender, have, pieces_from: 0 });
+        key
+    }
+
+    pub fn remove_peer(&self, peer: PeerKey) {
+        let mut state = self.state();
+        if let Some(gone) = state.peers.remove(&peer) {
+            for (count, &h) in state.available.iter_mut().zip(&gone.have) {
+                *count -= h as u16;
+            }
+        }
+        drop(state);
+        self.changed.notify_waiters();
+    }
+
+    pub fn peer_has(&self, peer: PeerKey, index: u32) {
+        let mut state = self.state();
+        let State { peers, available, .. } = &mut *state;
+        let Some(had) = peers.get_mut(&peer).and_then(|p| p.have.get_mut(index as usize)) else { return };
+        if !*had {
+            *had = true;
+            available[index as usize] += 1;
+        }
+        drop(state);
+        self.changed.notify_waiters();
+    }
+
+    pub fn connected_to(&self, id: EndpointId) -> bool {
+        self.state().peers.values().any(|p| p.id == id)
+    }
+
+    /// Peers to name to a newcomer.
+    pub fn known(&self) -> Vec<EndpointId> {
+        self.state().peers.values().map(|p| p.id).collect()
+    }
+
+    pub fn peers(&self) -> Vec<PeerSummary> {
+        self.state().peers.values().map(|p| PeerSummary { user_id: p.user_id.clone(), is_sender: p.is_sender, pieces_from: p.pieces_from }).collect()
+    }
+
+    /// The next piece to ask `peer` for, marked in flight. None when it has nothing this side still needs.
+    pub fn pick(&self, peer: PeerKey) -> Option<u32> {
+        let mut state = self.state();
+        let theirs = &state.peers.get(&peer)?.have;
+        let wanted = |i: usize| !state.have[i] && theirs[i] && !state.inflight.contains(&(i as u32));
+        let ahead = state.playhead.map(|p| p..(p + STREAM_AHEAD).min(self.count)).into_iter().flatten();
+        // ponytail: O(pieces) scan per pick, O(n²) over a download (~1.4e9 cheap steps for 2.4 GB); keep a
+        // rarity-bucketed set if profiling shows it.
+        let pick = ahead.map(|i| i as usize).find(|&i| wanted(i)).or_else(|| (0..self.count as usize).filter(|&i| wanted(i)).min_by_key(|&i| state.available[i]))?;
+        state.inflight.insert(pick as u32);
+        Some(pick as u32)
+    }
+
+    pub fn abandon(&self, index: u32) {
+        self.state().inflight.remove(&index);
+        self.changed.notify_waiters();
+    }
+
+    /// Stores a piece from `peer` if it hashes to what the piece list says.
+    pub fn store(&self, peer: PeerKey, index: u32, sealed: &[u8]) -> anyhow::Result<()> {
+        let hashes = self.hashes().ok_or_else(|| anyhow::anyhow!("no piece list yet"))?;
+        let fits = hashes.get(index as usize).is_some_and(|h| h[..] == Sha256::digest(sealed)[..]);
+        if !fits {
+            self.abandon(index);
+            anyhow::bail!("piece {index} doesn't match the piece list");
+        }
+        write_at(&self.file, sealed, index as u64 * SEALED)?;
+        let mut state = self.state();
+        state.inflight.remove(&index);
+        state.have[index as usize] = true;
+        if let Some(p) = state.peers.get_mut(&peer) {
+            p.pieces_from += 1;
+        }
+        drop(state);
+        let _ = self.haves.send(index);
+        self.changed.notify_waiters();
+        Ok(())
+    }
+
+    /// A sealed piece this side has, for a peer that asked.
+    pub fn sealed(&self, index: u32) -> Option<Vec<u8>> {
+        if !*self.state().have.get(index as usize)? {
+            return None;
+        }
+        let mut buf = vec![0u8; plain_len(self.size, index) + TAG];
+        read_at(&self.file, &mut buf, index as u64 * SEALED).ok()?;
+        Some(buf)
+    }
+
+    /// The plain bytes of piece `index`, fetched first if they aren't here yet: how a player reads ahead of the
+    /// download. GAP: the video player doesn't read through this yet, so a Waffle P2P video plays once saved.
+    #[cfg(test)]
+    pub async fn read_plain(&self, index: u32) -> anyhow::Result<Vec<u8>> {
+        anyhow::ensure!(index < self.count, "no piece {index}");
+        self.state().playhead = Some(index);
+        self.changed.notify_waiters();
+        let sealed = loop {
+            let changed = self.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if let Some(sealed) = self.sealed(index) {
+                break sealed;
+            }
+            changed.await;
+        };
+        crypt::open(&self.key, index as u64, index + 1 == self.count, &sealed).ok_or_else(|| anyhow::anyhow!("piece {index} doesn't open"))
+    }
+
+    /// Writes the whole file, decrypted, to `to`. Blocking: the file can be gigabytes.
+    pub fn decrypt_to(&self, to: &Path) -> anyhow::Result<()> {
+        use std::io::Write;
+        let mut out = std::io::BufWriter::new(File::create(to)?);
+        for i in 0..self.count {
+            let sealed = self.sealed(i).ok_or_else(|| anyhow::anyhow!("piece {i} is missing"))?;
+            let plain = crypt::open(&self.key, i as u64, i + 1 == self.count, &sealed).ok_or_else(|| anyhow::anyhow!("piece {i} doesn't open"))?;
+            out.write_all(&plain)?;
+        }
+        out.flush()?;
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub async fn wait_complete(&self) {
+        loop {
+            let changed = self.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if self.complete() {
+                return;
+            }
+            changed.await;
+        }
+    }
+}
+
+impl State {
+    fn new(count: u32) -> Self {
+        Self { have: vec![false; count as usize], available: vec![0; count as usize], ..Default::default() }
+    }
+}
+
+fn hashes_path(store: &Path) -> std::path::PathBuf {
+    store.with_extension("hashes")
+}
+
+fn plain_len(size: u64, index: u32) -> usize {
+    (size - index as u64 * CHUNK as u64).min(CHUNK as u64) as usize
+}
+
+#[cfg(unix)]
+fn write_at(file: &File, buf: &[u8], at: u64) -> std::io::Result<()> {
+    std::os::unix::fs::FileExt::write_all_at(file, buf, at)
+}
+
+#[cfg(unix)]
+fn read_at(file: &File, buf: &mut [u8], at: u64) -> std::io::Result<()> {
+    std::os::unix::fs::FileExt::read_exact_at(file, buf, at)
+}
+
+#[cfg(windows)]
+fn write_at(file: &File, mut buf: &[u8], mut at: u64) -> std::io::Result<()> {
+    while !buf.is_empty() {
+        let n = std::os::windows::fs::FileExt::seek_write(file, buf, at)?;
+        (buf, at) = (&buf[n..], at + n as u64);
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn read_at(file: &File, mut buf: &mut [u8], mut at: u64) -> std::io::Result<()> {
+    while !buf.is_empty() {
+        let n = std::os::windows::fs::FileExt::seek_read(file, buf, at)?;
+        anyhow_eof(n)?;
+        (buf, at) = (&mut buf[n..], at + n as u64);
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn anyhow_eof(n: usize) -> std::io::Result<()> {
+    if n == 0 { Err(std::io::ErrorKind::UnexpectedEof.into()) } else { Ok(()) }
+}

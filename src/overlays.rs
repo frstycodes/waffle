@@ -138,6 +138,7 @@ impl Waffle {
             | std::mem::take(&mut self.status_menu)
             | self.status_editor.take().is_some()
             | self.poll_creator.take().is_some()
+            | self.clip_dialog.take().is_some()
             | self.take_app_modal()
             | self.close_events()
             | self.forward_dialog.take().is_some()

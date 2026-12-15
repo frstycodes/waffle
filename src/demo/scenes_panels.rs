@@ -198,6 +198,9 @@ pub(super) fn panel_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window
         // an archive, a long name), one upload part way and one Discord refused. `-drop` holds the drop
         // zone up as if files were dragged over.
         "attachments" | "attachments-drop" => demo_attachments(waffle, window, cx),
+        // Two photos over the 10 MB limit: one compresses to fit as you watch, one stays mid-way.
+        "attachments-fit" => demo_attachments_fit(waffle, window, cx),
+        "p2p" => demo_p2p(waffle, cx),
         // Alt text and spoilers (gap 1.18): three files waiting (a picture, a spoilered one with a
         // description, a PDF), your own two described pictures and someone's single described one, with
         // Show image descriptions on.

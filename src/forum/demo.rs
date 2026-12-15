@@ -123,7 +123,7 @@ pub(crate) fn open(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &m
             waffle.open_new_post("forum".into(), window, cx);
             if let Some(composer) = waffle.composer_mut() {
                 composer.tags = vec!["t-idea".into()];
-                composer.files = vec![PendingFile { path: "brand/icons/blueprint.png".into(), name: "night-map-mockup.png".into(), size: 184_320, spoiler: false, description: None }];
+                composer.files = vec![PendingFile { path: "brand/icons/blueprint.png".into(), name: "night-map-mockup.png".into(), size: 184_320, spoiler: false, description: None, fit: crate::attachments::Fit::Original, source: "brand/icons/blueprint.png".into() }];
             }
         }
         _ => {}

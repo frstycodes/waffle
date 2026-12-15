@@ -14,6 +14,9 @@ mod entrance;
 mod accessibility;
 mod activity;
 mod advanced;
+mod p2p;
+mod section;
+use section::Section;
 mod backdrop;
 mod mini;
 use mini::{MINI_DARK, MINI_LIGHT, mini_sync, mini_window};
@@ -318,6 +321,7 @@ impl Waffle {
             Page::Appearance => self.appearance_page(window, cx),
             Page::Updates => self.updates_page(window, cx),
             Page::Advanced => self.advanced_page(cx),
+            Page::WaffleP2p => self.p2p_page(cx),
             Page::Accessibility => self.accessibility_page(window, cx),
             Page::ActivityPrivacy => [self.activity_sharing_page(window, cx), self.games_page(window, cx)].into_iter().flatten().collect(),
             Page::GameOverlay => self.overlay_games_page(cx),
@@ -668,28 +672,6 @@ pub(crate) enum Fill {
 enum Ask {
     LogOut,
     Reset,
-}
-
-// A group on a settings page, with the nav anchor (Voice, Camera, …) that scrolls to it.
-struct Section {
-    anchor: Option<&'static str>,
-    // The registry group it holds, for a search jump to scroll to.
-    key: Option<&'static str>,
-    body: AnyElement,
-}
-
-impl Section {
-    fn new(body: impl IntoElement) -> Self {
-        Self { anchor: None, key: None, body: body.into_any_element() }
-    }
-
-    fn keyed(key: &'static str, body: impl IntoElement) -> Self {
-        Self { anchor: None, key: Some(key), body: body.into_any_element() }
-    }
-
-    fn with_anchor(anchor: &'static str, body: impl IntoElement) -> Self {
-        Self { anchor: Some(anchor), key: Some(anchor), body: body.into_any_element() }
-    }
 }
 
 struct SwitchRow {

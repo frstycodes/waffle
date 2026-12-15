@@ -89,6 +89,10 @@ impl Waffle {
         let id = self.guild_id.as_ref()?;
         self.guilds.iter().find(|g| &g.id == id)
     }
+    /// The most a file may weigh here: your Nitro's limit or the open server's boost limit, whichever is higher.
+    pub(crate) fn upload_limit(&self) -> u64 {
+        discord::upload_limit(self.my_account.premium_type, self.guild().map_or(0, |g| g.premium_tier))
+    }
     pub(crate) fn mentions_me(&self, message: &Message, cx: &gpui_kit::App) -> bool {
         let Some(me) = &self.me else { return false };
         message.mention_everyone || message.mentions.iter().any(|u| u.id == me.id) || self.mentions_role(message, cx)

@@ -266,6 +266,7 @@ impl Waffle {
             notification_settings: None,
             stage_topic: None,
             modify_attachment: None,
+            clip_dialog: None,
             dialog_input,
             alt_input,
             toast: None,

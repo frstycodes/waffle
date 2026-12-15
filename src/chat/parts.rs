@@ -232,7 +232,8 @@ pub(crate) fn content(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> Opti
         return Some(crate::announcements::source_deleted(cx));
     }
     // A lone link whose media the setting keeps out of line stays as its text.
-    if message.content.is_empty() || (ctx.media.links && only_media_link(message)) {
+    // A Waffle P2P share's text is for Discord's own app; here its card stands in.
+    if message.content.is_empty() || (ctx.media.links && only_media_link(message)) || crate::p2p::app::is_share_text(&message.content) {
         return None;
     }
     if let Some(parts) = jumbo_parts(&message.content) {

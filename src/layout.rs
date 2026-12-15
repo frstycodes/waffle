@@ -311,13 +311,14 @@ impl Waffle {
             || self.invite.is_some()
             || self.stage_topic.is_some()
             || self.modify_attachment.is_some()
+            || self.clip_dialog.is_some()
             || self.notification_settings.is_some()
             || self.open_composer().is_some()
     }
 
     // The open dialog, at most one.
     pub(crate) fn render_dialogs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        self.render_dialog(window, cx).or_else(|| self.render_create_channel(window, cx)).or_else(|| self.render_create_server(window, cx)).or_else(|| self.render_invite(window, cx)).or_else(|| self.render_stage_topic(window, cx)).or_else(|| self.render_modify_attachment(window, cx)).or_else(|| self.render_notification_settings(window, cx)).or_else(|| self.render_new_post(window, cx)).into_iter().collect()
+        self.render_dialog(window, cx).or_else(|| self.render_create_channel(window, cx)).or_else(|| self.render_create_server(window, cx)).or_else(|| self.render_invite(window, cx)).or_else(|| self.render_stage_topic(window, cx)).or_else(|| self.render_modify_attachment(window, cx)).or_else(|| self.render_clip_dialog(window, cx)).or_else(|| self.render_notification_settings(window, cx)).or_else(|| self.render_new_post(window, cx)).into_iter().collect()
     }
 
     pub(crate) fn settings_open(&self) -> bool {

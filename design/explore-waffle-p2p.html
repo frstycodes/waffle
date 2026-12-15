@@ -1,0 +1,678 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waffle P2P</title>
+<meta name="description" content="Send a file over the upload limit straight from your computer: Waffle users download it from you and from each other, and can help share it.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..700&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/@phosphor-icons/web@2.1.1"></script>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  *, *::before, *::after { box-sizing: border-box; corner-shape: superellipse(1.4); }
+  body { margin: 0; background: var(--bg-page); color: var(--text); font-family: var(--font-ui); font-size: var(--text-md); }
+  main { max-width: 1000px; margin: 0 auto; padding: 32px 16px 64px; }
+  header.top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+  h1 { font-size: 24px; margin: 0; color: var(--text-strong); flex: 1; display: flex; align-items: center; gap: 10px; }
+  h1 .p2p { width: 28px; height: 28px; color: var(--accent-ink); }
+  h2 { font-size: var(--text-md); color: var(--text-strong); margin: 48px 0 4px; }
+  h3.state { font-size: var(--text-xs); font-weight: 600; color: var(--text-faint); margin: 0 0 8px; }
+  p.lede, p.note { color: var(--text-muted); margin: 0 0 16px; max-width: 72ch; line-height: var(--leading-body); font-size: var(--text-sm); }
+  p.note b, p.lede b { color: var(--text-strong); font-weight: 600; }
+  code { font-family: var(--font-mono); font-size: 0.92em; }
+
+  .btn { font: inherit; font-size: var(--text-sm); font-weight: 600; color: var(--text-strong); background: var(--selected); border: 0; border-radius: var(--radius-md); height: 32px; padding: 0 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; flex: none; }
+  .btn:hover { background: var(--line-strong); }
+  .btn.primary { background: var(--accent); color: var(--on-accent); }
+  .btn.primary:hover { background: var(--accent-hover); }
+  .btn.ghost { background: none; }
+  .btn.ghost:hover { background: var(--hover); }
+  .btn.danger { color: var(--danger-ink); }
+  .btn:active { scale: 0.97; }
+  :is(.btn, .iconbtn, .p2p-btn, .opt):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .iconbtn { width: 32px; height: 32px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); font-size: 20px; cursor: pointer; display: grid; place-items: center; flex: none; }
+  .iconbtn:hover { background: var(--hover); color: var(--text-strong); }
+  .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--radius-md); background: var(--selected); flex-wrap: wrap; }
+  .seg button { font: inherit; font-size: var(--text-sm); font-weight: 600; height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-muted); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .seg button[aria-pressed="true"] { background: var(--bg-raised); color: var(--text-strong); }
+  [data-tip] { position: relative; }
+  [data-tip]:hover::after { content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: 50%; translate: -50% 0; width: max-content; max-width: 260px; text-align: left; font-size: var(--text-detail); font-weight: 600; line-height: var(--leading-body); padding: 6px 10px; border-radius: 9px; background: var(--bg-overlay); color: var(--text-strong); box-shadow: var(--shadow-pop); z-index: 20; pointer-events: none; white-space: normal; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 16px; }
+  .board { background: var(--bg-page); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 16px; min-width: 0; }
+  .board > .note { margin: 12px 0 0; }
+
+  /* The mark. */
+  svg.p2p { width: 20px; height: 20px; flex: none; fill: currentColor; display: block; }
+
+  /* Icon candidates. */
+  .marks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 16px; }
+  .mark { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 16px; display: flex; flex-direction: column; gap: 12px; cursor: pointer; background: none; font: inherit; color: inherit; text-align: left; }
+  .mark.before { cursor: default; opacity: 0.75; }
+  .mark[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .mark .sizes { display: flex; align-items: flex-end; gap: 20px; color: var(--text-strong); }
+  .mark .sizes svg:nth-child(1) { width: 16px; height: 16px; }
+  .mark .sizes svg:nth-child(2) { width: 24px; height: 24px; }
+  .mark .sizes svg:nth-child(3) { width: 56px; height: 56px; color: var(--accent-ink); }
+  .mark b { color: var(--text-strong); font-size: var(--text-sm); }
+  .mark span { color: var(--text-muted); font-size: var(--text-detail); line-height: var(--leading-body); }
+
+  /* The button: honey, the mark, and honey running off its bottom edge like the logo's. */
+  .p2p-btn { position: relative; font: inherit; font-size: var(--text-sm); font-weight: 700; height: 36px; padding: 0 16px 0 12px; border: 0; border-radius: var(--radius-md); background: var(--accent); color: var(--on-accent); display: inline-flex; align-items: center; gap: 8px; cursor: pointer; white-space: nowrap; flex: none; box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.35), inset 0 -2px 0 oklch(0.45 0.12 70 / 0.35); transition: background var(--dur-hover) var(--ease-out), scale var(--dur-press) var(--ease-out); }
+  .p2p-btn:hover { background: var(--accent-hover); }
+  .p2p-btn:active { scale: 0.97; }
+  .p2p-btn .drip { position: absolute; top: calc(100% - 3px); width: 6px; height: 6px; border-radius: 0 0 4px 4px; corner-shape: round; background: inherit; transform-origin: top; scale: 1 0.6; transition: scale var(--dur-pop) var(--ease-spring); pointer-events: none; }
+  .p2p-btn .drip:nth-of-type(1) { left: 22%; }
+  .p2p-btn .drip:nth-of-type(2) { left: 58%; height: 9px; width: 7px; }
+  .p2p-btn .drip:nth-of-type(3) { left: 80%; height: 5px; }
+  @media (hover: hover) and (pointer: fine) {
+    .p2p-btn:hover .drip { scale: 1 1.4; }
+    .p2p-btn:hover svg.p2p .cell { animation: pass 900ms var(--ease-out) infinite; }
+    .p2p-btn:hover svg.p2p .cell:nth-child(2) { animation-delay: 150ms; }
+    .p2p-btn:hover svg.p2p .cell:nth-child(3) { animation-delay: 300ms; }
+    :is(.p2p-btn, .mark):hover svg.p2p .level { translate: 0 -3.2px; }
+  }
+  svg.p2p .level { transition: translate var(--dur-panel) var(--ease-out); }
+  @keyframes pass { 0%, 100% { opacity: 1; } 40% { opacity: 0.45; } }
+  @media (prefers-reduced-motion: reduce) { .p2p-btn .drip { transition: none; } .p2p-btn:hover svg.p2p .cell { animation: none; } svg.p2p .level { transition: none; } }
+
+  /* Composer. */
+  .composer { background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+  .tray { display: flex; gap: 8px; padding: 10px; border-bottom: 1px solid var(--line); }
+  .up { position: relative; flex: none; width: 184px; padding: 6px; border-radius: var(--radius-lg); background: var(--selected); display: flex; flex-direction: column; gap: 6px; }
+  .well { position: relative; height: 140px; border-radius: var(--radius-md); display: grid; place-items: center; color: var(--text-muted); background-color: var(--bg-raised); }
+  .well > i { font-size: 40px; }
+  .well .p2p { width: 40px; height: 40px; color: var(--accent-ink); }
+  .meta { min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 0 6px 2px; }
+  .meta b { font-size: var(--text-sm); font-weight: 600; color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta small { font-size: var(--text-xs); color: var(--text-faint); font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .meta small .bad { color: var(--danger-ink); font-weight: 600; }
+  .meta small .ok { color: var(--accent-ink); font-weight: 600; }
+  .meta small svg.p2p { width: 13px; height: 13px; color: var(--accent-ink); }
+  .split { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 4px; display: flex; gap: 3px; }
+  .split i, .bar i { border-radius: var(--radius-full); corner-shape: round; }
+  .split .done, .bar .done { background: var(--accent); }
+  .split .left { flex: 1; background: var(--line-strong); }
+  .offer { display: flex; align-items: center; gap: 12px; padding: 12px 14px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .offer .why { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px; font-size: var(--text-detail); line-height: var(--leading-body); color: var(--text-muted); }
+  .offer .why b { color: var(--text-strong); font-size: var(--text-sm); }
+  .input { display: flex; align-items: center; gap: 4px; padding: 8px; min-height: 48px; }
+  .input .text { flex: 1; min-width: 0; padding: 4px 6px; color: var(--text-faint); line-height: 24px; }
+
+  /* Popover. */
+  .pop { width: min(100%, 380px); background: var(--bg-overlay); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+  .pop h3 { margin: 0; font-size: var(--text-md); color: var(--text-strong); display: flex; align-items: center; gap: 8px; }
+  .pop h3 .p2p { color: var(--accent-ink); }
+  .facts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  .facts li { display: grid; grid-template-columns: 20px 1fr; gap: 10px; font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text); }
+  .facts i { font-size: 18px; color: var(--text-muted); margin-top: 1px; }
+  .facts b { color: var(--text-strong); font-weight: 600; }
+  .label { font-size: var(--text-xs); font-weight: 600; color: var(--text-muted); }
+  .opts { display: flex; flex-direction: column; gap: 2px; }
+  .opt { display: grid; grid-template-columns: 18px 1fr; gap: 10px; align-items: start; padding: 8px 10px; border-radius: var(--radius-md); cursor: pointer; font-size: var(--text-sm); color: var(--text-strong); }
+  .opt:hover { background: var(--hover); }
+  .opt input { margin: 2px 0 0; width: 16px; height: 16px; accent-color: var(--accent); }
+  .opt small { display: block; color: var(--text-muted); font-size: var(--text-detail); margin-top: 1px; }
+  .opt select { font: inherit; font-size: var(--text-sm); color: var(--text-strong); background: var(--selected); border: 0; border-radius: var(--radius-sm); padding: 4px 8px; margin-left: 6px; }
+  .foot { display: flex; justify-content: flex-end; gap: 8px; }
+
+  /* The file card in the channel. */
+  .msg { display: grid; grid-template-columns: 40px 1fr; gap: 0 12px; }
+  .av { width: 40px; height: 40px; border-radius: 50%; corner-shape: round; background: linear-gradient(135deg, #e9a84b, #b96a2a); flex: none; }
+  .av.b { background: linear-gradient(135deg, #6aa6c9, #3b6a8f); }
+  .av.c { background: linear-gradient(135deg, #8fbf8a, #3f6b45); }
+  .av.d { background: linear-gradient(135deg, #c98bb0, #7a3f63); }
+  .mhead { display: flex; align-items: baseline; gap: 8px; }
+  .name { color: var(--text-strong); font-weight: 600; }
+  .when { color: var(--text-faint); font-size: var(--text-xs); }
+  .body { color: var(--text-strong); margin-top: 2px; line-height: var(--leading-body); overflow-wrap: anywhere; }
+  .body a { color: var(--link); text-decoration: none; }
+  .file { margin-top: 6px; width: min(100%, 440px); background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .file .top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .file .kind { width: 40px; height: 48px; flex: none; border-radius: var(--radius-sm); background: var(--selected); display: grid; place-items: center; color: var(--text-muted); font-size: 24px; position: relative; }
+  .file .kind .p2p { position: absolute; right: -5px; bottom: -5px; width: 18px; height: 18px; padding: 2px; border-radius: 6px; background: var(--accent); color: var(--on-accent); box-sizing: content-box; }
+  .file .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .file .fname { color: var(--link); font-weight: 600; font-size: var(--text-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file .sub { font-size: var(--text-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px 1px 4px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-ink); font-weight: 700; font-size: 11px; white-space: nowrap; }
+  .chip .p2p { width: 12px; height: 12px; }
+  .peers { display: flex; align-items: center; gap: 8px; font-size: var(--text-detail); color: var(--text-muted); min-width: 0; }
+  .stack { display: flex; flex: none; }
+  .stack .av { width: 20px; height: 20px; box-shadow: 0 0 0 2px var(--bg-raised); }
+  .stack .av + .av { margin-left: -6px; }
+  .peers span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .peers b { color: var(--text-strong); font-weight: 600; }
+  .live { width: 8px; height: 8px; border-radius: 50%; corner-shape: round; background: var(--online); flex: none; }
+  .bar { height: 6px; display: flex; gap: 3px; }
+  .bar .left { flex: 1; background: var(--selected); }
+  .stats { display: flex; justify-content: space-between; gap: 8px; font-size: var(--text-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; flex-wrap: wrap; }
+  .stats b { color: var(--text-strong); font-weight: 600; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .actions .spacer { flex: 1; }
+  .gone { font-size: var(--text-detail); color: var(--text-muted); line-height: var(--leading-body); }
+
+  /* Discord's own app: what it gets. */
+  .embed { margin-top: 6px; width: min(100%, 440px); border-radius: var(--radius-md); background: var(--bg-raised); border: 1px solid var(--line); padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; font-size: var(--text-sm); }
+  .embed .site { font-size: var(--text-xs); color: var(--text-muted); }
+  .embed .t { color: var(--link); font-weight: 600; }
+  .embed .d { color: var(--text); line-height: var(--leading-body); }
+
+  /* User panel and transfers. */
+  .panel { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: var(--radius-lg); background: var(--bg-sidebar); width: min(100%, 300px); }
+  .panel .who { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: var(--text-sm); }
+  .panel .who b { color: var(--text-strong); }
+  .panel .who small { color: var(--text-muted); font-size: var(--text-xs); }
+  .xfer { position: relative; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px; border-radius: var(--radius-sm); border: 0; background: var(--accent-soft); color: var(--accent-ink); font: inherit; font-size: var(--text-xs); font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
+  .rows { display: flex; flex-direction: column; gap: 4px; }
+  .row { display: grid; grid-template-columns: 32px 1fr auto; gap: 10px; align-items: center; padding: 8px; border-radius: var(--radius-md); }
+  .row:hover { background: var(--hover); }
+  .row .ic { width: 32px; height: 32px; border-radius: var(--radius-sm); background: var(--selected); display: grid; place-items: center; color: var(--text-muted); font-size: 18px; }
+  .row .tx { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .row .tx b { font-size: var(--text-sm); color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .tx small { font-size: var(--text-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* How it works. */
+  .flow { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 12px; counter-reset: step; }
+  .step { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 14px; font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text); counter-increment: step; }
+  .step::before { content: counter(step); display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; corner-shape: round; background: var(--accent-soft); color: var(--accent-ink); font-weight: 700; font-size: var(--text-xs); margin-bottom: 8px; }
+  .step b { color: var(--text-strong); }
+  .step code { color: var(--text-strong); }
+  .swarm { width: 100%; height: auto; display: block; }
+  .swarm text { font-family: var(--font-ui); font-size: 12px; fill: var(--text-muted); }
+  .swarm .n { fill: var(--bg-raised); stroke: var(--line-strong); stroke-width: 1.5; }
+  .swarm .n.src { stroke: var(--accent); stroke-width: 2.5; }
+  .swarm .e { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 6; animation: flow 1.2s linear infinite; }
+  .swarm .e.thin { stroke: var(--line-strong); stroke-dasharray: none; animation: none; }
+  .swarm .who { font-weight: 700; fill: var(--text-strong); }
+  @keyframes flow { to { stroke-dashoffset: -22; } }
+  @media (prefers-reduced-motion: reduce) { .swarm .e { animation: none; } }
+  .pic.d { background: radial-gradient(ellipse at 50% 120%, #efa83199 0 30%, transparent 31%), linear-gradient(180deg, #2b3445, #141821); }
+  /* Streaming player. */
+  .player { margin-top: 6px; width: min(100%, 520px); border-radius: var(--radius-lg); overflow: hidden; background: oklch(0.12 0.005 260); position: relative; }
+  .player .screen { aspect-ratio: 16 / 9; position: relative; display: grid; place-items: center; }
+  .player .badge { position: absolute; top: 10px; left: 10px; display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px 3px 6px; border-radius: var(--radius-sm); background: oklch(0.12 0.005 260 / 0.72); color: oklch(0.97 0.004 260); font-size: var(--text-xs); font-weight: 600; }
+  .player .badge .p2p { width: 14px; height: 14px; color: var(--accent); }
+  .player .big { width: 56px; height: 56px; border-radius: 50%; corner-shape: round; border: 0; background: oklch(0.12 0.005 260 / 0.6); color: oklch(0.97 0.004 260); font-size: 26px; display: grid; place-items: center; cursor: pointer; }
+  .player .wait { position: absolute; inset: auto 0 12px; text-align: center; color: oklch(0.97 0.004 260); font-size: var(--text-detail); font-weight: 600; }
+  .player .ctl { display: flex; align-items: center; gap: 10px; padding: 8px 12px 10px; color: oklch(0.97 0.004 260); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+  .player .ctl button { background: none; border: 0; color: inherit; font-size: 18px; cursor: pointer; display: grid; place-items: center; padding: 0; }
+  .pieces { flex: 1; display: flex; gap: 1px; height: 8px; cursor: pointer; }
+  .pieces i { flex: 1; border-radius: 1px; background: oklch(1 0 0 / 0.16); }
+  .pieces i.have { background: var(--accent); }
+  .pieces i.played { background: oklch(0.97 0.004 260); }
+  .pieces i.asking { background: oklch(0.78 0.15 75 / 0.45); animation: ask 700ms ease-in-out infinite alternate; }
+  @keyframes ask { to { opacity: 0.4; } }
+  @media (prefers-reduced-motion: reduce) { .pieces i.asking { animation: none; } }
+  .player .big[hidden], .player .wait[hidden] { display: none; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: var(--text-xs); color: oklch(0.8 0.006 260); padding: 0 12px 10px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { width: 10px; height: 8px; border-radius: 2px; }
+  .limit { font-size: var(--text-sm); color: var(--text-strong); }
+  .limit select { font: inherit; font-size: var(--text-sm); color: var(--text-strong); background: var(--selected); border: 0; border-radius: var(--radius-sm); padding: 4px 8px; margin-left: 6px; }
+  .limit small { display: block; color: var(--text-muted); font-size: var(--text-detail); margin-top: 4px; line-height: var(--leading-body); }
+  .store { display: flex; flex-direction: column; gap: 10px; }
+  .row-line { display: flex; justify-content: space-between; gap: 8px; font-size: var(--text-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .row-line b { color: var(--text-strong); }
+  .menu { width: min(100%, 260px); background: var(--bg-overlay); border-radius: var(--radius-md); box-shadow: var(--shadow-pop); padding: 6px; }
+  .mi { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 8px; border-radius: var(--radius-sm); font-size: var(--text-sm); color: var(--text-strong); }
+  .mi:hover { background: var(--hover); }
+  .mi .box { font-size: 18px; color: var(--accent-ink); }
+  .sep { height: 1px; background: var(--line); margin: 4px 8px; }
+  .nudge { font: inherit; font-size: var(--text-detail); color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+  <defs>
+    <!-- Before: the first comb, for comparison. -->
+    <symbol id="p2p-comb-v0" viewBox="0 0 24 24">
+      <path d="M7.4 3.3 11.3 5.55v4.5L7.4 12.3 3.5 10.05v-4.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+      <path d="M16.6 3.3 20.5 5.55v4.5L16.6 12.3 12.7 10.05v-4.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+      <path d="M12 11.3 15.9 13.55v4.5L12 20.3 8.1 18.05v-4.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" fill-opacity="0.45"/>
+    </symbol>
+    <!-- Solid: three rounded cells, true hex geometry, even 1.5 gaps. -->
+    <symbol id="p2p-solid" viewBox="0 0 24 24">
+      <path class="cell" d="M6.23 2.78Q6.83 2.43 7.44 2.78L10.64 4.63Q11.25 4.98 11.25 5.68L11.25 9.38Q11.25 10.08 10.64 10.43L7.44 12.28Q6.83 12.63 6.23 12.28L3.02 10.43Q2.42 10.08 2.42 9.38L2.42 5.68Q2.42 4.98 3.02 4.63Z"/><path class="cell" d="M16.56 2.78Q17.17 2.43 17.77 2.78L20.98 4.63Q21.58 4.98 21.58 5.68L21.58 9.38Q21.58 10.08 20.98 10.43L17.77 12.28Q17.17 12.63 16.56 12.28L13.36 10.43Q12.75 10.08 12.75 9.38L12.75 5.68Q12.75 4.98 13.36 4.63Z"/><path class="cell" d="M11.39 11.72Q12.00 11.37 12.61 11.72L15.81 13.57Q16.42 13.92 16.42 14.62L16.42 18.32Q16.42 19.02 15.81 19.37L12.61 21.22Q12.00 21.57 11.39 21.22L8.19 19.37Q7.58 19.02 7.58 18.32L7.58 14.62Q7.58 13.92 8.19 13.57Z"/>
+    </symbol>
+    <!-- Filling: the lower cell is honey still rising, the file arriving. -->
+    <symbol id="p2p-fill" viewBox="0 0 24 24">
+      <clipPath id="fill-cell"><path d="M11.39 11.72Q12.00 11.37 12.61 11.72L15.81 13.57Q16.42 13.92 16.42 14.62L16.42 18.32Q16.42 19.02 15.81 19.37L12.61 21.22Q12.00 21.57 11.39 21.22L8.19 19.37Q7.58 19.02 7.58 18.32L7.58 14.62Q7.58 13.92 8.19 13.57Z" transform="translate(12 16.47) scale(0.62) translate(-12 -16.47)"/></clipPath>
+      <path class="cell" d="M6.23 2.78Q6.83 2.43 7.44 2.78L10.64 4.63Q11.25 4.98 11.25 5.68L11.25 9.38Q11.25 10.08 10.64 10.43L7.44 12.28Q6.83 12.63 6.23 12.28L3.02 10.43Q2.42 10.08 2.42 9.38L2.42 5.68Q2.42 4.98 3.02 4.63Z"/><path class="cell" d="M16.56 2.78Q17.17 2.43 17.77 2.78L20.98 4.63Q21.58 4.98 21.58 5.68L21.58 9.38Q21.58 10.08 20.98 10.43L17.77 12.28Q17.17 12.63 16.56 12.28L13.36 10.43Q12.75 10.08 12.75 9.38L12.75 5.68Q12.75 4.98 13.36 4.63Z"/>
+      <path d="M11.39 11.72Q12.00 11.37 12.61 11.72L15.81 13.57Q16.42 13.92 16.42 14.62L16.42 18.32Q16.42 19.02 15.81 19.37L12.61 21.22Q12.00 21.57 11.39 21.22L8.19 19.37Q7.58 19.02 7.58 18.32L7.58 14.62Q7.58 13.92 8.19 13.57Z" fill="none" stroke="currentColor" stroke-width="1.4" transform="translate(12 16.47) scale(0.87) translate(-12 -16.47)"/>
+      <g clip-path="url(#fill-cell)"><path class="level" d="M6 17.1q1.5-.7 3 0t3 0 3 0 3 0V23H6Z"/></g>
+    </symbol>
+    <!-- Drip: three cells, honey running off the lower one like the logo's. -->
+    <symbol id="p2p-drip" viewBox="0 0 24 24">
+      <g transform="translate(0 -0.9)"><path class="cell" d="M6.23 2.78Q6.83 2.43 7.44 2.78L10.64 4.63Q11.25 4.98 11.25 5.68L11.25 9.38Q11.25 10.08 10.64 10.43L7.44 12.28Q6.83 12.63 6.23 12.28L3.02 10.43Q2.42 10.08 2.42 9.38L2.42 5.68Q2.42 4.98 3.02 4.63Z"/><path class="cell" d="M16.56 2.78Q17.17 2.43 17.77 2.78L20.98 4.63Q21.58 4.98 21.58 5.68L21.58 9.38Q21.58 10.08 20.98 10.43L17.77 12.28Q17.17 12.63 16.56 12.28L13.36 10.43Q12.75 10.08 12.75 9.38L12.75 5.68Q12.75 4.98 13.36 4.63Z"/><path class="cell" d="M11.39 11.72Q12.00 11.37 12.61 11.72L15.81 13.57Q16.42 13.92 16.42 14.62L16.42 18.32Q16.42 19.02 15.81 19.37L12.61 21.22Q12.00 21.57 11.39 21.22L8.19 19.37Q7.58 19.02 7.58 18.32L7.58 14.62Q7.58 13.92 8.19 13.57Z"/>
+      <path class="drop" d="M10.2 20C11 20.8 11 21.6 10.7 22.4A1.5 1.5 0 1 0 13.3 22.4C13 21.6 13 20.8 13.8 20Z"/></g>
+    </symbol>
+  </defs>
+</svg>
+<main>
+<header class="top">
+  <h1><svg class="p2p" aria-hidden="true"><use href="#p2p-fill"/></svg>Waffle P2P</h1>
+  <div class="seg" role="group" aria-label="Theme">
+    <button data-theme-set="dark" aria-pressed="false">Dark</button>
+    <button data-theme-set="light" aria-pressed="false">Light</button>
+  </div>
+</header>
+<p class="lede">A file over the upload limit can still be sent: Waffle shares it straight from your computer. Other Waffle users see it as a normal attachment, marked <b>Waffle P2P</b>. They download it from you and from each other, and anyone can <b>Help share</b> to speed it up for everyone. People on Discord's own app get a link instead. This picks up where <code>explore-upload-fit.html</code> stops, for files compression can't help (a 2.4 GB zip). Feasibility and the rules underneath: <code>design/explore-waffle-p2p.md</code>.</p>
+
+<!-- 0. Mark -->
+<h2>The mark</h2>
+<p class="note">The comb, polished: true hexagon geometry, soft corners like every Waffle surface, even gaps, and the cluster centred on the grid. Three finishes, each at 16, 24 and 56 px; pick one and the page uses it. The first comb is on the left for comparison.</p>
+<div class="marks" role="group" aria-label="Mark">
+  <div class="mark before" aria-hidden="true">
+    <div class="sizes"><svg class="p2p"><use href="#p2p-comb-v0"/></svg><svg class="p2p"><use href="#p2p-comb-v0"/></svg><svg class="p2p"><use href="#p2p-comb-v0"/></svg></div>
+    <b>Before</b><span>Sharp corners, uneven gaps, sitting low on the grid. The faded cell turned muddy at 16 px.</span>
+  </div>
+  <button class="mark" data-mark="p2p-fill" aria-pressed="true">
+    <div class="sizes"><svg class="p2p"><use href="#p2p-fill"/></svg><svg class="p2p"><use href="#p2p-fill"/></svg><svg class="p2p"><use href="#p2p-fill"/></svg></div>
+    <b>Filling</b><span>Two full cells and one with honey rising in it: a file arriving. On hover the level rises. Your pick. Corners now tighter, closer to a true hexagon. At 16 px the honey is a small mark inside the ring; the Codex brand mark explores the large size.</span>
+  </button>
+  <button class="mark" data-mark="p2p-solid" aria-pressed="false">
+    <div class="sizes"><svg class="p2p"><use href="#p2p-solid"/></svg><svg class="p2p"><use href="#p2p-solid"/></svg><svg class="p2p"><use href="#p2p-solid"/></svg></div>
+    <b>Solid</b><span>Three full cells. The boldest at 16 px, quietest in meaning.</span>
+  </button>
+  <button class="mark" data-mark="p2p-drip" aria-pressed="false">
+    <div class="sizes"><svg class="p2p"><use href="#p2p-drip"/></svg><svg class="p2p"><use href="#p2p-drip"/></svg><svg class="p2p"><use href="#p2p-drip"/></svg></div>
+    <b>Drip</b><span>Honey runs off the lower cell like the logo's drips. Most on-brand, and still reads as a drop at 16 px.</span>
+  </button>
+</div>
+
+<!-- 1. Offer -->
+<h2>1. Too big to upload: the offer</h2>
+<p class="note">Today's too-big error stays, and an offer appears under it in the composer, only for a file over the limit (and for video, only when it's past the hard floor or the user picks it over a blurry compress). The button is the one honey-filled thing in the composer. Hover it and its honey runs further down its edge and the mark's cells pulse in turn.</p>
+<div class="grid">
+  <div class="board">
+    <h3 class="state">Over the limit</h3>
+    <div class="composer">
+      <div class="tray">
+        <div class="up">
+          <div class="well"><i class="ph-fill ph-file-zip" aria-hidden="true"></i></div>
+          <div class="meta"><b>season-4-raw.zip</b><small><i class="ph-fill ph-warning-circle bad" aria-hidden="true"></i><span class="bad">2.4 GB</span> · over 10 MB</small></div>
+        </div>
+      </div>
+      <div class="offer">
+        <div class="why"><b>season-4-raw.zip is over your 10 MB upload limit.</b><span>Send it from your computer instead. Waffle users download it from you and from each other.</span></div>
+        <button class="p2p-btn"><svg class="p2p" aria-hidden="true"><use href="#p2p-fill"/></svg>Use Waffle P2P<i class="drip"></i><i class="drip"></i><i class="drip"></i></button>
+      </div>
+      <div class="input"><div class="text">Message #edits</div></div>
+    </div>
+  </div>
+  <div class="board">
+    <h3 class="state">First use: what it means (a popover on the button)</h3>
+    <div class="pop" role="dialog" aria-labelledby="first-title">
+      <h3 id="first-title"><svg class="p2p" aria-hidden="true"><use href="#p2p-fill"/></svg>Share with Waffle P2P</h3>
+      <ul class="facts">
+        <li><i class="ph-fill ph-lock-simple" aria-hidden="true"></i><span>Only people who can see the message can open the file. It's <b>encrypted</b>, and the key travels in the message.</span></li>
+        <li><i class="ph-fill ph-globe-simple" aria-hidden="true"></i><span>People downloading it can <b>see your IP address</b>, and you can see theirs.</span></li>
+        <li><i class="ph-fill ph-desktop" aria-hidden="true"></i><span>Waffle has to <b>stay open</b> while you share. Close it and sharing pauses.</span></li>
+        <li><i class="ph-fill ph-link-simple" aria-hidden="true"></i><span>People on Discord's own app see a link to get Waffle.</span></li>
+      </ul>
+      <div class="foot"><button class="btn ghost">Cancel</button><button class="btn primary">Got it</button></div>
+    </div>
+    <p class="note">Shown once. After that the button goes straight to the sharing options.</p>
+  </div>
+  <div class="board">
+    <h3 class="state">Keep sharing (every time, defaults to the last choice)</h3>
+    <div class="pop" role="dialog" aria-labelledby="keep-title">
+      <h3 id="keep-title">Keep sharing</h3>
+      <div class="opts" role="radiogroup" aria-labelledby="keep-title">
+        <label class="opt"><input type="radio" name="keep" checked><span>Until no one's downloading<small>Stops 30 minutes after the last download finishes.</small></span></label>
+        <label class="opt"><input type="radio" name="keep"><span>For <select aria-label="How long"><option>1 hour</option><option selected>24 hours</option><option>3 days</option><option>7 days</option></select><small>Even if no one's downloading.</small></span></label>
+        <label class="opt"><input type="radio" name="keep"><span>Until I stop<small>From the message, or from your transfers.</small></span></label>
+      </div>
+      <div class="foot"><button class="btn ghost">Cancel</button><button class="btn primary">Share File</button></div>
+    </div>
+  </div>
+  <div class="board">
+    <h3 class="state">Preparing, then sending</h3>
+    <div class="composer">
+      <div class="tray">
+        <div class="up">
+          <div class="well"><svg class="p2p" aria-hidden="true"><use href="#p2p-fill"/></svg><div class="split"><i class="done" style="flex: 0 0 38%"></i><i class="left"></i></div></div>
+          <div class="meta"><b>season-4-raw.zip</b><small><svg class="p2p" aria-hidden="true"><use href="#p2p-fill"/></svg>Preparing… 38%</small></div>
+        </div>
+      </div>
+      <div class="input"><div class="text">Message #edits</div></div>
+    </div>
+    <p class="note">Encrypting and fingerprinting 2.4 GB takes a few seconds on an SSD. Enter waits for it like a compressing file does, then sends.</p>
+  </div>
+</div>
+
+<!-- 2. In the channel -->
+<h2>2. In the channel, in Waffle</h2>
+<p class="note">One card, Discord's file attachment with the mark on its icon and a <b>Waffle P2P</b> chip. The peer line shows who's sharing right now. Pick a viewer and a state; the actions below the card are live.</p>
+<div class="seg" role="group" aria-label="Card state" id="states" style="margin-bottom: 12px">
+  <button data-s="sender" aria-pressed="true">Sender, sharing</button>
+  <button data-s="ready" aria-pressed="false">Getting it ready</button>
+  <button data-s="ready-full" aria-pressed="false">Ready</button>
+  <button data-s="new" aria-pressed="false">From someone new</button>
+  <button data-s="down" aria-pressed="false">Downloading</button>
+  <button data-s="done" aria-pressed="false">Downloaded</button>
+  <button data-s="help" aria-pressed="false">Helping share</button>
+  <button data-s="gone" aria-pressed="false">No one sharing</button>
+  <button data-s="dm" aria-pressed="false">DM, sender offline</button>
+</div>
+<div class="board">
+  <div class="msg">
+    <div class="av"></div>
+    <div style="min-width: 0">
+      <div class="mhead"><span class="name">kiwi</span><span class="when">Today at 21:14</span></div>
+      <div class="body">raw footage for ep 4, grab it before friday</div>
+      <div class="file" id="card"></div>
+    </div>
+  </div>
+</div>
+<p class="note" id="state-note" style="margin-top: 12px"></p>
+
+<!-- 2b. Video and fetching ahead -->
+<h2>2b. A video plays while it arrives</h2>
+<p class="note">A Waffle P2P video is a player, like any video attachment. The manifest carries the duration, size and a tiny blurred poster, so the card has its shape and picture before a single piece arrives. Waffle asks for the pieces just ahead of the playhead first, from everyone at once. The seek bar is made of those pieces: honey for what's here, white for what's played, grey for what isn't here yet. Seek into grey and Waffle asks for that part first; it plays within a second or two. Try it: press play, then click anywhere on the bar.</p>
+<div class="board">
+  <div class="msg">
+    <div class="av b"></div>
+    <div style="min-width: 0">
+      <div class="mhead"><span class="name">mo</span><span class="when">Today at 21:40</span></div>
+      <div class="player" id="player">
+        <div class="screen pic d" id="screen">
+          <span class="badge"><svg class="p2p" aria-hidden="true"><use href="#p2p-fill"/></svg>Waffle P2P · from 4 people</span>
+          <button class="big" id="big" aria-label="Play"><i class="ph-fill ph-play"></i></button>
+          <span class="wait" id="wait" hidden>Getting this part from 4 people…</span>
+        </div>
+        <div class="ctl">
+          <button id="pp" aria-label="Play"><i class="ph-fill ph-play"></i></button>
+          <span id="clock">0:00 / 12:48</span>
+          <div class="pieces" id="pieces" role="slider" aria-label="Seek" aria-valuemin="0" aria-valuemax="768" aria-valuenow="0" tabindex="0"></div>
+          <span>1.9 GB</span>
+        </div>
+        <div class="legend"><span><i style="background: oklch(0.97 0.004 260)"></i>Played</span><span><i style="background: var(--accent)"></i>Here</span><span><i style="background: oklch(1 0 0 / 0.16)"></i>Not here yet</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<p class="note" style="margin-top: 12px">mo is on the auto-download list, so this was already arriving before you pressed play; the start comes first, so it plays at once. Only H.264 video in MP4 plays this way, because that's what Waffle's player decodes. The sender's Waffle moves the index to the front of the file while preparing, so playback never has to wait for the end. Anything else is a file card with Download.</p>
+
+<h2>2c. Auto-download</h2>
+<p class="note">Waffle downloads a Waffle P2P file before you ask for it, so Download is instant and videos play at once, but only from the people and groups you choose. Doing it for everyone would pull gigabytes you'll never open, and show your IP address to people you don't know. Choosing someone means “download their files ahead of time”, not “their files are safe”: nothing scans these files, so the word stays <b>Auto-download</b>.</p>
+<div class="grid">
+  <div class="board">
+    <h3 class="state">Settings › Waffle P2P › Auto-download</h3>
+    <div class="opts" role="radiogroup" aria-label="Auto-download from">
+      <label class="opt"><input type="radio" name="ahead" checked><span>From people and groups I choose<small>The default. Starts as soon as they send, in DMs, groups and servers.</small></span></label>
+      <label class="opt"><input type="radio" name="ahead"><span>From everyone<small>DMs at once; servers once the message has been on your screen.</small></span></label>
+      <label class="opt"><input type="radio" name="ahead"><span>From no one<small>Only when you press Download or play.</small></span></label>
+    </div>
+    <div class="label" style="margin: 12px 10px 6px">Auto-download from</div>
+    <div class="rows" id="chosen">
+      <div class="row"><i class="av" style="width: 32px; height: 32px"></i><div class="tx"><b>kiwi</b><small>kiwi.dev</small></div><button class="iconbtn" aria-label="Stop auto-downloading from kiwi" data-tip="Remove"><i class="ph-bold ph-x"></i></button></div>
+      <div class="row"><i class="av b" style="width: 32px; height: 32px"></i><div class="tx"><b>mo</b><small>mo_edits</small></div><button class="iconbtn" aria-label="Stop auto-downloading from mo" data-tip="Remove"><i class="ph-bold ph-x"></i></button></div>
+      <div class="row"><div class="ic"><i class="ph-fill ph-users-three"></i></div><div class="tx"><b>ep 4 crew</b><small>Group DM · everyone in it</small></div><button class="iconbtn" aria-label="Stop auto-downloading in ep 4 crew" data-tip="Remove"><i class="ph-bold ph-x"></i></button></div>
+    </div>
+    <div style="padding: 8px 10px 0"><button class="btn"><i class="ph-bold ph-plus"></i>Add People or Groups</button></div>
+    <div class="opts" style="margin-top: 12px">
+      <label class="opt"><input type="checkbox" checked><span>Skip files over <select aria-label="Largest file"><option>4 GB</option><option selected>16 GB</option><option>64 GB</option></select><small>So one huge file can't push everything else out of the cache.</small></span></label>
+      <label class="opt"><input type="checkbox" checked><span>Pause on metered networks<small>Phone hotspots and connections marked as metered.</small></span></label>
+    </div>
+  </div>
+  <div style="display: flex; flex-direction: column; gap: 16px; min-width: 0">
+    <div class="board">
+      <h3 class="state">Settings › Waffle P2P › Storage</h3>
+      <div class="store">
+        <div class="row-line"><span><b id="used">12.4 GB</b> of <span id="cap-label">20 GB</span></span><span id="store-detail">9 files</span></div>
+        <div class="bar" id="store-bar"><i class="done" style="flex: 0 0 62%"></i><i class="left"></i></div>
+        <label class="limit"><span>Keep up to <select id="cap" aria-label="Cache limit"><option value="5">5 GB</option><option value="10">10 GB</option><option value="20" selected>20 GB</option><option value="50">50 GB</option><option value="100">100 GB</option></select><small>When it's full, the oldest files make room for new ones. A file you're downloading right now is never cleared.</small></span></label>
+        <div class="actions"><button class="btn danger" id="clear">Clear Cache</button><span class="gone" id="clear-note">Stops sharing and helping with these files. Files you downloaded stay in your Downloads.</span></div>
+      </div>
+    </div>
+    <div class="board">
+      <h3 class="state">On a profile, or a group's menu</h3>
+      <div class="menu" role="menu">
+        <div class="mi" role="menuitem">Message</div>
+        <div class="mi" role="menuitem">Call</div>
+        <div class="sep"></div>
+        <div class="mi" role="menuitemcheckbox" aria-checked="true">Auto-download Waffle P2P Files<i class="ph-fill ph-check-square box" aria-hidden="true"></i></div>
+        <div class="sep"></div>
+        <div class="mi" role="menuitem">Copy User ID</div>
+      </div>
+    </div>
+  </div>
+</div>
+<ul class="facts" style="margin-top: 16px; max-width: 72ch">
+  <li><i class="ph-fill ph-play-circle" aria-hidden="true"></i><span><b>Videos download in full</b>, like any file. The start comes first, so a video plays at once even mid-download.</span></li>
+  <li><i class="ph-fill ph-hand" aria-hidden="true"></i><span><b>Nothing downloads before you've said yes once</b> to the explainer about IP addresses, by sharing or on your first Download.</span></li>
+  <li><i class="ph-fill ph-user-plus" aria-hidden="true"></i><span><b>From someone you haven't chosen</b>, the card offers “Always auto-download from kiwi” after you download one of their files (card state “From someone new”).</span></li>
+</ul>
+
+<!-- 3. Discord's app -->
+<h2>3. The same message in Discord's own app</h2>
+<p class="note">Everything underneath is visible here, so it has to read well. Waffle posts a sentence and a link. The link's <code>#</code> part carries the file's details and key; a browser never sends that part to a server, so the site's preview only knows a Waffle P2P file exists. Waffle hides this text and the link preview and draws the card instead.</p>
+<div class="board">
+  <div class="msg">
+    <div class="av"></div>
+    <div style="min-width: 0">
+      <div class="mhead"><span class="name">kiwi</span><span class="when">Today at 21:14</span></div>
+      <div class="body">raw footage for ep 4, grab it before friday<br><b>season-4-raw.zip</b> (2.4 GB), shared with Waffle P2P: <a href="#">https://waffle.frsty.dev/p2p#v1.Zk9xQm1…</a></div>
+      <div class="embed"><span class="site">Waffle</span><span class="t">A file shared with Waffle P2P</span><span class="d">It's sent straight from the sender's computer. Open this message in Waffle to download it.</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- 4. Transfers -->
+<h2>4. Your transfers</h2>
+<p class="note">While anything is sharing or downloading, a chip with the mark and the live upload speed sits in the user panel. It opens the list. Sharing keeps the app's quit confirmation: “You're sharing 2 files. Quit anyway?”</p>
+<div class="grid">
+  <div class="board" style="display: flex; flex-direction: column; gap: 12px; align-items: flex-start">
+    <div class="panel">
+      <div class="av"></div>
+      <div class="who"><b>kiwi</b><small>Online</small></div>
+      <button class="xfer" data-tip="Transfers"><svg class="p2p" style="width: 16px; height: 16px" aria-hidden="true"><use href="#p2p-fill"/></svg>3.1 MB/s</button>
+    </div>
+    <div class="pop" role="dialog" aria-labelledby="xfer-title">
+      <h3 id="xfer-title">Transfers</h3>
+      <div class="rows">
+        <div class="row"><div class="ic"><i class="ph-fill ph-file-zip"></i></div><div class="tx"><b>season-4-raw.zip</b><small>Sharing · 3 downloading · ↑ 3.1 MB/s</small></div><button class="iconbtn" aria-label="Stop sharing season-4-raw.zip" data-tip="Stop Sharing"><i class="ph-bold ph-stop"></i></button></div>
+        <div class="row"><div class="ic"><i class="ph-fill ph-file-video"></i></div><div class="tx"><b>b-roll-drone.mov</b><small>Downloading · 61% · 9.4 MB/s · 2 min left</small><div class="bar"><i class="done" style="flex: 0 0 61%"></i><i class="left"></i></div></div><button class="iconbtn" aria-label="Cancel download" data-tip="Cancel"><i class="ph-bold ph-x"></i></button></div>
+        <div class="row"><div class="ic"><i class="ph-fill ph-file"></i></div><div class="tx"><b>map-pack-v12.pak</b><small>Helping share · stops when idle</small></div><button class="iconbtn" aria-label="Stop helping" data-tip="Stop Helping"><i class="ph-bold ph-stop"></i></button></div>
+      </div>
+    </div>
+  </div>
+  <div class="board">
+    <h3 class="state">Settings › Waffle P2P</h3>
+    <div class="opts">
+      <label class="opt"><input type="checkbox" checked><span>Offer Waffle P2P for files over the limit</span></label>
+      <label class="opt"><input type="checkbox"><span>Help share files in my servers<small>When on, Waffle helps share every Waffle P2P file you open the download for, and stops when no one's downloading.</small></span></label>
+      <label class="opt"><input type="checkbox" checked><span>Only share with people in my DMs and servers<small>Drop anyone whose Waffle can't prove they can see the message.</small></span></label>
+      <label class="opt"><input type="checkbox"><span>Limit upload speed <select aria-label="Upload limit"><option>1 MB/s</option><option selected>5 MB/s</option><option>20 MB/s</option></select></span></label>
+    </div>
+  </div>
+</div>
+
+<!-- 5. How it works -->
+<h2>How it works (for review, never in the app)</h2>
+<p class="note">Underneath it's BitTorrent v2 over an encrypted file. No word of that reaches the user, who sees files, peers and sharing.</p>
+<div class="board" style="margin-bottom: 16px">
+  <svg class="swarm" viewBox="0 0 640 220" role="img" aria-label="kiwi shares to three downloaders; they pass pieces to each other and to a helper.">
+    <path class="e" d="M110 110 L300 50"/><path class="e" d="M110 110 L300 170"/><path class="e" d="M110 110 L520 110"/>
+    <path class="e" d="M300 50 L300 170"/><path class="e" d="M300 50 L520 110"/><path class="e" d="M300 170 L520 110"/>
+    <path class="e thin" d="M300 50 L430 200"/><path class="e" d="M430 200 L520 110"/>
+    <circle class="n src" cx="110" cy="110" r="30"/><text class="who" x="110" y="114" text-anchor="middle">kiwi</text><text x="110" y="160" text-anchor="middle">sender</text>
+    <circle class="n" cx="300" cy="50" r="24"/><text class="who" x="300" y="54" text-anchor="middle">mo</text><text x="355" y="40">downloading</text>
+    <circle class="n" cx="300" cy="170" r="24"/><text class="who" x="300" y="174" text-anchor="middle">ash</text><text x="230" y="210">downloading</text>
+    <circle class="n" cx="520" cy="110" r="24"/><text class="who" x="520" y="114" text-anchor="middle">jun</text><text x="555" y="80">downloading</text>
+    <circle class="n" cx="430" cy="200" r="16"/><text class="who" x="430" y="204" text-anchor="middle" style="font-size: 10px">rae</text><text x="455" y="215">helping</text>
+  </svg>
+</div>
+<div class="flow">
+  <div class="step"><b>Encrypt.</b> Waffle encrypts the file with a fresh random key (ChaCha20-Poly1305, already a dependency) into a cache file. Pieces of the ciphertext are what travel, so a stranger who finds the swarm gets noise.</div>
+  <div class="step"><b>Fingerprint.</b> BitTorrent v2 hashes the ciphertext into a Merkle tree. Its root (the infohash) names the swarm, and every piece is checked against it, so a bad peer can't slip in garbage.</div>
+  <div class="step"><b>Post.</b> The message is a sentence and <code>waffle.frsty.dev/p2p#v1.&lt;manifest&gt;</code>. The manifest holds name, size, type, infohash, key and the sender's user id, base64url in about 220 characters.</div>
+  <div class="step"><b>Find peers.</b> Peers find each other through the public DHT by infohash, and hole-punch over uTP. A Waffle tracker is optional; it would only help when the DHT is slow, and it costs a server.</div>
+  <div class="step"><b>Gate.</b> On connect, each side proves it holds the key (a MAC over the handshake), so only people who could read the message can trade pieces. Waffle users also say who they are, for the avatars; that part is self-claimed.</div>
+  <div class="step"><b>Help share.</b> A helper downloads ciphertext into Waffle's cache and never decrypts it to Downloads. It shares like anyone else and is cleared when sharing stops.</div>
+</div>
+</main>
+
+<script>
+  const root = document.documentElement;
+  const themeButtons = document.querySelectorAll("[data-theme-set]");
+  function setTheme(theme) {
+    root.dataset.theme = theme;
+    themeButtons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.themeSet === theme)));
+  }
+  themeButtons.forEach(b => b.addEventListener("click", () => setTheme(b.dataset.themeSet)));
+  setTheme(matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+
+  let mark = "p2p-fill";
+  const icon = (cls = "") => `<svg class="p2p ${cls}" aria-hidden="true"><use href="#${mark}"/></svg>`;
+  function applyMark() {
+    document.querySelectorAll("svg.p2p use").forEach(u => { if (!u.closest(".mark")) u.setAttribute("href", `#${mark}`); });
+    renderCard();
+  }
+  document.querySelectorAll("[data-mark]").forEach(b => b.addEventListener("click", () => {
+    mark = b.dataset.mark;
+    document.querySelectorAll("[data-mark]").forEach(o => o.setAttribute("aria-pressed", String(o === b)));
+    applyMark();
+  }));
+
+  const cardHead = sub => `<div class="top"><div class="kind"><i class="ph-fill ph-file-zip" aria-hidden="true"></i>${icon()}</div><div class="what"><span class="fname">season-4-raw.zip</span><span class="sub">2.4 GB <span class="chip">${icon()}Waffle P2P</span>${sub ?? ""}</span></div></div>`;
+  const peers = (avs, text, live = true) => `<div class="peers">${live ? '<i class="live" aria-hidden="true"></i>' : ""}<span class="stack">${avs.map(c => `<i class="av ${c}"></i>`).join("")}</span><span>${text}</span></div>`;
+  const bar = pct => `<div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i class="done" style="flex: 0 0 ${pct}%"></i><i class="left"></i></div>`;
+
+  const STATES = {
+    sender: {
+      html: () => cardHead() + peers(["b", "c", "d"], "<b>3 downloading</b> · ↑ 3.1 MB/s") +
+        `<div class="actions"><button class="btn" data-tip="Change how long you share">Keep sharing: until no one's downloading</button><span class="spacer"></span><button class="btn ghost danger">Stop Sharing</button></div>`,
+      note: "What kiwi sees. The keep-sharing button reopens the same options. Stop Sharing is immediate, no confirm: Share Again brings it back while the file is still where it was.",
+    },
+    ready: {
+      html: () => cardHead('<span>· 64% ready</span>') + peers(["", "c", "d"], "<b>kiwi</b> and 2 others are sharing") +
+        `<div class="actions"><button class="btn primary" data-go="down"><i class="ph-bold ph-download-simple"></i>Download</button><button class="btn" data-go="help" data-tip="Download it only to share it with others. It doesn't go to your Downloads, and Waffle clears it when you stop.">Help Share</button></div>`,
+      note: "From someone on your auto-download list: Waffle started downloading it the moment it arrived (see 2c). Download keeps going at full priority and saves it. Help Share is for anyone who doesn't need the file but wants the people who do to get it faster.",
+    },
+    new: {
+      html: () => cardHead() + peers(["", "c"], "<b>kiwi</b> and 1 other are sharing") +
+        `<div class="actions"><button class="btn primary" data-go="new-done"><i class="ph-bold ph-download-simple"></i>Download</button><button class="btn" data-go="help">Help Share</button></div>`,
+      note: "From someone you haven't chosen: nothing downloads until you press Download.",
+    },
+    "new-done": {
+      html: () => cardHead('<span>· Downloaded</span>') + peers(["c"], "Sharing with <b>1 person</b> · until no one's downloading") +
+        `<div class="actions"><button class="btn primary"><i class="ph-bold ph-folder-open"></i>Show in Folder</button><button class="btn">Open</button><span class="spacer"></span><button class="nudge" data-go="ready-full">Always auto-download from kiwi</button></div>`,
+      note: "After a download, one quiet link offers to add kiwi to your auto-download list. It's there for this card only, never a popup.",
+    },
+    "ready-full": {
+      html: () => cardHead('<span>· Ready</span>') + peers(["", "c", "d"], "<b>kiwi</b> and 2 others are sharing") +
+        `<div class="actions"><button class="btn primary" data-go="done"><i class="ph-bold ph-download-simple"></i>Download</button><button class="btn" data-go="help">Help Share</button></div>`,
+      note: "Fetched ahead in full, so Download is instant: Waffle decrypts it straight into Downloads. If you never press it, the copy stays in the cache until newer files need the room.",
+    },
+    down: {
+      html: () => cardHead() + bar(46) + `<div class="stats"><span><b>1.1 GB</b> of 2.4 GB · 9.4 MB/s</span><span>about 2 min left · from 4 people</span></div>` +
+        `<div class="actions"><button class="btn" data-go="ready">Pause</button><button class="btn ghost" data-go="ready">Cancel</button></div>`,
+      note: "Speed comes from everyone sharing at once. While downloading, you share the pieces you already have: that's what makes a group download fast.",
+    },
+    done: {
+      html: () => cardHead('<span>· Downloaded</span>') + peers(["b", "d"], "Sharing with <b>2 people</b> · until no one's downloading") +
+        `<div class="actions"><button class="btn primary"><i class="ph-bold ph-folder-open"></i>Show in Folder</button><button class="btn">Open</button><span class="spacer"></span><button class="btn ghost">Stop Sharing</button></div>`,
+      note: "After downloading you keep sharing by your own keep-sharing default (until no one's downloading, unless you changed it).",
+    },
+    help: {
+      html: () => cardHead('<span>· Helping</span>') + bar(72) + `<div class="stats"><span>↑ <b>2.2 MB/s</b> to 3 people</span><span>1.7 GB cached</span></div>` +
+        `<div class="actions"><button class="btn" data-go="down">Download It Too</button><span class="spacer"></span><button class="btn ghost" data-go="ready">Stop Helping</button></div>`,
+      note: "Helping fetches the pieces other people are missing first and passes them on. It stops by itself when no one's downloading. The cache is cleared then.",
+    },
+    gone: {
+      html: () => cardHead() + `<div class="gone">No one's sharing this right now. kiwi stopped sharing 2 days ago.</div>` +
+        `<div class="actions"><button class="btn">Ask kiwi to Share Again</button></div>`,
+      note: "The file only exists on people's computers. The ask is a reply in the channel; kiwi's own card shows Share Again while the file is still where it was, or says it moved.",
+    },
+    dm: {
+      html: () => cardHead() + peers([""], "Only <b>kiwi</b> has it · offline", false) + `<div class="gone">It starts as soon as kiwi's Waffle is open. You can leave this.</div>` +
+        `<div class="actions"><button class="btn primary"><i class="ph-bold ph-download-simple"></i>Download When Available</button></div>`,
+      note: "In a DM there's only ever the sender to download from, so the card says so instead of showing a peer count.",
+    },
+  };
+  let state = "sender";
+  function renderCard() {
+    document.getElementById("card").innerHTML = STATES[state].html();
+    document.getElementById("state-note").textContent = STATES[state].note;
+    document.querySelectorAll("#states button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.s === state)));
+  }
+  document.querySelectorAll("#states button").forEach(b => b.addEventListener("click", () => { state = b.dataset.s; renderCard(); }));
+  document.getElementById("card").addEventListener("click", e => {
+    const go = e.target.closest("[data-go]");
+    if (!go) return;
+    state = go.dataset.go; renderCard();
+  });
+  renderCard();
+
+  // 2b: pieces of a 12:48 video, 64 of them; mo is on the auto-download list, a few came from helpers.
+  const N = 64, DURATION = 768, have = Array.from({ length: N }, (_, i) => i < 5 || [17, 18, 31, 44, 45, 52].includes(i));
+  let at = 0, playing = false, asking = null, timer = null;
+  const played = new Set();
+  const piecesEl = document.getElementById("pieces");
+  piecesEl.innerHTML = "<i></i>".repeat(N);
+  const pieceOf = t => Math.min(N - 1, Math.floor(t / DURATION * N));
+  const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+  function paint() {
+    [...piecesEl.children].forEach((c, i) => { c.className = i === asking ? "asking" : played.has(i) ? "played" : have[i] ? "have" : ""; });
+    document.getElementById("clock").textContent = `${mmss(at)} / ${mmss(DURATION)}`;
+    piecesEl.setAttribute("aria-valuenow", String(Math.floor(at)));
+    const icon = `<i class="ph-fill ph-${playing ? "pause" : "play"}"></i>`;
+    document.getElementById("pp").innerHTML = icon;
+    document.getElementById("big").hidden = playing || asking !== null;
+    document.getElementById("wait").hidden = asking === null;
+  }
+  function tick() {
+    if (asking !== null) return;
+    if (!have[pieceOf(at)]) { asking = pieceOf(at); setTimeout(() => { have[asking] = true; asking = null; paint(); }, 1200); return paint(); }
+    // Fetch the next missing pieces just past the playhead, a couple per tick.
+    for (let i = pieceOf(at) + 1, got = 0; i < N && got < 2; i++) if (!have[i]) { have[i] = true; got++; }
+    played.add(pieceOf(at));
+    at = Math.min(DURATION, at + 6);
+    if (at >= DURATION) toggle();
+    paint();
+  }
+  function toggle() {
+    playing = !playing;
+    clearInterval(timer);
+    if (playing) timer = setInterval(tick, 250);
+    paint();
+  }
+  document.getElementById("pp").addEventListener("click", toggle);
+  document.getElementById("big").addEventListener("click", toggle);
+  piecesEl.addEventListener("click", e => {
+    const box = piecesEl.getBoundingClientRect();
+    at = Math.max(0, Math.min(DURATION - 1, (e.clientX - box.left) / box.width * DURATION));
+    if (!playing) toggle(); else paint();
+  });
+  piecesEl.addEventListener("keydown", e => {
+    const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!dir) return;
+    at = Math.max(0, Math.min(DURATION - 1, at + dir * 10)); paint(); e.preventDefault();
+  });
+  paint();
+  // Storage: the limit and Clear Cache.
+  let used = 12.4;
+  function paintStore() {
+    const cap = Number(document.getElementById("cap").value);
+    used = Math.min(used, cap);
+    const pct = cap ? used / cap * 100 : 0;
+    document.getElementById("used").textContent = `${used.toFixed(1)} GB`;
+    document.getElementById("cap-label").textContent = `${cap} GB`;
+    document.getElementById("store-detail").textContent = used ? `${used === 12.4 ? 9 : Math.max(1, Math.round(9 * used / 12.4))} files` : "Empty";
+    const [done, left] = document.getElementById("store-bar").children;
+    done.style.flex = `0 0 ${pct}%`; done.hidden = !used; left.hidden = pct >= 100;
+    document.getElementById("clear").disabled = !used;
+  }
+  document.getElementById("cap").addEventListener("change", paintStore);
+  document.getElementById("clear").addEventListener("click", () => {
+    used = 0; paintStore();
+    document.getElementById("clear-note").textContent = "Cleared. Files you downloaded are still in your Downloads.";
+  });
+  paintStore();
+</script>
+</body>
+</html>

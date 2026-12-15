@@ -122,6 +122,7 @@ fn build(page: Page, on_back: Option<Back>, window: &mut Window, cx: &mut App) -
         voice_mode: 0,
         quality: 1,
         volume: 0.5,
+        clip_range: (0.2, 0.7),
         chips: [true, false, false],
         tab: 0,
         pill: 0,
@@ -191,6 +192,7 @@ pub struct DesignSystem {
     voice_mode: usize,
     quality: usize,
     volume: f32,
+    clip_range: (f32, f32),
     chips: [bool; 3],
     // Tabs
     tab: usize,
