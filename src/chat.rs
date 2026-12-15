@@ -768,8 +768,9 @@ mod tests {
 
     #[test]
     fn spoilers_cover_until_revealed() {
-        assert_eq!(hide_spoilers("a ||bc|| d", false), "a `██` d");
-        assert_eq!(hide_spoilers("a ||bc|| d", true), "a bc d");
+        assert_eq!(hide_spoilers("a ||bc|| d", false), "a [bc](waffle://spoiler/shut) d");
+        assert_eq!(hide_spoilers("a ||bc|| d", true), "a [bc](waffle://spoiler/open) d");
+        assert_eq!(hide_spoilers("||a\nb||", false), "`███`");
         assert_eq!(hide_spoilers("a || b", false), "a || b");
     }
 
