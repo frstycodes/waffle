@@ -222,7 +222,7 @@ impl Waffle {
             // Only on Windows: an empty clearance would still take a gap and push the tools 8px off the panel's edge.
             .children((self.caption_width() > 0.).then(|| self.caption_clearance(true)))
             .child(self.header_room_probe(roomy, cx));
-        ui::col().flex_none().child(bar).children(self.voice_notice_bar(cx))
+        ui::col().flex_none().child(bar).children(self.voice_notice_bar(cx)).children(self.view_as_bar(cx))
     }
 
     // The header's search: open while the header has room, else the search box's icon alone until focused or filled.

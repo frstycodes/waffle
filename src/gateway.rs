@@ -338,6 +338,7 @@ impl Waffle {
                             guild.my_roles = std::mem::take(&mut existing.my_roles);
                         }
                         guild.timed_out_until = guild.timed_out_until.or(existing.timed_out_until);
+                        guild.viewing_as = existing.viewing_as.take();
                         // Same for our membership state: GUILD_CREATE doesn't carry it.
                         guild.me = std::mem::take(&mut existing.me);
                         for thread in existing.threads.drain(..) {

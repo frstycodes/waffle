@@ -269,6 +269,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/server_settings/lists.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/lists.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/lists.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/lists/assets.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/lists/audit_page.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/lists/bans.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/member_bulk.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
@@ -287,6 +288,11 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/server_settings/roles.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/roles.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/roles.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/roles/members.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/roles/members.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/roles/members.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/roles/view_as.rs` — a role's permissions change what every column lists
+- `src/server_settings/roles/view_as.rs` — a role's permissions change what every column lists
 - `src/server_settings/view.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/view.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/view.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
@@ -686,6 +692,7 @@ _A scrolling list that builds every row: list/uniform_list with a ListState draw
 - `src/overlays/emoji.rs` — the Unicode groups hold under 2,000 emoji and a server adds a few hundred at most.
 - `src/panel/lists.rs` — one channel's active threads, which Discord caps at a thousand a server and few channels near.
 - `src/profile/popovers.rs` — a server's assignable roles, a few dozen at most (Discord caps a server at 250).
+- `src/server_settings/roles/members.rs` — one search answer, at most 100 members
 - `src/soundboard/picker.rs` — a guild's soundboard, a few dozen sounds at most (the server's sound slots)
 - `src/stickers.rs` — Discord's packs and yours, a few dozen stickers each, a few hundred cells at most
 
@@ -704,6 +711,8 @@ _Work on the render path runs on every redraw: sort, parse, read files or build 
 - `src/pip.rs` — made once, on the first draw (get_or_insert_with), then kept.
 - `src/profile/actions.rs` — one member's roles in this server, a few dozen at most.
 - `src/reactions.rs` — sorts at most four runs (three names and a link) of one small card
+- `src/server_settings/lists/assets.rs` — made once per item, the first time its row draws, 50 at most
+- `src/server_settings/lists/assets.rs` — with its field, once
 - `src/server_settings/members.rs` — one member's roles, a few dozen at most, sorted per visible row
 - `src/settings.rs` — one page's groups, a dozen at most
 - `src/ui/looping.rs` — made once per place (or when a place changes what it loops), then taken from PLACES
@@ -960,8 +969,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/sending.rs` — settle runs inside that task, so it ends itself
 - `src/sending.rs` — the progress loop stops itself once the upload settles or fails
 - `src/sending/reacting.rs` — one reaction request, then it ends
-- `src/server_settings/lists.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/lists.rs` — the subscription ends when the input entity it watches is dropped with the settings state
+- `src/server_settings/lists/assets.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/lists/bans.rs` — the subscription ends when the input entity it watches is dropped with the settings state
 - `src/server_settings/member_bulk.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/member_dates.rs` — the subscription ends when the input entity it watches is dropped with the settings state
@@ -969,6 +978,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/server_settings/members.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/members.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/roles.rs` — the subscription ends when the input entity it watches is dropped with the settings state
+- `src/server_settings/roles/icon.rs` — holds a WeakEntity and ends when its work finishes or the update fails
+- `src/server_settings/roles/members.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/view.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/view.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/view.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it; the subscription ends when the input entity it watches is dropped with the settings state
@@ -1098,6 +1109,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/server_settings/audit.rs` — one fetched page of at most 50 entries, replaced by the next fetch
 - `src/server_settings/audit.rs` — the changes of one audit entry, a handful at most
 - `src/server_settings/lists.rs` — pages of 50 loaded on demand while the window is open, dropped when it closes
+- `src/server_settings/lists/assets.rs` — one per uploaded item (50 emoji at most), dropped with the settings window
 - `src/settings/prefs.rs` — domains you chose to trust one by one, a few dozen at most
 - `src/settings/prefs.rs` — one entry per distinct emoji you have sent, a few hundred in practice
 - `src/settings/prefs.rs` — one entry per distinct emoji you have sent, a few hundred in practice, each keeping only its last FRECENCY_SAMPLES times
