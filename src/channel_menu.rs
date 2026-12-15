@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 mod server;
 mod thread;
+mod thread_form;
 
 use crate::{
     Waffle,
