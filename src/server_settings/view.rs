@@ -817,6 +817,7 @@ pub fn glyph(page: Page) -> Glyph {
         Page::Bans => Glyph::Gavel,
         Page::AutoMod => Glyph::Prohibit,
         Page::Community => Glyph::GroupPlus,
+        Page::Welcome => Glyph::BookOpen,
         Page::Onboarding => Glyph::HandWaving,
         Page::Insights => Glyph::Activities,
         Page::Template => Glyph::Copy,
