@@ -334,4 +334,10 @@ pub struct ThreadMeta {
     pub applied_tags: Vec<String>,
     #[serde(default)]
     pub pinned: bool,
+    // Minutes of silence before the thread leaves the list (auto_archive_duration); 0 when Discord sent none.
+    #[serde(default)]
+    pub archive_after: u32,
+    // A private thread's members may invite others; moderators and the owner always can.
+    #[serde(default)]
+    pub invitable: bool,
 }

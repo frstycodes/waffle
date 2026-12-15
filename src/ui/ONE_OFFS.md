@@ -99,6 +99,12 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/channel_menu.rs` — mute and notification settings show in the rail, the channel list and the chat
 - `src/channel_menu/folder_settings.rs` — notifies the FolderSettings entity, which draws only the open dialog's fields
 - `src/channel_menu/folder_settings.rs` — notifies the FolderSettings entity, which draws only the open dialog's fields
+- `src/channel_menu/thread_form.rs` — notifies the form entity, which draws only the open dialog's fields
+- `src/channel_menu/thread_form.rs` — notifies the form entity, which draws only the open dialog's fields
+- `src/channel_menu/thread_form.rs` — notifies the form entity, which draws only the open dialog's fields
+- `src/channel_menu/thread_form.rs` — notifies the form entity, which draws only the open dialog's fields
+- `src/channel_menu/thread_form.rs` — notifies the form entity, which draws only the open dialog's fields
+- `src/channel_menu/thread_form.rs` — notifies the form entity, which draws only the open dialog's fields
 - `src/channel_settings.rs` — the dialog is built by render_root, not by a column
 - `src/channel_settings.rs` — the dialog is built by render_root, not by a column
 - `src/channel_settings.rs` — the dialog is built by render_root, not by a column
@@ -688,7 +694,8 @@ _A scrolling list that builds every row: list/uniform_list with a ListState draw
 - `src/game_overlay/widgets.rs` — a voice channel's people, a few dozen at most
 - `src/game_overlay/widgets.rs` — the call chat's last lines, CHAT_LINES (30) at most
 - `src/overlays/emoji.rs` — the Unicode groups hold under 2,000 emoji and a server adds a few hundred at most.
-- `src/panel/lists.rs` — one channel's active threads, which Discord caps at a thousand a server and few channels near.
+- `src/panel/browser.rs` — a name search's hits, which Discord answers a page at a time, a few dozen at most.
+- `src/panel/browser.rs` — one channel's threads: its active ones (Discord caps a server at a thousand, few channels near it) and the archived pages loaded so far, a few hundred at most.
 - `src/profile/popovers.rs` — a server's assignable roles, a few dozen at most (Discord caps a server at 250).
 - `src/settings/profiles/looks.rs` — the decorations or effects you own, a few dozen at most.
 - `src/soundboard/picker.rs` — a guild's soundboard, a few dozen sounds at most (the server's sound slots)
@@ -817,6 +824,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/call_previews.rs` — ends after its one timer fires, holding a WeakEntity
 - `src/channel_menu.rs` — ends when Discord answers the request, and holds only a WeakEntity.
 - `src/channel_menu/thread.rs` — ends when Discord answers the request, and holds only a WeakEntity.
+- `src/channel_menu/thread_form.rs` — ends when Discord answers the request, and holds only a WeakEntity.
+- `src/channel_menu/thread_form.rs` — the observation ends with the form that owns the field
 - `src/channel_settings.rs` — one request that ends when Discord answers the save, holding only a WeakEntity
 - `src/channel_settings.rs` — one request that ends when the lists land, holding only a WeakEntity
 - `src/channel_settings.rs` — one timer that ends after the highlight fades, holding only a WeakEntity
@@ -937,6 +946,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/notify.rs` — ends when Waffle is dropped (the update fails) or the click channel closes.
 - `src/overlays.rs` — ends when the DM request returns, and holds only a WeakEntity.
 - `src/overlays/read.rs` — ends when Discord answers the delete, and holds only a WeakEntity.
+- `src/panel/browser.rs` — ends when Discord answers the one request, and holds only a weak handle
+- `src/panel/browser.rs` — ends when Discord answers the one request, and holds only a weak handle
 - `src/poll.rs` — one send: ends when the request returns, or when Waffle is dropped
 - `src/poll.rs` — the subscription ends when the input or Waffle is dropped
 - `src/profile.rs` — ends itself when the card closes, and holds only a WeakEntity.
@@ -1096,6 +1107,8 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/members.rs` — one per member Discord has sent this session, as when it lived on Waffle
 - `src/members.rs` — one per member Discord has sent this session, as when it lived on Waffle
 - `src/members.rs` — one per server opened this session
+- `src/panel/browser.rs` — a page of 25 per press of Show more, and the whole browser drops when the panel shows anything else.
+- `src/panel/browser.rs` — one message per listed thread, dropped with the browser.
 - `src/presences.rs` — one per user Discord has told us about this session, as when it lived on Waffle
 - `src/profile.rs` — one entry per profile effect sku seen, a catalogue of a few hundred at most
 - `src/query.rs` — a key leaves once its cooldown is over and it's asked for again, or once it's stored

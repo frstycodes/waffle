@@ -274,7 +274,7 @@ struct Feed {
 enum RightPanel {
     Members,
     Pins,
-    Threads,
+    Threads(Box<panel::ThreadsBrowser>),
     Thread(Box<panel::ThreadPane>),
     Search(Box<search_results::Results>),
     ModView(Box<mod_view::ModView>),
