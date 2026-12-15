@@ -1,5 +1,7 @@
 use super::*;
 
+pub(crate) mod code_lang;
+
 // A spoiler's blur, a reaction's side padding (with the add pill's), the code copy button's side, and how far
 // the hover bar rides above its row.
 // Discord's reaction: 20px emoji, 2px above and below, 6px each side, inside a 1px border.

@@ -148,7 +148,7 @@ pub(super) fn markdown(id: SharedString, text: String, body: f32, ctx: &RowConte
         // lint-allow(raw-margin): the text view's code-block style takes the design's `.codeblock` top margin, it has no parent gap to carry it
         .style(gpui_kit::component::text::TextViewStyle { heading_base_font_size: px(body), ..Default::default() }.code_block(gpui_kit::StyleRefinement::default().mt_1p5()).heading_font_size(heading_size))
         .selectable(true)
-        .code_block_actions(move |block, _, cx| copy_button(block.code().to_string(), copied.as_deref() == Some(block.code().as_ref()), copy_target.clone(), cx))
+        .code_block_actions(move |block, _, cx| code_lang::code_actions(block.lang(), block.code().to_string(), copied.as_deref() == Some(block.code().as_ref()), copy_target.clone(), cx))
         .on_link_click(move |url, _, window, cx| {
             let url = url.to_string();
             if let Some(channel_id) = url.strip_prefix("waffle://channel/") {

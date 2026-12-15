@@ -650,6 +650,7 @@ _A function named like a component (a split, a joined pair of controls is ui::Bu
 - `src/call/tiles.rs` — ui::Empty::new lacks a compact stage tile with a close action
 - `src/call/tiles.rs` — ui::Empty::new lacks a compact stage tile with a close action
 - `src/chat/markdown.rs` — ui::Badge is a 20px block, and a mention must run inside a line of text at its size
+- `src/chat/markdown.rs` — ui::Badge is a 20px block, and a veil must run inside a line of text at its size
 - `src/command_picker/render.rs` — ui::server_tile lacks a section rail tile with a selected bar
 - `src/components.rs` — ui::Select::options is the open list; this builds a modal's select field from app data and wraps the kit's select
 - `src/components/parts.rs` — ui::DropdownMenu::panel lacks an anchor wrapper keyed by a control key
@@ -685,6 +686,7 @@ _A scrolling list that builds every row: list/uniform_list with a ListState draw
 - `src/game_overlay/widgets.rs` — the call chat's last lines, CHAT_LINES (30) at most
 - `src/overlays/emoji.rs` — the Unicode groups hold under 2,000 emoji and a server adds a few hundred at most.
 - `src/panel/lists.rs` — one channel's active threads, which Discord caps at a thousand a server and few channels near.
+- `src/poll.rs` — one page of voters, 100 at most, shown ten at a time
 - `src/profile/popovers.rs` — a server's assignable roles, a few dozen at most (Discord caps a server at 250).
 - `src/soundboard/picker.rs` — a guild's soundboard, a few dozen sounds at most (the server's sound slots)
 - `src/stickers.rs` — Discord's packs and yours, a few dozen stickers each, a few hundred cells at most
@@ -928,6 +930,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/notify.rs` — ends when Waffle is dropped (the update fails) or the click channel closes.
 - `src/overlays.rs` — ends when the DM request returns, and holds only a WeakEntity.
 - `src/overlays/read.rs` — ends when Discord answers the delete, and holds only a WeakEntity.
+- `src/poll.rs` — one page fetch: ends when the request returns, or when Waffle is dropped
 - `src/poll.rs` — one send: ends when the request returns, or when Waffle is dropped
 - `src/poll.rs` — the subscription ends when the input or Waffle is dropped
 - `src/profile.rs` — ends itself when the card closes, and holds only a WeakEntity.
