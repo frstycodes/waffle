@@ -40,6 +40,9 @@ impl Waffle {
     }
 
     pub(crate) fn thread_pane_head(&self, pane: &ThreadPane, cx: &mut Context<Self>) -> Div {
+        if pane.thread.is_request() {
+            return self.request_pane_head(pane, cx);
+        }
         let (thread, guild_id) = (pane.thread.clone(), self.guild_id.clone().unwrap_or_default());
         let more = ui::Button::new("thread-pane-more").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).child(pane_glyph(Glyph::More)).tooltip_text("More").occlude()
             .on_mouse_down(gpui_kit::MouseButton::Left, cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| this.open_thread_menu(thread.clone(), guild_id.clone(), e.position, cx)));
@@ -57,7 +60,10 @@ impl Waffle {
     }
 
     pub(crate) fn thread_pane_body(&self, pane: &ThreadPane, cx: &mut Context<Self>) -> AnyElement {
-        let feed = self.side_feed(&pane.thread, &pane.list, self.side_widths.thread - PANE_CHROME, pane.composer_height.get(), cx);
+        if pane.thread.is_request() {
+            return self.request_pane_body(pane, cx);
+        }
+        let feed = self.thread_pane_feed(pane, cx);
         gpui_kit::div().id("thread-feed").size_full().track_focus(&pane.focus).on_key_down(cx.listener(Self::on_feed_key)).child(feed).into_any_element()
     }
 }

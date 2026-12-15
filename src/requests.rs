@@ -1,8 +1,7 @@
 // Message Requests (docs/discord-message-requests-re.md, design/explore-dm-social.html §3): DMs from people
 // you aren't friends with, and the ones Discord filtered as spam, wait here until you accept or drop them.
-// The row under Friends, the page with its two tabs, the bar over a request's composer, and the calls.
-//
-// GAP: Discord opens a clicked request in a side panel beside the list; ours opens it as the main chat.
+// The row under Friends, the page with its two tabs, the side panel a clicked request opens in, the bar over a
+// request's composer, and the calls.
 use std::collections::HashSet;
 
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -21,6 +20,8 @@ use crate::{
     sidebar::{RowState, channel_row},
     ui::{self},
 };
+
+mod pane;
 
 const REQUEST_ERROR: &str = "Uh oh! Something went wrong while updating this message request. Please wait a moment and try again.";
 const SPAM_ERROR: &str = "Uh oh! Something went wrong while updating this spam message. Please wait a moment and try again.";
@@ -93,7 +94,7 @@ impl Waffle {
         self.last_message.get(&dm.id).copied().unwrap_or(0).max(listed)
     }
 
-    pub(crate) fn render_requests_page(&self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_requests_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.requests_page.unwrap_or_default();
         let spam = self.dm_requests.iter().filter(|d| RequestsTab::Spam.holds(d)).count();
         let items = [ui::Tab::new("Requests"), ui::Tab::new(if spam > 0 { format!("Spam ({spam})") } else { "Spam".into() })];
@@ -139,6 +140,7 @@ impl Waffle {
                 ui::col().gap_0p5().child(label).children(rows).into_any_element()
             }
         };
+        let (panel, reveal) = (self.slid_panel(window, cx), self.panel_reveal(window, cx));
         ui::col().min_h_0()
             .relative()
             .flex_1()
@@ -148,7 +150,7 @@ impl Waffle {
             .text_size(ui::TEXT_SM)
             .child(ui::hard_edge(|| false, cx).child(header))
             .children(self.voice_notice_bar(cx))
-            .child(ui::SidebarInset::beside(ui::SidebarInset::new(cx).child(div().id("requests-list").flex_1().min_h_0().overflow_y_scrollbar().pt_4().px_4().pb_6().child(body)), None))
+            .child(ui::SidebarInset::beside_sliding(ui::SidebarInset::new(cx).child(div().id("requests-list").flex_1().min_h_0().overflow_y_scrollbar().pt_4().px_4().pb_6().child(body)), panel, reveal))
             .into_any_element()
     }
 
@@ -171,7 +173,7 @@ impl Waffle {
             .subtitle(line.join(" · "))
             .trailing(ui::row().items_stretch().gap_2().on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation()).children(self.request_actions(&dm.id, tab, cx)))
             .when_some(when, |row, when| row.stamp(when))
-            .on_click(cx.listener(move |this, _, window, cx| this.open_request(&id, window, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| this.open_request_panel(&id, window, cx)))
             .into_any_element()
     }
 
@@ -183,7 +185,7 @@ impl Waffle {
                 ui::Button::new(SharedString::from(format!("accept-{id}"))).size(ui::ButtonSize::Sm).child("Accept DM").on_click(cx.listener(move |this, _, _, cx| this.accept_request(&b, cx))),
             ],
             RequestsTab::Spam => [
-                ui::Button::new(SharedString::from(format!("not-spam-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Not spam").on_click(cx.listener(move |this, _, _, cx| this.accept_request(&a, cx))),
+                ui::Button::new(SharedString::from(format!("not-spam-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Not spam").on_click(cx.listener(move |this, _, _, cx| this.mark_not_spam(&a, cx))),
                 ui::Button::new(SharedString::from(format!("report-spam-{id}"))).variant(ui::ButtonVariant::Destructive).size(ui::ButtonSize::Sm).child("Report Spam").on_click(cx.listener(move |this, _, _, cx| this.report_spam(&b, cx))),
             ],
         }
@@ -191,6 +193,7 @@ impl Waffle {
 
     fn open_request(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(dm) = self.dm_requests.iter().find(|d| d.id == id).cloned() else { return };
+        self.leave_request_pane(cx);
         self.guild_id = None;
         self.open_channel(dm, window, cx);
     }
@@ -226,8 +229,10 @@ impl Waffle {
         let mut accepted = before.clone();
         accepted.props.message_request = false;
         accepted.props.spam = false;
+        if self.request_in_pane_is(id) {
+            self.leave_request_pane(cx);
+        }
         self.upsert_dm(accepted, cx);
-        // GAP: Not spam skips Discord's "Confirm this isn't spam" step and its ham report; it only accepts.
         self.request_call(Method::PUT, format!("/channels/{id}/recipients/@me"), Some(json!({ "consent_status": 2 })), before, cx);
     }
 
@@ -247,6 +252,9 @@ impl Waffle {
     fn drop_request(&mut self, id: &str, cx: &mut Context<Self>) -> Option<Channel> {
         let at = self.dm_requests.iter().position(|d| d.id == id)?;
         let dm = self.dm_requests.remove(at);
+        if self.request_in_pane_is(id) {
+            self.leave_request_pane(cx);
+        }
         if self.channel.as_ref().is_some_and(|c| c.id == id) {
             self.open_requests(if dm.props.spam { RequestsTab::Spam } else { RequestsTab::Requests }, cx);
         }
@@ -278,6 +286,9 @@ impl Waffle {
         let cleared = self.requests_in(tab);
         let ids: HashSet<&str> = cleared.iter().map(|d| d.id.as_str()).collect();
         self.dm_requests.retain(|d| !ids.contains(d.id.as_str()));
+        if cleared.iter().any(|d| self.request_in_pane_is(&d.id)) {
+            self.leave_request_pane(cx);
+        }
         cx.notify(); // lint-allow(global-notify): the requests count shows on the rail, in the channel list and on the page
         let Some(client) = self.client.clone() else { return };
         cx.spawn(async move |this, cx| {

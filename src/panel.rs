@@ -19,7 +19,7 @@ use crate::{
 };
 
 mod lists;
-mod thread;
+pub(crate) mod thread;
 pub(crate) use lists::has_threads;
 pub(crate) use thread::ThreadPane;
 
