@@ -18,8 +18,10 @@ use crate::{
     ui::{self, Squircle},
 };
 
+mod browser;
 mod lists;
 mod thread;
+pub(crate) use browser::ThreadsBrowser;
 pub(crate) use lists::has_threads;
 pub(crate) use thread::ThreadPane;
 
@@ -50,7 +52,7 @@ impl Waffle {
         }
         match self.right_panel {
             RightPanel::Search(_) | RightPanel::ModView(_) | RightPanel::Pins | RightPanel::Thread(_) => true,
-            RightPanel::Threads => self.guild_id.is_some(),
+            RightPanel::Threads(_) => self.guild_id.is_some(),
             RightPanel::Members => self.guild_id.is_some() || self.open_group().is_some() || self.dm_recipient().is_some(),
         }
     }
@@ -65,7 +67,7 @@ impl Waffle {
         match &self.right_panel {
             RightPanel::Members => self.panel_width,
             RightPanel::Pins => self.side_widths.pins,
-            RightPanel::Threads => self.side_widths.threads,
+            RightPanel::Threads(_) => self.side_widths.threads,
             RightPanel::Thread(_) => self.side_widths.thread,
             RightPanel::Search(_) => crate::search_results::PANEL_WIDTH,
             RightPanel::ModView(_) => self.panel_width.max(crate::mod_view::PANEL_WIDTH),
@@ -112,7 +114,7 @@ impl Waffle {
         let room = f32::from(window.viewport_size().width) - crate::layout::RAIL_WIDTH - self.channels_width - CHAT_ROOM;
         match self.right_panel {
             RightPanel::Pins => self.side_widths.pins = wanted.min(room).max(min),
-            RightPanel::Threads => self.side_widths.threads = wanted.min(room).max(min),
+            RightPanel::Threads(_) => self.side_widths.threads = wanted.min(room).max(min),
             RightPanel::Thread(_) => self.side_widths.thread = wanted.min(room).max(min),
             _ => self.panel_width = wanted.clamp(min, max),
         }
@@ -144,6 +146,7 @@ impl Waffle {
 
     pub fn render_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.close_mod_view_if_barred();
+        self.ensure_threads_search(window, cx);
         // A closing panel keeps drawing what it showed while it slides out.
         if matches!(self.right_panel, RightPanel::Members) && self.dm_recipient().is_some() {
             return self.dm_profile(window, cx);
@@ -160,7 +163,7 @@ impl Waffle {
             }
             RightPanel::ModView(view) => (Some(self.mod_view_head(view, cx)), self.mod_view_body(view, cx), None),
             RightPanel::Pins => (self.side_list_head(cx), self.pins_body(cx), None),
-            RightPanel::Threads => (self.side_list_head(cx), self.threads_body(cx), None),
+            RightPanel::Threads(browser) => (self.threads_head(cx), self.threads_body(browser, cx), None),
             RightPanel::Thread(pane) => (Some(self.thread_pane_head(pane, cx)), self.thread_pane_body(pane, cx), thread_composer),
         };
         // The pins are a list that scrolls itself, laying out only the cards in view.

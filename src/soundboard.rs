@@ -49,6 +49,8 @@ const LABEL_LIFE: Duration = Duration::from_millis(2400);
 const MAX_EFFECTS: usize = 50;
 // How long a sound counts as playing when its file didn't say.
 const FALLBACK_LENGTH: Duration = Duration::from_secs(3);
+// A connection this long after joining is a reconnect, which doesn't play the entrance sound again.
+const ENTRANCE_WINDOW: Duration = Duration::from_secs(30);
 
 pub const NITRO_LOCKED: &str = "Use custom soundboard sounds across voice channels. Only with Nitro.";
 
@@ -183,7 +185,14 @@ impl Soundboard {
         self.picker = None;
     }
 
-    fn sound(&self, id: &str) -> Option<&SoundboardSound> {
+    // Every sound that could be an entrance sound: Discord's own, then each server's that is still available.
+    pub(crate) fn entrance_choices(&self) -> Vec<SoundboardSound> {
+        let mut servers: Vec<&SoundboardSound> = self.guild_sounds.values().flatten().filter(|s| s.available).collect();
+        servers.sort_by_key(|s| s.name.to_lowercase());
+        self.defaults.iter().chain(servers).cloned().collect()
+    }
+
+    pub(crate) fn sound(&self, id: &str) -> Option<&SoundboardSound> {
         self.defaults.iter().chain(self.guild_sounds.values().flatten()).find(|s| s.id == id)
     }
 
@@ -252,7 +261,7 @@ impl Waffle {
     }
 
     // Not verified: that Nitro Basic (premium type 3) lacks soundboard-everywhere; only full Nitro (2) gets it here.
-    fn has_nitro_soundboard(&self) -> bool {
+    pub(crate) fn has_nitro_soundboard(&self) -> bool {
         self.my_account.premium_type == 2
     }
 
@@ -361,8 +370,37 @@ impl Waffle {
         self.soundboard.sending.insert(key, send);
     }
 
+    // Joining a call plays the account's entrance sound: here at once, and to everyone in it through Discord,
+    // which looks the sound up from the account's settings. Not verified: Discord's entry conditions beyond
+    // Nitro and being allowed to use the soundboard here.
+    pub(crate) fn play_entrance_sound(&mut self, cx: &mut Context<Self>) {
+        let (Some((sound_id, _)), Some(call), Some(me)) = (self.account_settings.join_sound.clone(), &self.call, self.me.as_ref().map(|m| m.id.clone())) else { return };
+        let fresh = call.joined.elapsed() < ENTRANCE_WINDOW;
+        let (channel_id, stage) = (call.channel.id.clone(), call.channel.raw_type == 13);
+        if stage || !fresh || !self.has_nitro_soundboard() || self.soundboard_access() != Access::Ready {
+            return;
+        }
+        let known = self.soundboard.sound(&sound_id).cloned();
+        if known.as_ref().is_some_and(|sound| !self.sound_usable(sound)) {
+            return;
+        }
+        self.play_clip(format!("{me}-{sound_id}"), sound_id, self.sound_gain(known.as_ref().map_or(1., |s| s.volume)), Some(channel_id.clone()), cx);
+        if let Some(sound) = known {
+            self.add_tile_effect(me, sound.emoji, Family::random(), Some(sound.name), cx);
+        }
+        let Some(client) = self.client.clone() else { return };
+        let key = self.soundboard.next_id();
+        // Discord's own client sends its Basic animation here.
+        let body = serde_json::json!({ "animation_type": 1, "animation_id": 0 });
+        let send = cx.spawn(async move |this, cx| {
+            let _ = client.call(crate::discord::Method::POST, format!("/channels/{channel_id}/custom-call-sounds"), Some(body)).await;
+            this.update(cx, |this, _| this.soundboard.sending.remove(&key)).ok();
+        });
+        self.soundboard.sending.insert(key, send);
+    }
+
     // Preview: only you hear it, and Discord isn't told.
-    fn preview_sound(&mut self, sound: &SoundboardSound, cx: &mut Context<Self>) {
+    pub(crate) fn preview_sound(&mut self, sound: &SoundboardSound, cx: &mut Context<Self>) {
         self.play_clip(format!("preview-{}", sound.id), sound.id.clone(), self.sound_gain(sound.volume), None, cx);
     }
 

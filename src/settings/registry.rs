@@ -144,13 +144,14 @@ pub static SETTINGS: &[Setting] = &[
     s("password", Account, "On discord.com", "Password", None, &["change password", "security", "login"], Link(DISCORD)),
     s("two-factor", Account, "On discord.com", "Two-factor authentication", Some("Authenticator app, security keys and backup codes"), &["2fa", "mfa", "authenticator", "security key", "passkey", "backup codes"], Link(DISCORD)),
     s("email-phone", Account, "On discord.com", "Email and phone", None, &["email", "phone", "contact", "verify"], Link(DISCORD)),
-    s("devices", Account, "On discord.com", "Devices", Some("Where you're signed in, and logging out of them"), &["sessions", "log out everywhere", "signed in"], Link(DISCORD)),
-    s("authorized-apps", Account, "On discord.com", "Authorized apps", None, &["oauth", "apps", "integrations", "permissions"], Link(DISCORD)),
     s("connections", Account, "On discord.com", "Connections", Some("Linked accounts such as Spotify, Steam and GitHub"), &["spotify", "steam", "xbox", "playstation", "github", "twitch", "youtube", "linked accounts"], Link(DISCORD)),
     s("family-center", Account, "On discord.com", "Family Center", None, &["parent", "teen", "guardian", "family"], Link(DISCORD)),
     s("billing", Account, "On discord.com", "Nitro and billing", Some("Subscriptions, boosts, gifts and payment methods"), &["nitro", "subscription", "payment", "gift", "boost", "billing", "card"], Link(DISCORD)),
     s("data", Account, "On discord.com", "Request your data", Some("A copy of what Discord stores about you"), &["privacy", "export", "download data", "gdpr", "data and privacy"], Link(DISCORD)),
     s("delete-account", Account, "On discord.com", "Disable or delete account", None, &["delete", "remove account", "deactivate", "close account"], Link(DISCORD)),
+    // Devices and Authorized Apps: lists from Discord, drawn by settings/access.rs.
+    s("devices", Devices, "Devices", "Devices", Some("Where you're signed in, and logging out of them"), &["sessions", "log out everywhere", "signed in", "log out"], Custom),
+    s("authorized-apps", AuthorizedApps, "Authorized Apps", "Authorized Apps", Some("Apps with access to your account, and taking it back"), &["oauth", "apps", "integrations", "permissions", "deauthorize", "bots"], Custom),
     // Profiles: one group per tab, so a jump opens the right one.
     on_row(s("profile-display-name", Profiles, "Main Profile", "Display name", Some("Shown instead of your username"), &["name", "global name", "rename"], Custom), "pf-name"),
     on_row(s("pronouns", Profiles, "Main Profile", "Pronouns", None, &["she", "he", "they", "pronoun"], Custom), "pf-pronouns"),
@@ -191,6 +192,7 @@ pub static SETTINGS: &[Setting] = &[
     on_row(s("echo-cancellation", VoiceVideo, "Voice processing", "Echo cancellation", None, &["echo", "feedback"], Custom), "row-set-echo"),
     s("camera", VoiceVideo, "Camera", "Camera", None, &["webcam", "video", "preview"], Custom),
     s("voice-sounds", VoiceVideo, "Sounds", "Voice sounds", Some("Join, leave, mute and deafen cues"), &["join sound", "leave sound", "cues", "sound effects"], Custom),
+    s("entrance-sound", VoiceVideo, "Entrance Sounds", "Entrance sound", Some("A soundboard sound that plays when you join a voice channel"), &["entrance", "join sound", "soundboard", "intro", "nitro"], Custom),
     on_row(s("reset-voice", VoiceVideo, "Advanced", "Reset voice and video settings", None, &["defaults", "reset"], Custom), "reset"),
     // Accessibility: Discord's sections and rows, in its order (docs/discord-settings-re.md §2).
     s("chat-font-size", Accessibility, "Text readability", "Text size in chat", Some("Adjust the size of the chat font."), &["font size", "font scaling", "text size", "bigger text", "smaller text"], Custom),
@@ -326,7 +328,7 @@ fn word_score<P: Scope>(setting: &Setting<P>, word: &str) -> Option<u32> {
 mod tests {
     use super::*;
 
-    const ALL: [Page; 14] = [Account, Profiles, ContentSocial, Appearance, Accessibility, VoiceVideo, Chat, Notifications, Keybinds, Advanced, Updates, ActivityPrivacy, GameOverlay, Experiments];
+    const ALL: [Page; 16] = [Account, Profiles, ContentSocial, AuthorizedApps, Devices, Appearance, Accessibility, VoiceVideo, Chat, Notifications, Keybinds, Advanced, Updates, ActivityPrivacy, GameOverlay, Experiments];
 
     #[test]
     fn ids_and_rows_are_unique() {

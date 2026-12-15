@@ -15,7 +15,7 @@ use crate::{
     call::DeviceKind,
     discord,
     icons::Glyph,
-    layout::{PANEL_HEIGHT, decorated_avatar, nameplate, playing_avatar},
+    layout::{PANEL_HEIGHT, nameplate, playing_avatar},
     palette,
     settings::Page,
     sidebar::Nav,
@@ -102,7 +102,7 @@ impl Waffle {
         };
         let face = match animate {
             true => playing_avatar("me", &me.avatar, me.decoration.as_deref(), PANEL_FACE, mark, ring),
-            false => decorated_avatar(&me.avatar, me.decoration.as_deref(), PANEL_FACE, mark, ring),
+            false => crate::profile::speaking_face("me", &me.avatar, me.decoration.as_deref(), PANEL_FACE, self.call.is_some() && !muted && self.speaking(&me.id), mark, ring),
         };
         // The ring goes under the face, so the status badge (cut out in the panel's colour) sits over it.
         let face = div().relative().flex_none().children(ring_color.map(|color| ui::speaking_ring(PANEL_FACE, color))).child(face.morph("me-presence"));

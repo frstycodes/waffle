@@ -531,6 +531,16 @@ impl Client {
         self.run(self.request(crate::discord::Method::GET, &format!("/guilds/{guild_id}/profile"))).await
     }
 
+    /// What you own in the Shop: `[{sku_id, name, items: [{type, sku_id, ...}], expires_at}]`.
+    pub async fn collectibles_purchases(&self) -> Result<Value, String> {
+        self.run(self.request(crate::discord::Method::GET, "/users/@me/collectibles-purchases")).await
+    }
+
+    /// Joins a public server from its profile (PUT /guilds/{id}/members/@me).
+    pub async fn join_guild(&self, guild_id: &str) -> Result<Value, String> {
+        self.run(self.request(crate::discord::Method::PUT, &format!("/guilds/{guild_id}/members/@me")).json(&json!({}))).await
+    }
+
     /// Your last avatars: `{avatars: [{id, storage_hash, description}]}`.
     pub async fn recent_avatars(&self) -> Result<Value, String> {
         self.run(self.request(crate::discord::Method::GET, "/users/@me/avatars")).await

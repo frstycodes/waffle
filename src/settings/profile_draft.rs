@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 
-use crate::discord::CDN;
+use crate::discord::{CDN, NameEffect, NameStyle};
 
 pub(crate) const DISPLAY_NAME_MAX: usize = 32;
 pub(crate) const NICK_MAX: usize = 32;
@@ -25,6 +25,31 @@ pub(crate) struct MainProfile {
     pub avatar: AvatarChoice,
     // The old-username badge is off your profile.
     pub hide_legacy: bool,
+    pub looks: Looks,
+}
+
+// What you wear, each by the sku or style Discord keys it on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Looks {
+    pub name_style: Option<NameStyle>,
+    pub decoration: Option<String>,
+    pub effect: Option<String>,
+    // Not edited here, but saving the effect sends every collectible you wear, so it is carried along.
+    pub frame: Option<String>,
+}
+
+// Discord's DisplayNameEffect ids.
+pub(crate) fn effect_id(effect: NameEffect) -> u32 {
+    match effect {
+        NameEffect::Solid => 1,
+        NameEffect::Gradient => 2,
+        NameEffect::Neon => 3,
+        NameEffect::Toon => 4,
+        NameEffect::Pop => 5,
+        NameEffect::Glow => 6,
+        NameEffect::Prism => 7,
+        NameEffect::Gummy => 8,
+    }
 }
 
 // What Save does to your avatar. What Discord has is always `Current`.
@@ -42,6 +67,11 @@ pub(crate) enum AvatarChoice {
 pub(crate) struct ServerProfile {
     pub nick: String,
     pub pronouns: String,
+    pub bio: String,
+    // What Discord has, as an address; never a change.
+    pub avatar_url: Option<String>,
+    // What Save does to your avatar on this server.
+    pub avatar: AvatarChoice,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -69,6 +99,11 @@ pub(crate) enum Field {
     LegacyUsername,
     ServerNickname,
     ServerPronouns,
+    ServerBio,
+    ServerAvatar,
+    NameStyle,
+    Decoration,
+    ProfileEffect,
 }
 
 impl Field {
@@ -82,6 +117,11 @@ impl Field {
             Field::ServerTag => "Server tag",
             Field::LegacyUsername => "Legacy Username Badge",
             Field::ServerNickname => "Server nickname",
+            Field::ServerBio => "Server about me",
+            Field::ServerAvatar => "Server avatar",
+            Field::NameStyle => "Display name style",
+            Field::Decoration => "Avatar decoration",
+            Field::ProfileEffect => "Profile effect",
         }
     }
 }
@@ -108,6 +148,9 @@ pub(crate) fn main_changes(saved: &MainProfile, draft: &MainProfile) -> Vec<Fiel
         (Field::AboutMe, saved.bio.trim_end() != draft.bio.trim_end()),
         (Field::ServerTag, saved.tag_guild != draft.tag_guild),
         (Field::LegacyUsername, saved.hide_legacy != draft.hide_legacy),
+        (Field::NameStyle, saved.looks.name_style != draft.looks.name_style),
+        (Field::Decoration, saved.looks.decoration != draft.looks.decoration),
+        (Field::ProfileEffect, saved.looks.effect != draft.looks.effect),
     ]
     .into_iter()
     .filter_map(|(field, changed)| changed.then_some(field))
@@ -115,7 +158,12 @@ pub(crate) fn main_changes(saved: &MainProfile, draft: &MainProfile) -> Vec<Fiel
 }
 
 pub(crate) fn server_changes(saved: &ServerProfile, draft: &ServerProfile) -> Vec<Field> {
-    [(Field::ServerNickname, saved.nick.trim() != draft.nick.trim()), (Field::ServerPronouns, saved.pronouns.trim() != draft.pronouns.trim())]
+    [
+        (Field::ServerNickname, saved.nick.trim() != draft.nick.trim()),
+        (Field::ServerAvatar, draft.avatar != AvatarChoice::Current),
+        (Field::ServerPronouns, saved.pronouns.trim() != draft.pronouns.trim()),
+        (Field::ServerBio, saved.bio.trim_end() != draft.bio.trim_end()),
+    ]
         .into_iter()
         .filter_map(|(field, changed)| changed.then_some(field))
         .collect()
@@ -156,7 +204,23 @@ pub(crate) fn main_requests(saved: &MainProfile, draft: &MainProfile) -> Vec<Req
             }
             Field::ServerTag => tag = Some(draft.tag_guild.clone()),
             Field::LegacyUsername => setting = Some(crate::settings::proto::hide_legacy_username(draft.hide_legacy)),
-            Field::ServerNickname | Field::ServerPronouns => {}
+            Field::NameStyle => {
+                let (font, effect, colors) = match &draft.looks.name_style {
+                    Some(s) => (json!(s.font), json!(effect_id(s.effect)), json!(s.colors)),
+                    None => (Value::Null, Value::Null, Value::Null),
+                };
+                user.insert("display_name_font_id".into(), font);
+                user.insert("display_name_effect_id".into(), effect);
+                user.insert("display_name_colors".into(), colors);
+            }
+            Field::Decoration => {
+                user.insert("avatar_decoration_sku_id".into(), json!(draft.looks.decoration));
+            }
+            Field::ProfileEffect => {
+                let worn: Vec<&String> = [draft.looks.effect.as_ref(), draft.looks.frame.as_ref()].into_iter().flatten().collect();
+                profile.insert("collectibles_sku_ids".into(), json!(worn));
+            }
+            Field::ServerNickname | Field::ServerPronouns | Field::ServerBio | Field::ServerAvatar => {}
         }
     }
     let mut out = Vec::new();
@@ -175,11 +239,27 @@ pub(crate) fn server_requests(guild_id: &str, saved: &ServerProfile, draft: &Ser
     let changes = server_changes(saved, draft);
     let mut out = Vec::new();
     // Not verified: an empty nick sent as null resetting it to your display name.
+    let mut member = Map::new();
     if changes.contains(&Field::ServerNickname) {
-        out.push(Request::Member { guild_id: guild_id.to_owned(), body: json!({ "nick": text_or_null(&draft.nick) }) });
+        member.insert("nick".into(), text_or_null(&draft.nick));
     }
+    match &draft.avatar {
+        AvatarChoice::Upload { data, .. } => member.insert("avatar".into(), json!(data)),
+        AvatarChoice::Removed => member.insert("avatar".into(), Value::Null),
+        AvatarChoice::Current | AvatarChoice::Recent(_) => None,
+    };
+    if !member.is_empty() {
+        out.push(Request::Member { guild_id: guild_id.to_owned(), body: Value::Object(member) });
+    }
+    let mut profile = Map::new();
     if changes.contains(&Field::ServerPronouns) {
-        out.push(Request::GuildProfile { guild_id: guild_id.to_owned(), body: json!({ "pronouns": draft.pronouns.trim() }) });
+        profile.insert("pronouns".into(), json!(draft.pronouns.trim()));
+    }
+    if changes.contains(&Field::ServerBio) {
+        profile.insert("bio".into(), json!(draft.bio.trim_end()));
+    }
+    if !profile.is_empty() {
+        out.push(Request::GuildProfile { guild_id: guild_id.to_owned(), body: Value::Object(profile) });
     }
     out
 }
@@ -208,8 +288,29 @@ pub(crate) fn main_from(body: &Value, hide_legacy: bool) -> MainProfile {
         tag_guild: guild["identity_guild_id"].as_str().filter(|_| guild["identity_enabled"].as_bool() != Some(false)).map(str::to_owned),
         avatar: AvatarChoice::Current,
         hide_legacy,
+        looks: looks_from(body),
     }
 }
+
+// What you wear on `GET /users/{id}/profile`: the style and decoration on the user, the effect and frame in
+// the profile's `collectibles[]`.
+// Not verified: `user.avatar_decoration_data.sku_id` and `user_profile.collectibles` on this endpoint.
+fn looks_from(body: &Value) -> Looks {
+    let user = &body["user"];
+    let worn = |kind: u64| {
+        body["user_profile"]["collectibles"].as_array()?.iter().filter(|c| c["type"].as_u64() == Some(kind)).find_map(|c| c["sku_id"].as_str().map(str::to_owned))
+    };
+    Looks {
+        name_style: crate::discord::parse_user(user).name_style,
+        decoration: user["avatar_decoration_data"]["sku_id"].as_str().map(str::to_owned),
+        effect: worn(COLLECTIBLE_EFFECT),
+        frame: worn(COLLECTIBLE_FRAME),
+    }
+}
+
+// Discord's collectible types.
+const COLLECTIBLE_EFFECT: u64 = 1;
+const COLLECTIBLE_FRAME: u64 = 3;
 
 // The old username the profile carries, if it has one.
 // Not verified: `legacy_username` at the top of this endpoint's body (Discord's client reads it there).
@@ -218,9 +319,11 @@ pub(crate) fn legacy_username_from(body: &Value) -> Option<String> {
 }
 
 // From `GET /users/{id}/profile?guild_id=…`.
-// Not verified: `guild_member.nick` and `guild_member_profile.pronouns` on this endpoint.
-pub(crate) fn server_from(body: &Value) -> ServerProfile {
-    ServerProfile { nick: body["guild_member"]["nick"].as_str().unwrap_or_default().to_owned(), pronouns: body["guild_member_profile"]["pronouns"].as_str().unwrap_or_default().to_owned() }
+// Not verified: `guild_member.nick`, `guild_member.avatar` and `guild_member_profile.{pronouns,bio}` on this endpoint.
+pub(crate) fn server_from(body: &Value, guild_id: &str) -> ServerProfile {
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+    let avatar_url = body["guild_member"]["avatar"].as_str().zip(body["user"]["id"].as_str()).map(|(hash, user)| format!("{CDN}/guilds/{guild_id}/users/{user}/avatars/{hash}.png?size=128"));
+    ServerProfile { nick: text(&body["guild_member"]["nick"]), pronouns: text(&body["guild_member_profile"]["pronouns"]), bio: text(&body["guild_member_profile"]["bio"]), avatar_url, avatar: AvatarChoice::Current }
 }
 
 pub(crate) fn recent_from(body: &Value, user_id: &str) -> Vec<RecentAvatar> {
@@ -247,7 +350,7 @@ mod tests {
     use super::*;
 
     fn saved() -> MainProfile {
-        MainProfile { display_name: "Juno".into(), pronouns: String::new(), bio: "Plays support.".into(), accent: Some(0x3498DB), tag_guild: Some("g1".into()), avatar: AvatarChoice::Current, hide_legacy: false }
+        MainProfile { display_name: "Juno".into(), pronouns: String::new(), bio: "Plays support.".into(), accent: Some(0x3498DB), tag_guild: Some("g1".into()), avatar: AvatarChoice::Current, hide_legacy: false, looks: Looks::default() }
     }
 
     #[test]
@@ -264,8 +367,8 @@ mod tests {
         draft.hide_legacy = true;
         assert_eq!(main_changes(&base, &draft), [Field::DisplayName, Field::Avatar, Field::BannerColour, Field::LegacyUsername]);
         assert_eq!(changed_names(&main_changes(&base, &draft)), "Display name, Avatar, Banner colour, Legacy Username Badge");
-        let server = ServerProfile { nick: "J".into(), pronouns: String::new() };
-        assert_eq!(server_changes(&server, &ServerProfile { nick: "J".into(), pronouns: "she/her".into() }), [Field::ServerPronouns]);
+        let server = ServerProfile { nick: "J".into(), ..Default::default() };
+        assert_eq!(server_changes(&server, &ServerProfile { nick: "J".into(), pronouns: "she/her".into(), ..Default::default() }), [Field::ServerPronouns]);
     }
 
     #[test]
@@ -287,7 +390,7 @@ mod tests {
         colour.avatar = AvatarChoice::Removed;
         assert_eq!(main_requests(&base, &colour), [Request::User(json!({ "avatar": null })), Request::Profile(json!({ "accent_color": null }))]);
         let server = ServerProfile::default();
-        let draft = ServerProfile { nick: "Juno on night shift".into(), pronouns: "they/them".into() };
+        let draft = ServerProfile { nick: "Juno on night shift".into(), pronouns: "they/them".into(), ..Default::default() };
         assert_eq!(
             server_requests("g1", &server, &draft),
             [Request::Member { guild_id: "g1".into(), body: json!({ "nick": "Juno on night shift" }) }, Request::GuildProfile { guild_id: "g1".into(), body: json!({ "pronouns": "they/them" }) }]
@@ -295,9 +398,65 @@ mod tests {
     }
 
     #[test]
+    fn looks_save_as_discord_names_them() {
+        let base = saved();
+        let mut draft = base.clone();
+        draft.looks = Looks {
+            name_style: Some(NameStyle { font: 12, effect: NameEffect::Gradient, colors: vec![0xEFA831, 0xC0561D] }),
+            decoration: Some("d1".into()),
+            effect: Some("e1".into()),
+            frame: Some("f1".into()),
+        };
+        assert_eq!(main_changes(&base, &draft), [Field::NameStyle, Field::Decoration, Field::ProfileEffect]);
+        assert_eq!(
+            main_requests(&base, &draft),
+            [
+                Request::User(json!({ "display_name_font_id": 12, "display_name_effect_id": 2, "display_name_colors": [0xEFA831, 0xC0561D], "avatar_decoration_sku_id": "d1" })),
+                Request::Profile(json!({ "collectibles_sku_ids": ["e1", "f1"] })),
+            ]
+        );
+        let mut worn = base.clone();
+        worn.looks = draft.looks.clone();
+        let mut cleared = worn.clone();
+        cleared.looks = Looks { frame: Some("f1".into()), ..Default::default() };
+        assert_eq!(
+            main_requests(&worn, &cleared),
+            [Request::User(json!({ "display_name_font_id": null, "display_name_effect_id": null, "display_name_colors": null, "avatar_decoration_sku_id": null })), Request::Profile(json!({ "collectibles_sku_ids": ["f1"] }))]
+        );
+    }
+
+    #[test]
+    fn what_you_wear_loads_from_your_profile() {
+        let body = json!({
+            "user": { "id": "u", "display_name_styles": { "font_id": 3, "effect_id": 5, "colors": [255] }, "avatar_decoration_data": { "asset": "a_x", "sku_id": "d9" } },
+            "user_profile": { "collectibles": [{ "sku_id": "e2", "type": 1 }, { "sku_id": "f2", "type": 3 }] },
+        });
+        let looks = main_from(&body, false).looks;
+        assert_eq!(looks.name_style, Some(NameStyle { font: 3, effect: NameEffect::Pop, colors: vec![255] }));
+        assert_eq!((looks.decoration.as_deref(), looks.effect.as_deref(), looks.frame.as_deref()), (Some("d9"), Some("e2"), Some("f2")));
+        assert_eq!(main_from(&json!({}), false).looks, Looks::default());
+    }
+
+    #[test]
+    fn a_server_profile_sends_its_avatar_and_bio_to_the_right_endpoints() {
+        let saved = ServerProfile::default();
+        let draft = ServerProfile { nick: "Syrup Pat".into(), bio: "Hi.
+".into(), avatar: AvatarChoice::Removed, ..Default::default() };
+        assert_eq!(server_changes(&saved, &draft), [Field::ServerNickname, Field::ServerAvatar, Field::ServerBio]);
+        assert_eq!(
+            server_requests("g1", &saved, &draft),
+            [Request::Member { guild_id: "g1".into(), body: json!({ "nick": "Syrup Pat", "avatar": null }) }, Request::GuildProfile { guild_id: "g1".into(), body: json!({ "bio": "Hi." }) }]
+        );
+        let body = json!({ "user": { "id": "u" }, "guild_member": { "nick": "Pat", "avatar": "h" }, "guild_member_profile": { "bio": "yo" } });
+        let loaded = server_from(&body, "g1");
+        assert_eq!((loaded.nick.as_str(), loaded.bio.as_str()), ("Pat", "yo"));
+        assert_eq!(loaded.avatar_url, Some(format!("{CDN}/guilds/g1/users/u/avatars/h.png?size=128")));
+    }
+
+    #[test]
     fn loads_profile_avatars_and_tags() {
         let body = json!({ "user": { "global_name": "Juno", "primary_guild": { "identity_guild_id": "g1", "identity_enabled": true } }, "user_profile": { "bio": "hi", "pronouns": "she/her", "accent_color": 255 } });
-        assert_eq!(main_from(&body, false), MainProfile { display_name: "Juno".into(), pronouns: "she/her".into(), bio: "hi".into(), accent: Some(255), tag_guild: Some("g1".into()), avatar: AvatarChoice::Current, hide_legacy: false });
+        assert_eq!(main_from(&body, false), MainProfile { display_name: "Juno".into(), pronouns: "she/her".into(), bio: "hi".into(), accent: Some(255), tag_guild: Some("g1".into()), avatar: AvatarChoice::Current, hide_legacy: false, looks: Looks::default() });
         assert_eq!(legacy_username_from(&json!({ "legacy_username": "juno#1234" })).as_deref(), Some("juno#1234"));
         assert_eq!(legacy_username_from(&json!({ "legacy_username": "" })), None);
         let avatars = json!({ "avatars": (0..8).map(|i| json!({ "id": format!("a{i}"), "storage_hash": "h" })).collect::<Vec<_>>() });

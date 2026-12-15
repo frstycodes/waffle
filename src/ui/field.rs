@@ -37,7 +37,7 @@ pub fn field_marked(label: impl Into<SharedString>, required: bool, cx: &App) ->
 
 // Help under a field, with an optional count or note at the far end.
 pub fn field_hint(text: impl Into<SharedString>, end: Option<SharedString>, cx: &App) -> Div {
-    div().flex().justify_between().gap(px(8.)).text_size(px(12.)).text_color(palette::faint(cx)).child(text.into()).when_some(end, |d, end| d.child(end))
+    div().flex().justify_between().gap(px(8.)).text_size(px(12.)).text_color(palette::faint(cx)).child(div().flex_1().min_w_0().child(text.into())).when_some(end, |d, end| d.child(end))
 }
 
 // What went wrong and how to fix it, under the field, led by the filled warning mark.
