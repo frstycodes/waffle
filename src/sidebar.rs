@@ -306,10 +306,11 @@ mod tests {
     }
 
     #[test]
-    fn pinned_dms_come_first_and_keep_their_recency_order() {
+    fn pinned_dms_split_off_and_keep_their_recency_order() {
         let dms: Vec<Channel> = ["a", "b", "c", "d"].iter().map(|id| channel(id, 1, 0, None)).collect();
-        let order = pinned_first(&dms, |id| id == "c" || id == "b");
-        assert_eq!(order.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["b", "c", "a", "d"]);
+        let (pinned, rest) = split_pinned(&dms, |id| id == "c" || id == "b");
+        let ids = |c: &[Channel]| c.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
+        assert_eq!((ids(&pinned), ids(&rest)), (vec!["b".to_owned(), "c".into()], vec!["a".to_owned(), "d".into()]));
     }
 
     #[test]

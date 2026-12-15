@@ -28,8 +28,7 @@ impl Waffle {
     // side) are built, with spacers holding the rest's height. The list can run to hundreds, and every scroll
     // step redraws the sidebar, so building every row made scrolling choppy. Every row is the same height,
     // so the range follows from the scroll offset and where the block sat in the last layout.
-    pub(super) fn dm_rows(&self, first: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let dms = self.dm_order();
+    pub(super) fn dm_rows(&self, dms: &[Channel], first: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let heights = vec![DM_ROW_HEIGHT; dms.len()];
         let scroll = &self.channels_scroll;
         let (range, before, after) = match scroll.bounds_for_item(first) {
@@ -38,7 +37,7 @@ impl Waffle {
             None => ui::visible_rows(&heights, row_gap(), 0., 0., FIRST_PAINT, 0.),
         };
         let spacer = |height: f32| (height > 0.).then(|| div().flex_none().h(px(height)).into_any_element());
-        let voice = voice_by_user(&self.guilds, &self.dm_voice, &dms[range.clone()], &dms);
+        let voice = voice_by_user(&self.guilds, &self.dm_voice, &dms[range.clone()], &self.dms);
         spacer(before).into_iter().chain(dms[range].iter().map(|c| self.dm_row(c, &voice, cx))).chain(spacer(after)).collect()
     }
 
