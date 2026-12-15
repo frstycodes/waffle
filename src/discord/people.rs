@@ -259,6 +259,8 @@ pub struct Guild {
     pub threads: Vec<Channel>,
     // Our own roles here, for working out what moderation we may do.
     pub my_roles: Vec<String>,
+    // View Server As Role: while set, every permission check here answers as a member holding only these roles.
+    pub viewing_as: Option<Vec<String>>,
     // Server boost level 0-3: sets the highest voice bitrate.
     pub premium_tier: u8,
     // How many people a voice channel (and a stage) may hold for cameras to stay available.
