@@ -24,7 +24,7 @@ pub(super) enum Link {
 // "24 hours", "3 days": the lifetime in the unit Discord's line reads best in.
 fn lifetime(seconds: u64) -> String {
     let (days, hours) = (seconds / 86_400, seconds / 3_600);
-    match (seconds % 86_400 == 0 && days > 0, days, hours) {
+    match (seconds.is_multiple_of(86_400) && days > 0, days, hours) {
         (true, 1, _) => "1 day".to_owned(),
         (true, days, _) => format!("{days} days"),
         (false, _, 1) => "1 hour".to_owned(),
