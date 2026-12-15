@@ -51,8 +51,11 @@ impl MarkdownPlugin for MentionBadges {
         Some(MarkdownNode::new("mention", Mention { url: link.url.clone(), label: label.clone() }).text(label))
     }
 
-    fn render_inline(&self, node: &MarkdownNode, _: &InlineRenderContext, _: &mut Window, _: &mut App) -> Option<InlineElement> {
+    fn render_inline(&self, node: &MarkdownNode, _: &InlineRenderContext, _: &mut Window, cx: &mut App) -> Option<InlineElement> {
         let mention = node.data::<Mention>()?.clone();
+        if mention.url == SPOILER_SHUT || mention.url == SPOILER_OPEN {
+            return Some(InlineElement::new(spoiler_veil_text(mention.label.into(), mention.url == SPOILER_OPEN, cx)));
+        }
         // Discord tints a role mention with the role's colour (not verified: the fill's alpha; 10% here, 20% on hover).
         let role = mention.url.strip_prefix("waffle://role/").and_then(|id| self.role_inks.get(id)).copied();
         let (fill, ink, hover) = role.map_or((self.fill, self.ink, self.hover), |ink| (ink.opacity(0.1), ink, ink.opacity(0.2)));
@@ -79,6 +82,17 @@ impl MarkdownPlugin for MentionBadges {
                 this.update(cx, |this, cx| this.open_mention(&url, event.position(), beside, window, cx)).ok();
             });
         Some(InlineElement::new(badge))
+    }
+}
+
+// A spoiler in a line: a veil as wide as its text, which shows through once revealed. A click reaches the message's
+// own handler, which lifts every veil in it.
+// lint-allow(custom-component): ui::Badge is a 20px block, and a veil must run inside a line of text at its size
+fn spoiler_veil_text(label: SharedString, revealed: bool, cx: &App) -> Div {
+    let veil = div().px(px(MENTION_PAD)).squircle(RADIUS_XS).whitespace_nowrap();
+    match revealed {
+        true => veil.bg(palette::selected(cx)).child(label),
+        false => veil.bg(palette::surface(Level::Overlay, cx)).text_color(gpui_kit::transparent_black()).cursor_pointer().child(label),
     }
 }
 
@@ -344,21 +358,29 @@ pub(super) fn closing_run(text: &str, mut from: usize, len: usize) -> Option<usi
     None
 }
 
-// `||secret||` → a solid bar of the same length until revealed (gpui's markdown can't paint a cover).
+// `||secret||` → a link to `SPOILER_SHUT` (or `SPOILER_OPEN` once revealed) that `MentionBadges` draws as a veil
+// over the text, as wide as it. A secret that markdown can't carry as a link label, a line break or a bracket,
+// stays a run of █ while covered.
+pub(super) const SPOILER_SHUT: &str = "waffle://spoiler/shut";
+pub(super) const SPOILER_OPEN: &str = "waffle://spoiler/open";
+
 pub(super) fn hide_spoilers(text: &str, revealed: bool) -> String {
     let parts: Vec<&str> = text.split("||").collect();
     // An odd number of `||` leaves the last one unmatched: it stays literal text.
     let paired = if parts.len().is_multiple_of(2) { parts.len() - 1 } else { parts.len() };
     let mut out = String::with_capacity(text.len());
     for (i, part) in parts.iter().enumerate() {
-        match (i % 2 == 1 && i < paired, revealed) {
-            (true, true) => out.push_str(part),
+        let secret = i % 2 == 1 && i < paired;
+        let linkable = !part.trim().is_empty() && !part.contains(['\n', '[', ']']);
+        match (secret, linkable) {
+            (true, true) => out.push_str(&format!("[{part}]({})", if revealed { SPOILER_OPEN } else { SPOILER_SHUT })),
+            (true, false) if revealed => out.push_str(part),
             (true, false) => {
                 out.push('`');
                 out.extend(std::iter::repeat_n('█', part.chars().count().clamp(1, 40)));
                 out.push('`');
             }
-            (false, _) if i >= paired => {
+            (false, _) if i >= paired && i > 0 => {
                 out.push_str("||");
                 out.push_str(part);
             }
