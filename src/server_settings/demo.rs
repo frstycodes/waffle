@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::{
     access::Page,
-    api::{AuditQuery, Overview},
+    api::{AuditQuery, AutomodAction, Overview},
     audit,
     lists::{self, AuditView},
     member_dates::{DateColumn, DateFilter, Preset},
@@ -22,7 +22,9 @@ pub fn open(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Cont
         "server-settings-audit" => Page::AuditLog,
         "server-settings-bans" => Page::Bans,
         "server-settings-engagement" => Page::Engagement,
-        "server-settings-automod" => Page::AutoMod,
+        "server-settings-automod" | "server-settings-automod-edit" => Page::AutoMod,
+        "server-settings-welcome" => Page::Welcome,
+        "server-settings-community" => Page::Community,
         "server-settings-invites" => Page::Invites,
         "server-settings-members" | "server-settings-members-bulk" | "server-settings-members-filter" => Page::Members,
         _ => Page::Profile,
@@ -35,8 +37,12 @@ pub fn open(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Cont
     view.roles.list = Load::Ready(roles::sorted(role_values().iter().filter_map(roles::parse_role).collect()));
     view.roles.counts = [("r1", 4u64), ("r2", 61), ("r3", 12), ("r4", 1), ("bot", 1)].iter().map(|(k, v)| (k.to_string(), *v)).collect();
     fill_lists(&mut view.lists);
-    view.loaded.extend([Page::Profile, Page::Engagement, Page::Roles, Page::AuditLog, Page::Bans, Page::AutoMod, Page::Invites, Page::Emoji, Page::Stickers, Page::Soundboard, Page::Integrations, Page::Template, Page::Onboarding, Page::Members]);
+    view.loaded.extend([Page::Profile, Page::Engagement, Page::Roles, Page::AuditLog, Page::Bans, Page::AutoMod, Page::Invites, Page::Emoji, Page::Stickers, Page::Soundboard, Page::Integrations, Page::Template, Page::Onboarding, Page::Members, Page::Welcome, Page::Community]);
     view.page = page;
+    // The Enable Community flow is for a server that hasn't turned Community on.
+    if let (Load::Ready(info), "server-settings-community") = (&mut view.info, scene) {
+        info.features.retain(|f| f != "COMMUNITY");
+    }
     let (name, description) = (view.name.clone(), view.description.clone());
     name.update(cx, |s, cx| s.set_value(saved.name.clone(), window, cx));
     description.update(cx, |s, cx| s.set_value(saved.description.clone().unwrap_or_default(), window, cx));
@@ -58,6 +64,12 @@ pub fn open(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Cont
         && let Load::Ready(rows) = &m.rows
     {
         m.selected = rows.iter().take(2).map(|r| r.id.clone()).collect();
+    }
+    if scene == "server-settings-automod-edit"
+        && let Some(Load::Ready(rules)) = waffle.server_settings.as_ref().map(|v| &v.lists.rules)
+        && let Some(rule) = rules.first().cloned()
+    {
+        waffle.toggle_rule_edit(&rule, window, cx);
     }
     if scene == "server-settings-dirty" {
         let Some(view) = waffle.server_settings.as_mut() else { return };
@@ -94,8 +106,8 @@ fn fill_lists(l: &mut lists::Lists) {
             .collect(),
     );
     l.rules = Load::Ready(vec![
-        lists::Rule { id: "a1".into(), name: "Block mention spam".into(), enabled: true, trigger_type: 5, words: Vec::new() },
-        lists::Rule { id: "a2".into(), name: "Block custom words".into(), enabled: false, trigger_type: 1, words: vec!["free nitro".into(), "airdrop*".into()] },
+        lists::Rule { id: "a1".into(), name: "Block mention spam".into(), enabled: true, trigger_type: 5, words: Vec::new(), actions: vec![AutomodAction::Block { custom_message: Some("Too many mentions at once.".into()) }, AutomodAction::Alert { channel_id: "staff".into() }], exempt_roles: vec!["r1".into()], exempt_channels: vec!["staff".into()] },
+        lists::Rule { id: "a2".into(), name: "Block custom words".into(), enabled: false, trigger_type: 1, words: vec!["free nitro".into(), "airdrop*".into()], actions: vec![AutomodAction::Block { custom_message: None }], exempt_roles: Vec::new(), exempt_channels: Vec::new() },
     ]);
     let rows: Vec<members::Member> = member_results().iter().filter_map(members::parse_result).collect();
     (l.members.total, l.members.rows) = (rows.len() as u64, Load::Ready(rows));
@@ -105,6 +117,11 @@ fn fill_lists(l: &mut lists::Lists) {
     l.integrations = Load::Ready(Vec::new());
     l.webhooks = Load::Ready(Vec::new());
     l.templates = Load::Ready(Vec::new());
+    l.welcome = Load::Ready(super::welcome::Welcome::parse(&json!({ "description": "Late-night builders and gpui tinkerers.", "welcome_channels": [
+        { "channel_id": "general", "description": "Say hi and meet everyone", "emoji_name": "\u{1f44b}" },
+        { "channel_id": "hub", "description": "Hang out in voice", "emoji_name": "\u{1f3a7}" },
+        { "channel_id": "gone", "description": "A channel that was deleted" },
+    ] }), true));
     l.onboarding = Load::Ready(json!({ "enabled": true, "prompts": [{}, {}], "default_channel_ids": ["general"] }));
     let page = audit::parse(&audit_log());
     let mut names = page.names;

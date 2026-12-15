@@ -116,6 +116,13 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/channel_settings.rs` — the input subscription ends with its entity, and the dialog it redraws is built by render_root
 - `src/channel_settings.rs` — the input subscription ends with its entity, and the dialog it redraws is built by render_root
 - `src/channel_settings.rs` — the input subscription ends with its entity, and the dialog it redraws is built by render_root
+- `src/channel_settings/forum.rs` — the dialog is built by render_root, not by a column
+- `src/channel_settings/forum.rs` — the dialog is built by render_root, not by a column
+- `src/channel_settings/forum.rs` — the dialog is built by render_root, not by a column
+- `src/channel_settings/member_picker.rs` — the dialog is built by render_root, not by a column
+- `src/channel_settings/member_picker.rs` — the dialog is built by render_root, not by a column
+- `src/channel_settings/member_picker.rs` — the dialog is built by render_root, not by a column
+- `src/channel_settings/member_picker.rs` — the dialog is built by render_root, not by a column
 - `src/channel_settings/pages.rs` — the dialog is built by render_root, not by a column
 - `src/channel_settings/pages.rs` — the dialog is built by render_root, not by a column
 - `src/channel_settings/pages.rs` — the dialog is built by render_root, not by a column
@@ -266,6 +273,11 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/role_popout.rs` — the role card is drawn by Overlays, which only redraws with the app
 - `src/search_menu.rs` — closes the filters card in the side panel and clears the pick in the header's search menu
 - `src/sending.rs` — a new local message shows in the feed and can reorder the sidebar's DM list
+- `src/server_settings/automod_rule.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/automod_rule.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/automod_rule.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/automod_rule.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it; the subscription ends when the input entity it watches is dropped with the editor
+- `src/server_settings/community_setup.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/lists.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/lists.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/lists.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
@@ -281,6 +293,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/server_settings/members.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/members.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/members.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
+- `src/server_settings/picker.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/roles.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/roles.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
 - `src/server_settings/roles.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it
@@ -731,6 +744,12 @@ _A notify in a pointer-move, hover or scroll handler, or a timer loop, runs doze
 - `src/forum/composer.rs` — ticks once a second only while a post slowmode runs down, redrawing the dialog's clock, and stops when it ends
 - `src/ui/elapsed.rs` — the label is whole seconds, so it changes on every tick; the view is just this text.
 
+## render-scan
+
+_A scan of every server, channel or DM on the render path runs on every redraw, once per row in a list: look it up through a map keyed by id, or derive it when its inputs change and keep it in state (CLAUDE.md, Rendering)._
+
+- `src/server_settings/automod_rule.rs` — one lookup of the open server per redraw, only while a rule's editor is open
+
 ## endless-animation
 
 _A repeating animation redraws every frame while it's on screen: run it only while its state holds (speaking, loading) and say when it stops in lint-allow(endless-animation)._
@@ -818,6 +837,10 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/channel_settings.rs` — the input subscription ends with its entity, and the dialog it redraws is built by render_root
 - `src/channel_settings.rs` — the input subscription ends with its entity, and the dialog it redraws is built by render_root
 - `src/channel_settings.rs` — the input subscription ends with its entity, and the dialog it redraws is built by render_root
+- `src/channel_settings/forum.rs` — the subscription ends with the input entity it watches
+- `src/channel_settings/forum.rs` — the subscription ends with the input entity it watches
+- `src/channel_settings/member_picker.rs` — the subscription ends with the input entity it watches
+- `src/channel_settings/member_picker.rs` — two timers that end on their own, holding only a WeakEntity
 - `src/chat_guard.rs` — the loop ends itself when tick_slowmode says the countdowns are done, or when the app is gone
 - `src/command_picker.rs` — one index fetch: ends when the request returns, or when Waffle is dropped
 - `src/command_picker.rs` — one sync: ends when the request returns, or when Waffle is dropped
@@ -960,6 +983,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/sending.rs` — settle runs inside that task, so it ends itself
 - `src/sending.rs` — the progress loop stops itself once the upload settles or fails
 - `src/sending/reacting.rs` — one reaction request, then it ends
+- `src/server_settings/automod_rule.rs` — the server settings window is built by the root render over the columns, so every column's draw reads it; the subscription ends when the input entity it watches is dropped with the editor
 - `src/server_settings/lists.rs` — holds a WeakEntity and ends when its work finishes or the update fails
 - `src/server_settings/lists.rs` — the subscription ends when the input entity it watches is dropped with the settings state
 - `src/server_settings/lists/bans.rs` — the subscription ends when the input entity it watches is dropped with the settings state
@@ -1097,7 +1121,11 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/server_settings/api.rs` — parsed whole from one rule, one per action type (block, alert, timeout)
 - `src/server_settings/audit.rs` — one fetched page of at most 50 entries, replaced by the next fetch
 - `src/server_settings/audit.rs` — the changes of one audit entry, a handful at most
+- `src/server_settings/automod_rule.rs` — Discord allows at most 20 exempt roles, and the picker drops what's chosen
+- `src/server_settings/automod_rule.rs` — Discord allows at most 50 exempt channels, and the picker drops what's chosen
 - `src/server_settings/lists.rs` — pages of 50 loaded on demand while the window is open, dropped when it closes
+- `src/server_settings/lists.rs` — parsed whole from one rule, at most one per action type
+- `src/server_settings/welcome.rs` — Discord allows five channels on the screen, and they only leave or reorder here
 - `src/settings/prefs.rs` — domains you chose to trust one by one, a few dozen at most
 - `src/settings/prefs.rs` — one entry per distinct emoji you have sent, a few hundred in practice
 - `src/settings/prefs.rs` — one entry per distinct emoji you have sent, a few hundred in practice, each keeping only its last FRECENCY_SAMPLES times
