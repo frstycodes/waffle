@@ -57,6 +57,7 @@ mod dm_call;
 mod dm_start;
 mod announcements;
 mod chat;
+mod age_gate;
 mod chat_guard;
 mod composer_emoji;
 #[cfg(debug_assertions)]
@@ -849,6 +850,7 @@ pub struct Waffle {
     // The floating composer's height, measured as it paints; the feed keeps that much room at its foot.
     composer_height: Rc<std::cell::Cell<f32>>,
     guard: chat_guard::GuardClock,
+    age_gate: age_gate::AgeGate,
     // The header pin button's centre, where Pinned Messages opens from wherever it's asked for.
     pins_list: ListState,
     pins_page: navigation::PinsPage,

@@ -79,6 +79,12 @@ impl<T> History<T> {
     }
 }
 
+impl<T> History<T> {
+    pub(crate) fn can_step_back(&self) -> bool {
+        !self.back.is_empty()
+    }
+}
+
 impl History<Stop> {
     // The server most recently left behind, for the shortcut that toggles back to it.
     pub(crate) fn last_guild(&self) -> Option<String> {

@@ -219,6 +219,15 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
                 waffle.open_channel_menu(channel, "1".into(), demo_at(200., 170.), cx);
             }
         }
+        // Age-restricted #general: the gate, then the same for an account Discord marked under 18.
+        "age-gate" | "age-gate-underage" => {
+            if let Some(channel) = waffle.guilds.iter_mut().find(|g| g.id == "1").and_then(|g| g.channels.iter_mut().find(|c| c.id == "general")) {
+                channel.props.nsfw = true;
+                let channel = channel.clone();
+                waffle.my_account.nsfw_allowed = (scene == "age-gate-underage").then_some(false);
+                waffle.open_channel(channel, window, cx);
+            }
+        }
         "message-menu" => {
             let message = waffle.feeds.get("general").and_then(|f| f.messages.iter().find(|m| m.author.id == "8388608").cloned());
             if let Some(message) = message {
