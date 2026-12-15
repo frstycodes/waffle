@@ -9,6 +9,8 @@ const ENTRY_FULL: f32 = 250.;
 const JOIN_FACES: usize = 5;
 // A face on the join screen: the avatar inside its speaking ring's room.
 const JOIN_FACE: f32 = 48.;
+// A live stream's thumbnail on the join screen, 16:9.
+const JOIN_STREAM: f32 = 320.;
 // The alone stage: our tile, the art under it, and room above the control bar.
 const ALONE_TILE: f32 = 240.;
 const ALONE_ART: f32 = 160.;
@@ -109,6 +111,7 @@ impl Waffle {
             let avatar = p.user.as_ref().map(|u| u.avatar.clone()).unwrap_or_else(|| self.user_avatar(&p.user_id, cx));
             ui::row().size(px(JOIN_FACE)).flex_none().justify_center().child(ui::Avatar::new(avatar, ui::AVATAR_XL))
         }).collect::<Vec<_>>();
+        let streams = people.iter().filter(|p| p.streaming).map(|p| self.join_stream(&p.user_id, cx)).collect::<Vec<_>>();
         let locked = !self.can_in(&channel.id, crate::discord::perm::CONNECT);
         let join = channel.clone();
         let button = ui::Button::new("join-voice").scope(ui::ButtonScope::Art).child(if locked { "Channel Locked" } else { "Join Voice" }).disabled(locked).on_click(cx.listener(move |this, _, _, cx| {
@@ -136,6 +139,7 @@ impl Waffle {
                         .gap_2()
                         .p_6()
                         .text_center()
+                        .when(!streams.is_empty(), |c| c.child(ui::row().flex_wrap().justify_center().gap_3().pb_2().children(streams)))
                         .child(ui::row().flex_wrap().justify_center().gap_2().children(faces))
                         .child(ui::line(channel.name.clone()).max_w_full().text_size(ui::TEXT_LG).font_weight(FontWeight::SEMIBOLD).text_color(stage::strong()))
                         .child(div().text_size(ui::TEXT_SM).child(in_voice_line(&names)))
@@ -143,6 +147,21 @@ impl Waffle {
                 )
                 .into_any_element(),
         )
+    }
+}
+
+impl Waffle {
+    // Someone live in the channel: their stream's latest thumbnail under LIVE, their name below it.
+    fn join_stream(&self, streamer: &str, cx: &mut Context<Self>) -> Div {
+        let thumb = div()
+            .relative()
+            .w(px(JOIN_STREAM))
+            .aspect_ratio(16. / 9.)
+            .flex_none()
+            .child(super::stream_fill(ui::RADIUS_MD).absolute().inset_0())
+            .children(self.stream_preview(streamer).map(|url| ui::media(url, ui::all(ui::RADIUS_MD)).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Cover)))
+            .child(ui::Badge::live().absolute().top_2().left_2());
+        ui::col().w(px(JOIN_STREAM)).gap_1().child(thumb).child(ui::line(self.user_name(streamer, cx)).text_size(ui::TEXT_SM).text_color(stage::strong()))
     }
 }
 
