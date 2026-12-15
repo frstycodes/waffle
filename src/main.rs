@@ -57,6 +57,8 @@ mod dm_call;
 mod dm_start;
 mod announcements;
 mod chat;
+mod age_gate;
+mod reminders;
 mod chat_guard;
 mod composer_emoji;
 #[cfg(debug_assertions)]
@@ -274,7 +276,7 @@ struct Feed {
 enum RightPanel {
     Members,
     Pins,
-    Threads,
+    Threads(Box<panel::ThreadsBrowser>),
     Thread(Box<panel::ThreadPane>),
     Search(Box<search_results::Results>),
     ModView(Box<mod_view::ModView>),
@@ -413,6 +415,8 @@ pub(crate) struct Watching {
     // end it on stop, since leaving a stream and ending one are the same gateway op.
     watch: Option<voice::StreamWatch>,
     pub(crate) state: WatchState,
+    // Zoom and pan in its tile.
+    pub(crate) zoom: call::Zoom,
     // Reconnects in a row without a frame in between, which stretch the wait before the next.
     rejoins: u8,
 }
@@ -445,7 +449,7 @@ const LIVE_LAPSE: Duration = Duration::from_secs(180);
 impl Watching {
     pub(crate) fn new(streamer_id: String, frame: Option<Arc<RenderImage>>, watch: Option<voice::StreamWatch>) -> Self {
         let state = if watch.is_some() { WatchState::Connecting(Some(Instant::now())) } else { WatchState::Active };
-        Self { streamer_id, frame, arrivals: Default::default(), watch, state, rejoins: 0 }
+        Self { streamer_id, frame, arrivals: Default::default(), watch, state, rejoins: 0, zoom: Default::default() }
     }
 
     fn ended(&self) -> bool {
@@ -802,6 +806,8 @@ pub struct Waffle {
     last_call: Option<VoiceNotice>,
     // Our gateway session, to tell our voice state apart from another client's.
     gateway_session: String,
+    // Which of the account's signed-in sessions this app is (Settings › Devices lists it first).
+    auth_session_hash: String,
     // The call connecting now replaced one in the same server (our pick or a moderator's move):
     // it ended that one without a disconnect, and connecting sounds as a move.
     call_switched: bool,
@@ -849,6 +855,8 @@ pub struct Waffle {
     // The floating composer's height, measured as it paints; the feed keeps that much room at its foot.
     composer_height: Rc<std::cell::Cell<f32>>,
     guard: chat_guard::GuardClock,
+    age_gate: age_gate::AgeGate,
+    reminders: reminders::Reminders,
     // The header pin button's centre, where Pinned Messages opens from wherever it's asked for.
     pins_list: ListState,
     pins_page: navigation::PinsPage,

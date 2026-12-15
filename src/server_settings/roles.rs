@@ -12,6 +12,16 @@ use gpui_kit::{
 };
 use serde_json::Value;
 
+#[cfg(debug_assertions)]
+mod demo;
+mod icon;
+mod members;
+mod view_as;
+
+#[cfg(debug_assertions)]
+pub use demo::demo;
+pub use members::MemberPicker;
+
 use super::{
     access::{self, RoleLock},
     api::{self, RoleDraft},
@@ -88,6 +98,8 @@ pub struct RolesView {
     pub counts: HashMap<String, u64>,
     pub search: Entity<InputState>,
     pub perm_search: Entity<InputState>,
+    pub members_search: Entity<InputState>,
+    pub picker: Option<MemberPicker>,
     pub name: Entity<InputState>,
     pub open: Option<RoleEdit>,
     // A role to open: just created, or picked from a role mention. Its editor opens on the next draw after the
@@ -102,7 +114,7 @@ impl RolesView {
             cx.subscribe(&state, |_, _, _: &InputEvent, cx| cx.notify()).detach(); // lint-allow(detached-task): the subscription ends when the input entity it watches is dropped with the settings state
             state
         };
-        RolesView { list: Load::Loading, counts: HashMap::new(), search: input("Search roles"), perm_search: input("Search permissions"), name: input("Role name"), open: None, pending_open: None }
+        RolesView { list: Load::Loading, counts: HashMap::new(), search: input("Search roles"), perm_search: input("Search permissions"), members_search: input("Search Members"), picker: None, name: input("Role name"), open: None, pending_open: None }
     }
 }
 
@@ -376,7 +388,8 @@ impl Waffle {
                 cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
             })
         });
-        let mut out = vec![ui::col().gap_2().child(ui::row().gap_2().child(back).child(title)).child(strip).into_any_element()];
+        let view_as = (!is_everyone).then(|| self.view_as_button(&guild_id, &row.id, cx)).flatten();
+        let mut out = vec![ui::col().gap_2().child(ui::row().gap_2().child(back).child(div().flex_1().min_w_0().child(title)).children(view_as)).child(strip).into_any_element()];
         if let Some(reason) = lock.reason().filter(|_| lock == RoleLock::Above) {
             out.push(ui::Alert::new(Notice::Info, Glyph::Shield, "View only", reason, cx).into_any_element());
         }
@@ -416,6 +429,7 @@ impl Waffle {
         let mut out = vec![
             ui::Card::new(cx).p_4().child(name).into_any_element(),
             ui::settings_group("Style", cx).child(colour).into_any_element(),
+            self.ss_role_icon(row, draft.icon.as_deref(), editable, cx),
             ui::settings_group("Member list", cx).child(ui::Card::new(cx).child(hoist).child(mention)).into_any_element(),
         ];
         if editable && !managed {
@@ -493,51 +507,6 @@ impl Waffle {
             out.insert(1, ui::Alert::new(Notice::Warning, Glyph::Warning, "Administrator is on", "This role has every permission and ignores channel overrides.", cx).into_any_element());
         }
         out
-    }
-
-    fn ss_role_members(&mut self, row: &RoleRow, editable: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let Some(view) = self.server_settings.as_ref() else { return Vec::new() };
-        let Some(edit) = view.roles.open.as_ref() else { return Vec::new() };
-        let guild_id = view.guild_id.clone();
-        let ids = match &edit.members {
-            Load::Loading => return vec![loading_rows()],
-            Load::Failed(error) => return vec![failed("Couldn't load this role's members", error, cx)],
-            Load::Ready(ids) => ids.clone(),
-        };
-        if ids.is_empty() {
-            return vec![ui::settings_caption("Nobody has this role yet. Give it to members from their profile or the Members page.", cx).into_any_element()];
-        }
-        let known = self.members.read(cx).by_guild.get(&guild_id).cloned().unwrap_or_default();
-        let rows: Vec<AnyElement> = ids
-            .iter()
-            .enumerate()
-            .map(|(i, id)| {
-                let user = known.get(id);
-                let name = user.map(|u| u.name.clone()).unwrap_or_else(|| format!("Member {id}"));
-                let avatar: AnyElement = match user.map(|u| u.avatar.clone()).filter(|a| !a.is_empty()) {
-                    Some(url) => ui::Avatar::new(url, 28.).flex_none().into_any_element(),
-                    None => ui::AvatarFallback::new(&name, 28.).flex_none().into_any_element(),
-                };
-                let (user_id, role_id, role_name, name_for, guild_id) = (id.clone(), row.id.clone(), row.role.name.clone(), name.clone(), guild_id.clone());
-                let remove = editable.then(|| {
-                    ui::Button::new(SharedString::from(format!("ss-role-member-x-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text(format!("Remove {name} from {}", row.role.name)).on_click(cx.listener(move |this, _, _, cx| {
-                        let (gid, uid, rid) = (guild_id.clone(), user_id.clone(), role_id.clone());
-                        let label = format!("Removed {name_for} from {role_name}");
-                        this.server_call(api::remove_member_role(&gid, &uid, &rid), move |this, result, cx| match result {
-                            Ok(_) => {
-                                if let Some(Load::Ready(ids)) = this.server_settings.as_mut().and_then(|v| v.roles.open.as_mut()).map(|e| &mut e.members) {
-                                    ids.retain(|i| *i != uid);
-                                }
-                                this.offer_undo(label, api::add_member_role(&gid, &uid, &rid), cx);
-                            }
-                            Err(error) => this.show_toast(error, cx),
-                        }, cx);
-                    }))
-                });
-                ui::Item::setting(SharedString::from(format!("ss-role-member-{id}")), i > 0, cx).child(avatar).child(ui::settings_text(name, None::<&str>, cx)).children(remove).into_any_element()
-            })
-            .collect();
-        vec![ui::settings_group(plural(ids.len() as u64, "member", "members"), cx).child(ui::Card::new(cx).children(rows)).into_any_element()]
     }
 }
 

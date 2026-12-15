@@ -189,7 +189,7 @@ const TARGET_LIST_WIDTH: f32 = 200.;
 const EXPIRES_WIDTH: f32 = 90.;
 
 // Discord client's slowmode stops; the API takes 0-21600 seconds.
-const SLOWMODE: [(u32, &str); 14] = [
+pub(crate) const SLOWMODE: [(u32, &str); 14] = [
     (0, "Off"),
     (5, "5 seconds"),
     (10, "10 seconds"),

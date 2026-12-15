@@ -45,6 +45,7 @@ impl Waffle {
         }
         self.drafts.clear(&channel.id);
         self.save_drafts_soon(cx);
+        self.sent_from_request_pane(&channel.id, window, cx);
         // Over Discord's limit, the text goes as a message.txt instead of being refused.
         if content.chars().count() > discord::message_limit(self.my_account.premium_type) {
             match attachments::save_message_text(&content).ok().and_then(attachments::PendingFile::new) {

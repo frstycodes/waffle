@@ -12,6 +12,8 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px,
 };
+mod template;
+
 use crate::discord::Method;
 use serde_json::{Value, json};
 
@@ -31,6 +33,7 @@ pub(crate) struct CreateServer {
     expanded: HashSet<usize>,
     name: Entity<InputState>,
     invite: Entity<InputState>,
+    preview: Option<template::Preview>,
     icon: Option<PickedIcon>,
     busy: bool,
     error: Option<String>,
@@ -44,6 +47,7 @@ enum Step {
     Intent,
     Customize,
     Join,
+    Template,
 }
 
 struct PickedIcon {
@@ -149,7 +153,7 @@ impl Waffle {
         ];
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        self.create_server = Some(CreateServer { step: Step::Templates, template: None, expanded: HashSet::new(), name, invite, icon: None, busy: false, error: None, focus, _subscriptions: subscriptions });
+        self.create_server = Some(CreateServer { step: Step::Templates, template: None, expanded: HashSet::new(), name, invite, preview: None, icon: None, busy: false, error: None, focus, _subscriptions: subscriptions });
         self.redraw_overlays(cx);
     }
 
@@ -181,7 +185,7 @@ impl Waffle {
         form.step = step;
         form.error = None;
         match step {
-            Step::Customize => form.name.update(cx, |state, cx| state.focus(window, cx)),
+            Step::Customize | Step::Template => form.name.update(cx, |state, cx| state.focus(window, cx)),
             Step::Join => form.invite.update(cx, |state, cx| state.focus(window, cx)),
             Step::Templates | Step::Intent => form.focus.focus(window, cx),
         }
@@ -203,7 +207,11 @@ impl Waffle {
         if form.busy {
             return;
         }
-        let step = if form.step == Step::Customize { Step::Intent } else { Step::Templates };
+        let step = match form.step {
+            Step::Customize => Step::Intent,
+            Step::Template => Step::Join,
+            _ => Step::Templates,
+        };
         if step == Step::Templates {
             form.template = None;
         }
@@ -244,6 +252,9 @@ impl Waffle {
     fn submit_create_server(&mut self, cx: &mut Context<Self>) {
         let client = self.client.clone();
         let Some(form) = self.create_server.as_mut() else { return };
+        if form.step == Step::Template {
+            return self.submit_template(cx);
+        }
         let name = form.name.read(cx).value().trim().to_owned();
         if name.is_empty() || form.busy || form.step != Step::Customize {
             return;
@@ -270,6 +281,9 @@ impl Waffle {
             return;
         }
         let input = form.invite.read(cx).value().to_string();
+        if let Some(code) = template::template_code(&input).map(str::to_owned) {
+            return self.open_template(code, cx);
+        }
         let error = match invite_code(&input) {
             None => Some("Please enter a valid invite link or invite code."),
             Some(_) if limit.reached => Some("You must leave a server first to join."),
@@ -325,6 +339,7 @@ impl Waffle {
             Step::Intent => intent_step(cx),
             Step::Customize => customize_step(form, cx),
             Step::Join => join_step(form, limit, cx),
+            Step::Template => template::step(form, window, cx),
         };
         let body = body
             .track_focus(&form.focus)

@@ -9,6 +9,8 @@ use gpui_kit::{
 };
 use serde::{Deserialize, Serialize};
 
+mod access;
+mod entrance;
 mod accessibility;
 mod activity;
 mod advanced;
@@ -91,6 +93,7 @@ enum Select {
     UiFont,
     MonoFont,
     JoinActivity,
+    EntranceSound,
 }
 
 // The live drag payload for a slider; drawn as nothing.
@@ -145,6 +148,7 @@ pub struct SettingsView {
     copied: bool,
     scroll: ScrollHandle,
     devices: Devices,
+    access: access::Access,
     // From the running mic test: whether the voice-activity gate is open, and Discord's
     // "isn't detecting any input" state.
     mic_speaking: bool,
@@ -199,6 +203,7 @@ impl SettingsView {
             copied: false,
             scroll: ScrollHandle::new(),
             devices: Devices::list(),
+            access: Default::default(),
             mic_speaking: false,
             mic_input: None,
             camera_test: None,
@@ -214,6 +219,7 @@ impl SettingsView {
 impl Waffle {
     pub(crate) fn open_settings(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.settings = Some(SettingsView::new(page));
+        self.load_page(page, cx);
         self.settings_search.update(cx, |state, cx| state.set_value("", window, cx));
         // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
         cx.notify();
@@ -233,6 +239,7 @@ impl Waffle {
             (s.page, s.section, s.select, s.recording, s.asking, s.camera_test) = (page, 0, None, None, None, None);
             s.scroll.set_offset(Default::default());
         }
+        self.load_page(page, cx);
         self.settings_search.update(cx, |state, cx| state.set_value("", window, cx));
         // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
         cx.notify();
@@ -314,6 +321,8 @@ impl Waffle {
             Page::Accessibility => self.accessibility_page(window, cx),
             Page::ActivityPrivacy => [self.activity_sharing_page(window, cx), self.games_page(window, cx)].into_iter().flatten().collect(),
             Page::GameOverlay => self.overlay_games_page(cx),
+            Page::Devices => self.devices_page(cx),
+            Page::AuthorizedApps => self.authorized_apps_page(cx),
             Page::ContentSocial | Page::Chat | Page::Experiments => Vec::new(),
         };
         sections.extend(self.registry_sections(page, window, cx));

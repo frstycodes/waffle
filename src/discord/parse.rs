@@ -7,6 +7,7 @@ pub(super) fn parse_ready(d: &Value) -> Ready {
         status: Status::parse(d["user_settings"]["status"].as_str().unwrap_or("online")),
         custom_status: CustomStatus::parse(&d["user_settings"]["custom_status"], chrono::Utc::now()),
         session_id: d["session_id"].as_str().unwrap_or_default().to_owned(),
+        auth_session_hash: d["auth_session_id_hash"].as_str().unwrap_or_default().to_owned(),
         guilds: d["guilds"]
             .as_array()
             .into_iter()
@@ -124,6 +125,7 @@ pub(super) fn parse_guild(g: &Value) -> Option<Guild> {
         default_notifications: props["default_message_notifications"].as_u64().or(g["default_message_notifications"].as_u64()).unwrap_or(0) as u8,
         threads: g["threads"].as_array().into_iter().flatten().filter_map(|t| parse_channel(t, id)).collect(),
         my_roles: Vec::new(),
+        viewing_as: None,
         premium_tier: props["premium_tier"].as_u64().or(g["premium_tier"].as_u64()).unwrap_or(0) as u8,
         max_video_users: props["max_video_channel_users"].as_u64().or(g["max_video_channel_users"].as_u64()).unwrap_or(0) as u32,
         member_count: g["member_count"].as_u64().or(props["member_count"].as_u64()).unwrap_or(0) as u32,
@@ -176,6 +178,8 @@ pub(crate) fn parse_channel(c: &Value, guild_id: &str) -> Option<Channel> {
         flags: c["member"]["flags"].as_u64().unwrap_or(0),
         applied_tags: strings(&c["applied_tags"]),
         pinned: c["flags"].as_u64().unwrap_or(0) & 2 != 0,
+        archive_after: meta["auto_archive_duration"].as_u64().unwrap_or(0) as u32,
+        invitable: meta["invitable"].as_bool().unwrap_or(true),
     });
     let overwrites: Vec<Overwrite> = c["permission_overwrites"]
         .as_array()

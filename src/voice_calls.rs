@@ -228,6 +228,7 @@ impl Waffle {
                     sounds::play(sounds::connected_cue(self.call_switched));
                 }
                 self.fetch_soundboard(cx);
+                self.play_entrance_sound(cx);
                 if std::mem::take(&mut self.camera_on_connect) {
                     self.toggle_camera(cx);
                 }

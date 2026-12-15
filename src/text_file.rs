@@ -45,9 +45,9 @@ pub struct TextFiles {
     pub expanded: HashSet<String>,
     // The file open full size over the window.
     pub viewer: Option<File>,
-    // Files whose ⋯ turned Wrap Text off, or Render Markdown on.
+    // Files whose ⋯ turned Wrap Text off, and markdown files switched to Raw.
     pub unwrapped: HashSet<String>,
-    pub rendered: HashSet<String>,
+    pub raw: HashSet<String>,
 }
 
 // How one file's text is drawn: expanded inline, and its ⋯ menu's choices.
@@ -59,12 +59,14 @@ pub struct FileView {
 }
 
 impl TextFiles {
-    pub fn view(&self, url: &str) -> FileView {
-        FileView { expanded: self.expanded.contains(url), nowrap: self.unwrapped.contains(url), markdown: self.rendered.contains(url) }
+    // A markdown file reads rendered until its Raw tab (or ⋯) says otherwise.
+    pub fn view(&self, file: &File) -> FileView {
+        let url = &file.url;
+        FileView { expanded: self.expanded.contains(url), nowrap: self.unwrapped.contains(url), markdown: is_markdown(&file.name) && !self.raw.contains(url) }
     }
 }
 
-// Discord offers Render Markdown for markdown files only.
+// Rendering, and its Rendered/Raw tabs, are for markdown files only.
 fn is_markdown(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.ends_with(".md") || lower.ends_with(".markdown")
@@ -177,7 +179,7 @@ impl Waffle {
         let width = (f32::from(viewport.width) - 160.).clamp(320., 960.);
         let max_h = f32::from(viewport.height) - 208.;
         let copied = self.copied.as_deref() == Some(file.url.as_str());
-        let view = self.text_files.borrow().view(&file.url);
+        let view = self.text_files.borrow().view(&file);
         let card = card(Card { id: "text-viewer".into(), file: &file, text: Some((&text, truncated)), max_h: Some(max_h), expanded: None, copied, full: true, view, this: cx.weak_entity() }, cx)
             .w(px(width))
             .shadow(ui::shadow_pop(cx))
@@ -232,13 +234,15 @@ fn card(card: Card, cx: &App) -> Stateful<Div> {
                 block = block.whitespace_nowrap();
                 block.overflow.x = Some(Overflow::Scroll);
             }
-            let source = if view.markdown { text.to_string() } else { fenced(text) };
-            div()
-                .relative()
-                .size_full()
-                .child(TextView::markdown(SharedString::from(format!("{id}-text")), source).selectable(true).style(TextViewStyle::default().code_block(block)))
-                .when(clipped, |d| d.child(ui::edge_fade(false, FADE, well, 0.).squircle(RADIUS_MD)))
-                .into_any_element()
+            let text_view = |source: String, style: TextViewStyle| TextView::markdown(SharedString::from(format!("{id}-text")), source).selectable(true).style(style);
+            let content = if view.markdown {
+                // Rendered markdown scrolls (or clips) in a box of its own; its code blocks keep the view's own look.
+                let page = div().id(SharedString::from(format!("{id}-page"))).p_3().pl_3p5().text_size(ui::TEXT_SM).text_color(palette::text(cx)).when_some(max_h, |d, max_h| d.max_h(px(max_h)).when(clipped, |d| d.overflow_hidden()).when(!clipped, |d| d.overflow_y_scroll()));
+                page.child(text_view(text.to_string(), TextViewStyle::default())).into_any_element()
+            } else {
+                text_view(fenced(text), TextViewStyle::default().code_block(block)).into_any_element()
+            };
+            div().relative().size_full().child(content).when(clipped, |d| d.child(ui::edge_fade(false, FADE, well, 0.).squircle(RADIUS_MD))).into_any_element()
         }
         None => div().h_16().into_any_element(),
     };
@@ -249,7 +253,7 @@ fn card(card: Card, cx: &App) -> Stateful<Div> {
         false => crate::chat::format_size(file.size),
     };
     let (open, menu_file, copy_url, viewer_file) = (file.url.clone(), file.clone(), file.url.clone(), file.clone());
-    let (expand_this, copy_this, open_this, menu_this, close_this) = (this.clone(), this.clone(), this.clone(), this.clone(), this);
+    let (expand_this, copy_this, open_this, menu_this, tabs_this, close_this) = (this.clone(), this.clone(), this.clone(), this.clone(), this.clone(), this);
     let button = |name: &str, glyph: Glyph, tip: &'static str| ui::Button::new(SharedString::from(format!("{id}-{name}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(glyph).tooltip_text(tip);
     ui::col()
         .id(id.clone())
@@ -292,6 +296,12 @@ fn card(card: Card, cx: &App) -> Stateful<Div> {
                         .on_click(move |_, _, cx| { cx.stop_propagation(); cx.open_url(&open) }),
                 )
                 .child(ui::line(size).flex_1().text_size(ui::TEXT_XS).text_color(palette::faint(cx)))
+                .when(is_markdown(&file.name) && text.is_some(), |d| {
+                    let (this, url) = (tabs_this, file.url.clone());
+                    d.child(ui::Tabs::new(SharedString::from(format!("{id}-view"))).labels(&["Rendered", "Raw"]).value(usize::from(!view.markdown)).on_value_change(move |i, _, cx| {
+                        this.update(cx, |this, cx| set_raw(this, &url, i == 1, cx)).ok();
+                    }))
+                })
                 .when(text.is_some(), |d| {
                     d.child(
                         button("copy", if copied { Glyph::Checkmark } else { Glyph::Copy }, if copied { "Copied" } else { "Copy contents" })
@@ -342,9 +352,20 @@ fn text_file_menu(file: &File, view: FileView) -> Vec<crate::menu::Entry> {
     out.push(item("Wrap Text", move |this, _, cx| toggle_view(this, &url, |f| &mut f.unwrapped, cx)).checked(!view.nowrap).entry());
     if is_markdown(&file.name) {
         let url = file.url.clone();
-        out.push(item("Render Markdown", move |this, _, cx| toggle_view(this, &url, |f| &mut f.rendered, cx)).checked(view.markdown).entry());
+        out.push(item("Render Markdown", move |this, _, cx| set_raw(this, &url, view.markdown, cx)).checked(view.markdown).entry());
     }
     out
+}
+
+fn set_raw(this: &mut Waffle, url: &str, raw: bool, cx: &mut Context<Waffle>) {
+    let mut files = this.text_files.borrow_mut();
+    if raw {
+        files.raw.insert(url.to_owned());
+    } else {
+        files.raw.remove(url);
+    }
+    drop(files);
+    redraw_files(this, cx);
 }
 
 fn toggle_view(this: &mut Waffle, url: &str, set: impl Fn(&mut TextFiles) -> &mut HashSet<String>, cx: &mut Context<Waffle>) {
@@ -354,7 +375,11 @@ fn toggle_view(this: &mut Waffle, url: &str, set: impl Fn(&mut TextFiles) -> &mu
         set.insert(url.to_owned());
     }
     drop(files);
-    // The card is drawn in the feed and in the overlay over the window.
+    redraw_files(this, cx);
+}
+
+// The card is drawn in the feed and in the overlay over the window.
+fn redraw_files(this: &mut Waffle, cx: &mut Context<Waffle>) {
     this.redraw(Column::Main, cx);
     cx.notify(); // lint-allow(global-notify): the full-size viewer is drawn by the root, over the columns
 }
@@ -383,6 +408,16 @@ mod tests {
         let bytes = "naïve".as_bytes();
         assert_eq!(decode(&bytes[..3], true).as_deref(), Some("na"), "ï cut in half at the cap");
         assert_eq!(decode(&bytes[..3], false), None, "a whole file ending mid-character is broken");
+    }
+
+    #[test]
+    fn markdown_reads_rendered_until_raw() {
+        let file = |name: &str| File { name: name.into(), url: name.into(), ..Default::default() };
+        let mut files = TextFiles::default();
+        assert!(files.view(&file("notes.md")).markdown);
+        assert!(!files.view(&file("a.txt")).markdown, "only markdown files render");
+        files.raw.insert("notes.md".into());
+        assert!(!files.view(&file("notes.md")).markdown);
     }
 
     #[test]
