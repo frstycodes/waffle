@@ -21,6 +21,9 @@ impl Waffle {
                 .child(ui::FieldDescription::new("Shows in the channel header.", Some(format!("{count} / {cap}").into()), cx))
         });
         out.push(ui::settings_group(if category || voice { "Name" } else { "Name and topic" }, cx).child(ui::Card::new(cx).p_4().gap_4().child(name).children(topic)).into_any_element());
+        if forum {
+            out.extend(self.forum_settings(channel, window, cx));
+        }
         if category {
             return out;
         }
@@ -181,7 +184,8 @@ impl Waffle {
             .gap_0p5()
             .child(div().px_1().pb_1().font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)).child("Roles and members"))
             .children(rows)
-            .children(add);
+            .children(add)
+            .children(self.member_adder(guild_id, &overwrites, cx));
 
         let editor = selected.and_then(|id| shown.iter().find(|o| o.id == id).cloned()).map(|target| {
             let who = name_of(&target, cx);

@@ -13,6 +13,7 @@ use gpui_kit::{
 };
 use serde_json::Value;
 
+mod assets;
 mod audit_page;
 mod bans;
 
@@ -20,12 +21,12 @@ mod bans;
 const EXPIRES_WIDTH: f32 = 90.;
 
 use super::{
-    access::{self, Page},
+    access::Page,
     api::{self, AuditQuery, AutomodAction, AutomodRule, Trigger, automod},
     audit::{self, Directory},
     members::Members,
     perms,
-    view::{SELECT_WIDTH, Select, failed, link_out, loading_rows, mime_of, plural},
+    view::{SELECT_WIDTH, Select, failed, link_out, loading_rows, plural},
 };
 use crate::{
     Waffle,
@@ -80,6 +81,9 @@ pub struct Rule {
     pub enabled: bool,
     pub trigger_type: u8,
     pub words: Vec<String>,
+    pub actions: Vec<AutomodAction>, // lint-allow(unbounded-growth): parsed whole from one rule, at most one per action type
+    pub exempt_roles: Vec<String>,
+    pub exempt_channels: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -105,6 +109,7 @@ pub struct Lists {
     pub emojis: Load<Vec<Expression>>,
     pub stickers: Load<Vec<Expression>>,
     pub sounds: Load<Vec<Expression>>,
+    pub names: assets::Names,
     pub members: Members,
     pub prune_days: u8,
     pub prune_count: Option<Load<u64>>,
@@ -113,6 +118,11 @@ pub struct Lists {
     pub webhooks: Load<Vec<Hook>>,
     pub rules: Load<Vec<Rule>>,
     pub hook_edit: Option<super::webhooks::HookEdit>,
+    pub rule_edit: Option<super::automod_rule::RuleEdit>,
+    pub enable: super::community_setup::Enable,
+    pub welcome: Load<super::welcome::Welcome>,
+    // The key of the open `ss_picker`.
+    pub picker: Option<&'static str>,
     pub words: Entity<InputState>,
     pub audit: AuditView,
     pub bans: Load<Vec<Person>>,
@@ -137,6 +147,7 @@ impl Lists {
             emojis: Load::Loading,
             stickers: Load::Loading,
             sounds: Load::Loading,
+            names: Default::default(),
             members,
             prune_days: 7,
             prune_count: None,
@@ -145,6 +156,10 @@ impl Lists {
             webhooks: Load::Loading,
             rules: Load::Loading,
             hook_edit: None,
+            rule_edit: None,
+            enable: Default::default(),
+            welcome: Load::Loading,
+            picker: None,
             words: input("Words to block, separated by commas"),
             audit: AuditView { loading: true, ..Default::default() },
             bans: Load::Loading,
@@ -222,7 +237,14 @@ pub fn parse_rule(v: &Value) -> Option<Rule> {
         enabled: v["enabled"].as_bool().unwrap_or(false),
         trigger_type: v["trigger_type"].as_u64().unwrap_or(0) as u8,
         words: v["trigger_metadata"]["keyword_filter"].as_array().into_iter().flatten().filter_map(|w| w.as_str().map(str::to_owned)).collect(),
+        actions: v["actions"].as_array().into_iter().flatten().filter_map(AutomodAction::parse).collect(),
+        exempt_roles: ids(&v["exempt_roles"]),
+        exempt_channels: ids(&v["exempt_channels"]),
     })
+}
+
+fn ids(v: &Value) -> Vec<String> {
+    v.as_array().into_iter().flatten().filter_map(|id| id.as_str().map(str::to_owned)).collect()
 }
 
 pub fn parse_template(v: &Value) -> Option<Template> {
@@ -289,6 +311,7 @@ impl Waffle {
                     _ = this.lists().map(|l| l.webhooks = list(r, parse_hook));
                 }, cx);
             }
+            Page::Welcome => self.load_welcome(cx),
             Page::AutoMod => self.server_call(api::automod_rules(g), |this, r, _| _ = this.lists().map(|l| l.rules = list(r, parse_rule)), cx),
             Page::AuditLog => {
                 if let Some(l) = self.lists() {
@@ -380,7 +403,7 @@ impl Waffle {
 
     pub(crate) fn list_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         match page {
-            Page::Emoji | Page::Stickers | Page::Soundboard => self.ss_expressions_page(page, cx),
+            Page::Emoji | Page::Stickers | Page::Soundboard => self.ss_expressions_page(page, window, cx),
             Page::Members => self.ss_members_page(cx),
             Page::Invites => self.ss_invites_page(cx),
             Page::Access => vec![link_out("access", "Rules screening is set up on Discord", "Server rules members agree to before chatting, and age restriction, use routes outside Discord's public API.", "https://discord.com/app", cx)],
@@ -388,7 +411,8 @@ impl Waffle {
             Page::AuditLog => self.ss_audit_page(cx),
             Page::Bans => self.ss_bans_page(cx),
             Page::AutoMod => self.ss_automod_page(window, cx),
-            Page::Community => self.ss_community_page(cx),
+            Page::Community => self.ss_community_page(window, cx),
+            Page::Welcome => self.ss_welcome_page(cx),
             Page::Onboarding => self.ss_onboarding_page(cx),
             Page::Insights => {
                 let guild_id = self.server_settings.as_ref().map(|v| v.guild_id.clone()).unwrap_or_default();
@@ -397,49 +421,6 @@ impl Waffle {
             Page::Template => self.ss_template_page(cx),
             _ => Vec::new(),
         }
-    }
-
-    fn ss_expressions_page(&mut self, page: Page, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let Some(view) = self.server_settings.as_ref() else { return Vec::new() };
-        let guild_id = view.guild_id.clone();
-        let (items, noun, cap, row_id) = match page {
-            Page::Emoji => (&view.lists.emojis, "emoji", 50, "ss-emoji"),
-            Page::Stickers => (&view.lists.stickers, "sticker", 5, "ss-stickers"),
-            _ => (&view.lists.sounds, "sound", 8, "ss-sounds"),
-        };
-        let items = match items {
-            Load::Loading => return vec![loading_rows()],
-            Load::Failed(error) => return vec![failed("Couldn't load these", error, cx)],
-            Load::Ready(items) => items.clone(),
-        };
-        let can_upload = self.with_access(&guild_id, |me| me.has(perms::MANAGE_GUILD_EXPRESSIONS | perms::CREATE_GUILD_EXPRESSIONS)).unwrap_or(false);
-        let upload = ui::Button::new(SharedString::from(format!("{row_id}-upload"))).size(ui::ButtonSize::Sm).disabled(!can_upload).child(Icon::new(Glyph::Upload).size(ui::ICON_MD)).child(format!("Upload {noun}")).on_click(cx.listener(move |this, _, _, cx| this.upload_expression(page, cx)));
-        let head = ui::Item::setting(row_id, false, cx).child(ui::settings_text(format!("{} of {cap} slots used", items.len()), Some(match page {
-            Page::Emoji => "PNG, JPG or GIF up to 256 KB. Names are letters, numbers and underscores.",
-            Page::Stickers => "PNG, APNG or GIF, 320 × 320, up to 512 KB.",
-            _ => "MP3 or OGG up to 512 KB and 5 seconds.",
-        }), cx)).child(upload);
-        let rows: Vec<AnyElement> = items
-            .iter()
-            .enumerate()
-            .map(|(i, item)| {
-                let editable = self.with_access(&guild_id, |me| access::can_edit_expression(me, item.by_id.as_deref())).unwrap_or(false);
-                let mark: AnyElement = match &item.url {
-                    Some(url) => gpui_kit::img(url.clone()).size_8().flex_none().into_any_element(),
-                    None => div().text_color(palette::muted(cx)).child(Icon::new(Glyph::Soundboard).size(ui::ICON_XL)).into_any_element(),
-                };
-                let label = if page == Page::Emoji { format!(":{}:", item.name) } else { item.name.clone() };
-                let ask_id = format!("x-{}", item.id);
-                let delete = editable.then(|| self.ss_delete_control(&ask_id, &label, match page {
-                    Page::Emoji => api::delete_emoji(&guild_id, &item.id),
-                    Page::Stickers => api::delete_sticker(&guild_id, &item.id),
-                    _ => api::delete_sound(&guild_id, &item.id),
-                }, page, cx));
-                ui::Item::setting(SharedString::from(format!("ss-expr-{}", item.id)), i > 0, cx).child(mark).child(ui::settings_text(label, item.by.as_ref().map(|b| format!("Uploaded by {b}")), cx)).children(delete).into_any_element()
-            })
-            .collect();
-        let empty = rows.is_empty().then(|| ui::settings_caption(format!("No {noun}s yet."), cx));
-        vec![ui::Card::new(cx).child(head).into_any_element(), ui::settings_group("Uploaded", cx).child(ui::Card::new(cx).children(rows)).children(empty).into_any_element()]
     }
 
     // Delete, then in place: Keep / Delete <name>.
@@ -456,39 +437,6 @@ impl Waffle {
             }
         }));
         ui::row().items_stretch().gap_1p5().flex_none().child(keep).child(yes).into_any_element()
-    }
-
-    fn upload_expression(&mut self, page: Page, cx: &mut Context<Self>) {
-        let Some(guild_id) = self.server_settings.as_ref().map(|v| v.guild_id.clone()) else { return };
-        let client = self.client.clone();
-        let paths = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else { return };
-            let Some(path) = paths.into_iter().next() else { return };
-            let read_path = path.clone();
-            let Ok(bytes) = cx.background_spawn(async move { std::fs::read(read_path) }).await else { return };
-            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("upload");
-            let name: String = stem.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).take(32).collect();
-            let result = match page {
-                Page::Emoji => Some(api::create_emoji(&guild_id, &name, api::image_data(mime_of(&path), &bytes))),
-                Page::Soundboard => Some(api::create_sound(&guild_id, &name, api::image_data(mime_of(&path), &bytes), 1., None)),
-                _ => None,
-            };
-            let outcome = match (result, &client) {
-                (Some(call), Some(client)) => call.send(client).await,
-                (None, Some(client)) => {
-                    let file = path.file_name().and_then(|n| n.to_str()).unwrap_or("sticker.png").to_owned();
-                    api::create_sticker(client, &guild_id, &name, "", &name, file, bytes).await
-                }
-                _ => Err("Not connected to Discord.".into()),
-            };
-            this.update(cx, |this, cx| match outcome {
-                Ok(_) => this.reload_server_page(page, cx),
-                Err(error) => this.show_toast(error, cx),
-            })
-            .ok();
-        })
-        .detach(); // lint-allow(detached-task): holds a WeakEntity and ends when its work finishes or the update fails
     }
 
     // The members table (`members`), then Prune for those who may kick.
@@ -646,12 +594,13 @@ impl Waffle {
 
     fn ss_rule_row(&self, guild_id: &str, rule: &Rule, line: bool, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let (g, id, enabled) = (guild_id.to_owned(), rule.id.clone(), rule.enabled);
-        let detail = if rule.words.is_empty() { None } else { Some(rule.words.join(", ")) };
+        let detail = if rule.words.is_empty() { Some(super::automod_rule::summary(&rule.actions)).filter(|s| !s.is_empty()) } else { Some(rule.words.join(", ")) };
         let toggle = ui::Switch::new(SharedString::from(format!("ss-rule-switch-{}", rule.id))).checked(enabled);
         let delete = self.ss_delete_control(&format!("rule-{}", rule.id), &rule.name, api::delete_automod_rule(guild_id, &rule.id), Page::AutoMod, cx);
-        let row = ui::Item::setting(SharedString::from(format!("ss-rule-{}", rule.id)), line, cx).child(ui::settings_text(rule.name.clone(), detail, cx)).child(delete).child(toggle);
+        let row = ui::Item::setting(SharedString::from(format!("ss-rule-{}", rule.id)), line, cx).child(ui::settings_text(rule.name.clone(), detail, cx)).child(self.ss_rule_edit_button(rule, cx)).child(delete).child(toggle);
+        let editor = self.ss_rule_editor(&rule.id, cx);
         // Low stakes and reversible: flips at once, flips back if Discord refuses.
-        ui::settings_choice(row, cx)
+        let row = ui::settings_choice(row, cx)
             .on_click(cx.listener(move |this, _, _, cx| {
                 let flip = |this: &mut Waffle, on: bool| {
                     if let Some(Load::Ready(rules)) = this.lists().map(|l| &mut l.rules)
@@ -671,11 +620,11 @@ impl Waffle {
                     }
                 }, cx);
                 cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
-            }))
-            .into_any_element()
+            }));
+        ui::col().child(row).children(editor).into_any_element()
     }
 
-    fn ss_community_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn ss_community_page(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(view) = self.server_settings.as_ref() else { return Vec::new() };
         let guild_id = view.guild_id.clone();
         let Load::Ready(info) = &view.info else { return Vec::new() };
@@ -683,23 +632,10 @@ impl Waffle {
         let channels = self.text_channels(&guild_id, ChannelKind::Text);
         let name = |id: &Option<String>| id.as_ref().and_then(|id| channels.iter().find(|(c, _)| c == id)).map(|(_, n)| n.clone()).unwrap_or_else(|| "None".into());
         if !features.iter().any(|f| f == "COMMUNITY") {
-            let enable = ui::Button::new("ss-community-enable").child("Enable Community").on_click(cx.listener(move |this, _, window, cx| {
-                let call = api::enable_community(&guild_id, &features, None, None);
-                this.server_call(call, |this, r, cx| match r {
-                    Ok(body) => {
-                        if let Some(view) = &mut this.server_settings {
-                            view.info = Load::Ready(super::view::Info::parse(&body));
-                        }
-                    }
-                    Err(e) => this.show_toast(e, cx),
-                }, cx);
-                let _ = window;
-            }));
-            let rows = [("Verified email to chat", "Turns on the low verification level"), ("Scan every image", "Explicit media is filtered for everyone"), ("Rules and updates channels", "Discord creates #rules and #moderator-only")].map(|(t, d)| ui::Item::setting(SharedString::from(format!("ss-community-{t}")), true, cx).child(Icon::new(Glyph::CheckCircle).size(ui::ICON_LG)).child(ui::settings_text(t, Some(d), cx)).into_any_element());
-            return vec![
-                ui::Card::new(cx).id("ss-community").child(ui::Item::setting("ss-community-head", false, cx).child(ui::settings_text("Are you building a community?", Some("Community servers get onboarding, insights, announcement channels and Discovery."), cx))).children(rows).into_any_element(),
-                ui::row().items_stretch().justify_end().child(enable).into_any_element(),
-            ];
+            let rows = [("Verified email to chat", "Turns on the low verification level"), ("Scan every image", "Explicit media is filtered for everyone"), ("Rules and updates channels", "Discord creates them, or uses the ones you pick")].map(|(t, d)| ui::Item::setting(SharedString::from(format!("ss-community-{t}")), true, cx).child(Icon::new(Glyph::CheckCircle).size(ui::ICON_LG)).child(ui::settings_text(t, Some(d), cx)).into_any_element());
+            let mut out = vec![ui::Card::new(cx).id("ss-community").child(ui::Item::setting("ss-community-head", false, cx).child(ui::settings_text("Are you building a community?", Some("Community servers get onboarding, insights, announcement channels and Discovery."), cx))).children(rows).into_any_element()];
+            out.extend(self.ss_enable_community(&guild_id, &features, cx));
+            return out;
         }
         let disable = ui::Button::new("ss-community-disable").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Disable Community").on_click(cx.listener(move |this, _, _, cx| {
             let call = api::disable_community(&guild_id, &features);

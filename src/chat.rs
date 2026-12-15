@@ -94,6 +94,9 @@ impl Waffle {
             return main.bg(page).child(empty_state("idle", Mood::Idle, "No channel open", "Pick a server on the left, then a channel to start reading.", cx));
         };
         let header = self.channel_header(&channel, window, cx);
+        if let Some(gate) = self.age_gate_for(&channel) {
+            return main.child(header).child(ui::SidebarInset::new(cx).child(self.render_age_gate(gate, cx)));
+        }
         let unread_bar = self.unread_bar(&channel.id, cx);
         // The feed starts below the unread bar, so it never covers the first rows: opened on its first unread,
         // the NEW line sits just under the bar.
@@ -177,7 +180,7 @@ impl Waffle {
         let threads = (crate::panel::has_threads(channel) && self.guild_id.is_some()).then(|| {
             ui::Button::new("threads-button").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).icon(Glyph::Thread).tooltip_text("Threads")
                 .occlude()
-                .toggled(self.panel_showing(|p| matches!(p, crate::RightPanel::Threads)))
+                .toggled(self.panel_showing(|p| matches!(p, crate::RightPanel::Threads(_))))
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_threads_panel(cx)))
         });
         let pins = ui::Button::new("pins-button").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).icon(Glyph::Pin).tooltip_text("Pinned Messages")
@@ -222,7 +225,7 @@ impl Waffle {
             // Only on Windows: an empty clearance would still take a gap and push the tools 8px off the panel's edge.
             .children((self.caption_width() > 0.).then(|| self.caption_clearance(true)))
             .child(self.header_room_probe(roomy, cx));
-        ui::col().flex_none().child(bar).children(self.voice_notice_bar(cx))
+        ui::col().flex_none().child(bar).children(self.voice_notice_bar(cx)).children(self.view_as_bar(cx))
     }
 
     // The header's search: open while the header has room, else the search box's icon alone until focused or filled.
@@ -768,8 +771,9 @@ mod tests {
 
     #[test]
     fn spoilers_cover_until_revealed() {
-        assert_eq!(hide_spoilers("a ||bc|| d", false), "a `██` d");
-        assert_eq!(hide_spoilers("a ||bc|| d", true), "a bc d");
+        assert_eq!(hide_spoilers("a ||bc|| d", false), "a [bc](waffle://spoiler/shut) d");
+        assert_eq!(hide_spoilers("a ||bc|| d", true), "a [bc](waffle://spoiler/open) d");
+        assert_eq!(hide_spoilers("||a\nb||", false), "`███`");
         assert_eq!(hide_spoilers("a || b", false), "a || b");
     }
 

@@ -24,6 +24,7 @@ pub enum Page {
     Bans,
     AutoMod,
     Community,
+    Welcome,
     Onboarding,
     Insights,
     Template,
@@ -36,7 +37,7 @@ pub const NAV: &[(Option<&str>, &[Page])] = &[
     (Some("People"), &[Page::Members, Page::Roles, Page::Invites, Page::Access]),
     (Some("Apps"), &[Page::Integrations]),
     (Some("Moderation"), &[Page::Safety, Page::AuditLog, Page::Bans, Page::AutoMod]),
-    (Some("Community"), &[Page::Community, Page::Onboarding, Page::Insights]),
+    (Some("Community"), &[Page::Community, Page::Welcome, Page::Onboarding, Page::Insights]),
     (None, &[Page::Template, Page::Delete]),
 ];
 
@@ -61,6 +62,7 @@ impl Page {
             Page::AutoMod => "AutoMod",
             Page::Community if community => "Community overview",
             Page::Community => "Enable Community",
+            Page::Welcome => "Welcome screen",
             Page::Onboarding => "Onboarding",
             Page::Insights => "Server insights",
             Page::Template => "Server template",
@@ -113,7 +115,7 @@ impl Me<'_> {
         let community = self.feature("COMMUNITY");
         match page {
             Page::Delete => self.owner,
-            Page::Onboarding | Page::Insights if !community => false,
+            Page::Welcome | Page::Onboarding | Page::Insights if !community => false,
             _ => self.has(page.needs()),
         }
     }

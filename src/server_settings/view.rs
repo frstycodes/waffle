@@ -356,6 +356,7 @@ impl Waffle {
             .child(gpui_kit::component::scroll::Scrollbar::vertical(&scroll))
             .children(self.server_save_bar(cx))
             .children(self.member_bulk_bar(cx))
+            .children(self.role_member_picker(window, cx))
             .child(ui::settings_close("server-settings-close", cx.listener(|this, _, _, cx| this.close_server_settings(false, cx)), cx));
         let nav = self.server_settings_nav(&guild_id, cx).into_any_element();
         Some(self.settings_frame("server-settings", nav, main, cx).into_any_element())
@@ -816,6 +817,7 @@ pub fn glyph(page: Page) -> Glyph {
         Page::Bans => Glyph::Gavel,
         Page::AutoMod => Glyph::Prohibit,
         Page::Community => Glyph::GroupPlus,
+        Page::Welcome => Glyph::BookOpen,
         Page::Onboarding => Glyph::HandWaving,
         Page::Insights => Glyph::Activities,
         Page::Template => Glyph::Copy,

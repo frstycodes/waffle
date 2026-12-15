@@ -49,6 +49,7 @@ pub static SERVER_SETTINGS: &[Setting<Page>] = &[
     s("ss-bans", Page::Bans, "Bans", "Bans", &["unban", "banned", "ban list"]),
     s("ss-automod", Page::AutoMod, "Rules", "AutoMod", &["filter", "spam", "words", "mention spam", "moderation", "keyword"]),
     s("ss-community", Page::Community, "Community", "Community", &["discovery", "rules channel", "public"]),
+    s("ss-welcome", Page::Welcome, "Welcome screen", "Welcome screen", &["top things to do", "recommended channels", "new members", "greeting"]),
     s("onboarding", Page::Onboarding, "Onboarding", "Onboarding", &["welcome screen", "questions", "server guide"]),
     s("insights", Page::Insights, "Insights", "Server insights", &["analytics", "stats"]),
     s("ss-template", Page::Template, "Template", "Server template", &["copy server", "clone"]),

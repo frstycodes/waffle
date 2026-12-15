@@ -8,7 +8,7 @@ use gpui_kit::{
     component::{
         input::{InputEvent, InputState, Textarea},
     },
-    div, img, prelude::*, px,
+    div, prelude::*, px,
 };
 use crate::discord::Method;
 
@@ -24,7 +24,6 @@ use crate::{
 // The popovers' widths, Discord's role picker at 280 and the reply field a little wider than the bubble.
 const ROLE_PICKER_WIDTH: f32 = 280.;
 const REPLY_WIDTH: f32 = 300.;
-const TAG_CARD_WIDTH: f32 = 260.;
 const NOTE_WIDTH: f32 = 280.;
 // The role list scrolls past this.
 const ROLE_LIST_MAX: f32 = 280.;
@@ -42,7 +41,7 @@ pub(crate) enum Source {
 // The one popover open over a card.
 pub(crate) enum CardPop {
     Roles { search: Entity<InputState>, at: Point<Pixels> },
-    Tag { at: Point<Pixels> },
+    Tag { at: Point<Pixels>, server: Option<super::tag_card::TagServer>, joining: bool },
     Note { at: Point<Pixels> },
     Reply { source: Source, input: Entity<InputState>, at: Point<Pixels> },
 }
@@ -51,7 +50,7 @@ impl Waffle {
     pub(super) fn card_popover(&self, card: &ProfileCard, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (content, at, corner) = match card.pop.as_ref()? {
             CardPop::Roles { search, at } => (self.role_picker(card, search, window, cx)?, *at, gpui_kit::Anchor::TopLeft),
-            CardPop::Tag { at } => (self.tag_card(card, cx)?, *at, gpui_kit::Anchor::TopLeft),
+            CardPop::Tag { at, server, joining } => (self.tag_card(card, server.as_ref(), *joining, cx)?, *at, gpui_kit::Anchor::TopLeft),
             CardPop::Note { at } => (self.note_popover(card, cx)?, *at, gpui_kit::Anchor::TopLeft),
             CardPop::Reply { source, input, at } => (reply_field(&card.user, source, input, cx), *at, gpui_kit::Anchor::TopLeft),
         };
@@ -66,7 +65,7 @@ impl Waffle {
         open
     }
 
-    fn set_card_pop(&mut self, pop: CardPop, cx: &mut Context<Self>) {
+    pub(super) fn set_card_pop(&mut self, pop: CardPop, cx: &mut Context<Self>) {
         if let Some(card) = self.profile_card.as_mut() {
             card.pop = Some(pop);
         }
@@ -115,31 +114,6 @@ impl Waffle {
         let (g1, u1, r1, g2, u2, r2) = (guild_id.to_owned(), user_id.to_owned(), role_id.to_owned(), guild_id.to_owned(), user_id.to_owned(), role_id.to_owned());
         self.rest_optimistic(Method::PUT, format!("/guilds/{guild_id}/members/{user_id}/roles/{role_id}"), None, move |this, cx| this.set_role(&g1, &u1, &r1, true, cx), move |this, cx| this.set_role(&g2, &u2, &r2, false, cx), cx);
         self.close_card_pop(cx);
-    }
-
-    // The guild tag's card: the badge and tag, the server it belongs to, and the way there when you're in it.
-    // GAP: Discord's card also shows the server's member counts and a Join button for servers you're not in;
-    // those come from a server profile request that isn't wired.
-    pub(crate) fn open_tag_card(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.set_card_pop(CardPop::Tag { at }, cx);
-    }
-
-    fn tag_card(&self, card: &ProfileCard, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let tag = card.user.tag.as_ref()?;
-        let guild = tag.guild_id.as_ref().and_then(|id| self.guilds.iter().find(|g| &g.id == id));
-        let head = ui::row()
-            .gap_2()
-            .children(tag.badge.clone().map(|badge| img(badge).size_6().flex_none()))
-            .child(div().text_size(ui::TEXT_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child(tag.text.clone()));
-        let place = guild.map(|g| ui::row().gap_2().child(ui::server_tile(g.icon.as_deref(), &g.name, ui::AVATAR_SM, cx)).child(ui::line(g.name.clone()).text_color(palette::text(cx))));
-        let go = guild.map(|g| {
-            let id = g.id.clone();
-            ui::Button::new("tag-card-go").w_full().justify_center().child("Go to Server").on_click(cx.listener(move |this, _, window, cx| {
-                this.profile_card = None;
-                this.open_guild(Some(id.clone()), window, cx);
-            }))
-        });
-        Some(ui::col().w(px(TAG_CARD_WIDTH)).p_2().gap_3().child(head).children(place).children(go).into_any_element())
     }
 
     // The note in a popover over the card, as Discord's note button opens it.

@@ -94,6 +94,10 @@ impl Waffle {
                     let (id, volume) = (streamer_id.clone(), this.stream_volumes.get(&streamer_id).copied().unwrap_or(1.));
                     entries.push(crate::menu::slider("Stream Volume", format!("stream-volume-{streamer_id}"), volume / 2., move |this, f, cx| this.set_stream_volume(&id, f * 2., cx)));
                 }
+                if watching {
+                    let (id, span) = (streamer_id.clone(), super::zoom::MAX_ZOOM - 1.);
+                    entries.push(crate::menu::slider("Stream Zoom", format!("stream-zoom-{streamer_id}"), (this.stream_zoom(&streamer_id) - 1.) / span, move |this, f, cx| this.set_stream_zoom(&id, 1. + f * span, cx)));
+                }
                 let key = format!("stream:{streamer_id}");
                 let focused = this.call_focus.as_deref() == Some(key.as_str());
                 entries.push(item(if focused { "Unfocus This Person" } else { "Focus This Person" }, move |this, _, cx| this.toggle_focus(key.clone(), cx)).entry());

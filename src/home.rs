@@ -77,6 +77,12 @@ impl<T> History<T> {
     }
 }
 
+impl<T> History<T> {
+    pub(crate) fn can_step_back(&self) -> bool {
+        !self.back.is_empty()
+    }
+}
+
 impl History<Stop> {
     // The server most recently left behind, for the shortcut that toggles back to it.
     pub(crate) fn last_guild(&self) -> Option<String> {
@@ -145,6 +151,7 @@ impl Waffle {
     pub(crate) fn show_no_channel(&mut self, guild_id: Option<String>, cx: &mut Context<Self>) {
         self.inbox_page = false;
         self.requests_page = None;
+        self.leave_request_pane(cx);
         self.guild_id = guild_id;
         self.channel = None;
         self.call_view = false;
@@ -189,6 +196,7 @@ impl Waffle {
         self.inbox_open = false;
         self.inbox_page = true;
         self.requests_page = None;
+        self.leave_request_pane(cx);
         if self.inbox.is_none() {
             self.fetch_mentions(cx);
         }

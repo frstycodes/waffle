@@ -141,6 +141,7 @@ impl Waffle {
             | self.take_app_modal()
             | self.close_events()
             | self.forward_dialog.take().is_some()
+            | self.reminders.close_custom()
             | self.voice_status_dialog.take().is_some()
             | self.dismiss_announcement_dialog()
             | self.report_dialog.take().is_some()
@@ -175,6 +176,7 @@ impl Waffle {
         out.extend(self.app_modal_overlay(window, cx));
         out.extend(self.events_overlay(window, cx));
         out.extend(self.forward_overlay(window, cx));
+        out.extend(self.reminder_overlay(window, cx));
         out.extend(self.voice_status_overlay(window, cx));
         out.extend(self.announcement_overlay(window, cx));
         out.extend(self.report_overlay(window, cx));

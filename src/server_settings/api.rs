@@ -135,7 +135,7 @@ pub fn edit_guild(guild_id: &str, saved: &Overview, draft: &Overview) -> Option<
 }
 
 // Turning Community on: Discord requires verification of at least "low", the media filter on for
-// everyone, and a rules and an updates channel ("1" asks Discord to create one).
+// everyone, and a rules and an updates channel ("1" asks Discord to create one, None leaves it unset).
 pub fn enable_community(guild_id: &str, features: &[String], rules_channel_id: Option<&str>, updates_channel_id: Option<&str>) -> Call {
     let mut features = features.to_vec();
     if !features.iter().any(|f| f == "COMMUNITY") {
@@ -148,8 +148,8 @@ pub fn enable_community(guild_id: &str, features: &[String], rules_channel_id: O
             "features": features,
             "verification_level": 1,
             "explicit_content_filter": 2,
-            "rules_channel_id": rules_channel_id.unwrap_or("1"),
-            "public_updates_channel_id": updates_channel_id.unwrap_or("1"),
+            "rules_channel_id": rules_channel_id,
+            "public_updates_channel_id": updates_channel_id,
         })),
     )
 }
@@ -371,12 +371,42 @@ pub mod automod {
     pub const KEYWORD_PRESET: u8 = 4;
     pub const MENTION_SPAM: u8 = 5;
     pub const BLOCK_MESSAGE: u8 = 1;
+    pub const FLAG_TO_CHANNEL: u8 = 2;
+    pub const USER_COMMUNICATION_DISABLED: u8 = 3;
+    // Longest custom block message Discord accepts.
+    pub const MESSAGE_LIMIT: usize = 150;
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum AutomodAction {
     // Shown to the member when their message is blocked; at most 150 characters.
     Block { custom_message: Option<String> },
+    // Posts the flagged message to a channel for moderators.
+    Alert { channel_id: String },
+    // Times the member out for this many seconds.
+    Timeout { seconds: u32 },
+}
+
+impl AutomodAction {
+    pub fn wire(&self) -> Value {
+        use automod::*;
+        match self {
+            AutomodAction::Block { custom_message } => json!({ "type": BLOCK_MESSAGE, "metadata": { "custom_message": custom_message } }),
+            AutomodAction::Alert { channel_id } => json!({ "type": FLAG_TO_CHANNEL, "metadata": { "channel_id": channel_id } }),
+            AutomodAction::Timeout { seconds } => json!({ "type": USER_COMMUNICATION_DISABLED, "metadata": { "duration_seconds": seconds } }),
+        }
+    }
+
+    pub fn parse(v: &Value) -> Option<Self> {
+        use automod::*;
+        let meta = &v["metadata"];
+        match v["type"].as_u64()? as u8 {
+            BLOCK_MESSAGE => Some(AutomodAction::Block { custom_message: meta["custom_message"].as_str().map(str::to_owned) }),
+            FLAG_TO_CHANNEL => Some(AutomodAction::Alert { channel_id: meta["channel_id"].as_str()?.to_owned() }),
+            USER_COMMUNICATION_DISABLED => Some(AutomodAction::Timeout { seconds: meta["duration_seconds"].as_u64()? as u32 }),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -406,13 +436,7 @@ impl AutomodRule {
             Trigger::Preset { presets, allow } => (KEYWORD_PRESET, json!({ "presets": presets, "allow_list": allow })),
             Trigger::MentionSpam { limit, raid_protection } => (MENTION_SPAM, json!({ "mention_total_limit": limit, "mention_raid_protection_enabled": raid_protection })),
         };
-        let actions: Vec<Value> = self
-            .actions
-            .iter()
-            .map(|a| match a {
-                AutomodAction::Block { custom_message } => json!({ "type": BLOCK_MESSAGE, "metadata": { "custom_message": custom_message } }),
-            })
-            .collect();
+        let actions: Vec<Value> = self.actions.iter().map(AutomodAction::wire).collect();
         // Event type 1: a member sends or edits a message.
         let event_type = 1;
         json!({
@@ -438,6 +462,12 @@ pub fn create_automod_rule(guild_id: &str, rule: &AutomodRule) -> Call {
 
 pub fn set_automod_enabled(guild_id: &str, rule_id: &str, enabled: bool) -> Call {
     Call::new(Method::PATCH, format!("/guilds/{guild_id}/auto-moderation/rules/{rule_id}"), Some(json!({ "enabled": enabled })))
+}
+
+pub fn edit_automod_rule(guild_id: &str, rule_id: &str, actions: &[AutomodAction], exempt_roles: &[String], exempt_channels: &[String]) -> Call {
+    let actions: Vec<Value> = actions.iter().map(AutomodAction::wire).collect();
+    let body = json!({ "actions": actions, "exempt_roles": exempt_roles, "exempt_channels": exempt_channels });
+    Call::new(Method::PATCH, format!("/guilds/{guild_id}/auto-moderation/rules/{rule_id}"), Some(body))
 }
 
 pub fn delete_automod_rule(guild_id: &str, rule_id: &str) -> Call {
@@ -795,9 +825,9 @@ mod tests {
         assert_eq!(edit_webhook("9", "Bot", "4", None), Call::new(Method::PATCH, "/webhooks/9".into(), Some(json!({ "name": "Bot", "channel_id": "4" }))));
         assert_eq!(edit_webhook("9", "Bot", "4", Some("data:x")).body.unwrap()["avatar"], json!("data:x"));
         assert_eq!(image_data("image/png", b"hi"), "data:image/png;base64,aGk=");
-        let community = enable_community("1", &["NEWS".into()], None, Some("8")).body.unwrap();
+        let community = enable_community("1", &["NEWS".into()], Some("7"), Some("8")).body.unwrap();
         assert_eq!(community["features"], json!(["NEWS", "COMMUNITY"]));
-        assert_eq!((community["rules_channel_id"].as_str(), community["public_updates_channel_id"].as_str()), (Some("1"), Some("8")));
+        assert_eq!((community["rules_channel_id"].as_str(), community["public_updates_channel_id"].as_str()), (Some("7"), Some("8")));
         assert_eq!(disable_community("1", &["NEWS".into(), "COMMUNITY".into()]).body.unwrap(), json!({ "features": ["NEWS"] }));
     }
 }
