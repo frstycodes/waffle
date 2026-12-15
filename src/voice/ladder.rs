@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 const BUDGET: (u32, u32) = (1280, 720);
 // The camera's bitrate range; each rung gets its share of the budget's.
 pub(super) const BITRATE_MAX: u32 = 2_500_000;
-const BITRATE_MIN: u32 = 150_000;
+pub(super) const BITRATE_MIN: u32 = 150_000;
 const MAX_CAMERAS: u32 = 25;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

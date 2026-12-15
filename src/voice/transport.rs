@@ -751,6 +751,7 @@ async fn connection(
                         sink_want: AtomicU8::new(100),
                         keyframe_every: AtomicU64::new(d["keyframe_interval"].as_u64().unwrap_or(0)),
                         counters: counters.clone(),
+                        video_loss: Default::default(),
                         connection: media::connection_id(),
                     },
                     users.clone(),

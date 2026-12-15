@@ -51,6 +51,7 @@ cpal = "0.18"
 aes-gcm = "0.10"
 chacha20poly1305 = "0.10"
 openh264 = "0.9"
+openh264-sys2 = "0.9"
 mp4 = "0.14"
 sonora = "0.3"
 # Already in the tree through sonora; the offline echo check measures in the frequency domain.
