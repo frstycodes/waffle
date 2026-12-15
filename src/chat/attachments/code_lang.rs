@@ -4,9 +4,35 @@ use super::*;
 // The icon drawn when a language has none of its own.
 const PLAIN: &str = "icons/files/code.svg";
 
-// The bundled file-type icons, by the stem a `LANGUAGES` row names. GAP: only the plain code icon is bundled so far;
-// a language whose stem is missing here draws it too.
-pub(crate) const ICONS: [(&str, &[u8]); 1] = [(PLAIN, include_bytes!("../../../assets/icons/files/code.svg"))];
+// The bundled file-type icons, by the stem a `LANGUAGES` row names: the Symbols icon theme's file icons
+// (MIT, assets/icons/files/LICENSE-symbols), drawn in their own colours.
+pub(crate) const ICONS: [(&str, &[u8]); 25] = [
+    (PLAIN, include_bytes!("../../../assets/icons/files/code.svg")),
+    ("icons/files/rust.svg", include_bytes!("../../../assets/icons/files/rust.svg")),
+    ("icons/files/ts.svg", include_bytes!("../../../assets/icons/files/ts.svg")),
+    ("icons/files/js.svg", include_bytes!("../../../assets/icons/files/js.svg")),
+    ("icons/files/python.svg", include_bytes!("../../../assets/icons/files/python.svg")),
+    ("icons/files/go.svg", include_bytes!("../../../assets/icons/files/go.svg")),
+    ("icons/files/c.svg", include_bytes!("../../../assets/icons/files/c.svg")),
+    ("icons/files/cpp.svg", include_bytes!("../../../assets/icons/files/cpp.svg")),
+    ("icons/files/csharp.svg", include_bytes!("../../../assets/icons/files/csharp.svg")),
+    ("icons/files/java.svg", include_bytes!("../../../assets/icons/files/java.svg")),
+    ("icons/files/kotlin.svg", include_bytes!("../../../assets/icons/files/kotlin.svg")),
+    ("icons/files/swift.svg", include_bytes!("../../../assets/icons/files/swift.svg")),
+    ("icons/files/ruby.svg", include_bytes!("../../../assets/icons/files/ruby.svg")),
+    ("icons/files/php.svg", include_bytes!("../../../assets/icons/files/php.svg")),
+    ("icons/files/shell.svg", include_bytes!("../../../assets/icons/files/shell.svg")),
+    ("icons/files/html.svg", include_bytes!("../../../assets/icons/files/html.svg")),
+    ("icons/files/css.svg", include_bytes!("../../../assets/icons/files/css.svg")),
+    ("icons/files/json.svg", include_bytes!("../../../assets/icons/files/json.svg")),
+    ("icons/files/toml.svg", include_bytes!("../../../assets/icons/files/toml.svg")),
+    ("icons/files/sql.svg", include_bytes!("../../../assets/icons/files/sql.svg")),
+    ("icons/files/markdown.svg", include_bytes!("../../../assets/icons/files/markdown.svg")),
+    ("icons/files/lua.svg", include_bytes!("../../../assets/icons/files/lua.svg")),
+    ("icons/files/diff.svg", include_bytes!("../../../assets/icons/files/diff.svg")),
+    ("icons/files/xml.svg", include_bytes!("../../../assets/icons/files/xml.svg")),
+    ("icons/files/yaml.svg", include_bytes!("../../../assets/icons/files/yaml.svg")),
+];
 
 // Fence tags that mean one language: their display name and the icon stem it takes.
 const LANGUAGES: [(&[&str], &str, &str); 24] = [
@@ -59,14 +85,29 @@ pub(crate) fn code_actions(lang: Option<SharedString>, code: String, copied: boo
     let tip = SharedString::from(language.name);
     ui::row()
         .gap_0p5()
-        .child(ui::row().id(SharedString::from(format!("code-lang-{tip}"))).flex_none().size(px(COPY_BUTTON)).justify_center().text_color(palette::muted(cx)).tooltip(ui::Tooltip::text(tip)).child(gpui_kit::svg().path(language.icon).size(ui::ICON_LG)))
+        .child(ui::row().id(SharedString::from(format!("code-lang-{tip}"))).flex_none().size(px(COPY_BUTTON)).justify_center().text_color(palette::muted(cx)).tooltip(ui::Tooltip::text(tip)).child(language_icon(language.icon)))
         .child(copy)
         .into_any_element()
+}
+
+// The plain icon is a glyph tinted like text; a language's own icon keeps its colours.
+fn language_icon(path: &'static str) -> AnyElement {
+    if path == PLAIN {
+        return gpui_kit::svg().path(path).size(ui::ICON_LG).into_any_element();
+    }
+    gpui_kit::img(path).size(ui::ICON_LG).flex_none().into_any_element()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_language_has_its_own_icon() {
+        for (_, _, stem) in LANGUAGES {
+            assert_ne!(language(stem).icon, PLAIN, "{stem} has no bundled icon");
+        }
+    }
 
     #[test]
     fn aliases_name_one_language() {
