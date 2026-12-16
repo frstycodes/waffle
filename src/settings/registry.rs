@@ -241,8 +241,8 @@ pub static SETTINGS: &[Setting] = &[
     // Advanced
     s("developer-mode", Advanced, "Developer", "Developer mode", Some("Adds Copy ID to the menus of servers, channels, people and messages"), &["copy id", "developer", "debug", "ids"], Switch(Toggle::DeveloperMode)),
     s("show-fps", Advanced, "Developer", "Show framerate counter", Some("A readout of how many frames the app draws each second; it keeps the window drawing while it is on."), &["fps", "frame rate", "framerate", "performance", "debug", "counter"], Switch(Toggle::ShowFps)),
-    s("open-at-login", Advanced, "System", "Open Waffle", Some("Open Waffle when you log in to your computer"), &["startup", "login", "boot", "autostart", "launch"], Switch(Toggle::OpenAtLogin)),
-    s("start-minimized", Advanced, "System", "Start minimized", Some("Open Waffle in the background when it starts at login"), &["startup", "login", "minimised", "background", "hidden"], Switch(Toggle::StartMinimized)),
+    s("open-at-login", Advanced, "System", "Open Waffle", Some("Automatically open Waffle when your computer starts up"), &["startup", "login", "boot", "autostart", "launch"], Switch(Toggle::OpenAtLogin)),
+    s("start-minimized", Advanced, "System", "Start Waffle minimized", Some("Start Waffle in the background, out of your way."), &["startup", "login", "minimised", "background", "hidden"], Switch(Toggle::StartMinimized)),
     // Listed while Developer mode is on.
     s("crash-logs", Advanced, "Crash logs", "Crash logs", Some("Save a crash report to attach to a bug"), &["crash", "log", "report", "bug", "debug", "panic"], Custom),
     // Experiments: changes on trial, listed while Developer mode is on and removed once they're the default.

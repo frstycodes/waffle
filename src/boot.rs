@@ -34,6 +34,7 @@ impl Waffle {
         layout::apply_zoom(window, waffle.prefs.zoom, cx);
         let main = restart::Main(cx.entity().downgrade());
         cx.set_global(main);
+        crate::call_controls::watch(cx);
         waffle.watch_for_updates(cx);
         cx.on_focus_out(&waffle.feed_focus, window, |this, _, _, cx| {
             this.focused_message = None;

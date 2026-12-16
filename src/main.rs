@@ -51,6 +51,7 @@ mod captcha;
 mod query;
 mod call;
 mod emphasis;
+mod call_controls;
 mod call_issues;
 mod call_previews;
 mod channel_menu;
@@ -148,6 +149,8 @@ mod soundboard_fx;
 mod spotify;
 mod system_message;
 #[cfg(target_os = "windows")]
+mod thumbbar;
+#[cfg(target_os = "windows")]
 mod tray;
 mod text_file;
 mod ui;
@@ -217,6 +220,7 @@ fn main() {
     gpui_kit::application().with_assets(Assets).run(move |cx| {
         gpui_kit::init(cx);
         app_keys::init(cx);
+        call_controls::init(cx);
         shortcuts::init(cx);
         cx.text_system().add_fonts(fonts::bundled()).expect("bundled fonts");
         name_fonts::start(cx);
@@ -224,8 +228,9 @@ fn main() {
         cx.text_system().set_font_smoothing(false);
         cx.set_http_client(std::sync::Arc::new(discord::Images::default()));
         cx.set_reduce_motion(settings::Prefs::load().reduces_motion());
-        let prefs = settings::Prefs::load();
+        let mut prefs = settings::Prefs::load();
         prefs.app_icon.apply();
+        autostart::sync(&mut prefs);
         // Re-pointed each launch, so a moved or updated app keeps its login item.
         if prefs.open_at_login {
             autostart::apply(true, prefs.start_minimized);
