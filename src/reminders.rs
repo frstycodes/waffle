@@ -101,7 +101,7 @@ impl Waffle {
 
     pub(crate) fn set_reminder(&mut self, message: &Message, due: DateTime<Utc>, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else { return };
-        let reminder = Reminder { due, summary: message.content.chars().take(100).collect() };
+        let reminder = Reminder { due, summary: crate::p2p::app::summary(message).as_deref().unwrap_or(&message.content).chars().take(100).collect() };
         let before = self.reminders.set.insert(message.id.clone(), reminder);
         self.arm_reminders(cx);
         self.show_toast("Reminder added.", cx);

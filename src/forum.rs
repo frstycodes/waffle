@@ -681,8 +681,9 @@ impl Waffle {
         let (edge, lifted) = (palette::line_strong(cx), ui::mix(sidebar, strong, 0.03));
         let excerpt = first.map(|m| {
             let name = format!("{}: ", m.author.name);
+            let body = crate::p2p::app::summary(m).unwrap_or_else(|| m.content.clone());
             let highlight = HighlightStyle { color: Some(text), font_weight: Some(FontWeight::MEDIUM), ..Default::default() };
-            div().line_clamp(2).text_size(ui::TEXT_SM).text_color(muted).child(StyledText::new(format!("{name}{}", m.content)).with_highlights([(0..name.len(), highlight)]))
+            div().line_clamp(2).text_size(ui::TEXT_SM).text_color(muted).child(StyledText::new(format!("{name}{body}")).with_highlights([(0..name.len(), highlight)]))
         });
         let tags = self.card_tags(forum, page, post, cx);
         let unread = self.post_unread(&forum.id, post).map(|n| div().font_weight(FontWeight::SEMIBOLD).text_color(palette::accent_ink(cx)).child(format!("({n} New)")));
@@ -805,7 +806,7 @@ impl Waffle {
             .child(div().flex_none().child(if page.media { age } else { format!("posted {age}") }))
             .when(self.is_new_post(&forum.id, post), |row| row.child(div().flex_1()).child(ui::Badge::empty().child("New")));
         let picture = media.and_then(|(urls, height)| mosaic_view(&urls, height, 4., cx)).map(|m| m.w_full());
-        let text = picture.is_none().then(|| first.map(|m| div().line_clamp(5).text_size(ui::TEXT_SM).text_color(muted).child(m.content.clone()))).flatten();
+        let text = picture.is_none().then(|| first.map(|m| div().line_clamp(5).text_size(ui::TEXT_SM).text_color(muted).child(crate::p2p::app::summary(m).unwrap_or_else(|| m.content.clone())))).flatten();
         let footer = (!page.media).then(|| {
             ui::row()
                 .gap_2()

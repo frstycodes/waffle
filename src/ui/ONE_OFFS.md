@@ -1017,7 +1017,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/p2p/transfer.rs` — one pass over the cache folder, then it ends
 - `src/p2p/transfer.rs` — one read of the cache folder, then it ends
 - `src/p2p/transfer.rs` — one small file write, then it ends
-- `src/p2p/transfer.rs` — one small file write, then it ends
+- `src/p2p/transfer/keep.rs` — deletes two files, then it ends
 - `src/panel/browser.rs` — ends when Discord answers the one request, and holds only a weak handle
 - `src/panel/browser.rs` — ends when Discord answers the one request, and holds only a weak handle
 - `src/poll.rs` — one page fetch: ends when the request returns, or when Waffle is dropped
@@ -1193,6 +1193,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/members.rs` — one per member Discord has sent this session, as when it lived on Waffle
 - `src/members.rs` — one per server opened this session
 - `src/p2p/auto.rs` — people the user adds by hand, one at a time, and removes the same way
+- `src/p2p/swarm.rs` — one user id per person who finished this one file, a few dozen at most
 - `src/p2p/transfer.rs` — one per Waffle P2P link drawn this session; each holds a few hundred bytes until a download starts
 - `src/p2p/transfer.rs` — one per file this install is sharing, plus one for downloads; a stopped share's goes
 - `src/panel/browser.rs` — a page of 25 per press of Show more, and the whole browser drops when the panel shows anything else.

@@ -153,7 +153,11 @@ impl Waffle {
                 format!("{} (#{channel}, {})", message.author.name, guild.map(|g| g.name.as_str()).unwrap_or_default())
             }
         };
-        let body = if message.content.is_empty() { "Sent an attachment".to_owned() } else { message.content.clone() };
+        let body = match crate::p2p::app::summary(message) {
+            Some(summary) => format!("Shared {summary}"),
+            None if message.content.is_empty() => "Sent an attachment".to_owned(),
+            None => message.content.clone(),
+        };
         let link = format!("https://discord.com/channels/{}/{}/{}", guild_id.as_deref().unwrap_or("@me"), message.channel_id, message.id);
         post(&title, &body, link);
     }

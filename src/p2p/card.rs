@@ -2,7 +2,7 @@
 // its own cached view at a fixed height, so a transfer's ticks redraw the card alone.
 use gpui_kit::{AnyElement, InteractiveElement as _, AnyView, App, Context, FontWeight, IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, component::Icon, div, prelude::FluentBuilder as _, px};
 
-use super::transfer::{Phase, Transfer};
+use super::transfer::{Phase, Place, Transfer};
 use crate::{attachments::FileKind, chat::format_size, palette::Level, ui::prelude::*};
 
 // Two lines and a bar beside a 40px tile, inside 12px padding.
@@ -29,7 +29,8 @@ impl Render for Transfer {
         let kind = FileKind::of(std::path::Path::new(&self.manifest.name));
         let tile = ui::row().size(px(TILE)).flex_none().justify_center().squircle(ui::RADIUS_XS).bg(palette::surface(Level::Raised, cx)).text_color(palette::muted(cx)).child(Icon::new(kind.glyph()).size(ui::ICON_XL));
         let mark = div().id(SharedString::from(format!("p2p-mark-{id}"))).flex_none().text_color(palette::accent_ink(cx)).tooltip(ui::Tooltip::text("Waffle P2P: shared from people's computers, not uploaded")).child(Icon::new(Glyph::P2p).size(ui::ICON_SM));
-        let meta = ui::row().gap_1p5().text_size(ui::TEXT_XS).text_color(faint).child(div().flex_none().child(format_size(self.manifest.size))).child(mark).child(ui::line(self.status()).flex_1());
+        let status = ui::line(self.status()).flex_1().when(matches!(self.phase, Phase::Failed(_)), |s| s.text_color(palette::danger_ink(cx)).font_weight(FontWeight::SEMIBOLD));
+        let meta = ui::row().gap_1p5().text_size(ui::TEXT_XS).text_color(faint).child(div().flex_none().child(format_size(self.manifest.size))).child(mark).child(status);
         let fetching = matches!(self.phase, Phase::Fetching);
         let body = ui::col()
             .flex_1()
@@ -59,7 +60,8 @@ impl Transfer {
     // Who's sharing it, hovered for their names; Show all opens the dialog. A saved file's card leaves them out
     // to make room for its actions.
     fn faces_stack(&self, id: &str, cx: &mut Context<Self>) -> Option<gpui_kit::Stateful<gpui_kit::Div>> {
-        if self.faces.is_empty() || matches!(self.phase, Phase::Saved(_)) {
+        // A DM's only other person needs no face: the status names them.
+        if self.faces.is_empty() || self.place == Place::Dm || matches!(self.phase, Phase::Saved(_)) {
             return None;
         }
         let people: Vec<ui::Entry> = self.faces.iter().map(|f| ui::Entry::person(f.avatar.clone(), f.name.clone())).collect();
@@ -73,9 +75,9 @@ impl Transfer {
     }
 
     // Shares it from this computer, fetching it into the cache first when it isn't here; pressed again, stops and
-    // drops the cached copy. Your own file is always shared, so it has none.
+    // drops the cached copy. Your own file has none, nor does a DM: nobody else there to share it with.
     fn contribute_toggle(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.is_sender() {
+        if self.is_sender() || self.place == Place::Dm || matches!(self.phase, Phase::Failed(_)) {
             return None;
         }
         let on = self.contributing();
@@ -99,11 +101,9 @@ impl Transfer {
         )
     }
 
-    // The card's menu: whose files download on their own, named, so it never reads as this file's setting.
+    // The card's menu: how long your own share runs; on someone else's, whose files download on their own, named
+    // so it never reads as this file's setting.
     fn more_button(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.is_sender() {
-            return None;
-        }
         let (waffle, me) = (self.waffle.clone(), cx.entity());
         let more = ui::Button::new(SharedString::from(format!("p2p-more-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::More).tooltip_text("More");
         Some(
@@ -121,25 +121,89 @@ impl Transfer {
     }
 
     fn status(&self) -> String {
-        let others = self.faces.iter().filter(|f| !f.proven).count();
+        if self.is_sender() {
+            return self.sending_status();
+        }
+        let percent = (self.fraction() * 100.).floor();
         match &self.phase {
             Phase::Offered if self.sender_name.is_empty() => "From someone's computer".into(),
             Phase::Offered => format!("From {}'s computer", self.sender_name),
+            Phase::Fetching if self.faces.is_empty() && self.place == Place::Dm => format!("Waiting for {} to share it", self.sender_name),
             Phase::Fetching if self.faces.is_empty() => "Looking for someone sharing it…".into(),
-            Phase::Fetching => format!("{}% · from {}", (self.fraction() * 100.).floor(), people(self.faces.len())),
+            Phase::Fetching if self.place == Place::Dm => format!("{percent}%"),
+            Phase::Fetching => format!("{percent}% · from {}", people(self.faces.len())),
             Phase::Saving => "Saving…".into(),
             Phase::Saved(_) => "Saved".into(),
-            Phase::Sharing if others == 0 => "Sharing from your computer".into(),
-            Phase::Sharing => format!("Sharing with {}", people(others)),
+            Phase::Sharing | Phase::Stopped => "Helping share it".into(),
+            Phase::Failed(why) => why.clone(),
+        }
+    }
+
+    // Your own share: who has it, who's getting it, and when it ends.
+    fn sending_status(&self) -> String {
+        let now = super::disk::now();
+        let count = self.count();
+        let downloading = self.peers.iter().filter(|p| !p.is_sender && p.pieces < count).count();
+        let left = self.own.left(now).map(|l| format!(" · {l}")).unwrap_or_default();
+        match &self.phase {
+            Phase::Sharing => {
+                let what = match self.place {
+                    Place::Dm => match self.peers.iter().find(|p| !p.is_sender && p.pieces < count) {
+                        Some(p) => format!("{} is downloading · {}%", self.who, p.pieces * 100 / count.max(1)),
+                        None => format!("Waiting for {}", self.who),
+                    },
+                    Place::Group => {
+                        let got = self.own.members.iter().filter(|m| self.own.got_it.contains(*m)).count();
+                        let getting = if downloading > 0 { format!(" · {downloading} downloading") } else { String::new() };
+                        format!("{got} of {} have it{getting}", self.own.members.len())
+                    }
+                    Place::Server if self.peers.is_empty() => "Sharing from your computer".into(),
+                    Place::Server => format!("Sharing with {}", people(self.peers.len())),
+                };
+                what + &left
+            }
+            Phase::Stopped if self.own.everyone_has_it() && self.place == Place::Dm => format!("{} has it · Done sharing", self.who),
+            Phase::Stopped if self.own.everyone_has_it() => "Everyone has it · Done sharing".into(),
+            Phase::Stopped if self.own.until.is_some_and(|u| now >= u) => match self.own.got_it.len() {
+                0 => "Its sharing time ran out".into(),
+                n => format!("Done sharing · {} got it", people(n)),
+            },
             Phase::Stopped => "You stopped sharing it".into(),
             Phase::Failed(why) => why.clone(),
+            _ => "Sharing from your computer".into(),
         }
     }
 
     fn action(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
         let button = |key: &str, glyph: Glyph, tip: &'static str| ui::Button::new(SharedString::from(format!("p2p-{key}-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tip);
+        let text = |key: &str, glyph: Glyph, label: &'static str| ui::Button::new(SharedString::from(format!("p2p-{key}-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).icon(glyph).child(label);
+        let sender = self.is_sender();
         match &self.phase {
-            Phase::Offered | Phase::Failed(_) | Phase::Fetching | Phase::Sharing if !self.is_sender() && (self.share_only || !self.contributing()) => {
+            // Your own file, ended: the same link shares again.
+            Phase::Stopped | Phase::Failed(_) if sender && self.can_share_again() => {
+                let me = cx.entity().downgrade();
+                Some(
+                    text("again", Glyph::Retry, "Share again")
+                        .on_click(move |_, _, cx: &mut App| {
+                            cx.stop_propagation();
+                            me.update(cx, |t, cx| t.share_again(cx)).ok();
+                        })
+                        .into_any_element(),
+                )
+            }
+            Phase::Failed(_) if !sender => {
+                let (waffle, me) = (self.waffle.clone(), cx.entity().downgrade());
+                Some(
+                    text("retry", Glyph::Retry, "Try again")
+                        .on_click(move |_, _, cx: &mut App| {
+                            cx.stop_propagation();
+                            let Some(me) = me.upgrade() else { return };
+                            waffle.update(cx, |this, cx| this.p2p_download(me, cx)).ok();
+                        })
+                        .into_any_element(),
+                )
+            }
+            Phase::Offered | Phase::Fetching | Phase::Sharing if !sender && (self.share_only || !self.contributing()) => {
                 let (waffle, me) = (self.waffle.clone(), cx.entity().downgrade());
                 Some(
                     button("download", Glyph::Download, "Download")
@@ -152,8 +216,10 @@ impl Transfer {
                 )
             }
             Phase::Saved(path) => {
-                let path = path.clone();
-                Some(button("show", Glyph::Folder, SHOW_SAVED).on_click(move |_, _, cx: &mut App| cx.reveal_path(&path)).into_any_element())
+                let (open, show) = (path.clone(), path.clone());
+                let open = ui::Button::new(SharedString::from(format!("p2p-open-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Open").on_click(move |_, _, cx: &mut App| cx.open_with_system(&open));
+                let show = button("show", Glyph::Folder, SHOW_SAVED).on_click(move |_, _, cx: &mut App| cx.reveal_path(&show));
+                Some(ui::row().flex_none().gap_1().child(open).child(show).into_any_element())
             }
             // Your own file: stopping ends its link, as deleting its message does.
             Phase::Sharing if self.is_sender() => Some(self.stopping(button("stop", Glyph::Stop, "Stop sharing"), cx)),

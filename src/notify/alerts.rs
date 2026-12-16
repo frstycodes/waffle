@@ -27,7 +27,11 @@ impl Waffle {
         }
         let guild_id = self.guild_id_of(message);
         let emoji = if emoji.id.is_some() { format!(":{}:", emoji.name) } else { emoji.name.clone() };
-        let body = if message.content.is_empty() { "your message".to_owned() } else { message.content.clone() };
+        let body = match crate::p2p::app::summary(message) {
+            Some(summary) => format!("Shared {summary}"),
+            None if message.content.is_empty() => "your message".to_owned(),
+            None => message.content.clone(),
+        };
         let link = format!("https://discord.com/channels/{}/{channel_id}/{message_id}", guild_id.as_deref().unwrap_or("@me"));
         post(&format!("{} reacted {emoji}", self.user_name(reactor, cx)), &body, link);
     }

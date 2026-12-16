@@ -289,6 +289,9 @@ pub(super) fn demo_p2p(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
         (transfer.have, transfer.faces, transfer.sender_name) = (have, faces, author.name.clone());
         // The crowded one is helping share without saving: Contribute on, Download still offered.
         transfer.share_only = i == 1;
+        if transfer.is_sender() {
+            transfer.own = crate::p2p::transfer::Own::new(crate::p2p::transfer::Place::Server, Vec::new(), None);
+        }
         let staged = stage(transfer, cx);
         // `WAFFLE_DEMO_SEEDERS=1` opens People sharing it on the card with a crowd.
         if i == 1 && std::env::var("WAFFLE_DEMO_SEEDERS").is_ok() {

@@ -201,6 +201,8 @@ pub(super) fn panel_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window
         // Two photos over the 10 MB limit: one compresses to fit as you watch, one stays mid-way.
         "attachments-fit" => demo_attachments_fit(waffle, window, cx),
         "p2p" => demo_p2p(waffle, cx),
+        // The card in a DM and in a group, in every state on both sides.
+        "p2p-dm" | "p2p-group" => demo_p2p_place(waffle, scene, window, cx),
         // Alt text and spoilers (gap 1.18): three files waiting (a picture, a spoilered one with a
         // description, a PDF), your own two described pictures and someone's single described one, with
         // Show image descriptions on.

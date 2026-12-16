@@ -50,6 +50,9 @@ pub(super) fn reply_preview(reply: &Message, target: Option<String>, ctx: &Rc<Ro
 // Discord's quote of an original with no text: "Click to see attachment" (or sticker, or voice message) in
 // italics, its kind's icon after it.
 pub(super) fn reply_snippet(reply: &Message, ctx: &Rc<RowContext>) -> AnyElement {
+    if let Some(summary) = crate::p2p::app::summary(reply) {
+        return ui::row().flex_none().gap_1().child(Icon::new(Glyph::P2p).size(ui::ICON_MD)).child(ui::line(summary)).into_any_element();
+    }
     match reply.content.is_empty() {
         true => ui::row().flex_none().gap_1().child(div().italic().child(reply_placeholder(reply))).child(Icon::new(attachment_glyph(reply)).size(ui::ICON_MD)).into_any_element(),
         false => ui::line(plain(&readable_with(&reply.content, ctx, false))).into_any_element(),
