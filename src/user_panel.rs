@@ -46,7 +46,8 @@ impl Waffle {
         let (server_muted, server_deafened, suppressed) = voice.map_or((false, false, false), |v| (v.server_muted, v.server_deafened, v.suppress));
         let mic_denied = server_muted || suppressed;
         let deafened = self.deafened || server_deafened;
-        let muted = self.muted || deafened || mic_denied;
+        // Only your own deafen mutes you; a server deafen takes your ears and leaves the mic as it was.
+        let muted = self.muted || self.deafened || mic_denied;
         let has_plate = me.nameplate.is_some();
         // Over nameplate art a muted or deafened control sits on a plate of black at 22% so its red reads.
         let plate = |on: bool| (has_plate && on).then(|| gpui_kit::black().opacity(0.22));

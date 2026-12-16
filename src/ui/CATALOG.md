@@ -411,8 +411,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 ## src/motion.rs
 
-- `motion::spring` — Critically damped and quick (Apple's damping 1.0, ~220ms): settles without wobble and retargets from its live value, so it can be interrupte
-- `motion::snappy` — SwiftUI's `.snappy` bounce (0.15) on `spring`'s 220ms: its own 0.5s read as slow.
+- `motion::snappy` — SwiftUI's `.snappy` bounce (0.15) at the house 220ms: its own 0.5s read as slow.
 - `motion::fold` — Folds are one block, height and fade together, on the house enter curve.
 - `motion::back_out` — Ease-out-back: a one-shot pop for gpui's built-in animations, overshooting ~10% before settling.
 - `motion::SHAKE` — A refusal's horizontal shake, in px at progress `t` of `SHAKE`: three swings that die out by the end.

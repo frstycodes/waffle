@@ -31,6 +31,41 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         "load-failed" => {
             waffle.feeds.insert("general".into(), Feed { error: Some("Discord didn't answer in time. Check your connection and try again.".into()), ..Default::default() });
         }
+        // The DM list with its first two conversations pinned into their own section.
+        "home-pinned" => {
+            waffle.restore = None;
+            let pins = waffle.dms.iter().take(2).map(|c| (c.id.clone(), crate::discord::ChannelSettings { flags: crate::discord::channel_flag::FAVORITED, ..Default::default() })).collect();
+            waffle.guild_settings.insert("@me".into(), crate::discord::GuildSettings { channels: pins, ..Default::default() });
+            waffle.open_home(cx);
+        }
+        // Lounge's join screen, not in the call, with moss lantern live and a preview fetched.
+        "voice-join" => {
+            waffle.restore = None;
+            let Some(lounge) = waffle.guild().and_then(|g| g.channels.iter().find(|c| c.id == "lounge").cloned()) else { return };
+            waffle.stream_previews.insert("12582912".into(), (crate::illustration::Illustration::FriendsOnline.path().into(), std::time::Instant::now() + std::time::Duration::from_secs(3600), 0));
+            waffle.stage_ui.join = Some(lounge);
+            waffle.call_view = true;
+        }
+        // Offline: the connecting screen after the grace period, the trouble line from 10s; `reconnected`
+        // comes back after 4s and fades to the app.
+        "reconnecting" | "reconnected" => {
+            waffle.on_event(Event::Disconnected("demo".into()), cx);
+            if scene == "reconnected" {
+                cx.spawn(async |this, cx| {
+                    cx.background_executor().timer(std::time::Duration::from_secs(4)).await;
+                    this.update(cx, |this, cx| this.on_event(Event::Resumed, cx)).ok();
+                })
+                // lint-allow(detached-task): one demo timer, then it ends
+                .detach();
+            }
+        }
+        // On lounge's join screen, then Server Guide: the guide takes the main column.
+        "voice-join-guide" => {
+            let Some(lounge) = waffle.guild().and_then(|g| g.channels.iter().find(|c| c.id == "lounge").cloned()) else { return };
+            waffle.stage_ui.join = Some(lounge);
+            waffle.call_view = true;
+            waffle.open_guild_page(crate::joining::GuildPage::Guide, cx);
+        }
         "home" | "add-friend" => {
             waffle.restore = None;
             waffle.open_home(cx);

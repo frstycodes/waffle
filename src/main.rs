@@ -5,6 +5,7 @@ mod accounts;
 mod startup;
 mod boot;
 mod camera_preview;
+mod connection_notice;
 mod composer;
 mod compose_slot;
 mod gateway;
@@ -265,7 +266,7 @@ enum Status {
     SignedOut(Login),
     Connecting,
     Online,
-    Reconnecting(SharedString),
+    Reconnecting,
 }
 
 // One channel's messages, kept after you leave it so coming back is instant.
@@ -503,7 +504,6 @@ enum Part {
     RailDm(String),
     Fold(String),
     Chevron(String),
-    Banner,
 }
 
 type ComposerState = TextareaState;

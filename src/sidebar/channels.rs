@@ -221,10 +221,8 @@ pub(super) fn has_noticed_thread(guild: &Guild, channel: &Channel, noticed: impl
 }
 
 // Stable, so each group keeps the recency order it came in.
-pub(super) fn pinned_first(dms: &[Channel], pinned: impl Fn(&str) -> bool) -> Vec<Channel> {
-    let mut out = dms.to_vec();
-    out.sort_by_key(|c| !pinned(&c.id));
-    out
+pub(super) fn split_pinned(dms: &[Channel], pinned: impl Fn(&str) -> bool) -> (Vec<Channel>, Vec<Channel>) {
+    dms.iter().cloned().partition(|c| pinned(&c.id))
 }
 
 pub(super) fn channel_board(waffle: &mut Waffle) -> &mut Board {
@@ -293,45 +291,19 @@ impl Waffle {
                 rows.push(div().pb_2().child(dm_find(cx).on_click(cx.listener(|this, _, window, cx| this.open_switcher(window, cx)))).into_any_element());
                 rows.push(self.friends_row(cx));
                 rows.extend(self.requests_row(cx));
+                let (pinned, rest) = self.dm_sections();
+                if !pinned.is_empty() {
+                    rows.push(div().pt(px(ui::density_pad(SECTION_GAP))).child(category_head("dm-pinned-head".into(), div().id("dm-pinned-head").child("Pinned"), true, cx)).into_any_element());
+                    rows.extend(self.dm_rows(&pinned, rows.len(), cx));
+                }
                 let start = cat_add("dm-start", None, "Create DM", cx).on_click(cx.listener(|this, _, window, cx| this.open_group_picker(None, window, cx)));
                 rows.push(div().pt(px(ui::density_pad(SECTION_GAP))).child(category_head("dm-head".into(), div().id("dm-head").child("Direct messages"), true, cx).child(start)).into_any_element());
                 match self.dms.is_empty() {
                     true => rows.push(muted_line("No direct messages yet", cx)),
-                    false => rows.extend(self.dm_rows(rows.len(), cx)),
+                    false => rows.extend(self.dm_rows(&rest, rows.len(), cx)),
                 }
             }
         }
-        let reconnecting = match &self.status {
-            Status::Reconnecting(reason) => Some(reason.clone()),
-            _ => None,
-        };
-        let banner = self.motions.frame_one(
-            Part::Banner,
-            Motion::new(Target::default())
-                .initial(Target::default().y(10.).opacity(0.))
-                .exit(Target::default().y(10.).opacity(0.))
-                .present(reconnecting.is_some())
-                .transition(motion::spring()),
-            window,
-            cx,
-        );
-        let warning = cx.theme().warning;
-        let banner = banner.render(|frame| {
-            ui::col().px_2().pb_2().child(
-                frame.apply(
-                    // lint-allow(custom-badge): ui::Alert::new leads with an icon and a title; this banner is a dot and one line, slid in by its motion frame.
-                    ui::row()
-                        .px_3()
-                        .py_2()
-                        .squircle(ui::RADIUS_MD)
-                        .bg(warning.opacity(0.12))
-                        .text_size(ui::TEXT_XS)
-                        .gap_2()
-                        .child(ui::Badge::dot().size_1p5().bg(warning))
-                        .child(ui::line(format!("Reconnecting… {}", reconnecting.clone().unwrap_or_default()))),
-                ),
-            )
-        });
         // The header row: 8px in, like the list below, so the name lines up with the channel rows; below
         // 100% zoom the traffic lights outgrow the rail and push it further in.
         let header = ui::row()
@@ -362,7 +334,6 @@ impl Waffle {
                     .on_drop(cx.listener(|this, drag: &crate::drag::VoiceDrag, _, cx| this.drop_on_held_voice(drag, cx))),
                 &self.channels_scroll,
             ))
-            .child(banner)
             .child(div().flex_none().h(self.user_panel_clearance()))
             .child(self.resize_handle(Edge::Channels, cx))
     }
@@ -693,10 +664,16 @@ impl Waffle {
         channel_sections(guild, self.my_id(), self.guild_settings.get(&guild.id), keep, noticed)
     }
 
-    // DMs as listed and stepped through: pinned first, each group newest first.
+    // DMs as stepped through: the Pinned section, then the rest, each newest first.
     pub(crate) fn dm_order(&self) -> Vec<Channel> {
+        let (pinned, rest) = self.dm_sections();
+        pinned.into_iter().chain(rest).collect()
+    }
+
+    // The DM list's two sections: pinned conversations, then the rest.
+    pub(crate) fn dm_sections(&self) -> (Vec<Channel>, Vec<Channel>) {
         let settings = self.guild_settings.get("@me");
-        pinned_first(&self.dms, |id| settings.is_some_and(|s| s.pinned(id)))
+        split_pinned(&self.dms, |id| settings.is_some_and(|s| s.pinned(id)))
     }
 
     // "Move to Archive": the tag a channel carries over a row in another category.

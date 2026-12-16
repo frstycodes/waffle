@@ -412,6 +412,8 @@ impl Waffle {
     pub(crate) fn open_guild_page(&mut self, page: GuildPage, cx: &mut Context<Self>) {
         self.guild_page = Some(page);
         self.inbox_page = false;
+        // The stage outranks every page in the main column, as opening a channel leaves it, so does this.
+        self.call_view = false;
         cx.notify(); // lint-allow(global-notify): the page opens in the main column and its row lights up in the nav's channel list
     }
 

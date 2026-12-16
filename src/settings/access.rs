@@ -271,7 +271,10 @@ mod tests {
 
     #[test]
     fn last_active_steps_up_by_unit() {
-        let said = |hours| last_active(at(hours).0, at(hours).1);
+        let said = |hours| {
+            let (now, then) = at(hours);
+            last_active(now, then)
+        };
         assert_eq!(said(0), "less than an hour ago");
         assert_eq!(said(5), "5 hours ago");
         assert_eq!(said(30), "a day ago");
