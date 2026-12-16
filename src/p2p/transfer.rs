@@ -109,6 +109,10 @@ pub struct Transfer {
     saving: Option<Task<()>>,
     // The cache making room before a fetch.
     fetching: Option<Task<()>>,
+    pub down: super::rate::Rate,
+    pub up: super::rate::Rate,
+    // How fast each person is sending to this side, by user id; only the people connected now.
+    pub from: HashMap<String, super::rate::Rate>,
 }
 
 /// The transfers map's key for a link: every field that decides where it's fetched from and how it opens.
@@ -455,6 +459,9 @@ impl Transfer {
             ticker: None,
             saving: None,
             fetching: None,
+            down: Default::default(),
+            up: Default::default(),
+            from: HashMap::new(),
         }
     }
 
@@ -626,8 +633,18 @@ impl Transfer {
         let have = share.have_count();
         let peers = share.peers();
         let idle = have == self.count() && peers.is_empty();
+        let now = std::time::Instant::now();
+        let down = self.down.sample(share.received.load(std::sync::atomic::Ordering::Relaxed), now);
+        let up = self.up.sample(share.sent.load(std::sync::atomic::Ordering::Relaxed), now);
+        self.from.retain(|id, _| peers.iter().any(|p| &p.user_id == id));
+        // Every rate samples, so not `any`, which stops at the first change.
+        let from = peers.iter().filter(|p| self.from.entry(p.user_id.clone()).or_default().sample(p.pieces_from as u64 * super::swarm::SEALED, now)).count() > 0;
+        let (down, up) = (down || from, up);
         if have == self.have && peers == self.peers {
-            return idle;
+            if down || up {
+                cx.notify();
+            }
+            return idle && self.up.label().is_none();
         }
         self.faces = self.waffle.upgrade().map_or_else(Vec::new, |waffle| {
             let waffle = waffle.read(cx);

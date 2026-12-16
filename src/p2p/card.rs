@@ -30,6 +30,7 @@ impl Render for Transfer {
         let tile = ui::row().size(px(TILE)).flex_none().justify_center().squircle(ui::RADIUS_XS).bg(palette::surface(Level::Raised, cx)).text_color(palette::muted(cx)).child(Icon::new(kind.glyph()).size(ui::ICON_XL));
         let mark = div().id(SharedString::from(format!("p2p-mark-{id}"))).flex_none().text_color(palette::accent_ink(cx)).tooltip(ui::Tooltip::text("Waffle P2P: shared from people's computers, not uploaded")).child(Icon::new(Glyph::P2p).size(ui::ICON_SM));
         let status = ui::line(self.status()).flex_1().when(matches!(self.phase, Phase::Failed(_)), |s| s.text_color(palette::danger_ink(cx)).font_weight(FontWeight::SEMIBOLD));
+        let status = self.with_details(&id, status, cx);
         let meta = ui::row().gap_1p5().text_size(ui::TEXT_XS).text_color(faint).child(div().flex_none().child(format_size(self.manifest.size))).child(mark).child(status);
         let fetching = matches!(self.phase, Phase::Fetching);
         let body = ui::col()
@@ -116,6 +117,17 @@ impl Transfer {
         )
     }
 
+    // While it moves (downloading, or your share with people on it), hovering the status opens the details card.
+    fn with_details(&self, id: &str, status: impl IntoElement, cx: &mut Context<Self>) -> AnyElement {
+        let moving = self.phase == Phase::Fetching || (self.phase == Phase::Sharing && !self.peers.is_empty());
+        let el = div().id(SharedString::from(format!("p2p-status-{id}"))).flex_1().min_w_0().child(status);
+        if !moving {
+            return el.into_any_element();
+        }
+        let me = cx.entity();
+        ui::HoverCard::content(el, move |_, cx| super::details::view(me.clone(), cx)).into_any_element()
+    }
+
     fn fraction(&self) -> f32 {
         self.have as f32 / self.count().max(1) as f32
     }
@@ -130,11 +142,12 @@ impl Transfer {
             Phase::Offered => format!("From {}'s computer", self.sender_name),
             Phase::Fetching if self.faces.is_empty() && self.place == Place::Dm => format!("Waiting for {} to share it", self.sender_name),
             Phase::Fetching if self.faces.is_empty() => "Looking for someone sharing it…".into(),
-            Phase::Fetching if self.place == Place::Dm => format!("{percent}%"),
-            Phase::Fetching => format!("{percent}% · from {}", people(self.faces.len())),
+            Phase::Fetching if self.place == Place::Dm => format!("{percent}%{}", speed(&self.down)),
+            Phase::Fetching => format!("{percent}%{} · from {}", speed(&self.down), people(self.faces.len())),
             Phase::Saving => "Saving…".into(),
             Phase::Saved(_) => "Saved".into(),
-            Phase::Sharing | Phase::Stopped => "Helping share it".into(),
+            Phase::Sharing => format!("Helping share it{}", speed(&self.up)),
+            Phase::Stopped => "Helping share it".into(),
             Phase::Failed(why) => why.clone(),
         }
     }
@@ -160,7 +173,7 @@ impl Transfer {
                     Place::Server if self.peers.is_empty() => "Sharing from your computer".into(),
                     Place::Server => format!("Sharing with {}", people(self.peers.len())),
                 };
-                what + &left
+                what + &speed(&self.up) + &left
             }
             Phase::Stopped if self.own.everyone_has_it() && self.place == Place::Dm => format!("{} has it · Done sharing", self.who),
             Phase::Stopped if self.own.everyone_has_it() => "Everyone has it · Done sharing".into(),
@@ -239,6 +252,11 @@ impl Transfer {
             })
             .into_any_element()
     }
+}
+
+// " · 2.4 MB/s" while bytes move, nothing when they don't.
+fn speed(rate: &super::rate::Rate) -> String {
+    rate.label().map(|l| format!(" · {l}")).unwrap_or_default()
 }
 
 fn people(n: usize) -> String {

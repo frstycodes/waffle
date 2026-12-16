@@ -290,6 +290,10 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 - `ui::Sonner` — A toast: one line (and an optional detail) on the floating surface, rising in over 240ms from 8px lower and 0.97.
 
+## src/ui/sparkline.rs
+
+- `ui::sparkline` — A small line of recent values (a speed over the last half minute), scaled to fill the box it's given; the caller sizes it.
+
 ## src/ui/spinner.rs
 
 - `ui::Spinner` — The mini wave: three bars, the mark for speaking, typing, loading and live.

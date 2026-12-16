@@ -289,6 +289,14 @@ pub(super) fn demo_p2p(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
         (transfer.have, transfer.faces, transfer.sender_name) = (have, faces, author.name.clone());
         // The crowded one is helping share without saving: Contribute on, Download still offered.
         transfer.share_only = i == 1;
+        if i == 1 {
+            let mb = (1 << 20) as f64;
+            let speeds = [1.9, 1.1, 0.62, 0.41, 0.18];
+            transfer.peers = transfer.faces.iter().enumerate().map(|(n, f)| crate::p2p::swarm::PeerSummary { user_id: f.name.clone(), is_sender: n == 0, pieces_from: 0, pieces: 0, relayed: n == 2 || n == 4 }).collect();
+            transfer.from = transfer.faces.iter().zip(speeds).map(|(f, s)| (f.name.clone(), crate::p2p::rate::Rate::at(s * mb))).collect();
+        }
+        transfer.down = crate::p2p::rate::Rate::at(if i == 1 { 4.2 * (1 << 20) as f64 } else { 0. });
+        transfer.up = crate::p2p::rate::Rate::at(if i == 3 { 1.6 * (1 << 20) as f64 } else { 0. });
         if transfer.is_sender() {
             transfer.own = crate::p2p::transfer::Own::new(crate::p2p::transfer::Place::Server, Vec::new(), None);
         }
