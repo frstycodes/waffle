@@ -169,6 +169,8 @@ pub struct Prefs {
     pub games_off: Vec<String>,
     // Channels whose threads are folded away in the channel list.
     pub folded_threads: Vec<String>,
+    // Pinned DMs in the order they were dragged into; a DM pinned another way follows them, newest first.
+    pub pinned_dm_order: Vec<String>,
     pub games_added: Vec<crate::games::Added>,
     pub games_seen: Vec<crate::games::Seen>,
     pub game_overlay: crate::game_overlay::OverlayPrefs,
@@ -299,6 +301,7 @@ impl Default for Prefs {
             hidden_self_streams: Vec::new(),
             games_off: Vec::new(),
             folded_threads: Vec::new(),
+            pinned_dm_order: Vec::new(),
             games_added: Vec::new(),
             games_seen: Vec::new(),
             game_overlay: Default::default(),

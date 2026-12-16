@@ -179,6 +179,7 @@ impl Waffle {
             channel_board: Default::default(),
             role_board: Default::default(),
             favorite_board: Default::default(),
+            dm_board: Default::default(),
             drag_motion: Default::default(),
             members: cx.new(|_| members::Members::default()),
             dms: Vec::new(),

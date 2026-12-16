@@ -23,6 +23,7 @@ use crate::{
 };
 
 mod channels;
+mod dm_drag;
 mod dm_row;
 mod preview;
 mod rail;

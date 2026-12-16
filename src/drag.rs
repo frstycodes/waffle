@@ -45,6 +45,10 @@ pub struct ChannelDrag {
     pub guild_id: String,
 }
 
+// A DM carried in the DM list: within Pinned it reorders, across to the other section it pins or unpins.
+#[derive(Clone)]
+pub struct DmDrag;
+
 // A pinned channel, which refuses to move: picking it up asks to unpin it instead, and nothing
 // accepts it as a drop.
 #[derive(Clone)]
@@ -193,6 +197,8 @@ pub enum Look {
     Label { dot: gpui_kit::Hsla, text: SharedString },
     // A Favorites category header: its caret and name.
     Category(SharedString),
+    // A DM row as the list draws it: the face with its presence mark, the name, and what they're doing.
+    Dm { channel: Box<Channel>, mark: Option<crate::discord::Mark>, status: Option<crate::panel::MemberStatus> },
 }
 
 // One carried row, shared by the drag's ghost and the app, which lands it.
@@ -288,6 +294,8 @@ impl DragMotion {
 const HOLE_OUTLINE: f32 = 1.5;
 const GHOST_ROW: f32 = 30.;
 const GHOST_AVATAR: f32 = 22.;
+// A DM row's avatar, as the list draws it.
+const DM_AVATAR: f32 = 32.;
 const TAG_HEIGHT: f32 = 22.;
 
 // .is-hole: the place a carried row left, a faint 1.5px outline at 32%; the caller leaves it empty.
@@ -382,6 +390,18 @@ fn ghost(held: &Held, origin: Point<Pixels>, settle: f32, cx: &App) -> Div {
             .text_size(ui::TEXT_SM)
             .child(div().size_3().flex_none().rounded_full().bg(*dot))
             .child(ui::line(text.clone()).flex_1()),
+        Look::Dm { channel, mark, status } => {
+            let surface = palette::surface(palette::Level::Overlay, cx);
+            let face = match &channel.recipient {
+                Some(user) => crate::layout::decorated_avatar(&user.avatar, user.decoration.as_deref(), DM_AVATAR, *mark, surface).into_any_element(),
+                None => ui::dm_face(&channel.face(), DM_AVATAR, surface),
+            };
+            let members = (channel.recipient.is_none() && !channel.recipients.is_empty()).then(|| div().child(format!("{} Members", channel.recipients.len() + 1)));
+            let line = status.clone().map(|s| div().child(s.line(cx))).or(members);
+            let name = ui::line(channel.name.clone()).text_size(ui::TEXT_MD).line_height(ui::LINE_SM).font_weight(FontWeight::MEDIUM);
+            let names = ui::col().flex_1().child(name).children(line.map(|l| l.flex().items_center().gap_1().min_w_0().text_size(ui::TEXT_XS).text_color(palette::faint(cx))));
+            row_card(ui::RADIUS_SM, lifted, cx).child(ui::row().h(held.size.y).w_full().px_2().gap_3().child(face).child(names))
+        }
         Look::Category(name) => row_card(ui::RADIUS_SM, lifted, cx)
             .h(held.size.y)
             .px_1p5()
@@ -579,6 +599,9 @@ impl Waffle {
         }
         if let Some(done) = self.favorite_board.finish(cx) {
             self.finish_favorite_sort(done, cx);
+        }
+        if let Some(done) = self.dm_board.finish(cx) {
+            self.finish_dm_sort(done, cx);
         }
     }
 

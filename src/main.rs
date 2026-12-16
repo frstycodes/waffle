@@ -550,6 +550,7 @@ pub struct Waffle {
     channel_board: sortable::Board,
     role_board: sortable::Board,
     favorite_board: sortable::Board,
+    dm_board: sortable::Board,
     // Where a dragged channel would land: the row's id and above/below it.
     // What a drag in the rail or channel list carries, and what it is landing.
     drag_motion: drag::DragMotion,

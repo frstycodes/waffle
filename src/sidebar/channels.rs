@@ -292,15 +292,24 @@ impl Waffle {
                 rows.push(self.friends_row(cx));
                 rows.extend(self.requests_row(cx));
                 let (pinned, rest) = self.dm_sections();
-                if !pinned.is_empty() {
-                    rows.push(div().pt(px(ui::density_pad(SECTION_GAP))).child(category_head("dm-pinned-head".into(), div().id("dm-pinned-head").child("Pinned"), true, cx)).into_any_element());
-                    rows.extend(self.dm_rows(&pinned, rows.len(), cx));
+                self.dm_drag_tag(cx);
+                let (pinned_list, rest_list) = self.dm_lists(&pinned, &rest, window, cx);
+                let shift = self.dm_rest_shift(&pinned, window, cx);
+                let slide = |el: AnyElement| div().relative().top(px(shift)).child(el).into_any_element();
+                match pinned.is_empty() {
+                    true => rows.extend(self.pin_drop_zone(cx)),
+                    false => {
+                        let head = div().pt(px(ui::density_pad(SECTION_GAP))).child(category_head("dm-pinned-head".into(), div().id("dm-pinned-head").child("Pinned"), true, cx));
+                        rows.push(self.pinned_head(head, cx).into_any_element());
+                        rows.extend(self.dm_rows(&pinned, &pinned_list, rows.len(), cx));
+                    }
                 }
                 let start = cat_add("dm-start", None, "Create DM", cx).on_click(cx.listener(|this, _, window, cx| this.open_group_picker(None, window, cx)));
-                rows.push(div().pt(px(ui::density_pad(SECTION_GAP))).child(category_head("dm-head".into(), div().id("dm-head").child("Direct messages"), true, cx).child(start)).into_any_element());
+                let head = div().pt(px(ui::density_pad(SECTION_GAP))).child(category_head("dm-head".into(), div().id("dm-head").child("Direct messages"), true, cx).child(start));
+                rows.push(slide(self.unpin_target(head, cx).into_any_element()));
                 match self.dms.is_empty() {
                     true => rows.push(muted_line("No direct messages yet", cx)),
-                    false => rows.extend(self.dm_rows(&rest, rows.len(), cx)),
+                    false => rows.extend(self.dm_rows(&rest, &rest_list, rows.len(), cx).into_iter().map(slide)),
                 }
             }
         }
@@ -673,7 +682,10 @@ impl Waffle {
     // The DM list's two sections: pinned conversations, then the rest.
     pub(crate) fn dm_sections(&self) -> (Vec<Channel>, Vec<Channel>) {
         let settings = self.guild_settings.get("@me");
-        split_pinned(&self.dms, |id| settings.is_some_and(|s| s.pinned(id)))
+        let (mut pinned, rest) = split_pinned(&self.dms, |id| settings.is_some_and(|s| s.pinned(id)));
+        let order = &self.prefs.pinned_dm_order;
+        pinned.sort_by_key(|c| order.iter().position(|id| *id == c.id).unwrap_or(usize::MAX));
+        (pinned, rest)
     }
 
     // "Move to Archive": the tag a channel carries over a row in another category.

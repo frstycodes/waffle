@@ -27,7 +27,7 @@ use gpui_kit::{
 
 // Items slide on a spring that keeps its speed when its target moves (the pointer crossing rows, a folder
 // folding while the list measures it). A tween restarts its full length on every new target and crawls.
-const SLIDE: Duration = Duration::from_millis(220);
+pub const SLIDE: Duration = Duration::from_millis(220);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Place {
@@ -98,6 +98,11 @@ impl Board {
         self.hint.as_ref()
     }
 
+    // Bumped as each drag ends: key a surface's own springs on it so they start at rest after a drop, as the items do.
+    pub fn generation(&self) -> u32 {
+        self.shared.generation.get()
+    }
+
     // Once gpui has let go of the drag: what to apply. Call before the lists render, so what was carried
     // lands in its new place.
     pub fn finish(&mut self, cx: &App) -> Option<Finished> {
@@ -166,7 +171,8 @@ impl Board {
         }))
     }
 
-    fn aim<V: 'static>(&mut self, hint: Hint, cx: &mut Context<V>) {
+    // Points the drop at `hint` whatever is under the pointer (a list that places what it takes itself).
+    pub fn aim<V: 'static>(&mut self, hint: Hint, cx: &mut Context<V>) {
         if self.dragged.is_none() || self.hint.as_ref() == Some(&hint) {
             return;
         }
