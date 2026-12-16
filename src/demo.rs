@@ -30,12 +30,14 @@ mod scenes_people;
 mod scenes_activity;
 mod scenes_profile;
 mod scenes_overlay;
+mod scenes_p2p;
 
 use chat_feed::*;
 use fixtures::*;
 use scenes_apps::*;
 use scenes_calls::*;
 use scenes_overlay::*;
+use scenes_p2p::*;
 use scenes_chat::*;
 use scenes_files::*;
 use scenes_media::*;

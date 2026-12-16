@@ -7,7 +7,11 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use iroh::SecretKey;
 use serde::{Deserialize, Serialize};
 
-use super::{cache, manifest::Manifest};
+use super::{
+    cache,
+    manifest::Manifest,
+    transfer::{Own, Place},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Role {
@@ -31,6 +35,16 @@ pub struct Record {
     // Your own share's endpoint key; None for downloads and for shares from before each had its own.
     #[serde(default)]
     pub secret: Option<[u8; 32]>,
+    // The channel it was posted in: empty for records from before this was kept.
+    #[serde(default)]
+    pub channel: String,
+    #[serde(default)]
+    pub place: Place,
+    #[serde(default)]
+    pub own: Own,
+    // Your own share, stopped: it stays stopped across a restart until Share Again.
+    #[serde(default)]
+    pub stopped: bool,
 }
 
 pub fn dir() -> Option<PathBuf> {
@@ -86,15 +100,23 @@ pub fn records() -> Vec<Record> {
         .collect()
 }
 
-/// What the cache holds, for eviction and the settings bar. Your own shares and the roots in `keep` (downloads in
-/// progress) are never evicted: dropping your own would silently kill its link.
+/// Every record, and whether its encrypted copy is still on disk.
+pub fn records_cached() -> Vec<(Record, bool)> {
+    records().into_iter().map(|r| {
+        let cached = store(&r.manifest.root).is_some_and(|p| p.exists());
+        (r, cached)
+    }).collect()
+}
+
+/// What the cache holds, for eviction and the settings bar. Your own running shares and the roots in `keep`
+/// (downloads in progress) are never evicted: dropping your own would silently kill its link.
 pub fn usage(keep: &[[u8; 32]]) -> Vec<cache::Entry> {
     records()
         .into_iter()
         .filter_map(|r| {
             let bin = store(&r.manifest.root)?;
             let bytes = std::fs::metadata(&bin).map(|m| m.len()).unwrap_or(0);
-            let kept = r.role == Role::Sending || keep.contains(&r.manifest.root);
+            let kept = (r.role == Role::Sending && !r.stopped) || keep.contains(&r.manifest.root);
             Some(cache::Entry { id: id(&r.manifest.root), bytes, last_used: r.last_used, kept })
         })
         .collect()
@@ -103,6 +125,15 @@ pub fn usage(keep: &[[u8; 32]]) -> Vec<cache::Entry> {
 pub fn remove(id: &str) {
     let Some(dir) = dir() else { return };
     for ext in ["bin", "hashes", "json"] {
+        let _ = std::fs::remove_file(dir.join(format!("{id}.{ext}")));
+    }
+}
+
+/// Drops a file's encrypted copy but keeps its record: your own stopped share can be sealed again from the
+/// original, and a saved download still reads as saved.
+pub fn drop_copy(id: &str) {
+    let Some(dir) = dir() else { return };
+    for ext in ["bin", "hashes"] {
         let _ = std::fs::remove_file(dir.join(format!("{id}.{ext}")));
     }
 }
