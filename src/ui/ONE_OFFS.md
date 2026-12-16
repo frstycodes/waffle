@@ -752,6 +752,7 @@ _Work on the render path runs on every redraw: sort, parse, read files or build 
 - `src/gif.rs` — made once per place a GIF is drawn, then taken from TILES
 - `src/joining/browse.rs` — sorts one server's onboarding questions, a dozen at most
 - `src/p2p/app.rs` — a few hundred bytes of base64 per link, only in messages that carry one
+- `src/p2p/details.rs` — sorts one transfer's peers, at most 48 (node::MAX_PEERS), while the card is open
 - `src/part.rs` — made once, on the column's first draw (get_or_insert_with), then kept.
 - `src/part.rs` — made once, on the first draw (get_or_insert_with), then kept.
 - `src/part.rs` — made once, on the first draw (get_or_insert_with), then kept.

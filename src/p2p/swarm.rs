@@ -4,7 +4,10 @@ use std::{
     collections::{BTreeSet, HashMap, HashSet},
     fs::File,
     path::Path,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use sha2::{Digest, Sha256};
@@ -14,7 +17,7 @@ use iroh::EndpointId;
 
 use super::crypt::{self, CHUNK, TAG, root_of};
 
-const SEALED: u64 = (CHUNK + TAG) as u64;
+pub const SEALED: u64 = (CHUNK + TAG) as u64;
 // How far past the playhead pieces are fetched in order, before rarest-first takes over: 4 MiB of video.
 const STREAM_AHEAD: u32 = 64;
 
@@ -35,6 +38,9 @@ pub struct Share {
     hashes_path: Mutex<Option<std::path::PathBuf>>,
     // Set once this side stops sharing it: every session on it ends.
     stop: tokio::sync::watch::Sender<bool>,
+    // Sealed bytes taken in and sent out since it opened, for the card's speeds.
+    pub received: AtomicU64,
+    pub sent: AtomicU64,
 }
 
 #[derive(Default)]
@@ -63,6 +69,8 @@ pub struct Peer {
     pub is_sender: bool,
     pub have: Vec<bool>,
     pub pieces_from: u32,
+    // Reached through a relay rather than directly: the details card's "Relayed".
+    pub relayed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -72,6 +80,7 @@ pub struct PeerSummary {
     pub pieces_from: u32,
     // How many pieces they have, for the sender's "Wren is downloading · 41%".
     pub pieces: u32,
+    pub relayed: bool,
 }
 
 impl Share {
@@ -144,7 +153,7 @@ impl Share {
     fn new(root: [u8; 32], key: [u8; 32], size: u64, sender: (String, EndpointId), file: File, state: State) -> Arc<Self> {
         let count = state.have.len() as u32;
         let (haves, _) = broadcast::channel(256);
-        Arc::new(Self { root, key, size, count, sender, file, state: Mutex::new(state), changed: Notify::new(), haves, hashes_path: Mutex::default(), stop: tokio::sync::watch::Sender::new(false) })
+        Arc::new(Self { root, key, size, count, sender, file, state: Mutex::new(state), changed: Notify::new(), haves, hashes_path: Mutex::default(), stop: tokio::sync::watch::Sender::new(false), received: AtomicU64::new(0), sent: AtomicU64::new(0) })
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -199,7 +208,7 @@ impl Share {
         }
         let key = state.next_peer;
         state.next_peer += 1;
-        state.peers.insert(key, Peer { id, user_id, is_sender, have, pieces_from: 0 });
+        state.peers.insert(key, Peer { id, user_id, is_sender, have, pieces_from: 0, relayed: false });
         key
     }
 
@@ -213,6 +222,12 @@ impl Share {
         }
         drop(state);
         self.changed.notify_waiters();
+    }
+
+    pub fn set_relayed(&self, peer: PeerKey, relayed: bool) {
+        if let Some(p) = self.state().peers.get_mut(&peer) {
+            p.relayed = relayed;
+        }
     }
 
     pub fn peer_has(&self, peer: PeerKey, index: u32) {
@@ -246,7 +261,7 @@ impl Share {
     }
 
     pub fn peers(&self) -> Vec<PeerSummary> {
-        self.state().peers.values().map(|p| PeerSummary { user_id: p.user_id.clone(), is_sender: p.is_sender, pieces_from: p.pieces_from, pieces: p.have.iter().filter(|h| **h).count() as u32 }).collect()
+        self.state().peers.values().map(|p| PeerSummary { user_id: p.user_id.clone(), is_sender: p.is_sender, pieces_from: p.pieces_from, pieces: p.have.iter().filter(|h| **h).count() as u32, relayed: p.relayed }).collect()
     }
 
     /// The next piece to ask `peer` for, marked in flight. None when it has nothing this side still needs.
@@ -294,6 +309,7 @@ impl Share {
             p.pieces_from += 1;
         }
         drop(state);
+        self.received.fetch_add(sealed.len() as u64, Ordering::Relaxed);
         let _ = self.haves.send(index);
         self.changed.notify_waiters();
         Ok(())

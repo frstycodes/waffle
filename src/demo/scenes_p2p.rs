@@ -26,7 +26,7 @@ pub(super) fn demo_p2p_place(waffle: &mut Waffle, scene: &str, window: &mut Wind
     let members: Vec<String> = chat.recipients.iter().map(|u| u.id.clone()).collect();
     let file = |n: u8, name: &str, size: u64, sender: &crate::discord::User| Manifest { name: name.into(), size, mime: "application/zip".into(), root: [n; 32], key: [n; 32], sender_id: sender.id.clone(), sender_node: [n; 32], video: None };
     let face = |u: &crate::discord::User, proven| Face { name: u.name.clone(), avatar: u.avatar.clone(), proven };
-    let downloading = |u: &crate::discord::User, of: u32| PeerSummary { user_id: u.id.clone(), is_sender: false, pieces_from: 0, pieces: of * 41 / 100 };
+    let downloading = |u: &crate::discord::User, of: u32| PeerSummary { user_id: u.id.clone(), is_sender: false, pieces_from: 0, pieces: of * 41 / 100, relayed: false };
     let weak = cx.entity().downgrade();
     let mut posts = Vec::new();
     let states = [

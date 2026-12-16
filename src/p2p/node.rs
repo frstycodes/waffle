@@ -26,12 +26,6 @@ const MAX_HASHES: usize = 64 << 20;
 const HANDSHAKE: std::time::Duration = std::time::Duration::from_secs(10);
 // Handshakes in progress at once; more wait their turn, so a flood of dialers can't pile up.
 const HANDSHAKES: usize = 32;
-// Upload pace while this side is in a call: about 2 Mbit/s, so sharing can't crowd out the call's own audio and video.
-const CALL_UPLOAD: f64 = 256. * 1024.;
-/// Set while in a voice or video call; uploads slow to `CALL_UPLOAD` across every share.
-pub static IN_CALL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-// When the next paced upload may start.
-static NEXT_SEND: Mutex<Option<tokio::time::Instant>> = Mutex::new(None);
 // Peers per file. Past this, a peer naming more isn't dialed and a newcomer is turned away.
 const MAX_PEERS: usize = 48;
 
@@ -184,9 +178,20 @@ async fn session(share: Arc<Share>, conn: Connection, send: SendStream, recv: Re
         _ = hear_haves(&share, peer, recv) => {}
         _ = serve(&share, &conn) => {}
         _ = share.stopped() => {}
+        _ = watch_path(&share, &conn, peer) => {}
         _ = async { fetch.await; std::future::pending::<()>().await } => {}
     }
     share.remove_peer(peer);
+}
+
+// Keeps the peer's Direct or Relayed up to date as hole punching succeeds or a path drops.
+async fn watch_path(share: &Share, conn: &Connection, peer: PeerKey) {
+    use futures::StreamExt as _;
+    let mut paths = conn.paths_stream();
+    while let Some(list) = paths.next().await {
+        share.set_relayed(peer, list.iter().find(|p| p.is_selected()).is_some_and(|p| p.is_relay()));
+    }
+    std::future::pending::<()>().await;
 }
 
 async fn tell_haves(share: &Share, mut send: SendStream, mut haves: tokio::sync::broadcast::Receiver<u32>) {
@@ -217,26 +222,13 @@ async fn serve(share: &Share, conn: &Connection) {
             Request::Hashes => share.hashes().map(|h| h.concat()),
             Request::Piece(i) => share.sealed(i),
         };
-        if let Some(bytes) = answer {
-            pace(bytes.len()).await;
-            let _ = send.write_all(&bytes).await;
+        if let Some(bytes) = answer
+            && send.write_all(&bytes).await.is_ok()
+        {
+            share.sent.fetch_add(bytes.len() as u64, std::sync::atomic::Ordering::Relaxed);
         }
         let _ = send.finish();
     }
-}
-
-// Waits its turn under the in-call pace; free when not in a call.
-async fn pace(bytes: usize) {
-    if !IN_CALL.load(std::sync::atomic::Ordering::Relaxed) {
-        return;
-    }
-    let start = {
-        let mut next = NEXT_SEND.lock().unwrap_or_else(|p| p.into_inner());
-        let start = next.map_or_else(tokio::time::Instant::now, |n| n.max(tokio::time::Instant::now()));
-        *next = Some(start + std::time::Duration::from_secs_f64(bytes as f64 / CALL_UPLOAD));
-        start
-    };
-    tokio::time::sleep_until(start).await;
 }
 
 async fn ask(conn: &Connection, request: Request, limit: usize) -> anyhow::Result<Vec<u8>> {

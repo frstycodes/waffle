@@ -44,7 +44,6 @@ pub fn watch(cx: &mut Context<Waffle>) {
 
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 fn show(state: CallState, cx: &mut App) {
-    crate::p2p::node::IN_CALL.store(state.in_call, std::sync::atomic::Ordering::Relaxed);
     // On Windows gpui's dock menu is the jump list, whose items launch a second process.
     #[cfg(target_os = "macos")]
     cx.set_dock_menu(dock_menu(state));
