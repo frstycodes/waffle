@@ -82,7 +82,10 @@ pub fn sync_sidebar_material(window: &mut gpui_kit::Window, width: f32, dark: bo
     let on = backdrop != Backdrop::None && !window.is_fullscreen();
     ACTIVE.set(on);
     // `width` is in layout units; AppKit's sidebar is sized in window points, which zoom scales.
-    apply(window, if on { backdrop } else { Backdrop::None }, width * window.zoom(), dark);
+    // Sync with OS leaves the window's appearance to the system: pinned, AppKit stops reporting the system's changes.
+    let follows_os = prefs.theme == crate::settings::ThemePref::System && crate::palette::theme_override().is_none();
+    let pinned = (!follows_os).then_some(dark);
+    apply(window, if on { backdrop } else { Backdrop::None }, width * window.zoom(), dark, pinned);
 }
 
 // The window's own ground under the chrome: `solid` without the material. Over the material (AppKit's glass,
@@ -136,7 +139,7 @@ fn supported() -> bool {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn apply(_: &mut gpui_kit::Window, _: Backdrop, _: f32, _: bool) {}
+fn apply(_: &mut gpui_kit::Window, _: Backdrop, _: f32, _: bool, _: Option<bool>) {}
 
 // DWM's backdrops arrived in build 22621 (Windows 11 22H2), so the setting starts there too.
 #[cfg(target_os = "windows")]
@@ -157,7 +160,7 @@ fn supported() -> bool {
 // Sets the backdrop when it changes, and tints it for the app's theme rather than the system's: Mica
 // drawn dark under a light theme would put dark glass behind dark ink.
 #[cfg(target_os = "windows")]
-fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, _: f32, dark: bool) {
+fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, _: f32, dark: bool, _: Option<bool>) {
     thread_local! {
         static SHOWN: Cell<Option<(Backdrop, bool)>> = const { Cell::new(None) };
     }
@@ -188,7 +191,7 @@ fn supported() -> bool {
 // out of the window while off: even hidden, it sends clicks on full screen's traffic lights to the content
 // under them. One main window, so one split view.
 #[cfg(target_os = "macos")]
-fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, width: f32, dark: bool) {
+fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, width: f32, _: bool, pinned: Option<bool>) {
     let on = backdrop != Backdrop::None;
     use objc2::{
         msg_send,
@@ -202,7 +205,7 @@ fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, width: f32, dark: bo
         view: *mut AnyObject,
         content: *mut AnyObject,
         width: f32,
-        dark: bool,
+        pinned: Option<bool>,
         on: bool,
     }
     thread_local! {
@@ -221,17 +224,17 @@ fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, width: f32, dark: bo
             }
             window.set_traffic_light_position(crate::layout::traffic_lights(window.zoom()));
         }
-        if native.dark != dark {
-            match_theme(window, dark);
+        if native.pinned != pinned {
+            match_theme(window, pinned);
         }
         if native.on != on {
             attach(native.view, native.content, on);
         }
-        (native.width, native.dark, native.on) = (width, dark, on);
+        (native.width, native.pinned, native.on) = (width, pinned, on);
         NATIVE.set(Some(native));
         return;
     }
-    match_theme(window, dark);
+    match_theme(window, pinned);
     let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) else { return };
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
     let ns_view = handle.ns_view.as_ptr() as *mut AnyObject;
@@ -269,7 +272,7 @@ fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, width: f32, dark: bo
         // NSViewWidthSizable | NSViewHeightSizable
         let _: () = msg_send![view, setAutoresizingMask: 2usize | 16usize];
         attach(view, content, on);
-        NATIVE.set(Some(Native { sidebar, view, content, width, dark, on }));
+        NATIVE.set(Some(Native { sidebar, view, content, width, pinned, on }));
     }
 }
 
@@ -293,9 +296,9 @@ fn attach(view: *mut objc2::runtime::AnyObject, content: *mut objc2::runtime::An
 }
 
 // AppKit draws the sidebar and the window's backing for the window's appearance, which follows the system
-// unless set: a light theme on a dark system would put dark ink on a dark sidebar.
+// unless set: a light theme on a dark system would put dark ink on a dark sidebar. `None` hands it back to the system.
 #[cfg(target_os = "macos")]
-fn match_theme(window: &gpui_kit::Window, dark: bool) {
+fn match_theme(window: &gpui_kit::Window, pinned: Option<bool>) {
     use objc2::{
         msg_send,
         runtime::{AnyClass, AnyObject},
@@ -305,12 +308,17 @@ fn match_theme(window: &gpui_kit::Window, dark: bool) {
     let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) else { return };
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
     let ns_view = handle.ns_view.as_ptr() as *mut AnyObject;
-    let name = NSString::from_str(if dark { "NSAppearanceNameDarkAqua" } else { "NSAppearanceNameAqua" });
-    // SAFETY: AppKit calls on the main thread, where GPUI renders.
+    // SAFETY: AppKit calls on the main thread, where GPUI renders; a nil appearance follows the system.
     unsafe {
         let ns_window: *mut AnyObject = msg_send![ns_view, window];
-        let class = AnyClass::get(c"NSAppearance").expect("NSAppearance");
-        let appearance: *mut AnyObject = msg_send![class, appearanceNamed: &*name];
+        let appearance: *mut AnyObject = match pinned {
+            Some(dark) => {
+                let name = NSString::from_str(if dark { "NSAppearanceNameDarkAqua" } else { "NSAppearanceNameAqua" });
+                let class = AnyClass::get(c"NSAppearance").expect("NSAppearance");
+                msg_send![class, appearanceNamed: &*name]
+            }
+            None => std::ptr::null_mut(),
+        };
         let _: () = msg_send![ns_window, setAppearance: appearance];
     }
 }

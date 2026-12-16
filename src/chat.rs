@@ -91,7 +91,7 @@ impl Waffle {
         // The header and side panel sit on the chrome (the sidebar's fill, or the window's glass); the feed is a frame on it.
         let (main, page) = (ui::col().min_h_0().relative().flex_1().h_full().bg(crate::material::sidebar_fill(cx)), palette::surface(Level::Page, cx));
         let Some(channel) = self.channel.clone() else {
-            return main.bg(page).child(empty_state("idle", Mood::Idle, "No channel open", "Pick a server on the left, then a channel to start reading.", cx));
+            return main.bg(page).child(empty_state("idle", Mood::Idle, "No channel open", "Pick a server on the left, then a channel to start reading.", cx)).child(crate::layout::title_drag_band());
         };
         let header = self.channel_header(&channel, window, cx);
         if let Some(gate) = self.age_gate_for(&channel) {

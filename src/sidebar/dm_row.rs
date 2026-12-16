@@ -28,7 +28,7 @@ impl Waffle {
     // side) are built, with spacers holding the rest's height. The list can run to hundreds, and every scroll
     // step redraws the sidebar, so building every row made scrolling choppy. Every row is the same height,
     // so the range follows from the scroll offset and where the block sat in the last layout.
-    pub(super) fn dm_rows(&self, dms: &[Channel], first: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn dm_rows(&self, dms: &[Channel], list: &crate::sortable::List, first: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let heights = vec![DM_ROW_HEIGHT; dms.len()];
         let scroll = &self.channels_scroll;
         let (range, before, after) = match scroll.bounds_for_item(first) {
@@ -38,7 +38,7 @@ impl Waffle {
         };
         let spacer = |height: f32| (height > 0.).then(|| div().flex_none().h(px(height)).into_any_element());
         let voice = voice_by_user(&self.guilds, &self.dm_voice, &dms[range.clone()], &self.dms);
-        spacer(before).into_iter().chain(dms[range].iter().map(|c| self.dm_row(c, &voice, cx))).chain(spacer(after)).collect()
+        spacer(before).into_iter().chain(dms[range].iter().map(|c| list.item(&c.id, self.dm_row(c, &voice, cx)))).chain(spacer(after)).collect()
     }
 
     // A conversation: the person, then one line on what they're doing.
@@ -112,6 +112,9 @@ impl Waffle {
                 this.close_dm(&close_id, cx);
             }));
         let row = channel_row(SharedString::from(channel.id.clone()), group.clone(), state, cx);
+        let status = presence.as_ref().zip(channel.recipient.as_ref()).and_then(|(p, user)| crate::panel::activity_status(user, p, voice.get(&user.id).cloned()));
+        let look = crate::drag::Look::Dm { channel: Box::new(channel.clone()), mark, status };
+        let row = self.dm_draggable(row, channel, look, pinned, DM_ROW_HEIGHT, cx);
         self.track_row_hover(row, &channel.id, cx)
             .h(px(DM_ROW_HEIGHT))
             .gap_3()

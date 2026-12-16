@@ -81,6 +81,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/announcements.rs` — the follower count draws in the main column's follow bar and in the Overlays view's dialogs
 - `src/app_modal.rs` — the app modal is drawn by the Overlays view, which re-renders only with the app
 - `src/ban.rs` — notifies the BanDialog entity, which draws only the open dialog's fields
+- `src/boot.rs` — a new light or dark look repaints every column, and the cached ones replay their old colours until notified
 - `src/boot.rs` — the settings view covers the whole window, so a new query redraws every column
 - `src/boot.rs` — window focus restyles carets, focus rings and selections in every column
 - `src/call.rs` — call_view swaps the main column and the nav selection

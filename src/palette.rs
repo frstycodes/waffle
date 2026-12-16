@@ -260,12 +260,21 @@ pub fn sync(window: &mut Window, cx: &mut App) {
         crate::settings::ThemePref::Light => Theme::change(ThemeMode::Light, Some(window), cx),
         crate::settings::ThemePref::System => {}
     }
-    #[cfg(debug_assertions)]
-    if let Ok(mode) = std::env::var("WAFFLE_THEME") {
-        let mode = if mode == "dark" { ThemeMode::Dark } else { ThemeMode::Light };
-        Theme::change(mode, Some(window), cx);
+    if let Some(dark) = theme_override() {
+        Theme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, Some(window), cx);
     }
     apply(cx);
+}
+
+// Debug builds' `WAFFLE_THEME` (demo scenes, screenshots): a fixed look, dark or not, whatever the pref says.
+pub fn theme_override() -> Option<bool> {
+    #[cfg(debug_assertions)]
+    {
+        static MODE: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+        *MODE.get_or_init(|| std::env::var("WAFFLE_THEME").ok().map(|mode| mode == "dark"))
+    }
+    #[cfg(not(debug_assertions))]
+    None
 }
 
 // Paints Waffle's tokens onto the current theme mode (call after `Theme::change`).
