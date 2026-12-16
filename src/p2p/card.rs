@@ -11,6 +11,10 @@ const CARD_HEIGHT: f32 = 66.;
 const CARD_WIDTH: f32 = 520.;
 const TILE: f32 = 40.;
 const SHOWN_FACES: usize = 3;
+#[cfg(target_os = "macos")]
+const SHOW_SAVED: &str = "Show in Finder";
+#[cfg(not(target_os = "macos"))]
+const SHOW_SAVED: &str = "Show in Explorer";
 
 /// The card for `transfer`, cached at its fixed size.
 pub fn view(transfer: gpui_kit::Entity<Transfer>) -> AnyElement {
@@ -127,6 +131,7 @@ impl Transfer {
             Phase::Saved(_) => "Saved".into(),
             Phase::Sharing if others == 0 => "Sharing from your computer".into(),
             Phase::Sharing => format!("Sharing with {}", people(others)),
+            Phase::Stopped => "You stopped sharing it".into(),
             Phase::Failed(why) => why.clone(),
         }
     }
@@ -148,10 +153,25 @@ impl Transfer {
             }
             Phase::Saved(path) => {
                 let path = path.clone();
-                Some(button("show", Glyph::Folder, "Show in Finder").on_click(move |_, _, cx: &mut App| cx.reveal_path(&path)).into_any_element())
+                Some(button("show", Glyph::Folder, SHOW_SAVED).on_click(move |_, _, cx: &mut App| cx.reveal_path(&path)).into_any_element())
             }
+            // Your own file: stopping ends its link, as deleting its message does.
+            Phase::Sharing if self.is_sender() => Some(self.stopping(button("stop", Glyph::Stop, "Stop sharing"), cx)),
+            Phase::Fetching if !self.share_only => Some(self.stopping(button("cancel", Glyph::X, "Cancel download"), cx)),
             _ => None,
         }
+    }
+}
+
+impl Transfer {
+    fn stopping(&self, button: ui::Button, cx: &mut Context<Self>) -> AnyElement {
+        let me = cx.entity().downgrade();
+        button
+            .on_click(move |_, _, cx: &mut App| {
+                cx.stop_propagation();
+                me.update(cx, |t, cx| t.stop_contributing(cx)).ok();
+            })
+            .into_any_element()
     }
 }
 

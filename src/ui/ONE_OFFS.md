@@ -361,6 +361,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/settings.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/access.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/games.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
+- `src/settings/p2p.rs` — the settings page is drawn in Waffle's own render_root, not a column, and this lands once per measurement
 - `src/settings/profile.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/profile.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/profile.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
@@ -763,7 +764,6 @@ _Work on the render path runs on every redraw: sort, parse, read files or build 
 - `src/settings.rs` — one page's groups, a dozen at most
 - `src/settings/access.rs` — a person's authorized apps, a few dozen at most
 - `src/settings/access.rs` — a person's signed-in devices, a few dozen at most
-- `src/settings/p2p.rs` — a stat per cached file, a few dozen at most, while this page is open
 - `src/ui/looping.rs` — made once per place (or when a place changes what it loops), then taken from PLACES
 - `src/video.rs` — built once per attachment, then every later render takes it from the map above
 
@@ -1009,9 +1009,15 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/overlays/gifs.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
 - `src/overlays/gifs.rs` — a one-shot search that ends when the request returns, holding a WeakEntity
 - `src/overlays/read.rs` — ends when Discord answers the delete, and holds only a WeakEntity.
-- `src/p2p/transfer.rs` — one decrypt, then it ends
+- `src/p2p/transfer.rs` — deletes three files, then it ends
+- `src/p2p/transfer.rs` — empties one folder, then it ends
 - `src/p2p/transfer.rs` — one encryption and one post, then it ends
 - `src/p2p/transfer.rs` — one join, then it ends; the entity it updates may be gone
+- `src/p2p/transfer.rs` — one pass over the cache folder, then it ends
+- `src/p2p/transfer.rs` — one pass over the cache folder, then it ends
+- `src/p2p/transfer.rs` — one read of the cache folder, then it ends
+- `src/p2p/transfer.rs` — one small file write, then it ends
+- `src/p2p/transfer.rs` — one small file write, then it ends
 - `src/panel/browser.rs` — ends when Discord answers the one request, and holds only a weak handle
 - `src/panel/browser.rs` — ends when Discord answers the one request, and holds only a weak handle
 - `src/poll.rs` — one page fetch: ends when the request returns, or when Waffle is dropped
@@ -1188,6 +1194,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/members.rs` — one per server opened this session
 - `src/p2p/auto.rs` — people the user adds by hand, one at a time, and removes the same way
 - `src/p2p/transfer.rs` — one per Waffle P2P link drawn this session; each holds a few hundred bytes until a download starts
+- `src/p2p/transfer.rs` — one per file this install is sharing, plus one for downloads; a stopped share's goes
 - `src/panel/browser.rs` — a page of 25 per press of Show more, and the whole browser drops when the panel shows anything else.
 - `src/panel/browser.rs` — one message per listed thread, dropped with the browser.
 - `src/presences.rs` — one per user Discord has told us about this session, as when it lived on Waffle

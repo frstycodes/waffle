@@ -1,4 +1,4 @@
-// What the P2P cache drops to make room: least recently used first, never a file mid-download, and nothing at all
+// What the P2P cache drops to make room: least recently used first, never a kept file, and nothing at all
 // when the newcomer is bigger than the whole cache. Pure: the store tracks bytes and last use, so this never walks
 // the disk.
 
@@ -8,7 +8,8 @@ pub struct Entry {
     pub bytes: u64,
     // Any increasing clock: seconds since the epoch in the store.
     pub last_used: u64,
-    pub downloading: bool,
+    // Mid-download or your own share: never evicted.
+    pub kept: bool,
 }
 
 /// The ids to evict, oldest first, so `incoming` bytes fit under `limit`; None when they can't.
@@ -17,7 +18,7 @@ pub fn make_room(entries: &[Entry], incoming: u64, limit: u64) -> Option<Vec<Str
         return None;
     }
     let mut used: u64 = entries.iter().map(|e| e.bytes).sum();
-    let mut evictable: Vec<&Entry> = entries.iter().filter(|e| !e.downloading).collect();
+    let mut evictable: Vec<&Entry> = entries.iter().filter(|e| !e.kept).collect();
     evictable.sort_by_key(|e| e.last_used);
     let mut out = Vec::new();
     for entry in evictable {
@@ -34,8 +35,8 @@ pub fn make_room(entries: &[Entry], incoming: u64, limit: u64) -> Option<Vec<Str
 mod tests {
     use super::*;
 
-    fn entry(id: &str, gb: u64, last_used: u64, downloading: bool) -> Entry {
-        Entry { id: id.into(), bytes: gb << 30, last_used, downloading }
+    fn entry(id: &str, gb: u64, last_used: u64, kept: bool) -> Entry {
+        Entry { id: id.into(), bytes: gb << 30, last_used, kept }
     }
 
     #[test]

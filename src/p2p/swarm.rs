@@ -1,7 +1,7 @@
 // One shared file on this computer: its encrypted pieces on disk, which ones are here, who else has which, and
 // which to fetch next.
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     fs::File,
     path::Path,
     sync::{Arc, Mutex, MutexGuard},
@@ -40,10 +40,14 @@ pub struct Share {
 #[derive(Default)]
 struct State {
     have: Vec<bool>,
+    have_count: u32,
     hashes: Option<Arc<Vec<[u8; 32]>>>,
     inflight: HashSet<u32>,
     // How many connected peers have each piece.
-    available: Vec<u16>,
+    available: Vec<u32>,
+    // (availability, index) of every piece still missing and not asked for: rarest first, so `pick` finds the
+    // next piece without scanning the file.
+    wanted: BTreeSet<(u32, u32)>,
     playhead: Option<u32>,
     peers: HashMap<PeerKey, Peer>,
     next_peer: PeerKey,
@@ -94,20 +98,28 @@ impl Share {
         }
         let root = root_of(&hashes);
         std::fs::write(hashes_path(store), hashes.concat())?;
-        let state = State { have: vec![true; count as usize], hashes: Some(Arc::new(hashes)), ..State::new(count) };
+        let mut state = State { hashes: Some(Arc::new(hashes)), ..State::new(count) };
+        state.set_have(vec![true; count as usize]);
         Ok(Self::new(root, key, size, sender, file, state))
     }
 
     /// A file to fetch, from what its link says. Picks up where an earlier run left off: whatever pieces are
-    /// already in `store` and match the saved piece list count as had.
-    pub fn join(root: [u8; 32], key: [u8; 32], size: u64, sender: (String, EndpointId), store: &Path) -> anyhow::Result<Arc<Self>> {
+    /// already in `store` and match the saved piece list count as had. `was_complete` (the sender's own copy, a
+    /// finished download) skips re-hashing a file of the full size, which would read gigabytes on every launch;
+    /// peers still check every piece they're sent.
+    pub fn join(root: [u8; 32], key: [u8; 32], size: u64, sender: (String, EndpointId), store: &Path, was_complete: bool) -> anyhow::Result<Arc<Self>> {
         let file = File::options().read(true).write(true).create(true).truncate(false).open(store)?;
-        let share = Self::new(root, key, size, sender, file, State::new(crypt::piece_count(size) as u32));
+        let count = crypt::piece_count(size) as u32;
+        let full = file.metadata().is_ok_and(|m| m.len() == size + count as u64 * TAG as u64);
+        let share = Self::new(root, key, size, sender, file, State::new(count));
         *share.hashes_path.lock().unwrap_or_else(|p| p.into_inner()) = Some(hashes_path(store));
         if let Ok(saved) = std::fs::read(hashes_path(store))
             && share.accept_hashes(&saved)
         {
-            share.recheck();
+            match was_complete && full {
+                true => share.state().set_have(vec![true; count as usize]),
+                false => share.recheck(),
+            }
         }
         Ok(share)
     }
@@ -121,7 +133,7 @@ impl Share {
                 read_at(&self.file, &mut buf, i as u64 * SEALED).is_ok() && Sha256::digest(&buf)[..] == hashes[i as usize][..]
             })
             .collect();
-        self.state().have = have;
+        self.state().set_have(have);
     }
 
     fn new(root: [u8; 32], key: [u8; 32], size: u64, sender: (String, EndpointId), file: File, state: State) -> Arc<Self> {
@@ -139,7 +151,15 @@ impl Share {
     }
 
     pub fn complete(&self) -> bool {
-        self.state().have.iter().all(|&h| h)
+        self.state().have_count == self.count
+    }
+
+    pub fn have_count(&self) -> u32 {
+        self.state().have_count
+    }
+
+    pub fn peer_count(&self) -> usize {
+        self.state().peers.len()
     }
 
     pub fn hashes(&self) -> Option<Arc<Vec<[u8; 32]>>> {
@@ -165,8 +185,9 @@ impl Share {
     pub fn add_peer(&self, id: EndpointId, user_id: String, have: Vec<bool>) -> PeerKey {
         let is_sender = user_id == self.sender.0 && id == self.sender.1;
         let mut state = self.state();
-        for (count, &h) in state.available.iter_mut().zip(&have) {
-            *count += h as u16;
+        for (i, _) in have.iter().enumerate().filter(|(_, h)| **h) {
+            let now = state.available[i] + 1;
+            state.set_available(i, now);
         }
         let key = state.next_peer;
         state.next_peer += 1;
@@ -177,8 +198,9 @@ impl Share {
     pub fn remove_peer(&self, peer: PeerKey) {
         let mut state = self.state();
         if let Some(gone) = state.peers.remove(&peer) {
-            for (count, &h) in state.available.iter_mut().zip(&gone.have) {
-                *count -= h as u16;
+            for (i, _) in gone.have.iter().enumerate().filter(|(_, h)| **h) {
+                let now = state.available[i].saturating_sub(1);
+                state.set_available(i, now);
             }
         }
         drop(state);
@@ -187,12 +209,13 @@ impl Share {
 
     pub fn peer_has(&self, peer: PeerKey, index: u32) {
         let mut state = self.state();
-        let State { peers, available, .. } = &mut *state;
-        let Some(had) = peers.get_mut(&peer).and_then(|p| p.have.get_mut(index as usize)) else { return };
-        if !*had {
-            *had = true;
-            available[index as usize] += 1;
+        let Some(had) = state.peers.get_mut(&peer).and_then(|p| p.have.get_mut(index as usize)) else { return };
+        if *had {
+            return;
         }
+        *had = true;
+        let now = state.available[index as usize] + 1;
+        state.set_available(index as usize, now);
         drop(state);
         self.changed.notify_waiters();
     }
@@ -213,18 +236,25 @@ impl Share {
     /// The next piece to ask `peer` for, marked in flight. None when it has nothing this side still needs.
     pub fn pick(&self, peer: PeerKey) -> Option<u32> {
         let mut state = self.state();
-        let theirs = &state.peers.get(&peer)?.have;
-        let wanted = |i: usize| !state.have[i] && theirs[i] && !state.inflight.contains(&(i as u32));
-        let ahead = state.playhead.map(|p| p..(p + STREAM_AHEAD).min(self.count)).into_iter().flatten();
-        // ponytail: O(pieces) scan per pick, O(n²) over a download (~1.4e9 cheap steps for 2.4 GB); keep a
-        // rarity-bucketed set if profiling shows it.
-        let pick = ahead.map(|i| i as usize).find(|&i| wanted(i)).or_else(|| (0..self.count as usize).filter(|&i| wanted(i)).min_by_key(|&i| state.available[i]))?;
-        state.inflight.insert(pick as u32);
+        let pick = {
+            let state = &*state;
+            let theirs = &state.peers.get(&peer)?.have;
+            let ahead = state.playhead.map(|p| p..(p + STREAM_AHEAD).min(self.count)).into_iter().flatten();
+            let streaming = ahead.map(|i| i as usize).find(|&i| !state.have[i] && theirs[i] && !state.inflight.contains(&(i as u32)));
+            // Rarest first among what this peer has; pieces no one has sort first and are skipped by the range.
+            streaming.or_else(|| state.wanted.range((1, 0)..).find(|&&(_, i)| theirs[i as usize]).map(|&(_, i)| i as usize))?
+        };
+        state.ask(pick);
         Some(pick as u32)
     }
 
     pub fn abandon(&self, index: u32) {
-        self.state().inflight.remove(&index);
+        let mut state = self.state();
+        if state.inflight.remove(&index) && !state.have[index as usize] {
+            let at = state.available[index as usize];
+            state.wanted.insert((at, index));
+        }
+        drop(state);
         self.changed.notify_waiters();
     }
 
@@ -239,7 +269,11 @@ impl Share {
         write_at(&self.file, sealed, index as u64 * SEALED)?;
         let mut state = self.state();
         state.inflight.remove(&index);
-        state.have[index as usize] = true;
+        let at = state.available[index as usize];
+        state.wanted.remove(&(at, index));
+        if !std::mem::replace(&mut state.have[index as usize], true) {
+            state.have_count += 1;
+        }
         if let Some(p) = state.peers.get_mut(&peer) {
             p.pieces_from += 1;
         }
@@ -307,7 +341,29 @@ impl Share {
 
 impl State {
     fn new(count: u32) -> Self {
-        Self { have: vec![false; count as usize], available: vec![0; count as usize], ..Default::default() }
+        let mut state = Self { available: vec![0; count as usize], ..Default::default() };
+        state.set_have(vec![false; count as usize]);
+        state
+    }
+
+    // Replaces what's had wholesale (a fresh share, a recheck) and rebuilds what's wanted from it.
+    fn set_have(&mut self, have: Vec<bool>) {
+        self.have_count = have.iter().filter(|h| **h).count() as u32;
+        self.wanted = have.iter().enumerate().filter(|&(i, h)| !h && !self.inflight.contains(&(i as u32))).map(|(i, _)| (self.available[i], i as u32)).collect();
+        self.have = have;
+    }
+
+    // Moves piece `i` to its new place in the rarity order, if it's still wanted.
+    fn set_available(&mut self, i: usize, to: u32) {
+        if self.wanted.remove(&(self.available[i], i as u32)) {
+            self.wanted.insert((to, i as u32));
+        }
+        self.available[i] = to;
+    }
+
+    fn ask(&mut self, i: usize) {
+        self.wanted.remove(&(self.available[i], i as u32));
+        self.inflight.insert(i as u32);
     }
 }
 
@@ -351,4 +407,32 @@ fn read_at(file: &File, mut buf: &mut [u8], mut at: u64) -> std::io::Result<()> 
 #[cfg(windows)]
 fn anyhow_eof(n: usize) -> std::io::Result<()> {
     if n == 0 { Err(std::io::ErrorKind::UnexpectedEof.into()) } else { Ok(()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use iroh::SecretKey;
+
+    use super::*;
+
+    #[test]
+    fn the_rarest_piece_a_peer_has_comes_first() {
+        let dir = std::env::temp_dir().join(format!("waffle-p2p-pick-{:x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sender = SecretKey::generate().public();
+        let share = Share::join([0; 32], [1; 32], 3 * CHUNK as u64, ("kiwi".into(), sender), &dir.join("f.bin"), false).unwrap();
+        let all = share.add_peer(SecretKey::generate().public(), "wren".into(), vec![true, true, true]);
+        let first = share.add_peer(SecretKey::generate().public(), "moss".into(), vec![true, false, false]);
+        // Piece 0 is on two peers, 1 and 2 on one each: the full peer is asked for a rare one.
+        let rare = share.pick(all).unwrap();
+        assert_ne!(rare, 0);
+        assert_eq!(share.pick(first), Some(0));
+        assert_eq!(share.pick(first), None, "piece 0 is already asked for");
+        share.abandon(0);
+        assert_eq!(share.pick(first), Some(0), "an abandoned piece is wanted again");
+        share.remove_peer(all);
+        assert_eq!(share.peer_count(), 1);
+        assert!(!share.complete() && share.have_count() == 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

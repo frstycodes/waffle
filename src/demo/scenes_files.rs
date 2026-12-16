@@ -285,7 +285,7 @@ pub(super) fn demo_p2p(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
             timestamp: "2026-11-14T08:30:00Z".into(),
             ..Default::default()
         });
-        let mut transfer = Transfer::new(manifest, role, phase, weak.clone());
+        let mut transfer = Transfer::new(manifest, role, phase, crate::p2p::transfer::NodeKey::Receiving, weak.clone());
         (transfer.have, transfer.faces, transfer.sender_name) = (have, faces, author.name.clone());
         // The crowded one is helping share without saving: Contribute on, Download still offered.
         transfer.share_only = i == 1;

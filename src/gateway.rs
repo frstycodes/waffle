@@ -378,7 +378,7 @@ impl Waffle {
                     self.watch_deferred(id, flags, cx);
                 }
             }
-            Event::MessageDelete { channel_id, id } => self.remove_message(&channel_id, &id),
+            Event::MessageDelete { channel_id, id } => self.message_deleted(&channel_id, &id, cx),
             Event::Reaction { channel_id, message_id, user_id, emoji, added } => {
                 let mine = self.me.as_ref().is_some_and(|me| me.id == user_id);
                 // Our own echo while our requests for it are still going: what we last clicked stands.

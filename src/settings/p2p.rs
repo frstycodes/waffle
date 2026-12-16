@@ -5,11 +5,7 @@ use super::Section;
 use crate::{
     Waffle,
     chat::format_size,
-    p2p::{
-        app::CACHE_SIZES_GB,
-        auto::From,
-        disk,
-    },
+    p2p::{app::CACHE_SIZES_GB, auto::From, transfer},
     ui::prelude::*,
 };
 
@@ -59,19 +55,39 @@ impl Waffle {
         let at = CACHE_SIZES_GB.iter().position(|&gb| gb == limit).unwrap_or(2);
         let this = cx.entity().downgrade();
         let size = ui::Tabs::new("p2p-cache-size").labels(&CACHE_LABELS).value(at).on_value_change(move |i, _, cx| {
-            this.update(cx, |this, cx| this.update_prefs(cx, |p| p.p2p.cache_gb = CACHE_SIZES_GB[i.min(4)])).ok();
+            this.update(cx, |this, cx| {
+                this.update_prefs(cx, |p| p.p2p.cache_gb = CACHE_SIZES_GB[i.min(4)]);
+                transfer::trim(this.prefs.p2p.cache_limit(), cx);
+            })
+            .ok();
         });
-        // lint-allow(render-work): a stat per cached file, a few dozen at most, while this page is open
-        let used: u64 = disk::usage(&[]).iter().map(|e| e.bytes).sum();
-        let clear = ui::Button::new("p2p-clear").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Clear Cache").on_click(cx.listener(|this, _, _, cx| {
-            crate::p2p::transfer::clear(cx);
-            this.show_toast("Cleared the Waffle P2P cache.", cx);
-            this.update_prefs(cx, |_| {});
-        }));
+        let waffle = cx.entity().downgrade();
+        let redraw = move |cx: &mut gpui_kit::App| {
+            // lint-allow(global-notify): the settings page is drawn in Waffle's own render_root, not a column, and this lands once per measurement
+            waffle.update(cx, |_, cx| cx.notify()).ok();
+        };
+        let used = transfer::cache_used(redraw, cx).map_or_else(|| "Measuring…".to_owned(), |used| format!("{} of {} used", format_size(used), CACHE_LABELS[at]));
+        let clear = ui::Button::new("p2p-clear").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Clear Cache").on_click(cx.listener(|this, _, _, cx| this.confirm_clear_p2p(cx)));
         let card = ui::Card::new(cx)
-            .child(ui::Item::setting("p2p-cache", false, cx).child(ui::settings_text("Cache size", Some(format!("{} of {} used", format_size(used), CACHE_LABELS[at])), cx)).child(size.flex_none()))
+            .child(ui::Item::setting("p2p-cache", false, cx).child(ui::settings_text("Cache size", Some(used), cx)).child(size.flex_none()))
             .child(ui::Item::setting("p2p-clear", true, cx).child(ui::settings_text("Clear Cache", Some("Stops sharing everything in it. Files you saved to Downloads stay."), cx)).child(clear));
         let caption = "Waffle P2P files wait here, encrypted, until you save them, and are shared from here. When it's full, the files used longest ago make room.";
         ui::settings_group("Cache", cx).child(card).child(ui::settings_caption(caption, cx))
+    }
+
+    // Clearing stops every share at once, your own included, so it asks first.
+    fn confirm_clear_p2p(&mut self, cx: &mut Context<Self>) {
+        let body = "Everything you're sharing stops, including your own files, and their links stop working. Files you saved to Downloads stay.";
+        self.confirm(
+            "Clear the Waffle P2P cache?",
+            body,
+            "Clear Cache",
+            |this, _, cx| {
+                transfer::clear(cx);
+                this.show_toast("Cleared the Waffle P2P cache.", cx);
+                this.update_prefs(cx, |_| {});
+            },
+            cx,
+        );
     }
 }
