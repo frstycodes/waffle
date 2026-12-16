@@ -261,7 +261,8 @@ fn preview_card(preview: &Preview, ctx: &std::rc::Rc<crate::chat::RowContext>) -
     });
     // GAP: plain text, not the rich renderer: that inks mentions and links for the app theme, which
     // turns dark on this always-dark card in light mode. Discord renders rich content here.
-    let text = crate::chat::plain_text(&message.content, ctx);
+    let shown = crate::p2p::app::summary(message).unwrap_or_else(|| message.content.clone());
+    let text = crate::chat::plain_text(&shown, ctx);
     let body = (!text.trim().is_empty()).then(|| text.into_any_element()).or_else(|| {
         let (glyph, label) = crate::forward::attachment_summary(message)?;
         Some(ui::row().gap_1p5().text_color(stage::muted()).child(Icon::new(glyph).size(ui::ICON_MD)).child(label).into_any_element())

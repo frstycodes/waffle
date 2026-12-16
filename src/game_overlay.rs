@@ -229,7 +229,11 @@ impl Waffle {
     pub(crate) fn overlay_message(&self, message: &crate::discord::Message, cx: &mut Context<Self>) {
         let Some(handle) = self.games.overlay.filter(|_| self.prefs.game_overlay.chat_toasts) else { return };
         let place = self.channel_label(&message.channel_id);
-        let text = if message.content.is_empty() { "Sent an attachment".to_owned() } else { message.content.clone() };
+        let text = match crate::p2p::app::summary(message) {
+            Some(summary) => format!("Shared {summary}"),
+            None if message.content.is_empty() => "Sent an attachment".to_owned(),
+            None => message.content.clone(),
+        };
         let toast = Toast::Message { id: message.id.clone(), author: message.author.name.clone().into(), avatar: message.author.avatar.clone().into(), line: format!("{place}: {text}").into() };
         cx.defer(move |cx| _ = handle.update(cx, |view, _, cx| view.push(toast, cx)));
     }
@@ -271,7 +275,7 @@ impl Waffle {
             let start = feed.messages.len().saturating_sub(CHAT_LINES);
             feed.messages[start..]
                 .iter()
-                .map(|m| Line { id: m.id.clone(), author: self.member_name(&m.author, cx).into(), avatar: m.author.avatar.clone().into(), text: m.content.clone().into() })
+                .map(|m| Line { id: m.id.clone(), author: self.member_name(&m.author, cx).into(), avatar: m.author.avatar.clone().into(), text: crate::p2p::app::summary(m).map_or_else(|| m.content.clone(), |summary| format!("Shared {summary}")).into() })
                 .collect()
         });
         let ringing = self.ringing_in.as_ref().map(|id| Ringing { channel_id: id.clone(), caller: self.dm_caller(id, cx).into() });
