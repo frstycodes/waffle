@@ -1,13 +1,13 @@
 // Windows: closing the window keeps Waffle running in the notification area, like Discord. The
-// tray icon brings the window back (click or double-click); its menu offers Open and Quit. Calls,
-// Go Live and notifications carry on while the window is hidden.
+// tray icon brings the window back (click or double-click); its menu offers Discord's items: Open, Mute,
+// Deafen, Open Voice & Video Settings and Quit. Calls, Go Live and notifications carry on while the window is hidden.
 use std::{cell::RefCell, sync::OnceLock, time::Duration};
 
 use gpui_kit::{App, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use tray_icon::{
     Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
-    menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 use windows::{
     Win32::{
@@ -28,12 +28,15 @@ static ACTIVATE: OnceLock<usize> = OnceLock::new();
 thread_local! {
     // The tray icon lives as long as the app; it must stay on the UI thread that created it.
     static TRAY: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
+    // Mute and Deafen, ticked to follow the call state (call_controls.rs).
+    static VOICE_ITEMS: RefCell<Option<(CheckMenuItem, CheckMenuItem)>> = const { RefCell::new(None) };
 }
 
 pub fn install(window: &mut Window, cx: &mut App) {
     let Some(hwnd) = hwnd(window) else { return };
     crate::app_icon::attach_window(hwnd);
     crate::presence::watch(hwnd);
+    crate::thumbbar::install(hwnd, cx);
     watch_activation(hwnd, cx);
     // Registered before the tray is built: with no close handler gpui lets Windows destroy the window,
     // and closing the last window quits. The close button, Alt+F4 and the taskbar's Close all ask
@@ -48,9 +51,13 @@ pub fn install(window: &mut Window, cx: &mut App) {
     });
 
     let open = MenuItem::new("Open Waffle", true, None);
+    let mute = CheckMenuItem::new("Mute", true, false, None);
+    let deafen = CheckMenuItem::new("Deafen", true, false, None);
+    let voice_settings = MenuItem::new("Open Voice & Video Settings", true, None);
     let quit = MenuItem::new("Quit Waffle", true, None);
     let menu = Menu::new();
-    if menu.append_items(&[&open, &PredefinedMenuItem::separator(), &quit]).is_err() {
+    let separators = [PredefinedMenuItem::separator(), PredefinedMenuItem::separator(), PredefinedMenuItem::separator()];
+    if menu.append_items(&[&open, &separators[0], &mute, &deafen, &separators[1], &voice_settings, &separators[2], &quit]).is_err() {
         return;
     }
     let mut builder = TrayIconBuilder::new().with_tooltip("Waffle").with_menu(Box::new(menu)).with_menu_on_left_click(false);
@@ -71,6 +78,9 @@ pub fn install(window: &mut Window, cx: &mut App) {
     .detach();
 
     let (open_id, quit_id) = (open.id().clone(), quit.id().clone());
+    let (mute_id, deafen_id, voice_settings_id) = (mute.id().clone(), deafen.id().clone(), voice_settings.id().clone());
+    VOICE_ITEMS.with(|v| *v.borrow_mut() = Some((mute, deafen)));
+    let handle = Window::window_handle(window);
     cx.spawn(async move |cx| {
         loop {
             cx.background_executor().timer(POLL).await;
@@ -86,6 +96,13 @@ pub fn install(window: &mut Window, cx: &mut App) {
             while let Ok(event) = MenuEvent::receiver().try_recv() {
                 if event.id == open_id {
                     show(hwnd);
+                } else if event.id == mute_id {
+                    cx.update(|cx| crate::call_controls::act(cx, crate::Waffle::toggle_mute));
+                } else if event.id == deafen_id {
+                    cx.update(|cx| crate::call_controls::act(cx, crate::Waffle::toggle_deafen));
+                } else if event.id == voice_settings_id {
+                    show(hwnd);
+                    cx.update(|cx| open_voice_settings(handle, cx));
                 } else if event.id == quit_id {
                     TRAY.with(|t| t.borrow_mut().take());
                     cx.update(|cx| cx.quit());
@@ -138,6 +155,26 @@ fn watch_activation(hwnd: HWND, cx: &mut App) {
     })
     // lint-allow(detached-task): polls for a second launch for the life of the process; there is no view to drop.
     .detach();
+}
+
+// Ticks Mute and Deafen to the call state. A check item also flips itself when clicked; the toggle it sends lands on the same value.
+pub fn set_call_state(state: crate::call_controls::CallState) {
+    VOICE_ITEMS.with(|v| {
+        if let Some((mute, deafen)) = v.borrow().as_ref() {
+            mute.set_checked(state.muted);
+            deafen.set_checked(state.deafened);
+        }
+    });
+}
+
+fn open_voice_settings(handle: gpui_kit::AnyWindowHandle, cx: &mut App) {
+    let Some(main) = cx.try_global::<crate::restart::Main>().and_then(|m| m.0.upgrade()) else { return };
+    if main.read(cx).me.is_none() {
+        return;
+    }
+    handle
+        .update(cx, |_, window, cx| main.update(cx, |this, cx| this.open_settings(crate::settings::Page::VoiceVideo, window, cx)))
+        .ok();
 }
 
 fn show(hwnd: HWND) {

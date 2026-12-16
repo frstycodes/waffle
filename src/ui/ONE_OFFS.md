@@ -21,6 +21,12 @@ _Spacing: gpui's scale (gap_2, p_1p5, mt_3 … see ui/tokens.rs). Sizes: a ui to
 - `src/settings/profiles.rs` — the slide-in distance is computed from the animation progress
 - `src/ui/rolling_number.rs` — the smear's trail, computed from the digit's speed
 
+## raw-color
+
+_Colour: a palette:: role (palette::text, palette::surface(Level::..), palette::accent …)._
+
+- `src/thumbbar.rs` — a Win32 icon is drawn outside gpui, so the palette's graphite is written as BGRA bytes
+
 ## raw-floating
 
 _Floating surface: ui::Popover::floating / ui::Popover::floating_at. They occlude, so nothing under them takes the pointer._
@@ -869,6 +875,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/call/previews.rs` — a one-shot colour fetch holding a WeakEntity; it ends when the response lands
 - `src/call/previews.rs` — a one-shot fetch holding a WeakEntity; it ends when the response lands or the update fails
 - `src/call/previews.rs` — the preview loop holds a WeakEntity and returns when the generation changes or the share ends
+- `src/call_controls.rs` — observes the main Waffle entity and ends when it is dropped
 - `src/call_previews.rs` — ends after its one timer fires, holding a WeakEntity
 - `src/call_previews.rs` — ends after its one timer fires, holding a WeakEntity
 - `src/channel_menu.rs` — ends when Discord answers the request, and holds only a WeakEntity.
@@ -1107,6 +1114,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/system_message.rs` — ends when the greet request answers, or at once if the app is gone
 - `src/text_file.rs` — ends when the fetch finishes, or at once if the app is gone
 - `src/text_file.rs` — ends when the fetch finishes, or at once if the app is gone
+- `src/thumbbar.rs` — reads thumbnail clicks for the life of the process; the sender lives with the window's subclass.
 - `src/toast.rs` — ends after the one timer, and holds only a WeakEntity.
 - `src/toast.rs` — ends after the one timer, and holds only a WeakEntity.
 - `src/tray.rs` — an app-quit subscription, with no view to drop; it lives as long as the process.

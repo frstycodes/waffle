@@ -156,6 +156,8 @@ windows-capture = "2.0"
 wasapi = "0.27"
 # Close-to-tray: the tray icon and its menu.
 tray-icon = "0.26"
+# Rasterizes the taskbar thumbnail buttons' glyphs; gpui already builds it.
+resvg = "0.46"
 raw-window-handle = "0.6"
 windows = { version = "0.62", features = [
     "Wdk_System_SystemServices",

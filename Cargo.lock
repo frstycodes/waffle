@@ -13305,6 +13305,7 @@ dependencies = [
  "raw-window-handle",
  "regex",
  "reqwest 0.12.28",
+ "resvg 0.46.0",
  "rodio",
  "rsa",
  "rtcp",

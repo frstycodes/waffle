@@ -222,6 +222,8 @@ impl SettingsView {
 impl Waffle {
     pub(crate) fn open_settings(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.settings = Some(SettingsView::new(page));
+        // Open at login may have been switched off in the OS since launch.
+        crate::autostart::sync(&mut self.prefs);
         self.load_page(page, cx);
         self.settings_search.update(cx, |state, cx| state.set_value("", window, cx));
         // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
