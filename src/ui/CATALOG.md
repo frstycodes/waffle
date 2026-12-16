@@ -356,6 +356,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `palette::media_badge` — A call's media badge on the rail while not connected: dark under white ink in both themes, as Discord draws it.
 - `palette::window_close_hover` — Windows 11's caption red, not the app's danger tone: Close should look like every other window's.
 - `palette::sync`
+- `palette::theme_override` — Debug builds' `WAFFLE_THEME` (demo scenes, screenshots): a fixed look, dark or not, whatever the pref says.
 - `palette::apply`
 - `palette::accent`
 - `palette::logo`

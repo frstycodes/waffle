@@ -83,7 +83,8 @@ pub fn sync_sidebar_material(window: &mut gpui_kit::Window, width: f32, dark: bo
     ACTIVE.set(on);
     // `width` is in layout units; AppKit's sidebar is sized in window points, which zoom scales.
     // Sync with OS leaves the window's appearance to the system: pinned, AppKit stops reporting the system's changes.
-    let pinned = (prefs.theme != crate::settings::ThemePref::System).then_some(dark);
+    let follows_os = prefs.theme == crate::settings::ThemePref::System && crate::palette::theme_override().is_none();
+    let pinned = (!follows_os).then_some(dark);
     apply(window, if on { backdrop } else { Backdrop::None }, width * window.zoom(), dark, pinned);
 }
 
