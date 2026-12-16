@@ -47,7 +47,8 @@ pub fn toast_text(id: impl Into<ElementId>, text: impl Into<SharedString>, cx: &
         .line_height(LINE_SM)
         .font_weight(FontWeight::NORMAL)
         .text_color(palette::strong(cx))
-        .child(text.into())
+        // A bare text child keeps its one-line width and spills past `max_w_96`; a shrinkable box wraps it.
+        .child(div().flex_1().min_w_0().child(text.into()))
         .with_animation(id, Animation::new(Duration::from_millis(240)).with_easing(|t| motion::ease_out().sample(t)), |toast, t| toast.translate_y(px(8. * (1. - t))).scale(0.97 + 0.03 * t).opacity(t))
         .into_any_element()
 }
