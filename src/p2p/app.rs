@@ -45,6 +45,21 @@ pub fn is_share_text(content: &str) -> bool {
     content.contains(LINK_PREFIX) && content.contains(SHARED_WITH)
 }
 
+/// A share message whose card replaces its text: one its own sender posted. A link naming someone else as the
+/// sender keeps its text and gets no card.
+pub fn is_share_message(message: &Message) -> bool {
+    is_share_text(&message.content) && !posted_links(message).is_empty()
+}
+
+// The links in `message` that its author posted as their own. Discord vouches for the author; the link's
+// `sender_id` is whatever the poster wrote, so one that doesn't match is someone passing off a file as another's.
+fn posted_links(message: &Message) -> Vec<Manifest> {
+    if !message.content.contains(LINK_PREFIX) {
+        return Vec::new();
+    }
+    Manifest::find_all(&message.content).into_iter().filter(|m| m.sender_id == message.author.id).collect()
+}
+
 pub fn is_share_url(url: &str) -> bool {
     url.starts_with(LINK_PREFIX.trim_end_matches("#v1."))
 }
@@ -52,11 +67,8 @@ pub fn is_share_url(url: &str) -> bool {
 /// A card for every Waffle P2P link in `message`. A link first drawn here may start downloading on its own,
 /// per the auto-download settings.
 pub fn cards(message: &Message, waffle: WeakEntity<Waffle>, cx: &mut App) -> Vec<AnyElement> {
-    if !message.content.contains(LINK_PREFIX) {
-        return Vec::new();
-    }
     // lint-allow(render-work): a few hundred bytes of base64 per link, only in messages that carry one
-    Manifest::find_all(&message.content)
+    posted_links(message)
         .into_iter()
         .map(|manifest| {
             let transfer = transfer::transfer_for(&manifest, &message.channel_id, waffle.clone(), cx);
@@ -83,7 +95,7 @@ fn toggle(set: &mut std::collections::BTreeSet<String>, id: &str) {
 }
 
 const CONSENT_TITLE: &str = "Share with Waffle P2P?";
-const CONSENT_BODY: &str = "Files too big to upload go straight from your computer to the people who download them, and back from theirs. Everyone in a transfer can see your IP address, the way you can see theirs. Files travel encrypted, and only people who can see the message can open them.";
+const CONSENT_BODY: &str = "Files too big to upload go straight from your computer to the people who download them, and back from theirs. Everyone in a transfer can see your IP address, the way you can see theirs. Files travel encrypted, and the message holds the key: anyone who gets the link can open them, so post it only where you'd post the file.";
 
 impl Waffle {
     // Runs `then` once the user has accepted the explainer: at once if they already have.
@@ -164,7 +176,8 @@ impl Waffle {
         let Some(me) = self.me.as_ref().map(|m| m.id.clone()) else { return };
         let manifest = &transfer.read(cx).manifest;
         // GAP: metered networks don't pause it yet; Waffle doesn't read the OS's "expensive network" flag.
-        if !p2p.consented || manifest.sender_id == me || !p2p.auto.wants(&manifest.sender_id, channel, manifest.size, false) {
+        // Programs and installers always wait for a click, whoever sent them.
+        if !p2p.consented || manifest.sender_id == me || super::disk::is_executable(&manifest.name) || !p2p.auto.wants(&manifest.sender_id, channel, manifest.size, false) {
             return;
         }
         let limit = p2p.cache_limit();
@@ -188,6 +201,20 @@ impl Waffle {
             },
             cx,
         );
+    }
+
+    /// A message was deleted: if it was your own Waffle P2P post, its files stop being shared, so the link goes dead
+    /// with the message. GAP: a post deleted from another device while its channel isn't loaded here isn't seen,
+    /// and keeps sharing until stopped from its card or Clear Cache.
+    pub(crate) fn message_deleted(&mut self, channel_id: &str, id: &str, cx: &mut Context<Self>) {
+        let me = self.me.as_ref().map(|m| m.id.clone());
+        let mine = self.message_mut(channel_id, id).filter(|m| me.as_ref() == Some(&m.author.id)).map(|m| posted_links(m)).unwrap_or_default();
+        for manifest in mine {
+            if let Some(transfer) = transfer::existing(&manifest, cx).filter(|t| t.read(cx).is_sender()) {
+                transfer.update(cx, |t, cx| t.stop_contributing(cx));
+            }
+        }
+        self.remove_message(channel_id, id);
     }
 
     pub(crate) fn p2p_restore(&mut self, cx: &mut Context<Self>) {

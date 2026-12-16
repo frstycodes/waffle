@@ -56,6 +56,7 @@ pub struct Hello {
 
 impl Hello {
     pub async fn write(&self, out: &mut SendStream) -> anyhow::Result<()> {
+        anyhow::ensure!(self.user_id.len() <= MAX_USER_ID, "user id too long");
         let mut buf = Vec::with_capacity(70 + self.have.len() / 8);
         buf.extend_from_slice(&self.root);
         buf.extend_from_slice(&self.proof);
@@ -72,10 +73,13 @@ impl Hello {
         Ok(())
     }
 
-    /// `count` is the file's piece count when the reader already knows it (the dialer), checked against the claim.
-    pub async fn read(input: &mut RecvStream, count: Option<u32>) -> anyhow::Result<Self> {
+    /// `count_of` gives the piece count of the file `root` names on this side, or None when it isn't shared here.
+    /// The peer's bitfield is read only once its length is known to match, so a stranger can't make this side
+    /// allocate for a file it made up.
+    pub async fn read(input: &mut RecvStream, count_of: impl FnOnce(&[u8; 32]) -> Option<u32>) -> anyhow::Result<Self> {
         let mut root = [0u8; 32];
         input.read_exact(&mut root).await?;
+        let count = count_of(&root).ok_or_else(|| anyhow::anyhow!("asked for a file this side doesn't share"))?;
         let mut proof = [0u8; 32];
         input.read_exact(&mut proof).await?;
         let mut len = [0u8; 1];
@@ -84,7 +88,7 @@ impl Hello {
         let mut user_id = vec![0u8; len[0] as usize];
         input.read_exact(&mut user_id).await?;
         let pieces = read_u32(input).await?;
-        anyhow::ensure!(count.is_none_or(|c| c == pieces), "piece count differs");
+        anyhow::ensure!(pieces == count, "piece count differs");
         let mut bits = vec![0u8; (pieces as usize).div_ceil(8)];
         input.read_exact(&mut bits).await?;
         let have = (0..pieces as usize).map(|i| bits[i / 8] >> (i % 8) & 1 == 1).collect();

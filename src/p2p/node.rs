@@ -22,6 +22,18 @@ use super::{
 const PIPELINE: usize = 16;
 // The piece list is 32 bytes a piece; this caps it at a 140 GB file.
 const MAX_HASHES: usize = 64 << 20;
+// A peer gets this long to dial in and prove the key before it's dropped.
+const HANDSHAKE: std::time::Duration = std::time::Duration::from_secs(10);
+// Handshakes in progress at once; more wait their turn, so a flood of dialers can't pile up.
+const HANDSHAKES: usize = 32;
+// Upload pace while this side is in a call: about 2 Mbit/s, so sharing can't crowd out the call's own audio and video.
+const CALL_UPLOAD: f64 = 256. * 1024.;
+/// Set while in a voice or video call; uploads slow to `CALL_UPLOAD` across every share.
+pub static IN_CALL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+// When the next paced upload may start.
+static NEXT_SEND: Mutex<Option<tokio::time::Instant>> = Mutex::new(None);
+// Peers per file. Past this, a peer naming more isn't dialed and a newcomer is turned away.
+const MAX_PEERS: usize = 48;
 
 /// Where the endpoint looks for and is found by peers.
 pub enum Reach {
@@ -77,7 +89,7 @@ impl Node {
         self.shares.lock().unwrap_or_else(|p| p.into_inner()).get(root).cloned()
     }
 
-    #[cfg(test)]
+    /// Unbinds the endpoint: no one reaches this node again, and its accept loop ends.
     pub async fn close(&self) {
         self.endpoint.close().await;
     }
@@ -96,11 +108,12 @@ impl Node {
     /// peer doesn't prove it holds the key.
     pub async fn connect(self: &Arc<Self>, share: &Arc<Share>, to: EndpointId) -> anyhow::Result<Vec<EndpointId>> {
         anyhow::ensure!(to != self.id() && !share.connected_to(to), "already connected");
+        anyhow::ensure!(share.peer_count() < MAX_PEERS, "enough peers");
         let conn = self.endpoint.connect(to, ALPN).await?;
         let (mut send, mut recv) = conn.open_bi().await?;
         let hello = Hello { root: share.root, proof: wire::proof(&conn, &share.key, Side::Dialer)?, user_id: self.user_id.clone(), have: share.have(), known: share.known() };
         hello.write(&mut send).await?;
-        let theirs = Hello::read(&mut recv, Some(share.count)).await?;
+        let theirs = Hello::read(&mut recv, |_| Some(share.count)).await?;
         if theirs.root != share.root || !wire::proof_holds(&conn, &share.key, Side::Listener, &theirs.proof) {
             conn.close(1u32.into(), b"no key");
             anyhow::bail!("the peer couldn't prove it has this file's key");
@@ -110,30 +123,45 @@ impl Node {
         Ok(named)
     }
 
-    async fn answer(self: Arc<Self>, conn: Connection) -> anyhow::Result<()> {
-        let (mut send, mut recv) = conn.accept_bi().await?;
-        let theirs = Hello::read(&mut recv, None).await?;
-        let Some(share) = self.share(&theirs.root) else {
-            conn.close(2u32.into(), b"unknown file");
-            anyhow::bail!("asked for a file this side doesn't share");
-        };
-        if theirs.have.len() != share.count as usize || !wire::proof_holds(&conn, &share.key, Side::Dialer, &theirs.proof) {
+    async fn answer(self: Arc<Self>, conn: Connection, turn: tokio::sync::OwnedSemaphorePermit) -> anyhow::Result<()> {
+        let greeted = tokio::time::timeout(HANDSHAKE, self.greet(&conn)).await;
+        drop(turn);
+        let Ok(Ok((share, send, recv, theirs))) = greeted else {
             conn.close(1u32.into(), b"no key");
-            anyhow::bail!("the peer couldn't prove it has this file's key");
-        }
-        let hello = Hello { root: share.root, proof: wire::proof(&conn, &share.key, Side::Listener)?, user_id: self.user_id.clone(), have: share.have(), known: share.known() };
-        hello.write(&mut send).await?;
+            anyhow::bail!("the peer didn't prove it has the file's key in time");
+        };
         session(share, conn, send, recv, theirs).await;
         Ok(())
+    }
+
+    // The listener's half of the handshake: their hello, checked, then ours.
+    async fn greet(&self, conn: &Connection) -> anyhow::Result<(Arc<Share>, SendStream, RecvStream, Hello)> {
+        let (mut send, mut recv) = conn.accept_bi().await?;
+        let mut asked = None;
+        let theirs = Hello::read(&mut recv, |root| {
+            asked = self.share(root);
+            asked.as_ref().map(|s| s.count)
+        })
+        .await?;
+        let share = asked.ok_or_else(|| anyhow::anyhow!("asked for a file this side doesn't share"))?;
+        anyhow::ensure!(wire::proof_holds(conn, &share.key, Side::Dialer, &theirs.proof), "the peer couldn't prove it has this file's key");
+        anyhow::ensure!(share.peer_count() < MAX_PEERS, "enough peers");
+        let hello = Hello { root: share.root, proof: wire::proof(conn, &share.key, Side::Listener)?, user_id: self.user_id.clone(), have: share.have(), known: share.known() };
+        hello.write(&mut send).await?;
+        Ok((share, send, recv, theirs))
     }
 }
 
 async fn accept_loop(node: Weak<Node>, endpoint: Endpoint) {
+    let handshakes = Arc::new(tokio::sync::Semaphore::new(HANDSHAKES));
     while let Some(incoming) = endpoint.accept().await {
         let Some(node) = node.upgrade() else { return };
+        let Ok(turn) = handshakes.clone().acquire_owned().await else { return };
         tokio::spawn(async move {
-            if let Ok(conn) = incoming.await {
-                let _ = node.answer(conn).await;
+            // The turn covers the dial-in and the handshake; `answer` drops it once the peer is trusted.
+            let conn = tokio::time::timeout(HANDSHAKE, incoming).await;
+            if let Ok(Ok(conn)) = conn {
+                let _ = node.answer(conn, turn).await;
             }
         });
     }
@@ -152,7 +180,7 @@ async fn session(share: Arc<Share>, conn: Connection, send: SendStream, recv: Re
         futures::future::join_all((0..PIPELINE).map(|_| fetch_pieces(&share, &conn, peer))).await;
     };
     tokio::select! {
-        _ = tell_haves(send, haves) => {}
+        _ = tell_haves(&share, send, haves) => {}
         _ = hear_haves(&share, peer, recv) => {}
         _ = serve(&share, &conn) => {}
         _ = share.stopped() => {}
@@ -161,15 +189,16 @@ async fn session(share: Arc<Share>, conn: Connection, send: SendStream, recv: Re
     share.remove_peer(peer);
 }
 
-async fn tell_haves(mut send: SendStream, mut haves: tokio::sync::broadcast::Receiver<u32>) {
+async fn tell_haves(share: &Share, mut send: SendStream, mut haves: tokio::sync::broadcast::Receiver<u32>) {
     loop {
-        let index = match haves.recv().await {
-            Ok(i) => i,
-            // GAP: a peer that fell more than 256 pieces behind misses those announcements until it reconnects.
-            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+        let indices = match haves.recv().await {
+            Ok(i) => vec![i],
+            // Too far behind to know which announcements were missed: announce everything this side has.
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => share.have().iter().enumerate().filter(|(_, h)| **h).map(|(i, _)| i as u32).collect(),
             Err(_) => return,
         };
-        if send.write_all(&index.to_le_bytes()).await.is_err() {
+        let bytes: Vec<u8> = indices.iter().flat_map(|i| i.to_le_bytes()).collect();
+        if send.write_all(&bytes).await.is_err() {
             return;
         }
     }
@@ -189,10 +218,25 @@ async fn serve(share: &Share, conn: &Connection) {
             Request::Piece(i) => share.sealed(i),
         };
         if let Some(bytes) = answer {
+            pace(bytes.len()).await;
             let _ = send.write_all(&bytes).await;
         }
         let _ = send.finish();
     }
+}
+
+// Waits its turn under the in-call pace; free when not in a call.
+async fn pace(bytes: usize) {
+    if !IN_CALL.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    let start = {
+        let mut next = NEXT_SEND.lock().unwrap_or_else(|p| p.into_inner());
+        let start = next.map_or_else(tokio::time::Instant::now, |n| n.max(tokio::time::Instant::now()));
+        *next = Some(start + std::time::Duration::from_secs_f64(bytes as f64 / CALL_UPLOAD));
+        start
+    };
+    tokio::time::sleep_until(start).await;
 }
 
 async fn ask(conn: &Connection, request: Request, limit: usize) -> anyhow::Result<Vec<u8>> {
@@ -227,7 +271,8 @@ async fn fetch_pieces(share: &Share, conn: &Connection, peer: PeerKey) {
         match got {
             Ok(sealed) if !sealed.is_empty() => {
                 if share.store(peer, index, &sealed).is_err() {
-                    // A wrong piece from this peer: stop asking it.
+                    // A wrong piece: this peer is broken or lying, so the whole connection goes.
+                    conn.close(3u32.into(), b"bad piece");
                     return;
                 }
             }
@@ -285,7 +330,7 @@ mod tests {
     }
 
     fn fetcher(node: &Node, seed: &Share, key: [u8; 32], dir: &Scratch, name: &str) -> Arc<Share> {
-        let share = Share::join(seed.root, key, seed.size, seed.sender.clone(), &dir.0.join(format!("{name}.bin"))).unwrap();
+        let share = Share::join(seed.root, key, seed.size, seed.sender.clone(), &dir.0.join(format!("{name}.bin")), false).unwrap();
         node.add(share.clone());
         share
     }
@@ -324,6 +369,27 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert!(seed.peers().is_empty());
         assert!(guess.have().iter().all(|h| !h));
+    }
+
+    // A stranger who names a real file and claims four billion pieces is turned away before anything is allocated
+    // for them, and the sender keeps serving.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_made_up_piece_count_is_refused_before_it_costs_anything() {
+        let (dir, _, lookup, kiwi, seed) = sender(1).await;
+        let stranger = Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Disabled).bind_addr("127.0.0.1:0").unwrap().address_lookup(lookup.clone()).bind().await.unwrap();
+        let conn = within(stranger.connect(kiwi.id(), ALPN)).await.unwrap();
+        let (mut send, mut recv) = conn.open_bi().await.unwrap();
+        let mut hello = seed.root.to_vec();
+        hello.extend_from_slice(&[0; 32]);
+        hello.push(0);
+        hello.extend_from_slice(&u32::MAX.to_le_bytes());
+        send.write_all(&hello).await.unwrap();
+        assert!(within(recv.read_to_end(1024)).await.is_err(), "the sender hangs up");
+
+        let wren = node("wren", &lookup).await;
+        let get = fetcher(&wren, &seed, KEY, &dir, "wren");
+        within(wren.join(&get, kiwi.id())).await.unwrap();
+        within(get.wait_complete()).await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -432,7 +498,7 @@ mod tests {
         assert!(had > 0);
 
         // The app restarts: a new share over the same file.
-        let again = Share::join(seed.root, KEY, seed.size, seed.sender.clone(), &dir.0.join("wren.bin")).unwrap();
+        let again = Share::join(seed.root, KEY, seed.size, seed.sender.clone(), &dir.0.join("wren.bin"), false).unwrap();
         assert_eq!(again.have().iter().filter(|h| **h).count(), had);
         assert!(again.hashes().is_some());
         let wren = node("wren", &lookup).await;
