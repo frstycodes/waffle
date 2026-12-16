@@ -2,9 +2,12 @@
 use super::*;
 use crate::palette;
 
-// The main view as a card on the app's chrome (the sidebar's fill, or the window's glass): squircled on top, running to the window's foot, set off by a soft shadow.
+// The main view as a card on the app's chrome (the sidebar's fill, or the window's glass): squircled on top, running to the window's foot, set off by a faint hairline.
 // Keywords: main frame, inset, page card, content frame, main view, rounded page, chrome, spotify, shadcn
 pub struct SidebarInset;
+
+// Between the control radius and the surface one: 20 read too round on a frame this large, 14 too tight.
+const FRAME_RADIUS: f32 = 17.;
 
 // The chrome between the frame and the window's right edge while no side rail is open.
 const EDGE_MARGIN: f32 = 8.;
@@ -12,14 +15,17 @@ const EDGE_MARGIN: f32 = 8.;
 impl SidebarInset {
     // A column that fills the room it's given; the page's content goes inside, its header stays above on the chrome.
     pub fn new(cx: &App) -> Div {
-        let drop = palette::shade(cx).opacity(if dark(cx) { 0.32 } else { 0.07 });
-        edge(super::col().relative().flex_1().min_w_0().min_h_0(), top(RADIUS_LG))
+        edge(super::col().relative().flex_1().min_w_0().min_h_0(), top(FRAME_RADIUS))
             // The feed clips to its own rectangle; this clips what scrolls past the squircled corners.
             .overflow_hidden()
             .bg(palette::surface(palette::Level::Page, cx))
-            .shadow(vec![shadow(drop, 0., 0., 18., 0., false)])
+            // Half the usual divider: just enough to find the edge where the page meets a chrome of near its shade.
+            .border_t_1()
+            .border_l_1()
+            .border_r_1()
+            .border_color(palette::line(cx).opacity(0.5))
             // A dragged column edge beside it lights its side, round the top corner.
-            .children(EdgeLight::frame(RADIUS_LG, cx))
+            .children(EdgeLight::frame(FRAME_RADIUS, cx))
     }
 
     // The inset with the side rail beside it when one is open; with none, the chrome keeps a margin at the
