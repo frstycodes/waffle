@@ -10,8 +10,13 @@ const PINS_OVERDRAW: f32 = 500.;
 
 impl Waffle {
     pub(crate) fn new(window: &mut Window, splash: Option<gpui_kit::WindowHandle<splash::Splash>>, cx: &mut Context<Self>) -> Self {
+        cx.observe_window_appearance(window, |_, window, cx| {
+            palette::sync(window, cx);
+            // lint-allow(global-notify): a new light or dark look repaints every column, and the cached ones replay their old colours until notified
+            cx.notify();
+        })
         // lint-allow(detached-task): the appearance observer ends with the window
-        cx.observe_window_appearance(window, |_, window, cx| palette::sync(window, cx)).detach();
+        .detach();
         cx.observe_window_visibility(window, |this: &mut Self, visibility, _, _| {
             this.window_hidden_since = match visibility.is_visible() {
                 true => None,
