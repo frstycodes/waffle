@@ -9,7 +9,14 @@ use super::{
     manifest::{LINK_PREFIX, Manifest},
     transfer::{self, Phase, Transfer},
 };
-use crate::{Waffle, attachments::PendingFile, chat::format_size, discord::Message, icons::Glyph, menu::item};
+use crate::{
+    Waffle,
+    attachments::PendingFile,
+    chat::format_size,
+    discord::Message,
+    icons::Glyph,
+    menu::{Entry, item, label},
+};
 
 pub const CACHE_SIZES_GB: [u64; 5] = [5, 10, 20, 50, 100];
 const SHARED_WITH: &str = "shared with Waffle P2P";
@@ -58,6 +65,21 @@ fn posted_links(message: &Message) -> Vec<Manifest> {
         return Vec::new();
     }
     Manifest::find_all(&message.content).into_iter().filter(|m| m.sender_id == message.author.id).collect()
+}
+
+/// A share message as the rest of the app shows it (reply previews, notifications, search): its files' names and
+/// sizes, never the link. None for any other message.
+pub fn summary(message: &Message) -> Option<String> {
+    if !is_share_message(message) {
+        return None;
+    }
+    let files: Vec<String> = posted_links(message).iter().map(|m| format!("{} ({})", m.name, format_size(m.size))).collect();
+    Some(files.join(", "))
+}
+
+/// The Waffle P2P link a share message carries, for Copy Waffle P2P Link.
+pub fn share_link(message: &Message) -> Option<String> {
+    posted_links(message).first().map(Manifest::link)
 }
 
 pub fn is_share_url(url: &str) -> bool {
@@ -141,6 +163,9 @@ impl Waffle {
     /// The card's menu: auto-download for whoever posted it and, in a group DM, for the group. Named, so it
     /// reads as a setting for them, not for this one file.
     pub(crate) fn p2p_card_menu(&mut self, transfer: Entity<Transfer>, at: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut Context<Self>) {
+        if transfer.read(cx).is_sender() {
+            return self.p2p_own_menu(transfer, at, cx);
+        }
         let t = transfer.read(cx);
         let (sender, who, channel) = (t.manifest.sender_id.clone(), t.sender_name.clone(), t.channel.clone());
         let group = self.dms.iter().any(|c| c.id == channel && c.raw_type == 3);
@@ -171,6 +196,33 @@ impl Waffle {
         self.set_menu_width(CARD_MENU_WIDTH);
     }
 
+    // Your own share's menu: how long it stays shared, its link, and the original file.
+    fn p2p_own_menu(&mut self, transfer: Entity<Transfer>, at: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut Context<Self>) {
+        let t = transfer.read(cx);
+        let (place, who, link, source) = (t.place, t.who.clone(), t.manifest.link(), t.own.source.clone());
+        self.open_live_menu(
+            at,
+            move |_, cx| {
+                let keep = transfer.read(cx).own.keep;
+                let mut out = vec![label("Keep sharing")];
+                out.extend(place.choices().iter().map(|&choice| {
+                    let transfer = transfer.clone();
+                    item(choice.label(place, &who), move |_, _, cx| transfer.update(cx, |t, cx| t.set_keep(choice, cx))).radio(keep == choice).entry()
+                }));
+                out.push(Entry::Separator);
+                let link = link.clone();
+                out.push(item("Copy Waffle P2P Link", move |this, _, cx| this.copy_text(link.clone(), cx)).icon(Glyph::Copy).entry());
+                if let Some(source) = source.clone() {
+                    out.push(item("Show Original", move |_, _, cx| cx.reveal_path(&source)).icon(Glyph::Folder).entry());
+                }
+                out.extend([Entry::Separator, label("Shares only while Waffle is open")]);
+                out
+            },
+            cx,
+        );
+        self.set_menu_width(CARD_MENU_WIDTH);
+    }
+
     fn p2p_auto_download(&mut self, transfer: Entity<Transfer>, channel: &str, cx: &mut Context<Self>) {
         let p2p = &self.prefs.p2p;
         let Some(me) = self.me.as_ref().map(|m| m.id.clone()) else { return };
@@ -194,7 +246,7 @@ impl Waffle {
                 for file in &files {
                     let (waffle, channel, me) = (cx.entity().downgrade(), channel.clone(), me.clone());
                     let post = waffle.clone();
-                    transfer::send(file.path.clone(), me.id.clone(), waffle, move |manifest, cx| {
+                    transfer::send(file.path.clone(), me.id.clone(), channel.id.clone(), waffle, move |manifest, cx| {
                         post.update(cx, |this, cx| this.send_text(channel, me, share_text(&manifest), None, false, Default::default(), cx)).ok();
                     }, cx);
                 }
@@ -236,5 +288,16 @@ mod tests {
         assert_eq!(Manifest::find_all(&text), vec![manifest]);
         assert!(!is_share_text("look https://waffle.frsty.dev/p2p"));
         assert!(is_share_url("https://waffle.frsty.dev/p2p#v1.abc"));
+    }
+
+    #[test]
+    fn a_share_reads_as_its_files_everywhere_else() {
+        let manifest = Manifest { name: "holiday-photos.zip".into(), size: 1 << 30, mime: "application/zip".into(), root: [1; 32], key: [2; 32], sender_id: "7".into(), sender_node: [3; 32], video: None };
+        let author = crate::discord::User { id: "7".into(), ..Default::default() };
+        let mut message = Message { content: share_text(&manifest), author, ..Default::default() };
+        assert_eq!(summary(&message).as_deref(), Some("holiday-photos.zip (1.0 GB)"));
+        assert_eq!(share_link(&message), Some(manifest.link()));
+        message.author.id = "8".into();
+        assert_eq!(summary(&message), None, "a link passed off as someone else's is just text");
     }
 }

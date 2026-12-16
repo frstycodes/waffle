@@ -51,6 +51,9 @@ struct State {
     playhead: Option<u32>,
     peers: HashMap<PeerKey, Peer>,
     next_peer: PeerKey,
+    // Everyone but the sender seen with the whole file, kept after they leave: the sender's "they have it".
+    // lint-allow(unbounded-growth): one user id per person who finished this one file, a few dozen at most
+    finished: BTreeSet<String>,
 }
 
 pub struct Peer {
@@ -67,6 +70,8 @@ pub struct PeerSummary {
     pub user_id: String,
     pub is_sender: bool,
     pub pieces_from: u32,
+    // How many pieces they have, for the sender's "Wren is downloading · 41%".
+    pub pieces: u32,
 }
 
 impl Share {
@@ -189,6 +194,9 @@ impl Share {
             let now = state.available[i] + 1;
             state.set_available(i, now);
         }
+        if !is_sender && have.iter().all(|h| *h) {
+            state.finished.insert(user_id.clone());
+        }
         let key = state.next_peer;
         state.next_peer += 1;
         state.peers.insert(key, Peer { id, user_id, is_sender, have, pieces_from: 0 });
@@ -216,6 +224,9 @@ impl Share {
         *had = true;
         let now = state.available[index as usize] + 1;
         state.set_available(index as usize, now);
+        if let Some(done) = state.peers.get(&peer).filter(|p| !p.is_sender && p.have.iter().all(|h| *h)).map(|p| p.user_id.clone()) {
+            state.finished.insert(done);
+        }
         drop(state);
         self.changed.notify_waiters();
     }
@@ -224,13 +235,18 @@ impl Share {
         self.state().peers.values().any(|p| p.id == id)
     }
 
+    /// Everyone but the sender who has had the whole file since it was opened.
+    pub fn finished(&self) -> BTreeSet<String> {
+        self.state().finished.clone()
+    }
+
     /// Peers to name to a newcomer.
     pub fn known(&self) -> Vec<EndpointId> {
         self.state().peers.values().map(|p| p.id).collect()
     }
 
     pub fn peers(&self) -> Vec<PeerSummary> {
-        self.state().peers.values().map(|p| PeerSummary { user_id: p.user_id.clone(), is_sender: p.is_sender, pieces_from: p.pieces_from }).collect()
+        self.state().peers.values().map(|p| PeerSummary { user_id: p.user_id.clone(), is_sender: p.is_sender, pieces_from: p.pieces_from, pieces: p.have.iter().filter(|h| **h).count() as u32 }).collect()
     }
 
     /// The next piece to ask `peer` for, marked in flight. None when it has nothing this side still needs.

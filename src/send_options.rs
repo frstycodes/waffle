@@ -182,7 +182,8 @@ impl Waffle {
         }
         let name = self.member_name(&message.author, cx);
         let names = |id: &str| message.mentions.iter().find(|u| u.id == id).map(|u| self.member_name(u, cx));
-        speak(utterance(&name, &message.content, names));
+        let text = crate::p2p::app::summary(message).map_or_else(|| message.content.clone(), |summary| format!("shared {summary}"));
+        speak(utterance(&name, &text, names));
     }
 }
 

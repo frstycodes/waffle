@@ -219,6 +219,7 @@ pub(crate) fn card_hit(message: &Message, ctx: &Rc<RowContext>, actions: impl In
 fn hit_parts(message: &Message, ctx: &Rc<RowContext>, cx: &mut App) -> Vec<AnyElement> {
     let mut parts: Vec<AnyElement> = Vec::new();
     parts.extend(content(message, ctx, cx));
+    parts.extend(crate::p2p::app::summary(message).map(|summary| ui::row().flex_none().gap_1().child(Icon::new(Glyph::P2p).size(ui::ICON_MD)).child(ui::line(summary)).into_any_element()));
     parts.extend(message.forward.as_ref().map(|original| forward_quote(original, ctx, cx).into_any_element()));
     parts.extend(hit_media(message, ctx, cx).map(|m| div().flex_none().child(m).into_any_element()));
     parts.extend(message.embeds.iter().enumerate().map(|(i, e)| embed_card(e, None, message.reply_to.as_deref(), format!("hit-embed-{}-{i}", message.id), ctx, cx).into_any_element()));

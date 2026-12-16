@@ -57,8 +57,9 @@ pub(super) fn toast_frames(cx: &App) -> Vec<Frame> {
         .child(ui::Sonner::toast("toast", Glyph::Checkmark, palette::positive_ink(cx), "Invite link copied", None, cx))
         .child(ui::Sonner::toast("toast-detail", Glyph::Checkmark, palette::positive_ink(cx), "Invite link copied", Some("It expires in 7 days.".into()), cx))
         .child(ui::Sonner::toast_with("toast-action", Glyph::Checkmark, palette::positive_ink(cx), "Left Night Shift", None, Some(ui::Button::new("toast-undo").variant(ui::ButtonVariant::Link).size(ui::ButtonSize::Sm).child("Undo").into_any_element()), cx))
-        .child(ui::Sonner::text("ds-toast-text", "Copied link", cx));
-    vec![variant("Toast / Kind", "One line, rising in over 240ms from 8px lower; an action only when the thing can be undone.", content, cx)]
+        .child(ui::Sonner::text("ds-toast-text", "Copied link", cx))
+        .child(ui::Sonner::text("ds-toast-text-long", "Preparing iTerm2-3_5_14.zip for Waffle P2P. It posts once it's ready.", cx));
+    vec![variant("Toast / Kind", "Rising in over 240ms from 8px lower, long text wrapping inside; an action only when the thing can be undone.", content, cx)]
 }
 
 pub(super) fn callout_frames(cx: &App) -> Vec<Frame> {

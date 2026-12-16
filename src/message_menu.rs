@@ -88,7 +88,7 @@ impl Waffle {
             }).icon(Glyph::Clock).entry());
         }
         if cfg!(target_os = "macos") && !message.content.is_empty() {
-            let text = message.content.clone();
+            let text = crate::p2p::app::summary(message).map_or_else(|| message.content.clone(), |summary| format!("shared {summary}"));
             out.push(item("Speak Message", move |this, _, _| speak(&text, this.prefs.tts_rate)).icon(Glyph::Soundboard).entry());
         }
         out.push(Entry::Separator);
@@ -181,7 +181,7 @@ impl MessageAction {
             SendState::Sent => {}
         }
         match self {
-            Self::Edit => facts.mine && !message.is_voice(),
+            Self::Edit => facts.mine && !message.is_voice() && crate::p2p::app::summary(message).is_none(),
             Self::Reply | Self::React | Self::MarkUnread | Self::Save => true,
             Self::Forward => message.call.is_none(),
             Self::Thread => facts.threads && message.thread.is_none(),
@@ -266,6 +266,7 @@ impl Waffle {
         let label = match action {
             MessageAction::Pin if message.pinned => "Unpin Message",
             MessageAction::Save if self.saved_ids.contains(&message.id) => "Remove Bookmark",
+            MessageAction::CopyText if crate::p2p::app::summary(message).is_some() => "Copy Waffle P2P Link",
             _ => action.label(),
         };
         let m = message.clone();
@@ -282,7 +283,7 @@ impl Waffle {
             MessageAction::Forward => self.open_forward(m, window, cx),
             MessageAction::Thread => self.create_thread(m, window, cx),
             MessageAction::React => self.open_emoji_picker(EmojiTarget::Reaction(Box::new(m)), window, cx),
-            MessageAction::CopyText => self.copy_text(m.content, cx),
+            MessageAction::CopyText => self.copy_text(crate::p2p::app::share_link(&m).unwrap_or(m.content), cx),
             // Unpinning asks first, as Discord does; Shift skips it, from a key or a click.
             MessageAction::Pin if m.pinned && !quick && !window.modifiers().shift => {
                 self.confirm("Unpin Message", "You sure you want to remove this pinned message?", "Remove it please!", move |this, _, cx| this.toggle_pin(&m, cx), cx);
