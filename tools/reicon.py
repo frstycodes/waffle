@@ -81,6 +81,7 @@ MAP = [
     ("pause", "Voice", "Pause", "pause"),
     ("pause-circle", "Voice", "Paused", "pause-circle"),
     ("app-window", "Voice", "Window", "window"),
+    ("shapes", "Messages", "Apps", "shapes"),
     ("usb", "Voice", "Capture device", "usb"),
     ("game-controller", "Voice", "Game", "gamepad"),
     ("joystick", "Voice", "Playing", "gamepad2"),

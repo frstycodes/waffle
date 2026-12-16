@@ -37,7 +37,7 @@ impl Waffle {
             // XSmall gives the editor 0/4px padding of its own; with these, the design's 4/6.
             .child(self.composer_editor(strong, cx))
             .children(self.slowmode_timer(cx))
-            .child(ui::Button::new("composer-apps").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::AppWindow).tooltip_text("Apps").toggled(self.command_picker.is_open()).on_click(cx.listener(|this, _, window, cx| this.toggle_command_picker(window, cx))))
+            .child(ui::Button::new("composer-apps").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Apps).tooltip_text("Apps").toggled(self.command_picker.is_open()).on_click(cx.listener(|this, _, window, cx| this.toggle_command_picker(window, cx))))
             .children([(ComposerPicker::Gifs, "composer-gif", Glyph::Gif, "Open GIF picker"), (ComposerPicker::Stickers, "composer-sticker", Glyph::Sticker, "Open sticker picker"), (ComposerPicker::Emoji, "composer-emoji", Glyph::Emoji, "Select Emoji")].map(|(picker, id, glyph, label)| {
                 ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(label).toggled(open_picker == Some(picker)).on_click(cx.listener(move |this, _, window, cx| this.show_composer_picker(picker, window, cx)))
             }))

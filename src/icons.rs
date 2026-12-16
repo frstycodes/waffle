@@ -13,7 +13,7 @@ pub const NEW_STICKER_WORD: &str = "shapes/new-sticker-word.svg";
 // Reicon (MIT, github.com/dqev/reicon) in its filled weight, like Discord's chrome, plus Waffle's own glyphs
 // (muted, deafened, camera off, GIF...), all written to assets/icons/reicon/ by tools/reicon.py, which also
 // keeps these paths in step with its map (design/icons.html). Order matches `Glyph`.
-const GLYPHS: [(&str, &[u8]); 173] = [
+const GLYPHS: [(&str, &[u8]); 174] = [
     ("icons/hashtag.svg", include_bytes!("../assets/icons/reicon/hashtag2.svg")),
     ("icons/hashtag-lock.svg", include_bytes!("../assets/icons/reicon/lock2.svg")),
     ("icons/volume-high.svg", include_bytes!("../assets/icons/reicon/volume-high.svg")),
@@ -193,6 +193,7 @@ const GLYPHS: [(&str, &[u8]); 173] = [
     ("icons/stream-settings.svg", include_bytes!("../assets/icons/reicon/gear-stream.svg")),
     ("icons/fire.svg", include_bytes!("../assets/icons/reicon/fire.svg")),
     ("icons/trophy.svg", include_bytes!("../assets/icons/reicon/cup-trophy.svg")),
+    ("icons/apps.svg", include_bytes!("../assets/icons/reicon/shapes.svg")),
     // Waffle's own, drawn to Reicon's filled 24 grid: the set Waffle carries has no scissors.
     ("icons/scissors.svg", include_bytes!("../assets/icons/scissors.svg")),
     // Waffle P2P's mark: two full comb cells and one with honey rising in it, a file arriving.
@@ -417,6 +418,7 @@ pub enum Glyph {
     StreamSettings,
     Fire,
     Trophy,
+    Apps,
     Scissors,
     P2p,
 }
