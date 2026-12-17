@@ -167,6 +167,7 @@ impl Waffle {
     pub(crate) fn end_call(&mut self, cx: &mut Context<Self>) -> bool {
         self.call_fullscreen = false;
         self.close_call_popout(cx);
+        self.close_feed_popouts(cx);
         self.camera_on_connect = false;
         self.stop_ringing_out();
         let Some(call) = self.call.take() else { return false };

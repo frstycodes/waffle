@@ -23,6 +23,8 @@ impl Waffle {
                 window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds::centered(None, gpui_kit::size(px(POPOUT_SIZE.0), px(POPOUT_SIZE.1)), cx))),
                 titlebar: Some(gpui_kit::TitlebarOptions { title: Some(title.into()), ..Default::default() }),
                 focus: true,
+                // Video keeps its frame rate while another app is in front.
+                inactive_frame_interval: None,
                 ..Default::default()
             };
             let opened = cx.open_window(options, |window, cx| {
@@ -50,6 +52,11 @@ impl Waffle {
         self.stage_ui.popout.is_some_and(|handle| handle.update(cx, |_, window, _| window.is_window_active()).unwrap_or(false))
     }
 
+    // Whether `window` is the popped-out stage's, which has no rail or channel list beside the stage.
+    pub(crate) fn is_call_popout(&self, window: &Window) -> bool {
+        self.stage_ui.popout == Some(window.window_handle())
+    }
+
     // Redraws the popped-out window alone, for stage state it draws (a hover, the chrome's fade).
     pub(crate) fn redraw_call_popout(&self, cx: &mut App) {
         if let Some(handle) = self.stage_ui.popout {
@@ -67,9 +74,9 @@ impl Waffle {
         self.redraw(Column::Main, cx);
     }
 
-    // What the popped-out window draws: the stage, and over it the menus and call popovers while it's in front.
+    // What the popped-out window draws: the stage and its chat, and over them the menus and call popovers while it's in front.
     fn render_popped_call(&mut self, in_front: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let stage = self.render_call(window, cx);
+        let stage = self.call_and_chat(window, cx);
         let layer: Vec<AnyElement> = match in_front {
             true => self.render_call_overlays(window, cx).into_iter().chain(self.render_menu(window, cx)).collect(),
             false => Vec::new(),
@@ -114,6 +121,6 @@ impl Render for CallPopout {
 }
 
 // Redraws the view `cx` builds whenever `source` notifies.
-fn redraw_with<V: 'static, S: 'static>(source: &Entity<S>, cx: &mut Context<V>) -> Subscription {
+pub(super) fn redraw_with<V: 'static, S: 'static>(source: &Entity<S>, cx: &mut Context<V>) -> Subscription {
     cx.observe(source, |_, _, cx| cx.notify())
 }

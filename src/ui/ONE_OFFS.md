@@ -696,6 +696,7 @@ _A function named like a component (a split, a joined pair of controls is ui::Bu
 
 - `src/audio_player.rs` — ui::pill is a label, not a player; this wraps a cached AudioPlayer entity and builds no design-system piece itself
 - `src/call.rs` — ui::Button with ButtonScope::Art needs an id, and its callers in sidebar.rs and call/tiles.rs add their own
+- `src/call/feed_popout.rs` — built on ui::Button through the stage's bare_button, the tile's own control
 - `src/call/header.rs` — ui::Button lacks a stage tone with a corner badge; this wraps it for the call header
 - `src/call/tiles.rs` — ui::Empty::new lacks a compact stage tile with a close action
 - `src/call/tiles.rs` — ui::Empty::new lacks a compact stage tile with a close action
@@ -1155,6 +1156,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/announcements.rs` — one entry per announcement channel you publish in, a few dozen at most
 - `src/announcements.rs` — one entry per server whose Integrations page was opened, a few dozen at most
 - `src/audio_player.rs` — one small player per audio attachment shown this session, a few hundred at most
+- `src/call/layouts.rs` — one per camera or stream in the call, removed as its window closes and cleared as the call ends
 - `src/chat.rs` — a snapshot cloned per frame, one entry per pending upload
 - `src/chat.rs` — a snapshot of the visible messages' authors and the server's members
 - `src/chat.rs` — a snapshot of this server's channels
@@ -1246,6 +1248,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 
 _A title-line header (a WindowControlArea::Drag) shares the window's top with Windows' caption buttons (top right, window_controls::WIDTH x HEADER_HEIGHT) and macOS's traffic lights (top left): end it with self.caption_clearance(reaches_right_edge), start it past layout::traffic_lights_overhang, or build it on panel_frame. Derive reaches_right_edge from the same fact that places the header, never a nearby flag. A strip that only drags, under nothing interactive, carries lint-allow(titlebar-clearance) saying so. Cases: design/titlebar-overlaps.html._
 
+- `src/call/feed_popout.rs` — the whole picture drags this small window; its one control, Windows' close, occludes it, and macOS's traffic lights float over the picture by design
 - `src/connection_notice.rs` — ends at window_controls::WIDTH from the right; the traffic lights are native and draw over it
 - `src/layout.rs` — a bare drag band under the caption buttons, which occlude it; nothing in it to cover
 - `src/login.rs` — the whole screen drags; its content is centred, clear of both window corners

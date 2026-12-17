@@ -139,7 +139,7 @@ impl Waffle {
         ui::row().flex_none().gap_0p5().opacity(0.).group_hover(o.group.clone(), |s| s.opacity(1.)).children(action).child(self.tile_options(&o.user_id, o.is_stream, cx))
     }
 
-    // Top right: who's watching a stream, always; on hover, stopping it.
+    // Top right: who's watching a stream, always; on hover Pop Out on someone else's picture, and stopping it.
     fn head_actions(&self, o: &Overlay, cx: &mut Context<Self>) -> Div {
         let viewers = if o.is_stream { self.viewers(&o.user_id, cx) } else { Vec::new() };
         let viewers = (!viewers.is_empty()).then(|| div().pr_1p5().child(viewer_chip(viewers, &o.user_id)));
@@ -157,7 +157,15 @@ impl Waffle {
             }))),
             _ => None,
         };
-        let hover = ui::row().gap_0p5().opacity(0.).group_hover(o.group.clone(), |s| s.opacity(1.)).children(stop);
+        let poppable = o.picture && !o.me && (!o.is_stream || o.watching);
+        let key = if o.is_stream { format!("stream:{}", o.user_id) } else { format!("user:{}", o.user_id) };
+        let pop = poppable.then(|| {
+            bare_button(SharedString::from(format!("tile-pop-{key}")), Glyph::Open, "Pop Out").on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.pop_out_feed(key.clone(), cx);
+            }))
+        });
+        let hover = ui::row().gap_0p5().opacity(0.).group_hover(o.group.clone(), |s| s.opacity(1.)).children(pop).children(stop);
         ui::row().absolute().top_1().right_1().h_8().children(viewers).child(hover)
     }
 }
