@@ -138,6 +138,12 @@ impl PipStack {
         self._watch = Some(cx.observe(entity, |this, _, _| this.stale = true));
     }
 
+    // Draws the cards again from the app's state, which changed without an app-wide redraw (a video frame).
+    pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.stale = true;
+        cx.notify();
+    }
+
     // Shows every card again, the ones stopped here included.
     pub(crate) fn restore(&mut self, cx: &mut Context<Self>) {
         self.dismissed.clear();

@@ -444,6 +444,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/viewer.rs` — the media viewer is drawn by the root, over every column
 - `src/viewer.rs` — the media viewer is drawn by the root, over every column
 - `src/voice_calls.rs` — a failed watch shows on the call tile and in the PiP outside the columns
+- `src/voice_calls.rs` — a first camera frame changes the stage's layout and the participant list's camera marks
 - `src/voice_calls.rs` — a missing-picture issue shows on the call tile, the dock and the PiP outside the columns
 - `src/voice_calls.rs` — a reconnecting stream shows on the call tile and in the PiP outside the columns
 - `src/voice_calls.rs` — a rewatched stream shows on the call tile and in the PiP outside the columns
@@ -459,6 +460,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/voice_calls.rs` — starting our Go Live changes the call tiles, the dock, the rail and the PiP outside the columns
 - `src/voice_calls.rs` — the Copied label shows on whichever surface holds the button, in any column or the overlays
 - `src/voice_calls.rs` — the Copied label shows on whichever surface holds the button, in any column or the overlays
+- `src/voice_calls.rs` — the first frame changes the stage's layout and the watch state shown around it
 - `src/voice_calls.rs` — the self-view frame shows in the call view and in the stream PiP, which is drawn outside the columns
 - `src/voice_calls.rs` — the watch error shows in the dock and on the call tiles, outside the main column
 - `src/voice_calls.rs` — watching a stream changes the call tiles, the sidebar's participants and the PiP outside the columns
