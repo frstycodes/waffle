@@ -417,7 +417,7 @@ mod tests {
     #[ignore]
     fn gpu_frames_reach_the_hardware_encoder() {
         let captured = start(ShareSource::Screen(0), 30, 1920, 1080, false).unwrap();
-        let mut encoder = super::super::video::VideoEncoder::new(30, 4_000_000).unwrap();
+        let mut encoder = super::super::video::VideoEncoder::new(30, 4_000_000, super::super::video::Content::Screen).unwrap();
         let mut last = captured.frames.recv_timeout(Duration::from_secs(5)).expect("a first frame");
         let mut units = 0;
         for _ in 0..60 {

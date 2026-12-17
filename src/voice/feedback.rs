@@ -1,6 +1,6 @@
-// RTCP feedback for one voice-gateway connection, from webrtc-rs's interceptors: NACKs for the video
-// we receive (`Generator`) and resends of the video we send when a viewer NACKs it (`Responder`),
-// the jobs Discord's client leaves to libwebrtc. RTCP in and out is parsed and built by the `rtcp`
+// RTCP feedback for one voice-gateway connection, from webrtc-rs's interceptors: resends of the video
+// we send when a viewer NACKs it (`Responder`) and the once-a-second receiver and sender reports, the
+// jobs Discord's client leaves to libwebrtc. NACKs for the video we receive are nack.rs's. RTCP in and out is parsed and built by the `rtcp`
 // crate; only the sealing (rtpsize AEAD) and the socket are ours.
 //
 // The interceptors are async (tokio) and our media threads are plain threads, so each call runs to
@@ -9,6 +9,7 @@
 
 use std::{
     future::Future,
+    time::{Duration, Instant},
     sync::{
         Arc, Mutex,
         atomic::{AtomicU16, Ordering},
@@ -18,19 +19,18 @@ use std::{
 use bytes::{BufMut, Bytes, BytesMut};
 use interceptor::{
     Attributes, Interceptor, RTCPReader, RTCPWriter, RTPReader, RTPWriter,
-    nack::{generator::Generator, responder::Responder},
+    nack::responder::Responder,
     registry::Registry,
+    report::{receiver::ReceiverReport as ReceiverReports, sender::SenderReport as SenderReports},
     stream_info::{RTCPFeedback, StreamInfo},
+    twcc::Recorder,
 };
-use rtcp::{packet::Packet as RtcpPacket, transport_feedbacks::transport_layer_nack::TransportLayerNack};
+use rtcp::{packet::Packet as RtcpPacket, receiver_report::ReceiverReport, transport_feedbacks::transport_layer_nack::TransportLayerNack};
 use rtp::{header::Header, packet::Packet};
 use webrtc_util::Marshal;
 
 use super::{media::Link, rtp as wire};
 
-// NACKs go out every 100 ms (the generator's default) for whatever is still missing in the last 512
-// packets, about half a second of a 1080p stream; older gaps are given up on.
-const NACK_LOG2_SIZE_MINUS_6: u8 = 3;
 // Sent packets kept for resending, about a second of a 1080p stream.
 const RESEND_LOG2_SIZE: u8 = 10;
 
@@ -45,8 +45,10 @@ pub struct Feedback {
 impl Feedback {
     pub fn new(link: &Arc<Link>) -> Result<Arc<Self>, String> {
         let mut registry = Registry::new();
-        registry.add(Box::new(Generator::builder().with_log2_size_minus_6(NACK_LOG2_SIZE_MINUS_6)));
         registry.add(Box::new(Responder::builder().with_log2_size(RESEND_LOG2_SIZE)));
+        // Receiver reports on every remote stream and sender reports on our video, once a second each.
+        registry.add(Box::new(ReceiverReports::builder()));
+        registry.add(Box::new(SenderReports::builder()));
         let chain = registry.build("").map_err(|e| e.to_string())?;
         let rtcp_slot = Arc::new(Slot::default());
         let rtcp_in = run(async {
@@ -63,16 +65,25 @@ impl Feedback {
     }
 
     // A remote picture whose losses get NACKed.
-    pub fn receive_video(self: &Arc<Self>, ssrc: u32) -> RemoteVideo {
+    pub fn receive_video(self: &Arc<Self>, ssrc: u32) -> Remote {
+        self.receive(video_stream(ssrc))
+    }
+
+    // A remote voice, reported on but never NACKed.
+    pub fn receive_audio(self: &Arc<Self>, ssrc: u32) -> Remote {
+        self.receive(StreamInfo { ssrc, clock_rate: AUDIO_CLOCK_HZ, ..Default::default() })
+    }
+
+    fn receive(self: &Arc<Self>, info: StreamInfo) -> Remote {
         let slot = Arc::new(Slot::default());
-        let reader = run(self.chain.bind_remote_stream(&nack_stream(ssrc), slot.clone()));
-        RemoteVideo { feedback: self.clone(), ssrc, slot, reader }
+        let reader = run(self.chain.bind_remote_stream(&info, slot.clone()));
+        Remote { feedback: self.clone(), info, slot, reader }
     }
 
     // Our picture, sent through the responder so it can resend packets viewers NACK.
     pub fn send_video(&self, link: &Arc<Link>) -> Arc<dyn RTPWriter + Send + Sync> {
         let out = Arc::new(VideoOut { link: link.clone(), last_sequence: Mutex::new(None), rtx_sequence: AtomicU16::new(rand::random()) });
-        run(self.chain.bind_local_stream(&nack_stream(link.video_ssrc), out))
+        run(self.chain.bind_local_stream(&video_stream(link.video_ssrc), out))
     }
 }
 
@@ -84,29 +95,64 @@ impl Drop for Feedback {
     }
 }
 
-pub struct RemoteVideo {
+pub struct Remote {
     feedback: Arc<Feedback>,
-    ssrc: u32,
+    info: StreamInfo,
     slot: Arc<Slot<Packet>>,
     reader: Arc<dyn RTPReader + Send + Sync>,
 }
 
-impl RemoteVideo {
-    // Logs the packet's arrival for the NACK generator and hands it back.
+impl Remote {
+    // Logs the packet's arrival for the NACK generator and the receiver report, and hands it back.
     pub fn arrived(&self, packet: Packet) -> Option<Packet> {
         self.slot.put(packet);
         run(self.reader.read(&mut [], &Attributes::new())).ok().map(|(packet, _)| packet)
     }
 }
 
-impl Drop for RemoteVideo {
+impl Drop for Remote {
     fn drop(&mut self) {
-        run(self.feedback.chain.unbind_remote_stream(&nack_stream(self.ssrc)));
+        run(self.feedback.chain.unbind_remote_stream(&self.info));
     }
 }
 
-fn nack_stream(ssrc: u32) -> StreamInfo {
-    StreamInfo { ssrc, rtcp_feedback: vec![RTCPFeedback { typ: "nack".into(), parameter: String::new() }], ..Default::default() }
+const VIDEO_CLOCK_HZ: u32 = 90_000;
+const AUDIO_CLOCK_HZ: u32 = 48_000;
+
+// The clock rate sets the receiver report's jitter and the sender report's RTP time.
+fn video_stream(ssrc: u32) -> StreamInfo {
+    StreamInfo { ssrc, clock_rate: VIDEO_CLOCK_HZ, rtcp_feedback: vec![RTCPFeedback { typ: "nack".into(), parameter: String::new() }], ..Default::default() }
+}
+
+// Transport-wide congestion control reports: when each packet the server stamped arrived, so it can
+// estimate our downlink. libwebrtc sends these; without them the server sees no room to send more
+// and the sender's picture shrinks. Fed every packet, audio and video alike, since the stamps are
+// numbered across both: a report of video alone would call every audio packet lost.
+pub struct Twcc {
+    recorder: Recorder,
+    start: Instant,
+    sent: Instant,
+}
+
+const TWCC_INTERVAL: Duration = Duration::from_millis(100);
+
+impl Twcc {
+    pub fn new(link: &Link) -> Self {
+        Self { recorder: Recorder::new(link.feedback_ssrc()), start: Instant::now(), sent: Instant::now() }
+    }
+
+    pub fn arrived(&mut self, link: &Link, header: &Header) {
+        if let Some(stamp) = header.get_extension(wire::TRANSPORT_CC_ID).and_then(|p| Some(u16::from_be_bytes(p.get(..2)?.try_into().ok()?))) {
+            self.recorder.record(header.ssrc, stamp, self.start.elapsed().as_micros() as i64);
+        }
+        if self.sent.elapsed() < TWCC_INTERVAL {
+            return;
+        }
+        self.sent = Instant::now();
+        for report in self.recorder.build_feedback_packet() {
+            send_rtcp(link, report.as_ref());
+        }
+    }
 }
 
 // Some interceptor calls tokio::spawn, so the shared runtime is entered first.
@@ -159,9 +205,13 @@ struct RtcpOut(Arc<Link>);
 impl RTCPWriter for RtcpOut {
     async fn write(&self, packets: &[Rtcp], _: &Attributes) -> Result<usize, interceptor::Error> {
         for packet in packets {
-            match packet.as_any().downcast_ref::<TransportLayerNack>() {
-                Some(nack) => send_rtcp(&self.0, &TransportLayerNack { sender_ssrc: self.0.feedback_ssrc(), ..nack.clone() }),
-                None => send_rtcp(&self.0, packet.as_ref()),
+            let any = packet.as_any();
+            if let Some(nack) = any.downcast_ref::<TransportLayerNack>() {
+                send_rtcp(&self.0, &TransportLayerNack { sender_ssrc: self.0.feedback_ssrc(), ..nack.clone() });
+            } else if let Some(report) = any.downcast_ref::<ReceiverReport>() {
+                send_rtcp(&self.0, &ReceiverReport { ssrc: self.0.feedback_ssrc(), ..report.clone() });
+            } else {
+                send_rtcp(&self.0, packet.as_ref());
             }
         }
         Ok(packets.len())

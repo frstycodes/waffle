@@ -92,7 +92,7 @@ mod tests {
         let mut nacks = NackRequester::default();
         nacks.packet(0, start, rtt);
         let asked = (1..=20u32).filter(|&i| !nacks.packet(1 + i as u16, start + rtt * i, rtt).nack.is_empty()).count();
-        assert_eq!(asked, 9, "the first ask came with the gap; ten in all");
+        assert_eq!(asked, usize::from(MAX_RETRIES), "asked with the gap, then once a round trip, then given up");
         let overflow = nacks.packet(5000, start, rtt);
         assert!(overflow.keyframe && overflow.nack.is_empty());
     }

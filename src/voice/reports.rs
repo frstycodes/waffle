@@ -126,6 +126,10 @@ fn round_trip(report: &ReceptionReport, now: SystemTime) -> Option<Duration> {
 pub fn handle_rtcp(link: &Link, feedback: &Feedback, packet: &[u8]) {
     let Some(rtcp) = link.cipher.open_rtcp(packet) else { return };
     for packet in feedback.rtcp_in(rtcp.into()) {
+        // Which feedback the server sends about what we send (transport-cc, REMB?), to build rate control on.
+        if super::debug() && !(packet.as_any().is::<ReceiverReport>() || packet.as_any().is::<SenderReport>()) {
+            eprintln!("[{:?}] rtcp in: {:?}", link.role, packet.header());
+        }
         let packet = packet.as_any();
         if packet.is::<PictureLossIndication>() || packet.is::<FullIntraRequest>() {
             link.keyframe.store(true, Ordering::Relaxed);

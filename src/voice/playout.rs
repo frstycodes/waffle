@@ -52,6 +52,11 @@ impl Playout {
         self.decode += (took.as_secs_f64() - self.decode) / 16.0;
     }
 
+    // Smoothed decode time and the current target delay, for the debug log.
+    pub fn summary(&self) -> (Duration, Duration) {
+        (Duration::from_secs_f64(self.decode), self.target())
+    }
+
     fn target(&self) -> Duration {
         (Duration::from_secs_f64(self.jitter * JITTER_SPREAD + self.decode) + RENDER_DELAY).min(MAX_DELAY)
     }

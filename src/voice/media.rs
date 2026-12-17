@@ -27,10 +27,8 @@ use futures::channel::mpsc::UnboundedSender;
 use interceptor::Attributes;
 use opus::{Application, Channels, Encoder};
 use rtcp::{
-    payload_feedbacks::{full_intra_request::FullIntraRequest, picture_loss_indication::PictureLossIndication},
-    receiver_report::ReceiverReport,
-    reception_report::ReceptionReport,
-    sender_report::SenderReport,
+    payload_feedbacks::picture_loss_indication::PictureLossIndication,
+    transport_feedbacks::transport_layer_nack::{TransportLayerNack, nack_pairs_from_sequence_numbers},
 };
 use serde_json::json;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -39,7 +37,9 @@ use video_in::VideoIn;
 use super::{
     GoLiveOptions, InputMode, MicLevel, QOS_TOS, Role, ShareSource, Shared, Ssrcs, VideoKind, VideoSource, VoiceEvent,
     audio::{AudioSettings, FRAME_LEN, FRAME_SAMPLES, Mixer, SAMPLE_RATE},
-    feedback::{self, Feedback, RemoteVideo},
+    feedback::{self, Feedback, Remote},
+    nack::{self, NackRequester},
+    playout::Playout,
     issues,
     rtp::{self, Cipher},
     vad::{Gate, InputWatch, PreRoll},
@@ -55,12 +55,17 @@ const EXPECTED_LOSS_PERCENT: i32 = 5;
 const QUIET_AFTER: Duration = Duration::from_millis(250);
 const POLL: Duration = Duration::from_millis(100);
 const CAMERA_POLL: Duration = Duration::from_millis(200);
-const KEYFRAME_REQUEST_GAP: Duration = Duration::from_secs(1);
+// While a picture waits for a keyframe it asks again this often (libwebrtc's max_wait_for_keyframe).
+const KEYFRAME_REQUEST_GAP: Duration = Duration::from_millis(200);
+// A frame with a gap waits this long at least for resends, and no longer than a sender keeps them.
+const MIN_RESEND_WAIT: Duration = Duration::from_millis(300);
+const MAX_RESEND_WAIT: Duration = Duration::from_secs(1);
 // The fewest keyframes we send while streaming, however many viewers ask.
 const KEYFRAME_MIN_GAP: Duration = Duration::from_millis(500);
 const RECV_BUFFER: usize = 4 << 20;
-// Frames waiting for a picture's decoder, about 70 ms at 60 fps.
-const DECODE_QUEUE: usize = 4;
+// Frames waiting for a picture's decoder, a second at 30 fps: a dropped frame costs a keyframe, so
+// a slow moment is waited out, not dropped.
+const DECODE_QUEUE: usize = 30;
 // The access unit delimiter and filler NAL types. The H.264 payloader drops them, so they are taken
 // out before DAVE encrypts the frame: a viewer must reassemble exactly the bytes that were sealed.
 const UNSENT_NAL_TYPES: [u8; 2] = [9, 12];
@@ -115,6 +120,9 @@ pub struct Link {
     pub counters: Arc<Counters>,
     // The server's reports on our video, which the send loop's bitrate follows.
     pub video_loss: super::rate::LossReport,
+    pub audio_sent: super::reports::AudioSent,
+    // The round trip to the server, from its reports on what we send; NACKs are paced by it.
+    pub rtt: super::reports::Rtt,
     // From `connection_id`: tags this connection's tracks in the shared mixer.
     pub connection: u32,
 }
@@ -148,7 +156,7 @@ impl Link {
 // audio reaching the call that matters.
 pub struct Counters {
     // Percent, as f32 bits; NaN until the server has reported.
-    outbound_loss: AtomicU32,
+    pub(super) outbound_loss: AtomicU32,
 }
 
 impl Default for Counters {
@@ -438,6 +446,7 @@ fn seal(link: &Link, out: &mut RtpOut, opus: &[u8]) -> Option<Vec<u8>> {
     };
     let header = rtp::header(rtp::OPUS_PAYLOAD_TYPE, false, out.sequence, out.timestamp, link.ssrc);
     let packet = link.cipher.seal(&header, &payload, link.next_nonce())?;
+    link.audio_sent.sent(out.timestamp, payload.len());
     out.sequence = out.sequence.wrapping_add(1);
     out.timestamp = out.timestamp.wrapping_add(FRAME_SAMPLES as u32);
     Some(packet)
@@ -493,16 +502,22 @@ fn recv_loop(link: &Arc<Link>, feedback: &Arc<Feedback>, socket: &UdpSocket, sto
     let mut tracks: HashSet<u64> = HashSet::new();
     let mut heard: HashMap<String, Instant> = HashMap::new();
     let mut buf = [0u8; 2048];
+    let mut twcc = feedback::Twcc::new(link);
+    let mut sender_reports = super::reports::SenderReports::default();
+    let mut audio_streams: HashMap<u32, feedback::Remote> = HashMap::new();
     let speaking_events = link.role == Role::Voice;
 
     while !stop.load(Ordering::Relaxed) {
+        sender_reports.tick(link);
         match socket.recv(&mut buf) {
-            Ok(n) if rtp::is_rtcp(&buf[..n]) => handle_rtcp(link, feedback, &buf[..n]),
+            Ok(n) if rtp::is_rtcp(&buf[..n]) => super::reports::handle_rtcp(link, feedback, &buf[..n]),
             Ok(n) => {
-                let Some((user, packet)) = open(link, users, &buf[..n]) else { continue };
+                let Some((user, packet)) = open(link, users, &mut twcc, &buf[..n]) else { continue };
                 let ssrc = packet.header.ssrc;
                 match packet.header.payload_type {
                     rtp::OPUS_PAYLOAD_TYPE => {
+                        // Through the interceptor chain for the receiver report on this stream.
+                        let Some(packet) = audio_streams.entry(ssrc).or_insert_with(|| feedback.receive_audio(ssrc)).arrived(packet) else { continue };
                         let Some(opus) = dave_open(link, &user, MediaType::AUDIO, packet.payload.to_vec()) else { continue };
                         // Closing silence frames still go to the buffer: they mark a talkspurt's end.
                         if opus != OPUS_SILENCE_PACKET && heard.insert(user.clone(), Instant::now()).is_none() && speaking_events {
@@ -569,46 +584,6 @@ fn socket_error(link: &Link, e: &std::io::Error) {
         eprintln!("[{:?}] udp receive: {e}", link.role);
     }
     thread::sleep(POLL);
-}
-
-// Keyframe requests from viewers, NACKs (the responder resends what they name) and the server's
-// loss reports about what we send.
-fn handle_rtcp(link: &Link, feedback: &Feedback, packet: &[u8]) {
-    let Some(rtcp) = link.cipher.open_rtcp(packet) else { return };
-    for packet in feedback.rtcp_in(rtcp.into()) {
-        let packet = packet.as_any();
-        if packet.is::<PictureLossIndication>() || packet.is::<FullIntraRequest>() {
-            link.keyframe.store(true, Ordering::Relaxed);
-            if super::debug() {
-                eprintln!("[{:?}] viewer asked for a keyframe", link.role);
-            }
-        }
-        let reports = match (packet.downcast_ref::<ReceiverReport>(), packet.downcast_ref::<SenderReport>()) {
-            (Some(receiver), _) => &receiver.reports,
-            (_, Some(sender)) => &sender.reports,
-            _ => continue,
-        };
-        // What the server says we lose of our video (2004 past 10% of a stream's).
-        if link.video_ssrc != 0
-            && let Some(loss) = reported_loss(reports, link.video_ssrc)
-        {
-            link.video_loss.record(loss);
-            if matches!(link.role, Role::Broadcast(..)) {
-                link.shared.issue(&link.my_id, issues::STREAM_SEND_HIGH_PACKET_LOSS, loss > issues::LOSS_LINE);
-            }
-        }
-        if let Some(loss) = reported_loss(reports, link.ssrc) {
-            if super::debug() {
-                eprintln!("[{:?}] server reports {loss:.1}% loss of our audio", link.role);
-            }
-            link.counters.outbound_loss.store(loss.to_bits(), Ordering::Relaxed);
-        }
-    }
-}
-
-// RTCP's fraction-lost byte for `ssrc`, as a percentage.
-fn reported_loss(reports: &[ReceptionReport], ssrc: u32) -> Option<f32> {
-    reports.iter().find(|r| r.ssrc == ssrc).map(|r| f32::from(r.fraction_lost) / 256.0 * 100.0)
 }
 
 type Devices = Box<dyn std::any::Any + Send>;
@@ -681,7 +656,8 @@ struct Feed<T> {
 
 fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, feed: Feed<T>, fps: u32, bitrate: u32, stop: &AtomicBool) {
     let Feed { frames, covered } = feed;
-    let mut encoder = match VideoEncoder::new(fps, bitrate) {
+    let content = if matches!(link.role, Role::Broadcast(..)) { video::Content::Screen } else { video::Content::Camera };
+    let mut encoder = match VideoEncoder::new(fps, bitrate, content) {
         Ok(encoder) => encoder,
         Err(e) => return eprintln!("voice: h264 encoder: {e}"),
     };
@@ -781,7 +757,7 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, feed
             true => frame,
             false => {
                 let want = link.sink_want.load(Ordering::Relaxed);
-                if want != rung.want && let Ok(rebuilt) = VideoEncoder::new(fps, super::ladder::rung(want).bitrate()) {
+                if want != rung.want && let Ok(rebuilt) = VideoEncoder::new(fps, super::ladder::rung(want).bitrate(), content) {
                     (rung, encoder) = (super::ladder::rung(want), rebuilt);
                     pacer = super::pacer::Pacer::new(rung.bitrate());
                     adapt = super::rate::AdaptiveRate::new(rung.bitrate());
@@ -853,9 +829,11 @@ fn dave_seal_video(link: &Link, unit: &[u8]) -> Option<Vec<u8>> {
 // The broadcast socket only carries RTCP back to us: keyframe requests, NACKs and loss reports.
 fn rtcp_loop(link: &Link, feedback: &Feedback, socket: &UdpSocket, stop: &AtomicBool) {
     let mut buf = [0u8; 1500];
+    let mut sender_reports = super::reports::SenderReports::default();
     while !stop.load(Ordering::Relaxed) {
+        sender_reports.tick(link);
         match socket.recv(&mut buf) {
-            Ok(n) if rtp::is_rtcp(&buf[..n]) => handle_rtcp(link, feedback, &buf[..n]),
+            Ok(n) if rtp::is_rtcp(&buf[..n]) => super::reports::handle_rtcp(link, feedback, &buf[..n]),
             Ok(_) => {}
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
             Err(e) => socket_error(link, &e),
@@ -863,13 +841,14 @@ fn rtcp_loop(link: &Link, feedback: &Feedback, socket: &UdpSocket, stop: &Atomic
     }
 }
 
-fn open(link: &Link, users: &Mutex<HashMap<u32, String>>, packet: &[u8]) -> Option<(String, Packet)> {
+fn open(link: &Link, users: &Mutex<HashMap<u32, String>>, twcc: &mut feedback::Twcc, packet: &[u8]) -> Option<(String, Packet)> {
     let Some(received) = link.cipher.open(packet) else {
         if super::debug() {
             eprintln!("[{:?}] udp: {} bytes failed transport decryption", link.role, packet.len());
         }
         return None;
     };
+    twcc.arrived(link, &received.header);
     let user = users.lock().ok()?.get(&received.header.ssrc).cloned();
     if user.is_none() && super::debug() {
         eprintln!("[{:?}] udp: unmapped ssrc {} pt {}", link.role, received.header.ssrc, received.header.payload_type);

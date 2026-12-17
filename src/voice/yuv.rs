@@ -36,7 +36,7 @@ pub fn to_bgra(planes: [&[u8]; 3], strides: (usize, usize, usize), (width, heigh
             };
             let (u, v) = (i32::from(u) - 1024, i32::from(v) - 1024);
             let y = Y_GAIN * (i32::from(y) - 16) + 2048;
-            *px = [channel(y + (BU * u >> 3)), channel(y - ((GU * u + GV * v) >> 3)), channel(y + (RV * v >> 3)), 255];
+            *px = [channel(y + ((BU * u) >> 3)), channel(y - ((GU * u + GV * v) >> 3)), channel(y + ((RV * v) >> 3)), 255];
         }
     }
     bgra
