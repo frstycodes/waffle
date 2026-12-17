@@ -38,10 +38,13 @@ impl VideoFrame {
     pub fn fit(&self, width: u32, height: u32) -> VideoFrame {
         let scale = (f64::from(width) / f64::from(self.width)).min(f64::from(height) / f64::from(self.height)).min(1.0);
         let (w, h) = (((f64::from(self.width) * scale) as u32 & !1).max(2), ((f64::from(self.height) * scale) as u32 & !1).max(2));
-        let bgra = (0..h)
-            .flat_map(|y| (0..w).map(move |x| ((y * self.height / h) * self.width + x * self.width / w) as usize * 4))
-            .flat_map(|at| self.bgra.get(at..at + 4).unwrap_or(&[0; 4]).to_owned())
-            .collect();
+        let pixels = self.bgra.as_chunks::<4>().0;
+        let mut bgra = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                bgra.extend_from_slice(pixels.get(((y * self.height / h) * self.width + x * self.width / w) as usize).unwrap_or(&[0; 4]));
+            }
+        }
         VideoFrame { width: w, height: h, bgra }
     }
 
@@ -59,10 +62,14 @@ impl VideoFrame {
             2 => (w - 1 - x, h - 1 - y),
             _ => (w - 1 - y, x),
         };
-        let bgra = (0..height)
-            .flat_map(|y| (0..width).map(move |x| source(x, y)))
-            .flat_map(|(sx, sy)| self.bgra.get((sy * w + sx) * 4..(sy * w + sx) * 4 + 4).unwrap_or(&[0; 4]).to_owned())
-            .collect();
+        let pixels = self.bgra.as_chunks::<4>().0;
+        let mut bgra = Vec::with_capacity(width * height * 4);
+        for y in 0..height {
+            for x in 0..width {
+                let (sx, sy) = source(x, y);
+                bgra.extend_from_slice(pixels.get(sy * w + sx).unwrap_or(&[0; 4]));
+            }
+        }
         VideoFrame { width: width as u32, height: height as u32, bgra }
     }
 }
@@ -93,15 +100,12 @@ impl Picture {
     }
 }
 
-// How long a frame with a missing packet waits for its retransmission (RTX, after a NACK) before it
-// counts as lost and decoding waits for the next keyframe.
-const MAX_WAIT: Duration = Duration::from_millis(250);
 // A sequence this far behind the next frame means the sender restarted; nearer is a late duplicate.
 const RESTART_GAP: u64 = 1000;
 const MAX_PACKETS: usize = 4096;
 
 // A picture's RTP packets wait here, by sequence, until their frame is whole: reordering is absorbed
-// and a gap gets MAX_WAIT for its retransmission. A frame comes out as soon as its marker packet
+// and a gap gets the caller's wait for its retransmission. A frame comes out as soon as its marker packet
 // closes a complete run, as in libwebrtc's packet buffer. (webrtc-media's SampleBuilder holds each
 // frame until the next one starts: a frame of latency, and up to the idle repeat on a still screen.)
 #[derive(Default)]
@@ -136,17 +140,18 @@ impl FrameAssembler {
         }
     }
 
-    // The next frame in order, as Annex-B: Some(Ok) when whole, Some(Err) once given up on, None
-    // while waiting.
-    pub fn pop(&mut self, now: Instant) -> Option<Result<Vec<u8>, Lost>> {
+    // The next frame in order, as Annex-B with its RTP timestamp: Some(Ok) when whole, Some(Err) once
+    // given up on, None while waiting.
+    pub fn pop(&mut self, now: Instant, wait: Duration) -> Option<Result<(Vec<u8>, u32), Lost>> {
         let next = self.next?;
         let end = self.packets.range(next..).find(|(_, (p, _))| p.header.marker).map(|(&seq, _)| seq)?;
         let frame = self.packets.range(next..=end);
         let whole = frame.clone().count() as u64 == end - next + 1;
-        if !whole && frame.clone().all(|(_, (_, at))| now.duration_since(*at) < MAX_WAIT) {
+        if !whole && frame.clone().all(|(_, (_, at))| now.duration_since(*at) < wait) {
             return None;
         }
-        let unit = whole.then(|| assemble(frame.map(|(_, (p, _))| &p.payload))).flatten();
+        let timestamp = self.packets.get(&end).map(|(p, _)| p.header.timestamp).unwrap_or_default();
+        let unit = whole.then(|| assemble(frame.map(|(_, (p, _))| &p.payload))).flatten().map(|unit| (unit, timestamp));
         self.packets.retain(|&seq, _| seq > end);
         self.next = Some(end + 1);
         Some(unit.ok_or(Lost))
@@ -208,9 +213,7 @@ impl VideoDecoder {
             }
         };
         let (width, height) = yuv.dimensions();
-        let mut bgra = vec![0u8; yuv.rgba8_len()];
-        yuv.write_rgba8(&mut bgra);
-        bgra.as_chunks_mut::<4>().0.iter_mut().for_each(|px| px.swap(0, 2));
+        let bgra = super::yuv::to_bgra([yuv.y(), yuv.u(), yuv.v()], yuv.strides(), (width, height));
         Some(VideoFrame { width: width as u32, height: height as u32, bgra })
     }
 }
@@ -224,6 +227,8 @@ pub struct VideoEncoder {
     fps: u32,
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     bitrate: u32,
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    content: Content,
     backend: Backend,
     keyframe_pending: bool,
 }
@@ -237,12 +242,12 @@ enum Backend {
 }
 
 impl VideoEncoder {
-    pub fn new(fps: u32, bitrate: u32) -> Result<Self, String> {
+    pub fn new(fps: u32, bitrate: u32, content: Content) -> Result<Self, String> {
         #[cfg(target_os = "windows")]
-        let backend = if std::env::var("WAFFLE_VIDEO_ENCODER").as_deref() == Ok("software") { Backend::Software(Box::new(software(fps, bitrate)?)) } else { Backend::Undecided };
+        let backend = if std::env::var("WAFFLE_VIDEO_ENCODER").as_deref() == Ok("software") { Backend::Software(Box::new(software(fps, bitrate, content)?)) } else { Backend::Undecided };
         #[cfg(not(target_os = "windows"))]
-        let backend = Backend::Software(Box::new(software(fps, bitrate)?));
-        Ok(Self { fps, bitrate, backend, keyframe_pending: false })
+        let backend = Backend::Software(Box::new(software(fps, bitrate, content)?));
+        Ok(Self { fps, bitrate, content, backend, keyframe_pending: false })
     }
 
     pub fn force_keyframe(&mut self) {
@@ -310,7 +315,7 @@ impl VideoEncoder {
                     Ok(unit) => unit,
                     Err(e) => {
                         eprintln!("voice: {} failed ({e}); switching to OpenH264", encoder.name);
-                        self.backend = Backend::Software(Box::new(software(self.fps, self.bitrate).ok()?));
+                        self.backend = Backend::Software(Box::new(software(self.fps, self.bitrate, self.content).ok()?));
                         self.keyframe_pending = true;
                         self.encode(frame)
                     }
@@ -343,7 +348,7 @@ impl VideoEncoder {
                 if super::debug() {
                     eprintln!("voice: no hardware H.264 encoder ({e}); using OpenH264");
                 }
-                match software(self.fps, self.bitrate) {
+                match software(self.fps, self.bitrate, self.content) {
                     Ok(encoder) => Backend::Software(Box::new(encoder)),
                     Err(_) => return,
                 }
@@ -400,12 +405,21 @@ impl VideoEncoder {
     }
 }
 
+// What an encoder is tuned for: a camera's motion and noise, or a screen's text and still areas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Content {
+    Camera,
+    Screen,
+}
+
 // A keyframe every few seconds lets late viewers start even if keyframe requests are lost.
-fn software(fps: u32, bitrate: u32) -> Result<Encoder, String> {
+fn software(fps: u32, bitrate: u32, content: Content) -> Result<Encoder, String> {
+    let camera = content == Content::Camera;
+    let usage = if camera { UsageType::CameraVideoRealTime } else { UsageType::ScreenContentRealTime };
     let config = EncoderConfig::new()
-        .usage_type(UsageType::ScreenContentRealTime)
-        .adaptive_quantization(false)
-        .background_detection(false)
+        .usage_type(usage)
+        .adaptive_quantization(camera)
+        .background_detection(camera)
         .bitrate(BitRate::from_bps(bitrate))
         .max_frame_rate(FrameRate::from_hz(fps as f32))
         .intra_frame_period(IntraFramePeriod::from_num_frames(fps * 3));
@@ -496,12 +510,14 @@ mod tests {
         payloads.into_iter().enumerate().map(|(n, payload)| Packet { header: header(n), payload }).collect()
     }
 
+    const WAIT: Duration = Duration::from_millis(300);
+
     fn receive(packets: impl IntoIterator<Item = Packet>, now: Instant) -> Vec<Result<Vec<u8>, Lost>> {
         let mut frames = FrameAssembler::default();
         let mut out = Vec::new();
         for packet in packets {
             frames.push(packet, now);
-            out.extend(std::iter::from_fn(|| frames.pop(now)));
+            out.extend(std::iter::from_fn(|| frames.pop(now, WAIT).map(|frame| frame.map(|(unit, _)| unit))));
         }
         out
     }
@@ -527,12 +543,12 @@ mod tests {
         frames.push(single(10, false, &[0x7c, 0x85, 1]), now);
         frames.push(single(12, true, &[0x7c, 0x45, 2]), now);
         frames.push(single(13, true, &[0x41, 3, 3]), now);
-        assert_eq!(frames.pop(now), None, "waits for 11");
-        let later = now + MAX_WAIT;
-        assert_eq!(frames.pop(later), Some(Err(Lost)));
-        assert_eq!(frames.pop(later), Some(Ok(vec![0, 0, 0, 1, 0x41, 3, 3])));
+        assert_eq!(frames.pop(now, WAIT), None, "waits for 11");
+        let later = now + WAIT;
+        assert_eq!(frames.pop(later, WAIT), Some(Err(Lost)));
+        assert_eq!(frames.pop(later, WAIT).map(|frame| frame.map(|(unit, _)| unit)), Some(Ok(vec![0, 0, 0, 1, 0x41, 3, 3])));
         frames.push(single(11, false, &[0x7c, 0x05, 2]), later);
-        assert_eq!(frames.pop(later), None, "a late duplicate is ignored");
+        assert_eq!(frames.pop(later, WAIT), None, "a late duplicate is ignored");
     }
 
     #[test]
@@ -563,7 +579,7 @@ mod tests {
     }
 
     fn bench_encode(w: u32, h: u32) {
-        let mut encoder = VideoEncoder::new(30, 2_500_000).unwrap();
+        let mut encoder = VideoEncoder::new(30, 2_500_000, Content::Camera).unwrap();
         let frames: Vec<VideoFrame> = (0..90).map(|i| moving_frame(w, h, i)).collect();
         // The first frame opens the encoder; time steady state only.
         encoder.encode(&frames[0]);
@@ -586,7 +602,7 @@ mod tests {
     #[test]
     fn chosen_encoder_output_survives_the_receive_path() {
         let (w, h) = (320, 240);
-        let mut encoder = VideoEncoder::new(30, 1_000_000).unwrap();
+        let mut encoder = VideoEncoder::new(30, 1_000_000, Content::Camera).unwrap();
         let mut decoder = VideoDecoder::new().unwrap();
         let mut decoded = 0;
         let mut units = Vec::new();
@@ -626,7 +642,7 @@ mod tests {
         let (width, height) = (96, 64);
         let bgra: Vec<u8> = (0..width * height).flat_map(|i| [(i % 251) as u8, 40, 200, 255]).collect();
         let frame = VideoFrame { width, height, bgra };
-        let mut encoder = VideoEncoder::new(30, 500_000).unwrap();
+        let mut encoder = VideoEncoder::new(30, 500_000, Content::Camera).unwrap();
         let unit = encoder.encode(&frame).unwrap();
 
         let packets = send(&unit, 100, 0, 0);

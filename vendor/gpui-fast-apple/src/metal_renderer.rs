@@ -10,7 +10,7 @@ use gpui::{
 use image::RgbaImage;
 use objc2::{Message, rc::Retained, runtime::ProtocolObject};
 use objc2_core_foundation::{CFRetained, CGSize};
-use objc2_core_graphics::{CGColorSpace, kCGColorSpaceDisplayP3};
+use objc2_core_graphics::{CGColorSpace, kCGColorSpaceDisplayP3, kCGColorSpaceSRGB};
 use objc2_core_video::{
     CVMetalTexture, CVMetalTextureCache, CVMetalTextureGetTexture, CVPixelBufferGetHeight,
     CVPixelBufferGetHeightOfPlane, CVPixelBufferGetPixelFormatType, CVPixelBufferGetWidth,
@@ -212,14 +212,14 @@ impl MetalRenderer {
     ) {
         layer.setDevice(Some(device));
         layer.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
-        if use_display_p3 {
-            // SAFETY: The constant is extern, from Core Graphics
-            let display_p3_name = unsafe { kCGColorSpaceDisplayP3 };
-            if let Some(display_p3_color_space) = CGColorSpace::with_name(Some(display_p3_name)) {
-                layer.setColorspace(Some(&display_p3_color_space));
-            } else {
-                log::error!("unable to create the Display P3 color space");
-            }
+        // Waffle patch: an untagged layer isn't colour-matched, so sRGB colours (the UI's and every image's,
+        // video included) showed over-saturated on wide-gamut displays. Tagged sRGB, macOS converts them.
+        // SAFETY: The constants are extern, from Core Graphics
+        let name = unsafe { if use_display_p3 { kCGColorSpaceDisplayP3 } else { kCGColorSpaceSRGB } };
+        if let Some(color_space) = CGColorSpace::with_name(Some(name)) {
+            layer.setColorspace(Some(&color_space));
+        } else {
+            log::error!("unable to create the window's color space");
         }
         // Support direct-to-display rendering if the window is not transparent
         // https://developer.apple.com/documentation/metal/managing-your-game-window-for-metal-in-macos

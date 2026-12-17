@@ -322,18 +322,18 @@ impl Waffle {
                 while watching.arrivals.len() > 120 {
                     watching.arrivals.pop_front();
                 }
-                if let Some(old) = watching.frame.replace(image) {
-                    // Each frame is a new GPU texture; the old one must be freed or the atlas grows forever.
-                    cx.drop_image(old, None);
-                }
+                // Each frame is a new GPU texture; the old one must be freed or the atlas grows forever.
+                let Some(old) = watching.frame.replace(image) else { return cx.notify() }; // lint-allow(global-notify): the first frame changes the stage's layout and the watch state shown around it
+                cx.drop_image(old, None);
+                return self.redraw_video(cx);
             }
             voice::VoiceEvent::StreamFrame { user_id, source: voice::VideoSource::Camera } => {
                 let Some(frame) = call.session.take_frame(&user_id, voice::VideoSource::Camera) else { return };
                 call.issues.remove(&(format!("camera:{user_id}"), voice::issues::RECEIVER_READY_TIMEOUT));
                 let Some(image) = render_image(frame) else { return };
-                if let Some(old) = call.cameras.insert(user_id, image) {
-                    cx.drop_image(old, None);
-                }
+                let Some(old) = call.cameras.insert(user_id, image) else { return cx.notify() }; // lint-allow(global-notify): a first camera frame changes the stage's layout and the participant list's camera marks
+                cx.drop_image(old, None);
+                return self.redraw_video(cx);
             }
             voice::VoiceEvent::Issue { user_id, code, active } => {
                 match active {

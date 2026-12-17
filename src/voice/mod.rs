@@ -39,10 +39,14 @@ use reconnect::{Backoff, Reconnect, close_label, reconnect};
 mod media;
 mod pacer;
 mod rate;
+mod reports;
+mod nack;
+mod playout;
 mod held_camera;
 mod rtp;
 mod vad;
 mod video;
+mod yuv;
 #[cfg(target_os = "windows")]
 mod video_mf;
 #[cfg(target_os = "windows")]

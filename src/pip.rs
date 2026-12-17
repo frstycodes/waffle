@@ -119,6 +119,15 @@ impl Waffle {
         Some(view.clone().into_any_element())
     }
 
+    // A new frame of video that's already on screen: only the call stage (the main column, or its
+    // popped-out window) and the PiP draw it, so nothing else redraws, 30 times a second per camera.
+    pub(crate) fn redraw_video(&mut self, cx: &mut Context<Self>) {
+        self.redraw_hover(crate::part::Column::Main, cx);
+        if let Some(stack) = &self.pip.stack {
+            stack.update(cx, |stack, cx| stack.refresh(cx));
+        }
+    }
+
     // What the PiP shows, front first: the focused stream or camera, then every stream we watch, our own Go
     // Live and our camera; someone's camera only when it's focused or there's nothing else.
     fn pip_cards(&self, cx: &gpui_kit::App) -> Vec<card::Card> {
