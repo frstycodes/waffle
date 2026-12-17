@@ -1,0 +1,133 @@
+// One tile's picture in a small window of its own that stays above every app (a tile's Pop Out): someone's
+// camera or a stream we watch, fitted to the window. Closing the window, or leaving the call, ends it.
+use gpui_kit::{Render, Subscription, WeakEntity, WindowBounds, WindowKind, WindowOptions};
+
+use super::{overlay::bare_button, *};
+use crate::ui;
+
+// Opens at 16:9, small enough to sit over whatever else is open.
+const FEED_WINDOW_WIDTH: f32 = 480.;
+// The name's chip over the picture.
+const NAME_FILL: f32 = 0.56;
+
+// Whose picture a feed window shows, and whether it's their stream or their camera.
+#[derive(Clone)]
+struct Feed {
+    stream: bool,
+    user_id: String,
+}
+
+impl Waffle {
+    // Pops `key`'s picture ("stream:<id>" or "user:<id>") out, or brings its window forward if it's already out.
+    // The window opens after the click, as the stage's does: its first frame reads the app.
+    pub(super) fn pop_out_feed(&mut self, key: String, cx: &mut Context<Self>) {
+        if let Some((_, handle)) = self.stage_ui.feed_popouts.iter().find(|(k, _)| *k == key) {
+            _ = handle.update(cx, |_, window, _| window.activate_window());
+            return;
+        }
+        let Some((kind, user_id)) = key.split_once(':') else { return };
+        let feed = Feed { stream: kind == "stream", user_id: user_id.to_owned() };
+        let name = self.user_name(user_id, cx);
+        let title: SharedString = if feed.stream { format!("{name}'s stream") } else { name }.into();
+        let waffle = cx.entity();
+        cx.defer(move |cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds::centered(None, gpui_kit::size(px(FEED_WINDOW_WIDTH), px(FEED_WINDOW_WIDTH * 9. / 16.)), cx))),
+                titlebar: Some(gpui_kit::TitlebarOptions { title: Some(title.clone()), appears_transparent: true, ..Default::default() }),
+                kind: WindowKind::PopUp,
+                is_minimizable: false,
+                // It's never the window in front, and a video shouldn't drop to the inactive 30fps.
+                inactive_frame_interval: None,
+                ..Default::default()
+            };
+            let gone = key.clone();
+            let opened = cx.open_window(options, |window, cx| {
+                let back = waffle.downgrade();
+                window.on_window_should_close(cx, move |_, cx| {
+                    _ = back.update(cx, |this, _| this.stage_ui.feed_popouts.retain(|(k, _)| *k != gone));
+                    true
+                });
+                cx.new(|cx| FeedPopout { key: key.clone(), feed, title, waffle: waffle.downgrade(), _changes: super::popout::redraw_with(&waffle, cx) })
+            });
+            if let Ok(handle) = opened {
+                waffle.update(cx, |this, _| this.stage_ui.feed_popouts.push((key, handle.into())));
+            }
+        });
+    }
+
+    // Redraws the popped-out pictures alone, for a new frame.
+    pub(crate) fn redraw_feed_popouts(&self, cx: &mut App) {
+        for (_, handle) in &self.stage_ui.feed_popouts {
+            _ = handle.update(cx, |view, _, cx| cx.notify(view.entity_id()));
+        }
+    }
+
+    // Closes every popped-out picture, as the call ends.
+    pub(crate) fn close_feed_popouts(&mut self, cx: &mut Context<Self>) {
+        for (_, handle) in std::mem::take(&mut self.stage_ui.feed_popouts) {
+            cx.defer(move |cx| {
+                _ = handle.update(cx, |_, window, _| window.remove_window());
+            });
+        }
+    }
+
+    // The picture a feed window shows now: the stream's latest frame, or their camera's.
+    fn feed_frame(&self, feed: &Feed) -> Option<Arc<gpui_kit::RenderImage>> {
+        let call = self.call.as_ref()?;
+        match feed.stream {
+            true => call.watched(&feed.user_id)?.frame.clone(),
+            false => call.cameras.get(&feed.user_id).cloned(),
+        }
+    }
+}
+
+struct FeedPopout {
+    key: String,
+    feed: Feed,
+    title: SharedString,
+    waffle: WeakEntity<Waffle>,
+    _changes: Subscription,
+}
+
+impl Render for FeedPopout {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::perf::probe("FeedPopout");
+        let frame = self.waffle.upgrade().and_then(|w| w.read(cx).feed_frame(&self.feed));
+        let picture = match frame {
+            Some(frame) => ui::media(ImageSource::Render(frame), ui::all(0.)).size_full().object_fit(gpui_kit::ObjectFit::Contain).into_any_element(),
+            None => div().child("Waiting for the picture…").into_any_element(),
+        };
+        let name = ui::Badge::new(self.title.clone()).colors(gpui_kit::black().opacity(NAME_FILL), stage::text());
+        let foot = ui::row().absolute().left_2().bottom_2().right_2().opacity(0.).group_hover("feed-popout", |s| s.opacity(1.)).child(name);
+        ui::row()
+            .id("feed-popout")
+            .group("feed-popout")
+            .relative()
+            .size_full()
+            .justify_center()
+            .bg(stage::bg())
+            .text_size(ui::TEXT_SM)
+            .text_color(stage::muted())
+            // lint-allow(titlebar-clearance): the whole picture drags this small window; its one control, Windows' close, occludes it, and macOS's traffic lights float over the picture by design
+            .window_control_area(gpui_kit::WindowControlArea::Drag)
+            .child(picture)
+            .child(foot)
+            .children(self.close_button(cx))
+    }
+}
+
+impl FeedPopout {
+    // Windows draws the window with no frame, so it carries its own close; macOS has its traffic lights.
+    // lint-allow(custom-component): built on ui::Button through the stage's bare_button, the tile's own control
+    fn close_button(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if cfg!(target_os = "macos") {
+            return None;
+        }
+        let (waffle, key) = (self.waffle.clone(), self.key.clone());
+        let close = bare_button("feed-popout-close".into(), Glyph::X, "Close").occlude().on_click(cx.listener(move |_, _, window, cx| {
+            _ = waffle.update(cx, |this, _| this.stage_ui.feed_popouts.retain(|(k, _)| *k != key));
+            window.remove_window();
+        }));
+        Some(ui::row().absolute().top_1().right_1().opacity(0.).group_hover("feed-popout", |s| s.opacity(1.)).child(close))
+    }
+}

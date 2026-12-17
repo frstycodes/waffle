@@ -8,11 +8,18 @@ impl Waffle {
     // with it: its width rides one critically damped spring, so a click mid-slide reverses from where
     // it is. The panel keeps its full width inside a clip that grows from the right.
     pub(crate) fn render_call_with_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let Some(call) = self.call.as_ref() else { return self.join_screen(cx) };
+        if self.call.is_none() {
+            return self.join_screen(cx);
+        }
         if self.stage_ui.popout.is_some() {
             return Some(self.popped_out_stage(cx));
         }
-        let call_channel = call.channel.clone();
+        self.call_and_chat(window, cx)
+    }
+
+    // The stage and the chat beside or over it, in whichever window draws the call.
+    pub(super) fn call_and_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let call_channel = self.call.as_ref()?.channel.clone();
         let reveal = self.call_chat_reveal(window, cx);
         // Leaving shows another channel's messages, so only the call's own chat slides out.
         let on_call_channel = self.channel.as_ref().is_some_and(|c| c.id == call_channel.id);

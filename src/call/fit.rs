@@ -20,7 +20,7 @@ impl Waffle {
 
     // The stage's width with no chat beside it.
     fn call_stage_room(&self, window: &Window) -> f32 {
-        let beside = if self.call_fullscreen { 0. } else { RAIL_WIDTH + self.channels_width };
+        let beside = if self.call_fullscreen || self.is_call_popout(window) { 0. } else { RAIL_WIDTH + self.channels_width };
         f32::from(window.viewport_size().width) - beside
     }
 

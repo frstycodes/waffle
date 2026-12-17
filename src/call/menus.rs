@@ -69,7 +69,7 @@ impl Waffle {
         )
     }
 
-    // A stream tile's Options (and its right-click): watch or stop, its volume, focus, then the streamer.
+    // A stream tile's Options (and its right-click): watch or stop, its volume, pop out, focus, then the streamer.
     pub(super) fn open_stream_tile_menu(&mut self, streamer_id: String, at: Point<Pixels>, cx: &mut Context<Self>) {
         cx.stop_propagation();
         self.open_live_menu(
@@ -100,6 +100,10 @@ impl Waffle {
                 }
                 let key = format!("stream:{streamer_id}");
                 let focused = this.call_focus.as_deref() == Some(key.as_str());
+                if watching && !me {
+                    let key = key.clone();
+                    entries.push(item("Pop Out", move |this, _, cx| this.pop_out_feed(key.clone(), cx)).icon(Glyph::Open).entry());
+                }
                 entries.push(item(if focused { "Unfocus This Person" } else { "Focus This Person" }, move |this, _, cx| this.toggle_focus(key.clone(), cx)).entry());
                 entries.push(Entry::Separator);
                 let id = streamer_id.clone();
