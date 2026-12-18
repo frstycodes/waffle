@@ -59,6 +59,7 @@ pages! {
     Sheet, Navigation, "Sheet", "A side panel that slides in over the view's right edge when there's no room to set it beside.", [("State", "Open")];
     Tabs, Navigation, "Tabs", "The segmented track and the underline strip switch a view or a value in place.", [("Style", "Underline · Pills"), ("Count", "None · Number")];
 
+    BarCard, DataDisplay, "Bar card", "A held card with a colour bar down its left edge: a rich embed, an app's container.", [("Bar", "Colour · None")];
     Card, DataDisplay, "Card", "A clickable card: a template, a launcher entry, a choice.", [("State", "Rest · Hover · Chosen"), ("Edge", "Flat · Bordered")];
     Item, DataDisplay, "Item", "A person or thing in a list: media, title, description, actions. ItemMedia is the tile that leads it.", [("Height", "Dense · Regular · Tall · Fit"), ("Lead", "Avatar · Tile · Icon"), ("Slots", "Subtitle · Stamp · Body · Trailing")];
     Avatar, DataDisplay, "Avatar", "A person's photo, or their initial on a hued gradient; AvatarGroup overlaps them and caps with +n.", [("Size", "16 · 20 · 24 · 32 · 40 · 56 · 80 · 120"), ("Source", "Photo · Monogram")];

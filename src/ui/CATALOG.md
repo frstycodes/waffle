@@ -50,6 +50,11 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::BadgeVariant` — A badge's colours: the accent solid, the quiet fill, what asks for you, a hairline, or the accent's tint.
 - `ui::Badge` — A small label: 20px, 11px semibold, squircled.
 
+## src/ui/bar_card.rs
+
+- `ui::CARD_BAR` — The bar's width; a caller pads its content this much further from the left edge.
+- `ui::bar_card` — A held card (a rich embed, an app's container) with `bar` as its own left CARD_BAR px, following the card's corners like a CSS inset shadow;
+
 ## src/ui/button.rs
 
 - `ui::ButtonVariant` — What a button is for, as shadcn's cva variants: default, secondary, destructive, outline, ghost, link.

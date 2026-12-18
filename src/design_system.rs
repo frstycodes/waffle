@@ -265,6 +265,7 @@ impl DesignSystem {
             Page::Separator => display::divider_frames(cx),
             Page::SidebarInset => display::sidebar_inset_frames(cx),
             Page::Sheet => display::sheet_frames(cx),
+            Page::BarCard => display::bar_card_frames(cx),
             Page::Progress => self.progress_frames(window, cx),
             Page::Meter => self.meter_frames(window, cx),
             Page::Skeleton => self.skeleton_frames(cx),
