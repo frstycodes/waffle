@@ -159,13 +159,12 @@ pub(super) fn media_frame(message: &Message, i: usize, size: (f32, f32), corners
     let key = format!("media-{}-{i}", message.id);
     let mine = ctx.me.as_ref().is_some_and(|me| me.id == message.author.id) && message.state == SendState::Sent;
     let editable = mine && item.id.is_some() && !matches!(item.kind, MediaKind::Gif { .. });
-    // A sent picture upload names its file, which carries the size the chip shows and the Download.
+    // A sent picture upload names its file, which carries the Download and the link to open.
     let file = (message.state == SendState::Sent && matches!(item.kind, MediaKind::Image)).then(|| message.media_files.iter().find(|f| item.id.as_deref() == Some(f.id.as_str()))).flatten();
     let hovered = ctx.hovered_tile.as_deref() == Some(key.as_str());
     let tools = ((editable || file.is_some()) && hovered).then(|| {
-        let bar = floating_bar(SharedString::from(format!("media-actions-{}-{i}", message.id)), cx).top_1p5().right_1p5().on_hover(track_tile_hover(ctx.this.clone(), key.clone()));
+        let bar = floating_bar(SharedString::from(format!("media-actions-{}-{i}", message.id)), cx).top_1().right_1().on_hover(track_tile_hover(ctx.this.clone(), key.clone()));
         let tool = |name: &str, glyph: Glyph, tip: &'static str| ui::Button::new(SharedString::from(format!("{name}-media-{}-{i}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tip);
-        let chip = file.map(|f| div().px_2().text_size(ui::TEXT_XS).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child(format_size(f.size)));
         let downloads = file.map(|f| {
             let (this, url, name, open) = (ctx.this.clone(), f.url.clone(), f.name.clone(), f.url.clone());
             [
@@ -187,7 +186,7 @@ pub(super) fn media_frame(message: &Message, i: usize, size: (f32, f32), corners
                 this.update(cx, |this, cx| this.open_modify_sent(msg.clone(), i, window, cx)).ok();
             })
         });
-        bar.children(chip).children(downloads.into_iter().flatten()).children(modify)
+        bar.children(downloads.into_iter().flatten()).children(modify)
     });
     div()
         .id(SharedString::from(format!("media-frame-{}-{i}", message.id)))
