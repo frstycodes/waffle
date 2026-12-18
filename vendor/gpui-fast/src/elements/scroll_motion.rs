@@ -74,6 +74,11 @@ impl ScrollMotion {
             if !eased {
                 return point(px(delta.x), px(delta.y));
             }
+            // Waffle patch: a notch arriving at rest eases from now. `last_step` was the last frame of the previous
+            // motion, so the first step took the whole notch at once.
+            if !self.is_moving() {
+                self.last_step = Some(now);
+            }
             self.wheel_remaining = point(self.wheel_remaining.x + delta.x, self.wheel_remaining.y + delta.y);
             return Point::default();
         }

@@ -87,7 +87,7 @@ impl Waffle {
                 // lint-allow(raw-floating): ui::Popover::floating draws a card; this is an empty layer over the whole window that only takes the hover while an edge is held
                 root.child(window_drag(cx, Self::on_drag_move, Self::end_drag)).child(gpui_kit::deferred(shield).with_priority(3))
             });
-        let root = self.listen_shortcuts(root, cx);
+        let root = self.listen_shortcuts(root, cx).children(crate::perf::wheel_probe());
         self.restore_last_channel(window, cx);
         if let Status::SignedOut(login) = &self.status {
             let login = login.clone();
