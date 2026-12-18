@@ -24,6 +24,7 @@ pub(crate) mod tiles;
 mod overlay;
 mod self_preview;
 mod popout;
+mod feed_popout;
 mod header;
 use dock::*;
 pub(crate) use dock::VoicePopover;
@@ -269,7 +270,7 @@ impl Waffle {
     pub(crate) fn stage_size(&self, window: &mut Window, cx: &mut App) -> (f32, f32) {
         let viewport = window.viewport_size();
         let chat = if self.call_chat_floats(window) { 0. } else { self.call_chat_width(window) * self.call_chat_reveal(window, cx) };
-        match self.call_fullscreen {
+        match self.call_fullscreen || self.is_call_popout(window) {
             true => (f32::from(viewport.width) - chat, f32::from(viewport.height)),
             false => (f32::from(viewport.width) - RAIL_WIDTH - self.channels_width - chat, f32::from(viewport.height) - 1.),
         }

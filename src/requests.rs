@@ -140,7 +140,7 @@ impl Waffle {
                 ui::col().gap_0p5().child(label).children(rows).into_any_element()
             }
         };
-        let (panel, reveal) = (self.slid_panel(window, cx), self.panel_reveal(window, cx));
+        let (panel, reveal) = (self.slid_panel(window, cx), self.panel_beside(window, cx));
         ui::col().min_h_0()
             .relative()
             .flex_1()

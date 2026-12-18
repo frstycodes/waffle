@@ -6,9 +6,6 @@ use super::{grid::{CARETS_UNTIL, Tray}, *};
 const CHAT_DOCKS_FROM: f32 = 480.;
 // The chat is never wider than this, so on a big screen it always docks beside the stage rather than float.
 pub(super) const CHAT_MAX_WIDTH: f32 = 640.;
-// The floating chat's inset from the stage's edges, and how far it slides in from the right as it opens.
-const FLOAT_INSET: f32 = 8.;
-const FLOAT_SLIDE: f32 = 16.;
 // The red button: wider and taller than the bar's other controls, so leaving is the easiest press to find.
 const LEAVE_WIDTH: f32 = 64.;
 
@@ -20,31 +17,14 @@ impl Waffle {
 
     // The stage's width with no chat beside it.
     fn call_stage_room(&self, window: &Window) -> f32 {
-        let beside = if self.call_fullscreen { 0. } else { RAIL_WIDTH + self.channels_width };
+        let beside = if self.call_fullscreen || self.is_call_popout(window) { 0. } else { RAIL_WIDTH + self.channels_width };
         f32::from(window.viewport_size().width) - beside
     }
 
-    // The voice chat as a card over the stage's right edge, sliding in from it as it opens.
+    // The voice chat as a sheet over the stage's right edge, sliding in from it as it opens.
     pub(super) fn floating_chat(&self, panel: AnyElement, width: f32, reveal: f32, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let width = width.min(self.call_stage_room(window) - FLOAT_INSET * 2.);
-        self.above_game(
-            // lint-allow(custom-surface, custom-mark): ui::PopoverContent::new insets its content and rings it, and this card's own panel fills it and slides in by a computed offset
-            div()
-                .id("call-chat-float")
-                .occlude()
-                .absolute()
-                .top_2()
-                .bottom_2()
-                .right(px(FLOAT_INSET - (1. - reveal) * FLOAT_SLIDE))
-                .w(px(width))
-                .opacity(reveal)
-                .squircle(RADIUS_LG)
-                .overflow_hidden()
-                // Opaque under the chat's own fill, which docked beside the stage could let the stage show through.
-                .bg(palette::surface(palette::Level::Page, cx))
-                .shadow(ui::shadow_pop(cx))
-                .child(panel),
-        )
+        let width = width.min(self.call_stage_room(window) - ui::Sheet::INSET * 2.);
+        self.above_game(ui::Sheet::new("call-chat-float", panel, width, reveal, cx))
     }
 
     // The control bar for the width its slot has this frame (`Tray`): Invite at the left, then the mic and camera,

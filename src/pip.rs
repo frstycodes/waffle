@@ -123,6 +123,7 @@ impl Waffle {
     // popped-out window) and the PiP draw it, so nothing else redraws, 30 times a second per camera.
     pub(crate) fn redraw_video(&mut self, cx: &mut Context<Self>) {
         self.redraw_hover(crate::part::Column::Main, cx);
+        self.redraw_feed_popouts(cx);
         if let Some(stack) = &self.pip.stack {
             stack.update(cx, |stack, cx| stack.refresh(cx));
         }

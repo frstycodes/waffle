@@ -35,6 +35,7 @@ mod attachments;
 mod composer;
 mod embeds;
 mod feed_edge;
+mod feed_width;
 mod format;
 mod history;
 mod markdown;
@@ -124,7 +125,7 @@ impl Waffle {
             .child(self.feed_above_composer(body, cx).children(unread_bar).child(composer));
         // The header spans the feed and the side panel; the panel sits under it, with no header of its own.
         let (panel, drop_zone) = (self.slid_panel(window, cx), self.drop_zone(&channel, cx));
-        main.child(header).child(ui::SidebarInset::beside_sliding(chat.child(drop_zone), panel, self.panel_reveal(window, cx)))
+        main.child(header).child(ui::SidebarInset::beside_sliding(chat.child(drop_zone), panel, self.panel_beside(window, cx)))
     }
 
     // Where you are as breadcrumbs, the topic, then the channel's tools (design: navigation.html's chanbar).
@@ -390,7 +391,7 @@ impl Waffle {
         let Some(feed) = self.feeds.get(&channel.id) else { return div().into_any_element() };
         // A pointer copy: the feed is copy-on-write, so this frame shares it rather than cloning every message.
         let messages = feed.messages.clone();
-        let ctx = self.row_context(&messages, Some(channel), feed.has_more, COLUMN, cx);
+        let ctx = self.row_context(&messages, Some(channel), feed.has_more, feed_width::content_width(&self.list), cx);
         let folds = self.folds(&messages);
         self.refold(&channel.id, &messages, &folds);
         let arrivals = self.arrivals.clone();
@@ -431,8 +432,7 @@ impl Waffle {
         .size_full()
         .pt(px(top + 12.))
         // Clear of the typing line and the fade at the feed's foot, so the last message rests above both.
-        .pb(px(feed_edge::FEED_FOOT))
-        ;
+        .pb(px(feed_edge::FEED_FOOT));
         div()
             .id("feed")
             .track_focus(&self.feed_focus)
@@ -440,6 +440,7 @@ impl Waffle {
             .relative()
             .size_full()
             .child(messages)
+            .child(feed_width::watch(&self.list, cx.weak_entity()))
             .child(gpui_kit::component::scroll::Scrollbar::vertical(&self.list))
             .into_any_element()
     }

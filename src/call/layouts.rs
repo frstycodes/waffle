@@ -28,6 +28,9 @@ pub struct StageUi {
     pub(crate) entry_hidden: bool,
     // The stage popped out into its own window (Pop Out); the main window shows where it went.
     pub(crate) popout: Option<gpui_kit::AnyWindowHandle>,
+    // Pictures popped out into small always-on-top windows, by tile key; each leaves when its window closes.
+    // lint-allow(unbounded-growth): one per camera or stream in the call, removed as its window closes and cleared as the call ends
+    pub(crate) feed_popouts: Vec<(String, gpui_kit::AnyWindowHandle)>,
     // Our camera over the stage while the strip is folded: its corner, and whether it's folded to our face.
     pub(crate) self_preview: super::self_preview::SelfPreview,
 }

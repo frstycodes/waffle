@@ -202,20 +202,10 @@ pub(super) fn embed_card(embed: &Embed, row: Option<&Message>, poll_message: Opt
     div().pt(px(ACCESSORY_GAP)).child(card).into_any_element()
 }
 
-// An embed's card: its fill, padding and gap, with `bar` as the card's own left 4px, following its squircle like a CSS
-// inset shadow: a strip as wide as both left corners, cut to the card's corner shape, painted bar-coloured to 4px
-// and clear past it. `full` runs the card the whole `width`; otherwise it hugs its content.
+// An embed's card: `ui::bar_card` at Discord's embed padding and gap. `full` runs the card the whole `width`;
+// otherwise it hugs its content.
 pub(super) fn card_shell(bar: Hsla, full: bool, width: f32, cx: &App) -> Div {
-    let cut = EMBED_BAR / EMBED_BAR_STRIP;
-    let strip = ui::edge(div(), Corners { top_left: px(RADIUS_LG - 1.), bottom_left: px(RADIUS_LG - 1.), top_right: Pixels::ZERO, bottom_right: Pixels::ZERO })
-        .absolute()
-        .left_0()
-        .top_0()
-        .bottom_0()
-        .w(px(EMBED_BAR_STRIP))
-        .bg(linear_gradient(90., linear_color_stop(bar, cut), linear_color_stop(bar.opacity(0.), cut + 0.02)));
-    ui::panel(cx)
-        .relative()
+    ui::bar_card(bar, cx)
         .when(full, |d| d.w(px(width)))
         .when(!full, |d| d.self_start().min_w(px(EMBED_MIN.min(width))))
         .max_w(px(width))
@@ -224,10 +214,8 @@ pub(super) fn card_shell(bar: Hsla, full: bool, width: f32, cx: &App) -> Div {
         .pb(px(EMBED_PAD.2))
         .pl(px(EMBED_PAD.3 + EMBED_BAR))
         .gap(px(EMBED_GAP))
-        .bg(palette::surface(Level::Sidebar, cx))
         .text_size(ui::TEXT_SM)
         .line_height(gpui_kit::relative(1.45))
-        .child(strip)
 }
 
 // While the row is hovered or keyboard-focused.
@@ -259,9 +247,7 @@ pub(super) const EMBED_MIN: f32 = 240.;
 // on top), and its 8px between sections, in the feed's Spacious proportions rounded to even pixels.
 pub(super) const EMBED_PAD: (f32, f32, f32, f32) = (12., 20., 20., 16.);
 pub(super) const EMBED_GAP: f32 = 12.;
-pub(super) const EMBED_BAR: f32 = 4.;
-// Wide enough to hold both left corners, so the bar's shape is the card's.
-pub(super) const EMBED_BAR_STRIP: f32 = 2. * RADIUS_LG;
+pub(super) const EMBED_BAR: f32 = ui::CARD_BAR;
 pub(super) const EMBED_THUMB: f32 = 80.;
 pub(super) const EMBED_MEDIA_MAX_H: f32 = 360.;
 // Discord's box for a portrait video still (YouTube Shorts, TikTok): width, height.
