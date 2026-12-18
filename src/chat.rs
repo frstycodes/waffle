@@ -125,7 +125,7 @@ impl Waffle {
             .child(self.feed_above_composer(body, cx).children(unread_bar).child(composer));
         // The header spans the feed and the side panel; the panel sits under it, with no header of its own.
         let (panel, drop_zone) = (self.slid_panel(window, cx), self.drop_zone(&channel, cx));
-        main.child(header).child(ui::SidebarInset::beside_sliding(chat.child(drop_zone), panel, self.panel_reveal(window, cx)))
+        main.child(header).child(ui::SidebarInset::beside_sliding(chat.child(drop_zone), panel, self.panel_beside(window, cx)))
     }
 
     // Where you are as breadcrumbs, the topic, then the channel's tools (design: navigation.html's chanbar).

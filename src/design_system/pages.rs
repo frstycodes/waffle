@@ -56,6 +56,7 @@ pages! {
     InputOTP, Inputs, "Input OTP", "One digit of a verification code.", [("State", "Empty · Filled · Focused")];
 
     SidebarInset, Navigation, "Sidebar inset", "The main view as a frame on the app's chrome, squircled on top and running to the window's foot.", [("Surface", "Solid chrome · Over glass")];
+    Sheet, Navigation, "Sheet", "A side panel that slides in over the view's right edge when there's no room to set it beside.", [("State", "Open")];
     Tabs, Navigation, "Tabs", "The segmented track and the underline strip switch a view or a value in place.", [("Style", "Underline · Pills"), ("Count", "None · Number")];
 
     Card, DataDisplay, "Card", "A clickable card: a template, a launcher entry, a choice.", [("State", "Rest · Hover · Chosen"), ("Edge", "Flat · Bordered")];

@@ -121,3 +121,13 @@ pub(super) fn sidebar_inset_frames(cx: &App) -> Vec<Frame> {
     let sample = ui::col().w(px(SAMPLE.0)).h(px(SAMPLE.1)).pt_6().px_4().bg(palette::surface(Level::Sidebar, cx)).child(ui::SidebarInset::new(cx).child(body));
     vec![variant("Sidebar inset / Surface", "The main view as a frame on the chrome: squircled on top, down to the window's foot, a hairline and a soft shadow.", sample, cx)]
 }
+
+// A sheet open over a narrow view's right edge: the view keeps its width under it.
+pub(super) fn sheet_frames(cx: &App) -> Vec<Frame> {
+    const SAMPLE: (f32, f32) = (480., 240.);
+    const SHEET_WIDTH: f32 = 200.;
+    let view = ui::col().p_4().gap_2().child(ui::line("The conversation keeps its width.")).child(div().text_color(palette::muted(cx)).child("The sheet floats over its right edge."));
+    let sheet = ui::col().p_4().gap_2().child(ui::line("Members")).child(div().text_color(palette::muted(cx)).child("A side panel with no room beside."));
+    let sample = ui::col().w(px(SAMPLE.0)).h(px(SAMPLE.1)).pt_6().px_4().bg(palette::surface(Level::Sidebar, cx)).child(ui::SidebarInset::new(cx).child(view).child(ui::Sheet::new("ds-sheet", sheet, SHEET_WIDTH, 1., cx)));
+    vec![variant("Sheet / Open", "A side panel over the view's right edge, inset and shadowed, sliding in from the edge as it opens.", sample, cx)]
+}

@@ -27,6 +27,8 @@ pub(crate) use thread::ThreadPane;
 
 // The least the chat keeps beside a widened pins or threads panel.
 const CHAT_ROOM: f32 = 360.;
+// Narrower than this beside the panel, the chat keeps its width and the panel floats over its right edge.
+const CHAT_DOCKS_FROM: f32 = 480.;
 
 // The pins' and the threads' widths, each remembered while the panel shows the other or the members.
 pub(crate) struct SideWidths {
@@ -127,8 +129,22 @@ impl Waffle {
         gpui_kit::base::spring("panel-reveal", target, gpui_kit::base::Spring::new(ui::DUR_PANEL), window, cx)
     }
 
-    // The panel column inside a clip at the window's right edge: it sits against the clip's right side, so it slides in with the edge, and keeps its full width while the
-    // clip grows, so its rows never reflow. Closing keeps drawing the members it was showing until it's gone.
+    // Whether the panel floats over the chat's right edge rather than taking its width: beside it, the chat would
+    // drop below CHAT_DOCKS_FROM.
+    fn panel_floats(&self, width: f32, window: &Window) -> bool {
+        let room = f32::from(window.viewport_size().width) - crate::layout::RAIL_WIDTH - self.channels_width;
+        room - width < CHAT_DOCKS_FROM
+    }
+
+    // How far the panel stands beside the chat, for its edge margin (`ui::SidebarInset::beside_sliding`): none while it floats.
+    pub(crate) fn panel_beside(&self, window: &mut Window, cx: &mut App) -> f32 {
+        let width = self.panel_content_width();
+        if self.panel_floats(width, window) { 0. } else { self.panel_reveal(window, cx) }
+    }
+
+    // The panel column inside a clip at the window's right edge: it sits against the clip's right side, so it slides
+    // in with the edge, and keeps its full width while the clip grows, so its rows never reflow. Closing keeps drawing
+    // the members it was showing until it's gone. With too little room it floats as a card over the chat instead.
     pub(crate) fn slid_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let reveal = self.panel_reveal(window, cx);
         if reveal <= 0.001 {
@@ -136,6 +152,9 @@ impl Waffle {
         }
         let width = self.panel_width_now(window, cx);
         let part = self.part(crate::part::Column::Panel, gpui_kit::StyleRefinement::default().w(px(width)).h_full().flex_none(), cx);
+        if self.panel_floats(width, window) {
+            return Some(floating_panel(part, width, reveal, cx));
+        }
         // The slot widens as the chat gives way; the whole card rides its left edge in from the window's edge,
         // fading and growing from 96%, rather than being uncovered from under the chat.
         let card = div().absolute().top_0().left_0().h_full().w(px(width)).opacity(reveal).child(part);
@@ -748,6 +767,11 @@ fn member_face(member: &Member, mark: Option<Mark>, animate: bool, surface: gpui
         false => decorated_avatar(avatar, decoration, 32., mark, surface),
     };
     face.morph(format!("member-presence-{}", member.user.id)).into_any_element()
+}
+
+// The panel as a sheet over the chat's right edge, in a slot of no width at the chat's right so the chat keeps its own.
+fn floating_panel(part: AnyElement, width: f32, reveal: f32, cx: &App) -> AnyElement {
+    div().relative().w_0().h_full().flex_none().child(ui::Sheet::new("panel-float", part, width, reveal, cx)).into_any_element()
 }
 
 #[cfg(test)]
