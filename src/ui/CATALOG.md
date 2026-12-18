@@ -274,6 +274,10 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::WaveFrom` — Which end a wavy separator's wave grows from: that end sits flat on the centre line, so it meets a label beside it cleanly, and the wave's p
 - `ui::Separator` — A hairline between groups: horizontal runs as long as its parent gives it (`.w_full()`, `.flex_1()`, `.w_5()`); vertical is 20px tall with 2
 
+## src/ui/sheet.rs
+
+- `ui::Sheet` — A side panel as a card over the right edge of the region it sits in, sliding and fading in from that edge as it opens; the caller sets it in
+
 ## src/ui/sidebar_inset.rs
 
 - `ui::SidebarInset` — The main view as a card on the app's chrome (the sidebar's fill, or the window's glass): squircled on top, running to the window's foot, set

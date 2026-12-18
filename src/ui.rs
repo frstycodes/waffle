@@ -105,7 +105,7 @@ pub use alert::{Alert};
 pub use avatar::{Avatar, AvatarFallback, AvatarGroup};
 pub use card::{Card};
 pub use bar_card::{CARD_BAR, bar_card};
-pub use sheet::Sheet;
+pub use sheet::{Sheet};
 pub use sidebar_inset::{SidebarInset};
 pub use date_picker::{DatePicker};
 pub use dialog::{Dialog, DialogContent};
