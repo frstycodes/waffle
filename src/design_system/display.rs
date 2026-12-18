@@ -121,3 +121,24 @@ pub(super) fn sidebar_inset_frames(cx: &App) -> Vec<Frame> {
     let sample = ui::col().w(px(SAMPLE.0)).h(px(SAMPLE.1)).pt_6().px_4().bg(palette::surface(Level::Sidebar, cx)).child(ui::SidebarInset::new(cx).child(body));
     vec![variant("Sidebar inset / Surface", "The main view as a frame on the chrome: squircled on top, down to the window's foot, a hairline and a soft shadow.", sample, cx)]
 }
+
+// A sheet open over a narrow view's right edge: the view keeps its width under it.
+pub(super) fn sheet_frames(cx: &App) -> Vec<Frame> {
+    const SAMPLE: (f32, f32) = (480., 240.);
+    const SHEET_WIDTH: f32 = 200.;
+    let view = ui::col().p_4().gap_2().child(ui::line("The conversation keeps its width.")).child(div().text_color(palette::muted(cx)).child("The sheet floats over its right edge."));
+    let sheet = ui::col().p_4().gap_2().child(ui::line("Members")).child(div().text_color(palette::muted(cx)).child("A side panel with no room beside."));
+    let sample = ui::col().w(px(SAMPLE.0)).h(px(SAMPLE.1)).pt_6().px_4().bg(palette::surface(Level::Sidebar, cx)).child(ui::SidebarInset::new(cx).child(view).child(ui::Sheet::new("ds-sheet", sheet, SHEET_WIDTH, 1., cx)));
+    vec![variant("Sheet / Open", "A side panel over the view's right edge, inset and shadowed, sliding in from the edge as it opens.", sample, cx)]
+}
+
+// The rich-embed card with a colour bar, and with none.
+pub(super) fn bar_card_frames(cx: &App) -> Vec<Frame> {
+    const WIDTH: f32 = 360.;
+    const PAD: f32 = 16.;
+    let card = |bar: gpui_kit::Hsla, title: &'static str| ui::bar_card(bar, cx).w(px(WIDTH)).p_4().pl(px(PAD + ui::CARD_BAR)).gap_1().child(ui::line(title)).child(div().text_color(palette::muted(cx)).child("Fields, media and buttons go in the column."));
+    vec![
+        variant("Bar card / Colour", "The bar is the card's own left edge; its left corners stay tight so it reads as a stripe.", card(palette::data_color(0x43B581), "Joined voice channel"), cx),
+        variant("Bar card / None", "No colour given: the same card with no bar.", card(gpui_kit::transparent_black(), "Message deleted"), cx),
+    ]
+}

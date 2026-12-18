@@ -28,8 +28,8 @@ use crate::{
     icons::Glyph,
     interactions::{self, CommandStatus, InteractionKind},
     menu::{self, Entry},
-    palette::{self, Level},
-    ui::{self, RADIUS_LG, RADIUS_MD, Squircle},
+    palette,
+    ui::{self, RADIUS_LG, RADIUS_MD},
 };
 
 mod parts;

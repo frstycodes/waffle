@@ -514,7 +514,6 @@ _Floating or raised surface: ui::PopoverContent, ui::Popover, ui::Sonner, ui::Di
 
 - `src/audio_player/view.rs` — ui::PopoverContent::new lacks an in-flow card that holds itself open on hover
 - `src/call/dock.rs` — ui::PopoverContent::new lacks the stage-scoped quality card (stage colours, not palette)
-- `src/call/fit.rs` — ui::PopoverContent::new insets its content and rings it, and this card's own panel fills it and slides in by a computed offset
 - `src/call_previews.rs` — ui::PopoverContent::new rings and shadows in the app's overlay colours, and this card is the call stage's own dark overlay
 - `src/chat/attachments.rs` — ui::toolbar occludes the wheel too, and this bar must let the feed scroll under it; it also rides above its row's edge
 - `src/chat/composer.rs` — ui::PopoverContent::new is a floating menu surface; the composer is a raised card in the flow of the chat
@@ -576,7 +575,6 @@ _A mark on a face's or control's corner: ui::badged with a Spot (it places the m
 - `src/call.rs` — ui::badged marks a face's corner, and this chip pins over a stream tile's corner
 - `src/call.rs` — ui::media places an image against a container's edge, and this is a gradient laid over a tile's ground
 - `src/call/dock.rs` — ui::PopoverContent::new lacks the stage-scoped quality card (stage colours, not palette)
-- `src/call/fit.rs` — ui::PopoverContent::new insets its content and rings it, and this card's own panel fills it and slides in by a computed offset
 - `src/call/header.rs` — ui::badged lacks a stage-ringed corner badge on a control
 - `src/call/layouts.rs` — ui::media_label lacks a full-tile scrim over the focused tile's strip copy
 - `src/call/tiles.rs` — ui::badged places marks on a corner; this scrim covers the whole tile and rounds itself because the tile's clip can't be a squircle

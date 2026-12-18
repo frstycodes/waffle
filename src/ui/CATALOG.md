@@ -50,6 +50,11 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::BadgeVariant` — A badge's colours: the accent solid, the quiet fill, what asks for you, a hairline, or the accent's tint.
 - `ui::Badge` — A small label: 20px, 11px semibold, squircled.
 
+## src/ui/bar_card.rs
+
+- `ui::CARD_BAR` — The bar's width; a caller pads its content this much further from the left edge.
+- `ui::bar_card` — A held card (a rich embed, an app's container) with `bar` as its own left CARD_BAR px, following the card's corners like a CSS inset shadow;
+
 ## src/ui/button.rs
 
 - `ui::ButtonVariant` — What a button is for, as shadcn's cva variants: default, secondary, destructive, outline, ghost, link.
@@ -268,6 +273,10 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::Orientation` — Which way a separator runs.
 - `ui::WaveFrom` — Which end a wavy separator's wave grows from: that end sits flat on the centre line, so it meets a label beside it cleanly, and the wave's p
 - `ui::Separator` — A hairline between groups: horizontal runs as long as its parent gives it (`.w_full()`, `.flex_1()`, `.w_5()`); vertical is 20px tall with 2
+
+## src/ui/sheet.rs
+
+- `ui::Sheet` — A side panel as a card over the right edge of the region it sits in, sliding and fading in from that edge as it opens; the caller sets it in
 
 ## src/ui/sidebar_inset.rs
 

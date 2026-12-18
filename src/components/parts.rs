@@ -177,18 +177,10 @@ pub(super) fn separator(divider: bool, large: bool, cx: &App) -> AnyElement {
     div().py(px(if large { 8. } else { 2. })).when(divider, |d| d.child(div().h(ui::HAIRLINE).bg(palette::line(cx)))).into_any_element() // lint-allow(custom-divider): ui::Separator lacks a bare hairline with its own padding that follows a component's size
 }
 
-// A raised card at Discord's padding and gap; the app's accent colour becomes a light tint and a tinted
-// hairline, never a stripe.
+// The embed's card at Discord's container padding and gap, the app's accent colour as its bar (none, no bar).
 pub(super) fn container(message: &Message, accent: Option<u32>, children: &[Component], path: &str, width: f32, ctx: &Rc<RowContext>, cx: &mut App) -> Div {
-    let raised = palette::surface(Level::Raised, cx);
-    let (fill, edge) = match accent {
-        Some(color) => {
-            let tint = palette::data_color(color);
-            (ui::mix(raised, tint, 0.07), tint.opacity(0.35))
-        }
-        None => (raised, palette::line(cx)),
-    };
-    let room = Room { width: width - 2. * CONTAINER_INSET, reduced: true };
+    let bar = accent.map_or(gpui_kit::transparent_black(), palette::data_color);
+    let room = Room { width: width - 2. * CONTAINER_INSET - ui::CARD_BAR, reduced: true };
     let children: Vec<AnyElement> = children.iter().enumerate().map(|(i, c)| component(message, c, format!("{path}-{i}"), room, ctx, cx)).collect();
-    ui::col().relative().w_full().p(px(CONTAINER_PAD)).gap(px(CONTAINER_GAP)).squircle(RADIUS_LG).bg(fill).border_1().border_color(edge).children(children)
+    ui::bar_card(bar, cx).w_full().p(px(CONTAINER_PAD)).pl(px(CONTAINER_PAD + ui::CARD_BAR)).gap(px(CONTAINER_GAP)).children(children)
 }
