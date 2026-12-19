@@ -178,6 +178,7 @@ pub static SETTINGS: &[Setting] = &[
     s("ui-font", Appearance, "Text", "Interface font", Some("Menus, messages and everything else"), &["font", "typeface", "text", "figtree", "type"], Custom),
     s("mono-font", Appearance, "Text", "Code font", Some("Code blocks and inline code"), &["font", "monospace", "mono", "code", "roboto mono", "typeface"], Custom),
     s("app-icon", Appearance, "App icon", "App icon", Some("How Waffle looks in your Dock"), &["dock icon", "logo", "icon"], Custom),
+    on_row(s("winter-sounds", Appearance, "Christmas", "Winter sounds", Some("Sleigh bells and fairy dust on Waffle's sounds"), &["christmas", "holiday", "winter", "xmas", "festive", "sleigh bells", "jingle", "sound pack", "soundpack"], Custom), "row-set-winter-sounds"),
     // Voice and video
     s("input-device", VoiceVideo, "Voice", "Input device", None, &["mic", "microphone", "input"], Custom),
     s("output-device", VoiceVideo, "Voice", "Output device", None, &["speaker", "headphones", "audio", "output"], Custom),

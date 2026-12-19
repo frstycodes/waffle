@@ -18,6 +18,7 @@ mod p2p;
 mod section;
 use section::Section;
 mod backdrop;
+mod christmas;
 mod mini;
 use mini::{MINI_DARK, MINI_LIGHT, mini_sync, mini_window};
 mod games;
@@ -276,6 +277,7 @@ impl Waffle {
 
     pub(crate) fn apply_prefs(&mut self) {
         sounds::silence(&self.prefs.silenced_cues);
+        sounds::set_winter(self.prefs.winter_sounds);
         crate::chat::set_clock_24(self.prefs.clock_24h);
         palette::set_look(&self.prefs);
         crate::ui::set_density(self.prefs.ui_density);
@@ -615,6 +617,7 @@ impl Waffle {
             Section::keyed("App icon", ui::settings_group("App icon", cx).child(self.app_icon_grid(cx)).child(ui::settings_caption("How Waffle looks in your Dock: the same waffle in different media. Changes right away; no restart.", cx))),
         ];
         sections.splice(1..1, material);
+        sections.push(self.christmas_section(window, cx));
         sections
     }
 
