@@ -14,7 +14,7 @@ use opus::{Application, Channels, Decoder, Encoder};
 use super::{
     DEFAULT_INPUT_MODE, NoiseSuppression,
     audio::{AudioSettings, FRAME_LEN, SAMPLE_RATE},
-    dsp::Processor,
+    dsp::{MicUse, Processor},
     media::BITRATE,
     taps::Taps,
     vad::Gate,
@@ -55,7 +55,7 @@ fn chain_check() {
     for chunk in read_wav(&input).as_chunks::<{ FRAME_LEN / 2 }>().0 {
         let mut frame = [0.0; FRAME_LEN];
         frame.as_chunks_mut::<2>().0.iter_mut().zip(chunk).for_each(|(pair, &s)| *pair = [s, s]);
-        let mic = settings.process_mic(&mut frame);
+        let mic = settings.process_mic(&mut frame, MicUse::Sending);
         let open = gate.update(DEFAULT_INPUT_MODE, settings.processor.gain(), &mic.blocks, false);
         let n = encoder.encode_float(&frame, &mut packet).unwrap();
         decoder.decode_float(&packet[..n], &mut decoded, false).unwrap();
