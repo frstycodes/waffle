@@ -20,6 +20,7 @@ impl Waffle {
             Event::MessageUpdate(patch) => self.feed_spots(patch["channel_id"].as_str()?, patch["id"].as_str()?),
             // The NEW line in the open channel, unread channels and servers, and the inbox.
             Event::Ack { .. } => Some(Spots { main: true, nav: true, panel: false, overlays: true }),
+            Event::MessageCreate(message) => self.arrival_spots(&message.channel_id),
             _ => None,
         }
     }
@@ -40,6 +41,15 @@ impl Waffle {
         message_spots(call_chat, loaded)
     }
 
+    // A message in a channel whose feed isn't loaded shows only as unread marks, mention counts, a DM's place in
+    // the list and the inbox, as a read mark does. A loaded feed may be on screen anywhere (the open channel, a
+    // thread pane, a popout), and the game overlay's chat toasts follow only the app's own redraw.
+    fn arrival_spots(&self, channel_id: &str) -> Option<Spots> {
+        let call_chat = self.call.as_ref().is_some_and(|c| c.channel.id == channel_id);
+        let toasts = self.games.overlay.is_some() && self.prefs.game_overlay.chat_toasts;
+        arrival_spots(call_chat || toasts, self.feeds.contains_key(channel_id))
+    }
+
     pub(super) fn redraw_spots(&mut self, spots: Spots, cx: &mut Context<Self>) {
         if spots.main {
             self.redraw_main(cx);
@@ -54,6 +64,13 @@ impl Waffle {
             self.redraw_overlays(cx);
         }
     }
+}
+
+fn arrival_spots(overlay: bool, loaded: bool) -> Option<Spots> {
+    if overlay || loaded {
+        return None;
+    }
+    Some(Spots { main: true, nav: true, panel: false, overlays: true })
 }
 
 fn message_spots(call_chat: bool, loaded: bool) -> Option<Spots> {
@@ -72,5 +89,12 @@ mod tests {
         assert_eq!(message_spots(true, true), None, "the call's chat is also in the game overlay");
         assert_eq!(message_spots(false, false), Some(Spots::default()), "a message not loaded shows nowhere");
         assert_eq!(message_spots(false, true), Some(Spots { main: true, nav: false, panel: true, overlays: true }));
+    }
+
+    #[test]
+    fn a_message_elsewhere_redraws_only_its_marks() {
+        assert_eq!(arrival_spots(false, false), Some(Spots { main: true, nav: true, panel: false, overlays: true }));
+        assert_eq!(arrival_spots(false, true), None, "a loaded feed may be on screen anywhere");
+        assert_eq!(arrival_spots(true, false), None, "the game overlay follows only the app's own redraw");
     }
 }
