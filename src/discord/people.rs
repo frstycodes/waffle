@@ -127,7 +127,7 @@ impl Status {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Presence {
     pub status: Status,
     // The custom status ("🍡 brb"), apart from what they're doing.
