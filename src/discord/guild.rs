@@ -47,7 +47,12 @@ impl Guild {
         if self.roles.is_empty() {
             return u64::MAX;
         }
-        let base = self.permissions_with(user, roles);
+        self.overwritten(self.permissions_with(user, roles), user, roles, channel)
+    }
+
+    // `base` (from `permissions_with`) after `channel`'s overwrites. Split out so a scan over every
+    // channel works the server-wide part out once.
+    fn overwritten(&self, base: u64, user: &str, roles: &[String], channel: &Channel) -> u64 {
         if base == u64::MAX {
             return base;
         }
@@ -114,6 +119,14 @@ impl Guild {
     /// Discord sends every channel in a server, including ones we can't open; fetching those is a 403.
     pub fn can_view(&self, me: &str, channel: &Channel) -> bool {
         self.channel_permissions(me, channel) & VIEW_CHANNEL != 0
+    }
+
+    // The channels in `channels` we may open: `can_view` for each, with the server-wide permissions
+    // worked out once instead of once per channel (the rail asks this of every server each redraw).
+    pub fn viewable<'a>(&'a self, me: &'a str, channels: impl Iterator<Item = &'a Channel> + 'a) -> impl Iterator<Item = &'a Channel> + 'a {
+        let (user, roles) = self.acting_as(me);
+        let base = (!self.roles.is_empty()).then(|| self.permissions_with(user, roles));
+        channels.filter(move |c| base.is_none_or(|base| self.overwritten(base, user, roles, c) & VIEW_CHANNEL != 0))
     }
 
     // Discord's voice move rule (Modify Guild Member, and its menu code): moving ourselves is joining,
