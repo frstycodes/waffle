@@ -14,7 +14,7 @@ use rustfft::{FftPlanner, num_complex::Complex32};
 use super::{
     DEFAULT_INPUT_MODE, NoiseSuppression,
     audio::{AudioSettings, FRAME_LEN, Mixer, Playback, Resampler, SAMPLE_RATE, to_stereo},
-    dsp::Processor,
+    dsp::{MicUse, Processor},
     fixtures::{Noise, scaled_to, talker},
     vad::Gate,
 };
@@ -168,7 +168,7 @@ fn simulate(setup: Setup, echo: bool, noise: NoiseSuppression, gain: bool, far_o
             let mut frame = [0.0; FRAME_LEN];
             frame.copy_from_slice(&pending[..FRAME_LEN]);
             pending.drain(..FRAME_LEN);
-            let processed = settings.process_mic(&mut frame);
+            let processed = settings.process_mic(&mut frame, MicUse::Sending);
             gate_open.push(gate.update(DEFAULT_INPUT_MODE, gain, &processed.blocks, false));
             out.extend(left(&frame));
         }

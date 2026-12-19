@@ -143,7 +143,7 @@ impl Waffle {
         let settings = self.guild_settings.get(&guild.id);
         let server_muted = settings.is_some_and(|s| s.is_muted());
         let me = self.my_id();
-        let text = guild.channels.iter().filter(|c| c.kind == ChannelKind::Text && guild.can_view(me, c));
+        let text = guild.viewable(me, guild.channels.iter().filter(|c| c.kind == ChannelKind::Text));
         text.fold((false, 0), |(unread, mentions), c| {
             let muted = server_muted || settings.is_some_and(|s| s.channel_muted(&c.id) || c.parent_id.as_ref().is_some_and(|p| s.channel_muted(p)));
             (unread || (self.unread(&c.id) && !muted), mentions + self.mention_count(&c.id))

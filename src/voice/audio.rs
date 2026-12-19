@@ -18,7 +18,7 @@ use cpal::{
 };
 
 use super::{
-    dsp::{BLOCKS_PER_FRAME, Block, Processor},
+    dsp::{BLOCKS_PER_FRAME, Block, MicUse, Processor},
     jitter::{JitterBuffer, JitterStats},
     taps::Taps,
 };
@@ -135,13 +135,13 @@ impl AudioSettings {
     }
 
     // The mic chain for one 20 ms frame, in place.
-    pub fn process_mic(&self, frame: &mut [f32; FRAME_LEN]) -> Mic {
+    pub fn process_mic(&self, frame: &mut [f32; FRAME_LEN], mic_use: MicUse) -> Mic {
         let raw_db = level_db(frame);
         let volume = self.input_volume();
         if volume != 1.0 {
             frame.iter_mut().for_each(|s| *s = (*s * volume).clamp(-1.0, 1.0));
         }
-        let blocks = self.processor.capture(frame);
+        let blocks = self.processor.capture(frame, mic_use);
         Mic { db: level_db(frame), raw_db, blocks }
     }
 }
@@ -507,7 +507,7 @@ mod tests {
         // A slider at 2^(-1/2.8) ≈ 78% plays at half gain.
         let settings = AudioSettings::new(None, None, 0.5f32.powf(1.0 / 2.8), 1.0, Processor::new(false, crate::voice::NoiseSuppression::Off, false));
         let mut frame = [0.2; FRAME_LEN];
-        let mic = settings.process_mic(&mut frame);
+        let mic = settings.process_mic(&mut frame, MicUse::Sending);
         let db = mic.db;
         assert!((mic.raw_db - level_db(&[0.2; 4])).abs() < 1e-4, "raw level is before the volume");
         assert!(frame.iter().all(|&s| (s - 0.1).abs() < 1e-5));

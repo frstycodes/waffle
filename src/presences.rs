@@ -22,7 +22,11 @@ impl Presences {
         &self.by_user
     }
 
+    // An update that changes only fields we don't parse leaves the presence as it was: nothing to redraw.
     pub fn set(&mut self, user_id: String, presence: Presence, cx: &mut Context<Self>) {
+        if self.by_user.get(&user_id) == Some(&presence) {
+            return;
+        }
         self.by_user.insert(user_id, presence);
         cx.notify();
     }

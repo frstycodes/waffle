@@ -375,13 +375,17 @@ fn hides_channels_we_cannot_view() {
         ..Default::default()
     };
     fn visible(g: &Guild) -> Vec<&str> {
-        g.channels.iter().filter(|c| g.can_view("me", c)).map(|c| c.id.as_str()).collect()
+        let one_by_one: Vec<&str> = g.channels.iter().filter(|c| g.can_view("me", c)).map(|c| c.id.as_str()).collect();
+        let batched: Vec<&str> = g.viewable("me", g.channels.iter()).map(|c| c.id.as_str()).collect();
+        assert_eq!(one_by_one, batched, "viewable agrees with can_view");
+        one_by_one
     }
     assert_eq!(visible(&guild), ["open", "mine"]);
     let modded = Guild { my_roles: vec!["mods".into()], ..guild.clone() };
     assert_eq!(visible(&modded), ["open", "staff", "mine"]);
     let admin = Guild { my_roles: vec!["admins".into()], ..guild.clone() };
     assert_eq!(visible(&admin).len(), 5);
+    assert_eq!(visible(&Guild { roles: Vec::new(), ..guild.clone() }).len(), 5, "roles not loaded hides nothing");
     assert!(guild.can_view("owner", &guild.channels[3]));
 }
 
