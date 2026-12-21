@@ -21,7 +21,9 @@ import ui_perf
 from ui_style import S, wrap
 
 # Scopes whose rules ui_lint's line loop leaves to a later pass over the whole file.
-WHOLE_FILE = ("file", "chain", "fn", "render", "ui-thread", "hot-notify", "waffle-notify", "growth", "probe", "titlebar")
+WHOLE_FILE = ("file", "chain", "fn", "render", "ui-thread", "hot-notify", "waffle-notify", "growth", "probe", "titlebar", "store-notify", "events", "loop")
+# The one place an endless animation may be built inline: the view that exists to hold one.
+LOOPING = "src/ui/looping.rs"
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RULES = "src/ui/rules.tsv"
@@ -68,8 +70,10 @@ def load_rules():
                 pattern = int(pattern)
             case "chain":
                 pattern = ui_chains.compile_pattern(pattern)
-            case "hot-notify" | "waffle-notify" | "growth" | "probe" | "titlebar":
+            case "hot-notify" | "waffle-notify" | "growth" | "probe" | "titlebar" | "store-notify" | "loop":
                 pattern = None
+            case "events":
+                pattern = pattern.split("|")
             case _:
                 pattern = re.compile(pattern)
         rules.append({"name": name, "pattern": pattern, "scope": scope, "fix": fix})
@@ -246,6 +250,7 @@ def scan(path, text, rules):
     if not in_design_system:
         scan_elements(hits, lines, parsed, skips, rules)
         scan_performance(hits, lines, parsed, skips, rules, test_lines)
+    scan_loops(path, hits, lines, parsed, skips, rules, test_lines)
     for rule in rules:
         # Over its limit, every line of code counts, so the baseline holds the file at its size.
         if rule["scope"] == "file" and rule["name"] not in file_allow and len(code_lines) > rule["pattern"]:
@@ -377,9 +382,25 @@ def scan_performance(hits, lines, parsed, skips, rules, test_lines):
             found += [(n, rule["name"]) for n in ui_perf.uncleared(code, test_lines)]
         if rule["scope"] == "growth":
             found += [(n, rule["name"]) for n in ui_perf.unbounded(code, corpus(), test_lines)]
+        if rule["scope"] == "store-notify":
+            found += [(n, rule["name"]) for n in ui_perf.blind_store_notifies(code, test_lines)]
+        if rule["scope"] == "events":
+            found += [(n, rule["name"]) for n in ui_perf.unscoped_events(code, rule["pattern"], test_lines)]
     for n, name in found:
         if name not in skips.get(n, set()):
             hits[name].append((n, lines[n - 1]))
+
+
+def scan_loops(path, hits, lines, parsed, skips, rules, test_lines):
+    """Endless inline animations, in the design system too: a component's loop redraws the app's view it sits in."""
+    if path == LOOPING:
+        return
+    code = "\n".join(c for c, _ in parsed)
+    for rule in rules:
+        if rule["scope"] == "loop":
+            for n in ui_perf.inline_loops(code, test_lines):
+                if rule["name"] not in skips.get(n, set()):
+                    hits[rule["name"]].append((n, lines[n - 1]))
 
 
 def list_stats():

@@ -204,3 +204,58 @@ def uncleared(code, test_lines):
             continue
         hits += [n for m in DRAG.finditer(body) if (n := line_of(code, start + m.start())) not in test_lines]
     return hits
+
+
+# A store's setter that writes and redraws without comparing: every update redraws what reads the store, even one
+# that changes nothing (a presence resent with the same status).
+STORE_WRITE = re.compile(r"\.insert\s*\(")
+OWN_CONTEXT = re.compile(r"Context<\s*Self\s*>")
+
+
+def blind_store_notifies(code, test_lines):
+    """`cx.notify()` in a method on its own entity that inserts first, with nothing compared before it."""
+    hits = set()
+    for sig, start, end in functions(code):
+        if not OWN_CONTEXT.search(sig):
+            continue
+        for m in NOTIFY.finditer(code, start, end):
+            before = code[start : m.start()]
+            if STORE_WRITE.search(before) and not GUARD.search(before):
+                hits.add(line_of(code, m.start()))
+    return sorted(n for n in hits if n not in test_lines)
+
+
+# Gateway events frequent enough that a whole-app redraw for each shows up as CPU: each needs an arm in `spots()`.
+SPOTS = re.compile(r"\bfn\s+spots\s*\(")
+
+
+def unscoped_events(code, events, test_lines):
+    """The `fn spots` line, once for each event in `events` it has no `Event::Name` arm for."""
+    m = SPOTS.search(code)
+    if not m:
+        return []
+    brace = code.find("{", m.end())
+    depth, end = 0, len(code)
+    for j in range(brace, len(code)):
+        depth += {"{": 1, "}": -1}.get(code[j], 0)
+        if depth == 0:
+            end = j
+            break
+    body = code[brace:end]
+    line = line_of(code, m.start())
+    missing = [e for e in events if not re.search(r"\bEvent::" + e + r"\b", body)]
+    return [] if line in test_lines else [line] * len(missing)
+
+
+# An endless animation built inline re-renders the view whose render built it (a whole column) every frame.
+WITH_ANIMATION = re.compile(r"\.with_animation\s*\(")
+REPEAT = re.compile(r"\.repeat\s*\(\s*\)")
+
+
+def inline_loops(code, test_lines):
+    """`.with_animation(…)` whose animation repeats forever."""
+    hits = set()
+    for m in WITH_ANIMATION.finditer(code):
+        if REPEAT.search(code, m.end(), arg_end(code, m.end() - 1)):
+            hits.add(line_of(code, m.start()))
+    return sorted(n for n in hits if n not in test_lines)

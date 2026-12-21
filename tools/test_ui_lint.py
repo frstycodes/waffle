@@ -167,7 +167,28 @@ def titlebar():
     assert counts(head.format(".pl(px(HEADER_PAD + layout::traffic_lights_overhang(window)))")) == {}
 
 
+def perf_gates():
+    # A store setter that writes and notifies blind is reported; one that compares first isn't.
+    blind = "impl Store {{ fn set(&mut self, k: String, v: V, cx: &mut Context<Self>) {{ {}self.map.insert(k, v); cx.notify(); }} }}"
+    assert counts(blind.format("")) == {"blind-store-notify": 1}
+    assert counts(blind.format("if self.map.get(&k) == Some(&v) { return; } ")) == {}
+    # can_view inside a closure over channels; Guild::viewable is the way.
+    assert counts("fn f() { g.channels.iter().filter(|c| c.kind == Text && g.can_view(me, c)).count(); }") == {"per-item-permission": 1}
+    assert counts("fn f() { g.viewable(me, g.channels.iter()).count(); }") == {}
+    # spots() names every frequent event, or each missing one is reported.
+    spots = "impl W {{ fn spots(&self, e: &Event) -> Option<Spots> {{ match e {{ Event::Typing {{ .. }} => None, Event::Reaction {{ .. }} | Event::PollVote {{ .. }} | Event::MessageDelete {{ .. }} => None, Event::MessageUpdate(_) => None, Event::Ack {{ .. }} => None, {} _ => None }} }} }}"
+    assert counts(spots.format("")) == {"unscoped-event": 1}
+    assert counts(spots.format("Event::MessageCreate(_) => None,")) == {}
+    # An endless inline animation is reported, in the design system too, but not inside ui::Looping itself.
+    loop = 'fn dots() -> Div {\n    div().with_animation("d", Animation::new(T)\n        .repeat(), |d, t| d.opacity(t))\n}\n'
+    assert counts(loop) == {"inline-loop": 1, "endless-animation": 1}
+    assert {r for r in ui_lint.scan("src/ui/x.rs", loop, RULES)} == {"inline-loop"}
+    assert ui_lint.scan(ui_lint.LOOPING, loop, RULES).get("inline-loop", []) == []
+    assert counts('fn once() -> Div { div().with_animation("d", Animation::new(T), |d, t| d.opacity(t)) }') == {}
+
+
 test()
+perf_gates()
 titlebar()
 elements()
 performance()

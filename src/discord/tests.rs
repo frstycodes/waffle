@@ -375,6 +375,7 @@ fn hides_channels_we_cannot_view() {
         ..Default::default()
     };
     fn visible(g: &Guild) -> Vec<&str> {
+        // lint-allow(per-item-permission): checks Guild::viewable against the one-by-one answer it replaces
         let one_by_one: Vec<&str> = g.channels.iter().filter(|c| g.can_view("me", c)).map(|c| c.id.as_str()).collect();
         let batched: Vec<&str> = g.viewable("me", g.channels.iter()).map(|c| c.id.as_str()).collect();
         assert_eq!(one_by_one, batched, "viewable agrees with can_view");
