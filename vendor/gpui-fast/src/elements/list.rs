@@ -17,6 +17,7 @@ use crate::{
 use collections::VecDeque;
 use refineable::Refineable as _;
 use super::overscroll::{Overscroll, coasts_into_edges, rubber_bands};
+pub use super::scroll_motion::GlideCurve;
 use super::scroll_motion::{ScrollInput, ScrollMotion};
 use crate::TouchPhase;
 use std::{cell::RefCell, ops::Range, rc::Rc, time::Instant};
@@ -603,6 +604,72 @@ impl ListState {
         };
         drop(cursor);
         state.set_scroll_anchor(Some(scroll_top));
+    }
+
+    /// Waffle patch: glide the list by `distance` over `duration` seconds along `curve`, stepped at draw time
+    /// like a wheel notch so it moves with the display. Calling it again mid-glide retargets it from where the
+    /// content is (`distance` is what's left from here), without a jump; wheel or trackpad input cancels it
+    /// (see [`Self::glide_interrupted`]). The caller redraws the list once; it asks for its own frames after.
+    pub fn glide_by(&self, distance: Pixels, duration: f32, curve: GlideCurve) {
+        let state = &mut *self.0.borrow_mut();
+        if distance < px(0.) {
+            state.follow_state.stop_following();
+        }
+        // The motion speaks in wheel deltas, where positive moves the content down (toward the start).
+        state.scroll_motion.glide(-distance.0, duration, curve, Instant::now());
+        crate::fast::dependencies::StateVersion::bump(&state.version);
+    }
+
+    /// Waffle patch: where item `ix` starts below the content's top by the heights measured so far, and how many
+    /// items before it were never measured (they count as no height here). With [`Self::view_top`], a glide can
+    /// tell how far a row is that isn't on screen, counting only rows it never drew by an average.
+    pub fn item_top(&self, ix: usize) -> (Pixels, usize) {
+        let state = self.0.borrow();
+        let mut cursor = state.items.cursor::<ListItemSummary>(());
+        let before: ListItemSummary = cursor.summary(&Count(ix), Bias::Right);
+        (before.height, before.unrendered_count)
+    }
+
+    /// Waffle patch: where the view's top is below the content's top, as [`Self::item_top`] counts and as the
+    /// list draws it (never past [`Self::scroll_max`], so pinned to the end it reads as the bottom, not the
+    /// content's full height), and how many items above it were never measured.
+    pub fn view_top(&self) -> (Pixels, usize) {
+        let top = self.logical_scroll_top();
+        let state = self.0.borrow();
+        let height = state.last_layout_bounds.map_or(px(0.), |b| b.size.height);
+        let at = state.scroll_top(&top).min(state.scroll_max(height));
+        drop(state);
+        let ix = top.item_ix.min(self.item_count());
+        (at, self.item_top(ix).1)
+    }
+
+    /// Waffle patch: the furthest the view's top can go (content and padding, less the view), as the list draws it,
+    /// and how many items were never measured (they count as no height here).
+    pub fn scroll_max(&self) -> (Pixels, usize) {
+        let state = self.0.borrow();
+        let height = state.last_layout_bounds.map_or(px(0.), |b| b.size.height);
+        (state.scroll_max(height), state.items.summary().unrendered_count)
+    }
+
+    /// Waffle patch: the mean height of the items measured so far, if any were.
+    pub fn measured_row_height(&self) -> Option<Pixels> {
+        let summary = self.0.borrow().items.summary().clone();
+        (summary.rendered_count > 0).then(|| summary.height / summary.rendered_count as f32)
+    }
+
+    /// Waffle patch: stop a glide where the content is.
+    pub fn stop_glide(&self) {
+        self.0.borrow_mut().scroll_motion.stop_glide();
+    }
+
+    /// Waffle patch: whether wheel or trackpad input cut the last glide short.
+    pub fn glide_interrupted(&self) -> bool {
+        self.0.borrow().scroll_motion.glide_interrupted()
+    }
+
+    /// Whether a glide, momentum or a notch's ease is still moving the list.
+    pub fn is_easing(&self) -> bool {
+        self.0.borrow().scroll_motion.is_moving()
     }
 
     /// Scroll the list to the very end (past the last item).

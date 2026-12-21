@@ -16,6 +16,10 @@ use std::{collections::VecDeque, time::Instant};
 
 /// Motion ends once less than this is left to travel.
 const REST_DISTANCE: f32 = 0.5;
+/// Waffle patch: Chromium's fudge factor for a retargeted glide's longest stretch at its present speed.
+const VELOCITY_BOUND: f32 = 2.5;
+/// Waffle patch: a glide aims again only when its target moved by more than this (a row measured or grown).
+const RETARGET_DISTANCE: f32 = 2.;
 const SAMPLE_LIMIT: usize = 9;
 /// How far one wheel line scrolls, from the scroll feel.
 pub(crate) fn wheel_line() -> crate::Pixels {
@@ -27,6 +31,87 @@ struct Momentum {
     velocity: Point<f32>,
     start: Instant,
     travelled: Point<f32>,
+}
+
+/// Waffle patch: a programmatic glide's easing, as a CSS cubic-bezier's two control points (x1, y1, x2, y2).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GlideCurve(pub [f32; 4]);
+
+impl GlideCurve {
+    /// The share of the way travelled at progress `p` (0–1), with the first control point's y scaled by `slope`
+    /// so a retargeted glide leaves at the speed the last one had (Chromium's `EaseInOutWithInitialSlope`).
+    fn sample(self, p: f32, slope: f32) -> f32 {
+        let [x1, y1, x2, y2] = self.0;
+        let y1 = if slope.is_finite() { x1 * slope } else { y1 };
+        bezier(y1, y2, solve_t(x1, x2, p.clamp(0., 1.)))
+    }
+}
+
+// One coordinate of a cubic bezier from (0, 0) to (1, 1) at parameter `t`.
+fn bezier(a: f32, b: f32, t: f32) -> f32 {
+    let u = 1. - t;
+    3. * u * u * t * a + 3. * u * t * t * b + t * t * t
+}
+
+// The parameter `t` whose x is `x`, by Newton's method with bisection as the fallback.
+fn solve_t(x1: f32, x2: f32, x: f32) -> f32 {
+    let mut t = x;
+    for _ in 0..8 {
+        let err = bezier(x1, x2, t) - x;
+        if err.abs() < 1e-5 {
+            return t;
+        }
+        let u = 1. - t;
+        let slope = 3. * u * u * x1 + 6. * u * t * (x2 - x1) + 3. * t * t * (1. - x2);
+        if slope.abs() < 1e-6 {
+            break;
+        }
+        t = (t - err / slope).clamp(0., 1.);
+    }
+    let (mut lo, mut hi) = (0., 1.);
+    for _ in 0..30 {
+        t = (lo + hi) / 2.;
+        if bezier(x1, x2, t) < x {
+            lo = t;
+        } else {
+            hi = t;
+        }
+    }
+    t
+}
+
+/// Waffle patch: a programmatic glide, as Chromium's smooth scroll runs one: `delta` from `from` over `duration`
+/// along `curve`, leaving at `slope` times the curve's own start when it took over from a glide still moving.
+#[derive(Clone, Debug)]
+struct Glide {
+    start: Instant,
+    duration: f32,
+    from: f32,
+    delta: f32,
+    travelled: f32,
+    curve: GlideCurve,
+    slope: f32,
+}
+
+impl Glide {
+    fn progress(&self, now: Instant) -> f32 {
+        (now.saturating_duration_since(self.start).as_secs_f32() / self.duration.max(f32::EPSILON)).min(1.)
+    }
+
+    fn at(&self, now: Instant) -> f32 {
+        self.from + self.delta * self.curve.sample(self.progress(now), self.slope)
+    }
+
+    // Speed in px/s at `now`.
+    fn velocity(&self, now: Instant) -> f32 {
+        let p = self.progress(now);
+        if p >= 1. {
+            return 0.;
+        }
+        let step = 1e-3;
+        let ahead = self.curve.sample((p + step).min(1.), self.slope);
+        self.delta * (ahead - self.curve.sample(p, self.slope)) / (step * self.duration.max(f32::EPSILON))
+    }
 }
 
 impl Momentum {
@@ -53,6 +138,10 @@ pub struct ScrollMotion {
     system_momentum: Option<Instant>,
     wheel_remaining: Point<f32>,
     last_step: Option<Instant>,
+    /// Waffle patch: a programmatic glide (a jump to a message, to the end), stepped with the display's frames
+    /// like a wheel notch, and whether input cut one short since the app last started one.
+    glide: Option<Glide>,
+    glide_interrupted: bool,
 }
 
 /// What a wheel event is, as far as motion goes.
@@ -69,6 +158,10 @@ impl ScrollMotion {
     /// applies at once; momentum and notches come out of [`Self::step`] instead.
     pub fn input(&mut self, delta: Point<Pixels>, input: ScrollInput, phase: TouchPhase, eased: bool, now: Instant) -> Point<Pixels> {
         let delta = point(delta.x.0, delta.y.0);
+        // Waffle patch: any wheel or finger input takes over from a glide.
+        if self.glide.take().is_some() {
+            self.glide_interrupted = true;
+        }
         if input == ScrollInput::Notched {
             self.momentum = None;
             if !eased {
@@ -158,12 +251,62 @@ impl ScrollMotion {
             self.wheel_remaining = point(self.wheel_remaining.x - part.x, self.wheel_remaining.y - part.y);
             delta = point(delta.x + part.x, delta.y + part.y);
         }
+        if let Some(glide) = &mut self.glide {
+            let at = glide.at(now);
+            delta.y += at - glide.travelled;
+            glide.travelled = at;
+            if glide.progress(now) >= 1. {
+                self.glide = None;
+            }
+        }
         (point(px(delta.x), px(delta.y)), self.is_moving())
+    }
+
+    /// Waffle patch: glide `distance` as a wheel delta (positive moves the content toward the start) over
+    /// `duration` seconds along `curve`. Called again mid-glide with a different `distance` (what's left from
+    /// here), it starts a new stretch from where the content is, leaving at the speed it had, as Chromium's
+    /// `ScrollOffsetAnimationCurve::UpdateTarget` does; the same `distance` again changes nothing.
+    pub fn glide(&mut self, distance: f32, duration: f32, curve: GlideCurve, now: Instant) {
+        self.momentum = None;
+        self.wheel_remaining = Point::default();
+        self.glide_interrupted = false;
+        let (travelled, velocity) = match &self.glide {
+            Some(glide) => {
+                // Against what has been applied, not where the curve is by now: the app measures what's on screen,
+                // which trails the curve by up to a frame, and a retarget for that alone would keep restarting it.
+                let left = glide.from + glide.delta - glide.travelled;
+                if (left - distance).abs() < RETARGET_DISTANCE {
+                    return;
+                }
+                (glide.travelled, glide.velocity(now))
+            }
+            None => {
+                self.last_step = Some(now);
+                (0., 0.)
+            }
+        };
+        // Chromium's `VelocityBasedDurationBound`: moving fast with little left, the new stretch is no longer than
+        // 2.5 times what that speed needs, so keeping the speed never overshoots and comes back (a bounce).
+        let bound = distance / velocity * VELOCITY_BOUND;
+        let duration = if velocity != 0. && bound > 0. { duration.min(bound) } else { duration };
+        let slope = if distance.abs() < REST_DISTANCE { 0. } else { velocity * duration / distance };
+        let slope = if velocity == 0. { f32::NAN } else { slope.clamp(-1000., 1000.) };
+        self.glide = Some(Glide { start: now, duration, from: travelled, delta: distance, travelled, curve, slope });
+    }
+
+    /// Waffle patch: whether wheel or finger input cut a glide short since the last `glide`.
+    pub fn glide_interrupted(&self) -> bool {
+        self.glide_interrupted
+    }
+
+    /// Waffle patch: stop a glide where it is.
+    pub fn stop_glide(&mut self) {
+        self.glide = None;
     }
 
     /// Whether momentum or a notch's ease is still under way.
     pub fn is_moving(&self) -> bool {
-        self.momentum.is_some() || self.wheel_remaining != Point::default()
+        self.momentum.is_some() || self.wheel_remaining != Point::default() || self.glide.is_some()
     }
 
     /// Whether momentum (as opposed to a finger or a notch) is moving the content.
@@ -175,5 +318,6 @@ impl ScrollMotion {
     pub fn stop(&mut self) {
         self.momentum = None;
         self.wheel_remaining = Point::default();
+        self.glide = None;
     }
 }
