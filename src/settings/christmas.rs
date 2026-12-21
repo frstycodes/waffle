@@ -23,7 +23,7 @@ impl Waffle {
             field: |p| &mut p.winter_sounds,
         };
         let card = ui::Card::new(cx).child(self.switch_row(look, true, window, cx)).child(self.switch_row(sounds, false, window, cx));
-        let caption = "The winter edition shows from 1 December to 6 January, and the reindeer holds still while Waffle isn't the window in front. Push to talk keeps its usual sound.";
+        let caption = "Both come out from 1 December to 6 January, and the reindeer holds still while Waffle isn't the window in front. Push to talk keeps its usual sound.";
         Section::keyed("Christmas", ui::settings_group("Christmas", cx).child(card).child(ui::settings_caption(caption, cx)))
     }
 }
