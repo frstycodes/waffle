@@ -155,8 +155,10 @@ impl Waffle {
             true => (Some(over_the_game(layer)), None),
             false => (None, Some(div().absolute().inset_0().children(layer))),
         };
+        let winter = self.winter_layer(cx);
         self.pip_drop_zone(root, cx)
             .child(body)
+            .children(winter)
             .children(pip)
             // Offline, the connecting screen covers the app; menus, dialogs and the window's own controls stay over it.
             .child(self.connection_notice(cx))

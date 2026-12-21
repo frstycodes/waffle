@@ -5,7 +5,7 @@ use std::{collections::HashMap, time::Duration};
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, BoxShadow, Context, Div, ElementId, FontWeight, Hsla, MouseButton, Pixels, Radians, ScrollHandle, SharedString, Stateful, Task, Window, canvas,
     component::Icon,
-    div, img, prelude::*, px, relative,
+    div, prelude::*, px, relative,
 };
 use serde::{Deserialize, Serialize};
 
@@ -18,7 +18,9 @@ mod p2p;
 mod section;
 use section::Section;
 mod backdrop;
+mod app_icon;
 mod christmas;
+mod wallpaper;
 mod mini;
 use mini::{MINI_DARK, MINI_LIGHT, mini_sync, mini_window};
 mod games;
@@ -263,6 +265,8 @@ impl Waffle {
     // Saves, then pushes every setting that has a live effect: sounds, hotkeys, the voice engine, the look.
     pub(crate) fn update_prefs(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Prefs)) {
         change(&mut self.prefs);
+        // The winter switch takes the Christmas wallpaper with it.
+        crate::wallpaper::follow_season(&mut self.prefs, chrono::Local::now().date_naive());
         self.prefs.save();
         let restyled = palette::set_look(&self.prefs);
         self.apply_prefs();
@@ -280,6 +284,7 @@ impl Waffle {
         sounds::set_winter(self.prefs.winter_sounds);
         crate::chat::set_clock_24(self.prefs.clock_24h);
         palette::set_look(&self.prefs);
+        crate::winter::set_on(self.prefs.winter_look);
         crate::ui::set_density(self.prefs.ui_density);
         crate::ui::set_switch_icons(self.prefs.switch_icons);
         if let Some(hotkeys) = &mut self.hotkeys {
@@ -617,7 +622,7 @@ impl Waffle {
             Section::keyed("App icon", ui::settings_group("App icon", cx).child(self.app_icon_grid(cx)).child(ui::settings_caption("How Waffle looks in your Dock: the same waffle in different media. Changes right away; no restart.", cx))),
         ];
         sections.splice(1..1, material);
-        sections.push(self.christmas_section(window, cx));
+        sections.extend([self.wallpaper_section(cx), self.christmas_section(window, cx)]);
         sections
     }
 
@@ -631,39 +636,6 @@ impl Waffle {
         let value: SharedString = if chosen == default { format!("{default} (default)").into() } else { chosen.to_owned().into() };
         let field = div().w(px(FONT_SELECT_WIDTH)).flex_none().font_family(chosen.to_owned()).child(self.select_field(select, None, &options, chosen, value, 36., cx));
         ui::Item::setting(SharedString::from(format!("row-{select:?}")), line, cx).child(ui::settings_text(title, detail, cx)).child(field).into_any_element()
-    }
-
-    fn app_icon_grid(&self, cx: &mut Context<Self>) -> AnyElement {
-        let current = self.prefs.app_icon;
-        let tiles = crate::app_icon::AppIcon::ALL.map(|icon| {
-            let on = icon == current;
-            let hover = palette::hover(cx);
-            ui::pressable(div().id(SharedString::from(format!("app-icon-{}", icon.label()))), 0.95)
-                .w(px(ICON_TILE_WIDTH))
-                .pt_2p5()
-                .px_1()
-                .pb_2()
-                .squircle(ui::RADIUS_LG)
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap_1p5()
-                .cursor_pointer()
-                .text_size(ui::TEXT_XS)
-                .font_weight(FontWeight::NORMAL)
-                .text_color(if on { palette::strong(cx) } else { palette::text(cx) })
-                .when(on, |d| d.bg(palette::selected(cx)).shadow(vec![inset_ring(palette::accent(), 2.)]))
-                .when(!on, |d| d.hover(move |s| s.bg(hover)))
-                .child(img(icon.asset()).size(px(ICON_PICTURE)))
-                .child(icon.label())
-                // lint-allow(raw-margin): an optical nudge that tucks the Default note up under its name, tighter than the tile's gap
-                .children((icon == crate::app_icon::AppIcon::default()).then(|| div().mt_neg_1().font_weight(FontWeight::NORMAL).text_color(palette::muted(cx)).child("Default")))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.update_prefs(cx, |prefs| prefs.app_icon = icon);
-                    icon.apply();
-                }))
-        });
-        ui::row().items_stretch().flex_wrap().gap_2().children(tiles).into_any_element()
     }
 
 }
@@ -705,10 +677,8 @@ const BANNER_HEIGHT: f32 = 120.;
 const AVATAR_RING: f32 = 6.;
 const AVATAR_LIFT: f32 = 42.;
 const PAGE_DROP: f32 = 4.;
-// A font picker's width, an app icon tile's width and its picture, the nav sub-item's indent.
+// A font picker's width and the nav sub-item's indent.
 const FONT_SELECT_WIDTH: f32 = 240.;
-const ICON_TILE_WIDTH: f32 = 88.;
-const ICON_PICTURE: f32 = 56.;
 const SUB_ITEM_INDENT: f32 = 38.;
 const PROFILE_AVATAR: f32 = 100.;
 const PROFILE_STATUS: f32 = 28.;

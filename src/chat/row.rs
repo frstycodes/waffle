@@ -115,12 +115,10 @@ pub(super) fn message_row(message: &Message, starts_group: bool, ctx: &Rc<RowCon
             ui::row().items_stretch()
                 .gap(px(GUTTER))
                 // lint-allow(raw-margin): optical, lines the avatar's top with the name's cap height
-                .child(author_trigger(format!("avatar-{}", message.id), message, ctx).flex_none().mt_0p5().child(crate::layout::decorated_avatar(
-                    &message.author.avatar,
-                    message.author.decoration.as_deref(),
+                .child(author_trigger(format!("avatar-{}", message.id), message, ctx).flex_none().mt_0p5().child(crate::winter::hatted(
+                    crate::layout::decorated_avatar(&message.author.avatar, message.author.decoration.as_deref(), AVATAR, None, palette::surface(Level::Page, cx)),
                     AVATAR,
-                    None,
-                    palette::surface(Level::Page, cx),
+                    &message.author.id,
                 )))
                 .child(ui::col().min_h_0().flex_1().child(message_head(message, ctx, cx)).child(body)),
         )

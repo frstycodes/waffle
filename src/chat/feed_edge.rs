@@ -17,7 +17,8 @@ impl Waffle {
     // `feed` in a box that ends at the composer's top, with the fade along its foot. The composer itself is laid
     // absolutely at the foot of the same box's parent, as before.
     pub(crate) fn feed_above_composer(&self, feed: impl IntoElement, cx: &App) -> Div {
-        feed_above(feed, self.composer_height.get(), palette::surface(Level::Page, cx))
+        // In winter the composer's cast stands above it, so the feed ends above them.
+        feed_above(feed, self.composer_height.get() + crate::winter::shelf(), palette::surface(Level::Page, cx))
     }
 }
 

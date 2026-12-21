@@ -464,6 +464,11 @@ pub fn scrim(cx: &App) -> Hsla {
     oklch(0.2, NEUTRAL_CHROMA, NEUTRAL_HUE).opacity(0.4)
 }
 
+// The chat wallpaper's ink: a faint step off the page, just enough to read as texture behind text.
+pub fn wallpaper_ink(cx: &App) -> Hsla {
+    if cx.theme().is_dark() { oklch(1., 0., 0.).opacity(0.055) } else { oklch(0.3, NEUTRAL_CHROMA, NEUTRAL_HUE).opacity(0.08) }
+}
+
 // The skeleton's sweep.
 pub fn shimmer(cx: &App) -> Hsla {
     let (c, a) = tokens(cx).shimmer;

@@ -75,6 +75,12 @@ pub struct Prefs {
     pub native_sidebar: bool,
     // Windows 11's backdrop behind the chrome: Mica, Mica Alt or none.
     pub backdrop: crate::material::Backdrop,
+    // Waffle winter's snow and decorations, from 1 December to 6 January.
+    pub winter_look: bool,
+    // The texture behind the feed: Breakfast unless picked, None for the plain page.
+    pub chat_wallpaper: crate::wallpaper::Wallpaper,
+    // The winter season (its December's year) whose Christmas wallpaper is on, and the one it replaced.
+    pub winter_wallpaper: Option<(i32, crate::wallpaper::Wallpaper)>,
     // The interface's font family: Figtree (bundled) unless picked in Appearance.
     pub ui_font: String,
     pub mono_font: String,
@@ -245,6 +251,9 @@ impl Default for Prefs {
             p2p: Default::default(),
             native_sidebar: true,
             backdrop: crate::material::Backdrop::Mica,
+            winter_look: true,
+            chat_wallpaper: crate::wallpaper::Wallpaper::Breakfast,
+            winter_wallpaper: None,
             ui_font: UI_FONT.into(),
             mono_font: MONO_FONT.into(),
             reduce_motion: false,
@@ -359,6 +368,9 @@ impl Prefs {
             prefs.reduce_motion_sync = false;
         }
         prefs.add_new_keybinds();
+        if crate::wallpaper::follow_season(&mut prefs, chrono::Local::now().date_naive()) {
+            prefs.save();
+        }
         prefs
     }
 
