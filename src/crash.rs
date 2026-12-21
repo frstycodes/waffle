@@ -1,5 +1,6 @@
 // Crash logs: a panic on any thread writes `crash-<unix seconds>.log` (message, where, thread, version,
-// OS, backtrace) under the data dir's `crashes`, newest kept, oldest dropped past `KEEP`. Settings ›
+// OS, backtrace, and the raw addresses a stripped release decodes from) under the data dir's `crashes`,
+// newest kept, oldest dropped past `KEEP`. Settings ›
 // Advanced lists them while Developer mode is on.
 // A native crash (SIGSEGV, SIGBUS, SIGABRT, SIGILL on unix) leaves a short note, no backtrace; macOS keeps its own report.
 use std::{
@@ -79,11 +80,65 @@ fn report(info: &std::panic::PanicHookInfo, unix: u64) -> String {
     let thread = std::thread::current().name().unwrap_or("unnamed").to_owned();
     let backtrace = std::backtrace::Backtrace::force_capture();
     format!(
-        "Waffle {} ({} {})\nunix time {unix}\nthread '{thread}' panicked at {at}:\n{message}\n\n{backtrace}",
+        "Waffle {} ({} {})\nunix time {unix}\nthread '{thread}' panicked at {at}:\n{message}\n\n{backtrace}\n{}",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH,
+        addresses(),
     )
+}
+
+// Releases are stripped, so the backtrace above names no functions there. These lines decode against that
+// release's symbol file: on macOS `atos -o waffle.dSYM -l <load address> <addresses>`.
+fn addresses() -> String {
+    let (mut ips, mut base) = (Vec::new(), None);
+    backtrace::trace(|frame| {
+        ips.push(format!("{:#x}", frame.ip() as usize));
+        // The first frame is this function, so its module is Waffle's own binary.
+        base = base.or(frame.module_base_address().map(|b| b as usize));
+        true
+    });
+    let (load, build) = image(base);
+    format!("load address {load:#x}{build}\naddresses {}", ips.join(" "))
+}
+
+// Where Waffle's binary was loaded, and its build UUID: the symbol file that matches carries the same one.
+#[cfg(target_os = "macos")]
+fn image(_: Option<usize>) -> (usize, String) {
+    // SAFETY: dyld's image 0 is the executable, loaded for the life of the process.
+    let header = unsafe { mach2::dyld::_dyld_get_image_header(0) };
+    (header as usize, macho_uuid(header).map(|uuid| format!(" uuid {uuid}")).unwrap_or_default())
+}
+
+// GAP: no build id on Windows; the version line names the release whose .pdb matches.
+#[cfg(not(target_os = "macos"))]
+fn image(base: Option<usize>) -> (usize, String) {
+    (base.unwrap_or_default(), String::new())
+}
+
+#[cfg(target_os = "macos")]
+fn macho_uuid(header: *const mach2::loader::mach_header) -> Option<String> {
+    const LC_UUID: u32 = 0x1b;
+    // A 64-bit Mach-O header is 32 bytes; its load commands follow, each starting with its kind and its size.
+    const HEADER_64: usize = 32;
+    if header.is_null() {
+        return None;
+    }
+    // SAFETY: a loaded 64-bit Mach-O image is followed by `ncmds` load commands, each `cmdsize` bytes long,
+    // and LC_UUID's 16 bytes follow its 8-byte command header.
+    unsafe {
+        let mut command = header.cast::<u8>().add(HEADER_64);
+        for _ in 0..(*header).ncmds {
+            let (kind, size) = (command.cast::<u32>().read_unaligned(), command.add(4).cast::<u32>().read_unaligned());
+            if kind == LC_UUID {
+                let b = std::slice::from_raw_parts(command.add(8), 16);
+                let hex = |r: std::ops::Range<usize>| b[r].iter().map(|x| format!("{x:02X}")).collect::<String>();
+                return Some(format!("{}-{}-{}-{}-{}", hex(0..4), hex(4..6), hex(6..8), hex(8..10), hex(10..16)));
+            }
+            command = command.add(size as usize);
+        }
+    }
+    None
 }
 
 // A signal handler may only call async-signal-safe functions: everything it prints is formatted ahead of time
@@ -267,6 +322,13 @@ mod tests {
         let newest = std::fs::read_to_string(dir.join(names.last().unwrap())).unwrap();
         assert!(newest.contains("panicked at") && newest.contains("boom"), "{newest}");
         assert_eq!(read(&dir.join(names.last().unwrap())).summary, "boom");
+        // The raw addresses a stripped release's log is decoded from: this function's own code lies past the
+        // binary's load address, so `atos -l` can map it.
+        let load = newest.lines().find_map(|l| l.strip_prefix("load address 0x")).and_then(|l| usize::from_str_radix(l.split(' ').next()?, 16).ok()).unwrap();
+        let frames: Vec<usize> = newest.lines().find_map(|l| l.strip_prefix("addresses ")).unwrap().split(' ').filter_map(|a| usize::from_str_radix(a.trim_start_matches("0x"), 16).ok()).collect();
+        assert!(load > 0 && frames.iter().any(|&ip| ip > load && ip - load < 512 << 20), "{newest}");
+        #[cfg(target_os = "macos")]
+        assert!(newest.lines().any(|l| l.starts_with("load address") && l.contains(" uuid ") && l.len() > 40), "{newest}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
