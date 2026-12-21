@@ -813,7 +813,6 @@ _A repeating animation redraws every frame while it's on screen: run it only whi
 - `src/settings/meter.rs` — shown only while a keybind is recording; the ring is dropped when recording ends
 - `src/ui/feedback.rs` — drawn only while a skeleton is on screen; it ends when the placeholders are replaced.
 - `src/ui/looping.rs` — runs only while the caller draws this view; dropped from the tree, it stops asking for frames
-- `src/ui/status_mark.rs` — the typing mark shows only while someone is typing, which Discord ends after 10 seconds.
 - `src/video.rs` — drawn only while the clip loads; the view swaps it out when it is ready or has failed
 
 ## detached-task

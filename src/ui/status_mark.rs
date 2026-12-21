@@ -3,7 +3,7 @@
 // and the holes are real: whatever is under the mark shows through them. Sizes come from Discord's avatar
 // table.
 use gpui_kit::{
-    Animation, AnimationExt, App, Bounds, Div, ElementId, Hsla, ParentElement, PathBuilder, Pixels, Point, Styled, Window,
+    App, Bounds, Div, ElementId, Hsla, IntoElement, ParentElement, PathBuilder, Pixels, Point, Styled, Window,
     base::{Interpolate, Transition, transition},
     canvas, div, point, prelude::FluentBuilder as _, px,
 };
@@ -274,13 +274,16 @@ fn area(points: &[(f32, f32)]) -> f32 {
 }
 
 // Discord's typing dots: three white dots a quarter of the mark across, centred in the pill, each pulsing
-// from 30% to full a quarter-cycle after the one before.
+// from 30% to full a quarter-cycle after the one before. A `Looping` view of their own, so a row that shows
+// someone typing redraws three dots a frame, not the column the row sits in.
 fn typing_dots(dot: f32) -> Div {
-    let size = dot / 2.;
-    div().absolute().inset_0().flex().items_center().justify_center().gap(px(dot * 0.125)).children((0..3_usize).map(move |i| {
-        let start = i as f32 * 0.25;
-        // lint-allow(endless-animation): the typing mark shows only while someone is typing, which Discord ends after 10 seconds.
-        div().size(px(size)).rounded_full().bg(gpui_kit::white()).with_animation(("typing-dot", i), Animation::new(TYPING_CYCLE).repeat(), move |d, t| d.opacity(pulse(t - start)))
+    let size = gpui_kit::StyleRefinement::default().size_full();
+    div().absolute().inset_0().child(super::Looping::new("typing-dots", size, TYPING_CYCLE, dot, |&dot, t| dots_at(dot, t).into_any_element()))
+}
+
+fn dots_at(dot: f32, t: f32) -> Div {
+    div().size_full().flex().items_center().justify_center().gap(px(dot * 0.125)).children((0..3_usize).map(move |i| {
+        div().size(px(dot / 2.)).rounded_full().bg(gpui_kit::white()).opacity(pulse(t - i as f32 * 0.25))
     }))
 }
 
