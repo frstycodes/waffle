@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catch Up</title>
+<meta name="description" content="A digest of what you missed in a busy channel: what's for you, what took off, what was shared and what happened.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..800&family=Fragment+Mono&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/@phosphor-icons/web@2.1.1"></script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="css/primitives.css">
+<link rel="stylesheet" href="css/navigation.css">
+<link rel="stylesheet" href="css/messages.css">
+<link rel="stylesheet" href="css/overlays.css">
+<script>try{const p=JSON.parse(localStorage.getItem("waffle-ds")||"{}"),r=document.documentElement;if(p.theme)r.dataset.theme=p.theme}catch{}</script>
+<style>
+  .cu-controls { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-6); align-items: center; margin-bottom: var(--space-4); }
+  .cu-controls label { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-muted); }
+  .cu-pitch { margin: 0 0 var(--space-4); max-width: 72ch; color: var(--text-muted); min-height: 3em; }
+  .cu-pitch b { color: var(--text-strong); }
+
+  /* Window */
+  .cu-win { --win-w: 1180px; position: relative; width: var(--win-w); max-width: 100%; height: 640px; display: grid; grid-template-columns: 68px 240px minmax(0, 1fr); overflow: hidden; border-radius: var(--radius-lg); border: 1px solid var(--line-strong); background: var(--bg-sidebar); --bg-ring: var(--bg-sidebar); }
+  .cu-win.narrow { --win-w: 800px; }
+  .cu-rail { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); }
+  .cu-lights { height: 48px; display: flex; align-items: center; justify-content: center; align-self: stretch; }
+  .cu-lights .tb-lights { width: auto; padding: 0; }
+  .cu-rail .srv { width: 44px; height: 44px; }
+  .cu-rail .srv.home { background: var(--bg-raised); }
+  .cu-rail .srv.home i { font-size: 22px; color: var(--text-strong); }
+  .cu-rail hr { width: 28px; border: 0; height: 2px; border-radius: 2px; background: var(--line-strong); }
+  .cu-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .cu-side > header { height: 48px; display: flex; align-items: center; padding: 0 var(--space-3) 0 var(--space-2); color: var(--text-strong); font-weight: var(--weight-bold); flex: none; }
+  .cu-side > header span { flex: 1; }
+  .cu-side > header i { color: var(--text-muted); }
+  .cu-list { flex: 1; padding: 0 var(--space-2); display: grid; align-content: start; gap: 2px; }
+  .cu-list .cat { margin-top: var(--space-3); }
+  .cu-list .cat:first-child { margin-top: 0; }
+  .cu-card { min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: var(--space-2) var(--space-2) var(--space-2) 0; border-radius: var(--radius-lg); background: var(--bg-page); --bg-ring: var(--bg-page); overflow: hidden; }
+  .cu-head { height: 48px; flex: none; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2) 0 var(--space-4); }
+  .cu-head > i { font-size: 20px; color: var(--text-faint); }
+  .cu-head b { color: var(--text-strong); }
+  .cu-head .topic { flex: 1; min-width: 0; padding-left: var(--space-3); color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cu-head .iconbtn.on { background: var(--selected); color: var(--text-strong); }
+  .cu-cbody { flex: 1; min-height: 0; display: flex; }
+  .cu-chat { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .cu-feed { flex: 1; min-height: 0; overflow: auto; padding: var(--space-2) 0 var(--space-3); scrollbar-width: thin; }
+  .cu-comp { margin: 0 var(--space-4) var(--space-4); height: 44px; flex: none; display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-3); border-radius: var(--radius-md); background: var(--bg-group); color: var(--text-faint); }
+  .cu-comp span { flex: 1; }
+  .cu-comp i { font-size: 20px; color: var(--text-muted); }
+  .cu-feed .msg .body { overflow-wrap: anywhere; }
+
+  /* The unread line, as the app draws it */
+  .nl { display: flex; align-items: center; margin: 8px 16px; }
+  .nl .rule { flex: 1; height: 1px; background: var(--alert); }
+  .nl .newtag { position: relative; flex: none; width: 40px; height: 16px; color: var(--alert); }
+  .nl .newtag::before { content: ""; position: absolute; left: -1px; width: 9px; top: 7.5px; height: 1px; background: var(--alert); }
+  .nl .newtag svg { position: absolute; inset: 0; }
+  .nl .newtag span { position: absolute; top: 0; bottom: 0; left: 8px; right: 0; display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 700; line-height: 1; }
+
+  /* The digest, in every direction */
+  .cu-dig { display: grid; gap: var(--space-4); }
+  .cu-dig-top { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+  .cu-dig-top .icontile { width: 36px; height: 36px; border-radius: var(--radius-sm); flex: none; }
+  .cu-dig-top .icontile i { font-size: 20px; }
+  .cu-dig-title { flex: 1; min-width: 0; }
+  .cu-dig-title b { display: block; color: var(--text-strong); font-size: var(--text-md); }
+  .cu-dig-title span { display: block; color: var(--text-muted); font-size: var(--text-detail); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cu-dig-acts { display: flex; gap: var(--space-1); flex: none; }
+  .cu-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-4) var(--space-6); align-items: start; }
+  .cu-sec { display: grid; gap: 2px; min-width: 0; }
+  .cu-sec > h4 { margin: 0 0 var(--space-1); padding: 0 var(--space-2); display: flex; align-items: center; gap: 6px; font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--text-faint); }
+  .cu-sec > h4 i { font-size: 13px; }
+  .cu-it { position: relative; display: flex; gap: var(--space-3); padding: 6px var(--space-2); border-radius: var(--radius-sm); cursor: pointer; text-align: left; width: 100%; min-width: 0; transition: background var(--dur-hover); }
+  .cu-it:hover { background: var(--hover); }
+  .cu-it:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+  .cu-it.mine { background: var(--accent-soft); }
+  .cu-it.mine:hover { background: color-mix(in oklch, var(--accent-soft), var(--hover)); }
+  .cu-it .av { --size: 24px; font-size: 10px; margin-top: 1px; }
+  .cu-it > div { flex: 1; min-width: 0; }
+  .cu-it .who { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: var(--text-sm); }
+  .cu-it .who b { color: var(--text-strong); font-weight: var(--weight-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .cu-it .who small { color: var(--text-faint); font-size: var(--text-xs); white-space: nowrap; flex: none; }
+  .cu-it .why { display: inline-flex; align-items: center; gap: 4px; color: var(--accent-ink); font-size: var(--text-xs); font-weight: var(--weight-semibold); white-space: nowrap; flex: none; }
+  .cu-it p { margin: 1px 0 0; color: var(--text); font-size: var(--text-sm); line-height: var(--line-sm); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .cu-it .jump { position: absolute; right: 6px; top: 6px; font-size: 14px; color: var(--text-faint); opacity: 0; transition: opacity var(--dur-hover); }
+  .cu-it:hover .jump, .cu-it:focus-visible .jump { opacity: 1; }
+  .cu-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 4px; }
+  .cu-r { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border-radius: var(--radius-xs); background: var(--selected); font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--text); font-variant-numeric: tabular-nums; }
+  .cu-r.thread { color: var(--text-muted); background: none; padding: 0 2px; }
+  .cu-r i { font-size: 13px; }
+  .cu-tile { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: var(--radius-xs); background: var(--selected); color: var(--text-muted); margin-top: 1px; }
+  .cu-tile i { font-size: 14px; }
+  .cu-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: var(--space-2); padding: 2px var(--space-2) var(--space-1); }
+  .cu-thumb { position: relative; aspect-ratio: 1; max-width: 72px; border-radius: var(--radius-sm); cursor: pointer; box-shadow: inset 0 0 0 1px oklch(0.5 0 0 / 0.12); }
+  .cu-thumb:hover { transform: scale(0.97); }
+  .cu-thumb.more { display: grid; place-items: center; background: var(--selected); color: var(--text-muted); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+  .cu-link .cu-tile { background: var(--fav, var(--selected)); color: #fff; }
+  .cu-link p { -webkit-line-clamp: 1; }
+  .cu-link .dom { color: var(--text-faint); font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cu-people { display: flex; align-items: center; gap: var(--space-3); padding: 4px var(--space-2); min-width: 0; }
+  .cu-people .stackav { display: flex; flex: none; }
+  .cu-people .stackav .av { --size: 24px; font-size: 10px; box-shadow: 0 0 0 2px var(--cu-surface, var(--bg-page)); }
+  .cu-people .stackav .av + .av { margin-left: -6px; }
+  .cu-people span { min-width: 0; color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cu-people span b { color: var(--text); font-weight: var(--weight-medium); }
+  .cu-quiet { display: flex; align-items: center; gap: var(--space-3); color: var(--text-muted); font-size: var(--text-sm); }
+
+  /* A: a card at the unread line */
+  .cu-inline { border: 0; --cu-surface: var(--bg-group); margin: 4px 16px 12px; padding: var(--space-4); border-radius: var(--radius-lg); background: var(--bg-group); }
+  .cu-inline.collapsed .cu-cols { display: none; }
+  .cu-inline.collapsed { padding: var(--space-3) var(--space-4); }
+
+  /* B: the bar at the top of the feed opens it in the side panel */
+  .cu-bar { position: absolute; z-index: 2; top: 8px; left: 16px; right: 16px; display: flex; align-items: center; gap: var(--space-2); height: 36px; padding: 0 4px 0 12px; border-radius: var(--radius-md); background: var(--bg-overlay); box-shadow: var(--shadow-pop); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--text-strong); }
+  .cu-bar > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cu-bar .btn { height: 28px; flex: none; }
+  .cu-panel { --cu-surface: var(--bg-sidebar); width: 320px; flex: none; min-height: 0; overflow: auto; background: var(--bg-sidebar); padding: var(--space-3) var(--space-2) var(--space-4); scrollbar-width: thin; }
+  .cu-win.narrow .cu-panel { width: 264px; }
+  .cu-panel .cu-dig-top { padding: 0 var(--space-2); }
+  .cu-panel .cu-cols { grid-template-columns: minmax(0, 1fr); }
+  .msg.cu-landed, .cu-sys.cu-landed { background: var(--accent-soft); border-radius: var(--radius-sm); transition: background 1.2s var(--ease-out); }
+
+  /* D: one page of every unread channel */
+  .cu-un { padding: 0 0 var(--space-4); }
+  .cu-unsec { margin: 0 var(--space-4) var(--space-4); border-radius: var(--radius-lg); background: var(--bg-group); --bg-ring: var(--bg-group); --cu-surface: var(--bg-group); padding: 0 0 var(--space-2); border: 0; }
+  .cu-unsec.done { opacity: 0.5; }
+  .cu-unhead { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-3) var(--space-2) var(--space-4); border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--bg-group); min-width: 0; }
+  .cu-unhead .srv-mini { width: 20px; height: 20px; flex: none; }
+  .cu-unhead b { color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+  .cu-unhead small { color: var(--text-faint); font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 0; }
+  .cu-unhead .count { flex: none; }
+  .cu-unhead .btn { flex: none; height: 28px; }
+  .cu-unsec .msg { margin: 0 4px; }
+  .cu-unsec .msg.first { margin-top: 4px; }
+  .cu-unsec .cu-dig { padding: 0 var(--space-3) var(--space-2); }
+  .cu-unsec .cu-more { margin: 4px var(--space-4) 4px; font-size: var(--text-sm); }
+  .cu-unhero { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--space-4) var(--space-3); }
+  .cu-unhero div { flex: 1; min-width: 0; }
+  .cu-unhero b { display: block; color: var(--text-strong); font-size: var(--text-lg); }
+  .cu-unhero span { color: var(--text-muted); font-size: var(--text-sm); }
+  .cu-unhero .btn { flex: none; }
+  .cu-side .ch .count { margin-left: auto; }
+
+  /* E: the index pinned over the skim */
+  .cu-index { position: sticky; top: 0; z-index: 2; margin: 0 16px 10px; padding: 10px 10px 10px 12px; display: grid; gap: 10px; border-radius: var(--radius-lg); background: var(--bg-group); --bg-ring: var(--bg-group); box-shadow: 0 -8px 0 var(--bg-page), 0 6px 16px -10px oklch(0 0 0 / 0.35); }
+  .cu-index-top { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+  .cu-index-top .icontile { width: 32px; height: 32px; border-radius: var(--radius-sm); flex: none; }
+  .cu-index-top .icontile i { font-size: 18px; }
+  .cu-index-title { flex: 1; min-width: 0; }
+  .cu-index-title > b { display: block; color: var(--text-strong); }
+  .cu-index-title > span { display: block; color: var(--text-muted); font-size: var(--text-detail); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cu-index-top .btn { flex: none; height: 28px; }
+  .cu-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  .cu-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: var(--radius-sm); background: var(--selected); color: var(--text); font-size: var(--text-sm); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; white-space: nowrap; transition: background var(--dur-hover), transform var(--dur-press) var(--ease-out); }
+  .cu-chip:hover { background: var(--press); }
+  .cu-chip:active { transform: scale(0.97); }
+  .cu-chip > i:first-child { font-size: 15px; color: var(--text-muted); }
+  .cu-chip.mine { background: var(--accent-soft); color: var(--accent-ink); }
+  .cu-chip.mine > i:first-child { color: inherit; }
+  .cu-chip.on { box-shadow: inset 0 0 0 1.5px currentColor; }
+  .cu-chip-go { font-size: 13px; opacity: 0.55; }
+  .cu-who { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; color: var(--text-faint); font-size: var(--text-xs); white-space: nowrap; }
+  .cu-who .stackav { display: flex; }
+  .cu-who .av { --size: 20px; font-size: 9px; box-shadow: 0 0 0 2px var(--bg-group); }
+  .cu-who .av + .av { margin-left: -5px; }
+  .cu-linkcard { display: flex; align-items: center; gap: 10px; max-width: 380px; margin-top: 6px; padding: 8px 10px; border-radius: var(--radius-md); background: var(--bg-group); }
+  .cu-linkcard div { min-width: 0; }
+  .cu-linkcard small { display: block; color: var(--text-faint); font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cu-linkcard b { display: block; color: var(--link); font-weight: var(--weight-semibold); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cu-img { width: 220px; height: 140px; margin-top: 6px; border-radius: var(--radius-md); background: linear-gradient(135deg, oklch(0.62 0.12 150), oklch(0.45 0.1 200)); box-shadow: inset 0 0 0 1px oklch(0.5 0 0 / 0.12); }
+
+  /* C: skim the feed itself */
+  .cu-skimbar { display: flex; align-items: center; gap: var(--space-2); margin: 0 16px 8px; padding: 6px 6px 6px 12px; border-radius: var(--radius-md); background: var(--bg-group); font-size: var(--text-sm); color: var(--text-muted); }
+  .cu-skimbar b { color: var(--text-strong); }
+  .cu-skimbar > span { flex: 1; min-width: 0; }
+  .cu-fold { display: flex; align-items: center; gap: var(--space-3); margin: 2px 16px; padding: 6px 8px; border-radius: var(--radius-sm); color: var(--text-muted); font-size: var(--text-sm); cursor: pointer; width: calc(100% - 32px); text-align: left; }
+  .cu-fold:hover { background: var(--hover); color: var(--text); }
+  .cu-fold .stackav { display: flex; flex: none; }
+  .cu-fold .stackav .av { --size: 20px; font-size: 9px; box-shadow: 0 0 0 2px var(--bg-page); }
+  .cu-fold .stackav .av + .av { margin-left: -5px; }
+  .cu-fold > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cu-fold > i { font-size: 14px; }
+  .cu-fold::before, .cu-fold::after { content: ""; }
+  .cu-why { grid-column: 2; display: flex; align-items: center; gap: 4px; margin-bottom: 2px; color: var(--accent-ink); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
+  .msg.mine-hl { background: var(--accent-soft); }
+  .cu-sys { display: flex; align-items: center; gap: var(--space-3); margin: 4px 16px; padding: 4px 8px; color: var(--text-muted); font-size: var(--text-sm); }
+  .cu-sys i { font-size: 18px; color: var(--text-faint); flex: none; }
+  .cu-sys b { color: var(--text-strong); font-weight: var(--weight-semibold); }
+  .cu-sys span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .cu-facts li { margin-bottom: 6px; max-width: 76ch; }
+  .cu-cmp { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+  .cu-cmp th, .cu-cmp td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .cu-cmp th { color: var(--text-strong); }
+  .cu-cmp td:first-child { color: var(--text-strong); font-weight: var(--weight-semibold); white-space: nowrap; }
+</style>
+</head>
+<body>
+<header id="top"></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Design system"></nav>
+<main>
+<section id="catch-up">
+  <h1>Catch up</h1>
+  <p class="lede">Open a busy channel and, instead of 312 messages to scroll or a "Mark as read" you'll regret, Waffle tells you what mattered: what's for you, what took off, what was shared and what happened. Everything is picked by counting what the client already has (mentions, replies, reactions, attachments, system messages), with no AI, so it's instant and never makes things up. Every item jumps to the message.</p>
+  <div class="cu-controls">
+    <label>Direction <div class="seg" role="group" aria-label="Direction" id="c-dir"><button data-v="e">E · Catch up + skim</button><button data-v="a">A · At the unread line</button><button data-v="b">B · In the side panel</button><button data-v="c">C · Skim the feed</button><button data-v="d">D · Unreads page</button></div></label>
+    <label>Data <div class="seg" role="group" aria-label="Data" id="c-data"><button data-v="demo">Demo</button><button data-v="worst">Worst case</button><button data-v="quiet">Nothing stood out</button></div></label>
+    <label>Window <div class="seg" role="group" aria-label="Window" id="c-w"><button data-v="wide">1180</button><button data-v="narrow">800, the minimum</button></div></label>
+  </div>
+  <p class="cu-pitch" id="pitch"></p>
+  <div class="cu-win" id="win"></div>
+</section>
+
+<section id="rules">
+  <h2>What counts</h2>
+  <ul class="cu-facts">
+    <li><b>When it shows.</b> Only when the unread messages run past about a screen, or 50, whichever is more. Below that, the unread line is enough. It never shows in DMs, where you read everything anyway.</li>
+    <li><b>For you.</b> @mentions of you or your roles, replies to your messages, and your keyword highlights. Newest first, all of them (there are rarely many).</li>
+    <li><b>Took off.</b> The 3 messages with the most reactions plus replies, weighted by how many different people reacted, so one person spamming 🧇 doesn't win. Only messages that beat the channel's usual, so a quiet channel's single 👍 never qualifies.</li>
+    <li><b>Shared.</b> Images and videos as thumbnails (up to 6, then "+n"), then up to 3 links with their embed title. Bot posts are left out.</li>
+    <li><b>Happened.</b> System and structural events: threads started (with their message count), events scheduled, polls opened, messages pinned.</li>
+    <li><b>Who was here.</b> The people who talked, most messages first.</li>
+    <li><b>Nothing stood out.</b> The card shrinks to one line: how many messages, who wrote them, and Mark as read.</li>
+    <li><b>Cost.</b> The client already loads history in pages of 100 for scrollback. Catch up reads the unread pages it needs (up to 10, about 1,000 messages) once, when the channel opens. Past 1,000 it says "the latest 1,000 of 2,418". Not verified: how that sits with Discord's rate limit on message history. It needs a real test.</li>
+  </ul>
+  <h2>Directions compared</h2>
+  <table class="cu-cmp">
+    <thead><tr><th></th><th>Where</th><th>Wins</th><th>Loses</th></tr></thead>
+    <tbody>
+      <tr><td>A · At the unread line</td><td>A card in the feed, right under "New"</td><td>You see it exactly when you need it, without asking. It scrolls away with the history like a message</td><td>A tall card pushes the first unread message down; it needs a collapsed state</td></tr>
+      <tr><td>B · In the side panel</td><td>The new-messages bar gains "Catch up", which opens the digest beside the chat</td><td>The feed is untouched. Jumping keeps the digest open, so you can work down the list</td><td>One more click; easy to never discover. It takes the members' place</td></tr>
+      <tr><td>E · Catch up + skim</td><td>The feed opens skimmed, with the catch-up pinned at the unread line as an index of chips</td><td>Overview and context together: the chips say what's there, the skim keeps it in order, and nothing is shown twice</td><td>The skim changes what the feed looks like by default; Show all has to be easy to find</td></tr>
+      <tr><td>D · Unreads page</td><td>The Inbox's Unreads tab grown into one chat view of every unread channel, Slack-style</td><td>One place to clear everything, across servers, top to bottom. It reuses the Inbox Waffle already has, and a busy channel gets its catch-up inline</td><td>A page you have to go to; it doesn't help when you open a channel directly</td></tr>
+      <tr><td>C · Skim the feed</td><td>The feed itself folds ordinary chatter into rows</td><td>Context is never lost: what mattered stays in place, in order, with a reason above it</td><td>No overview at a glance; a long gap still means a long scroll</td></tr>
+    </tbody>
+  </table>
+</section>
+</main>
+</div>
+<script src="site.js"></script>
+<script>
+(() => {
+const PITCH = {
+  e: "<b>E · Catch up + skim.</b> The feed opens skimmed: chatter folds into rows and what mattered stays in place, in order, each with its reason. Pinned at the unread line, the catch-up is an index rather than a copy: each chip (2 for you, 3 took off, shared, happened) steps through those messages where they sit, \"1 of 2\", \"2 of 2\". Show all unfolds everything; Mark as read clears it.",
+  a: "<b>A · At the unread line.</b> The digest is a card in the feed, right under the unread line, where you land. Collapse it to one line, or Mark as read from it. Below it the messages run on as usual.",
+  b: "<b>B · In the side panel.</b> The feed opens at the unread line as it does today. The new-messages bar gains a Catch up button, which opens the digest in the side panel, docked under the header like threads. Click an item and the feed jumps, while the digest stays.",
+  d: "<b>D · Unreads page.</b> Slack's Unreads view, grown out of Waffle's Inbox: every unread channel stacked in one scrolling chat. A channel with a few new messages shows them in full; a busy one shows its catch-up instead. Mark as read clears a section, and <span class=\"kbd\">Esc</span> marks the one you're reading and moves to the next.",
+  c: "<b>C · Skim the feed.</b> No separate digest: the feed folds ordinary chatter into rows (\"38 messages from Mira, Benji and 3 others\") and keeps what mattered in place, each with a reason above it. One switch returns to every message.",
+};
+const SETS = {
+  demo: {
+    count: 312, since: "6:12 PM", people: [["Mira", 48], ["Benji", 31], ["Ana", 22], ["Theo", 19], ["Chidi", 14], ["Eun-ji", 9], ["Dmitri", 6], ["Farah", 4], ["Kai", 2]],
+    mine: [
+      { who: "Mira", why: "Mentioned you", icon: "ph ph-at", text: "@you are you still hosting friday? need a headcount before I buy snacks", time: "7:02 PM" },
+      { who: "Theo", why: "Replied to you", icon: "ph ph-arrow-bend-up-left", text: "yes the 4090 one, link's in #clips. it was 40% off for like an hour", time: "8:15 PM" },
+    ],
+    top: [
+      { who: "Benji", text: "I have been banned from the waffle iron. long story. no further questions", reacts: [["😂", 24], ["🧇", 11]], time: "6:40 PM" },
+      { who: "Ana", text: "Tournament bracket is up! Check-in closes at 9, don't be late or you're a sub", reacts: [["🔥", 18]], thread: ["Bracket questions", 23], time: "7:31 PM" },
+      { who: "Chidi", text: "my setup is finally done after 3 months", reacts: [["😍", 15], ["🪴", 6]], image: true, time: "8:48 PM" },
+    ],
+    thumbs: 6, morethumbs: 0,
+    links: [{ dom: "store.steampowered.com", title: "Balatro, 40% off this week", fav: "oklch(0.45 0.08 250)" }, { dom: "youtube.com", title: "10 hours of rain on a tin roof", fav: "oklch(0.55 0.2 25)" }],
+    happened: [
+      { icon: "ph-fill ph-chats-teardrop", text: "<b>Ana</b> started a thread <b>Bracket questions</b>", meta: "23 messages" },
+      { icon: "ph-fill ph-calendar-blank", text: "<b>Friday Night Lobby</b> was scheduled", meta: "Fri 9:00 PM · 14 interested" },
+      { icon: "ph-fill ph-chart-bar", text: "<b>Theo</b> started a poll <b>Map for Friday?</b>", meta: "31 votes" },
+      { icon: "ph-fill ph-push-pin", text: "<b>Ana</b> pinned a message", meta: "Bracket link" },
+    ],
+  },
+  worst: {
+    count: 2418, capped: 1000, since: "yesterday at 11:58 PM", people: [["ThisDisplayNameIsAsLongAsAllowed", 212], ["Mira", 190], ["Benji", 171], ["Ana", 160], ["Theo", 98], ["Chidi", 80], ["Eun-ji", 77], ["雑談好き", 64]], more: 120,
+    mine: [],
+    top: [
+      { who: "ThisDisplayNameIsAsLongAsAllowed", text: "https://example.com/a/really/long/link/that/does/not/break/anywhere/because/it/has/no/spaces/at/all/whatsoever", reacts: [["💀", 99], ["😭", 87], ["🧇", 64], ["🔥", 41], ["👀", 33]], thread: ["The thread that never ends and has a name long enough to truncate", 1204], time: "12:04 AM" },
+      { who: "雑談好き", text: "今夜のトーナメント、みんな参加する？ブラケットはもう公開されてるよ", reacts: [["🙌", 48]], time: "1:15 AM" },
+      { who: "Benji", text: "ok", reacts: [["👍", 37]], time: "3:40 AM" },
+    ],
+    thumbs: 6, morethumbs: 41,
+    links: [
+      { dom: "an-extremely-long-subdomain.example-domain-that-goes-on.com", title: "A link title that is long enough to need truncating at any width the panel could have", fav: "oklch(0.5 0.1 160)" },
+      { dom: "youtube.com", title: "Untitled", fav: "oklch(0.55 0.2 25)" },
+      { dom: "github.com", title: "frsty/waffle: Pull request #999: Make everything faster", fav: "oklch(0.3 0.01 260)" },
+    ],
+    happened: [
+      { icon: "ph-fill ph-chats-teardrop", text: "<b>ThisDisplayNameIsAsLongAsAllowed</b> started a thread <b>The thread that never ends and has a name long enough to truncate</b>", meta: "1,204 messages" },
+      { icon: "ph-fill ph-chats-teardrop", text: "<b>Mira</b> and 11 others started threads", meta: "12 threads" },
+      { icon: "ph-fill ph-calendar-blank", text: "<b>Midnight Tournament: Grand Finals Rematch Edition</b> was scheduled", meta: "Sat 12:00 AM · 99+ interested" },
+      { icon: "ph-fill ph-push-pin", text: "<b>Ana</b> pinned 3 messages", meta: "" },
+    ],
+  },
+  quiet: { count: 64, since: "5:30 PM", people: [["Mira", 30], ["Benji", 21], ["Chidi", 9], ["Theo", 4]], mine: [], top: [], thumbs: 0, morethumbs: 0, links: [], happened: [] },
+};
+
+const q = new URLSearchParams(location.search);
+const st = { dir: q.get("dir") || "e", data: q.get("data") || "demo", w: q.get("w") || "wide", collapsed: false, panel: q.get("dir") === "b" && q.has("open"), open: new Set(), all: false, step: {} };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const fmt = n => n.toLocaleString("en-US");
+const set = () => SETS[st.data];
+const hue = (i) => `linear-gradient(135deg, oklch(0.62 0.13 ${(i * 67 + 20) % 360}), oklch(0.45 0.12 ${(i * 67 + 70) % 360}))`;
+const quiet = () => { const s = set(); return !s.mine.length && !s.top.length && !s.thumbs && !s.links.length && !s.happened.length; };
+function names(people, more = 0) {
+  const n = people.length + more;
+  const shown = people.slice(0, 2).map(p => `<b>${esc(p[0])}</b>`);
+  return n <= 2 ? shown.join(" and ") : `${shown.join(", ")} and ${fmt(n - 2)} others`;
+}
+function summaryLine() {
+  const s = set();
+  const read = s.capped ? `The latest ${fmt(s.capped)} of ${fmt(s.count)} messages` : `${fmt(s.count)} messages`;
+  return `${read} since ${s.since}`;
+}
+
+// The digest's sections, shared by every direction.
+function item(m, cls = "") {
+  const meta = (m.reacts || m.thread || m.image) ? `<div class="cu-meta">${m.image ? `<span class="cu-r"><i class="ph-fill ph-image"></i>1 image</span>` : ""}${(m.reacts || []).map(([e, n]) => `<span class="cu-r">${e} ${n}</span>`).join("")}${m.thread ? `<span class="cu-r thread"><i class="ph-fill ph-chats-teardrop"></i>${esc(m.thread[0]).slice(0, 40)}${m.thread[0].length > 40 ? "…" : ""} · ${fmt(m.thread[1])}</span>` : ""}</div>` : "";
+  return `<button class="cu-it ${cls}" data-jump="${esc(m.who)}"><span class="av" data-av="${esc(m.who)}"></span><div><div class="who"><b>${esc(m.who)}</b>${m.why ? `<span class="why"><i class="${m.icon}"></i>${m.why}</span>` : ""}<small>${m.time}</small></div><p>${esc(m.text)}</p>${meta}</div><i class="ph ph-arrow-down-right jump" aria-hidden="true"></i></button>`;
+}
+function sections() {
+  const s = set();
+  const mine = s.mine.length ? `<div class="cu-sec"><h4><i class="ph-fill ph-bell"></i>For you · ${s.mine.length}</h4>${s.mine.map(m => item(m, "mine")).join("")}</div>` : "";
+  const top = s.top.length ? `<div class="cu-sec"><h4><i class="ph-fill ph-trend-up"></i>Took off</h4>${s.top.map(m => item(m)).join("")}</div>` : "";
+  const thumbs = s.thumbs ? `<div class="cu-thumbs">${Array.from({ length: s.thumbs - (s.morethumbs ? 1 : 0) }, (_, i) => `<span class="cu-thumb" role="img" aria-label="Image" style="background:${hue(i)}"></span>`).join("")}${s.morethumbs ? `<span class="cu-thumb more">+${s.morethumbs + 1}</span>` : ""}</div>` : "";
+  const links = s.links.map(l => `<button class="cu-it cu-link" data-jump="link"><span class="cu-tile" style="--fav:${l.fav}"><i class="ph-fill ph-link"></i></span><div><div class="dom">${esc(l.dom)}</div><p>${esc(l.title)}</p></div><i class="ph ph-arrow-down-right jump" aria-hidden="true"></i></button>`).join("");
+  const shared = thumbs || links ? `<div class="cu-sec"><h4><i class="ph-fill ph-images"></i>Shared</h4>${thumbs}${links}</div>` : "";
+  const happened = s.happened.length ? `<div class="cu-sec"><h4><i class="ph-fill ph-sparkle"></i>Happened</h4>${s.happened.map(h => `<button class="cu-it" data-jump="event"><span class="cu-tile"><i class="${h.icon}"></i></span><div><p>${h.text}</p>${h.meta ? `<div class="dom" style="color:var(--text-faint);font-size:var(--text-xs)">${h.meta}</div>` : ""}</div><i class="ph ph-arrow-down-right jump" aria-hidden="true"></i></button>`).join("")}</div>` : "";
+  const people = `<div class="cu-sec"><h4><i class="ph-fill ph-users"></i>Who was here</h4><div class="cu-people"><span class="stackav">${s.people.slice(0, 5).map(p => `<span class="av" data-av="${esc(p[0])}"></span>`).join("")}</span><span>${s.people.slice(0, 3).map(p => `<b>${esc(p[0])}</b> ${p[1]}`).join(" · ")}${s.people.length + (s.more || 0) > 3 ? ` · +${fmt(s.people.length + (s.more || 0) - 3)}` : ""}</span></div></div>`;
+  return `<div class="cu-cols"><div class="cu-sec" style="gap:var(--space-4)">${mine}${top}</div><div class="cu-sec" style="gap:var(--space-4)">${shared}${happened}${people}</div></div>`;
+}
+function top(acts) {
+  const s = set();
+  const sub = quiet() ? `Nothing stood out. Mostly ${names(s.people, s.more)}` : `${summaryLine()} · ${fmt(s.people.length + (s.more || 0))} people`;
+  return `<div class="cu-dig-top"><span class="icontile icontile--accent"><i class="ph-fill ph-coffee"></i></span><div class="cu-dig-title"><b>${quiet() ? `${fmt(s.count)} new messages` : "Catch up"}</b><span>${sub}</span></div><div class="cu-dig-acts">${acts}</div></div>`;
+}
+
+// Feed pieces
+const NL = `<div class="nl" id="nl"><div class="rule"></div><div class="newtag"><svg viewBox="0 0 40 16" width="40" height="16" aria-hidden="true"><path fill="currentColor" d="M0 8L6.94 1.06Q8 0 9.5 0H34.4C38.3 0 40 1.7 40 5.6V10.4C40 14.3 38.3 16 34.4 16H9.5Q8 16 6.94 14.94Z"/></svg><span>NEW</span></div></div>`;
+function msg(who, text, time, o = {}) {
+  return `<div class="msg first${o.cls ? " " + o.cls : ""}" ${o.id ? `id="${o.id}"` : ""}><span class="av" data-av="${esc(who)}"></span><div>${o.why ? `<div class="cu-why"><i class="${o.icon}"></i>${o.why}</div>` : ""}<div class="head"><span class="name">${esc(who)}</span><span class="time">Today at ${time}</span></div><div class="body">${esc(text)}</div>${o.link ? `<div class="cu-linkcard"><span class="cu-tile" style="--fav:${o.link.fav};background:var(--fav);color:#fff"><i class="ph-fill ph-link"></i></span><div><small>${esc(o.link.dom)}</small><b>${esc(o.link.title)}</b></div></div>` : ""}${o.image ? `<div class="cu-img" role="img" aria-label="Image"></div>` : ""}${o.reacts ? `<div class="cu-meta">${o.reacts.map(([e, n]) => `<span class="cu-r">${e} ${n}</span>`).join("")}${o.thread ? `<span class="cu-r thread"><i class="ph-fill ph-chats-teardrop"></i>${esc(o.thread[0])} · ${fmt(o.thread[1])}</span>` : ""}</div>` : ""}</div></div>`;
+}
+const READ = msg("Mira", "ok heading out, back later", "5:58 PM") + msg("Benji", "later! save me a waffle", "6:01 PM");
+const UNREAD = [["Benji", "anyone still around?", "6:12 PM"], ["Chidi", "here, just got home", "6:14 PM"], ["Benji", "I have been banned from the waffle iron. long story. no further questions", "6:40 PM"], ["Ana", "lmao what did you do", "6:41 PM"]];
+function plainFeed() {
+  return READ + NL + UNREAD.map(([w, t, tm], i) => msg(w, t, tm, { id: i === 2 ? "target" : null })).join("");
+}
+function folded(n, ppl, extra) {
+  if (st.all) return UNREAD.map(([w, t, tm]) => msg(w, t, tm)).join("");
+  return `<button class="cu-fold" data-fold><span class="stackav">${ppl.slice(0, 3).map(p => `<span class="av" data-av="${esc(p)}"></span>`).join("")}</span><span>${fmt(n)} messages from ${ppl.slice(0, 2).map(p => `<b>${esc(p)}</b>`).join(", ")}${extra ? ` and ${fmt(extra)} others` : ""}</span><i class="ph ph-caret-down"></i></button>`;
+}
+// The skimmed feed: chatter folds into rows, what mattered stays in place with its reason. Notable rows carry
+// ids so E's index can step through them.
+function skimRows() {
+  const s = set(), P = s.people.map(p => p[0]);
+  const took = (m, i) => msg(m.who, m.text, m.time, { id: `top-${i}`, why: "Took off", icon: "ph-fill ph-trend-up", reacts: m.reacts, thread: m.thread, image: m.image });
+  const mine = (m, i) => msg(m.who, m.text, m.time, { id: `mine-${i}`, why: m.why, icon: m.icon, cls: "mine-hl" });
+  const sys = (h, i) => `<div class="cu-sys" id="hap-${i}"><i class="${h.icon}"></i><span>${h.text}</span><span style="flex:none;color:var(--text-faint)">${h.meta}</span></div>`;
+  const link = (l, i) => msg("Theo", l.title, "8:14 PM", { id: `shared-${i + 1}`, why: "Shared a link", icon: "ph-fill ph-link", link: l });
+  if (quiet()) return [folded(s.count, P, P.length - 2)];
+  const rows = [folded(Math.round(s.count * 0.12), P.slice(1), P.length - 3)];
+  if (s.top[0]) rows.push(took(s.top[0], 0));
+  if (s.mine[0]) rows.push(mine(s.mine[0], 0));
+  rows.push(folded(Math.round(s.count * 0.18), [P[2], P[0], P[3]].filter(Boolean), Math.max(0, P.length - 4)));
+  if (s.happened[0]) rows.push(sys(s.happened[0], 0));
+  if (s.top[1]) rows.push(took(s.top[1], 1));
+  if (s.links[0]) rows.push(link(s.links[0], 0));
+  rows.push(folded(Math.round(s.count * 0.3), [P[1], P[4], P[0]].filter(Boolean), Math.max(0, P.length - 3)));
+  if (s.mine[1]) rows.push(mine(s.mine[1], 1));
+  if (s.happened[1]) rows.push(sys(s.happened[1], 1));
+  if (s.top[2]) rows.push(took(s.top[2], 2));
+  rows.push(folded(Math.round(s.count * 0.2), P.slice(0, 3), Math.max(0, P.length - 3)));
+  return rows;
+}
+function skimFeed() {
+  const s = set();
+  const bar = `<div class="cu-skimbar"><i class="ph-fill ph-coffee" style="color:var(--accent-ink);font-size:18px"></i><span>Skimming <b>${fmt(s.capped || s.count)}</b> messages${s.capped ? ` (latest of ${fmt(s.count)})` : ""}${quiet() ? ". Nothing stood out" : ""}</span><button class="btn btn--sm btn--ghost">Show all</button><button class="btn btn--sm">Mark as read</button></div>`;
+  return READ + NL + bar + skimRows().join("");
+}
+
+// E: the catch-up as an index pinned over the skimmed feed. Each chip steps through its messages in place.
+function steps() {
+  const s = set();
+  return {
+    mine: { icon: "ph ph-at", label: "for you", ids: s.mine.map((_, i) => `mine-${i}`) },
+    top: { icon: "ph-fill ph-trend-up", label: "took off", ids: s.top.map((_, i) => `top-${i}`) },
+    shared: { icon: "ph-fill ph-images", label: "shared", ids: [s.top[2]?.image && "top-2", s.links[0] && "shared-1"].filter(Boolean), count: s.thumbs + s.morethumbs + s.links.length },
+    hap: { icon: "ph-fill ph-sparkle", label: "happened", ids: s.happened.slice(0, 2).map((_, i) => `hap-${i}`), count: s.happened.length },
+  };
+}
+function indexBar() {
+  const s = set(), people = s.people.length + (s.more || 0);
+  const stack = `<span class="stackav">${s.people.slice(0, 4).map(p => `<span class="av" data-av="${esc(p[0])}"></span>`).join("")}</span>`;
+  const acts = `<button class="btn btn--sm btn--ghost" data-all aria-pressed="${st.all}">${st.all ? "Skim" : "Show all"}</button><button class="btn btn--sm" data-read>Mark as read</button>`;
+  if (quiet()) return `<div class="cu-index"><div class="cu-index-top"><span class="icontile icontile--accent"><i class="ph-fill ph-coffee"></i></span><div class="cu-index-title"><b>${fmt(s.count)} new messages</b><span>Nothing stood out · mostly ${names(s.people, s.more)}</span></div>${acts}</div></div>`;
+  const chips = Object.entries(steps()).filter(([, v]) => v.ids.length).map(([k, v]) => {
+    const at = st.step[k], n = v.count ?? v.ids.length;
+    return `<button class="cu-chip${k === "mine" ? " mine" : ""}${at != null ? " on" : ""}" data-step="${k}"><i class="${v.icon}"></i>${at != null ? `${at + 1} of ${v.ids.length}` : `${fmt(n)} ${v.label}`}<i class="ph ph-arrow-down cu-chip-go"></i></button>`;
+  }).join("");
+  return `<div class="cu-index"><div class="cu-index-top"><span class="icontile icontile--accent"><i class="ph-fill ph-coffee"></i></span><div class="cu-index-title"><b>Catch up</b><span>${summaryLine()}</span></div>${acts}</div>
+    <div class="cu-chips">${chips}<span class="cu-who">${stack}<span>${fmt(people)} people</span></span></div></div>`;
+}
+function comboFeed() {
+  return READ + NL + indexBar() + skimRows().join("");
+}
+
+function render() {
+  const s = set(), w = document.getElementById("win");
+  w.className = `cu-win${st.w === "narrow" ? " narrow" : ""}`;
+  const srv = ["a1", "a2", "a3", "a4", "a5"].map((a, i) => `<span class="srv ${a}${i === 0 ? " sel" : ""}${i === 2 ? " unread" : ""}"></span>`).join("");
+  const rail = `<nav class="cu-rail"><div class="cu-lights"><div class="tb-lights" aria-hidden="true"><span></span><span></span><span></span></div></div><span class="srv home"><i class="ph-fill ph-chats-circle"></i></span><hr>${srv}</nav>`;
+  const side = `<aside class="cu-side"><header><span>Night Shift</span><i class="ph ph-caret-down"></i></header><div class="cu-list"><div class="cat"><i class="ph ph-caret-down"></i>Text Channels</div>
+    <div class="ch"><i class="ph-fill ph-megaphone"></i><span class="nm">announcements</span></div><div class="ch sel"><i class="ph ph-hash"></i><span class="nm">general</span></div><div class="ch unread"><i class="ph ph-hash"></i><span class="nm">clips</span></div><div class="ch"><i class="ph ph-hash"></i><span class="nm">off-topic</span></div></div></aside>`;
+  const panelOpen = st.dir === "b" && st.panel;
+  const head = `<div class="cu-head"><i class="ph ph-hash"></i><b>general</b><span class="topic">Late-night hangs, clips and the occasional tournament</span><button class="iconbtn" aria-label="Threads"><i class="ph-fill ph-chats-teardrop"></i></button><button class="iconbtn" aria-label="Pinned Messages"><i class="ph-fill ph-push-pin"></i></button><button class="iconbtn" aria-label="Member List"><i class="ph-fill ph-users"></i></button><button class="iconbtn" aria-label="Search"><i class="ph ph-magnifying-glass"></i></button></div>`;
+  let feed, extra = "", panel = "";
+  if (st.dir === "a") {
+    const acts = `<button class="btn btn--sm btn--ghost" data-read>Mark as read</button><button class="iconbtn iconbtn--sm" data-collapse aria-label="${st.collapsed ? "Expand" : "Collapse"}" aria-expanded="${!st.collapsed}"><i class="ph ph-caret-${st.collapsed ? "down" : "up"}"></i></button>`;
+    const card = `<section class="cu-inline cu-dig${st.collapsed || quiet() ? " collapsed" : ""}" aria-label="Catch up">${top(quiet() ? `<button class="btn btn--sm btn--ghost" data-read>Mark as read</button>` : acts)}${quiet() ? "" : sections()}</section>`;
+    feed = READ + NL + card + UNREAD.map(([wh, t, tm], i) => msg(wh, t, tm, { id: i === 2 ? "target" : null })).join("");
+  } else if (st.dir === "b") {
+    feed = plainFeed();
+    extra = `<div class="cu-bar" role="status"><span>${fmt(s.count)} new messages since ${s.since}</span>${panelOpen ? "" : `<button class="btn btn--sm btn--primary" data-open><i class="ph-fill ph-coffee"></i>Catch up</button>`}<button class="btn btn--sm btn--ghost" data-read>Mark as read</button></div>`;
+    if (panelOpen) panel = `<aside class="cu-panel cu-dig" aria-label="Catch up">${top(`<button class="iconbtn iconbtn--sm" data-close aria-label="Close"><i class="ph ph-x"></i></button>`)}${quiet() ? "" : sections()}</aside>`;
+  } else if (st.dir === "c") {
+    feed = skimFeed();
+  } else if (st.dir === "e") {
+    feed = comboFeed();
+  }
+  if (st.dir === "d") return renderUnreads(w);
+  w.innerHTML = `${rail}${side}<div class="cu-card">${head}<div class="cu-cbody"><div class="cu-chat">${extra}<div class="cu-feed" id="feed">${feed}</div><div class="cu-comp"><i class="ph-fill ph-plus-circle"></i><span>Message #general</span><i class="ph-fill ph-smiley"></i></div></div>${panel}</div></div>`;
+  document.getElementById("pitch").innerHTML = PITCH[st.dir];
+  for (const [id, v] of [["c-dir", st.dir], ["c-data", st.data], ["c-w", st.w]]) for (const b of document.querySelectorAll(`#${id} button`)) b.setAttribute("aria-pressed", b.dataset.v === v);
+  paintAvatars();
+  const f = document.getElementById("feed"), nl = document.getElementById("nl");
+  if (f && nl) f.scrollTop = nl.offsetTop - f.offsetTop - (st.dir === "b" ? 48 : 8);
+}
+// D: the Unreads page. Small channels show their messages; a busy one shows its catch-up.
+const UNREADS = [
+  { srv: "a1", ch: "general", server: "Night Shift", busy: true },
+  { srv: "a3", ch: "help", server: "Rust Gamedev", msgs: [["Theo", "anyone know why my gpui list re-renders every frame?", "8:02 PM"], ["Kai", "@you you hit this last week right?", "8:05 PM", true], ["Theo", "nvm it was a cx.notify in a hover handler", "8:20 PM"]] },
+  { srv: "a5", ch: "breakfast-of-champions-and-extremely-long-channel-names", server: "The Extremely Long Server Name Society of Late Night Gamers", msgs: [["ThisDisplayNameIsAsLongAsAllowed", "good morning to everyone except people who put pineapple on waffles", "9:12 PM"]] },
+  { srv: "a2", ch: "critique", server: "Pixel Club", msgs: [["Ana", "new palette, thoughts? going for warm dusk", "7:40 PM"], ["Eun-ji", "the shadows are lovely, maybe push the highlights a touch", "7:52 PM"]] },
+];
+function renderUnreads(w) {
+  const s = set(), done = st.done || (st.done = new Set());
+  const total = s.count + UNREADS.filter(u => !u.busy).reduce((n, u) => n + u.msgs.length, 0);
+  const sec = (u, i) => {
+    const n = u.busy ? s.count : u.msgs.length;
+    const head = `<div class="cu-unhead"><span class="srv-mini ${u.srv}"></span><b>#${esc(u.ch)}</b><small>${esc(u.server)}</small>${u.busy && s.mine.length ? `<span class="count">${s.mine.length}</span>` : ""}${!u.busy && u.msgs.some(m => m[3]) ? `<span class="count">1</span>` : ""}<button class="btn btn--sm btn--ghost" data-done="${i}">${done.has(i) ? "Marked as read" : "Mark as read"}</button></div>`;
+    const body = u.busy
+      ? `<div class="cu-dig">${top("")}${quiet() ? "" : sections()}</div><a class="btn btn--link cu-more" href="#" onclick="return false">Open #${esc(u.ch)} at the first unread</a>`
+      : u.msgs.map(([who, t, tm, mine]) => msg(who, t, tm, mine ? { cls: "mine-hl", why: "Mentioned you", icon: "ph ph-at" } : {})).join("");
+    return `<section class="cu-unsec${done.has(i) ? " done" : ""}" id="un-${i}" aria-label="#${esc(u.ch)}, ${n} unread">${head}${body}</section>`;
+  };
+  const list = UNREADS.map((u, i) => `<div class="ch${i === 0 ? " sel" : ""}${done.has(i) ? "" : " unread"}" data-goto="${i}"><span class="srv-mini ${u.srv}" style="width:18px;height:18px;flex:none"></span><span class="nm">${esc(u.ch)}</span>${done.has(i) ? "" : `<span style="margin-left:auto;color:var(--text-faint);font-size:var(--text-xs);font-variant-numeric:tabular-nums">${fmt(u.busy ? s.count : u.msgs.length)}</span>`}</div>`).join("");
+  const rail = `<nav class="cu-rail"><div class="cu-lights"><div class="tb-lights" aria-hidden="true"><span></span><span></span><span></span></div></div><span class="srv home sel"><i class="ph-fill ph-chats-circle"></i></span><hr>${["a1", "a2", "a3", "a4", "a5"].map(a => `<span class="srv ${a}"></span>`).join("")}</nav>`;
+  const side = `<aside class="cu-side"><header><span>Unreads</span></header><div class="cu-list"><div class="cat">${UNREADS.length - done.size} channels</div>${list}</div></aside>`;
+  w.innerHTML = `${rail}${side}<div class="cu-card"><div class="cu-cbody"><div class="cu-chat"><div class="cu-feed cu-un" id="feed"><div class="cu-unhero"><span class="icontile icontile--accent" style="width:40px;height:40px"><i class="ph-fill ph-tray" style="font-size:22px"></i></span><div><b>Unreads</b><span>${fmt(total)} messages in ${UNREADS.length} channels · Esc marks one read and moves on</span></div><button class="btn btn--sm" data-all>Mark All as Read</button></div>${UNREADS.map(sec).join("")}</div></div></div></div>`;
+  document.getElementById("pitch").innerHTML = PITCH[st.dir];
+  for (const [id, v] of [["c-dir", st.dir], ["c-data", st.data], ["c-w", st.w]]) for (const b of document.querySelectorAll(`#${id} button`)) b.setAttribute("aria-pressed", b.dataset.v === v);
+  paintAvatars();
+}
+function markNext(i) {
+  st.done.add(i);
+  render();
+  const next = UNREADS.findIndex((_, j) => !st.done.has(j));
+  const el = document.getElementById("un-" + next), f = document.getElementById("feed");
+  if (el && f) f.scrollTo({ top: el.offsetTop - f.offsetTop - 8, behavior: "smooth" });
+}
+document.addEventListener("keydown", e => {
+  if (st.dir !== "d" || e.key !== "Escape") return;
+  const next = UNREADS.findIndex((_, j) => !(st.done || new Set()).has(j));
+  if (next >= 0) markNext(next);
+});
+function step(k) {
+  const ids = steps()[k].ids;
+  st.step = { [k]: st.step[k] == null ? 0 : (st.step[k] + 1) % ids.length };
+  const f = document.getElementById("feed"), y = f.scrollTop;
+  render();
+  f2 = document.getElementById("feed"); f2.scrollTop = y;
+  const t = document.getElementById(ids[st.step[k]]), bar = f2.querySelector(".cu-index");
+  if (!t) return;
+  f2.scrollTo({ top: t.offsetTop - f2.offsetTop - (bar ? bar.offsetHeight + 16 : 16), behavior: "smooth" });
+  t.classList.add("cu-landed");
+  setTimeout(() => t.classList.remove("cu-landed"), 1400);
+}
+let f2;
+function jump() {
+  const t = document.getElementById("target"), f = document.getElementById("feed");
+  if (!t || !f) return;
+  f.scrollTo({ top: t.offsetTop - f.offsetTop - 60, behavior: "smooth" });
+  t.classList.add("cu-landed");
+  setTimeout(() => t.classList.remove("cu-landed"), 1400);
+}
+for (const [id, key] of [["c-dir", "dir"], ["c-data", "data"], ["c-w", "w"]]) {
+  document.getElementById(id).addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    st[key] = b.dataset.v; st.collapsed = false; st.step = {}; st.all = false;
+    if (key === "dir") st.panel = false;
+    const p = new URLSearchParams(location.search); p.set("dir", st.dir); p.set("data", st.data); p.set("w", st.w);
+    history.replaceState(null, "", "?" + p);
+    render();
+  });
+}
+document.getElementById("win").addEventListener("click", e => {
+  const d = e.target.closest("[data-done]");
+  if (d) return markNext(+d.dataset.done);
+  if (e.target.closest("[data-all]")) { UNREADS.forEach((_, i) => st.done.add(i)); return render(); }
+  const g = e.target.closest("[data-goto]");
+  if (g) { const el = document.getElementById("un-" + g.dataset.goto), f = document.getElementById("feed"); return f.scrollTo({ top: el.offsetTop - f.offsetTop - 8, behavior: "smooth" }); }
+  const stp = e.target.closest("[data-step]");
+  if (stp) return step(stp.dataset.step);
+  if (e.target.closest("[data-all]")) { st.all = !st.all; return render(); }
+  if (e.target.closest("[data-collapse]")) { st.collapsed = !st.collapsed; return render(); }
+  if (e.target.closest("[data-open]")) { st.panel = true; return render(); }
+  if (e.target.closest("[data-close]")) { st.panel = false; return render(); }
+  if (e.target.closest("[data-jump]")) return jump();
+  const fold = e.target.closest("[data-fold]");
+  if (fold) { fold.outerHTML = UNREAD.map(([w, t, tm]) => msg(w, t, tm)).join(""); paintAvatars(); }
+});
+render();
+})();
+</script>
+</body>
+</html>

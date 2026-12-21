@@ -1574,6 +1574,60 @@
         ],
         "createdAt": "2026-12-14T18:01:46.323Z",
         "reason": "Claude: the mock window copies the app's own column padding as a fixture for a resize-handle demo; not a page layout"
+      },
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "design/explore-tabs.html"
+        ],
+        "createdAt": "2026-12-18T09:17:52.665Z",
+        "reason": "agent: no auto-scroll exists; the tab strip only scrolls on user input (overflow-x)"
+      },
+      {
+        "rule": "radial-halo",
+        "value": "*",
+        "files": [
+          "design/explore-tabs.html"
+        ],
+        "createdAt": "2026-12-18T09:17:52.686Z",
+        "reason": "agent: radial-gradient draws the folder tab's concave corner flares in the surface colour, not a glow"
+      },
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "design/explore-catch-up.html"
+        ],
+        "createdAt": "2026-12-18T09:43:43.894Z",
+        "reason": "agent: file has no animation or marquee; only user-triggered scrollTo"
+      },
+      {
+        "rule": "radial-halo",
+        "value": "*",
+        "files": [
+          "design/explore-catch-up.html"
+        ],
+        "createdAt": "2026-12-18T09:43:43.920Z",
+        "reason": "agent: file has no radial-gradient; likely the shared server-tile art from css/navigation.css"
+      },
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "design/explore-catch-up-banner.html"
+        ],
+        "createdAt": "2026-12-18T10:05:52.483Z",
+        "reason": "agent: only animation is a two-cycle hand wave on arrival, reduced-motion off; nothing scrolls"
+      },
+      {
+        "rule": "radial-halo",
+        "value": "*",
+        "files": [
+          "design/explore-catch-up-banner.html"
+        ],
+        "createdAt": "2026-12-18T10:05:52.508Z",
+        "reason": "agent: file has no radial-gradient"
       }
     ]
   }

@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catch-up Banner</title>
+<meta name="description" content="Four whimsical looks for the catch-up banner docked above the composer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..800&family=Fragment+Mono&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/@phosphor-icons/web@2.1.1"></script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="css/primitives.css">
+<link rel="stylesheet" href="css/messages.css">
+<script>try{const p=JSON.parse(localStorage.getItem("waffle-ds")||"{}"),r=document.documentElement;if(p.theme)r.dataset.theme=p.theme}catch{}</script>
+<style>
+  .bn-controls { display: flex; gap: var(--space-6); align-items: center; margin-bottom: var(--space-4); font-size: var(--text-sm); color: var(--text-muted); }
+  .bn-controls label { display: flex; gap: var(--space-2); align-items: center; }
+  .bn-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 640px), 1fr)); gap: var(--space-8) var(--space-6); }
+  .bn-grid.narrow { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 460px)); }
+  .bn-cell h3 { margin: 0 0 4px; }
+  .bn-cell p { margin: 0 0 var(--space-3); color: var(--text-muted); font-size: var(--text-sm); max-width: 62ch; }
+
+  /* The bottom of the chat, as the app draws it */
+  .bn-chat { position: relative; display: flex; flex-direction: column; justify-content: flex-end; height: 380px; padding-bottom: 16px; border-radius: var(--radius-lg); background: var(--bg-page); --bg-ring: var(--bg-page); overflow: hidden; border: 1px solid var(--line); }
+  .bn-chat .msg { margin-bottom: 4px; }
+  .bn-typing { display: flex; align-items: center; gap: 8px; margin: 0 28px 6px; font-size: var(--text-xs); color: var(--text-muted); }
+  .bn-typing b { color: var(--text-strong); }
+  .bn-dock { display: grid; gap: 8px; padding: 0 16px; }
+  .bn-comp { height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 14px; border-radius: var(--radius-lg); background: var(--bg-group); color: var(--text-faint); }
+  .bn-comp span { flex: 1; }
+  .bn-comp i { font-size: 20px; color: var(--text-muted); }
+
+  /* Shared banner bones: a neutral raised card, never a tinted one */
+  .bn { position: relative; display: grid; gap: 10px; padding: 12px 12px 12px 14px; border-radius: var(--radius-lg); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line); }
+  .bn-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .bn-title { flex: 1; min-width: 0; }
+  .bn-title b { display: block; color: var(--text-strong); font-size: var(--text-md); line-height: 1.25; }
+  .bn-title > span { display: block; color: var(--text-muted); font-size: var(--text-detail); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bn-acts { display: flex; gap: 4px; flex: none; }
+  .bn-acts .btn { height: 30px; }
+  .bn-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .bn-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: var(--radius-sm); background: var(--selected); color: var(--text); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-semibold); white-space: nowrap; cursor: pointer; transition: transform var(--dur-press) var(--ease-out), background var(--dur-hover); }
+  .bn-chip:hover { background: var(--press); }
+  .bn-chip:active { transform: scale(0.96); }
+  .bn-chip i { font-size: 15px; color: var(--text-muted); }
+
+  /* A · Breakfast's ready: the spot art peeks over the card's top-left corner */
+  .bn-a { padding-left: 104px; margin-top: 26px; }
+  .bn-a .art { position: absolute; left: 2px; top: -34px; width: 104px; height: auto; transform: rotate(-6deg); filter: drop-shadow(0 6px 10px oklch(0 0 0 / 0.25)); pointer-events: none; }
+  .bn-a .bn-title b { font-size: 17px; letter-spacing: -0.01em; }
+  .bn-a .num { color: var(--accent-ink); }
+  .bn-a .bn-chip.mine { background: var(--accent); color: var(--on-accent); }
+  .bn-a .bn-chip.mine i { color: inherit; }
+
+  /* B · Sticker board: the title is a tilted honey sticker, the chips are stickers slapped on at angles */
+  .bn-b { padding-top: 18px; margin-top: 14px; }
+  .bn-b .sticker { position: absolute; left: 12px; top: -13px; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-weight: 800; font-size: 13px; letter-spacing: 0.01em; transform: rotate(-4deg); box-shadow: 0 2px 0 oklch(0.45 0.1 70), 0 6px 12px -4px oklch(0 0 0 / 0.35); }
+  .bn-b .bn-chips { gap: 10px; padding: 2px 2px 4px; }
+  .bn-b .bn-chip { background: var(--bg-overlay); box-shadow: 0 0 0 1px var(--line-strong), 0 2px 0 var(--line-strong); }
+  .bn-b .bn-chip:nth-child(1) { transform: rotate(-2.5deg); background: oklch(0.86 0.12 85); color: #3a2a00; box-shadow: 0 2px 0 oklch(0.6 0.12 75); }
+  .bn-b .bn-chip:nth-child(1) i { color: inherit; }
+  .bn-b .bn-chip:nth-child(2) { transform: rotate(2deg); }
+  .bn-b .bn-chip:nth-child(3) { transform: rotate(-1.5deg); }
+  .bn-b .bn-chip:nth-child(4) { transform: rotate(2.5deg); }
+  .bn-b .bn-chip:hover { transform: rotate(0) translateY(-1px); }
+  .bn-b .bn-chip:active { transform: rotate(0) scale(0.96); }
+
+  /* C · Honey drip: a honey coat along the card's top edge, running down in three plumb drips */
+  .bn-c { padding-top: 32px; overflow: hidden; }
+  .bn-c .drip { position: absolute; left: 0; right: 0; top: 0; height: 9px; background: var(--accent); pointer-events: none; }
+  .bn-c .drip i { position: absolute; top: 4px; width: 14px; border-radius: 0 0 8px 8px; background: var(--accent); corner-shape: round; }
+  .bn-c .drip i::after { content: ""; position: absolute; left: 3px; bottom: 3px; width: 3px; height: 5px; border-radius: 2px; background: oklch(1 0 0 / 0.45); }
+  .bn-c .drip i:nth-child(1) { left: 9%; height: 24px; }
+  .bn-c .drip i:nth-child(2) { left: 31%; height: 15px; }
+  .bn-c .drip i:nth-child(3) { left: 63%; height: 20px; }
+  .bn-c .drip::after { content: ""; position: absolute; left: 14%; top: 3px; width: 28px; height: 3px; border-radius: 3px; background: oklch(1 0 0 / 0.4); }
+  .bn-c .bn-title b em { font-style: normal; color: var(--accent-ink); }
+
+  /* D · Squiggle: the count is the hero, underlined with the unread line's squiggle; reasons get faces */
+  .bn-d .count-hero { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; flex: none; width: 56px; height: 56px; border-radius: 16px; background: var(--selected); color: var(--text-strong); font-size: 20px; font-weight: 800; letter-spacing: -0.02em; line-height: 1; position: relative; }
+  .bn-d .count-hero small { display: block; font-size: 10px; font-weight: 700; color: var(--text-muted); letter-spacing: 0.02em; }
+  .bn-d .count-hero svg { width: 34px; height: 6px; color: var(--alert); flex: none; }
+  .bn-d .wiggle { display: inline-block; animation: wiggle 2.4s var(--ease-out) 0.6s 2; transform-origin: 50% 80%; }
+  @keyframes wiggle { 0%, 100% { transform: rotate(0); } 10% { transform: rotate(-12deg); } 20% { transform: rotate(10deg); } 30% { transform: rotate(-6deg); } 40% { transform: rotate(0); } }
+  .bn-d .bn-chip .faces { display: flex; }
+  .bn-d .bn-chip .faces .av { --size: 18px; font-size: 8px; box-shadow: 0 0 0 2px var(--bg-raised); }
+  .bn-d .bn-chip .faces .av + .av { margin-left: -5px; }
+  @media (prefers-reduced-motion: reduce) { .bn-d .wiggle { animation: none; } }
+
+  /* D, faces three ways: the chips keep their reason's icon, and the people behind it show up playfully */
+  .fx .bn-chip { position: relative; overflow: visible; }
+  .fx .av { --size: 20px; font-size: 9px; box-shadow: 0 0 0 2px var(--bg-raised); }
+  .fx .bn-chips { padding-top: 14px; gap: 8px; }
+  /* D1 · Peeking: heads pop over the top of the chip, as over a fence, and rise a little more on hover */
+  .fx-1 .peek { position: absolute; right: 10px; top: -14px; height: 14px; overflow: hidden; display: flex; flex-wrap: nowrap; width: max-content; pointer-events: none; }
+  .fx-1 .peek .av { transform: translateY(2px); transition: transform 220ms var(--ease-spring); }
+  .fx-1 .peek .av + .av { margin-left: -4px; }
+  .fx-1 .peek .av:nth-child(2) { transition-delay: 40ms; }
+  .fx-1 .peek .av:nth-child(3) { transition-delay: 80ms; }
+  .fx-1 .bn-chip:hover .peek .av { transform: translateY(-1px); }
+  /* D2 · Sticker stack: the faces sit on the chip's corner as a little tilted stack of stickers */
+  .fx-2 .bn-chip { padding-right: 14px; margin-right: 10px; }
+  .fx-2 .stack { position: absolute; right: -14px; top: -10px; display: flex; flex-wrap: nowrap; width: max-content; pointer-events: none; }
+  .fx-2 .stack .av { --size: 22px; box-shadow: 0 0 0 2px var(--bg-raised), 0 2px 4px oklch(0 0 0 / 0.25); transition: transform 220ms var(--ease-spring); }
+  .fx-2 .stack .av + .av { margin-left: -9px; }
+  .fx-2 .stack .av:nth-child(1) { transform: rotate(-10deg); }
+  .fx-2 .stack .av:nth-child(2) { transform: rotate(6deg) translateY(2px); }
+  .fx-2 .stack .av:nth-child(3) { transform: rotate(-4deg); }
+  .fx-2 .bn-chip:hover .stack .av { transform: rotate(0) translateY(-2px); }
+  /* D3 · Tumble: after the label, the faces sit loose and tilted, and hop one after another on hover */
+  .fx-3 .bn-chips { padding-top: 2px; }
+  .fx-3 .tumble { display: inline-flex; margin-left: 2px; }
+  .fx-3 .tumble .av { --size: 19px; transition: transform 220ms var(--ease-spring); }
+  .fx-3 .tumble .av + .av { margin-left: -5px; }
+  .fx-3 .tumble .av:nth-child(1) { transform: rotate(-10deg) translateY(-1px); }
+  .fx-3 .tumble .av:nth-child(2) { transform: rotate(8deg) translateY(2px); }
+  .fx-3 .tumble .av:nth-child(3) { transform: rotate(-5deg) translateY(-2px); }
+  .fx-3 .bn-chip:hover .tumble .av { animation: hop 360ms var(--ease-out) both; }
+  .fx-3 .bn-chip:hover .tumble .av:nth-child(2) { animation-delay: 60ms; }
+  .fx-3 .bn-chip:hover .tumble .av:nth-child(3) { animation-delay: 120ms; }
+  @keyframes hop { 50% { transform: translateY(-5px) rotate(0); } }
+  @media (prefers-reduced-motion: reduce) { .fx .av { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<header id="top"></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Design system"></nav>
+<main>
+<section id="banner">
+  <h1>Catch-up banner</h1>
+  <p class="lede">The catch-up docks above the composer, where everyone deals with it. These four make it stand out by being Waffle, not by tinting it: the card stays a neutral raised surface, and the fun comes from Waffle's own things (the breakfast art, stickers, honey, the unread squiggle). Copy is playful, like Discord's. Real size, in both themes.</p>
+  <div class="bn-controls"><label>Width <span class="seg" role="group" aria-label="Width" id="w"><button data-v="wide" aria-pressed="true">Wide</button><button data-v="narrow" aria-pressed="false">800px window</button></span></label></div>
+  <div class="bn-grid" id="grid"></div>
+</section>
+<section id="faces">
+  <h2>D, with faces</h2>
+  <p class="lede">D picked. The chips keep their reason's icon (mention, took off, media, what happened), and the people behind each reason show up three playful ways. Point at a chip to see it move.</p>
+  <div class="bn-grid" id="grid2"></div>
+</section>
+</main>
+</div>
+<script src="site.js"></script>
+<script>
+(() => {
+const chips = (lead = c => `<i class="${c.i}"></i>`) => [
+  { k: "mine", i: "ph ph-at", t: "2 for you", faces: ["Wren", "Theo"] },
+  { k: "", i: "ph-fill ph-fire", t: "3 took off", faces: ["Benji", "Ana", "Chidi"] },
+  { k: "", i: "ph-fill ph-images", t: "3 shared", faces: ["Chidi", "Theo"] },
+  { k: "", i: "ph ph-list-bullets", t: "1 happened", faces: ["Ana"] },
+].map(c => `<button class="bn-chip ${c.k}">${lead(c)}${c.t}</button>`).join("");
+const acts = `<div class="bn-acts"><button class="btn btn--sm btn--ghost">Show all</button><button class="btn btn--sm">Mark as read</button></div>`;
+const drip = `<div class="drip" aria-hidden="true"><i></i><i></i><i></i></div>`;
+const squiggle = `<svg viewBox="0 0 38 6" aria-hidden="true"><path d="M1 3 Q4 0 7 3 T13 3 T19 3 T25 3 T31 3 T37 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+const VARIANTS = [
+  { id: "a", h: "A · Breakfast's ready", p: "The breakfast spot art peeks over the card's corner, tilted, as if set down on the table. The title says it with a wink; the For you chip is the one honey-filled thing, since it's the one that asks for you.",
+    html: `<div class="bn bn-a"><img class="art" src="/assets/illustrations/inbox-empty.png" alt=""><div class="bn-top"><div class="bn-title"><b><span class="num">300</span> messages piled up while you were away</b><span>since 9:08 AM · 9 people</span></div>${acts}</div><div class="bn-chips">${chips()}</div></div>` },
+  { id: "b", h: "B · Sticker board", p: "\"Catch up!\" is a honey sticker slapped on the card's edge, tilted like the unread line's New. The chips are stickers too, each at its own small angle, straightening when you point at one.",
+    html: `<div class="bn bn-b"><span class="sticker"><i class="ph-fill ph-sparkle"></i>Catch up!</span><div class="bn-top"><div class="bn-title"><b>You missed a lot. Here's what matters</b><span>300 new messages since 9:08 AM · 9 people</span></div>${acts}</div><div class="bn-chips">${chips()}</div></div>` },
+  { id: "c", h: "C · Honey drip", p: "Honey coats the card's top edge and runs down in three plumb drips, from Waffle's mark. One strong, on-brand gesture; the rest of the card stays calm.",
+    html: `<div class="bn bn-c">${drip}<div class="bn-top"><div class="bn-title"><b>Fresh off the iron: <em>300 new messages</em></b><span>since 9:08 AM · 9 people</span></div>${acts}</div><div class="bn-chips">${chips()}</div></div>` },
+  { id: "d", h: "D · Squiggle count", p: "The count is the hero, in a tile with the unread line's red squiggle under it. The chips show who's behind each reason instead of a glyph, and the waving hand in the title waves twice when the banner arrives.",
+    html: `<div class="bn bn-d"><div class="bn-top"><span class="count-hero">300${squiggle}<small>new</small></span><div class="bn-title"><b><i class="ph-fill ph-hand-waving wiggle" style="color:var(--accent-ink)"></i> Welcome back! Here's what you missed</b><span>since 9:08 AM · from 9 people</span></div>${acts}</div><div class="bn-chips">${chips(c => `<span class="faces">${c.faces.map(n => `<span class="av" data-av="${n}"></span>`).join("")}</span>`)}</div></div>` },
+];
+const chat = v => `<div class="bn-cell"><h3>${v.h}</h3><p>${v.p}</p><div class="bn-chat"><div class="msg first"><span class="av" data-av="Ana"></span><div><div class="head"><span class="name">Ana</span><span class="time">Today at 11:03 AM</span></div><div class="body">Tournament bracket is up! Check-in closes at 9</div></div></div><div class="bn-typing"><span class="bars" style="--c: var(--accent-ink)"><i></i><i></i><i></i></span><span><b>Wren</b> is typing…</span></div><div class="bn-dock">${v.html}<div class="bn-comp"><i class="ph-fill ph-plus-circle"></i><span>Message #general</span><i class="ph-fill ph-smiley"></i></div></div></div></div>`;
+const faceChips = (wrap) => [
+  { k: "", i: "ph ph-at", t: "2 for you", faces: ["Wren", "Theo"] },
+  { k: "", i: "ph-fill ph-fire", t: "3 took off", faces: ["Benji", "Ana", "Chidi"] },
+  { k: "", i: "ph-fill ph-images", t: "3 shared", faces: ["Chidi", "Theo"] },
+  { k: "", i: "ph ph-list-bullets", t: "1 happened", faces: ["Ana"] },
+].map(c => wrap(c, `<i class="${c.i}"></i>${c.t}`, c.faces.map(n => `<span class="av" data-av="${n}"></span>`).join(""))).join("");
+const dHead = `<div class="bn-top"><span class="count-hero">300${squiggle}<small>new</small></span><div class="bn-title"><b><i class="ph-fill ph-hand-waving wiggle" style="color:var(--accent-ink)"></i> Welcome back! Here's what you missed</b><span>since 9:08 AM · from 9 people</span></div>${acts}</div>`;
+const FACES = [
+  { h: "D1 · Peeking", p: "Heads pop over the top of each chip, half hidden, as over a fence. Pointing at a chip, they rise a little more, one after another.",
+    html: `<div class="bn bn-d fx fx-1">${dHead}<div class="bn-chips">${faceChips((c, label, faces) => `<button class="bn-chip"><span class="peek">${faces}</span>${label}</button>`)}</div></div>` },
+  { h: "D2 · Sticker stack", p: "The faces are a little tilted stack of stickers on each chip's corner, like the unread line's New. Pointing at a chip straightens them up.",
+    html: `<div class="bn bn-d fx fx-2">${dHead}<div class="bn-chips">${faceChips((c, label, faces) => `<button class="bn-chip">${label}<span class="stack">${faces}</span></button>`)}</div></div>` },
+  { h: "D3 · Tumble", p: "After the label, the faces sit loose and tilted, as if dropped there. Pointing at a chip, they hop one after another.",
+    html: `<div class="bn bn-d fx fx-3">${dHead}<div class="bn-chips">${faceChips((c, label, faces) => `<button class="bn-chip">${label}<span class="tumble">${faces}</span></button>`)}</div></div>` },
+];
+document.getElementById("grid2").innerHTML = FACES.map(chat).join("");
+const grid = document.getElementById("grid");
+grid.innerHTML = VARIANTS.map(chat).join("");
+paintAvatars();
+document.getElementById("w").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  grid.classList.toggle("narrow", b.dataset.v === "narrow");
+});
+})();
+</script>
+</body>
+</html>
