@@ -102,8 +102,11 @@ impl Waffle {
                 .p_3()
                 .gap_2p5()
                 .squircle(RADIUS_LG)
+                .relative()
                 .child(top)
                 .when(!chips.is_empty(), |bar| bar.child(ui::row().gap_2().overflow_hidden().children(chips)))
+                // Topmost over the composer, so the winter cast stands on the banner rather than behind it.
+                .child(crate::winter::anchor())
                 .into_any_element(),
         )
     }

@@ -38,6 +38,15 @@ impl Waffle {
         let open_picker = self.composer_picker();
         // The draft stays in `composer` underneath; the input row comes back when the guard lifts.
         let locked = self.locked_row(cx);
+        let guide_bar = self.channel.clone().filter(|_| !thread).and_then(|channel| self.guide_action_bar(&channel, cx));
+        let catch_up = self.channel.clone().filter(|_| !thread).and_then(|channel| self.skim(cx).and_then(|skim| self.catch_up_bar(&skim, &channel.id, cx)));
+        // The winter cast stands on whatever tops the stack over the composer: the catch-up banner (which marks itself),
+        // else the Server Guide bar, else the card.
+        let guide_bar = match catch_up.is_some() {
+            true => guide_bar,
+            false => guide_bar.map(|bar| div().relative().child(bar).child(crate::winter::anchor()).into_any_element()),
+        };
+        let card_anchor = (catch_up.is_none() && guide_bar.is_none()).then(crate::winter::anchor);
         let row = composer_row()
             .child(ui::Button::new("attach").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::PlusCircle).tooltip_text("Upload a file or create a poll").on_click(cx.listener(|this, _, window, cx| this.open_menu(window.mouse_position(), this.attach_entries(), cx))))
             // XSmall gives the editor 0/4px padding of its own; with these, the design's 4/6.
@@ -62,7 +71,7 @@ impl Waffle {
                     .children(self.attachment_tray(cx))
             })
             .child(locked.unwrap_or_else(|| row.into_any_element()))
-            .child(crate::winter::anchor());
+            .children(card_anchor);
         // Enter on a command that can't run yet.
         let shake = self.command_picker.shake;
         let card = match shake {
@@ -71,8 +80,6 @@ impl Waffle {
         };
         // The card's side inset, as padding of the box that holds it (outside the shake, which moves the card itself).
         let card = ui::col().map(|c| if thread { c.px_2() } else { c.px_4() }).child(card);
-        let guide_bar = self.channel.clone().filter(|_| !thread).and_then(|channel| self.guide_action_bar(&channel, cx));
-        let catch_up = self.channel.clone().filter(|_| !thread).and_then(|channel| self.skim(cx).and_then(|skim| self.catch_up_bar(&skim, &channel.id, cx)));
         let typers = self.typers();
         let names: Vec<&str> = typers.iter().map(|t| t.name.as_str()).collect();
         // A line just above the composer, out of the flow, so the box never moves when someone types. It has no fill of
