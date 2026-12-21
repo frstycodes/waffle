@@ -461,7 +461,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/voice_calls.rs` — the Copied label shows on whichever surface holds the button, in any column or the overlays
 - `src/voice_calls.rs` — the Copied label shows on whichever surface holds the button, in any column or the overlays
 - `src/voice_calls.rs` — the first frame changes the stage's layout and the watch state shown around it
-- `src/voice_calls.rs` — the self-view frame shows in the call view and in the stream PiP, which is drawn outside the columns
+- `src/voice_calls.rs` — the first frame changes the tile's layout and the camera marks around it
 - `src/voice_calls.rs` — the watch error shows in the dock and on the call tiles, outside the main column
 - `src/voice_calls.rs` — watching a stream changes the call tiles, the sidebar's participants and the PiP outside the columns
 - `src/voice_calls.rs` — watching a stream changes the call tiles, the sidebar's participants and the PiP outside the columns
@@ -1250,3 +1250,9 @@ _A title-line header (a WindowControlArea::Drag) shares the window's top with Wi
 - `src/layout.rs` — a bare drag band under the caption buttons, which occlude it; nothing in it to cover
 - `src/login.rs` — the whole screen drags; its content is centred, clear of both window corners
 - `src/setup.rs` — the setup window opens with titlebar: None, so no caption buttons or traffic lights share its top; its own close button ends this row.
+
+## per-item-permission
+
+_can_view per channel works the server-wide permissions (every role) out again for each one: filter a list of channels through Guild::viewable(me, channels), which does that part once. One channel looked up by id carries lint-allow(per-item-permission) saying so._
+
+- `src/discord/tests.rs` — checks Guild::viewable against the one-by-one answer it replaces

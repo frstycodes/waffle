@@ -677,6 +677,7 @@ impl Waffle {
         }
         // An app's reply to our command takes its "is thinking…" stand-in's place.
         let nonce = self.interaction_reply_nonce(&message).or_else(|| message.nonce.clone());
+        let on_screen = self.feed_on_screen(&channel_id);
         let Some(feed) = self.feeds.get_mut(&channel_id) else { return };
         // Our own optimistic copy, sent with this nonce: swap in the real one in place.
         if let Some(pending) = Arc::make_mut(&mut feed.messages).iter_mut().find(|m| m.state != SendState::Sent && m.nonce.is_some() && m.nonce == nonce) {
@@ -688,6 +689,9 @@ impl Waffle {
         }
         let at = feed.messages.len();
         Arc::make_mut(&mut feed.messages).push(message.clone());
+        if !on_screen {
+            trim_unseen(feed);
+        }
         if is_open {
             self.arrivals.borrow_mut().fresh.insert(crate::chat::row_motion::arrival_key(&message).to_owned());
             self.list.splice(at..at, 1);
@@ -709,6 +713,19 @@ impl Waffle {
         // lint-allow(detached-task): one TYPING_TTL timer, then it ends
         .detach();
     }
+}
+
+// Messages a feed nobody is looking at keeps: two of Discord's pages. Without a cap a loaded feed in a busy
+// channel grows by every message for the whole session; trimmed, scrolling back fetches the history again.
+const KEEP_UNSEEN: usize = 100;
+
+fn trim_unseen(feed: &mut Feed) {
+    let excess = feed.messages.len().saturating_sub(KEEP_UNSEEN);
+    if excess == 0 {
+        return;
+    }
+    Arc::make_mut(&mut feed.messages).drain(..excess);
+    feed.has_more = true;
 }
 
 // Whether `key` is one of `user_id`'s streams other than `live`, the one they're still streaming (if any).
@@ -759,5 +776,26 @@ mod stream_tests {
         assert_eq!(viewers.len(), 1);
         // A user id that's only the tail of another doesn't match.
         assert!(!stream_ended("guild:g:lobby:12me", "me", None));
+    }
+}
+
+#[cfg(test)]
+mod trim_tests {
+    use std::sync::Arc;
+
+    use super::{Feed, KEEP_UNSEEN, trim_unseen};
+    use crate::discord::Message;
+
+    #[test]
+    fn an_unseen_feed_keeps_its_newest_two_pages() {
+        let message = |id: usize| Message { id: id.to_string(), ..Default::default() };
+        let mut feed = Feed { messages: Arc::new((0..KEEP_UNSEEN + 7).map(message).collect()), loaded: true, ..Default::default() };
+        trim_unseen(&mut feed);
+        assert_eq!(feed.messages.len(), KEEP_UNSEEN);
+        assert_eq!(feed.messages[0].id, "7", "the oldest go");
+        assert!(feed.has_more, "scrolling back fetches them again");
+        let mut short = Feed { messages: Arc::new((0..3).map(message).collect()), ..Default::default() };
+        trim_unseen(&mut short);
+        assert!(short.messages.len() == 3 && !short.has_more, "a short feed is left alone");
     }
 }

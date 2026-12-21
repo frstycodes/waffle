@@ -105,8 +105,12 @@ pub(crate) fn start(cx: &mut App) {
         let (build, fonts) = match read_table(&http, known.as_deref()).await {
             Ok(Some(found)) => found,
             Ok(None) => (known.unwrap_or_default(), table.clone()),
-            // Tried again next launch; the table in hand stays.
-            Err(e) => return eprintln!("[name fonts] reading Discord's font table: {e}"),
+            // The table in hand stays, and the failure counts as this week's check: reading Discord's
+            // stylesheets costs seconds of a core, and a build that doesn't match fails the same way each time.
+            Err(e) => {
+                eprintln!("[name fonts] reading Discord's font table: {e}");
+                (known.unwrap_or_default(), table.clone())
+            }
         };
         // lint-allow(main-thread-io): inside the network runtime's own task, never on the UI thread.
         let _ = std::fs::write(dir.join("table.json"), serde_json::to_vec(&Cached { build, checked: now, fonts: fonts.clone() }).unwrap_or_default());
