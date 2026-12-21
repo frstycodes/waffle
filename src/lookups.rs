@@ -85,6 +85,13 @@ impl Waffle {
             false => self.thread_pane().filter(|p| p.thread.id == channel_id).map(|p| p.list.clone()),
         }
     }
+    // Whether any view draws `channel_id`'s loaded messages as a list: the feed, the thread pane, the call's chat
+    // (on the stage and in the game overlay) or the media viewer paging through its history.
+    pub(crate) fn feed_on_screen(&self, channel_id: &str) -> bool {
+        self.list_showing(channel_id).is_some()
+            || self.call.as_ref().is_some_and(|c| c.channel.id == channel_id)
+            || self.viewer.as_ref().is_some_and(|v| v.channel_id == channel_id)
+    }
     pub(crate) fn guild(&self) -> Option<&Guild> {
         let id = self.guild_id.as_ref()?;
         self.guilds.iter().find(|g| &g.id == id)

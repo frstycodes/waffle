@@ -461,7 +461,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/voice_calls.rs` — the Copied label shows on whichever surface holds the button, in any column or the overlays
 - `src/voice_calls.rs` — the Copied label shows on whichever surface holds the button, in any column or the overlays
 - `src/voice_calls.rs` — the first frame changes the stage's layout and the watch state shown around it
-- `src/voice_calls.rs` — the self-view frame shows in the call view and in the stream PiP, which is drawn outside the columns
+- `src/voice_calls.rs` — the first frame changes the tile's layout and the camera marks around it
 - `src/voice_calls.rs` — the watch error shows in the dock and on the call tiles, outside the main column
 - `src/voice_calls.rs` — watching a stream changes the call tiles, the sidebar's participants and the PiP outside the columns
 - `src/voice_calls.rs` — watching a stream changes the call tiles, the sidebar's participants and the PiP outside the columns
