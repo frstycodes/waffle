@@ -420,6 +420,36 @@ fn stacked(avatars: impl IntoIterator<Item = AnyElement>, size: f32, ring: Hsla)
     }))
 }
 
+// Each tumbled face's tilt in degrees and how far it drops, and how far a hop lifts it. The faces sit 2px lower so
+// the highest still clears the box's top.
+const TUMBLE_POSES: [(f32, f32); 3] = [(-10., -1.), (8., 2.), (-5., -2.)];
+const TUMBLE_ROOM: f32 = 2.;
+const TUMBLE_HOP_LIFT: f32 = 5.;
+const TUMBLE_HOP: Duration = Duration::from_millis(360);
+// Each face starts its hop this share of the hop after the one before.
+const TUMBLE_HOP_STAGGER: f32 = 0.17;
+
+// Up to three faces as `stacked`, but loose: each ringed face tilted and dropped a little, its ring with it. With
+// `hop`, a key that changes each time, they hop one after another.
+fn tumbled(avatars: impl IntoIterator<Item = AnyElement>, size: f32, ring: Hsla, hop: Option<ElementId>) -> Div {
+    let avatars: Vec<AnyElement> = avatars.into_iter().take(TUMBLE_POSES.len()).collect();
+    let step = size - 6.;
+    let width = size + step * avatars.len().saturating_sub(1) as f32;
+    div().relative().flex_none().w(px(width)).h(px(size + 2. * TUMBLE_ROOM)).children(avatars.into_iter().zip(TUMBLE_POSES).enumerate().map(move |(i, (avatar, (tilt, drop)))| {
+        let rest = TUMBLE_ROOM + drop;
+        let face = div().absolute().top(px(rest)).left(px(step * i as f32)).size(px(size)).rotate(gpui_kit::Radians(tilt.to_radians())).child(gap(ring, 2.)).child(avatar);
+        match hop.clone() {
+            None => face.into_any_element(),
+            Some(key) => face
+                .with_animation(ElementId::NamedInteger(SharedString::from(format!("{key}")), i as u64), Animation::new(TUMBLE_HOP), move |face, t| {
+                    let local = ((t - i as f32 * TUMBLE_HOP_STAGGER) / (1. - 2. * TUMBLE_HOP_STAGGER)).clamp(0., 1.);
+                    face.top(px(rest - TUMBLE_HOP_LIFT * (local * std::f32::consts::PI).sin()))
+                })
+                .into_any_element(),
+        }
+    }))
+}
+
 // At most `cap` faces; past that the last slot becomes a "+n" chip in `more_fill`, so the stack stays a
 // glance, not a roster.
 fn capped_stack(people: &[Entry], cap: usize, size: f32, ring: Hsla, more_fill: Hsla, more_ink: Hsla) -> Div {

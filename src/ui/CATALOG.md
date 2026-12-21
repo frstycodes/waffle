@@ -432,5 +432,6 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `motion::SHAKE` — A refusal's horizontal shake, in px at progress `t` of `SHAKE`: three swings that die out by the end.
 - `motion::shake`
 - `motion::ease_out` — The design's curves (design/tokens.css), for `gpui_kit::base::transition`: enter and exit, on-screen movement, and the touch spring.
+- `motion::SCROLL_GLIDE` — Chromium's smooth programmatic scroll (`scrollIntoView({ behavior: "smooth" })`) on desktop, as cubic-bezier control points: cc/base/feature
 - `motion::ease_move`
 - `motion::ease_spring` — `--ease-spring` stop for stop: ~0.3 bounce that settles inside the duration it runs over.

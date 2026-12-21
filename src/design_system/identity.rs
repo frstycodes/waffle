@@ -129,7 +129,11 @@ pub(super) fn avatar_stack_frames(cx: &App) -> Vec<Frame> {
         .child(ui::AvatarGroup::stacked(faces(&["Mira"]), 24., ring))
         .child(ui::AvatarGroup::stacked(faces(&["Mira", "Theo"]), 24., ring))
         .child(row().child(ui::AvatarGroup::stacked(four, 24., ring)).child(div().text_color(palette::muted(cx)).child("6 watching")));
-    vec![variant("Avatar stack / Count", "Overlapping avatars of one size, each ringed in the surface's colour; past the cap the last slot becomes +n.", ui::col().child(content), cx)]
+    let tumbled = row().gap_6().child(ui::AvatarGroup::tumbled(faces(&["Mira"]), 20., ring, None)).child(ui::AvatarGroup::tumbled(faces(&["Mira", "Theo", "Ana"]), 20., ring, None));
+    vec![
+        variant("Avatar stack / Count", "Overlapping avatars of one size, each ringed in the surface's colour; past the cap the last slot becomes +n.", ui::col().child(content), cx),
+        variant("Avatar stack / Tumbled", "Up to three faces dropped loose, each tilted with its ring; a catch-up chip's people. They hop one after another on hover.", ui::col().child(tumbled), cx),
+    ]
 }
 
 pub(super) fn list_row_frames(cx: &App) -> Vec<Frame> {

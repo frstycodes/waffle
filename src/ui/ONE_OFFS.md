@@ -629,6 +629,7 @@ _Space between siblings is the parent's gap (gap_*, gap_x_*, gap_y_*) on a ui::r
 - `src/chat/row.rs` — optical, lines the avatar's top with the name's cap height
 - `src/chat/row.rs` — the gap between groups is the reader's setting, and rows are list items with no parent gap to carry it
 - `src/chat/row.rs` — the gap between groups is the reader's setting, and rows are list items with no parent gap to carry it
+- `src/chat/skim.rs` — insets the bar from the composer column it is returned into, as the guide bar does
 - `src/command_picker/render.rs` — the rail's gap is too tight around its one rule; the margin is its optical gap
 - `src/components.rs` — the gap under the message body, whose row is stacked in chat.rs outside this component
 - `src/components/status.rs` — Discord's gap under the command line, as under a reply; the row's children have no parent gap
@@ -901,6 +902,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/create_server.rs` — ends itself when the captcha channel closes with its request, and holds no entity
 - `src/create_server/template.rs` — ends itself once its request resolves, and holds only a weak handle
 - `src/create_server/template.rs` — ends itself once its request resolves, and holds only a weak handle
+- `src/demo/catch_up_feed.rs` — a demo script of three timed steps, then it ends
 - `src/demo/scenes_apps.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_apps.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_calls.rs` — one demo timer, then it ends
@@ -986,7 +988,6 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/mod_view.rs` — one request that ends when the reply lands, holding only a WeakEntity
 - `src/mod_view.rs` — the loop breaks once Mod View closes or the member changes, and ends when the app entity drops
 - `src/name_fonts.rs` — ends when the font fetcher drops its sender, and holds no view.
-- `src/navigation.rs` — one 32ms wait, then it ends
 - `src/navigation.rs` — one JUMP_FLASH timer, then it ends
 - `src/navigation.rs` — one request for a page of pins, then it ends
 - `src/navigation.rs` — one request for older messages, then it ends

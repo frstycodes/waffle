@@ -33,6 +33,11 @@ pub fn ease_out() -> Curve {
     Curve::cubic_bezier(0.23, 1., 0.32, 1.).expect("valid bezier")
 }
 
+// Chromium's smooth programmatic scroll (`scrollIntoView({ behavior: "smooth" })`) on desktop, as cubic-bezier
+// control points: cc/base/features.cc, `PROGRAMMATIC_SCROLL_ANIMATION_CURVE(0.4, 0.0, 0.0, 1.0, 1500)`. A soft
+// start, then a long settle.
+pub const SCROLL_GLIDE: [f32; 4] = [0.4, 0., 0., 1.];
+
 pub fn ease_move() -> Curve {
     Curve::cubic_bezier(0.77, 0., 0.175, 1.).expect("valid bezier")
 }

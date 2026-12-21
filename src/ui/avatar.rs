@@ -35,6 +35,13 @@ impl AvatarGroup {
         super::stacked(avatars, size, ring)
     }
 
+    // Up to three faces dropped loose: each ringed face tilted and set a little high or low, ring and all. Given
+    // a `hop` key that changes each time (a hover's count), they hop one after another.
+    // Keywords: tumbled avatars, tilted avatars, playful avatar stack, loose faces, hop, scattered faces
+    pub fn tumbled(avatars: impl IntoIterator<Item = AnyElement>, size: f32, ring: Hsla, hop: Option<ElementId>) -> Div {
+        super::tumbled(avatars, size, ring, hop)
+    }
+
     // At most `cap` faces; past that the last slot becomes a "+n" chip in `more_fill`, so the stack stays a
     // glance, not a roster.
     pub fn capped(people: &[Entry], cap: usize, size: f32, ring: Hsla, more_fill: Hsla, more_ink: Hsla) -> Div {

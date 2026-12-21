@@ -126,6 +126,7 @@ impl Waffle {
         // Cached channels show at once; every open also refreshes in the background.
         // Messages after this sit under Discord's red NEW line until the channel is left.
         self.unread_marker = self.unread(&id).then(|| self.read_states.get(&id).map(|r| r.last_read)).flatten();
+        self.reset_catch_up();
         if self.channel.as_ref().is_some_and(|c| c.kind == ChannelKind::Forum) {
             if !self.forums.contains_key(&id) {
                 self.load_forum(id, cx);
@@ -251,6 +252,7 @@ impl Waffle {
             // Tried once the messages are in: a first unread that never loads mustn't hold off reading.
             self.unread_scroll_pending = false;
             self.ack_once_shown(cx);
+            self.read_back(cx);
         }
         self.request_missing_roles(authors, cx);
         if self.pending_jump.as_ref().is_some_and(|(channel, _)| channel == channel_id)
@@ -298,6 +300,7 @@ impl Waffle {
                     this.refresh_viewer(cx);
                 }
                 this.request_missing_roles(authors, cx);
+                this.read_back(cx);
                 this.redraw_main(cx);
                 this.redraw(part::Column::Panel, cx);
             })
@@ -349,23 +352,9 @@ impl Waffle {
         }
         let position = self.feeds.get(&channel.id).and_then(|f| f.messages.iter().position(|m| m.id == message_id));
         if let Some(ix) = position {
-            self.list.scroll_to(ListOffset { item_ix: ix, offset_in_item: gpui_kit::Pixels::ZERO });
             self.flash = Some(message_id.clone());
-            // The row's height is known only once it's laid out: then pull it down to the middle of the view.
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(Duration::from_millis(32)).await;
-                this.update(cx, |this, cx| {
-                    let (Some(row), view) = (this.list.bounds_for_item(ix), this.list.viewport_bounds()) else { return };
-                    let spare = view.size.height - row.size.height;
-                    if spare > gpui_kit::Pixels::ZERO {
-                        this.list.scroll_by(row.top() - view.top() - spare / 2.);
-                        this.redraw_main(cx);
-                    }
-                })
-                .ok();
-            })
-            // lint-allow(detached-task): one 32ms wait, then it ends
-            .detach();
+            // Glides there and settles it in the middle of the view (glide.rs).
+            self.glide(crate::glide::Glide::Item(ix), cx);
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(chat::JUMP_FLASH).await;
                 this.update(cx, |this, cx| {

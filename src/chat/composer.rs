@@ -72,6 +72,7 @@ impl Waffle {
         // The card's side inset, as padding of the box that holds it (outside the shake, which moves the card itself).
         let card = ui::col().map(|c| if thread { c.px_2() } else { c.px_4() }).child(card);
         let guide_bar = self.channel.clone().filter(|_| !thread).and_then(|channel| self.guide_action_bar(&channel, cx));
+        let catch_up = self.channel.clone().filter(|_| !thread).and_then(|channel| self.skim(cx).and_then(|skim| self.catch_up_bar(&skim, &channel.id, cx)));
         let typers = self.typers();
         let names: Vec<&str> = typers.iter().map(|t| t.name.as_str()).collect();
         // A line just above the composer, out of the flow, so the box never moves when someone types. It has no fill of
@@ -145,7 +146,7 @@ impl Waffle {
             .children(self.jump_to_present(cx).filter(|_| !thread))
             // Occludes: the composer sits over the foot of the chat column, which must not take the hover or the click under it.
             // A Server Guide to-do bar rides on top, inside the measured stack so the feed leaves room for it.
-            .child(ui::col().relative().occlude().capture_any_mouse_down(cx.listener(move |this, _, _, cx| this.use_compose(thread, cx))).gap_2().children(guide_bar).child(card).children(typing))
+            .child(ui::col().relative().occlude().capture_any_mouse_down(cx.listener(move |this, _, _, cx| this.use_compose(thread, cx))).gap_2().children(catch_up).children(guide_bar).child(card).children(typing))
             .children(note)
             // 8px off the window's foot, level with the user card in the left column.
             .child(div().h_2())
@@ -236,9 +237,7 @@ impl Waffle {
             .child(Icon::new(Glyph::ArrowDown).size(ui::ICON_MD))
             .child("Jump To Present")
             .on_click(cx.listener(|this, _, _, cx| {
-                this.list.scroll_to_end();
-                this.scrolled_up = false;
-                this.redraw(crate::part::Column::Main, cx);
+                this.glide(crate::glide::Glide::End, cx);
             }));
         Some(ui::row().items_stretch().absolute().left_0().right_0().top(px(JUMP_TOP - crate::winter::shelf())).justify_center().child(capsule).with_animation(
             "jump-to-present-in",

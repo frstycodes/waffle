@@ -353,10 +353,15 @@ pub(super) fn unread_label(count: usize, estimated: bool, since: &str) -> String
         (false, 1) => "1 new message".to_owned(),
         (false, n) => format!("{n} new messages"),
     };
+    format!("{messages} {}", since_when(since))
+}
+
+// "since 9:08 AM", or "since 9:08 AM on November 20, 2026" before today.
+pub(super) fn since_when(since: &str) -> String {
     let today = chrono::Local::now().date_naive();
     match day(since).filter(|d| *d != today) {
-        Some(d) => format!("{messages} since {} on {}", clock(since), d.format("%B %-d, %Y")),
-        None => format!("{messages} since {}", clock(since)),
+        Some(d) => format!("since {} on {}", clock(since), d.format("%B %-d, %Y")),
+        None => format!("since {}", clock(since)),
     }
 }
 

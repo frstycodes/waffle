@@ -14,12 +14,19 @@ pub(crate) enum Hidden {
     Ignored,
 }
 
-// Consecutive messages from one hidden author, folded into one row.
+// Why a run of messages folds: a hidden author's, or chatter a catch-up skims past (catch_up.rs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fold {
+    Hidden(Hidden),
+    Skimmed,
+}
+
+// Consecutive messages folded into one row: one hidden author's, or a catch-up's chatter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Run {
     pub start: usize,
     pub len: usize,
-    pub hidden: Hidden,
+    pub kind: Fold,
     // Opened with Show.
     pub shown: bool,
 }
@@ -32,11 +39,16 @@ impl Waffle {
         self.ignored.contains(user_id).then_some(Hidden::Ignored)
     }
 
-    /// The feed's runs, each marked shown once Show opened it.
-    pub(crate) fn folds(&self, messages: &[Message]) -> Vec<Run> {
+    /// The open feed's runs: hidden authors', then a catch-up's chatter between them, each marked shown once
+    /// Show opened it (or Show all, for chatter).
+    pub(crate) fn folds(&self, messages: &[Message], cx: &gpui_kit::App) -> Vec<Run> {
         let mut runs = runs(messages, |id| self.hidden_author(id));
+        if let Some(skim) = self.skim(cx) {
+            runs.extend(skim.chatter.iter().map(|r| Run { start: r.start, len: r.len(), kind: Fold::Skimmed, shown: false }));
+            runs.sort_by_key(|r| r.start);
+        }
         for run in &mut runs {
-            run.shown = self.shown_folds.contains(&messages[run.start].id);
+            run.shown = (run.kind == Fold::Skimmed && self.catch_up.all) || self.shown_folds.contains(&messages[run.start].id);
         }
         runs
     }
@@ -87,7 +99,7 @@ pub(crate) fn runs(messages: &[Message], hidden: impl Fn(&str) -> Option<Hidden>
         let Some(kind) = kind else { continue };
         match runs.last_mut() {
             Some(run) if same => run.len += 1,
-            _ => runs.push(Run { start: ix, len: 1, hidden: kind, shown: false }),
+            _ => runs.push(Run { start: ix, len: 1, kind: Fold::Hidden(kind), shown: false }),
         }
     }
     runs
@@ -118,7 +130,7 @@ mod tests {
     #[test]
     fn folds_runs_per_author_across_days() {
         let found = runs(&feed(&[("rosa", "20"), ("vex", "20"), ("vex", "20"), ("vex", "21"), ("kai", "21"), ("dune", "21"), ("rosa", "21")]), hidden);
-        assert_eq!(found, vec![Run { start: 1, len: 3, hidden: Hidden::Blocked, shown: false }, Run { start: 5, len: 1, hidden: Hidden::Ignored, shown: false }]);
+        assert_eq!(found, vec![Run { start: 1, len: 3, kind: Fold::Hidden(Hidden::Blocked), shown: false }, Run { start: 5, len: 1, kind: Fold::Hidden(Hidden::Ignored), shown: false }]);
         assert_eq!(run_at(&found, 3), Some(&found[0]));
         assert_eq!(run_at(&found, 4), None);
         assert_eq!(run_at(&found, 5), Some(&found[1]));
@@ -133,7 +145,7 @@ mod tests {
 
     #[test]
     fn single_message_and_nothing_hidden() {
-        assert_eq!(runs(&feed(&[("vex", "20")]), hidden), vec![Run { start: 0, len: 1, hidden: Hidden::Blocked, shown: false }]);
+        assert_eq!(runs(&feed(&[("vex", "20")]), hidden), vec![Run { start: 0, len: 1, kind: Fold::Hidden(Hidden::Blocked), shown: false }]);
         assert!(runs(&feed(&[("rosa", "20"), ("kai", "20")]), hidden).is_empty());
         assert!(runs(&[], hidden).is_empty());
     }
