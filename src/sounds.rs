@@ -37,11 +37,11 @@ pub enum Cue {
 }
 
 // Waffle winter (assets/sounds/christmas, made by tools/winter_cues.py), played in place of the plain cues it covers
-// while it's on; Settings sets it from Appearance > Christmas.
-static WINTER: AtomicBool = AtomicBool::new(true);
+// while it's on; Settings sets it from Appearance > Christmas, and out of season it stays off, as the winter look does.
+static WINTER: AtomicBool = AtomicBool::new(false);
 
-pub fn set_winter(on: bool) {
-    WINTER.store(on, Ordering::Relaxed);
+pub fn set_winter(pref: bool) {
+    WINTER.store(pref && crate::winter::in_season(chrono::Local::now().date_naive()), Ordering::Relaxed);
 }
 
 impl Cue {
