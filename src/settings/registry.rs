@@ -174,9 +174,11 @@ pub static SETTINGS: &[Setting] = &[
     s("friends-mutual-guilds", ContentSocial, "Who can send you a friend request", "Server members", None, &["friend request", "mutual servers"], Switch(Toggle::FriendsMutualGuilds)),
     // Appearance
     s("theme", Appearance, "Theme", "Theme", Some("Light, dark or midnight"), &["dark", "light", "midnight", "mode", "colour", "color", "night"], Custom),
+    on_row(s("winter-look", Appearance, "Christmas", "Winter edition", Some("Hats, a reindeer and friends on the composer, and the Christmas wallpaper, from 1 December to 6 January"), &["christmas", "holiday", "winter", "xmas", "festive", "snow", "reindeer", "decorations", "season"], Custom), "row-set-winter-look"),
     s("native-sidebar", Appearance, "Sidebar", "Sidebar material", Some("Mica, Mica Alt or Liquid Glass behind the sidebar"), &["mica", "mica alt", "backdrop", "liquid glass", "glass", "translucent", "transparent", "vibrancy", "blur", "wallpaper"], Custom),
     s("ui-font", Appearance, "Text", "Interface font", Some("Menus, messages and everything else"), &["font", "typeface", "text", "figtree", "type"], Custom),
     s("mono-font", Appearance, "Text", "Code font", Some("Code blocks and inline code"), &["font", "monospace", "mono", "code", "roboto mono", "typeface"], Custom),
+    s("chat-wallpaper", Appearance, "Chat wallpaper", "Chat wallpaper", Some("A faint texture behind your messages"), &["wallpaper", "background", "texture", "pattern", "doodles", "theme"], Custom),
     s("app-icon", Appearance, "App icon", "App icon", Some("How Waffle looks in your Dock"), &["dock icon", "logo", "icon"], Custom),
     // Voice and video
     s("input-device", VoiceVideo, "Voice", "Input device", None, &["mic", "microphone", "input"], Custom),

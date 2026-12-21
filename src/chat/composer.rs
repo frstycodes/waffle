@@ -5,6 +5,11 @@ mod spell;
 mod tray_fit;
 use tray_fit::{p2p_switch, size_line};
 
+// Where the typing line and the Jump To Present capsule sit above the composer, raised over the winter cast when
+// it stands there.
+const TYPING_TOP: f32 = -28.;
+const JUMP_TOP: f32 = -44.;
+
 // The composer row's vertical padding, and the card's hairline edge.
 const ROW_PAD_Y: f32 = 8.;
 const GLASS_EDGE: f32 = 0.5;
@@ -55,7 +60,8 @@ impl Waffle {
                     .children(self.composer_bar(cx))
                     .children(self.attachment_tray(cx))
             })
-            .child(locked.unwrap_or_else(|| row.into_any_element()));
+            .child(locked.unwrap_or_else(|| row.into_any_element()))
+            .child(crate::winter::anchor());
         // Enter on a command that can't run yet.
         let shake = self.command_picker.shake;
         let card = match shake {
@@ -71,7 +77,7 @@ impl Waffle {
         // its own: it sits on the feed's fade (feed_edge.rs), which keeps it readable over the messages.
         // Out of the way while suggestions, Hold Up! or the command picker are open, which rise over the same spot.
         let typing = (!names.is_empty() && self.autocomplete.is_none() && self.hold_up.is_none() && !self.command_picker.is_open() && !self.command_typed(cx)).then(|| {
-            ui::row().absolute().left_7().top_neg_7().max_w(gpui_kit::relative(0.6)).h_6().px_2p5().gap_2()
+            ui::row().absolute().left_7().top(px(TYPING_TOP - crate::winter::shelf())).max_w(gpui_kit::relative(0.6)).h_6().px_2p5().gap_2()
                 .text_size(ui::TEXT_XS)
                 .text_color(muted)
                 .child(ui::Spinner::new("typing", palette::accent_ink(cx), 12.))
@@ -233,7 +239,7 @@ impl Waffle {
                 this.scrolled_up = false;
                 this.redraw(crate::part::Column::Main, cx);
             }));
-        Some(ui::row().items_stretch().absolute().left_0().right_0().top_neg_11().justify_center().child(capsule).with_animation(
+        Some(ui::row().items_stretch().absolute().left_0().right_0().top(px(JUMP_TOP - crate::winter::shelf())).justify_center().child(capsule).with_animation(
             "jump-to-present-in",
             Animation::new(ui::DUR_POP).with_easing(gpui_kit::ease_out_quint()),
             // lint-allow(raw-margin, raw-px): the entrance slides 8px as it fades, a margin computed from the animation's progress

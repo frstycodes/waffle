@@ -23,6 +23,7 @@ pub struct Part {
 impl Render for Part {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::perf::probe(self.name);
+        crate::winter::forget(self.name, cx);
         self.images.update(cx, |images, cx| images.next_frame(cx));
         let render = self.render;
         // `query`, not `update`: drawing from Waffle isn't a change to it. Counted as one, it rebuilt the app view
@@ -42,6 +43,7 @@ pub struct Parts {
     overlays: Option<Entity<Overlays>>,
     dialogs: Option<Entity<Overlays>>,
     pub(crate) connection: Option<Entity<crate::connection_notice::ConnectionNotice>>,
+    winter: Option<Entity<crate::winter::Winter>>,
 }
 
 #[derive(Clone, Copy)]
@@ -132,6 +134,16 @@ impl Waffle {
         let waffle = cx.entity().downgrade();
         // lint-allow(render-work): made once, on the first draw (get_or_insert_with), then kept.
         self.parts.overlays.get_or_insert_with(|| cx.new(|_| Overlays { waffle, render: Waffle::render_overlays, name: "Overlays" })).clone().into_any_element()
+    }
+
+    // Waffle winter's snow and decorations, over the columns: a cached view of its own, so its frames redraw it alone.
+    pub fn winter_layer(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !crate::winter::active() || self.settings_open() {
+            return None;
+        }
+        // lint-allow(render-work): made once, on the first draw (get_or_insert_with), then kept.
+        let layer = self.parts.winter.get_or_insert_with(|| cx.new(crate::winter::Winter::new)).clone();
+        Some(AnyView::from(layer).cached(StyleRefinement::default().absolute().inset_0()).into_any_element())
     }
 
     // The open dialog as a view of its own, for the same reason: built by the app's render, its hover fades asked

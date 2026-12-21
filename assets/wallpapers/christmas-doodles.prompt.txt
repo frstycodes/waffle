@@ -1,0 +1,13 @@
+Use your image generation tool to draw one image and save it as a PNG at assets/wallpapers/christmas-doodles.png (1536 x 1024 pixels, transparent background).
+
+The image is a sprite sheet of 24 small Christmas doodles for a chat wallpaper, in the style of the WhatsApp chat doodle wallpaper: simple, friendly, hand-drawn line art.
+
+Layout: a strict grid of 6 columns by 4 rows, each cell 256 x 256 pixels. One doodle per cell, centred, about 170 pixels across, with clear empty space around it so no doodle touches its cell's edge or another doodle. No grid lines, no cell borders.
+
+Style: line art only, pure black (#000000) strokes on a fully transparent background, one even stroke weight of about 7 pixels with round caps and round joins, no fills, no shading, no grey, no colour, no gradients, no text, no letters, no logos. Slightly playful, hand-drawn wobble, but clean and closed shapes. Every doodle reads at small size.
+
+The 24 doodles, row by row, left to right:
+Row 1: six-armed snowflake; candy cane; wrapped gift box with a bow; round tree ornament bauble with a cap and loop; jingle bell pair with a bow; holly sprig with two leaves and three berries.
+Row 2: small pine tree with a star on top; mitten; knitted winter hat with a pompom; gingerbread man; mug of hot cocoa with steam; Christmas stocking.
+Row 3: five-point star; snowman; reindeer head with antlers, front view; sleigh; string of four round light bulbs on a wire; pinecone.
+Row 4: candle with a flame; wreath with a bow; small snowflake of a different design; cookie with sprinkles drawn as short dashes; mistletoe sprig; a waffle (square grid of four by four pockets) wearing a tiny Santa hat.
