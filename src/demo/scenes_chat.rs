@@ -220,6 +220,8 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
             waffle.open_settings(crate::settings::Page::Advanced, window, cx);
         }
         "voice-settings" => waffle.open_settings(crate::settings::Page::VoiceVideo, window, cx),
+        "whats-new" => waffle.show_whats_new(cx),
+        "winter-intro" => waffle.play_winter_intro(cx),
         "voice-settings-camera" | "voice-settings-camera-test" => {
             waffle.open_settings(crate::settings::Page::VoiceVideo, window, cx);
             waffle.demo_jump("camera", window, cx);

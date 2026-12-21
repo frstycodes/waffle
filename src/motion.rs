@@ -27,6 +27,22 @@ pub fn shake(t: f32) -> f32 {
     (t * std::f32::consts::PI * 6.).sin() * (1. - t) * 5.
 }
 
+// Where a spring set off from 0 towards 1 is `t` seconds later, for one-shot timelines sampled by time (live,
+// retargetable motion is `snappy`). SwiftUI's terms: `response` is its period, `bounce` 0 settles without passing 1
+// and 0.3 overshoots about 5%.
+pub fn spring_at(t: f32, response: f32, bounce: f32) -> f32 {
+    if t <= 0. {
+        return 0.;
+    }
+    let w = std::f32::consts::TAU / response;
+    let z = 1. - bounce;
+    if z >= 1. {
+        return 1. - (-w * t).exp() * (1. + w * t);
+    }
+    let wd = w * (1. - z * z).sqrt();
+    1. - (-z * w * t).exp() * ((wd * t).cos() + z * w / wd * (wd * t).sin())
+}
+
 // The design's curves (design/tokens.css), for `gpui_kit::base::transition`: enter and exit, on-screen
 // movement, and the touch spring.
 pub fn ease_out() -> Curve {
@@ -57,6 +73,14 @@ pub fn ease_spring() -> Curve {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_spring_sets_off_from_rest_overshoots_by_its_bounce_and_settles() {
+        let peak = |bounce| (0..200).map(|i| super::spring_at(i as f32 / 100., 0.5, bounce)).fold(0f32, f32::max);
+        assert_eq!(super::spring_at(0., 0.5, 0.3), 0.);
+        assert!(peak(0.) <= 1.0001 && peak(0.3) > 1.03 && peak(0.3) < 1.08);
+        assert!((super::spring_at(2., 0.5, 0.3) - 1.).abs() < 0.001);
+    }
+
     #[test]
     fn back_out_overshoots_then_lands() {
         assert_eq!(super::back_out(0.), 0.);

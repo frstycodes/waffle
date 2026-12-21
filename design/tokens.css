@@ -24,6 +24,16 @@
   --text-md: 16px;   /* message body */
   --text-lg: 20px;   /* panel and dialog titles */
   --text-xl: 28px;   /* empty states, onboarding */
+  --text-display: 48px; /* a full-window moment's headline */
+  /* The winter welcome's lights, the same in both themes */
+  --winter-bulb-red: #E5243B;
+  --winter-bulb-gold: #FFC75A;
+  --winter-bulb-green: #2FA35F;
+  --winter-bulb-white: #FFE9BF;
+  --winter-wire: #1F4D35;
+  --winter-amber: #BF7D06;
+  --winter-ember: #FFE3A8;
+  --winter-snow: #F2F6FF;
   --leading-tight: 1.2;
   --leading-body: 1.45;
   --line-xs: 16px;

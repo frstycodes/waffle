@@ -189,6 +189,10 @@ pub fn stop_clips() {
     request(Request::StopClips);
 }
 
+pub fn stop_clip(key: String) {
+    request(Request::StopClip(key));
+}
+
 // How long a clip plays: from its header when it says, else by decoding it.
 pub fn clip_length(bytes: &bytes::Bytes) -> Option<Duration> {
     let source = clip_source(bytes.clone())?;
@@ -259,6 +263,7 @@ enum Request {
     Cue(Cue, Option<Arc<AtomicBool>>, f32),
     Clip { key: String, bytes: bytes::Bytes, volume: f32 },
     StopClips,
+    StopClip(String),
 }
 
 // One audio thread owns the output device for the life of the app; every sound is queued to it.
@@ -290,6 +295,11 @@ fn request(request: Request) {
                             old.store(true, Ordering::Relaxed);
                         }
                         sink.mixer().add(sound.amplify(volume).stoppable().periodic_access(Duration::from_millis(20), stopper(stop)));
+                    }
+                    Request::StopClip(key) => {
+                        if let Some(stop) = clips.remove(&key) {
+                            stop.store(true, Ordering::Relaxed);
+                        }
                     }
                     Request::StopClips => {
                         for (_, stop) in clips.drain() {

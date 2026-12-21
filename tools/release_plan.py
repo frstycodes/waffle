@@ -8,7 +8,8 @@ release notes. PR titles are Conventional Commits (checked on every PR by .githu
   on its own, so a night of only those ships no release.
 
 Run in CI as `python3 tools/release_plan.py --repo owner/name --notes notes.md`; it prints `tag=v…` (empty when there's
-nothing to release) to $GITHUB_OUTPUT. `--apply` also writes the version into Cargo.toml and Cargo.lock.
+nothing to release) to $GITHUB_OUTPUT. `--apply` also writes the version into Cargo.toml and Cargo.lock, and the
+app's own notes into assets/whats-new.md (the What's New dialog shows them once, on the first launch of that version).
 """
 import argparse
 import json
@@ -21,6 +22,9 @@ TITLE = re.compile(r"^(?P<type>[a-z]+)(?:\((?P<scope>[^)]*)\))?(?P<bang>!)?: (?P
 RELEASING = {"feat": "minor", "fix": "patch", "perf": "patch", "revert": "patch"}
 SECTIONS = [("feat", "Features"), ("fix", "Fixes"), ("perf", "Performance"), ("revert", "Reverts")]
 RANK = {"patch": 1, "minor": 2, "major": 3}
+# The What's New dialog's sections, in Discord's changelog words; other types aren't news to someone using Waffle.
+IN_APP = [("feat", "New Features"), ("fix", "Fixes"), ("perf", "Improvements")]
+WHATS_NEW = "assets/whats-new.md"
 
 
 def parse(title, body=""):
@@ -93,6 +97,20 @@ def notes(prs, newcomers, last_tag, tag, repo):
     return "\n".join(out) + "\n"
 
 
+def in_app_notes(prs, version):
+    """The notes the app bundles: `# version`, then a `## section` per change type with one plain line per PR."""
+    out = [f"# {version}", ""]
+    for kind, heading in IN_APP:
+        lines = []
+        for pr in sorted(prs, key=lambda p: p["number"]):
+            pr_kind, _, subject, _ = parse(pr["title"], pr.get("body", ""))
+            if pr_kind == kind:
+                lines.append(f"- {subject[:1].upper()}{subject[1:]}")
+        if lines:
+            out += [f"## {heading}", *lines, ""]
+    return "\n".join(out).rstrip() + "\n"
+
+
 def cargo_version():
     with open("Cargo.toml") as f:
         return re.search(r'^version = "([^"]+)"', f.read(), re.M)[1]
@@ -156,6 +174,8 @@ def main():
             f.write(notes(prs, first_timers(prs, since), last_tag, tag, args.repo))
         if args.apply:
             apply_version(version, new)
+            with open(WHATS_NEW, "w") as f:
+                f.write(in_app_notes(prs, new))
     print(f"{len(prs)} PRs since {last_tag}; bump: {kind or 'none'}; tag: {tag or 'none'}", file=sys.stderr)
     with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a") as out:
         out.write(f"tag={tag}\n")

@@ -21,6 +21,7 @@ _Spacing: gpui's scale (gap_2, p_1p5, mt_3 … see ui/tokens.rs). Sizes: a ui to
 - `src/settings/profiles.rs` — the slide-in distance is computed from the animation progress
 - `src/toast.rs` — the composer's measured height, so the toast never covers what is being typed
 - `src/ui/rolling_number.rs` — the smear's trail, computed from the digit's speed
+- `src/whats_new.rs` — the 14px body's 20px line, so the dot centres on its first line
 
 ## raw-color
 
@@ -40,6 +41,7 @@ _Floating surface: ui::Popover::floating / ui::Popover::floating_at. They occlud
 - `src/drag.rs` — a drag ghost must not occlude the drop targets under it.
 - `src/layout.rs` — a transparent full-window layer must not occlude; each overlay in it occludes itself
 - `src/layout.rs` — ui::Popover::floating draws a card; this is an empty layer over the whole window that only takes the hover while an edge is held
+- `src/layout.rs` — ui::Popover::floating places a card; the winter welcome is a full-window view that occludes itself, deferred over the dialogs
 - `src/pip/stack.rs` — a transparent full-window layer must not occlude; each card in it occludes itself
 - `src/profile.rs` — placed inside the overlay backdrop, with a measured top margin floating_at can't take.
 - `src/role_popout.rs` — placed inside the overlay backdrop, with a measured top margin floating_at can't take.
@@ -591,6 +593,8 @@ _A mark on a face's or control's corner: ui::badged with a Spot (it places the m
 - `src/user_panel.rs` — ui::PopoverContent::new adds a ring and shadow this docked card doesn't draw
 - `src/user_panel.rs` — ui::status_mark's ring is presence grey; this is push to talk's red or green ring
 - `src/viewer.rs` — ui::badged marks a face's corner; this is the selection ring sliding along the strip
+- `src/winter/intro.rs` — ui::badged pins a mark to a corner; a flake or a bulb is placed by the scene
+- `src/winter/intro.rs` — ui::badged pins a mark to a corner; this ring is centred on the icon and grows from it
 
 ## raw-truncate
 
@@ -1229,6 +1233,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/voice/gpu_frames.rs` — one entry per output size asked for: the stream size and the preview size
 - `src/voice/gpu_frames.rs` — one view per pooled texture, POOL_SIZE at most
 - `src/voice/taps.rs` — a developer capture, only built when WAFFLE_VOICE_TAPS names a directory, written out and dropped when the call ends
+- `src/whats_new.rs` — filled once from the bundled notes, a dozen lines at most
 
 ## titlebar-clearance
 
@@ -1249,6 +1254,12 @@ _A box that scrolls says so: ui::ScrollArea::fading(id, list, fill) fades the ed
 - `src/profile.rs` — the popout's fill is the person's two-colour profile gradient; ui::ScrollArea::fading fades into one flat fill
 - `src/sidebar/rail.rs` — the server rail is a full-height column of the window, not a short box; ui::ScrollArea::new would draw a scrollbar over the tiles
 - `src/stage_view.rs` — the stage body is the full-height page under the stage header, not a short box
+
+## unreachable-click
+
+_A click target keyboard users can't reach: build it from a ui:: control (ui::Button, ui::Toggle, ui::DropdownMenuItem, ui::pressable), which is a Tab stop with the focus ring and keeps focus where it was on click. A row whose own buttons already carry its actions takes lint-allow(unreachable-click) naming them._
+
+- `src/winter/intro.rs` — ui::pressable would make the whole window a Tab stop; a click only skips a welcome that ends itself in 4s
 
 ## per-item-permission
 

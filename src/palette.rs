@@ -477,6 +477,34 @@ pub fn shimmer(cx: &App) -> Hsla {
 
 // The call stage is dark in both themes (design/css/voice.css `.call`), so whatever sits on it reads
 // Graphite's dark tokens instead of the current theme's.
+// The winter welcome's lights, the same in both themes: they burn over the dimmed window.
+pub mod winter {
+    use super::{Hsla, hex};
+
+    pub fn bulbs() -> [Hsla; 4] {
+        [hex(0xE5243B), hex(0xFFC75A), hex(0x2FA35F), hex(0xFFE9BF)]
+    }
+
+    // The string they hang on: dark pine, as a real one is.
+    pub fn wire() -> Hsla {
+        hex(0x1F4D35)
+    }
+
+    // Honey's deeper tone, the mark's on light.
+    pub fn amber() -> Hsla {
+        hex(super::LOGO_ON_LIGHT)
+    }
+
+    pub fn ember() -> Hsla {
+        hex(0xFFE3A8)
+    }
+
+    // Snow at night reads cool.
+    pub fn snow() -> Hsla {
+        hex(0xF2F6FF)
+    }
+}
+
 pub mod stage {
     use super::{DARK, DND, Hsla, LIGHT, hex};
 

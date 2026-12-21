@@ -166,6 +166,8 @@ impl Waffle {
             .children(crate::window_controls::render(window, cx))
             .children(self.render_landing(window, cx))
             .children(inline)
+            // lint-allow(raw-floating): ui::Popover::floating places a card; the winter welcome is a full-window view that occludes itself, deferred over the dialogs
+            .children(self.winter_intro.clone().map(|intro| gpui_kit::deferred(intro).with_priority(4)))
             .into_any_element()
     }
 }

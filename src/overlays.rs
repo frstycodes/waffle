@@ -139,6 +139,7 @@ impl Waffle {
             | self.status_editor.take().is_some()
             | self.poll_creator.take().is_some()
             | self.clip_dialog.take().is_some()
+            | self.whats_new.take().is_some()
             | self.take_app_modal()
             | self.close_events()
             | self.forward_dialog.take().is_some()
@@ -179,6 +180,7 @@ impl Waffle {
         out.extend(self.forward_overlay(window, cx));
         out.extend(self.reminder_overlay(window, cx));
         out.extend(self.voice_status_overlay(window, cx));
+        out.extend(self.whats_new_overlay(window, cx));
         out.extend(self.announcement_overlay(window, cx));
         out.extend(self.report_overlay(window, cx));
         out.extend(self.group_overlay(window, cx));

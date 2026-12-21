@@ -142,6 +142,10 @@ pub struct Prefs {
     pub silenced_cues: Vec<Cue>,
     // Waffle winter's sounds in place of the plain ones (Appearance > Christmas).
     pub winter_sounds: bool,
+    // The version whose What's New was last shown.
+    pub whats_new_seen: Option<String>,
+    // The winter season (its December's year) whose welcome has played.
+    pub winter_intro_seen: Option<i32>,
     pub keybinds: Vec<Keybind>,
     // Per-user listening volume (0..=2) and local mutes, kept across calls as Discord does.
     // lint-allow(unbounded-growth): one volume per person whose volume you moved, a few dozen at most
@@ -297,6 +301,8 @@ impl Default for Prefs {
             ptt_release_ms: 20,
             silenced_cues: Vec::new(),
             winter_sounds: true,
+            whats_new_seen: None,
+            winter_intro_seen: None,
             keybinds: vec![Keybind { action: Action::PushToTalk, keys: Some("`".into()) }, share_keybind(), overlay_keybind()],
             user_volumes: HashMap::new(),
             local_mutes: Vec::new(),

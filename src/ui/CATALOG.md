@@ -431,6 +431,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `motion::back_out` — Ease-out-back: a one-shot pop for gpui's built-in animations, overshooting ~10% before settling.
 - `motion::SHAKE` — A refusal's horizontal shake, in px at progress `t` of `SHAKE`: three swings that die out by the end.
 - `motion::shake`
+- `motion::spring_at` — Where a spring set off from 0 towards 1 is `t` seconds later, for one-shot timelines sampled by time (live, retargetable motion is `snappy`)
 - `motion::ease_out` — The design's curves (design/tokens.css), for `gpui_kit::base::transition`: enter and exit, on-screen movement, and the touch spring.
 - `motion::ease_move`
 - `motion::ease_spring` — `--ease-spring` stop for stop: ~0.3 bounce that settles inside the duration it runs over.

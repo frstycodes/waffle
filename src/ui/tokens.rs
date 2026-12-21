@@ -20,6 +20,8 @@ pub const TEXT_LEAD: Pixels = px(15.);
 pub const TEXT_MD: Pixels = px(16.);
 pub const TEXT_LG: Pixels = px(20.);
 pub const TEXT_XL: Pixels = px(28.);
+// A full-window moment's headline (the winter welcome).
+pub const TEXT_DISPLAY: Pixels = px(48.);
 
 // Line heights, for `line_height(relative(..))`: titles, then running text.
 pub const LEADING_TIGHT: f32 = 1.2;
