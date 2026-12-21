@@ -58,11 +58,13 @@ pub(super) fn embed_card(embed: &Embed, row: Option<&Message>, poll_message: Opt
     let width = EMBED_WIDTH.min(ctx.column);
     let inner = width - EMBED_PAD.1 - EMBED_PAD.3 - EMBED_BAR - 2.;
     let md = |part: &str, text: &str| markdown(SharedString::from(format!("{key}-{part}")), readable(text, ctx), EMBED_TEXT, ctx);
+    // A link preview's address is in its message; a bot's or webhook's embed names one the reader never saw.
     let open = |url: String| {
         let this = ctx.this.clone();
+        let shown = row.is_some_and(|m| crate::link_preview::shows_destination(&m.content, &url));
         move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
             cx.stop_propagation();
-            this.update(cx, |this, cx| this.open_link(&url, window, cx)).ok();
+            this.update(cx, |this, cx| this.follow_link(url.clone(), shown, window, cx)).ok();
         }
     };
     // Right-click on a link: the row's message menu with Discord's link items.

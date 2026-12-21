@@ -17,7 +17,6 @@ use gpui_kit::{
     component::{
         Icon,
         input::{Input, InputEvent, InputState, Textarea, TextareaState},
-        text::TextView,
     },
     div,
     prelude::*,

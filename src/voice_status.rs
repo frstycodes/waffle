@@ -7,7 +7,6 @@ use gpui_kit::{
     component::{
         Icon,
         input::{Input, InputEvent, InputState as SearchState},
-        text::TextView,
     },
     div, img,
     px,
@@ -323,7 +322,7 @@ fn guild_voice(channel: &Channel) -> bool {
 
 // One line of the status's inline markdown, ending in an ellipsis when it doesn't fit.
 fn status_text(id: String, markdown: &SharedString) -> Div {
-    ui::rich_line(TextView::markdown(SharedString::from(id), markdown.clone()))
+    ui::rich_line(crate::link_preview::markdown(SharedString::from(id), markdown.clone()))
 }
 
 // A status as markdown for one line: breaks flattened, block syntax kept literal, custom emoji as images.

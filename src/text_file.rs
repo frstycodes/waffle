@@ -7,7 +7,7 @@ use std::{
 
 use gpui_kit::{
     AnyElement, App, Context, Div, FontWeight, MouseButton, Overflow, SharedString, Stateful, StyleRefinement, WeakEntity, Window,
-    component::text::{TextView, TextViewStyle},
+    component::text::TextViewStyle,
     div, prelude::*, px, relative,
 };
 
@@ -234,7 +234,7 @@ fn card(card: Card, cx: &App) -> Stateful<Div> {
                 block = block.whitespace_nowrap();
                 block.overflow.x = Some(Overflow::Scroll);
             }
-            let text_view = |source: String, style: TextViewStyle| TextView::markdown(SharedString::from(format!("{id}-text")), source).selectable(true).style(style);
+            let text_view = |source: String, style: TextViewStyle| crate::link_preview::markdown(SharedString::from(format!("{id}-text")), source).selectable(true).style(style);
             let content = if view.markdown {
                 // Rendered markdown scrolls (or clips) in a box of its own; its code blocks keep the view's own look.
                 let page = div().id(SharedString::from(format!("{id}-page"))).p_3().pl_3p5().text_size(ui::TEXT_SM).text_color(palette::text(cx)).when_some(max_h, |d, max_h| d.max_h(px(max_h)).when(clipped, |d| d.overflow_hidden()).when(!clipped, |d| d.overflow_y_scroll()));

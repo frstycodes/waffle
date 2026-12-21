@@ -50,7 +50,7 @@ fn connection_chip(i: usize, c: &Connection, ink: Ink, cx: &App) -> Stateful<Div
         .child(ui::line(name))
         .when(c.verified, |d| d.child(ui::row().id(("profile-connection-seal", i)).flex_none().child(Icon::new(Glyph::CheckCircle).size(ui::ICON_SM).text_color(seal)).tooltip(move |window, cx| ui::Tooltip::new(seal_tip).build(window, cx))))
         .tooltip(move |window, cx| ui::Tooltip::new(tip.clone()).build(window, cx))
-        .when_some(url, |d, url| d.cursor_pointer().hover(move |s| s.bg(hover)).child(Icon::new(Glyph::Open).size(ui::ICON_SM).flex_none().text_color(ink.muted)).on_click(move |_, _, cx| cx.open_url(&url)))
+        .when_some(url, |d, url| d.cursor_pointer().hover(move |s| s.bg(hover)).child(Icon::new(Glyph::Open).size(ui::ICON_SM).flex_none().text_color(ink.muted)).on_click(move |_, _, cx| crate::link_preview::open_web(&url, cx)))
 }
 
 // The mark tinted dark or light by its colour; a service without a mark gets its initial.

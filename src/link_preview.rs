@@ -54,6 +54,67 @@ pub fn previews() -> Previews {
     Rc::new(RefCell::new(Query::new("link-previews", Duration::from_secs(10 * 60))))
 }
 
+// Other people's text (a message, bio, event, forum post, attached file) as markdown. A link in it
+// opens only on the web and an image loads only from Discord's CDN: gpui-base's own defaults hand
+// any scheme to the OS and fetch any `<img src>` straight from the sender's server.
+pub(crate) fn markdown(id: impl Into<gpui_kit::ElementId>, text: impl Into<SharedString>) -> gpui_kit::component::text::TextView {
+    let text: SharedString = text.into();
+    let written = text.clone();
+    gpui_kit::component::text::TextView::markdown(id, text).image_source(discord_image).on_link_click(move |url, _, window, cx| follow(&written, url, window, cx))
+}
+
+// The app, for a link clicked in a view that isn't handed it (a bio, an event, a file preview).
+pub(crate) struct Opener(pub(crate) WeakEntity<Waffle>);
+
+impl gpui_kit::Global for Opener {}
+
+// A clicked link in `written`, someone else's text: opened when the text shows where it goes, asked
+// about first when it doesn't. With no app to ask through, nothing opens.
+pub(crate) fn follow(written: &str, url: &str, window: &mut Window, cx: &mut App) {
+    let Some(app) = cx.try_global::<Opener>().and_then(|opener| opener.0.upgrade()) else { return };
+    let (shown, url) = (shows_destination(written, url), url.to_owned());
+    app.update(cx, |this, cx| this.follow_link(url, shown, window, cx));
+}
+
+// The site a web link goes to, as the leave-site confirm trusts it.
+fn web_host(url: &str) -> Option<String> {
+    reqwest::Url::parse(url.trim_start()).ok().filter(|u| matches!(u.scheme(), "http" | "https"))?.host_str().map(str::to_owned)
+}
+
+// A link someone else wrote, opened in the browser. `file:`, `smb:` and app schemes run or mount
+// what they name, so anything but http(s) is dropped.
+pub(crate) fn open_web(url: &str, cx: &mut App) {
+    if is_web(url) {
+        cx.open_url(url);
+    }
+}
+
+// Whether `text` shows the reader where `url` goes: written bare, or as its own label. A link behind
+// other words doesn't, and neither does one the parser rewrote, so both ask before opening.
+pub(crate) fn shows_destination(text: &str, url: &str) -> bool {
+    !url.is_empty() && text.match_indices(url).any(|(at, _)| !(text[..at].ends_with("](") || text[..at].ends_with("](<")))
+}
+
+pub(crate) fn is_web(url: &str) -> bool {
+    let url = url.trim_start();
+    ["http://", "https://"].iter().any(|scheme| url.get(..scheme.len()).is_some_and(|head| head.eq_ignore_ascii_case(scheme)))
+}
+
+fn discord_image(url: &gpui_kit::SharedUri) -> gpui_kit::ImageSource {
+    if is_discord_cdn(url.as_ref()) {
+        return url.clone().into();
+    }
+    // Never loads, so nothing is fetched and nothing draws.
+    gpui_kit::ImageSource::Custom(std::sync::Arc::new(|_, _| None))
+}
+
+fn is_discord_cdn(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    // A host with `@` or `:` in it is userinfo or a port: not one the CDN hands out.
+    matches!(host, "cdn.discordapp.com" | "media.discordapp.net")
+}
+
 // `https://discord.com/channels/…`, the ptb, canary and old discordapp hosts, and both invite forms.
 pub fn parse(url: &str) -> Option<DiscordLink> {
     let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
@@ -170,9 +231,40 @@ impl Waffle {
         .detach(); // lint-allow(detached-task): one fetch: ends when the request returns, or when Waffle is dropped
     }
 
+    pub(crate) fn follow_link(&mut self, url: String, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
+        match shown {
+            true => self.open_link(&url, window, cx),
+            false => self.open_link_button(url, window, cx),
+        }
+    }
+
+    // A link that doesn't show where it goes (a bot's button, words over an address, an embed's title)
+    // goes through Discord's leaving-Discord confirm, unless its site was trusted there; a Discord
+    // link opens here, and anything that isn't a web link is dropped.
+    // GAP: nothing in Settings lists or removes a trusted site; they live in settings.json.
+    pub(crate) fn open_link_button(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        if parse(&url).is_some() {
+            return self.open_link(&url, window, cx);
+        }
+        let Some(site) = web_host(&url) else { return };
+        if self.prefs.trusted_link_domains.contains(&site) {
+            return cx.open_url(&url);
+        }
+        let (visit, trusted) = (url.clone(), url.clone());
+        self.confirm("Leaving Discord", format!("This link is taking you to the following website\n\n{url}"), "Visit Site", move |_, _, cx| cx.open_url(&visit), cx);
+        self.set_dialog_also("Trust This Site", move |this, _, cx| {
+            this.prefs.trusted_link_domains.push(site.clone());
+            this.prefs.save();
+            cx.open_url(&trusted);
+        });
+        if let Some(dialog) = self.dialog.as_mut() {
+            dialog.danger = false;
+        }
+    }
+
     // A clicked link: a Discord one opens here, anything else in the browser.
     pub(crate) fn open_link(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(link) = parse(url) else { return cx.open_url(url) };
+        let Some(link) = parse(url) else { return open_web(url, cx) };
         match link {
             DiscordLink::Message { guild, channel, message } => self.open_linked(guild, channel, Some(message), window, cx),
             DiscordLink::Channel { guild, channel } => self.open_linked(guild, channel, None, window, cx),
@@ -438,6 +530,31 @@ pub(crate) fn grouped(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_web_links_open_and_only_cdn_images_load() {
+        for url in ["https://example.com/a", "HTTP://example.com", " https://x.io"] {
+            assert!(is_web(url), "{url}");
+        }
+        for url in ["file:///Applications/Utilities/Terminal.app", "smb://host/share", "vscode://x", "javascript:alert(1)", "https:/x", "waffle://user/1", "", "ht"] {
+            assert!(!is_web(url), "{url}");
+        }
+        assert_eq!(web_host("https://Evil.Example:8443/a?b").as_deref(), Some("evil.example"));
+        assert_eq!(web_host("https://good.example@evil.example/").as_deref(), Some("evil.example"), "the part before @ is not the site");
+        assert_eq!(web_host("file:///etc/passwd"), None);
+        let evil = "https://evil.example";
+        for text in ["see https://evil.example", "<https://evil.example>", "[https://evil.example](https://evil.example)"] {
+            assert!(shows_destination(text, evil), "{text}");
+        }
+        for text in ["[cute cat](https://evil.example)", "[https://good.example](<https://evil.example>)", "[x](https://evil.example/%41)", ""] {
+            assert!(!shows_destination(text, evil), "{text}");
+        }
+        assert!(is_discord_cdn("https://cdn.discordapp.com/emojis/1.webp?size=48"));
+        assert!(is_discord_cdn("https://media.discordapp.net/attachments/1/2/a.png"));
+        for url in ["https://evil.example/t.png", "http://cdn.discordapp.com/a.png", "https://cdn.discordapp.com.evil.io/a.png", "https://cdn.discordapp.com@evil.io/a.png", "data:image/png;base64,AA", "file:///etc/passwd"] {
+            assert!(!is_discord_cdn(url), "{url}");
+        }
+    }
 
     fn message(guild: &str) -> Option<DiscordLink> {
         Some(DiscordLink::Message { guild: guild.into(), channel: "22".into(), message: "333".into() })

@@ -261,7 +261,7 @@ impl Waffle {
             .border_color(palette::line(cx))
             .child(ui::row().items_stretch().flex_wrap().gap_1p5().children(tags))
             .child(div().text_size(px(PREVIEW_HEADING)).font_weight(FontWeight::SEMIBOLD).text_color(ink).child(heading))
-            .child(TextView::markdown("new-post-preview-body", crate::chat::discord_breaks(&content)).selectable(true))
+            .child(crate::link_preview::markdown("new-post-preview-body", crate::chat::discord_breaks(&content)).selectable(true))
             .child(ui::row().items_stretch().flex_wrap().gap_1p5().children(composer.files.iter().map(|f| file_chip(f, cx).pr_2p5())))
             .into_any_element()
     }
@@ -283,7 +283,7 @@ impl Waffle {
         let measure = measured.clone();
         let text = div()
             .max_h(px(if full { GUIDELINES_HEIGHT * 2. } else { GUIDELINES_HEIGHT }))
-            .child(div().child(TextView::markdown("new-post-guidelines-markdown", crate::chat::discord_breaks(topic)).selectable(true)))
+            .child(div().child(crate::link_preview::markdown("new-post-guidelines-markdown", crate::chat::discord_breaks(topic)).selectable(true)))
             .on_children_prepainted(move |bounds, _, cx| {
                 let Some(content) = bounds.first() else { return };
                 let next = f32::from(content.size.height);

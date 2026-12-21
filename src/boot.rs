@@ -10,6 +10,8 @@ const PINS_OVERDRAW: f32 = 500.;
 
 impl Waffle {
     pub(crate) fn new(window: &mut Window, splash: Option<gpui_kit::WindowHandle<splash::Splash>>, cx: &mut Context<Self>) -> Self {
+        let opener = crate::link_preview::Opener(cx.weak_entity());
+        cx.set_global(opener);
         cx.observe_window_appearance(window, |_, window, cx| {
             palette::sync(window, cx);
             // lint-allow(global-notify): a new light or dark look repaints every column, and the cached ones replay their old colours until notified
