@@ -53,9 +53,10 @@ jobs:
           # One macOS job builds both arches: GitHub's macOS runners are scarce, and a second macOS job
           # was often cancelled waiting for one. `files` is what the release gets: per arch a .zip the
           # updater downloads and a .dmg people install from; on Windows the .zip the updater downloads
-          # and the setup .exe.
-          - { os: macos-latest, cache: macos, targets: aarch64-apple-darwin x86_64-apple-darwin, files: waffle-macos-aarch64.zip waffle-macos-aarch64.dmg waffle-macos-x86_64.zip waffle-macos-x86_64.dmg }
-          - { os: windows-latest, cache: x86_64-pc-windows-msvc, targets: x86_64-pc-windows-msvc, files: waffle-windows-x86_64.zip waffle-windows-x86_64-setup.exe }
+          # and the setup .exe. Each build's symbol file (.dSYM, .pdb) goes up beside it, to decode crash logs from
+          # the stripped binary.
+          - { os: macos-latest, cache: macos, targets: aarch64-apple-darwin x86_64-apple-darwin, files: waffle-macos-aarch64.zip waffle-macos-aarch64.dmg waffle-macos-aarch64.dSYM.zip waffle-macos-x86_64.zip waffle-macos-x86_64.dmg waffle-macos-x86_64.dSYM.zip }
+          - { os: windows-latest, cache: x86_64-pc-windows-msvc, targets: x86_64-pc-windows-msvc, files: waffle-windows-x86_64.zip waffle-windows-x86_64-setup.exe waffle-windows-x86_64.pdb.zip }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -140,6 +141,7 @@ jobs:
             # to macOS and lost Input Monitoring. Requiring only the bundle id keeps the grant across updates.
             codesign --force --deep --sign - -r='designated => identifier "com.frstycodes.waffle"' $app
             ditto -c -k --keepParent $app waffle-macos-$arch.zip
+            ditto -c -k --keepParent target/$target/release/waffle.dSYM waffle-macos-$arch.dSYM.zip
             # The disk image window: Waffle and an Applications link over the honey background
             # (packaging/macos), laid out by dmgbuild, which also gives the volume the app icon.
             dmgbuild -s packaging/macos/dmg-settings.py -D app=$app -D background=build-dmg-background.tiff Waffle waffle-macos-$arch.dmg
@@ -152,6 +154,7 @@ jobs:
         run: |
           Copy-Item target/x86_64-pc-windows-msvc/release/waffle.exe Waffle.exe
           Compress-Archive -Path Waffle.exe -DestinationPath waffle-windows-x86_64.zip
+          Compress-Archive -Path target/x86_64-pc-windows-msvc/release/waffle.pdb -DestinationPath waffle-windows-x86_64.pdb.zip
 
       - name: Build setup
         if: runner.os == 'Windows'

@@ -13240,6 +13240,7 @@ dependencies = [
  "iroh",
  "keyring",
  "libc",
+ "mach2",
  "mp4",
  "ndarray",
  "nnnoiseless",

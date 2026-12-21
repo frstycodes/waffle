@@ -102,6 +102,8 @@ gpui-kit = { version = "=0.10.0", features = ["test-support"] }
 embed-resource = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# The executable's load address and build UUID for crash logs (src/crash.rs); libc's copies are deprecated for it.
+mach2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSRunningApplication", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "NSGraphics", "NSWorkspace", "NSSpellChecker", "objc2-core-foundation"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSString", "NSProcessInfo", "NSBundle", "NSError", "NSURL", "NSDictionary", "NSValue"] }
@@ -138,10 +140,14 @@ debug = false
 # /convt3/Conv.bias") although release builds run it fine; debug builds skip the check like release.
 [profile.dev.package.tract-core]
 debug-assertions = false
-[profile.release.package.image]
+
+# Releases ship without symbol names (about 35 MB less). Names and file:line go to a separate symbol file,
+# waffle.dSYM on macOS and waffle.pdb on Windows, which release.yml uploads beside each build; a crash log
+# records the addresses to look up in it (src/crash.rs).
+[profile.release]
 debug = "line-tables-only"
-[profile.release.package.openh264]
-debug = "line-tables-only"
+split-debuginfo = "packed"
+strip = true
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 # Toasts on Windows (under Waffle's own AppUserModelID) and the freedesktop service on Linux.
