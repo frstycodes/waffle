@@ -2680,13 +2680,25 @@ impl<M: InputModeKind> TextElement<M> {
             let mut placeholder_lines = SmallVec::new();
             let mut line_has_background = false;
 
+            // Waffle patch: the placeholder is never wrapped, so a narrow input clipped it mid-glyph
+            // ("Messa"). Each line now ends in an ellipsis at the text area's width.
+            let fit = (last_layout.content_width - last_layout.line_number_width - RIGHT_MARGIN)
+                .max(px(1.));
+            let mut wrapper = window
+                .text_system()
+                .line_wrapper(window.text_style().font(), font_size);
             for (line, line_runs) in placeholder_line_runs(&placeholder_text, runs) {
-                let shaped_line = window.text_system().shape_line(
+                let (line, line_runs) = wrapper.truncate_line(
                     line.to_string().into(),
-                    font_size,
+                    fit,
+                    "…",
                     &line_runs,
-                    None,
+                    gpui::TruncateFrom::End,
                 );
+                let shaped_line =
+                    window
+                        .text_system()
+                        .shape_line(line, font_size, &line_runs, None);
                 line_has_background |= has_background(&line_runs);
                 placeholder_lines.push(shaped_line);
             }
