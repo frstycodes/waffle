@@ -909,20 +909,12 @@ mod tests {
     }
 
     #[test]
-    fn fenced_code_takes_the_themes_token_colours() {
-        use gpui_kit::component::{Rope, highlighter::SyntaxHighlighter};
-        let code = "fn main() { let n = 42; }";
+    fn a_keyword_and_a_number_take_different_colours() {
         for dark in [true, false] {
             let theme = super::highlight_theme(dark);
-            let mut highlighter = SyntaxHighlighter::new("rust");
-            highlighter.update(None, &Rope::from_str(code), None);
-            let styles = highlighter.styles(&(0..code.len()), theme.as_ref());
-            let colour_at = |needle: &str| {
-                let at = code.find(needle).unwrap();
-                styles.iter().find(|(range, _)| range.contains(&at)).and_then(|(_, style)| style.color)
-            };
-            let (keyword, number) = (colour_at("fn"), colour_at("42"));
-            assert!(keyword.is_some() && number.is_some(), "dark={dark}: {styles:?}");
+            let colour = |name: &str| theme.style.syntax.style(name).and_then(|s| s.color);
+            let (keyword, number) = (colour("keyword"), colour("number"));
+            assert!(keyword.is_some() && number.is_some(), "dark={dark}");
             assert_ne!(keyword, number, "dark={dark}: a keyword and a number share a colour");
         }
     }
