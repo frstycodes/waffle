@@ -63,6 +63,13 @@ pub(super) struct StatusMetrics {
     inset: f32,
 }
 
+// The ring cut around a round face `size` across: around its presence mark and its corner marks, and around
+// the face itself where it's lifted out of a banner, so every ring on one avatar is the same width.
+// Keywords: avatar ring, cut-out, border, profile avatar, ring width
+pub fn avatar_ring(size: f32) -> f32 {
+    status_metrics(size).ring
+}
+
 // The metrics of the largest Discord size that fits a round face `size` across (the smallest below 16).
 pub(super) fn status_metrics(size: f32) -> StatusMetrics {
     METRICS.iter().rev().find(|(face, _)| *face <= size).unwrap_or(&METRICS[0]).1

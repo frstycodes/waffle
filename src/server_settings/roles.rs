@@ -231,7 +231,7 @@ impl Waffle {
             ui::settings_choice(ui::Item::setting("ss-role-everyone", false, cx).child(ui::ItemMedia::icon(Glyph::Users, palette::selected(cx), palette::strong(cx)).flex_none()).child(ui::settings_text("Default permissions", Some("@everyone · applies to all server members"), cx)).child(Icon::new(Glyph::ChevronRight).size(ui::ICON_MD)), cx)
                 .on_click(cx.listener(move |this, _, window, cx| this.open_role(id.clone(), window, cx)))
         });
-        let create = ui::Button::new("ss-role-create").size(ui::ButtonSize::Sm).child(Icon::new(Glyph::Plus).size(ui::ICON_MD)).child("Create role").on_click(cx.listener(|this, _, _, cx| this.create_role(cx)));
+        let create = ui::Button::new("ss-role-create").size(ui::ButtonSize::Lg).child(Icon::new(Glyph::Plus).size(ui::ICON_MD)).child("Create role").on_click(cx.listener(|this, _, _, cx| this.create_role(cx)));
         let search = ui::InputGroup::search("ss-role-search", &view.roles.search, cx);
         // Drag to reorder while the whole list shows; a filtered list has gaps a drop can't name.
         let sorting = query.is_empty();
@@ -362,7 +362,7 @@ impl Waffle {
         let Some(row) = row else { return Vec::new() };
         let lock = self.with_access(&guild_id, |me| access::role_lock(me, row.position, row.managed)).unwrap_or(RoleLock::Above);
         let tab = edit.tab;
-        let back = ui::Button::new("ss-role-back").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).child(Icon::new(Glyph::ChevronLeft).size(ui::ICON_MD)).child("Roles").on_click(cx.listener(|this, _, window, cx| {
+        let back = ui::Button::new("ss-role-back").variant(ui::ButtonVariant::Ghost).child(Icon::new(Glyph::ChevronLeft).size(ui::ICON_MD)).child("Roles").on_click(cx.listener(|this, _, window, cx| {
             this.reset_role_draft(window, cx);
             if let Some(view) = &mut this.server_settings {
                 view.roles.open = None;
@@ -447,11 +447,11 @@ impl Waffle {
             cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
         });
         if !asking {
-            return ui::Card::new(cx).child(ui::Item::setting("ss-role-delete", false, cx).child(ui::settings_text("Delete role", Some("Everyone who has it loses it"), cx)).child(ui::Button::new("ss-role-delete-ask").variant(ui::ButtonVariant::Destructive).size(ui::ButtonSize::Sm).child("Delete role").on_click(ask))).into_any_element();
+            return ui::Card::new(cx).child(ui::Item::setting("ss-role-delete", false, cx).child(ui::settings_text("Delete role", Some("Everyone who has it loses it"), cx)).child(ui::Button::new("ss-role-delete-ask").variant(ui::ButtonVariant::Destructive).child("Delete role").on_click(ask))).into_any_element();
         }
         let id = row.id.clone();
-        let keep = ui::Button::new("ss-role-keep").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Keep role").on_click(ask);
-        let delete = ui::Button::new("ss-role-delete-yes").variant(ui::ButtonVariant::Destructive).size(ui::ButtonSize::Sm).child(format!("Delete {}", row.role.name)).on_click(cx.listener(move |this, _, _, cx| {
+        let keep = ui::Button::new("ss-role-keep").variant(ui::ButtonVariant::Secondary).child("Keep role").on_click(ask);
+        let delete = ui::Button::new("ss-role-delete-yes").variant(ui::ButtonVariant::Destructive).child(format!("Delete {}", row.role.name)).on_click(cx.listener(move |this, _, _, cx| {
             let Some(guild_id) = this.server_settings.as_ref().map(|v| v.guild_id.clone()) else { return };
             let id = id.clone();
             this.server_call(api::delete_role(&guild_id, &id), move |this, result, cx| match result {
@@ -479,7 +479,7 @@ impl Waffle {
         let (bits, guild_id) = (edit.draft.permissions, view.guild_id.clone());
         let query = view.roles.perm_search.read(cx).value().to_string();
         let search = ui::InputGroup::search("ss-perm-search", &view.roles.perm_search, cx);
-        let clear = ui::Button::new("ss-perm-clear").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).disabled(!editable || bits == 0).child("Clear permissions").on_click(cx.listener(|this, _, _, cx| this.edit_role_draft(cx, |d| d.permissions = 0)));
+        let clear = ui::Button::new("ss-perm-clear").variant(ui::ButtonVariant::Ghost).disabled(!editable || bits == 0).child("Clear permissions").on_click(cx.listener(|this, _, _, cx| this.edit_role_draft(cx, |d| d.permissions = 0)));
         let mut out = vec![ui::row().gap_3().child(div().flex_1().child(search)).child(clear).into_any_element()];
         let groups = perms::search(&query);
         if groups.is_empty() {

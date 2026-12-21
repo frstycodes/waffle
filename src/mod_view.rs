@@ -425,7 +425,7 @@ impl Waffle {
         let bits = granted(guild, &view.user_id, roles);
         let held = mod_permissions(bits);
         let all = perms::all().filter(|p| bits & p.bit != 0).count();
-        let more = ui::Button::new("mod-view-all-perms").variant(ui::ButtonVariant::Link).size(ui::ButtonSize::Sm).child(format!("All ({all})")).on_click(cx.listener(|this, _, _, cx| this.set_mod_view_page(Page::Permissions, cx)));
+        let more = ui::Button::new("mod-view-all-perms").variant(ui::ButtonVariant::Link).child(format!("All ({all})")).on_click(cx.listener(|this, _, _, cx| this.set_mod_view_page(Page::Permissions, cx)));
         let head = ui::row().justify_between().pr_2().child(group_label("Mod permissions", cx)).child(more);
         let body = match held.is_empty() {
             true => div().px_1p5().text_color(palette::positive_ink(cx)).child("No mod permissions"),

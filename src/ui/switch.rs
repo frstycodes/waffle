@@ -46,7 +46,7 @@ impl RenderOnce for Switch {
         let held = window.use_keyed_state(control::part(&id, "held"), cx, |_, _| false);
         let pressed = *held.read(cx);
         let (down, up, up_out) = (hold(&held, true, window), hold(&held, false, window), hold(&held, false, window));
-        track(self.base, &id, self.checked, pressed, window, cx)
+        control::tab_stop(track(self.base, &id, self.checked, pressed, window, cx))
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, down)
             .on_mouse_up(MouseButton::Left, up)

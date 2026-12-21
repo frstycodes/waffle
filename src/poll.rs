@@ -32,7 +32,7 @@ const ANSWERS_MIN: usize = 2;
 // How long a poll runs, in hours, as Discord's creator offers it; 24 hours first selected.
 const DURATIONS: [(u32, &str); 6] = [(1, "1 hour"), (4, "4 hours"), (8, "8 hours"), (24, "24 hours"), (72, "3 days"), (168, "1 week")];
 const DEFAULT_DURATION: usize = 3;
-const DIALOG_WIDTH: f32 = 480.;
+const DIALOG_WIDTH: f32 = ui::DIALOG_MD;
 
 pub(crate) struct PollCreator {
     question: Entity<InputState>,
@@ -438,7 +438,7 @@ impl Waffle {
                     .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child("Create a poll"))
                     .child(div().text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child(subtitle)),
             )
-            .child(ui::Button::new("poll-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_poll_creator(cx))));
+            .child(ui::Button::close("poll-close").on_click(cx.listener(|this, _, _, cx| this.close_poll_creator(cx))));
         let length = creator.question.read(cx).value().chars().count();
         let question_focus = creator.question.read(cx).focus_handle(cx);
         let question = ui::Field::new("Question", cx)
@@ -449,7 +449,7 @@ impl Waffle {
             .gap_2()
             .child(
                 ui::Button::new("poll-add").variant(ui::ButtonVariant::Ghost)
-                    .size(ui::ButtonSize::Sm)
+                    
                     .disabled(full)
                     .child(Icon::new(Glyph::Plus).size(ui::ICON_MD))
                     .child("Add answer")

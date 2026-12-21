@@ -39,7 +39,7 @@ pages! {
     Icons, Foundations, "Icons", "Reicon's filled weight; line-only glyphs stay lines.", [("Weight", "Filled · Line")];
     Illustrations, Foundations, "Illustrations", "Spot art that heads dialogs, empty states and first-run, in Waffle's own style.", [("Art", "Every illustration in assets/illustrations")];
 
-    Button, Actions, "Button", "A text button for a verb and its object.", [("Variant", "Default · Secondary · Destructive · Outline · Ghost · Link"), ("Scope", "Page · Media · Art · Stage · Success"), ("Size", "Sm 30 · Default 36 · Lg 44 · IconXs 24 · IconSm 32 · Icon 36 · IconLg 40 · Square n"), ("State", "Rest · Hover · Pressed · Focus · Disabled · Loading · Toggled")];
+    Button, Actions, "Button", "A text button for a verb and its object.", [("Variant", "Default · Secondary · Destructive · Outline · Ghost · Link · Toolbar · Plain"), ("Scope", "Page · Media · Art · Stage · Success"), ("Size", "Sm 24 · Default 32 · Lg 40 · IconXs 24 · IconSm 32 · IconLg 40 · Square n"), ("State", "Rest · Hover · Pressed · Focus · Disabled · Loading · Toggled")];
     ButtonGroup, Actions, "Button group", "A main action and its options chevron, joined.", [("Tone", "Primary · Secondary")];
     Toggle, Actions, "Toggle", "A two-state button for a filter or option; pressed takes the accent tint.", [("State", "Off · Pressed · Removable"), ("Lead", "None · Icon · Custom")];
     Kbd, Actions, "Kbd", "A key you could press, alone or in a shortcut.", [("Kind", "Keycap · Glyph · Translucent · Key hint")];

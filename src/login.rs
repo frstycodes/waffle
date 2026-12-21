@@ -147,7 +147,7 @@ fn update_notice(status: &Status, failed: bool, cx: &mut Context<Waffle>) -> Opt
     // After a failure, Try again is the screen's one primary action; the update's button stays quiet.
     let variant = if failed { ui::ButtonVariant::Secondary } else { ui::ButtonVariant::Default };
     let download = move |id: &'static str, label: &'static str, cx: &mut Context<Waffle>| {
-        ui::Button::new(id).variant(variant).size(ui::ButtonSize::Sm).child(label).on_click(cx.listener(|this, _, _, _| {
+        ui::Button::new(id).variant(variant).child(label).on_click(cx.listener(|this, _, _, _| {
             if let Some(updater) = &this.updates.updater {
                 updater.send(Command::Download);
             }
@@ -172,7 +172,7 @@ fn update_notice(status: &Status, failed: bool, cx: &mut Context<Waffle>) -> Opt
             let (title, note) = if failed { (might_fix(&staged.version), Some("It's downloaded. Restart to try it.".to_owned())) } else { (format!("Waffle {} is ready", staged.version), None) };
             let staged = staged.clone();
             let restart = ui::Button::new("login-update-restart").variant(variant)
-                .size(ui::ButtonSize::Sm)
+                
                 .child("Restart to update")
                 .on_click(cx.listener(move |this, _, _, cx| this.request_restart(Some(staged.clone()), cx)));
             (title, note, Some(restart.into_any_element()))

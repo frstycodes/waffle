@@ -103,7 +103,7 @@ impl Waffle {
         let body: AnyElement = if is_empty {
             crate::ui::Empty::new("switcher-empty", crate::mascot::Mood::Waiting, format!("Nothing called “{query}”"), "Check the spelling, or search messages in a channel instead.", cx).into_any_element()
         } else {
-            ui::col().id("switcher-list").gap_0p5().max_h(px(SWITCHER_LIST_HEIGHT)).overflow_y_scroll().children(list).into_any_element()
+            ui::ScrollArea::fading("switcher-list", ui::col().gap_0p5().max_h(px(SWITCHER_LIST_HEIGHT)).children(list), crate::palette::surface(crate::palette::Level::Raised, cx)).into_any_element()
         };
         let body = ui::col()
             .p_2p5()

@@ -168,7 +168,7 @@ impl Waffle {
             .right_4()
             .gap_2()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(ui::Button::new("viewer-open").scope(ui::ButtonScope::Stage).size(ui::ButtonSize::Sm).h_8().px_3().gap_1p5().child(Icon::new(Glyph::Open).size(ui::ICON_MD)).child("Open in Browser").on_click(move |_, _, cx| cx.open_url(&url)))
+            .child(ui::Button::new("viewer-open").scope(ui::ButtonScope::Stage).h_8().px_3().gap_1p5().child(Icon::new(Glyph::Open).size(ui::ICON_MD)).child("Open in Browser").on_click(move |_, _, cx| cx.open_url(&url)))
             .child(ui::Button::new("viewer-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Square(TOP_BUTTON)).scope(ui::ButtonScope::Stage).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_viewer(cx))));
         let foot = ui::col()
             .absolute()

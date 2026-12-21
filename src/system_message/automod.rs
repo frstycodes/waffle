@@ -123,7 +123,7 @@ pub(super) fn timeout_label(seconds: &str) -> Option<String> {
 pub(super) fn automod_actions(message: &Message, channel_id: Option<String>, flagged_id: Option<String>, ctx: &Rc<RowContext>, _cx: &App) -> AnyElement {
     let key = &message.id;
     let (this, author) = (ctx.this(), message.author.clone());
-    let actions = ui::Button::new(SharedString::from(format!("automod-actions-{key}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child(Icon::new(Glyph::Shield).size(ui::ICON_MD)).child("Actions").on_click(move |event, _, cx| {
+    let actions = ui::Button::new(SharedString::from(format!("automod-actions-{key}"))).variant(ui::ButtonVariant::Secondary).child(Icon::new(Glyph::Shield).size(ui::ICON_MD)).child("Actions").on_click(move |event, _, cx| {
         cx.stop_propagation();
         let at = event.position();
         this.update(cx, |this, cx| this.open_author_menu(author.clone(), at, cx)).ok();
@@ -131,14 +131,14 @@ pub(super) fn automod_actions(message: &Message, channel_id: Option<String>, fla
     let target = channel_id.zip(flagged_id);
     let jump = target.clone().map(|(channel_id, id)| {
         let (this, guild_id) = (ctx.this(), message.guild_id.clone());
-        ui::Button::new(SharedString::from(format!("automod-jump-{key}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Jump to Surrounding").on_click(move |_, window, cx| {
+        ui::Button::new(SharedString::from(format!("automod-jump-{key}"))).variant(ui::ButtonVariant::Secondary).child("Jump to Surrounding").on_click(move |_, window, cx| {
             cx.stop_propagation();
             this.update(cx, |this, cx| this.open_message(guild_id.clone(), &channel_id, id.clone(), window, cx)).ok();
         })
     });
     let report = {
         let (this, alert) = (ctx.this(), message.clone());
-        ui::Button::new(SharedString::from(format!("automod-report-{key}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Report Issues").on_click(move |_, _, cx| {
+        ui::Button::new(SharedString::from(format!("automod-report-{key}"))).variant(ui::ButtonVariant::Secondary).child("Report Issues").on_click(move |_, _, cx| {
             cx.stop_propagation();
             let alert = alert.clone();
             this.update(cx, |this, cx| this.report_automod(alert, cx)).ok();
@@ -147,7 +147,7 @@ pub(super) fn automod_actions(message: &Message, channel_id: Option<String>, fla
     // GAP: Discord hides Delete once `alert_actions_execution` says the message is gone; that field isn't read yet.
     let delete = target.filter(|(channel_id, _)| ctx.notices.moderated.contains(channel_id)).map(|_| {
         let (this, alert) = (ctx.this(), message.clone());
-        ui::Button::new(SharedString::from(format!("automod-delete-{key}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Delete User's Message").on_click(move |_, _, cx| {
+        ui::Button::new(SharedString::from(format!("automod-delete-{key}"))).variant(ui::ButtonVariant::Secondary).child("Delete User's Message").on_click(move |_, _, cx| {
             cx.stop_propagation();
             this.update(cx, |this, cx| this.automod_alert_action(&alert, AlertAction::DeleteUserMessage, cx)).ok();
         })

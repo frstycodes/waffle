@@ -117,7 +117,7 @@ pub(super) fn solid_tile(ink: Ink) -> Hsla {
 
 // A button on a card, in the card's own colours: Discord's small secondary.
 pub(super) fn card_button(id: impl Into<gpui_kit::ElementId>, ink: Ink, _cx: &App) -> ui::Button {
-    ui::Button::new(id).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).scope(ui::ButtonScope::Themed { rest: ink.strong.opacity(0.1), hover: ink.strong.opacity(0.16), ink: ink.strong, ink_hover: ink.strong })
+    ui::Button::new(id).variant(ui::ButtonVariant::Secondary).scope(ui::ButtonScope::Themed { rest: ink.strong.opacity(0.1), hover: ink.strong.opacity(0.16), ink: ink.strong, ink_hover: ink.strong })
 }
 
 impl Waffle {
@@ -154,7 +154,7 @@ impl Waffle {
         let label = if all { "Show less".to_owned() } else { format!("Show {more} more") };
         let toggle = ui::Button::new("profile-activity-more-cards").variant(ui::ButtonVariant::Ghost)
             .scope(ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: ink.strong.opacity(0.1), ink: ink.muted, ink_hover: ink.strong })
-            .size(ui::ButtonSize::Sm)
+            
             .child(label)
             .on_click(cx.listener(move |this, _, _, cx| this.show_all_activity(!all, cx)));
         let shown = if all { cards.len() } else { 1 };

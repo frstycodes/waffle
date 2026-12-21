@@ -35,6 +35,16 @@ pub const LINE_XL: Pixels = px(28.);
 // Radius tiers: tags and tooltips, rows and menu items, controls, cards and tiles, dialogs. Sized for the
 // squircle, whose curve hugs the corner tighter than a circular arc of the same radius. Applied with
 // `Squircle::squircle`; people, status marks and pills stay `rounded_full`.
+// The widths a dialog comes in: a confirm or a short form, the usual form, a form with a picker or two columns,
+// and a browser (templates, a gallery). A dialog takes the step that fits; none carries a width of its own.
+pub const DIALOG_SM: f32 = 440.;
+pub const DIALOG_MD: f32 = 480.;
+pub const DIALOG_LG: f32 = 560.;
+
+// The one height scale every control shares (button, icon button, toggle, pill tab, field): 24 / 32 / 40.
+pub const CONTROL_SM: f32 = 24.;
+pub const CONTROL_MD: f32 = 32.;
+pub const CONTROL_LG: f32 = 40.;
 pub const RADIUS_XS: f32 = 8.;
 pub const RADIUS_SM: f32 = 11.;
 pub const RADIUS_MD: f32 = 14.;
@@ -59,6 +69,7 @@ pub const AVATAR_XL: f32 = 40.;
 
 // Rules, seams and rings.
 pub const HAIRLINE: Pixels = px(1.);
+pub const FOCUS_RING: Pixels = px(3.);
 // Padding a surface keeps between its rounded edge and its rows.
 pub const SURFACE_INSET: f32 = 6.;
 // The least a floating surface keeps from the window's edge.

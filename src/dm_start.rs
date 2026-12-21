@@ -141,7 +141,7 @@ fn actions(start: &DmStart, this: WeakEntity<Waffle>, cx: &App) -> Option<AnyEle
     let act = move |id: &'static str, variant: ui::ButtonVariant, label: &'static str, glyph: Option<Glyph>, run: fn(&mut Waffle, User, &mut Context<Waffle>)| {
         let (this, person) = (this.clone(), person.clone());
         ui::Button::new(id).variant(variant)
-            .size(ui::ButtonSize::Sm)
+            
             .children(glyph.map(|g| gpui_kit::component::Icon::new(g).size(ui::ICON_MD)))
             .child(label)
             .on_click(move |_, _, cx| {

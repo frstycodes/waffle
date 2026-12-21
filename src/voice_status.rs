@@ -39,7 +39,7 @@ pub(crate) const ART: &str = "illustrations/voice-status.png";
 // Discord's modal: Set Status is disabled past 500 characters, and the remaining count shows past 250.
 const MAX_CHARS: usize = 500;
 const SHOW_REMAINING_AFTER: usize = 250;
-const WIDTH: f32 = 440.;
+const WIDTH: f32 = ui::DIALOG_SM;
 const HERO_HEIGHT: f32 = 210.;
 const ART_WIDTH: f32 = 380.;
 // The status line's indent: the row's 18px glyph and its 8px gap.
@@ -268,7 +268,7 @@ impl Waffle {
             // greys the middle, and a diagonal leaves the lower corner tinted, both read as a hard edge.
             .bg(gpui_kit::linear_gradient(180., gpui_kit::linear_color_stop(palette::accent_soft(cx), 0.), gpui_kit::linear_color_stop(palette::accent_soft(cx).opacity(0.), 1.)))
             .child(img(ART).w(px(ART_WIDTH)).h(px(ART_WIDTH * 640. / 1024.)))
-            .child(div().absolute().top_3().right_3().child(ui::Button::new("voice-status-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_voice_status(cx)))));
+            .child(div().absolute().top_3().right_3().child(ui::Button::close("voice-status-close").on_click(cx.listener(|this, _, _, cx| this.close_voice_status(cx)))));
         let focus = dialog.input.read(cx).focus_handle(cx);
         let emoji = ui::Button::new("voice-status-emoji").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Emoji).tooltip_text("Add emoji").on_click(cx.listener(|this, _, window, cx| this.open_emoji_picker(EmojiTarget::VoiceStatus, window, cx)));
         let field = ui::Input::new("voice-status-field", Input::new(&dialog.input).appearance(false), &focus).trailing(emoji).error(over || dialog.error.is_some());

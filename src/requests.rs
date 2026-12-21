@@ -97,10 +97,10 @@ impl Waffle {
     pub(crate) fn render_requests_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.requests_page.unwrap_or_default();
         let spam = self.dm_requests.iter().filter(|d| RequestsTab::Spam.holds(d)).count();
-        let items = [ui::Tab::new("Requests"), ui::Tab::new(if spam > 0 { format!("Spam ({spam})") } else { "Spam".into() })];
+        let items = [ui::Tab::new("Requests"), ui::Tab::new("Spam").count((spam > 0).then_some(spam as u32))];
         const TABS: [RequestsTab; 2] = [RequestsTab::Requests, RequestsTab::Spam];
         let this = cx.entity().downgrade();
-        let tabs = ui::ToggleGroup::new("requests-tabs").items(&items).value(TABS.iter().position(|t| *t == tab).unwrap_or_default()).on_value_change(move |i, _, cx| {
+        let tabs = ui::Tabs::new("requests-tabs").variant(ui::TabsVariant::Line).tabs(&items).value(TABS.iter().position(|t| *t == tab).unwrap_or_default()).on_value_change(move |i, _, cx| {
             this.update(cx, |this, cx| this.open_requests(TABS[i], cx)).ok();
         });
         let header = ui::row()
@@ -181,12 +181,12 @@ impl Waffle {
         let (a, b) = (id.to_owned(), id.to_owned());
         match tab {
             RequestsTab::Requests => [
-                ui::Button::new(SharedString::from(format!("ignore-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Ignore").on_click(cx.listener(move |this, _, _, cx| this.ignore_request(&a, cx))),
-                ui::Button::new(SharedString::from(format!("accept-{id}"))).size(ui::ButtonSize::Sm).child("Accept DM").on_click(cx.listener(move |this, _, _, cx| this.accept_request(&b, cx))),
+                ui::Button::new(SharedString::from(format!("ignore-{id}"))).variant(ui::ButtonVariant::Secondary).child("Ignore").on_click(cx.listener(move |this, _, _, cx| this.ignore_request(&a, cx))),
+                ui::Button::new(SharedString::from(format!("accept-{id}"))).child("Accept DM").on_click(cx.listener(move |this, _, _, cx| this.accept_request(&b, cx))),
             ],
             RequestsTab::Spam => [
-                ui::Button::new(SharedString::from(format!("not-spam-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Not spam").on_click(cx.listener(move |this, _, _, cx| this.mark_not_spam(&a, cx))),
-                ui::Button::new(SharedString::from(format!("report-spam-{id}"))).variant(ui::ButtonVariant::Destructive).size(ui::ButtonSize::Sm).child("Report Spam").on_click(cx.listener(move |this, _, _, cx| this.report_spam(&b, cx))),
+                ui::Button::new(SharedString::from(format!("not-spam-{id}"))).variant(ui::ButtonVariant::Secondary).child("Not spam").on_click(cx.listener(move |this, _, _, cx| this.accept_request(&a, cx))),
+                ui::Button::new(SharedString::from(format!("report-spam-{id}"))).variant(ui::ButtonVariant::Destructive).child("Report Spam").on_click(cx.listener(move |this, _, _, cx| this.report_spam(&b, cx))),
             ],
         }
     }

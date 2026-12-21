@@ -39,13 +39,15 @@ pub(super) enum Other {
 // A confirm's title; `warn` leads it with the warning mark.
 pub(crate) fn confirm_title(title: impl Into<SharedString>, warn: bool, cx: &App) -> Div {
     ui::row()
+        .items_start()
         .gap_2p5()
         .text_size(ui::TEXT_LG)
         .line_height(ui::LINE_LG)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(palette::strong(cx))
-        .when(warn, |d| d.child(div().text_color(palette::danger_ink(cx)).child(Icon::new(Glyph::Warning).size(px(WARN_MARK)))))
-        .child(title.into())
+        .when(warn, |d| d.child(div().flex_none().text_color(palette::danger_ink(cx)).child(Icon::new(Glyph::Warning).size(px(WARN_MARK)))))
+        // A long question wraps onto a second line instead of running under the dialog's edge.
+        .child(div().flex_1().min_w_0().child(title.into()))
 }
 
 // The field with its focus ring, which it holds while its dialog is open: the dialog focuses it on open.
@@ -186,23 +188,27 @@ impl Waffle {
         self.dialog.as_ref().and_then(|d| d.key)
     }
 
-    pub(super) fn dialog_other(&self, cx: &mut Context<Self>) -> Option<ui::Button> {
+    pub(super) fn dialog_other(&self, cx: &mut Context<Self>) -> Vec<ui::Button> {
         let button = |label: SharedString| ui::Button::new("dialog-cancel").variant(ui::ButtonVariant::Secondary).child(label);
+        let second = |label: SharedString| {
+            ui::Button::new("dialog-other").variant(ui::ButtonVariant::Secondary).child(label).on_click(cx.listener(|this, _, window, cx| {
+                let Some(Dialog { other: Other::Instead(_, action), .. }) = this.dialog.take() else { return };
+                action(this, String::new(), window, cx);
+                cx.notify(); // lint-allow(global-notify): the dialog's second action can change what any column draws
+            }))
+        };
         let dismiss = |label: SharedString| {
             button(label).on_click(cx.listener(|this, _, _, cx| {
                 this.dialog = None;
                 cx.notify(); // lint-allow(global-notify): the menu and its dialogs are drawn by the root, over the columns
             }))
         };
-        match &self.dialog.as_ref()?.other {
-            Other::None => None,
-            Other::Cancel => Some(dismiss("Cancel".into())),
-            Other::CancelAs(label) => Some(dismiss(label.clone())),
-            Other::Instead(label, _) => Some(button(label.clone()).on_click(cx.listener(|this, _, window, cx| {
-                let Some(Dialog { other: Other::Instead(_, action), .. }) = this.dialog.take() else { return };
-                action(this, String::new(), window, cx);
-                cx.notify(); // lint-allow(global-notify): the dialog's second action can change what any column draws
-            }))),
+        let Some(dialog) = self.dialog.as_ref() else { return Vec::new() };
+        match &dialog.other {
+            Other::None => Vec::new(),
+            Other::Cancel => vec![dismiss("Cancel".into())],
+            Other::CancelAs(label) => vec![dismiss(label.clone())],
+            Other::Instead(label, _) => vec![second(label.clone())],
         }
     }
 

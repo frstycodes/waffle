@@ -12,12 +12,12 @@ use std::{
 };
 
 use gpui_kit::{
-    Animation, AnimationExt, AnyElement, App, Context, Div, FontWeight, HighlightStyle, IntoElement, ScrollHandle, SharedString, StyledText, Task, Window,
+    AnyElement, App, Context, Div, FontWeight, HighlightStyle, IntoElement, ScrollHandle, SharedString, StyledText, Task, Window,
     component::{
         Icon,
         input::{InlineToken, InputContent},
     },
-    div, point, prelude::*, px, relative,
+    div, point, prelude::*, px,
 };
 use serde_json::{Value, json};
 
@@ -29,10 +29,10 @@ use crate::{
     drafts::CommandPick,
     icons::Glyph,
     interactions::InteractionKind,
-    palette::{self, Level},
+    palette,
     recent_commands::{self, Ranks, RecentCommands},
     send_options,
-    ui::{self, RADIUS_LG, RADIUS_SM, Squircle},
+    ui::{self, RADIUS_SM, Squircle},
 };
 use crate::part::Column;
 
@@ -55,7 +55,6 @@ const FOCUS_RING: f32 = 2.;
 // A value placeholder's gap after its key chip.
 const PLACEHOLDER_NUDGE: f32 = 2.;
 // A popup sits 8px above the composer, its hairline included.
-const POPUP_RAISE: f32 = 8.;
 
 // Discord's autocomplete debounce: `debounce(…, 500, {leading: true, trailing: true})`.
 const AUTOCOMPLETE_DEBOUNCE: Duration = Duration::from_millis(500);

@@ -35,11 +35,25 @@ pub(crate) fn install_then_open(staged: updater::Staged, signed_in: bool, cx: &m
     .detach();
 }
 
+// WAFFLE_QUIET=1 (debug builds) opens windows without taking the keyboard from the app in front, for
+// capturing demo scenes while someone works.
+pub(crate) fn quiet_launch() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("WAFFLE_QUIET").is_some()
+}
+
+// WAFFLE_WINDOW=940x520 (debug builds) opens at that size, to check a scene at the minimum width.
+pub(crate) fn opening_size(default: (f32, f32)) -> gpui_kit::Size<gpui_kit::Pixels> {
+    let asked = cfg!(debug_assertions).then(|| std::env::var("WAFFLE_WINDOW").ok()).flatten();
+    let parsed = asked.as_deref().and_then(|v| v.split_once('x')).and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?)));
+    let (width, height) = parsed.unwrap_or(default);
+    size(px(width), px(height))
+}
+
 pub(crate) fn open_main(splash: Option<gpui_kit::WindowHandle<splash::Splash>>, cx: &mut gpui_kit::App) {
     let options = WindowOptions {
         show: splash.is_none(),
-        focus: splash.is_none(),
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(WINDOW_WIDTH), px(WINDOW_HEIGHT)), cx))),
+        focus: splash.is_none() && !quiet_launch(),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, opening_size((WINDOW_WIDTH, WINDOW_HEIGHT)), cx))),
         window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
         titlebar: Some(TitlebarOptions { title: Some("Waffle".into()), appears_transparent: true, traffic_light_position: Some(layout::TRAFFIC_LIGHTS) }),
         window_background: material::window_background(),
@@ -50,6 +64,9 @@ pub(crate) fn open_main(splash: Option<gpui_kit::WindowHandle<splash::Splash>>, 
     };
     let handle = gpui_kit::open_window(options, cx, |window, cx| {
         palette::sync(window, cx);
+        if quiet_launch() {
+            material::show_behind(window);
+        }
         #[cfg(target_os = "windows")]
         tray::install(window, cx);
         #[cfg(target_os = "macos")]
@@ -72,11 +89,13 @@ pub(crate) fn open_main(splash: Option<gpui_kit::WindowHandle<splash::Splash>>, 
     }
     if autostart::take_minimized_start() {
         handle.0.update(cx, |_, window, _| window.minimize_window()).ok();
-    } else {
+    } else if !quiet_launch() {
         cx.activate(true);
     }
     background_watch(handle.0, cx);
     idle_sweep(cx);
+    #[cfg(feature = "shots")]
+    crate::shots::schedule(handle.0, cx);
 }
 
 // In view, images are only swept when a column redraws, so what was browsed before the window went

@@ -154,7 +154,7 @@ pub(super) fn fold_line(first_id: &str, run: &Run, ctx: &Rc<RowContext>, cx: &Ap
     };
     let (this, key) = (ctx.this.clone(), first_id.to_owned());
     let toggle = ui::Button::new(SharedString::from(format!("fold-{first_id}"))).variant(ui::ButtonVariant::Ghost)
-        .size(ui::ButtonSize::Sm)
+        
         .h_7()
         .px_2()
         // lint-allow(raw-margin): optical, keeps Show's wash off the label before it

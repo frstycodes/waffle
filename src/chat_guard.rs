@@ -184,7 +184,7 @@ impl Waffle {
         let (strong, muted) = (palette::strong(cx), palette::muted(cx));
         let (glyph, title, detail, action): (Glyph, String, StyledText, Option<AnyElement>) = match guard {
             Guard::Blocked { user_id, name } => {
-                let unblock = ui::Button::new("guard-unblock").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Unblock").on_click(cx.listener(move |this, _, _, cx| this.drop_relation(&user_id, cx)));
+                let unblock = ui::Button::new("guard-unblock").variant(ui::ButtonVariant::Secondary).child("Unblock").on_click(cx.listener(move |this, _, _, cx| this.drop_relation(&user_id, cx)));
                 (Glyph::Prohibit, format!("You blocked {name}"), StyledText::new("Neither of you can message the other."), Some(unblock.into_any_element()))
             }
             Guard::TimedOut(until) => {

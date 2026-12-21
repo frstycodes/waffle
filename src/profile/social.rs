@@ -23,8 +23,8 @@ impl Waffle {
                 let line = ui::row().flex_wrap().child(div_bold(user.name.clone(), ink)).child("\u{a0}sent you a friend request.");
                 let buttons = ui::row()
                     .gap_2()
-                    .child(ui::Button::new("profile-request-accept").size(ui::ButtonSize::Sm).child("Accept").on_click(cx.listener(move |this, _, _, cx| this.befriend(accept.clone(), cx))))
-                    .child(ui::Button::new("profile-request-ignore").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Ignore").on_click(cx.listener(move |this, _, _, cx| this.drop_relation(&ignore, cx))));
+                    .child(ui::Button::new("profile-request-accept").child("Accept").on_click(cx.listener(move |this, _, _, cx| this.befriend(accept.clone(), cx))))
+                    .child(ui::Button::new("profile-request-ignore").variant(ui::ButtonVariant::Secondary).child("Ignore").on_click(cx.listener(move |this, _, _, cx| this.drop_relation(&ignore, cx))));
                 Some(notice().child(line).child(buttons))
             }
             Some(Relation::Blocked) => Some(notice().font_weight(FontWeight::SEMIBOLD).child("You blocked them")),

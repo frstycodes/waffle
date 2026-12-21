@@ -249,7 +249,7 @@ impl Waffle {
     // Join the voice channel they're live in, or play the track on Spotify.
     fn feed_actions(&self, entry: &FeedEntry, author: &Author, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let button = |id: &str, glyph: Glyph, label: String| {
-            ui::Button::new(SharedString::from(format!("feed-popout-{id}-{}", entry.id))).scope(ui::ButtonScope::Art).size(ui::ButtonSize::Sm).flex_1().min_w_0().icon(glyph).child(ui::line(label))
+            ui::Button::new(SharedString::from(format!("feed-popout-{id}-{}", entry.id))).scope(ui::ButtonScope::Art).flex_1().min_w_0().icon(glyph).child(ui::line(label))
         };
         let mut out = Vec::new();
         if let Some((channel, _)) = author.voice.filter(|_| entry.traits.live) {

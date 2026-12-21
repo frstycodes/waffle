@@ -26,7 +26,7 @@ impl Waffle {
         let raised = palette::surface(palette::Level::Raised, cx);
         let lead = &party.members[0];
         let names: Vec<&str> = party.members.iter().map(|m| m.name.as_str()).collect();
-        let face = ui::badged(ui::Avatar::new(lead.avatar.clone(), ui::AVATAR_LG), ui::AVATAR_LG, ui::Shape::Round, header_fill(cx)).status(self.presences.read(cx).get(&lead.id).map(|p| p.mark()));
+        let face = ui::badged(ui::Avatar::new(lead.avatar.clone(), ui::AVATAR_LG), ui::AVATAR_LG, ui::Shape::Round, ui::over(raised, header_fill(cx))).status(self.presences.read(cx).get(&lead.id).map(|p| p.mark()));
         let who = ui::col()
             .flex_1()
             .child(ui::line(title(&names)).text_size(ui::TEXT_MD).line_height(ui::LINE_SM).font_weight(FontWeight::SEMIBOLD).text_color(palette::text(cx)))
@@ -71,13 +71,13 @@ impl Waffle {
         let (guild_id, channel_id) = party.voice.clone()?;
         let guild = self.guilds.iter().find(|g| g.id == guild_id)?;
         let channel = guild.channels.iter().find(|c| c.id == channel_id)?.clone();
-        let tile = ui::badged(ui::server_tile(guild.icon.as_deref(), &guild.name, ui::AVATAR_LG, cx), ui::AVATAR_LG, ui::Shape::Round, palette::surface(palette::Level::Raised, cx))
+        let tile = ui::badged(ui::server_tile(guild.icon.as_deref(), &guild.name, ui::AVATAR_LG, cx), ui::AVATAR_LG, ui::Shape::Tile, palette::surface(palette::Level::Raised, cx))
             .icon(ui::Spot::BottomRight, Icon::new(Glyph::VolumeHigh).size(px(SPEAKER)), ui::MarkFill::Surface);
         let occupants: Vec<ui::Entry> = party.occupants.iter().map(|id| ui::Entry::person(self.user_avatar(id, cx), self.user_name(id, cx))).collect();
         let joined = self.call.as_ref().is_some_and(|c| c.channel.id == channel.id);
         // Waffle's own: Discord joins from the menu or the channel's name; a button says it plainly.
         let join = ui::Button::new(SharedString::from(format!("active-now-join-{channel_id}"))).variant(ui::ButtonVariant::Secondary)
-            .size(ui::ButtonSize::Sm)
+            
             .disabled(joined)
             .child(if joined { "Joined" } else { "Join" })
             .on_click(cx.listener(move |this, _, _, cx| {

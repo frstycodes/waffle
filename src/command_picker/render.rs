@@ -74,7 +74,7 @@ impl Waffle {
                 self.tts_row(name.clone(), chosen == Some(row), pick, cx).into_any_element()
             }
         });
-        let list = ui::col().min_h_0().id("command-list").flex_1().max_h(px(LIST_HEIGHT)).p_1p5().gap_0p5().overflow_y_scroll().track_scroll(&self.command_picker.scroll).children(list);
+        let list = ui::ScrollArea::faded(ui::col().id("command-list").flex_1().p_1p5().gap_0p5().children(list), &self.command_picker.scroll, ui::theme::popover(cx)).flex_1().max_h(px(LIST_HEIGHT));
         if !query.is_empty() {
             return list.into_any_element();
         }
@@ -85,7 +85,7 @@ impl Waffle {
         for section in sections {
             rail.push(self.rail_tile(index, section, current == Some(section), cx));
             if section == Section::Frecency {
-                rail.push(div().w_6().h(ui::HAIRLINE).my_0p5().bg(palette::line(cx)).into_any_element()); // lint-allow(custom-divider, raw-margin): ui::Separator lacks a short centred rule in a rail; the margin is its optical gap
+                rail.push(ui::Separator::new().w_6().my_0p5().into_any_element()); // lint-allow(raw-margin): the rail's gap is too tight around its one rule; the margin is its optical gap
             }
         }
         ui::row().items_stretch()
@@ -186,7 +186,7 @@ impl Waffle {
                     .child(div().font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)).child("Couldn't load this server's commands"))
                     .child(ui::line(error.to_owned()).text_size(ui::TEXT_SM).text_color(palette::muted(cx))),
             )
-            .child(ui::Button::new("command-index-retry").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Try again").on_click(cx.listener(|this, _, _, cx| this.fetch_command_index(cx))))
+            .child(ui::Button::new("command-index-retry").variant(ui::ButtonVariant::Secondary).child("Try again").on_click(cx.listener(|this, _, _, cx| this.fetch_command_index(cx))))
     }
 
     // The hint bar: the option names outside the boxes, or what the caret's option wants and its choices.
@@ -205,7 +205,7 @@ impl Waffle {
                 let choices = self.option_choices(typed, cx);
                 (!choices.is_empty()).then(|| {
                     let rows = choices.into_iter().enumerate().map(|(i, choice)| self.choice_row(i, choice, i == highlighted, cx));
-                    ui::col().id("command-choices").max_h(px(CHOICE_LIST_MAX)).p_1p5().gap_0p5().overflow_y_scroll().children(rows).into_any_element()
+                    ui::ScrollArea::fading("command-choices", ui::col().max_h(px(CHOICE_LIST_MAX)).p_1p5().gap_0p5().children(rows), ui::theme::popover(cx)).into_any_element()
                 })
             }
         };
@@ -240,7 +240,7 @@ impl Waffle {
             let on = self.names_on(query) && i == self.command_picker.highlighted;
             rows.push(self.name_row(&command.options[option], option, on, cx).into_any_element());
         }
-        let body = ui::col().id("command-option-names").max_h(px(CHOICE_LIST_MAX)).p_1p5().gap_0p5().overflow_y_scroll().children(rows);
+        let body = ui::ScrollArea::fading("command-option-names", ui::col().max_h(px(CHOICE_LIST_MAX)).p_1p5().gap_0p5().children(rows), ui::theme::popover(cx));
         let foot = popup_foot(cx)
             .child(ui::key_hint(ui::row().items_stretch().gap_1().child(ui::Kbd::glyph(Glyph::ArrowUp)).child(ui::Kbd::glyph(Glyph::ArrowDown)), "Move", cx))
             .child(div().flex_1())
@@ -327,22 +327,7 @@ pub(super) fn role_dot(color: u32, cx: &App) -> gpui_kit::Hsla {
 
 // The surface both popups share: the composer's width, 8px above it, rising from its foot.
 pub(super) fn popup(id: &'static str, content: impl IntoIterator<Item = AnyElement>, cx: &App) -> AnyElement {
-    ui::col() // lint-allow(custom-badge, custom-mark, custom-surface): ui::PopoverContent::new lacks an anchored composer popup that rises from the field
-        .id(id)
-        .occlude()
-        .absolute()
-        .left_neg_px()
-        .right_neg_px()
-        .bottom(relative(1.))
-        .mb(px(POPUP_RAISE)) // lint-allow(raw-margin): lifts the popup clear of the composer by a computed amount, POPUP_RAISE
-        .squircle(RADIUS_LG)
-        .bg(palette::surface(Level::Overlay, cx))
-        .shadow(ui::shadow_pop(cx))
-        .text_size(ui::TEXT_SM)
-        .children(content)
-        .transform_origin(point(relative(0.5), relative(1.)))
-        .with_animation(id, Animation::new(ui::DUR_POP).with_easing(gpui_kit::ease_out_quint()), |el, t| el.opacity(t).scale(0.95 + 0.05 * t))
-        .into_any_element()
+    ui::PopoverContent::rising(ui::PopoverContent::above(id, cx).children(content), id).into_any_element()
 }
 
 pub(super) fn popup_foot(cx: &App) -> Div {

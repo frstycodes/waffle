@@ -88,6 +88,7 @@ impl Waffle {
             rows.push(ui::row().flex_none().justify_center().gap(px(GRID_GAP)).children(cards.by_ref().take(g.cols)).into_any_element());
         }
         // lint-allow(unvirtualized-list): at most 25 rows of tiles; Discord's grid draws every tile too
+        // lint-allow(raw-scroll): the call grid fills the stage and scrolls only past 25 tiles; tiles are pictures, a fade over them would read as a dimmed tile
         div().id("call-grid").size_full().when(g.scrolls, |d| d.overflow_y_scroll()).child(ui::col().pt(px(g.top)).pb(px(GRID_FOOT)).px(px(GRID_GAP)).gap(px(GRID_GAP)).children(rows)).into_any_element()
     }
 

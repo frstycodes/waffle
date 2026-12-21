@@ -152,6 +152,8 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         "emoji" => waffle.open_emoji_picker(crate::EmojiTarget::Composer, window, cx),
         "switcher" => waffle.open_switcher(window, cx),
         "keyboard-combos" => waffle.set_keyboard_combos(true, cx),
+        "toast" => waffle.show_toast("Link copied to clipboard", cx),
+        "toast-failed" => waffle.show_failure("Couldn't copy the image: the clipboard is busy", cx),
         "status" => waffle.status_menu = true,
         "status-custom" => {
             waffle.custom_status = Some(demo_custom_status());

@@ -59,7 +59,7 @@ impl Waffle {
         let (g, e) = (event.guild_id.clone(), event.id.clone());
         let join = channel.clone().map(|c| {
             let label = if is_stage(&c) { "Join stage" } else { "Join" };
-            ui::Button::new("events-live-join").size(ui::ButtonSize::Sm).h_7().child(label).on_click(cx.listener(move |this, _, _, cx| {
+            ui::Button::new("events-live-join").h_7().child(label).on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.join_voice(c.clone(), cx);
             }))
@@ -95,7 +95,7 @@ impl Waffle {
         let gid = guild_id.to_owned();
         let create = can_create(guild, me).then(|| {
             ui::row().gap_3().child(ui::Separator::new().orientation(ui::Orientation::Vertical)).child(
-                ui::Button::new("events-create").size(ui::ButtonSize::Sm).child(Icon::new(Glyph::Plus).size(ui::ICON_MD)).child("Create Event").on_click(cx.listener(move |this, _, window, cx| this.open_event_wizard(gid.clone(), None, window, cx))),
+                ui::Button::new("events-create").child(Icon::new(Glyph::Plus).size(ui::ICON_MD)).child("Create Event").on_click(cx.listener(move |this, _, window, cx| this.open_event_wizard(gid.clone(), None, window, cx))),
             )
         });
         let head = ui::row()
@@ -270,7 +270,6 @@ impl Waffle {
             let on = next.as_ref().map_or(event.me_interested, |o| self.occurrence_interested(event, &o.recurrence_id));
             out.push(
                 ui::Button::new(key("interested")).variant(ui::ButtonVariant::Secondary)
-                    .size(ui::ButtonSize::Sm)
                     .toggled(on)
                     .child(Icon::new(if on { Glyph::BellRinging } else { Glyph::Bell }).size(ui::ICON_MD))
                     .child("Interested")
@@ -288,7 +287,6 @@ impl Waffle {
             let (g, e) = ids();
             out.push(
                 ui::Button::new(key("start"))
-                    .size(ui::ButtonSize::Sm)
                     .child("Start")
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
@@ -307,7 +305,6 @@ impl Waffle {
             };
             out.push(
                 ui::Button::new(key("join"))
-                    .size(ui::ButtonSize::Sm)
                     .child(label)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
@@ -324,7 +321,6 @@ impl Waffle {
             let (g, e) = ids();
             out.push(
                 ui::Button::new(key("end")).variant(ui::ButtonVariant::Secondary)
-                    .size(ui::ButtonSize::Sm)
                     .child("End Event")
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
@@ -607,11 +603,11 @@ impl Waffle {
         let hint = ui::FieldDescription::new("We recommend an image that's at least 800px wide and 320px tall.", None, cx);
         let field = ui::Field::new("Cover Image", cx);
         let Some(source) = cover_source(&preview) else {
-            let upload = ui::Button::new("event-cover-upload").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child(Icon::new(Glyph::Upload).size(ui::ICON_MD)).child("Upload Cover Image").on_click(cx.listener(|this, _, _, cx| this.pick_cover(cx)));
+            let upload = ui::Button::new("event-cover-upload").variant(ui::ButtonVariant::Secondary).child(Icon::new(Glyph::Upload).size(ui::ICON_MD)).child("Upload Cover Image").on_click(cx.listener(|this, _, _, cx| this.pick_cover(cx)));
             return field.child(ui::row().items_stretch().child(upload)).child(hint).into_any_element();
         };
-        let change = ui::Button::new("event-cover-change").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Change Image").on_click(cx.listener(|this, _, _, cx| this.pick_cover(cx)));
-        let remove = ui::Button::new("event-cover-remove").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).child("Remove Image").on_click(cx.listener(|this, _, _, cx| this.set_wizard(cx, |w| w.cover = Cover::Removed)));
+        let change = ui::Button::new("event-cover-change").variant(ui::ButtonVariant::Secondary).child("Change Image").on_click(cx.listener(|this, _, _, cx| this.pick_cover(cx)));
+        let remove = ui::Button::new("event-cover-remove").variant(ui::ButtonVariant::Ghost).child("Remove Image").on_click(cx.listener(|this, _, _, cx| this.set_wizard(cx, |w| w.cover = Cover::Removed)));
         field
             .child(ui::media(source, ui::all(ui::RADIUS_MD)).w_full().h(px(WIZARD_COVER_HEIGHT)))
             .child(ui::row().items_stretch().gap_2().child(change).child(remove))
@@ -720,7 +716,7 @@ pub(super) fn wizard_foot(w: &Wizard, ok: bool, cx: &mut Context<Waffle>) -> Any
     let busy = w.busy.then_some(if w.editing.is_some() { "Saving…" } else { "Creating…" });
     ui::row()
         .gap_2()
-        .when(w.step != Step::Location && !occurrence, |d| d.child(ui::Button::new("event-wizard-back").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Back").on_click(cx.listener(|this, _, _, cx| this.wizard_step(false, cx)))))
+        .when(w.step != Step::Location && !occurrence, |d| d.child(ui::Button::new("event-wizard-back").variant(ui::ButtonVariant::Secondary).child("Back").on_click(cx.listener(|this, _, _, cx| this.wizard_step(false, cx)))))
         .child(div().flex_1())
         .child(ui::Button::new("event-wizard-cancel").variant(ui::ButtonVariant::Secondary).child("Cancel").on_click(cx.listener(|this, _, _, cx| this.close_event_layer(cx))))
         .child(ui::Button::new("event-wizard-next").disabled(!ok || w.busy).loading(busy).child(primary).on_click(cx.listener(move |this, _, _, cx| match review {
@@ -735,7 +731,7 @@ pub(super) fn wizard_success(w: &Wizard, cx: &mut Context<Waffle>) -> AnyElement
     let field = ui::Input::frame(cx)
         .pr_1()
         .child(ui::line(link.clone()).flex_1().text_size(ui::TEXT_SM))
-        .child(ui::Button::new("event-link-copy").size(ui::ButtonSize::Sm).child("Copy").on_click(cx.listener(move |this, _, _, cx| this.copy_event_link(link.clone(), cx))));
+        .child(ui::Button::new("event-link-copy").child("Copy").on_click(cx.listener(move |this, _, _, cx| this.copy_event_link(link.clone(), cx))));
     ui::col()
         .gap_3()
         .child(div().text_color(palette::muted(cx)).child("Copy the event link below to invite people to your event. This also acts as a server invite link."))

@@ -105,8 +105,7 @@ impl Waffle {
             true => playing_avatar("me", &me.avatar, me.decoration.as_deref(), PANEL_FACE, mark, ring),
             false => crate::profile::speaking_face("me", &me.avatar, me.decoration.as_deref(), PANEL_FACE, self.call.is_some() && !muted && self.speaking(&me.id), mark, ring),
         };
-        // The ring goes under the face, so the status badge (cut out in the panel's colour) sits over it.
-        let face = div().relative().flex_none().children(ring_color.map(|color| ui::speaking_ring(PANEL_FACE, color))).child(face.morph("me-presence"));
+        let face = face.morph("me-presence").speaking(ring_color);
         let username = if me.username.is_empty() { me.name.clone() } else { me.username.clone() };
         let second = ui::hover_roll("me-roll", self.my_status_line(&me, cx), ui::line(username), hovered, ui::LINE_XS, window, cx);
         let who = ui::Item::new("me", me.name.clone(), cx)

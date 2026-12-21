@@ -18,19 +18,13 @@ impl Waffle {
         let head = div().flex_none().pt_3().px_3().pb_2().child(ui::InputGroup::search("soundboard-search", &self.soundboard.search, cx).trailing(volume));
         let in_view = picker.scroll.top_item();
         let rail = ui::col()
-            .id("soundboard-rail")
-            .w(px(RAIL_WIDTH))
-            .flex_none()
             .px_2()
             .pt_1()
             .pb_2()
             .items_center()
             .gap_1p5()
-            .overflow_y_scroll()
-            .border_r_1()
-            .border_color(palette::line(cx))
             .children(sections.iter().enumerate().flat_map(|(i, section)| {
-                let line = section.first_locked.then(|| div().w_5().h(ui::HAIRLINE).flex_none().bg(palette::line(cx)).into_any_element()); // lint-allow(custom-divider): ui::Separator lacks a short rule between the unlocked and locked tabs
+                let line = section.first_locked.then(|| ui::Separator::new().w_5().flex_none().into_any_element());
                 let scroll = picker.scroll.clone();
                 let (selected, hover) = (palette::accent_soft(cx), palette::hover(cx));
                 let tip: SharedString = if section.locked { NITRO_LOCKED.into() } else { section.name.clone() };
@@ -47,12 +41,7 @@ impl Waffle {
         let list = div() // lint-allow(unvirtualized-list): a guild's soundboard, a few dozen sounds at most (the server's sound slots)
             .id("soundboard-list")
             .flex_1()
-            .min_w_0()
-            .h_full()
-            .overflow_y_scroll()
-            .track_scroll(&picker.scroll)
             .px_3()
-            .pb_3()
             .children(sections.into_iter().map(|section| self.sound_section(section, cx)));
         let volume_card = picker.volume_open.then(|| self.volume_card(cx).into_any_element());
         let mut content = vec![
@@ -60,8 +49,9 @@ impl Waffle {
             ui::row().items_stretch()
                 .flex_1()
                 .min_h_0()
-                .child(rail)
-                .child(ui::col().min_h_0().flex_1().h_full().relative().children(over_limit).child(list).child(gpui_kit::component::scroll::Scrollbar::vertical(&picker.scroll)))
+                .child(ui::ScrollArea::fading("soundboard-rail", rail, ui::theme::popover(cx)).w(px(RAIL_WIDTH)).flex_none().border_r_1().border_color(palette::line(cx)))
+                // The foot padding keeps the list's square fade clear of the card's rounded corner.
+                .child(ui::col().min_h_0().flex_1().h_full().pb_3().children(over_limit).child(ui::ScrollArea::faded(list, &picker.scroll, ui::theme::popover(cx)).flex_1()))
                 .into_any_element(),
         ];
         content.extend(volume_card);

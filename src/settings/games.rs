@@ -17,7 +17,7 @@ impl Waffle {
         let now = chrono::Utc::now().timestamp_millis();
         let mut card = ui::Card::new(cx);
         // Add it! stays offered while a game runs, for a second program the scan doesn't know.
-        let add = ui::Button::new("game-add-it").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Add it!").on_click(cx.listener(|this, _, _, cx| {
+        let add = ui::Button::new("game-add-it").variant(ui::ButtonVariant::Secondary).child("Add it!").on_click(cx.listener(|this, _, _, cx| {
             let open = this.settings.as_ref().is_some_and(|s| s.adding_game.is_some());
             if let Some(view) = &mut this.settings {
                 view.adding_game = (!open).then(crate::games::addable);

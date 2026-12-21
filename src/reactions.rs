@@ -11,7 +11,6 @@ use crate::{
     Waffle,
     call::tabular,
     discord::{Emoji, Message, Reaction, Reactor, perm},
-    icons::Glyph,
     link_preview::grouped,
     menu::emoji_face,
     message_menu::shortcode,
@@ -28,7 +27,7 @@ const TAB_EMOJI: f32 = 26.;
 const SKELETON_NAME: f32 = 140.;
 
 const PAGE: usize = 100;
-const DIALOG_WIDTH: f32 = 560.;
+const DIALOG_WIDTH: f32 = ui::DIALOG_LG;
 const DIALOG_HEIGHT: f32 = 600.;
 const RAIL_WIDTH: f32 = 112.;
 const AVATAR: f32 = 36.;
@@ -375,30 +374,20 @@ impl Waffle {
                     .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child("Reactions"))
                     .child(div().text_size(ui::TEXT_SM).line_height(ui::LINE_XL).text_color(palette::muted(cx)).font_features(tabular()).child(grouped(total))),
             )
-            .child(ui::Button::new("reactions-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_reactions(cx))));
+            .child(ui::Button::close("reactions-close").on_click(cx.listener(|this, _, _, cx| this.close_reactions(cx))));
         let tabs: Vec<AnyElement> = order.iter().map(|r| reaction_tab(r, r.emoji == selected, cx)).collect();
         let rail = ui::col()
-            .id("reactions-rail")
-            .w(px(RAIL_WIDTH))
-            .flex_none()
-            .h_full()
-            .overflow_y_scroll()
-            .border_r_1()
-            .border_color(line)
             .py_2p5()
             .px_2()
             .gap_0p5()
             .children(tabs);
-        let people = ui::col().min_h_0()
+        let people = ui::col()
             .id("reactions-people")
             .flex_1()
-            .h_full()
-            .overflow_y_scroll()
-            .track_scroll(&dialog.scroll)
             .on_scroll(cx.listener(|this, _, _, cx| this.reactions_scrolled(cx)))
             .p_2()
             .children(self.reactor_rows(&message, &selected, cx));
-        let body = ui::col().h(px(DIALOG_HEIGHT)).child(head).child(ui::row().items_stretch().flex_1().min_h_0().child(rail).child(people));
+        let body = ui::col().h(px(DIALOG_HEIGHT)).child(head).child(ui::row().items_stretch().flex_1().min_h_0().child(ui::ScrollArea::fading("reactions-rail", rail, palette::surface(palette::Level::Raised, cx)).w(px(RAIL_WIDTH)).flex_none().h_full().border_r_1().border_color(line)).child(ui::ScrollArea::faded(people, &dialog.scroll, palette::surface(palette::Level::Raised, cx)).flex_1().h_full()));
         let (channel_id, message_id) = (message.channel_id.clone(), message.id.clone());
         self.load_reactors(&channel_id, &message_id, &selected, cx);
         Some(ui::Dialog::modal(backdrop("reactions-backdrop", cx), ui::Dialog::new("reactions-dialog", DIALOG_WIDTH, body, window, cx), cx))
@@ -441,7 +430,7 @@ impl Waffle {
             .when(!detail.is_empty(), |w| w.child(ui::line(detail).text_size(ui::TEXT_DETAIL).text_color(palette::muted(cx))));
         let remove = removable.then(|| {
             ui::Button::new(SharedString::from(format!("reactor-remove-{id}"))).variant(ui::ButtonVariant::Secondary)
-                .size(ui::ButtonSize::Sm)
+                
                 .child("Remove")
                 .on_click(cx.listener(move |this, _, _, cx| this.remove_reactor(id.clone(), cx)))
         });

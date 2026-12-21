@@ -150,7 +150,7 @@ impl Waffle {
         let strong = palette::strong(cx);
         let head = ui::row()
             .child(div().flex_1().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(strong).child("Modify Attachment"))
-            .child(ui::Button::new("modify-attachment-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_modify_attachment(cx))));
+            .child(ui::Button::close("modify-attachment-close").on_click(cx.listener(|this, _, _, cx| this.close_modify_attachment(cx))));
         let name_focus = gpui_kit::Focusable::focus_handle(self.dialog_input.read(cx), cx);
         let name = ui::Input::new("modify-attachment-name", Input::new(&self.dialog_input).appearance(false).disabled(sent), &name_focus).disabled(sent);
         let description = form.kind.describable().then(|| {
@@ -191,7 +191,7 @@ impl Waffle {
             .child(spoiler)
             .child(actions);
         let backdrop = div().id("modify-attachment-backdrop").absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.close_modify_attachment(cx)));
-        Some(ui::Dialog::modal(backdrop, ui::Dialog::new("modify-attachment", 440., body, window, cx), cx))
+        Some(ui::Dialog::modal(backdrop, ui::Dialog::new("modify-attachment", ui::DIALOG_SM, body, window, cx), cx))
     }
 
     // The picture as the tile shows it, or the file's type icon.

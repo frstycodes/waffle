@@ -54,7 +54,7 @@ impl Waffle {
                     None => ui::AvatarFallback::new(&b.name, 32.).flex_none().into_any_element(),
                 };
                 let (g, id, label) = (guild_id.clone(), b.id.clone(), format!("Unbanned {}", b.name));
-                let unban = ui::Button::new(SharedString::from(format!("ss-unban-{}", b.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Unban").on_click(cx.listener(move |this, _, _, cx| {
+                let unban = ui::Button::new(SharedString::from(format!("ss-unban-{}", b.id))).variant(ui::ButtonVariant::Secondary).child("Unban").on_click(cx.listener(move |this, _, _, cx| {
                     let (g2, id2, label) = (g.clone(), id.clone(), label.clone());
                     if let Some(l) = this.lists() {
                         if let Load::Ready(bans) = &mut l.bans {

@@ -330,7 +330,7 @@ impl Waffle {
             },
         );
         if !parsed.unresolved.is_empty() {
-            self.show_toast(format!("Couldn't find {}", parsed.unresolved.join(", ")), cx);
+            self.show_failure(format!("Couldn't find {}", parsed.unresolved.join(", ")), cx);
         }
         let account = self.my_id().to_owned();
         self.update_prefs(cx, |p| search::remember(p.search_history.entry(account).or_default(), Saved::from_content(&content)));
@@ -397,14 +397,13 @@ impl Waffle {
             .id("search-popover")
             .w(px(WIDTH))
             .max_h(px(POPOVER_MAX))
-            .overflow_y_scroll()
             .occlude()
             // Clicks inside keep the field focused; the field's own mouse-down-out closes it.
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 cx.stop_propagation();
                 window.prevent_default();
             })
-            .children(body);
+            .child(ui::ScrollArea::fading("search-popover-list", ui::col().gap_px().children(body), ui::theme::popover(cx)));
         Some(card.into_any_element())
     }
 

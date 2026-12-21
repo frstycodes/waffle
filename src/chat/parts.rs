@@ -281,7 +281,7 @@ pub(crate) fn content(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> Opti
 pub(super) fn send_failure(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> AnyElement {
     let (retry_this, retry) = (ctx.this.clone(), message.clone());
     let (delete_this, delete) = (ctx.this.clone(), message.clone());
-    let action = |id: String, label: &'static str| ui::Button::new(SharedString::from(id)).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).h_7().child(label);
+    let action = |id: String, label: &'static str| ui::Button::new(SharedString::from(id)).variant(ui::ButtonVariant::Ghost).h_7().child(label);
     let line = ui::row()
         .flex_wrap()
         .gap_x_2()
@@ -318,7 +318,7 @@ pub(super) fn thread_card(thread: &Channel, ctx: &Rc<RowContext>, cx: &App) -> A
     };
     let line = ui::Button::new(SharedString::from(format!("thread-card-{}", thread.id)))
         .variant(ui::ButtonVariant::Ghost)
-        .size(ui::ButtonSize::Sm)
+        
         .tooltip_text(thread.name.clone())
         .child(ui::row().gap_2().children(people).child(ui::line(replies).flex_none().text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(palette::link(cx))))
         // lint-allow(raw-margin): optical, pulls the button out by its own 10px padding so the faces sit on the message's text edge and only the hover fill reaches past it

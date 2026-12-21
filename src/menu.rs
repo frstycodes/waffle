@@ -509,6 +509,7 @@ impl Waffle {
         // Keyed by where it opened, so a fresh right-click replays the rise.
         let open_key = format!("{at_x:.0}-{at_y:.0}");
         let mut bounds = vec![Bounds::new(point(px(x), px(y)), size(px(width), px(height.min(vh - floor - 8.))))];
+        // lint-allow(raw-scroll): the menu card scrolls itself only when it is taller than the window; ui::ScrollArea::fading would wrap the card whose own bounds place the flyouts
         let top = self.menu_card(&entries, &[], menu.sub.first().copied(), menu.cursor.filter(|_| menu.sub.is_empty()), width, cx).left(px(x)).top(px(y)).max_h(px(vh - floor - 8.)).overflow_y_scroll();
         let mut cards = vec![ui::rise(top.transform_origin(ui::corner(flip_x, flip_y)), SharedString::from(format!("menu-rise-{open_key}")), Duration::ZERO).into_any_element()];
         // One flyout per open level beside its parent row, its first row level with that row; it

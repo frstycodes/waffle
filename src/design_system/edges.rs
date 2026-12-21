@@ -39,7 +39,7 @@ impl DesignSystem {
                 row()
                     .gap_6()
                     .items_start()
-                    .child(boxed("Long value, 180px", 180., ui::Field::new("Display name", cx).child(input("e-long", &f.long, cx)).child(ui::FieldDescription::new("Shown to everyone", Some("32/32".into()), cx)), cx))
+                    .child(boxed("Long value, 180px", 180., ui::Field::new("Display name", cx).child(input("e-long", &f.long, cx)).child(ui::FieldDescription::new("Shown to everyone", Some(ui::FieldDescription::count(32, 32)), cx)), cx))
                     .child(boxed("Mixed scripts and emoji", 180., ui::Field::new("Display name", cx).child(input("e-mixed", &f.mixed, cx)), cx))
                     .child(boxed("Error that wraps", 180., ui::Field::new("Invite link", cx).child(input("e-err", &f.invite, cx).error(true)).child(ui::FieldError::new("This invite has expired or was revoked by the person who made it. Ask them for a new one.", cx)), cx))
                     .child(boxed("Select, long value", 220., ui::Field::new("Input device", cx).child(ui::row().flex_1().child(ui::Select::new("e-select", Some(Glyph::Mic), LONG_DEVICE, false, cx))), cx))
@@ -60,7 +60,7 @@ fn buttons_edges(cx: &mut Context<DesignSystem>) -> Div {
                 .child(boxed("Loading with a long label", 160., ui::Button::new("e-b-busy").loading(Some("Saving your changes to the server…")).child("Save"), cx))
                 .child(boxed("Narrower than its icon and label", 72., ui::Button::new("e-b-tiny").child("Join voice"), cx))
                 .child(boxed("Toggled and disabled", 160., ui::Button::new("e-b-both").variant(ui::ButtonVariant::Secondary).toggled(true).disabled(true).child("Muted"), cx))
-                .child(boxed("Danger, small, 99+ label", 160., ui::Button::new("e-b-danger").variant(ui::ButtonVariant::Destructive).size(ui::ButtonSize::Sm).child("Delete 1,204 messages"), cx)),
+                .child(boxed("Danger, small, 99+ label", 160., ui::Button::new("e-b-danger").variant(ui::ButtonVariant::Destructive).child("Delete 1,204 messages"), cx)),
         ),
     )
 }

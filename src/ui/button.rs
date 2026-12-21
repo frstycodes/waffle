@@ -26,9 +26,12 @@ pub enum ButtonVariant {
     Link,
     // A header's tools: muted glyphs that brighten under the pointer; toggled on, the glyph stays bright with no fill.
     Toolbar,
+    // Ink only: a muted glyph that strengthens under the pointer, never a fill. An action inside a row that already
+    // washes on hover (a channel's invite and settings, a category's +).
+    Plain,
 }
 
-// A button's size: default 36, sm 30, lg 44, and the icon squares 24, 32, 36 and 40.
+// A button's size on the shared control scale: sm 24, default 32, lg 40, and the same three as icon squares.
 // Keywords: button size, icon button size, square button, sm lg icon, shadcn
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum ButtonSize {
@@ -36,10 +39,9 @@ pub enum ButtonSize {
     Default,
     Sm,
     Lg,
-    // Squares for an icon alone: 24, 32, 36 (shadcn's `icon`) and 40.
+    // Squares for an icon alone, on the same three steps: 24, 32 and 40.
     IconXs,
     IconSm,
-    Icon,
     IconLg,
     // An exact square the four don't cover (the server rail's 44).
     Square(f32),
@@ -94,8 +96,9 @@ impl ButtonVariant {
             Self::Destructive => flat(theme::destructive(), palette::danger_hover(), palette::danger_hover(), theme::destructive_foreground()),
             Self::Outline => Look { edge: Some((theme::input(cx), theme::input(cx))), ..flat(clear, theme::accent_wash(cx), palette::press(cx), theme::foreground(cx)) },
             Self::Ghost => flat(clear, theme::accent_wash(cx), palette::press(cx), theme::foreground(cx)),
-            Self::Link => flat(clear, clear, clear, palette::accent_ink(cx)),
+            Self::Link => flat(clear, clear, clear, palette::link(cx)),
             Self::Toolbar => Look { ink_hover: palette::strong(cx), ..flat(clear, theme::accent_wash(cx), palette::press(cx), palette::muted(cx)) },
+            Self::Plain => Look { ink_hover: palette::strong(cx), ..flat(clear, clear, clear, palette::muted(cx)) },
         }
     }
 }
@@ -128,6 +131,16 @@ impl Button {
     pub fn new(id: impl Into<ElementId>) -> Self {
         let id = id.into();
         Self { base: div().id(id.clone()), id, children: Vec::new(), variant: ButtonVariant::default(), size: ButtonSize::default(), scope: ButtonScope::default(), disabled: false, toggled: false, busy: false, danger: false, highlighted: false, glyph: None, tooltip: None, off: false, succeeded: false, round: false, bordered: false, loading: None }
+    }
+
+    // The one close button: a ghost X at the top right of whatever it closes (dialog, panel, popover, settings).
+    pub fn close(id: impl Into<ElementId>) -> Self {
+        Self::new(id).variant(ButtonVariant::Ghost).size(ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close")
+    }
+
+    // The one way to ask again after a load failed, the same wherever it shows.
+    pub fn retry(id: impl Into<ElementId>) -> Self {
+        Self::new(id).variant(ButtonVariant::Secondary).child("Try again")
     }
 
     pub fn variant(mut self, variant: ButtonVariant) -> Self {

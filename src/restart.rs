@@ -44,7 +44,7 @@ impl Waffle {
                 && let Err(e) = cx.background_spawn(async move { crate::updater::install(&staged) }).await
             {
                 eprintln!("[updater] install failed: {e}");
-                this.update(cx, |this, cx| this.show_toast("Couldn't install the update. Waffle will try again later.", cx)).ok();
+                this.update(cx, |this, cx| this.show_failure("Couldn't install the update. Waffle will try again later.", cx)).ok();
                 return;
             }
             let in_call = this

@@ -322,7 +322,7 @@ impl Waffle {
                     .gap_1p5()
                     .child(
                         ui::Button::new("ringing-join")
-                            .size(ui::ButtonSize::Sm)
+                            
                             .w_full()
                             .child(Icon::new(Glyph::Phone).size(ui::ICON_MD))
                             .child("Join")
@@ -330,7 +330,7 @@ impl Waffle {
                     )
                     .child(
                         ui::Button::new("ringing-decline").variant(ui::ButtonVariant::Destructive)
-                            .size(ui::ButtonSize::Sm)
+                            
                             .w_full()
                             .child(Icon::new(Glyph::CallEnd).size(ui::ICON_MD))
                             .child("Decline")
@@ -520,7 +520,7 @@ impl Waffle {
                 .when(video, |d| d.child(Icon::new(Glyph::Video).size(ui::ICON_SM).text_color(palette::muted(cx))))
                 .child(
                     ui::Button::new("dm-join")
-                        .size(ui::ButtonSize::Sm)
+                        
                         .child(Icon::new(Glyph::Phone).size(ui::ICON_SM))
                         .child("Join")
                         .on_click(cx.listener(move |this, _, _, cx| this.answer_dm_call(&id, cx))),
@@ -610,10 +610,8 @@ fn window_control(id: &'static str, glyph: Glyph, tip: &'static str, look: Look,
 fn faces_grid(faces: Vec<Face>, duo: bool) -> AnyElement {
     let size = if duo { DUO_FACE } else { GROUP_FACE };
     let cells = faces.into_iter().enumerate().map(|(i, f)| {
-        // Speaking keeps presence green, as the stage's tiles do: a 2px ring 2px off the face.
-        // lint-allow(custom-mark): ui::speaking_ring is the accent shadow ring, and this one is the stage's presence green
-        let ring = f.speaking.then(|| div().absolute().top_neg_1().left_neg_1().size(px(size + 8.)).rounded_full().border_2().border_color(stage::online()));
-        let avatar = div().relative().size(px(size)).flex_none().rounded_full().child(ui::Avatar::new(f.avatar, size)).children(ring);
+        // Speaking keeps presence green, as the stage's tiles do.
+        let avatar = div().flex_none().child(ui::badged(ui::Avatar::new(f.avatar, size), size, ui::Shape::Round, stage::bg()).speaking(f.speaking.then(stage::online)));
         let avatar = match (f.pending, f.gone) {
             (true, _) => avatar
                 .with_animation(SharedString::from(format!("call-window-ring-{i}")), Animation::new(Duration::from_millis(1400)).repeat(), |d, t| d.opacity(0.45 + 0.4 * (t * std::f32::consts::TAU).cos().abs())) // lint-allow(endless-animation): pulses only on a face still being rung (pending); it stops when they answer

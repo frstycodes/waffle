@@ -90,8 +90,7 @@ fn search_fill(cx: &App) -> Hsla {
 pub fn search_button(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
     let fill = crate::material::card(cx);
     let (strong, hover) = (palette::strong(cx), fill.blend(palette::hover(cx)));
-    field_frame(cx)
-        .id(id.into())
+    super::control::tab_stop(field_frame(cx).id(id.into()))
         .w_full()
         .bg(fill)
         .border_color(gpui_kit::transparent_black())
@@ -107,7 +106,8 @@ pub fn text_area(id: impl Into<ElementId>, input: impl IntoElement, focus: &Focu
     TextField { multiline: true, ..text_field(id, input, focus) }
 }
 
-// How tall a single-line field is: the 40px form field, or 32px where it sits among small controls (a header).
+// How tall a single-line field is, on the shared control scale: the 40px form field, or 32px where it sits among
+// default buttons (a header). Both type at the 14px UI size, as a select's trigger beside them does.
 #[derive(Clone, Copy, PartialEq, Default)]
 pub enum InputSize {
     #[default]
@@ -119,8 +119,8 @@ impl InputSize {
     // Height, side padding and text size.
     fn look(self) -> (f32, f32, f32) {
         match self {
-            InputSize::Default => (40., 12., 16.),
-            InputSize::Sm => (32., 10., 14.),
+            InputSize::Default => (super::CONTROL_LG, 12., 14.),
+            InputSize::Sm => (super::CONTROL_MD, 10., 14.),
         }
     }
 }
@@ -194,7 +194,8 @@ impl RenderOnce for TextField {
         } else {
             palette::line_strong(cx)
         };
-        let edge = if self.disabled { gpui_kit::transparent_black() } else { mix(rest_edge, palette::accent(), t) };
+        let focus_edge = if self.error { palette::danger_ink(cx) } else { palette::accent() };
+        let edge = if self.disabled { gpui_kit::transparent_black() } else { mix(rest_edge, focus_edge, t) };
         // A click elsewhere takes focus away, as on the web: gpui leaves it in the field. On release rather than
         // press, so a press on a list the field drives (search results) still lands before the list hides, and
         // only when the press began outside too, so a selection dragged past the field's edge keeps it.
@@ -440,6 +441,11 @@ impl FieldDescription {
     // Help under a field, with an optional count or note at the far end.
     pub fn new(text: impl Into<SharedString>, end: Option<SharedString>, cx: &App) -> Div {
         super::field_hint(text, end, cx)
+    }
+
+    // The count for `new`'s far end: how much is typed against the limit, in the one format every field uses.
+    pub fn count(length: impl std::fmt::Display, max: impl std::fmt::Display) -> SharedString {
+        format!("{length} / {max}").into()
     }
 }
 

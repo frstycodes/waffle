@@ -137,7 +137,7 @@ impl Waffle {
 
 // The Go Live picker (design/voice.html `.dialog.golive`): what to share, its quality and sound,
 // before anyone sees it.
-const DIALOG_WIDTH: f32 = 600.;
+const DIALOG_WIDTH: f32 = ui::DIALOG_LG;
 // Two rows of sources before the grid scrolls.
 const SOURCES_HEIGHT: f32 = 300.;
 
@@ -364,8 +364,7 @@ impl Waffle {
             ShareTab::Devices => note("No capture devices found".into(), muted),
         };
         // Bled 4px past the column so a tile's hover fill and selection ring aren't clipped by the scroller.
-        div().id("share-list").max_h(px(SOURCES_HEIGHT)).mx_neg_1() // lint-allow(raw-margin): an optical bleed, so a tile's hover fill and ring aren't clipped by the scroller
-            .overflow_y_scroll().child(div().p_1().child(body))
+        ui::ScrollArea::fading("share-list", div().max_h(px(SOURCES_HEIGHT)).child(div().p_1().child(body)), palette::surface(palette::Level::Raised, cx)).mx_neg_1() // lint-allow(raw-margin): an optical bleed, so a tile's hover fill and ring aren't clipped by the scroller
     }
 
     // .src: a 16:10 still under a hairline; picked, it's ringed in accent and its name turns strong.

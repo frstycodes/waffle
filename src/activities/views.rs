@@ -161,7 +161,7 @@ impl Waffle {
                     this.pop_out(cx);
                 })))
             })
-            .child(ui::Button::new("activity-bar-leave").variant(ui::ButtonVariant::Destructive).size(ui::ButtonSize::Sm).flex_none().child("Leave activity").on_click(cx.listener(|this, _, _, cx| {
+            .child(ui::Button::new("activity-bar-leave").variant(ui::ButtonVariant::Destructive).flex_none().child("Leave activity").on_click(cx.listener(|this, _, _, cx| {
                 cx.stop_propagation();
                 this.leave_with_rejoin(cx);
             })))
@@ -190,7 +190,7 @@ impl Waffle {
 
     // The slot a popped-out game leaves: where it went, and the way back.
     pub(super) fn popped_out_slot(&self, app_id: &str, cx: &mut Context<Self>) -> AnyElement {
-        let back = ui::Button::new("activity-pop-in").size(ui::ButtonSize::Sm).flex_none().child("Bring it back").on_click(cx.listener(|this, _, _, cx| {
+        let back = ui::Button::new("activity-pop-in").flex_none().child("Bring it back").on_click(cx.listener(|this, _, _, cx| {
             if let Some(popout) = this.activities.popout {
                 cx.defer(move |cx| _ = popout.update(cx, |_, window, _| window.remove_window()));
             }
@@ -380,7 +380,7 @@ impl Waffle {
             CardState::Closed(words) => Some(format!("The game closed: “{words}”")),
         };
         let button = |label: &'static str, scope: ui::ButtonScope, _cx: &mut Context<Self>| {
-            ui::Button::new(SharedString::from(format!("activity-{label}-{app_id}"))).scope(scope).when(!big, |b| b.size(ui::ButtonSize::Sm)).flex_none().child(label)
+            ui::Button::new(SharedString::from(format!("activity-{label}-{app_id}"))).scope(scope).when(!big, |b| b).flex_none().child(label)
         };
         let actions = match &state {
             CardState::Running => vec![button("Join Activity", ui::ButtonScope::Art, cx).on_click(cx.listener(move |this, _, _, cx| this.join_activity(id.clone(), cx)))],
@@ -504,7 +504,7 @@ impl Waffle {
         let channel = self.activity_place(user_id, rich.app_id.as_deref()?)?;
         let app_id = rich.app_id.clone()?;
         let label = format!("Join in {}", channel.name);
-        Some(ui::Button::new("profile-activity-join").size(ui::ButtonSize::Sm).w_full().child(label).on_click(cx.listener(move |this, _, window, cx| this.join_activity_in(channel.clone(), app_id.clone(), window, cx))).into_any_element())
+        Some(ui::Button::new("profile-activity-join").w_full().child(label).on_click(cx.listener(move |this, _, window, cx| this.join_activity_in(channel.clone(), app_id.clone(), window, cx))).into_any_element())
     }
 
     // The call header's title while a game is focused: the room, then the game, as Discord's header.

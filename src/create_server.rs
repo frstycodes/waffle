@@ -349,7 +349,7 @@ impl Waffle {
                 }
             }));
         let backdrop = div().id("create-server-backdrop").absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.close_create_server(cx)));
-        Some(ui::Dialog::modal(backdrop, ui::Dialog::new("create-server", 480., body, window, cx), cx))
+        Some(ui::Dialog::modal(backdrop, ui::Dialog::new("create-server", ui::DIALOG_MD, body, window, cx), cx))
     }
 }
 
@@ -369,7 +369,7 @@ fn templates_step(form: &CreateServer, limit: ServerLimit, window: &mut Window, 
     let templates = ui::col().gap_2().child(section_label("Start from a template", cx)).child(ui::col().gap_0p5().children(rows));
     // The head and the invite footer stay put; the rows scroll once the window is too short for them.
     let room = (f32::from(window.viewport_size().height) * 0.92 - 330.).max(200.);
-    let list = ui::col().id("create-server-templates").gap_4().max_h(px(room)).overflow_y_scroll().child(own).child(templates);
+    let list = ui::ScrollArea::fading("create-server-templates", ui::col().gap_4().max_h(px(room)).child(own).child(templates), crate::palette::surface(crate::palette::Level::Raised, cx));
     let join = ui::Button::new("create-server-join").variant(ui::ButtonVariant::Secondary).w_full().disabled(off).child("Join a server").on_click(cx.listener(move |this, _, window, cx| {
         if !off {
             this.create_server_step(Step::Join, window, cx);
@@ -414,12 +414,11 @@ fn customize_step(form: &CreateServer, cx: &mut Context<Waffle>) -> Div {
         .children(form.error.clone().map(|e| ui::FieldError::new(e, cx)))
         .child(legal);
     let create = ui::Button::new("create-server-create")
-        .flex_1()
         .disabled(blank)
         .loading(form.busy.then_some("Creating"))
         .child("Create")
         .on_click(cx.listener(|this, _, _, cx| this.submit_create_server(cx)));
-    let actions = ui::row().items_stretch().gap_2().child(back_button(cx).flex_1()).child(create);
+    let actions = ui::DialogFooter::new().child(back_button(cx)).child(create);
     ui::DialogContent::new()
         .child(head("Customize your server", "Give your new server a personality with a name and an icon. You can always change it later.", cx))
         .child(ui::row().items_stretch().justify_center().child(upload_tile(form.icon.as_ref().map(|i| i.path.clone()), cx)))
@@ -436,12 +435,11 @@ fn join_step(form: &CreateServer, limit: ServerLimit, cx: &mut Context<Waffle>) 
     let discovery = card_row("create-server-discovery", ui::ItemMedia::icon(Glyph::Search, template_fill(155.), gpui_kit::white()), "Don't have an invite?", Some("Check out Discoverable communities in Server Discovery."), false, cx)
         .on_click(|_, _, cx| cx.open_url("https://discord.com/servers"));
     let join = ui::Button::new("create-server-join-submit")
-        .flex_1()
         .disabled(limit.reached)
         .loading(form.busy.then_some("Joining"))
         .child("Join server")
         .on_click(cx.listener(|this, _, _, cx| this.submit_join_server(cx)));
-    let actions = ui::row().items_stretch().gap_2().child(back_button(cx).flex_1()).child(join);
+    let actions = ui::DialogFooter::new().child(back_button(cx)).child(join);
     ui::DialogContent::new()
         .child(head("Join a server", "Enter an invite below to join an existing server", cx))
         .children(limit_notice(limit, cx))
@@ -463,7 +461,7 @@ fn head(title: &'static str, subtitle: &'static str, cx: &mut Context<Waffle>) -
                 .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child(title))
                 .child(div().text_size(ui::TEXT_SM).line_height(ui::LINE_SM).text_color(palette::muted(cx)).child(subtitle)),
         )
-        .child(ui::Button::new("create-server-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_create_server(cx))))
+        .child(ui::Button::close("create-server-close").on_click(cx.listener(|this, _, _, cx| this.close_create_server(cx))))
 }
 
 fn section_label(text: &'static str, cx: &App) -> impl IntoElement {

@@ -2,7 +2,7 @@
 // Waffle's consent dialog), and the asks that need your say first (links, sharing, buying).
 use super::*;
 
-pub(super) const CONSENT_WIDTH: f32 = 400.;
+pub(super) const CONSENT_WIDTH: f32 = ui::DIALOG_SM;
 pub(super) const SHARE_PREVIEW: f32 = 200.;
 // SDK RPC error codes: an unknown command, and a sign-in the user turned down.
 pub(super) const RPC_UNKNOWN: u32 = 1000;
@@ -211,7 +211,7 @@ impl Waffle {
         let nonce = crate::nonce();
         cx.spawn(async move |this, cx| {
             if let Err(error) = client.send_message(&channel_id, &url, &nonce, None, false, Default::default()).await {
-                _ = this.update(cx, |this, cx| this.show_toast(format!("Couldn't share it: {error}"), cx));
+                _ = this.update(cx, |this, cx| this.show_failure(format!("Couldn't share it: {error}"), cx));
             }
         })
         .detach(); // lint-allow(detached-task): a one-shot send that ends when the request returns, holding a WeakEntity

@@ -283,7 +283,7 @@ impl Waffle {
         let actions = ui::row().items_stretch()
             .flex_wrap()
             .gap_2()
-            .child(ui::Button::new("nomic-pick").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Choose another input").on_click(cx.listener(|this, _, _, cx| {
+            .child(ui::Button::new("nomic-pick").variant(ui::ButtonVariant::Secondary).child("Choose another input").on_click(cx.listener(|this, _, _, cx| {
                 if let Some(s) = &mut this.settings {
                     s.select = Some(Select::Microphone);
                 }
@@ -291,7 +291,7 @@ impl Waffle {
                 cx.notify();
             })))
             .when(cfg!(target_os = "macos"), |d| {
-                d.child(ui::Button::new("nomic-system").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).child("Open System Settings").on_click(|_, _, cx| cx.open_url(MAC_MIC_PRIVACY)))
+                d.child(ui::Button::new("nomic-system").variant(ui::ButtonVariant::Ghost).child("Open System Settings").on_click(|_, _, cx| cx.open_url(MAC_MIC_PRIVACY)))
             });
         let actions = div().pt_2().child(actions);
         ui::Alert::with_actions(
@@ -394,7 +394,7 @@ impl Waffle {
         let view = self.settings.as_ref().expect("settings are open");
         let (asking, done) = (view.asking == Some(Ask::Reset), view.reset_undo.is_some());
         let trigger = (!asking && !done).then(|| {
-            ui::Button::new("reset-voice").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).text_color(palette::danger_ink(cx)).child("Reset voice settings").on_click(cx.listener(|this, _, _, cx| this.set_ask(Some(Ask::Reset), cx)))
+            ui::Button::new("reset-voice").variant(ui::ButtonVariant::Secondary).text_color(palette::danger_ink(cx)).child("Reset voice settings").on_click(cx.listener(|this, _, _, cx| this.set_ask(Some(Ask::Reset), cx)))
         });
         let ask = asking.then(|| {
             reveal(
@@ -411,8 +411,8 @@ impl Waffle {
                     .child(
                         ui::row().items_stretch()
                             .gap_2()
-                            .child(ui::Button::new("reset-keep").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Keep my settings").on_click(cx.listener(|this, _, _, cx| this.set_ask(None, cx))))
-                            .child(ui::Button::new("reset-yes").variant(ui::ButtonVariant::Destructive).size(ui::ButtonSize::Sm).child("Reset voice settings").on_click(cx.listener(|this, _, _, cx| this.reset_voice(cx)))),
+                            .child(ui::Button::new("reset-keep").variant(ui::ButtonVariant::Secondary).child("Keep my settings").on_click(cx.listener(|this, _, _, cx| this.set_ask(None, cx))))
+                            .child(ui::Button::new("reset-yes").variant(ui::ButtonVariant::Destructive).child("Reset voice settings").on_click(cx.listener(|this, _, _, cx| this.reset_voice(cx)))),
                     ),
             )
         });
@@ -486,7 +486,7 @@ impl Waffle {
         if !self.keys_unheard() {
             return None;
         }
-        let open = ui::Button::new("keys-system").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Open System Settings").on_click(|_, _, cx| cx.open_url(MAC_INPUT_PRIVACY));
+        let open = ui::Button::new("keys-system").variant(ui::ButtonVariant::Secondary).child("Open System Settings").on_click(|_, _, cx| cx.open_url(MAC_INPUT_PRIVACY));
         Some(ui::Alert::with_actions(
             ui::Notice::Warning,
             Glyph::Keyboard,
@@ -583,7 +583,7 @@ impl Waffle {
             .gap_2()
             .children(recording.then(|| pulse_ring(SharedString::from(format!("record-ring-{index}")), cx)))
             .child(div().flex_1().min_w_0().p_px().overflow_hidden().whitespace_nowrap().font_weight(FontWeight::NORMAL).text_color(palette::strong(cx)).child(value))
-            .child(ui::Button::new(SharedString::from(format!("record-{index}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child(label).on_click(cx.listener(move |this, _, window, cx| {
+            .child(ui::Button::new(SharedString::from(format!("record-{index}"))).variant(ui::ButtonVariant::Secondary).child(label).on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(s) = &mut this.settings {
                     s.recording = if s.recording == Some(index) { None } else { Some(index) };
                 }
@@ -702,7 +702,7 @@ impl Waffle {
     // A sound cue: its preview button beside its switch.
     pub(super) fn cue_row(&self, id: &'static str, title: &'static str, cue: Cue, line: bool, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let on = !self.prefs.silenced_cues.contains(&cue);
-        let play = ui::Button::new(SharedString::from(format!("preview-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Icon).icon(Glyph::Play).tooltip_text(format!("Preview {title}"))
+        let play = ui::Button::new(SharedString::from(format!("preview-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Play).tooltip_text(format!("Preview {title}"))
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();
                 sounds::preview(cue);

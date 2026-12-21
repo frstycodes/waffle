@@ -151,7 +151,7 @@ impl Waffle {
                     this.unwatch_stream(&streamer, cx);
                 })))
             }
-            (true, true) => Some(ui::Button::new(SharedString::from(format!("tile-stop-{streamer}"))).variant(ui::ButtonVariant::Destructive).size(ui::ButtonSize::Sm).icon(Glyph::ScreenOff).child("Stop Streaming").on_click(cx.listener(|this, _, _, cx| {
+            (true, true) => Some(ui::Button::new(SharedString::from(format!("tile-stop-{streamer}"))).variant(ui::ButtonVariant::Destructive).icon(Glyph::ScreenOff).child("Stop Streaming").on_click(cx.listener(|this, _, _, cx| {
                 cx.stop_propagation();
                 this.toggle_screen_share(cx);
             }))),

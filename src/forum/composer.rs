@@ -239,7 +239,7 @@ impl Waffle {
                 file_chip(file, cx).child(remove).into_any_element()
             })
             .collect();
-        let add = ui::Button::new("new-post-attach").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child(Icon::new(Glyph::Upload).size(ui::ICON_SM)).child("Add files").on_click(cx.listener(|this, _, window, cx| this.pick_post_files(window, cx)));
+        let add = ui::Button::new("new-post-attach").variant(ui::ButtonVariant::Secondary).child(Icon::new(Glyph::Upload).size(ui::ICON_SM)).child("Add files").on_click(cx.listener(|this, _, window, cx| this.pick_post_files(window, cx)));
         let attachments = ui::Field::new("Files", cx).child(ui::row().flex_wrap().gap_1p5().children(files).child(add));
         [Some(title.into_any_element()), tags.map(IntoElement::into_any_element), Some(message.into_any_element()), Some(attachments.into_any_element())].into_iter().flatten().collect()
     }

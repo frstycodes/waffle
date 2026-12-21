@@ -33,19 +33,20 @@ pub(crate) struct Results {
     page: usize,
     sort: Sort,
     filters_open: bool,
+    filters_scroll: gpui_kit::ScrollHandle,
     hits: Option<Result<SearchPage, SharedString>>,
 }
 
 impl Results {
     pub(crate) fn new(scope: String, query: &str, parsed: search::Query, sort: Sort) -> Self {
         let filters = query.split_whitespace().filter(|w| w.split_once(':').is_some_and(|(k, v)| !v.is_empty() && Key::from_word(k).is_some())).count();
-        Self { scope, content: parsed.content, params: parsed.params, filters, page: 1, sort, filters_open: false, hits: None }
+        Self { scope, content: parsed.content, params: parsed.params, filters, page: 1, sort, filters_open: false, filters_scroll: Default::default(), hits: None }
     }
 
     // Demo scenes: a page already back.
     #[cfg(debug_assertions)]
     pub(crate) fn demo(messages: Vec<Message>, total: u32, filters: usize, filters_open: bool) -> Self {
-        Self { scope: String::new(), content: String::new(), params: Vec::new(), filters, page: 1, sort: Sort::Newest, filters_open, hits: Some(Ok(SearchPage { messages, total })) }
+        Self { scope: String::new(), content: String::new(), params: Vec::new(), filters, page: 1, sort: Sort::Newest, filters_open, filters_scroll: Default::default(), hits: Some(Ok(SearchPage { messages, total })) }
     }
 
     // Demo results have no scope and stay wherever they're shown.
@@ -124,7 +125,7 @@ impl Waffle {
         };
         let filters_label = if results.filters == 0 { "Filters".to_owned() } else { format!("Filters ({})", results.filters) };
         let filters = ui::Button::new("search-filters").variant(ui::ButtonVariant::Secondary)
-            .size(ui::ButtonSize::Sm)
+            
             .when(results.filters_open, |b| b.bg(palette::selected(cx)))
             .child(Icon::new(Glyph::Filter).size(ui::ICON_SM))
             .child(filters_label)
@@ -134,7 +135,7 @@ impl Waffle {
                 }
                 this.redraw(Column::Panel, cx);
             }));
-        let sort = ui::Button::new("search-sort").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child(Icon::new(Glyph::ArrowDown).size(ui::ICON_SM)).child(results.sort.label()).on_click(cx.listener(|this, event: &gpui_kit::ClickEvent, _, cx| {
+        let sort = ui::Button::new("search-sort").variant(ui::ButtonVariant::Secondary).child(Icon::new(Glyph::ArrowDown).size(ui::ICON_SM)).child(results.sort.label()).on_click(cx.listener(|this, event: &gpui_kit::ClickEvent, _, cx| {
             let current = this.results().map(|r| r.sort).unwrap_or_default();
             let entries = Sort::ALL.into_iter().map(|sort| menu::Entry::Item(menu::item(sort.label(), move |this, _, cx| this.set_search_sort(sort, cx)).radio(sort == current))).collect();
             this.open_menu(event.position(), entries, cx);
@@ -226,7 +227,7 @@ impl Waffle {
         let current = results.page;
         let step = |id: &'static str, label: &'static str, back: bool, to: usize, enabled: bool, cx: &mut Context<Self>| {
             let chevron = Icon::new(if back { Glyph::ChevronLeft } else { Glyph::ChevronRight }).size(ui::ICON_SM);
-            let button = ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).disabled(!enabled);
+            let button = ui::Button::new(id).variant(ui::ButtonVariant::Ghost).disabled(!enabled);
             let button = if back { button.child(chevron).child(label) } else { button.child(label).child(chevron) };
             button.on_click(cx.listener(move |this, _, _, cx| {
                 if enabled {
@@ -234,12 +235,12 @@ impl Waffle {
                 }
             }))
         };
-        let (accent, hover, text, faint) = (palette::accent(), palette::hover(cx), palette::text(cx), palette::faint(cx));
+        let (selected, strong, hover, text, faint) = (palette::selected(cx), palette::strong(cx), palette::hover(cx), palette::text(cx), palette::faint(cx));
         let numbers = search::pages(current, count).into_iter().enumerate().map(|(i, page)| {
-            let cell = ui::row().min_w_7().h_7().px_1().justify_center().rounded_full().text_size(ui::TEXT_SM);
+            let cell = ui::Squircle::squircle(ui::row().min_w_7().h_7().px_1().justify_center().text_size(ui::TEXT_SM), ui::RADIUS_SM);
             match page {
                 None => cell.id(("search-gap", i)).text_color(faint).child("…").into_any_element(),
-                Some(page) if page == current => cell.id(("search-page", page)).bg(accent).text_color(gpui_kit::white()).font_weight(FontWeight::SEMIBOLD).child(page.to_string()).into_any_element(),
+                Some(page) if page == current => cell.id(("search-page", page)).bg(selected).text_color(strong).font_weight(FontWeight::SEMIBOLD).child(page.to_string()).into_any_element(),
                 Some(page) => cell.id(("search-page", page)).text_color(text).cursor_pointer().hover(move |s| s.bg(hover)).child(page.to_string()).on_click(cx.listener(move |this, _, _, cx| this.set_search_page(page, cx))).into_any_element(),
             }
         }).collect::<Vec<_>>();
@@ -258,6 +259,10 @@ impl Waffle {
     // Every filter in one card. Fixed values toggle in place and search again; people, channels and dates
     // list their tokens (× removes) and Add types the filter into the field to pick from its values.
     fn filters_popover(&self, cx: &mut Context<Self>) -> AnyElement {
+        let scroll = match &self.right_panel {
+            RightPanel::Search(results) => results.filters_scroll.clone(),
+            _ => Default::default(),
+        };
         let content = self.search_input.read(cx).content();
         let avatars = self.search_avatars(cx);
         let (muted, strong) = (palette::muted(cx), palette::strong(cx));
@@ -302,7 +307,8 @@ impl Waffle {
             .id("search-filters-card")
             .w(px(FILTER_WIDTH))
             .max_h(px(FILTER_MAX))
-            .overflow_y_scroll()
+            .flex()
+            .flex_col()
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
@@ -311,7 +317,7 @@ impl Waffle {
                 }
                 this.redraw(Column::Panel, cx);
             }))
-            .children(rows)
+            .child(ui::ScrollArea::faded(div().id("search-filters-list").children(rows), &scroll, ui::theme::popover(cx)))
             .into_any_element()
     }
 

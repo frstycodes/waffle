@@ -108,7 +108,7 @@ pub use bar_card::{CARD_BAR, bar_card};
 pub use sheet::{Sheet};
 pub use sidebar_inset::{SidebarInset};
 pub use date_picker::{DatePicker};
-pub use dialog::{Dialog, DialogContent};
+pub use dialog::{Dialog, DialogContent, DialogFooter};
 pub use dropdown_menu::{DropdownMenu, DropdownMenuItem};
 pub use edge_glow::{EdgeLight, Glow};
 pub use elapsed::Elapsed;
@@ -170,9 +170,9 @@ pub use notice::{StripFill, number_mark, panel, thought_bubble};
 use notice::{strip, surface_in, toast_text};
 pub use kit::{Heading, RowHeight, dialog_header, edge_fade, media_label, section_label, toolbar};
 use kit::{list_row};
-pub use face::{AvatarBadge, Badged, MarkFill, Shape, Spot, app_tile, avatar_badge, badged, dm_face, gap, name_hue, server_tile};
+pub use face::{Badged, MarkFill, Shape, Spot, app_tile, avatar_badge, badged, dm_face, gap, name_hue, server_tile};
 use face::{avatar, monogram};
-pub use status_mark::{status_mark};
+pub use status_mark::{avatar_ring, status_mark};
 pub use layout::{FLOAT_EDGES, rich_line, room_above, col, line, row, sized, visible_rows};
 use layout::{floating, floating_at};
 
@@ -225,20 +225,6 @@ pub fn hard_edge(scrolled: impl Fn() -> bool + 'static, cx: &App) -> Div {
     div().relative().flex_none().w_full().child(rule.absolute().bottom_0().left_0().right_0().h(px(1.)))
 }
 
-/// A fade over the foot of a scrolling list while more of it lies below, dissolving into `fill` (the surface under
-/// the list); it goes once the list reaches its end. Asked as the frame paints, like `hard_edge`. Lay it absolutely
-/// over the list's bottom edge, inside the list's relative parent.
-pub fn more_below(scroll: &gpui_kit::ScrollHandle, fill: Hsla) -> Div {
-    let scroll = scroll.clone();
-    let fade = gpui_kit::canvas(|_, _, _| {}, move |bounds, _, window, _| {
-        let max = scroll.max_offset().y;
-        if max > px(0.) && scroll.offset().y > -max + px(1.) {
-            window.paint_quad(gpui_kit::fill(bounds, linear_gradient(180., linear_color_stop(fill.opacity(0.), 0.), linear_color_stop(fill, 1.))));
-        }
-    });
-    div().absolute().left_0().right_0().bottom_0().h(px(32.)).child(fade.size_full())
-}
-
 /// A vertical scroll area moving `list` on `scroll`, with the kit's scrollbar over it. Not `overflow_y_scrollbar`: that
 /// tracks a handle of its own, which nothing outside can read.
 fn scroll_area(list: Stateful<Div>, scroll: &gpui_kit::ScrollHandle) -> Div {
@@ -265,9 +251,16 @@ fn scroll_fade(list: Stateful<Div>, scroll: &gpui_kit::ScrollHandle, surface: Hs
         let fade = div().absolute().left_0().right_0().h(px(FADE_EDGE)).bg(linear_gradient(if top { 180. } else { 0. }, linear_color_stop(surface, 0.), linear_color_stop(surface.opacity(0.), 1.)));
         if top { fade.top_0() } else { fade.bottom_0() }
     };
+    // A column whose list may shrink: boxed in by a parent (a popover at its height cap), the list scrolls
+    // inside the box; without `min_h_0` it kept its content's height and drew on over whatever came next.
     div()
         .relative()
-        .child(list.overflow_y_scroll().track_scroll(scroll))
+        .flex()
+        .flex_col()
+        .flex_shrink(1.)
+        .min_h_0()
+        .min_w_0()
+        .child(list.min_h_0().min_w_0().overflow_y_scroll().track_scroll(scroll))
         .children((scrolled > 1.).then(|| edge(true)))
         .children((scrolled < max - 1.).then(|| edge(false)))
         .vertical_scrollbar(scroll)
@@ -604,6 +597,8 @@ fn toast_with(id: impl Into<ElementId>, glyph: Glyph, ink: Hsla, title: impl Int
                 .min_w_0()
                 .flex()
                 .flex_col()
+                .text_size(TEXT_SM)
+                .line_height(LINE_SM)
                 .font_weight(FontWeight::NORMAL)
                 .text_color(strong)
                 .child(title.into())
@@ -621,17 +616,21 @@ fn empty_state(id: &'static str, art: impl Into<Art>, title: impl Into<SharedStr
         Art::Mascot(mood) => mascot::mascot_at(id, mood, 0.6, cx),
         Art::Illustration(art) => img(art.path()).w(px(200.)).h(px(150.)).into_any_element(),
     };
+    // Centred in the space it empties (`flex_1` in a column that has room), with its own type sizes so the
+    // surface around it can't change how it reads.
     div()
         .flex()
         .flex_col()
+        .flex_1()
         .items_center()
-        .gap(px(8.))
-        .py(px(32.))
-        .px(px(16.))
+        .justify_center()
+        .gap_2()
+        .py_8()
+        .px_4()
         .text_center()
-        .child(div().mb(px(8.)).child(art))
-        .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child(title.into()))
-        .child(div().max_w(px(320.)).text_color(palette::muted(cx)).child(body.into()))
+        .child(div().pb_2().child(art))
+        .child(div().text_size(TEXT_MD).line_height(LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child(title.into()))
+        .child(div().max_w(px(320.)).text_size(TEXT_SM).line_height(LINE_SM).text_color(palette::muted(cx)).child(body.into()))
 }
 
 pub enum Art {

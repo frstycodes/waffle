@@ -142,7 +142,7 @@ impl Waffle {
                         }
                         this.open_channel(thread, window, cx);
                     }
-                    None => this.show_toast("Couldn't create the thread", cx),
+                    None => this.show_failure("Couldn't create the thread", cx),
                 })
                 .ok();
             })

@@ -7,7 +7,7 @@ use gpui_kit::{AnyElement, ClickEvent, Context, Div, FontWeight, HighlightStyle,
 use super::SHOWN;
 use crate::{Waffle, icons::Glyph, menu::item, overlays::backdrop, palette, settings::Page, sidebar::Nav, ui};
 
-const ABOUT_WIDTH: f32 = 440.;
+const ABOUT_WIDTH: f32 = ui::DIALOG_SM;
 const LEARN_MORE: &str = "https://support.discord.com/hc/en-us/articles/22045487931799";
 const MANAGE: &str = "Manage your Activity Privacy or learn more";
 const PRIVACY_LINK: std::ops::Range<usize> = 12..28;

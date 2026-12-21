@@ -79,7 +79,7 @@ impl Render for CameraPreview {
         let waffle = self.waffle.clone();
         if let Place::Settings { name } = &self.place {
             let stop = ui::Button::new("camera-test-stop")
-                .size(ui::ButtonSize::Sm)
+                
                 .scope(ui::ButtonScope::Media)
                 .icon(Glyph::VideoOff)
                 .child("Stop video")
@@ -104,7 +104,7 @@ impl Render for CameraPreview {
 // The Settings tile with the camera off: what it is, and Test video to start the preview.
 // Keywords: camera off, test video, camera preview, webcam test, video settings
 pub(crate) fn camera_off(on_test: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static) -> impl IntoElement {
-    let test = ui::Button::new("camera-test").size(ui::ButtonSize::Sm).scope(ui::ButtonScope::Stage).icon(Glyph::Video).child("Test video").on_click(on_test);
+    let test = ui::Button::new("camera-test").scope(ui::ButtonScope::Stage).icon(Glyph::Video).child("Test video").on_click(on_test);
     ui::col()
         .w_full()
         .aspect_ratio(16. / 9.)

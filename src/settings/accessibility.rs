@@ -145,7 +145,7 @@ impl Waffle {
         // `say` is macOS's; elsewhere there's no voice to preview, as Speak message is macOS only.
         let preview = cfg!(target_os = "macos").then(|| {
             ui::Button::new("tts-preview").variant(ui::ButtonVariant::Secondary)
-                .size(ui::ButtonSize::Sm)
+                
                 .child(Icon::new(Glyph::Play).size(ui::ICON_SM))
                 .child("Preview")
                 .on_click(cx.listener(|this, _, _, _| crate::message_menu::speak(TTS_SAMPLE, this.prefs.tts_rate)))
@@ -333,7 +333,7 @@ impl PreviewLook {
         if let Some(link) = sample.link
             && let Some(start) = full.find(link)
         {
-            let ink = self.saturate(palette::accent_ink(cx));
+            let ink = self.saturate(palette::link(cx));
             let underline = self.underline_links.then_some(UnderlineStyle { thickness: ui::HAIRLINE, color: Some(ink), wavy: false });
             runs.push((start..start + link.len(), HighlightStyle { color: Some(ink), underline, ..Default::default() }));
         }

@@ -77,7 +77,7 @@ impl GameOverlay {
             .tooltip_text("Decline")
             .text_color(palette::danger_ink(cx))
             .on_click(cx.listener(move |this, _, _, cx| this.with_waffle(cx, |w, cx| w.decline_dm_call(decline_id.clone(), cx))));
-        let accept = ui::Button::new("overlay-call-accept").size(ui::ButtonSize::Sm).child("Accept").on_click(cx.listener(move |this, _, _, cx| this.with_waffle(cx, |w, cx| w.answer_dm_call(&accept_id, cx))));
+        let accept = ui::Button::new("overlay-call-accept").child("Accept").on_click(cx.listener(move |this, _, _, cx| this.with_waffle(cx, |w, cx| w.answer_dm_call(&accept_id, cx))));
         let actions = ui::row().flex_none().gap_1().child(decline).child(accept).into_any_element();
         ui::Sonner::toast_with("overlay-call", Glyph::Phone, palette::status_in(crate::discord::Status::Online, cx), format!("{caller} is calling"), Some(detail), Some(actions), cx)
     }
@@ -136,8 +136,7 @@ fn face(m: &Member, size: f32, cx: &App) -> AnyElement {
     if let Some(glyph) = off_glyph(m) {
         face = face.icon(ui::Spot::BottomRight, Icon::new(glyph), ui::MarkFill::Solid(palette::danger()));
     }
-    let ring = m.talking.then(|| ui::speaking_ring(size, palette::status_in(crate::discord::Status::Online, cx)));
-    div().relative().flex_none().size(px(size)).child(face).children(ring).into_any_element()
+    face.speaking(m.talking.then(|| palette::status_in(crate::discord::Status::Online, cx))).into_any_element()
 }
 
 // With avatars hidden, the ring wraps the name and the mute mark sits beside it.

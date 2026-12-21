@@ -77,7 +77,7 @@ impl Waffle {
         let items: Vec<ui::Tab> = tabs.iter().map(|t| ui::Tab::new(if *t == BrowseTab::Customize { "Customize" } else { "Browse Channels" })).collect();
         let selected = tabs.iter().position(|t| *t == tab).unwrap_or_default();
         let this = cx.entity().downgrade();
-        let strip = ui::ToggleGroup::new("channels-roles-tabs").items(&items).value(selected).on_value_change(move |i, _, cx| {
+        let strip = ui::Tabs::new("channels-roles-tabs").variant(ui::TabsVariant::Line).tabs(&items).value(selected).on_value_change(move |i, _, cx| {
             this.update(cx, |this, cx| {
                 this.join.browse.tab = tabs[i];
                 this.redraw(Column::Main, cx);

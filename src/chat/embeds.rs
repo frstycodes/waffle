@@ -393,7 +393,7 @@ pub(super) fn poll_result(poll: &crate::discord::PollResult, poll_message: Optio
                 ),
         )
         .when_some(target, |d, id| {
-            d.child(ui::Button::new(SharedString::from(format!("{key}-view-poll"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("View Poll").on_click(move |_, _, cx| {
+            d.child(ui::Button::new(SharedString::from(format!("{key}-view-poll"))).variant(ui::ButtonVariant::Secondary).child("View Poll").on_click(move |_, _, cx| {
                 cx.stop_propagation();
                 this.update(cx, |this, cx| this.jump_to(id.clone(), cx)).ok();
             }))
@@ -427,11 +427,11 @@ pub(super) fn poll_card(message: &Message, poll: &Poll, ctx: &RowContext, cx: &A
     };
     // lint-allow(raw-margin): pushes the buttons to the end of a wrapping footer, where flex_1 would take the footer's text space
     let actions = ui::row().items_stretch().ml_auto().gap_2().when(!pending && !closed, |d| match (voted, results) {
-        (true, _) => d.child(ui::Button::new(key("remove")).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).child("Remove Vote").on_click(act(Vec::new()))),
-        (false, true) => d.child(ui::Button::new(key("back")).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).child("Go back to vote").on_click(peek)),
+        (true, _) => d.child(ui::Button::new(key("remove")).variant(ui::ButtonVariant::Ghost).child("Remove Vote").on_click(act(Vec::new()))),
+        (false, true) => d.child(ui::Button::new(key("back")).variant(ui::ButtonVariant::Ghost).child("Go back to vote").on_click(peek)),
         (false, false) => d
-            .child(ui::Button::new(key("peek")).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).child("Show results").on_click(peek))
-            .child(ui::Button::new(key("vote")).size(ui::ButtonSize::Sm).disabled(picks.is_empty()).child("Vote").on_click(act(picks.clone()))),
+            .child(ui::Button::new(key("peek")).variant(ui::ButtonVariant::Ghost).child("Show results").on_click(peek))
+            .child(ui::Button::new(key("vote")).disabled(picks.is_empty()).child("Vote").on_click(act(picks.clone()))),
     });
     let card = ui::col()
         .w_full()

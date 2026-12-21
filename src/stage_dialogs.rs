@@ -11,7 +11,6 @@ use gpui_kit::{
 use crate::{
     Waffle,
     discord::{Guild, OnStage},
-    icons::Glyph,
     palette,
     stage::{NOTIFY_BY_DEFAULT_UP_TO, TOPIC_MAX},
     ui::{self},
@@ -123,7 +122,7 @@ impl Waffle {
             let value = self.dialog_input.read(cx).value();
             (value.trim().is_empty(), value.chars().count())
         };
-        let count = div().flex_none().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(format!("{length}/{TOPIC_MAX}"));
+        let count = div().flex_none().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(ui::FieldDescription::count(length, TOPIC_MAX));
         let focus = gpui_kit::Focusable::focus_handle(self.dialog_input.read(cx), cx);
         let topic = ui::Field::new("Stage Topic", cx).child(ui::Input::new("stage-topic-field", Input::new(&self.dialog_input).appearance(false), &focus).trailing(count));
         let head = ui::row()
@@ -136,7 +135,7 @@ impl Waffle {
                     .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(strong).child(title))
                     .child(div().text_size(ui::TEXT_SM).line_height(ui::LINE_SM).text_color(muted).child(subtitle)),
             )
-            .child(ui::Button::new("stage-topic-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_stage_topic(cx))));
+            .child(ui::Button::close("stage-topic-close").on_click(cx.listener(|this, _, _, cx| this.close_stage_topic(cx))));
         let notify = (!form.editing).then(|| {
             let detail: SharedString = format!("Everyone in {} gets a notification that the Stage started.", form.guild_name).into();
             let check = ui::Checkbox::new("stage-topic-notify-check").checked(if form.notify { ui::Check::On } else { ui::Check::Off });
@@ -147,10 +146,9 @@ impl Waffle {
                 cx.notify(); // lint-allow(global-notify): the topic dialog is an overlay, which only follows the app
             }))
         });
-        let actions = ui::row().items_stretch()
-            .gap_2()
-            .child(ui::Button::new("stage-topic-cancel").variant(ui::ButtonVariant::Secondary).flex_1().child("Cancel").on_click(cx.listener(|this, _, _, cx| this.close_stage_topic(cx))))
-            .child(ui::Button::new("stage-topic-submit").flex_1().child(submit).disabled(empty).on_click(cx.listener(|this, _, window, cx| this.submit_stage_topic(window, cx))));
+        let actions = ui::DialogFooter::new()
+            .child(ui::Button::new("stage-topic-cancel").variant(ui::ButtonVariant::Secondary).child("Cancel").on_click(cx.listener(|this, _, _, cx| this.close_stage_topic(cx))))
+            .child(ui::Button::new("stage-topic-submit").child(submit).disabled(empty).on_click(cx.listener(|this, _, window, cx| this.submit_stage_topic(window, cx))));
         let body = ui::DialogContent::new()
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
@@ -162,7 +160,7 @@ impl Waffle {
             .children(notify)
             .child(actions);
         let backdrop = div().id("stage-topic-backdrop").absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.close_stage_topic(cx)));
-        Some(ui::Dialog::modal(backdrop, ui::Dialog::new("stage-topic", 420., body, window, cx), cx))
+        Some(ui::Dialog::modal(backdrop, ui::Dialog::new("stage-topic", ui::DIALOG_SM, body, window, cx), cx))
     }
 }
 

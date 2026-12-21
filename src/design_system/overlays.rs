@@ -35,7 +35,7 @@ pub(super) fn popover_frames(cx: &App) -> Vec<Frame> {
         .items_start()
         .child(ui::PopoverContent::new(cx).w(px(MENU_WIDTH)).p_3().child("A surface: ringed and shadowed, content inset."))
         .child(ui::panel(cx).w_64().p_3().child("A static panel, no pointer"))
-        .child(div().w_80().child(ui::Popover::bar("po-bar", cx).child(div().flex_1().child("Unsaved changes")).child(ui::Button::new("po-save").size(ui::ButtonSize::Sm).child("Save"))));
+        .child(div().w_80().child(ui::Popover::bar("po-bar", cx).child(div().flex_1().child("Unsaved changes")).child(ui::Button::new("po-save").child("Save"))));
     vec![variant("Popover / Kind", "What floats takes a long soft drop and a hairline ring in place of a border; it occludes, so nothing behind it responds.", content, cx)]
 }
 
@@ -56,7 +56,7 @@ pub(super) fn toast_frames(cx: &App) -> Vec<Frame> {
         .gap_3()
         .child(ui::Sonner::toast("toast", Glyph::Checkmark, palette::positive_ink(cx), "Invite link copied", None, cx))
         .child(ui::Sonner::toast("toast-detail", Glyph::Checkmark, palette::positive_ink(cx), "Invite link copied", Some("It expires in 7 days.".into()), cx))
-        .child(ui::Sonner::toast_with("toast-action", Glyph::Checkmark, palette::positive_ink(cx), "Left Night Shift", None, Some(ui::Button::new("toast-undo").variant(ui::ButtonVariant::Link).size(ui::ButtonSize::Sm).child("Undo").into_any_element()), cx))
+        .child(ui::Sonner::toast_with("toast-action", Glyph::Checkmark, palette::positive_ink(cx), "Left Night Shift", None, Some(ui::Button::new("toast-undo").variant(ui::ButtonVariant::Link).child("Undo").into_any_element()), cx))
         .child(ui::Sonner::text("ds-toast-text", "Copied link", cx))
         .child(ui::Sonner::text("ds-toast-text-long", "Preparing iTerm2-3_5_14.zip for Waffle P2P. It posts once it's ready.", cx));
     vec![variant("Toast / Kind", "Rising in over 240ms from 8px lower, long text wrapping inside; an action only when the thing can be undone.", content, cx)]
@@ -66,10 +66,10 @@ pub(super) fn callout_frames(cx: &App) -> Vec<Frame> {
     let content = ui::col()
         .gap_2()
         .child(ui::Alert::new(Notice::Info, Glyph::InfoFill, "Slowmode is on", "You can send one message every 10 seconds.", cx))
-        .child(ui::Alert::new(Notice::Warning, Glyph::Warning, "Your connection is unstable", "Others may hear you cut out. Try a wired connection.", cx).child(ui::Button::new("cl-test").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).self_center().child("Run test")))
-        .child(ui::Alert::new(Notice::Danger, Glyph::XCircle, "Couldn't send 2 messages", "Waffle lost the connection. They're kept below.", cx).child(ui::Button::new("cl-retry").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).self_center().child("Retry all")))
+        .child(ui::Alert::new(Notice::Warning, Glyph::Warning, "Your connection is unstable", "Others may hear you cut out. Try a wired connection.", cx).child(ui::Button::new("cl-test").variant(ui::ButtonVariant::Secondary).self_center().child("Run test")))
+        .child(ui::Alert::new(Notice::Danger, Glyph::XCircle, "Couldn't send 2 messages", "Waffle lost the connection. They're kept below.", cx).child(ui::Button::new("cl-retry").variant(ui::ButtonVariant::Secondary).self_center().child("Retry all")))
         .child(ui::Alert::new(Notice::Success, Glyph::CheckCircle, "Two-factor is on", "Keep your backup codes somewhere safe.", cx))
-        .child(ui::Alert::new(Notice::Accent, Glyph::AtFill, "3 mentions while you were away", "The oldest is in #looking-for-group.", cx).child(ui::Button::new("cl-jump").size(ui::ButtonSize::Sm).self_center().child("Jump to first")));
+        .child(ui::Alert::new(Notice::Accent, Glyph::AtFill, "3 mentions while you were away", "The oldest is in #looking-for-group.", cx).child(ui::Button::new("cl-jump").self_center().child("Jump to first")));
     vec![variant("Callout / Notice", "Sits inside the view it's about; actions go under the text. Status is never colour alone: each has its own icon.", content, cx)]
 }
 
@@ -77,9 +77,9 @@ pub(super) fn strip_frames(cx: &App) -> Vec<Frame> {
     let strip = |fill: ui::StripFill, g: Glyph, text: &'static str| ui::Alert::strip(fill, cx).child(Icon::new(g).size(ui::ICON_LG).text_color(palette::muted(cx))).child(div().flex_1().child(text));
     let content = ui::col()
         .gap_2()
-        .child(strip(ui::StripFill::Raised, Glyph::Megaphone, "Follow to get this channel's updates.").child(ui::Button::new("ds-strip-follow").size(ui::ButtonSize::Sm).child("Follow")))
+        .child(strip(ui::StripFill::Raised, Glyph::Megaphone, "Follow to get this channel's updates.").child(ui::Button::new("ds-strip-follow").child("Follow")))
         .child(strip(ui::StripFill::Selected, Glyph::Megaphone, "Share with your followers!"))
-        .child(strip(ui::StripFill::Accent, Glyph::CheckCircle, "Next: Say hi").child(ui::Button::new("ds-strip-go").size(ui::ButtonSize::Sm).child("Go")));
+        .child(strip(ui::StripFill::Accent, Glyph::CheckCircle, "Next: Say hi").child(ui::Button::new("ds-strip-go").child("Go")));
     vec![variant("Strip / Fill", "A compact notice of one line with its action at the end.", content, cx)]
 }
 

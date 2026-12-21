@@ -64,6 +64,10 @@ fn f() -> Div {
     assert counts(button)["custom-button"] == 1
     # Children are their own elements: a plain child doesn't make its parent anything.
     assert "custom-button" not in counts("div().child(div().on_click(go)).hover(|s| s).squircle(R)")
+    # A click target with no Tab stop is unreachable by keyboard; one that is a Tab stop isn't.
+    assert counts('ui::row().id("r").on_click(go)')["unreachable-click"] == 1
+    assert "unreachable-click" not in counts('div().id("r").tab_index(0).on_click(go)')
+    assert "unreachable-click" not in counts('ui::Button::new("b").on_click(go)')
     # Rows and columns: a raw flex div, not ui::row().
     assert counts("div().flex().items_center().gap_2()") == {"raw-row": 1}
     assert counts("div().flex().flex_col().gap_2()") == {"raw-col": 1}
@@ -77,9 +81,12 @@ fn f() -> Div {
     assert counts("// lint-allow(custom-surface): the stage needs its own ring colour" + card) == {ui_lint.NO_REFERENCE: 1}
     assert counts("// lint-allow(custom-surface): ui::not_a_thing lacks the stage ring" + card) == {ui_lint.NO_REFERENCE: 1}
     # A list that scrolls but builds every row is reported; one that says how big it can get is let off.
-    rows = "\nlet list = div().id(\"l\").overflow_y_scroll().children(items.iter().map(row));"
+    rows = "\nlet list = div().id(\"l\").track_scroll(&handle).children(items.iter().map(row));"
     assert counts(rows) == {"unvirtualized-list": 1}
     assert counts("// lint-allow(unvirtualized-list): a server's roles, a few dozen at most" + rows) == {}
+    # A raw scroll box is reported; ui::ScrollArea is the way to scroll.
+    assert counts("\nlet box_ = div().id(\"b\").overflow_y_scroll().child(body);") == {"raw-scroll": 1}
+    assert counts("\nlet list = ui::ScrollArea::fading(\"l\", ui::col().children(rows), fill);") == {}
     assert counts("// lint-allow(unvirtualized-list): rows are cheap to draw here" + rows) == {ui_lint.NO_BOUND: 1}
     # A function named like a component builds it from one; a domain wrapper over a ui:: component is fine.
     assert counts("fn stage_button(cx: &App) -> Stateful<Div> { div().id(\"b\") }") == {"custom-component": 1}

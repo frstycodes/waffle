@@ -168,6 +168,17 @@ impl Dialog {
     }
 }
 
+/// A dialog's actions: at the end of the row, Cancel before the action, each at its own width.
+// Keywords: dialogfooter, dialog actions, modal buttons, cancel confirm row, footer, shadcn
+pub struct DialogFooter;
+
+impl DialogFooter {
+    /// A dialog's actions: at the end of the row, Cancel before the action, each at its own width.
+    pub fn new() -> Div {
+        super::row().items_stretch().justify_end().gap_2()
+    }
+}
+
 /// A dialog's usual body: 24px in, sections 16px apart.
 // Keywords: dialogcontent, shadcn
 pub struct DialogContent;

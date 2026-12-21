@@ -392,7 +392,7 @@ impl Waffle {
             .pb_3()
             .child(icon)
             .child(ui::col().min_h_0().flex_1().line_height(ui::LINE_DETAIL).child(ui::line(name).font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx))).child(ui::line("Server settings").text_size(ui::TEXT_XS).text_color(palette::muted(cx))));
-        let search = ui::InputGroup::search("ss-search", &view.search, cx).into_any_element();
+        let search = ui::InputGroup::search("ss-search", &view.search, cx).on_sidebar().into_any_element();
         let query = view.search.read(cx).value().to_string();
         let mut out = vec![head.into_any_element(), div().pb_2().child(search).into_any_element()];
         if !query.trim().is_empty() {
@@ -559,7 +559,7 @@ impl Waffle {
         let vanity = match (&info.vanity, vanity_open) {
             (Some(code), true) => {
                 let link = format!("https://discord.gg/{code}");
-                vanity.child(ui::Button::new("ss-vanity-copy").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Copy link").on_click(cx.listener(move |this, _, _, cx| this.copy_text(link.clone(), cx))))
+                vanity.child(ui::Button::new("ss-vanity-copy").variant(ui::ButtonVariant::Secondary).child("Copy link").on_click(cx.listener(move |this, _, _, cx| this.copy_text(link.clone(), cx))))
             }
             _ => vanity,
         };
@@ -718,7 +718,7 @@ impl Waffle {
     // The last reversible change on this page, with its Undo.
     fn undo_bar(&self, page: Page, cx: &mut Context<Self>) -> Option<AnyElement> {
         let undo = self.server_settings.as_ref()?.undo.clone().filter(|u| u.page == page)?;
-        let button = ui::Button::new("ss-undo").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Undo").on_click(cx.listener(move |this, _, _, cx| {
+        let button = ui::Button::new("ss-undo").variant(ui::ButtonVariant::Secondary).child("Undo").on_click(cx.listener(move |this, _, _, cx| {
             if let Some(view) = &mut this.server_settings {
                 view.undo = None;
             }
@@ -778,8 +778,8 @@ impl ImageField {
 
 #[allow(clippy::too_many_arguments)]
 fn image_row(id: &'static str, title: &'static str, detail: &'static str, has: bool, open: bool, field: ImageField, line: bool, cx: &mut Context<Waffle>) -> gpui_kit::Stateful<Div> {
-    let upload = ui::Button::new(SharedString::from(format!("{id}-upload"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).disabled(!open).child(Icon::new(Glyph::Upload).size(ui::ICON_MD)).child(if has { "Change" } else { "Upload" }).on_click(cx.listener(move |this, _, _, cx| this.pick_image(field, cx)));
-    let remove = has.then(|| ui::Button::new(SharedString::from(format!("{id}-remove"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).child("Remove").on_click(cx.listener(move |this, _, _, cx| this.edit_server_draft(cx, |d| *field.slot(d) = None))));
+    let upload = ui::Button::new(SharedString::from(format!("{id}-upload"))).variant(ui::ButtonVariant::Secondary).disabled(!open).child(Icon::new(Glyph::Upload).size(ui::ICON_MD)).child(if has { "Change" } else { "Upload" }).on_click(cx.listener(move |this, _, _, cx| this.pick_image(field, cx)));
+    let remove = has.then(|| ui::Button::new(SharedString::from(format!("{id}-remove"))).variant(ui::ButtonVariant::Ghost).child("Remove").on_click(cx.listener(move |this, _, _, cx| this.edit_server_draft(cx, |d| *field.slot(d) = None))));
     ui::Item::setting(id, line, cx).child(ui::settings_text(title, Some(detail), cx)).child(ui::row().items_stretch().gap_2().flex_none().child(upload).children(remove))
 }
 
@@ -836,13 +836,13 @@ pub fn loading_rows() -> AnyElement {
 }
 
 pub fn failed(title: &'static str, error: &str, cx: &App) -> AnyElement {
-    ui::Alert::new(Notice::Danger, Glyph::WarningCircle, title, error.to_owned(), cx).into_any_element()
+    ui::Alert::load_failed(title, error.to_owned(), cx).into_any_element()
 }
 
 // A row that sends the member to Discord for what a user client can't do through the API.
 pub fn link_out(id: &'static str, title: &'static str, detail: &'static str, url: impl Into<String>, cx: &mut Context<Waffle>) -> AnyElement {
     let url = url.into();
-    let open = ui::Button::new(SharedString::from(format!("{id}-open"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Open Discord").child(Icon::new(Glyph::Open).size(ui::ICON_SM)).on_click(move |_, _, cx| cx.open_url(&url));
+    let open = ui::Button::new(SharedString::from(format!("{id}-open"))).variant(ui::ButtonVariant::Secondary).child("Open Discord").child(Icon::new(Glyph::Open).size(ui::ICON_SM)).on_click(move |_, _, cx| cx.open_url(&url));
     ui::Card::new(cx).child(ui::Item::setting(id, false, cx).child(ui::settings_text(title, Some(detail), cx)).child(open)).into_any_element()
 }
 

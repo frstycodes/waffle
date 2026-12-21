@@ -109,7 +109,7 @@ impl Waffle {
                 None => empty_state("empty", Mood::Happy, "No messages yet", "Be the first to say something.", cx),
             },
             Some(Feed { loaded: true, .. }) => self.render_messages(top, cx).into_any_element(),
-            Some(Feed { error: Some(error), .. }) => empty_state("failed", crate::illustration::Illustration::LoadFailed, "Couldn't load messages", error.clone(), cx),
+            Some(Feed { error: Some(error), .. }) => self.feed_failed(error.clone(), cx),
             _ => skeleton(cx),
         };
         let gate = self.composer_gate(&channel, window, cx);

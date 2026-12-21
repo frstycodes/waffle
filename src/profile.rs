@@ -53,7 +53,6 @@ pub(crate) use popovers::{CardPop, Source};
 pub(crate) const WIDTH: f32 = 300.;
 const BORDER: f32 = 2.;
 pub(crate) const AVATAR: f32 = 80.;
-pub(crate) const AVATAR_RING: f32 = 6.;
 // Only picks which corner the card rises from; `anchored` places it by its measured size.
 const ESTIMATED_HEIGHT: f32 = 560.;
 const MAX_GAMES: usize = 3;
@@ -283,6 +282,7 @@ impl Waffle {
         let y = f32::from(card.at.y).clamp(top, (f32::from(viewport.height) - ESTIMATED_HEIGHT - 8.).max(top));
         let max_height = f32::from(viewport.height) - top - 8.;
         let is_me = self.me.as_ref().is_some_and(|me| me.id == card.user.id);
+        // lint-allow(raw-scroll): the popout's fill is the person's two-colour profile gradient; ui::ScrollArea::fading fades into one flat fill
         let body = self.popout_sections(card, &profile, ink, cx).id("profile-body").min_h_0().overflow_y_scroll();
         let (outer, inner) = themed_card(ink, max_height, cx);
         let footer = match is_me {
@@ -373,7 +373,7 @@ impl Waffle {
         let more = cut.then(|| {
             ui::Button::new("profile-full-bio").variant(ui::ButtonVariant::Ghost)
                 .scope(ui::ButtonScope::Themed { rest: ink.tile, hover: ink.strong.opacity(0.16), ink: ink.text, ink_hover: ink.strong })
-                .size(ui::ButtonSize::Sm)
+                
                 .text_size(ui::TEXT_XS)
                 .child("View Full Bio")
                 .on_click(cx.listener(move |this, _, _, cx| this.view_full_profile(&user, FullTab::Activity, cx)))
@@ -475,7 +475,7 @@ impl Waffle {
             .child(banner)
             .when(!is_me, |h| h.child(self.banner_actions(card, cx)))
             // lint-allow(raw-margin): the avatar row pulls up over the banner's foot, which padding can't do.
-            .child(ui::row().px(px(CARD_INSET - AVATAR_RING)).mt(px(-(AVATAR / 2. + AVATAR_RING))).mb_2().child(self.profile_face(card, AVATAR, hovered, ink, cx)))
+            .child(ui::row().px(px(CARD_INSET - ui::avatar_ring(AVATAR))).mt(px(-(AVATAR / 2. + ui::avatar_ring(AVATAR)))).mb_2().child(self.profile_face(card, AVATAR, hovered, ink, cx)))
             .children(card_toast(card, banner_height, cx))
             .children(self.status_bubble_for(card, ink, cx).map(|bubble| bubble.absolute().top(px(banner_height + BUBBLE_DROP)).left(px(kind.bubble_left())).right_3()))
     }
@@ -493,7 +493,7 @@ impl Waffle {
         }
         .morph(format!("profile-presence-{}", user.id));
         let target = user.clone();
-        let face = div().id("profile-avatar").p(px(AVATAR_RING)).rounded_full().bg(ink.top).cursor_pointer().child(face).on_click(cx.listener(move |this, _, _, cx| {
+        let face = div().id("profile-avatar").p(px(ui::avatar_ring(size))).rounded_full().bg(ink.top).cursor_pointer().child(face).on_click(cx.listener(move |this, _, _, cx| {
             match this.profile_card.as_mut().filter(|c| c.user.id == target.id && c.full.is_some()) {
                 Some(card) => card.avatar_full = true,
                 None => return this.view_full_profile(&target, FullTab::Activity, cx),

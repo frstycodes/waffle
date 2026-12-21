@@ -574,10 +574,10 @@ impl Waffle {
         };
         let has_avatar = self.me.as_ref().is_some_and(|m| !m.avatar.contains("/embed/avatars/"));
         let removable = editor.avatar != AvatarChoice::Removed && (has_avatar || editor.avatar != AvatarChoice::Current);
-        let change = ui::Button::new("pf-avatar-change").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child(Icon::new(Glyph::Upload).size(ui::ICON_MD)).child("Change avatar").on_click(cx.listener(|this, _, _, cx| {
+        let change = ui::Button::new("pf-avatar-change").variant(ui::ButtonVariant::Secondary).child(Icon::new(Glyph::Upload).size(ui::ICON_MD)).child("Change avatar").on_click(cx.listener(|this, _, _, cx| {
             this.prompt_profile_image(cx, |this, path, data, cx| this.edit_profile(cx, |e| e.avatar = AvatarChoice::Upload { path, data }));
         }));
-        let remove = ui::Button::new("pf-avatar-remove").variant(ui::ButtonVariant::Link).size(ui::ButtonSize::Sm).disabled(!removable).child("Remove avatar").on_click(cx.listener(|this, _, _, cx| this.edit_profile(cx, |e| e.avatar = AvatarChoice::Removed)));
+        let remove = ui::Button::new("pf-avatar-remove").variant(ui::ButtonVariant::Link).disabled(!removable).child("Remove avatar").on_click(cx.listener(|this, _, _, cx| this.edit_profile(cx, |e| e.avatar = AvatarChoice::Removed)));
         ui::Item::setting("pf-avatar", false, cx).child(face).child(div().flex_1()).child(change).child(remove)
     }
 
@@ -751,7 +751,7 @@ impl Waffle {
     pub(super) fn profiles_undo(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let editor = self.profile_editor_ref()?;
         let removal = editor.removing.as_ref()?;
-        let undo = ui::Button::new("pf-undo").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Undo").on_click(cx.listener(|this, _, _, cx| this.undo_avatar_removal(cx)));
+        let undo = ui::Button::new("pf-undo").variant(ui::ButtonVariant::Secondary).child("Undo").on_click(cx.listener(|this, _, _, cx| this.undo_avatar_removal(cx)));
         let toast = ui::Sonner::toast_with(SharedString::from(format!("pf-undo-{}", removal.avatar.id)), Glyph::Trash, palette::muted(cx), "Avatar removed", None, Some(undo.into_any_element()), cx);
         let bar_shows = !editor.changes(cx).is_empty() || editor.saving;
         let surface = div().id("pf-undo-toast").occlude().w(px(UNDO_WIDTH)).child(toast);
@@ -805,11 +805,11 @@ fn text_input(id: &'static str, state: &Entity<InputState>, cx: &App) -> impl In
 // Help under a field with its count, which turns red only at the limit.
 fn count_hint(text: impl Into<SharedString>, count: usize, max: usize, cx: &App) -> Div {
     let ink = if count >= max { palette::danger_ink(cx) } else { palette::faint(cx) };
-    ui::row().items_stretch().justify_between().gap_2().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(text.into()).child(div().flex_none().text_color(ink).child(format!("{count}/{max}")))
+    ui::row().items_stretch().justify_between().gap_2().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(text.into()).child(div().flex_none().text_color(ink).child(ui::FieldDescription::count(count, max)))
 }
 
 fn nitro_row(id: &'static str, title: &'static str, caption: &'static str, cx: &mut Context<Waffle>) -> Stateful<Div> {
-    let open = ui::Button::new(SharedString::from(format!("{id}-open"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child(Icon::new(Glyph::Open).size(ui::ICON_MD)).child("Set on Discord").on_click(|_, _, cx| cx.open_url(DISCORD));
+    let open = ui::Button::new(SharedString::from(format!("{id}-open"))).variant(ui::ButtonVariant::Secondary).child(Icon::new(Glyph::Open).size(ui::ICON_MD)).child("Set on Discord").on_click(|_, _, cx| cx.open_url(DISCORD));
     ui::Item::setting(id, false, cx).child(div().flex_none().text_color(palette::muted(cx)).child(Icon::new(Glyph::Gem).size(ui::ICON_XL))).child(ui::settings_text(title, Some(caption), cx)).child(open)
 }
 

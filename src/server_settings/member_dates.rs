@@ -249,7 +249,7 @@ impl Waffle {
                 ui::Field::new(label, cx).px_2p5().child(ui::Input::new(SharedString::from(format!("ss-date-{key}-{id}")), Input::new(state).appearance(false), &focus)).into_any_element()
             };
             let back = ui::DropdownMenuItem::new(SharedString::from(format!("ss-date-{key}-back")), cx).child(Icon::new(Glyph::ChevronLeft).size(ui::ICON_MD)).child("Custom range").on_click(cx.listener(move |this, _, _, cx| this.toggle_custom_range(column, false, cx)));
-            let apply = ui::Button::new(SharedString::from(format!("ss-date-{key}-apply"))).size(ui::ButtonSize::Sm).child("Apply").on_click(cx.listener(move |this, _, _, cx| this.apply_custom_range(column, cx)));
+            let apply = ui::Button::new(SharedString::from(format!("ss-date-{key}-apply"))).child("Apply").on_click(cx.listener(move |this, _, _, cx| this.apply_custom_range(column, cx)));
             let error = menu.error.clone().map(|e| ui::FieldError::new(e, cx).px_2p5().into_any_element());
             return [back.into_any_element(), field("after", "After date", &menu.after, cx), field("before", "Before date", &menu.before, cx)]
                 .into_iter()

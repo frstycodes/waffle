@@ -263,7 +263,7 @@ impl Waffle {
         self.activities.closed = None;
         if let Some(why) = self.activities_blocked(&place) {
             if !place.voice {
-                return self.show_toast(format!("Couldn't start {}: {why}.", self.app_name(&app_id)), cx);
+                return self.show_failure(format!("Couldn't start {}: {why}.", self.app_name(&app_id)), cx);
             }
             self.call_focus = Some(activity_key(&app_id));
             return self.fail_activity(&app_id, format!("{why}."), cx);

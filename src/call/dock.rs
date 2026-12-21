@@ -230,7 +230,7 @@ impl Waffle {
         let testing = self.mic_test.is_some();
         let level = ((if testing { self.mic_level } else { call.level.0 }) + 100.) / 100.;
         let test = ui::Button::new("noise-mic-test").variant(ui::ButtonVariant::Secondary)
-            .size(ui::ButtonSize::Sm)
+            
             .flex_none()
             .child(if testing { "Stop" } else { "Test" })
             .on_click(cx.listener(|this, _, _, cx| this.toggle_mic_test(cx)));

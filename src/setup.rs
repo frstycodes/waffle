@@ -175,7 +175,7 @@ impl Render for Setup {
                 .bg(palette::surface(Level::Page, cx))
                 .items_center()
                 // lint-allow(titlebar-clearance): the setup window opens with titlebar: None, so no caption buttons or traffic lights share its top; its own close button ends this row.
-                .child(ui::row().id("setup-drag").w_full().justify_end().window_control_area(WindowControlArea::Drag).child(ui::Button::new("setup-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(|_, _, cx| cx.quit())))
+                .child(ui::row().id("setup-drag").w_full().justify_end().window_control_area(WindowControlArea::Drag).child(ui::Button::close("setup-close").on_click(|_, _, cx| cx.quit())))
                 .child(img(Illustration::InstallerWaffle.path()).size(px(ART)).flex_none().opacity(if failed { 0.45 } else { 1. }))
                 .child(
                     ui::col()
