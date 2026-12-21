@@ -34,7 +34,9 @@ pub fn source(source: &str) -> String {
             }
         }
         let body = &source[body_start + 1..body_end];
-        let premultiplied = name == "path_sprite_fragment";
+        // Waffle patch: quads, shadows and images now hand back premultiplied colour too (`blend_out`), so the
+        // clip scales their colour with their alpha, or an additive one's light would pass the clip.
+        let premultiplied = matches!(name, "path_sprite_fragment" | "quad_fragment" | "shadow_fragment" | "polychrome_sprite_fragment");
         let body = mask_returns(body, premultiplied);
         source.replace_range(body_start + 1..body_end, &body);
         source.insert_str(signature_end, ", constant FastRoundedClip *fast_clip_shapes [[buffer(28)]], constant uint &fast_clip_enabled [[buffer(29)]]");

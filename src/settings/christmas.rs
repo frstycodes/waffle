@@ -1,5 +1,5 @@
 // Appearance's Christmas section: Waffle's winter edition and its sounds.
-use gpui_kit::{Context, ParentElement, Window};
+use gpui_kit::{Context, ParentElement, Window, prelude::*};
 
 use super::{Section, SwitchRow};
 use crate::{Waffle, ui};
@@ -22,7 +22,13 @@ impl Waffle {
             enabled: true,
             field: |p| &mut p.winter_sounds,
         };
-        let card = ui::Card::new(cx).child(self.switch_row(look, true, window, cx)).child(self.switch_row(sounds, false, window, cx));
+        let play = ui::Button::new("winter-intro-play")
+            .variant(ui::ButtonVariant::Secondary)
+            .child("Play")
+            .disabled(!crate::winter::active())
+            .on_click(cx.listener(|this, _, _, cx| this.play_winter_intro(cx)));
+        let replay = ui::Item::setting("winter-intro", false, cx).child(ui::settings_text("Snow again", Some("Replay the welcome that opened the winter edition"), cx)).child(play);
+        let card = ui::Card::new(cx).child(self.switch_row(look, true, window, cx)).child(self.switch_row(sounds, true, window, cx)).child(replay);
         let caption = "Both come out from 1 December to 6 January, and the reindeer holds still while Waffle isn't the window in front. Push to talk keeps its usual sound.";
         Section::keyed("Christmas", ui::settings_group("Christmas", cx).child(card).child(ui::settings_caption(caption, cx)))
     }

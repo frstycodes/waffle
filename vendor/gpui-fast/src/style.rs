@@ -302,6 +302,12 @@ pub struct Style {
     /// The opacity of this element
     pub opacity: Option<f32>,
 
+    /// Waffle patch: a Gaussian blur over this element and its children, as its sigma.
+    pub blur: Option<Pixels>,
+
+    /// Waffle patch: whether this element and its children add their light to what's under them.
+    pub additive: Option<bool>,
+
     /// The grid columns of this element
     /// Roughly equivalent to the Tailwind `grid-cols-<number>`
     pub grid_cols: Option<GridTemplate>,
@@ -897,6 +903,8 @@ impl Default for Style {
             text: TextStyleRefinement::default(),
             mouse_cursor: None,
             opacity: None,
+            blur: None,
+            additive: None,
             grid_rows: None,
             grid_cols: None,
             grid_location: None,

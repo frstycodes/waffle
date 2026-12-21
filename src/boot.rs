@@ -309,6 +309,8 @@ impl Waffle {
             voice_start: HashMap::new(),
             voice_status: HashMap::new(),
             voice_status_dialog: None,
+            whats_new: None,
+            winter_intro: None,
             channel_info_requested: HashSet::new(),
             avatar_colors: HashMap::new(),
             pins: None,
@@ -448,7 +450,7 @@ impl Waffle {
     // Servers are in: say so, then open Waffle a beat later so the step registers.
     pub(crate) fn splash_ready(&mut self, cx: &mut Context<Self>) {
         if self.splash.is_none() {
-            return;
+            return self.greet(cx);
         }
         self.splash_stage(1, "Loading your servers…", cx);
         cx.spawn(async move |this, cx| {
@@ -464,6 +466,7 @@ impl Waffle {
     // (a window can't be shown from inside its own update).
     pub(crate) fn finish_splash(&mut self, cx: &mut Context<Self>) {
         let Some(splash) = self.splash.take() else { return };
+        self.greet(cx);
         let main = self.main_window;
         cx.defer(move |cx| {
             splash.update(cx, |_, window, _| window.remove_window()).ok();

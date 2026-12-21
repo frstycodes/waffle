@@ -6,6 +6,8 @@ use gpui::{
     AtlasTextureId, Background, Bounds, ContentMask, DevicePixels, PaintSurface, Path, Point,
     PrimitiveBatch, ScaledPixels, Scene, Size, point, size,
 };
+// Waffle patch: the pass over a finished frame.
+use gpui::{EdgeField, PostEffect};
 #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
 use image::RgbaImage;
 use objc2::{Message, rc::Retained, runtime::ProtocolObject};
@@ -153,6 +155,9 @@ pub struct MetalRenderer {
     monochrome_sprites_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     pub(crate) polychrome_sprites_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     surfaces_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    // Waffle patch: the pass over a finished frame (`PostEffect`), and the frame it reads, drawn there first.
+    post_effect_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    post_effect_snapshot: Option<Retained<ProtocolObject<dyn MTLTexture>>>,
     pub(crate) unit_vertices: Retained<ProtocolObject<dyn MTLBuffer>>,
     pub(crate) instance_buffer_pool: Arc<Mutex<InstanceBufferPool>>,
     pub(crate) sprite_atlas: Arc<MetalAtlas>,
@@ -381,6 +386,7 @@ impl MetalRenderer {
             "shadow_vertex",
             "shadow_fragment",
             MTLPixelFormat::BGRA8Unorm,
+            true,
         )?;
         let quads_pipeline_state = build_pipeline_state(
             &device,
@@ -389,6 +395,7 @@ impl MetalRenderer {
             "quad_vertex",
             "quad_fragment",
             MTLPixelFormat::BGRA8Unorm,
+            true,
         )?;
         let underlines_pipeline_state = build_pipeline_state(
             &device,
@@ -397,6 +404,7 @@ impl MetalRenderer {
             "underline_vertex",
             "underline_fragment",
             MTLPixelFormat::BGRA8Unorm,
+            false,
         )?;
         let monochrome_sprites_pipeline_state = build_pipeline_state(
             &device,
@@ -405,6 +413,7 @@ impl MetalRenderer {
             "monochrome_sprite_vertex",
             "monochrome_sprite_fragment",
             MTLPixelFormat::BGRA8Unorm,
+            false,
         )?;
         let polychrome_sprites_pipeline_state = build_pipeline_state(
             &device,
@@ -413,6 +422,7 @@ impl MetalRenderer {
             "polychrome_sprite_vertex",
             "polychrome_sprite_fragment",
             MTLPixelFormat::BGRA8Unorm,
+            true,
         )?;
         let surfaces_pipeline_state = build_pipeline_state(
             &device,
@@ -421,6 +431,16 @@ impl MetalRenderer {
             "surface_vertex",
             "surface_fragment",
             MTLPixelFormat::BGRA8Unorm,
+            false,
+        )?;
+        let post_effect_pipeline_state = build_pipeline_state(
+            &device,
+            &library,
+            "post_effect",
+            "post_effect_vertex",
+            "post_effect_fragment",
+            MTLPixelFormat::BGRA8Unorm,
+            true,
         )?;
 
         let command_queue = crate::fast::dynamic_textures::command_queue(&device)?;
@@ -461,6 +481,8 @@ impl MetalRenderer {
             monochrome_sprites_pipeline_state,
             polychrome_sprites_pipeline_state,
             surfaces_pipeline_state,
+            post_effect_pipeline_state,
+            post_effect_snapshot: None,
             unit_vertices,
             instance_buffer_pool,
             sprite_atlas,
@@ -749,14 +771,22 @@ impl MetalRenderer {
             )
         })?;
         let mut surface_textures = Vec::new();
+        // Waffle patch: with a post effect, the frame draws into a snapshot the effect then reads.
+        let snapshot = match &scene.post_effect {
+            Some(_) => Some(self.post_effect_snapshot(viewport_size)?),
+            None => None,
+        };
         let command_buffer = self.draw_primitives_to_texture(
             scene,
             &instance_bindings,
             &mut writer,
-            texture,
+            snapshot.as_deref().unwrap_or(texture),
             viewport_size,
             &mut surface_textures,
         )?;
+        if let (Some(effect), Some(snapshot)) = (&scene.post_effect, &snapshot) {
+            self.draw_post_effect(effect, snapshot, &command_buffer, texture, viewport_size)?;
+        }
 
         let instance_buffer_pool = self.instance_buffer_pool.clone();
         let frame_resources = Cell::new(Some((writer.finish(), surface_textures)));
@@ -774,6 +804,62 @@ impl MetalRenderer {
         }
 
         Ok(command_buffer)
+    }
+
+    /// Waffle patch: the texture a frame with a post effect draws into, kept while its size holds.
+    fn post_effect_snapshot(
+        &mut self,
+        size: Size<DevicePixels>,
+    ) -> Result<Retained<ProtocolObject<dyn MTLTexture>>> {
+        if let Some(texture) = self.post_effect_snapshot.as_ref().filter(|texture| {
+            texture.width() == size.width.0 as usize && texture.height() == size.height.0 as usize
+        }) {
+            return Ok(texture.clone());
+        }
+        let descriptor = MTLTextureDescriptor::new();
+        // SAFETY: The frame's size is positive here, and this describes a 2D texture.
+        unsafe {
+            descriptor.setWidth(size.width.0.max(1) as usize);
+            descriptor.setHeight(size.height.0.max(1) as usize);
+        }
+        descriptor.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
+        descriptor.setStorageMode(MTLStorageMode::Private);
+        descriptor.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
+        let texture = self
+            .device
+            .newTextureWithDescriptor(&descriptor)
+            .context("allocating post effect snapshot")?;
+        self.post_effect_snapshot = Some(texture.clone());
+        Ok(texture)
+    }
+
+    /// Waffle patch: draws `effect` over the whole of `texture`, reading the frame from `snapshot`.
+    fn draw_post_effect(
+        &self,
+        effect: &PostEffect,
+        snapshot: &ProtocolObject<dyn MTLTexture>,
+        command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
+        texture: &ProtocolObject<dyn MTLTexture>,
+        viewport_size: Size<DevicePixels>,
+    ) -> Result<()> {
+        let uniforms = PostEffectUniforms::new(effect, viewport_size);
+        let alpha = if self.opaque { 1. } else { 0. };
+        let clear = MTLClearColor { red: 0., green: 0., blue: 0., alpha };
+        let encoder = new_command_encoder_for_texture(command_buffer, texture, viewport_size, Some(clear))?;
+        encoder.setRenderPipelineState(&self.post_effect_pipeline_state);
+        // SAFETY: The snapshot and the uniforms' bytes are bound to the slots the post effect shader reads,
+        // and the uniforms are a live repr(C) value matching `PostEffectUniforms` in shaders.metal.
+        unsafe {
+            encoder.setFragmentTexture_atIndex(Some(snapshot), 0);
+            encoder.setFragmentBytes_length_atIndex(
+                ptr::NonNull::from(&uniforms).cast(),
+                mem::size_of_val(&uniforms),
+                0,
+            );
+            encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, 3);
+        }
+        encoder.endEncoding();
+        Ok(())
     }
 
     /// Renders the scene to a texture and returns the pixel data as an RGBA image.
@@ -1660,6 +1746,9 @@ fn build_pipeline_state(
     vertex_fn_name: &str,
     fragment_fn_name: &str,
     pixel_format: MTLPixelFormat,
+    // Waffle patch: the fragment hands back premultiplied colour (`blend_out` in shaders.metal), so one pipeline
+    // draws both over (alpha as usual) and additive (alpha 0) primitives.
+    premultiplied: bool,
 ) -> Result<Retained<ProtocolObject<dyn MTLRenderPipelineState>>> {
     let vertex_fn = library
         .newFunctionWithName(&NSString::from_str(vertex_fn_name))
@@ -1678,7 +1767,7 @@ fn build_pipeline_state(
     color_attachment.setBlendingEnabled(true);
     color_attachment.setRgbBlendOperation(MTLBlendOperation::Add);
     color_attachment.setAlphaBlendOperation(MTLBlendOperation::Add);
-    color_attachment.setSourceRGBBlendFactor(MTLBlendFactor::SourceAlpha);
+    color_attachment.setSourceRGBBlendFactor(if premultiplied { MTLBlendFactor::One } else { MTLBlendFactor::SourceAlpha });
     color_attachment.setSourceAlphaBlendFactor(MTLBlendFactor::One);
     color_attachment.setDestinationRGBBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
     color_attachment.setDestinationAlphaBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
@@ -2244,4 +2333,70 @@ mod tests {
         assert_eq!(command_buffer.status(), MTLCommandBufferStatus::Completed);
         assert_eq!(read_texture_to_image(&target_texture).unwrap(), image);
     }
+}
+
+/// Waffle patch: a [`PostEffect`] as the post effect shader reads it; mirrors `PostEffectUniforms` in
+/// shaders.metal, every row a float4.
+#[repr(C)]
+#[derive(Default)]
+struct PostEffectUniforms {
+    // width, height, corner radius, level (0 = no edge light)
+    viewport: [f32; 4],
+    // origin x, origin y, time, amplitude (0 = no ripple)
+    ripple: [f32; 4],
+    // frequency, decay, speed, light
+    ripple_shape: [f32; 4],
+    // line, line blur, glow, glow blur
+    rim_bands: [f32; 4],
+    // bloom, bloom blur, wash, wash blur
+    pool_bands: [f32; 4],
+    // bloom opacity, wash opacity, rim turn, pools turn
+    mix: [f32; 4],
+    // origin x, origin y, radius, softness (radius < 0 = everywhere)
+    reveal: [f32; 4],
+    // rim stops, pool stops
+    counts: [f32; 4],
+    rim_colors: [[f32; 4]; EdgeField::MAX_STOPS],
+    rim_at: [f32; EdgeField::MAX_STOPS],
+    pool_colors: [[f32; 4]; EdgeField::MAX_STOPS],
+    pool_at: [f32; EdgeField::MAX_STOPS],
+}
+
+impl PostEffectUniforms {
+    fn new(effect: &PostEffect, viewport_size: Size<DevicePixels>) -> Self {
+        let mut uniforms = Self {
+            viewport: [viewport_size.width.0 as f32, viewport_size.height.0 as f32, 0., 0.],
+            reveal: [0., 0., -1., 1.],
+            ..Self::default()
+        };
+        if let Some(ripple) = &effect.ripple {
+            uniforms.ripple = [ripple.origin.x.0, ripple.origin.y.0, ripple.time, ripple.amplitude];
+            uniforms.ripple_shape = [ripple.frequency, ripple.decay, ripple.speed.max(1.), ripple.light];
+        }
+        if let Some(light) = &effect.edge_light {
+            uniforms.viewport[2] = light.corner_radius;
+            uniforms.viewport[3] = light.level;
+            uniforms.rim_bands = [light.line, light.line_blur, light.glow, light.glow_blur];
+            uniforms.pool_bands = [light.bloom, light.bloom_blur, light.wash, light.wash_blur];
+            uniforms.mix = [light.bloom_opacity, light.wash_opacity, light.rim.turn, light.pools.turn];
+            if let Some(reveal) = &light.reveal {
+                uniforms.reveal = [reveal.origin.x.0, reveal.origin.y.0, reveal.radius, reveal.softness.max(1.)];
+            }
+            let rim = fill_field(&light.rim, &mut uniforms.rim_colors, &mut uniforms.rim_at);
+            let pools = fill_field(&light.pools, &mut uniforms.pool_colors, &mut uniforms.pool_at);
+            uniforms.counts = [rim as f32, pools as f32, 0., 0.];
+        }
+        uniforms
+    }
+}
+
+// Waffle patch: a field's stops into the uniforms' rows, straight RGB with the strength in alpha; how many fit.
+fn fill_field(field: &EdgeField, colors: &mut [[f32; 4]], at: &mut [f32]) -> usize {
+    let stops = field.stops.iter().take(EdgeField::MAX_STOPS);
+    for (k, stop) in stops.clone().enumerate() {
+        let rgb = stop.color.to_rgb();
+        colors[k] = [rgb.r, rgb.g, rgb.b, stop.strength * stop.color.a];
+        at[k] = stop.at;
+    }
+    stops.count()
 }

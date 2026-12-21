@@ -94,7 +94,7 @@ pub(crate) fn compile(scene: &mut Scene) {
                     },
                     transformation: crate::TransformationMatrix::unit(),
                     corner_exponent: crate::CornerShape::Round.exponent(),
-                    pad2: 0,
+                    effects: 0,
                 });
             }
             PaintOperation::Primitive(primitive) => stack

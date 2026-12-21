@@ -2755,7 +2755,8 @@ impl Interactivity {
                     tab_group = self.tab_index;
                 }
 
-                window.with_element_opacity(style.opacity, |window| {
+                // Waffle patch: blur and blend reach the element's own fill and everything it paints.
+                window.with_element_opacity(style.opacity, |window| window.with_element_effects(style.blur, style.additive, |window| {
                     let transformation = self.prepaint_transformation.unwrap_or_else(|| style.transformation(bounds, window));
                     style.paint_with(transformation, bounds, window, cx, |window: &mut Window, cx: &mut App| {
                         window.with_text_style(style.text_style().cloned(), |window| {
@@ -2846,7 +2847,7 @@ impl Interactivity {
                             );
                         });
                     });
-                });
+                }));
 
                 ((), element_state)
             },

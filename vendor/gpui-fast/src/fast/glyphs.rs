@@ -237,7 +237,7 @@ impl Window {
             } else {
                 self.next_frame.scene.insert_primitive(MonochromeSprite {
                     order: 0,
-                    pad: 0,
+                    blur: self.element_blur_device(),
                     bounds,
                     content_mask,
                     color: color.opacity(element_opacity),

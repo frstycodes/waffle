@@ -203,7 +203,7 @@ const GLYPHS: [(&str, &[u8]); 175] = [
     ("icons/wave.svg", include_bytes!("../assets/icons/wave.svg")),
 ];
 
-const BRAND: [(&str, &[u8]); 10] = [
+const BRAND: [(&str, &[u8]); 11] = [
     (MARK, include_bytes!("../assets/brand/waffle-mark.svg")),
     (NEW_STICKER, include_bytes!("../assets/icons/new-sticker.svg")),
     (NEW_STICKER_WORD, include_bytes!("../assets/icons/new-sticker-word.svg")),
@@ -215,6 +215,7 @@ const BRAND: [(&str, &[u8]); 10] = [
     ("demo/frame-rail.png", include_bytes!("../assets/demo/frame-rail.png")),
     ("demo/effect.png", include_bytes!("../assets/demo/effect.png")),
     (crate::voice_status::ART, include_bytes!("../assets/illustrations/voice-status.png")),
+    (crate::whats_new::ART, include_bytes!("../assets/illustrations/whats-new.png")),
 ];
 
 // Services' marks for profile connections, plus Discord's own, from Simple Icons 13.21.0 (CC0,

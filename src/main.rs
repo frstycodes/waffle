@@ -8,6 +8,7 @@ mod startup;
 mod boot;
 mod camera_preview;
 mod connection_notice;
+mod whats_new;
 mod composer;
 mod compose_slot;
 mod gateway;
@@ -760,6 +761,10 @@ pub struct Waffle {
     // Voice channel → its status as Discord sends it (custom emoji as `<:name:id>`); absent when it has none.
     voice_status: HashMap<String, voice_status::ChannelStatus>,
     voice_status_dialog: Option<voice_status::VoiceStatusDialog>,
+    // The running version's notes while What's New is open.
+    whats_new: Option<Vec<whats_new::Section>>,
+    // The winter welcome while it plays.
+    winter_intro: Option<gpui_kit::Entity<winter::Intro>>,
     // Servers whose channel info we've asked for since connecting.
     channel_info_requested: HashSet<String>,
     // Each call participant's avatar colour for their tile; None while loading or when it failed.

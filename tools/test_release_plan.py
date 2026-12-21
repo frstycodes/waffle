@@ -3,7 +3,7 @@
 import sys
 
 sys.path.insert(0, __import__("os").path.dirname(__file__))
-from release_plan import bump_kind, next_version, notes, parse  # noqa: E402
+from release_plan import bump_kind, in_app_notes, next_version, notes, parse  # noqa: E402
 
 
 def pr(number, title, author="frsty", body=""):
@@ -41,6 +41,12 @@ def test_notes():
     assert "Thanks to @ana, @frsty for this release." in md
     assert md.count("@ana made their first contribution") == 1 and "in #6" in md.split("## New contributors")[1]
     assert md.rstrip().endswith("https://github.com/o/r/compare/v0.35.0...v0.36.0")
+
+
+def test_in_app_notes():
+    prs = [pr(9, "fix: overflow"), pr(5, "feat(voice): drag tick"), pr(7, "chore: bump"), pr(8, "perf: idle cpu")]
+    assert in_app_notes(prs, "0.36.0") == "# 0.36.0\n\n## New Features\n- Drag tick\n\n## Fixes\n- Overflow\n\n## Improvements\n- Idle cpu\n"
+    assert in_app_notes([pr(1, "chore: deps")], "0.36.1") == "# 0.36.1\n"
 
 
 if __name__ == "__main__":

@@ -233,6 +233,7 @@ fn hash_primitive(primitive: &Primitive, tile: &Bounds<ScaledPixels>, hasher: &m
             hash_bounds(&shadow.element_bounds, hasher);
             hash_corners(&shadow.element_corner_radii, hasher);
             hasher.write_u32(shadow.inset);
+            hasher.write_u32(shadow.blend);
             hash_transformation(&shadow.transformation, hasher);
             hash_f32(shadow.corner_exponent, hasher);
         }
@@ -247,6 +248,7 @@ fn hash_primitive(primitive: &Primitive, tile: &Bounds<ScaledPixels>, hasher: &m
             hash_edges(&quad.border_widths, hasher);
             hash_transformation(&quad.transformation, hasher);
             hash_f32(quad.corner_exponent, hasher);
+            hasher.write_u32(quad.blend);
         }
         Primitive::Path(path) => {
             hasher.write_u8(2);
@@ -273,6 +275,7 @@ fn hash_primitive(primitive: &Primitive, tile: &Bounds<ScaledPixels>, hasher: &m
         }
         Primitive::MonochromeSprite(sprite) => {
             hasher.write_u8(4);
+            hash_f32(sprite.blur, hasher);
             hash_bounds(&sprite.bounds, hasher);
             hash_mask(&sprite.content_mask, tile, hasher);
             hash_hsla(&sprite.color, hasher);
@@ -299,6 +302,7 @@ fn hash_primitive(primitive: &Primitive, tile: &Bounds<ScaledPixels>, hasher: &m
             // texture's sprite carries its content version, so a refreshed
             // texture dirties the tiles showing it.
             hasher.write_u32(sprite.pad);
+            hasher.write_u32(sprite.effects);
             hash_transformation(&sprite.transformation, hasher);
             hash_f32(sprite.corner_exponent, hasher);
         }

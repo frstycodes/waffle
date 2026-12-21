@@ -53,6 +53,9 @@ float blurred_corner_radius(float corner_radius, float corner_exponent, float2 h
 float2 to_sprite_vertex(float2 unit_vertex, Bounds_ScaledPixels geometry,
                         Bounds_ScaledPixels bounds);
 float2 clamp_to_tile(float2 tile_position, AtlasTile tile, float2 atlas_size);
+float4 blend_out(float4 color, uint blend);
+float4 blurred_tile_sample(texture2d<float> atlas, float2 uv, AtlasTile tile, float2 atlas_size, float sigma);
+float2 blurred_tile_position(float2 unit_vertex, Bounds_ScaledPixels geometry, Bounds_ScaledPixels bounds, AtlasTile tile, float2 atlas_size);
 
 struct GradientColor {
   float4 solid;
@@ -138,7 +141,7 @@ fragment float4 quad_fragment(QuadFragmentInput input [[stage_in]],
       quad.border_widths.bottom == 0.0 &&
       unrounded &&
       is_unit_transformation(quad.transformation)) {
-    return background_color;
+    return blend_out(background_color, quad.blend);
   }
 
   float2 size = float2(quad.bounds.size.width, quad.bounds.size.height);
@@ -203,7 +206,7 @@ fragment float4 quad_fragment(QuadFragmentInput input [[stage_in]],
 
   // Fast path for points that must be part of the background
   if (is_within_inner_straight_border && !is_near_rounded_corner) {
-    return background_color;
+    return blend_out(background_color, quad.blend);
   }
 
   // Signed distance of the point to the outside edge of the quad's border
@@ -430,7 +433,7 @@ fragment float4 quad_fragment(QuadFragmentInput input [[stage_in]],
                 saturate(antialias_threshold - inner_sdf));
   }
 
-  return color * float4(1.0, 1.0, 1.0, saturate(antialias_threshold - outer_sdf));
+  return blend_out(color * float4(1.0, 1.0, 1.0, saturate(antialias_threshold - outer_sdf)), quad.blend);
 }
 
 // Returns the dash velocity of a corner given the dash velocity of the two
@@ -596,7 +599,7 @@ fragment float4 shadow_fragment(ShadowFragmentInput input [[stage_in]],
     alpha *= saturate(0.5 - element_distance * device_scale);
   }
 
-  return input.color * float4(1., 1., 1., alpha);
+  return blend_out(input.color * float4(1., 1., 1., alpha), shadow.blend);
 }
 
 struct UnderlineVertexOutput {
@@ -672,6 +675,7 @@ struct MonochromeSpriteVertexOutput {
   float2 tile_position;
   float4 color [[flat]];
   float4 clip_distance;
+  uint sprite_id [[flat]];
 };
 
 struct MonochromeSpriteFragmentInput {
@@ -679,6 +683,7 @@ struct MonochromeSpriteFragmentInput {
   float2 tile_position;
   float4 color [[flat]];
   float4 clip_distance;
+  uint sprite_id [[flat]];
 };
 
 vertex MonochromeSpriteVertexOutput monochrome_sprite_vertex(
@@ -691,17 +696,30 @@ vertex MonochromeSpriteVertexOutput monochrome_sprite_vertex(
     [[buffer(SpriteInputIndex_AtlasTextureSize)]]) {
   float2 unit_vertex = unit_vertices[unit_vertex_id];
   MonochromeSprite sprite = sprites[sprite_id];
+  // Waffle patch: a blurred glyph covers three sigmas past its bounds.
+  Bounds_ScaledPixels geometry = sprite.bounds;
+  bool blurred = sprite.blur > 0. && is_unit_transformation(sprite.transformation);
+  if (blurred) {
+    geometry.origin.x -= 3. * sprite.blur;
+    geometry.origin.y -= 3. * sprite.blur;
+    geometry.size.width += 6. * sprite.blur;
+    geometry.size.height += 6. * sprite.blur;
+  }
   float4 device_position =
-      to_device_position_transformed(unit_vertex, sprite.bounds, sprite.transformation, viewport_size);
-  float4 clip_distance = distance_from_clip_rect_transformed(unit_vertex, sprite.bounds,
+      to_device_position_transformed(unit_vertex, geometry, sprite.transformation, viewport_size);
+  float4 clip_distance = distance_from_clip_rect_transformed(unit_vertex, geometry,
                                                  sprite.content_mask.bounds, sprite.transformation);
-  float2 tile_position = to_tile_position(unit_vertex, sprite.tile, atlas_size);
+  float2 tile_position = blurred
+      ? blurred_tile_position(unit_vertex, geometry, sprite.bounds, sprite.tile,
+                              float2((float)atlas_size->width, (float)atlas_size->height))
+      : to_tile_position(unit_vertex, sprite.tile, atlas_size);
   float4 color = hsla_to_rgba(sprite.color);
   return MonochromeSpriteVertexOutput{
       device_position,
       tile_position,
       color,
-      {clip_distance.x, clip_distance.y, clip_distance.z, clip_distance.w}};
+      {clip_distance.x, clip_distance.y, clip_distance.z, clip_distance.w},
+      sprite_id};
 }
 
 fragment float4 monochrome_sprite_fragment(
@@ -716,6 +734,12 @@ fragment float4 monochrome_sprite_fragment(
                                           min_filter::linear);
   float4 sample =
       atlas_texture.sample(atlas_texture_sampler, input.tile_position);
+  // Waffle patch: a blurred glyph is its coverage's Gaussian.
+  MonochromeSprite sprite = sprites[input.sprite_id];
+  if (sprite.blur > 0. && is_unit_transformation(sprite.transformation)) {
+    float2 atlas_size = float2(atlas_texture.get_width(), atlas_texture.get_height());
+    sample = blurred_tile_sample(atlas_texture, input.tile_position, sprite.tile, atlas_size, sprite.blur);
+  }
   float4 color = input.color;
   color.a *= sample.a;
   return color;
@@ -756,6 +780,18 @@ vertex PolychromeSpriteVertexOutput polychrome_sprite_vertex(
                              ? unit_vertex
                              : to_sprite_vertex(unit_vertex, geometry, sprite.bounds);
   float2 tile_position = to_tile_position(sprite_vertex, sprite.tile, atlas_size);
+  // Waffle patch: a blurred sprite covers three sigmas past its bounds, its tile coordinates running past the tile.
+  float blur = float(sprite.effects >> 1) * 0.25;
+  if (blur > 0. && is_unit_transformation(sprite.transformation)) {
+    geometry.origin.x -= 3. * blur;
+    geometry.origin.y -= 3. * blur;
+    geometry.size.width += 6. * blur;
+    geometry.size.height += 6. * blur;
+    device_position = to_device_position_transformed(unit_vertex, geometry, sprite.transformation, viewport_size);
+    clip_distance = distance_from_clip_rect_transformed(unit_vertex, geometry, sprite.content_mask.bounds, sprite.transformation);
+    tile_position = blurred_tile_position(unit_vertex, geometry, sprite.bounds, sprite.tile,
+                                          float2((float)atlas_size->width, (float)atlas_size->height));
+  }
   return PolychromeSpriteVertexOutput{
       device_position,
       tile_position,
@@ -781,6 +817,13 @@ fragment float4 polychrome_sprite_fragment(
       shaped_quad_sdf(input.local_position, sprite.bounds, sprite.corner_radii,
                       sprite.corner_exponent) *
       transformation_scale(sprite.transformation);
+  // Waffle patch: blurred, the sprite is its tile's Gaussian, and its corner mask goes soft with it.
+  float blur = float(sprite.effects >> 1) * 0.25;
+  if (blur > 0. && is_unit_transformation(sprite.transformation)) {
+    float texels_per_pixel = float(sprite.tile.bounds.size.width) / max(sprite.bounds.size.width, 1.);
+    sample = blurred_tile_sample(atlas_texture, input.tile_position, sprite.tile, atlas_size, blur * texels_per_pixel);
+    distance = -1.;
+  }
 
   float4 color = sample;
   if (sprite.grayscale) {
@@ -790,7 +833,7 @@ fragment float4 polychrome_sprite_fragment(
     color.b = grayscale;
   }
   color.a *= sprite.opacity * saturate(0.5 - distance);
-  return color;
+  return blend_out(color, sprite.effects & 1u);
 }
 
 struct PathRasterizationVertexOutput {
@@ -1473,5 +1516,157 @@ float4 fill_color(Background background,
     }
   }
 
+  return color;
+}
+
+// Waffle patch: a colour out of a premultiplied-blend pipeline (source factor One): drawn over, it's the straight
+// colour times its alpha, which is what the old SourceAlpha factor made of it; drawn additively, its alpha is 0, so
+// the destination keeps all of its own and the light adds on top.
+float4 blend_out(float4 color, uint blend) {
+  return float4(color.rgb * color.a, blend == 1u ? 0. : color.a);
+}
+
+// Waffle patch: where a blurred sprite's expanded quad lands in its atlas, running past the tile's edges.
+float2 blurred_tile_position(float2 unit_vertex, Bounds_ScaledPixels geometry, Bounds_ScaledPixels bounds,
+                             AtlasTile tile, float2 atlas_size) {
+  float2 point = float2(geometry.origin.x, geometry.origin.y) + unit_vertex * float2(geometry.size.width, geometry.size.height);
+  float2 along = (point - float2(bounds.origin.x, bounds.origin.y)) / max(float2(bounds.size.width, bounds.size.height), float2(1.));
+  float2 tile_origin = float2(tile.bounds.origin.x, tile.bounds.origin.y);
+  float2 tile_size = float2(tile.bounds.size.width, tile.bounds.size.height);
+  return (tile_origin + along * tile_size) / atlas_size;
+}
+
+// Waffle patch: a sprite's tile under a Gaussian of `sigma` texels, 9x9 taps three sigmas each way. Taps off the
+// tile count as clear, so atlas neighbours never bleed in and the edges fade out; colour is averaged premultiplied
+// and handed back straight.
+float4 blurred_tile_sample(texture2d<float> atlas, float2 uv, AtlasTile tile, float2 atlas_size, float sigma) {
+  constexpr sampler s(mag_filter::linear, min_filter::linear);
+  float2 texel = 1. / atlas_size;
+  float2 lo = float2(tile.bounds.origin.x, tile.bounds.origin.y) * texel + texel * 0.5;
+  float2 hi = (float2(tile.bounds.origin.x, tile.bounds.origin.y) + float2(tile.bounds.size.width, tile.bounds.size.height)) * texel - texel * 0.5;
+  float step = max(sigma, 0.01) * 0.75;
+  float4 sum = float4(0.);
+  float total = 0.;
+  for (int j = -4; j <= 4; j++) {
+    for (int i = -4; i <= 4; i++) {
+      float2 offset = float2(i, j) * step;
+      float weight = exp(-dot(offset, offset) / (2. * sigma * sigma));
+      float2 p = uv + offset * texel;
+      total += weight;
+      if (all(p >= lo) && all(p <= hi)) {
+        float4 c = atlas.sample(s, p, level(0));
+        sum += float4(c.rgb * c.a, c.a) * weight;
+      }
+    }
+  }
+  float4 premultiplied = sum / total;
+  return premultiplied.a > 0.0001 ? float4(premultiplied.rgb / premultiplied.a, premultiplied.a) : float4(0.);
+}
+
+// Waffle patch: the pass over a finished frame (`PostEffect`): the frame redrawn pushed about by a ripple, then light
+// round the window's rounded edge from two turning colour fields, layered as Alibi's like burst is. Mirrors
+// `PostEffectUniforms` in metal_renderer.rs; every size is in device pixels.
+struct PostEffectUniforms {
+  float4 viewport;      // width, height, corner radius, level (0 = no edge light)
+  float4 ripple;        // origin x, origin y, time, amplitude (0 = no ripple)
+  float4 ripple_shape;  // frequency, decay, speed, light
+  float4 rim_bands;     // line, line blur, glow, glow blur
+  float4 pool_bands;    // bloom, bloom blur, wash, wash blur
+  float4 mix;           // bloom opacity, wash opacity, rim turn, pools turn
+  float4 reveal;        // origin x, origin y, radius (< 0 = everywhere), softness
+  float4 counts;        // rim stops, pool stops
+  float4 rim_colors[8];
+  float4 rim_at[2];
+  float4 pool_colors[8];
+  float4 pool_at[2];
+};
+
+struct PostEffectVertexOutput {
+  float4 position [[position]];
+};
+
+// One triangle that covers the whole target.
+vertex PostEffectVertexOutput post_effect_vertex(uint vertex_id [[vertex_id]]) {
+  float2 corner = float2((vertex_id << 1) & 2, vertex_id & 2);
+  return PostEffectVertexOutput{float4(corner * 2. - 1., 0., 1.)};
+}
+
+// Abramowitz and Stegun 7.1.26: erf to about 1e-7.
+float post_effect_erf(float x) {
+  float s = sign(x);
+  x = abs(x);
+  float t = 1. / (1. + 0.3275911 * x);
+  float y = 1. - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-x * x);
+  return s * y;
+}
+
+// How much of a band running from `from` to `to` (distance in from the edge), blurred by a Gaussian of `sigma`,
+// covers the point `d` in.
+float post_effect_band(float d, float from, float to, float sigma) {
+  float k = 1. / (max(sigma, 0.5) * 1.41421356);
+  return 0.5 * (post_effect_erf((to - d) * k) - post_effect_erf((from - d) * k));
+}
+
+// A field's colour `u` turns round: straight RGB, strength in alpha.
+float4 post_effect_field(constant float4 *colors, constant float4 *at_rows, int count, float u) {
+  if (count == 0) {
+    return float4(0.);
+  }
+  constant float *at = (constant float *)at_rows;
+  u = fract(u);
+  if (u <= at[0]) {
+    return colors[0];
+  }
+  for (int k = 0; k + 1 < count; k++) {
+    if (u <= at[k + 1]) {
+      float span = at[k + 1] - at[k];
+      return mix(colors[k], colors[k + 1], span > 0. ? (u - at[k]) / span : 0.);
+    }
+  }
+  return colors[count - 1];
+}
+
+// `field` laid over premultiplied `under` at `amount` of its strength.
+float4 post_effect_over(float4 under, float4 field, float amount) {
+  float a = saturate(field.a * amount);
+  return float4(under.rgb * (1. - a) + field.rgb * a, under.a + a * (1. - under.a));
+}
+
+fragment float4 post_effect_fragment(PostEffectVertexOutput input [[stage_in]],
+                                     texture2d<float> frame [[texture(0)]],
+                                     constant PostEffectUniforms &u [[buffer(0)]]) {
+  constexpr sampler frame_sampler(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
+  float2 size = u.viewport.xy;
+  float2 p = input.position.xy;
+  float2 from = p;
+  float crest = 0.;
+  if (u.ripple.w != 0.) {
+    float2 away = p - u.ripple.xy;
+    float distance = length(away);
+    float t = max(0., u.ripple.z - distance / u.ripple_shape.z);
+    float push = u.ripple.w * sin(u.ripple_shape.x * t) * exp(-u.ripple_shape.y * t);
+    from = p + push * (distance > 0. ? away / distance : float2(0.));
+    crest = u.ripple_shape.w * push / u.ripple.w;
+  }
+  float4 color = frame.sample(frame_sampler, from / size);
+  // The crest lightens what's there rather than adding grey, so dark UI stays dark under it.
+  color.rgb *= 1. + crest;
+  if (u.viewport.w <= 0.) {
+    return color;
+  }
+  float radius = u.viewport.z;
+  float2 q = abs(p - size * 0.5) - (size * 0.5 - radius);
+  float d = -(length(max(q, 0.)) + min(max(q.x, q.y), 0.) - radius);
+  float turn = atan2(p.y - size.y * 0.5, p.x - size.x * 0.5) / (2. * M_PI_F);
+  float4 rim = post_effect_field(u.rim_colors, u.rim_at, int(u.counts.x), turn - u.mix.z);
+  float4 pools = post_effect_field(u.pool_colors, u.pool_at, int(u.counts.y), turn - u.mix.w);
+  float level = u.viewport.w;
+  if (u.reveal.z >= 0.) {
+    level *= saturate(0.5 + (u.reveal.z - length(p - u.reveal.xy)) / u.reveal.w);
+  }
+  color = post_effect_over(color, pools, level * u.mix.y * post_effect_band(d, 0., u.pool_bands.z, u.pool_bands.w));
+  color = post_effect_over(color, pools, level * u.mix.x * post_effect_band(d, -u.pool_bands.x * 0.5, u.pool_bands.x * 0.5, u.pool_bands.y));
+  color = post_effect_over(color, rim, level * post_effect_band(d, -u.rim_bands.z * 0.5, u.rim_bands.z * 0.5, u.rim_bands.w));
+  color = post_effect_over(color, rim, level * post_effect_band(d, 0., u.rim_bands.x, u.rim_bands.y));
   return color;
 }

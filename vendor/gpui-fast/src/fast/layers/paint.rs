@@ -525,7 +525,7 @@ pub(crate) fn insert_tile_quads(
                 },
                 transformation: crate::TransformationMatrix::unit(),
                 corner_exponent: crate::CornerShape::Round.exponent(),
-                pad2: 0,
+                effects: 0,
             });
         }
     }

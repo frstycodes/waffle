@@ -2,7 +2,7 @@
 // tile (built by tools/wallpaper_tile.py) tinted with the theme's wallpaper ink, so it follows every theme. The
 // winter edition puts the Christmas one on when it starts and gives back the one it replaced when it ends;
 // picking another in between sticks.
-use chrono::{Datelike, NaiveDate};
+use chrono::NaiveDate;
 use gpui_kit::{AnyElement, App, Bounds, ContentMask, IntoElement, Styled, TransformationMatrix, canvas, point, px, size};
 use serde::{Deserialize, Serialize};
 
@@ -76,8 +76,7 @@ pub fn backdrop(wallpaper: Wallpaper, cx: &App) -> Option<AnyElement> {
 // Returns whether it changed anything, so the caller saves.
 pub fn follow_season(prefs: &mut Prefs, today: NaiveDate) -> bool {
     let on = prefs.winter_look && crate::winter::in_season(today);
-    // The season is named for its December, so 3 January belongs to the one that began the December before.
-    let season = if today.month() == 1 { today.year() - 1 } else { today.year() };
+    let season = crate::winter::season(today);
     match prefs.winter_wallpaper {
         Some((started, _)) if on && started == season => false,
         swap if on => {

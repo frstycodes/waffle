@@ -1299,6 +1299,12 @@ pub struct Window {
     pub(crate) rendered_entity_stack: Vec<EntityId>,
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
     pub(crate) element_opacity: f32,
+    // Waffle patch: the blur (logical px, combined in quadrature down the tree) and blend the elements being
+    // painted ask for; see `with_element_effects`.
+    pub(crate) element_blur: f32,
+    // Waffle patch: the pass over every frame, see `set_post_effect`.
+    pub(crate) post_effect: Option<crate::PostEffect>,
+    pub(crate) element_blend: u32,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
     element_transformation: TransformationMatrix,
     element_corner_shape: CornerShape,
@@ -2471,6 +2477,9 @@ impl Window {
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
             element_opacity: 1.0,
+            element_blur: 0.,
+            post_effect: None,
+            element_blend: crate::scene::BLEND_OVER,
             element_transformation: TransformationMatrix::unit(),
             element_corner_shape: CornerShape::default(),
             requested_autoscroll: None,
@@ -3977,6 +3986,8 @@ impl Window {
         crate::fast::global_id::GlobalIdCache::finish_frame(&mut self.global_ids);
         crate::fast::retained::finish_retained_frame(self);
         self.next_frame.finish(&mut self.rendered_frame);
+        // Waffle patch: the frame carries the window's post effect to the renderer.
+        self.next_frame.scene.post_effect = self.post_effect.clone();
 
         self.invalidator.set_phase(DrawPhase::Focus);
         let previous_focus_path = self.rendered_frame.focus_path();
@@ -4821,6 +4832,44 @@ impl Window {
         result
     }
 
+    /// Waffle patch: paints `f` blurred by `blur` (a Gaussian's sigma) and, with `additive`, adding its light to
+    /// what's under it. Nested blurs combine as Gaussians do. Quads, shadows, images and text take it; a blurred
+    /// quad keeps only its solid fill (a gradient draws as its first colour, a border stays sharp), and paths,
+    /// surfaces and transformed sprites draw sharp. Metal only: other renderers draw sharp and over.
+    pub(crate) fn with_element_effects<R>(
+        &mut self,
+        blur: Option<Pixels>,
+        additive: Option<bool>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        if blur.is_none() && additive.is_none() {
+            return f(self);
+        }
+        let (previous_blur, previous_blend) = (self.element_blur, self.element_blend);
+        if let Some(blur) = blur {
+            self.element_blur = (previous_blur.powi(2) + blur.0.max(0.).powi(2)).sqrt();
+        }
+        if let Some(additive) = additive {
+            self.element_blend = if additive { crate::scene::BLEND_ADD } else { crate::scene::BLEND_OVER };
+        }
+        let result = f(self);
+        self.element_blur = previous_blur;
+        self.element_blend = previous_blend;
+        result
+    }
+
+    /// Waffle patch: sets the pass the renderer runs over every frame from the next one drawn (see
+    /// [`PostEffect`]) until it's set again; `None` ends it. It's window state, not painted, so a frame that replays
+    /// cached content still gets it: whoever sets it updates it as it changes and clears it when done.
+    pub fn set_post_effect(&mut self, effect: Option<crate::PostEffect>) {
+        self.post_effect = effect;
+    }
+
+    // Waffle patch: the element blur in device pixels.
+    pub(crate) fn element_blur_device(&self) -> f32 {
+        self.element_blur * self.scale_factor()
+    }
+
     /// Invoke the given function with the given transformation applied after the current one.
     ///
     /// Everything painted inside `f` is transformed on the GPU, content masks pushed inside `f`
@@ -5252,7 +5301,7 @@ impl Window {
             let grown = corner_radii.map(|&r| if r > px(0.) { (r + spread).max(px(0.)) } else { px(0.) });
             self.next_frame.scene.insert_primitive(Shadow {
                 order: 0,
-                blur_radius: shadow.blur_radius.scale(scale_factor),
+                blur_radius: ScaledPixels(shadow.blur_radius.scale(scale_factor).0.hypot(self.element_blur_device())),
                 bounds: self.cover_bounds(shadow_bounds),
                 content_mask,
                 corner_radii: grown.scale(scale_factor),
@@ -5260,7 +5309,7 @@ impl Window {
                 element_bounds,
                 element_corner_radii,
                 inset: 0,
-                pad: 0,
+                blend: self.element_blend,
                 transformation: self.element_transformation,
                 corner_exponent: self.element_corner_shape.exponent(),
                 pad2: 0,
@@ -5300,7 +5349,7 @@ impl Window {
             };
             self.next_frame.scene.insert_primitive(Shadow {
                 order: 0,
-                blur_radius: shadow.blur_radius.scale(scale_factor),
+                blur_radius: ScaledPixels(shadow.blur_radius.scale(scale_factor).0.hypot(self.element_blur_device())),
                 bounds: self.cover_bounds(hole),
                 content_mask,
                 corner_radii: hole_corner_radii.scale(scale_factor),
@@ -5308,7 +5357,7 @@ impl Window {
                 element_bounds,
                 element_corner_radii,
                 inset: 1,
-                pad: 0,
+                blend: self.element_blend,
                 transformation: self.element_transformation,
                 corner_exponent: self.element_corner_shape.exponent(),
                 pad2: 0,
@@ -5381,7 +5430,35 @@ impl Window {
             border_style: quad.border_style,
             transformation: self.element_transformation,
             corner_exponent: self.element_corner_shape.exponent(),
-            pad: 0,
+            blend: self.element_blend,
+        };
+
+        // Waffle patch: a blurred quad's fill is the analytic Gaussian the shadow shader already draws; its
+        // border, if any, still draws as a quad, sharp.
+        let blur = self.element_blur_device();
+        let quad = if blur > 0. && !quad.background.is_transparent() {
+            self.next_frame.scene.insert_primitive(Shadow {
+                order: 0,
+                blur_radius: ScaledPixels(blur),
+                bounds: quad.bounds,
+                corner_radii: quad.corner_radii,
+                content_mask: quad.content_mask,
+                color: quad.background.solid,
+                element_bounds: quad.bounds,
+                element_corner_radii: quad.corner_radii,
+                inset: 0,
+                blend: quad.blend,
+                transformation: quad.transformation,
+                corner_exponent: quad.corner_exponent,
+                pad2: 0,
+            });
+            let widths = quad.border_widths;
+            if [widths.top, widths.right, widths.bottom, widths.left].iter().all(|w| w.0 <= 0.) {
+                return;
+            }
+            Quad { background: Background::default(), ..quad }
+        } else {
+            quad
         };
 
         // The strips below are clipped with the window-space content mask, which only lines up
@@ -5571,7 +5648,7 @@ impl Window {
             } else {
                 self.next_frame.scene.insert_primitive(MonochromeSprite {
                     order: 0,
-                    pad: 0,
+                    blur: self.element_blur_device(),
                     bounds,
                     content_mask,
                     color: color.opacity(element_opacity),
@@ -5584,6 +5661,10 @@ impl Window {
     }
 
     pub(crate) fn should_use_subpixel_rendering(&self, font_id: FontId, font_size: Pixels) -> bool {
+        // Waffle patch: a blurred glyph is drawn from its coverage alone, which the subpixel atlas doesn't keep.
+        if self.element_blur > 0. {
+            return false;
+        }
         // Checked first because it's cheap, while some platforms lock the window to read its
         // background appearance, and this runs for every glyph.
         if !self.platform_window.is_subpixel_rendering_supported() {
@@ -5663,7 +5744,7 @@ impl Window {
                 opacity,
                 transformation: self.element_transformation,
                 corner_exponent: CornerShape::Round.exponent(),
-                pad2: 0,
+                effects: crate::scene::sprite_effects(self.element_blend, ScaledPixels(self.element_blur_device())),
             });
         }
         Ok(())
@@ -5723,7 +5804,7 @@ impl Window {
 
         self.next_frame.scene.insert_primitive(MonochromeSprite {
             order: 0,
-            pad: 0,
+            blur: self.element_blur_device(),
             bounds: final_bounds,
             content_mask,
             color: color.opacity(element_opacity),
@@ -5838,7 +5919,7 @@ impl Window {
             opacity,
             transformation: self.element_transformation,
             corner_exponent: self.element_corner_shape.exponent(),
-            pad2: 0,
+            effects: crate::scene::sprite_effects(self.element_blend, ScaledPixels(self.element_blur_device())),
         });
         Ok(())
     }

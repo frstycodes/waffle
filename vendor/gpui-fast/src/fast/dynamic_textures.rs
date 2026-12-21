@@ -376,7 +376,7 @@ pub(crate) fn paint(
         opacity: window.element_opacity(),
         transformation: crate::TransformationMatrix::unit(),
         corner_exponent: crate::CornerShape::Round.exponent(),
-        pad2: 0,
+        effects: 0,
     });
 
     Ok(())

@@ -14,8 +14,10 @@ use chrono::Datelike;
 use gpui_kit::{AnyElement, App, Bounds, IntoElement, Pixels, Styled, WeakEntity, canvas, div, img, prelude::*, px};
 
 mod deer;
+mod intro;
 mod view;
 
+pub use intro::Intro;
 pub use view::Winter;
 
 // The column that draws the composer (part.rs names it).
@@ -49,6 +51,11 @@ pub fn active() -> bool {
 // The room the feed leaves above the composer for the cast.
 pub fn shelf() -> f32 {
     if active() { SHELF } else { 0. }
+}
+
+// The season `day` falls in, named for its December: 3 January belongs to the one that began the December before.
+pub(crate) fn season(day: chrono::NaiveDate) -> i32 {
+    if day.month() == 1 { day.year() - 1 } else { day.year() }
 }
 
 // 1 December to 6 January, local time.
@@ -105,6 +112,8 @@ const HATS: &str = "illustrations/winter/hats.png";
 // Every hat's brim, measured in its 512px master cell: centred at x 255, about 310 wide, its bottom at y 360.
 const BRIM: (f32, f32, f32) = (255., 310., 360.);
 const HAT_STYLES: usize = 6;
+// The red Santa hat's cell in hats.png.
+const SANTA: usize = 0;
 
 // `avatar` (`size` across) wearing one of the season's hats, picked by `who` so a person keeps theirs. The brim
 // wraps just past the head and sits 30% down it, so the face still shows.
@@ -119,6 +128,17 @@ pub fn hatted(avatar: impl IntoElement, size: f32, who: &str) -> AnyElement {
     div().relative().flex_none().child(avatar).child(sprite(HATS, style, HAT_STYLES, cell, cell, left, top)).into_any_element()
 }
 
+// The Santa hat seated on a `size` tile (the app icon), cocked to the right: its brim spans the tile's top, wrapping
+// just past both edges, and covers the top quarter. `fall` drops it on: 0 is a tile's height above and unseen, 1
+// seated; past 1 it squashes down.
+pub(crate) fn corner_hat(tile: impl IntoElement, size: f32, fall: f32) -> AnyElement {
+    let k = size * 1.1 / BRIM.1;
+    let cell = 512. * k;
+    let (left, top) = (size * 0.55 - BRIM.0 * k, size * 0.3 - BRIM.2 * k - size * (1. - fall));
+    let hat = sprite(HATS, SANTA, HAT_STYLES, cell, cell, left, top).rotate(gpui_kit::radians(0.18)).opacity((fall * 4.).clamp(0., 1.));
+    div().relative().flex_none().child(tile).child(hat).into_any_element()
+}
+
 // Cell `cell` of a sheet of `cells` square cells, drawn `w` by `h` at (`x`, `y`) in its positioned parent.
 fn sprite(path: &'static str, cell: usize, cells: usize, w: f32, h: f32, x: f32, y: f32) -> gpui_kit::Div {
     let strip = img(path).absolute().top_0().left(px(-(cell as f32) * w)).w(px(w * cells as f32)).h(px(h));
@@ -126,7 +146,7 @@ fn sprite(path: &'static str, cell: usize, cells: usize, w: f32, h: f32, x: f32,
 }
 
 // The art, sized for drawing at 2x (the masters beside them are 512px cells).
-pub const ASSETS: [(&str, &[u8]); 12] = [
+pub const ASSETS: [(&str, &[u8]); 17] = [
     ("illustrations/winter/hats.png", include_bytes!("../assets/illustrations/winter/app/hats.png")),
     ("illustrations/winter/decor.png", include_bytes!("../assets/illustrations/winter/app/decor.png")),
     ("illustrations/winter/tree.png", include_bytes!("../assets/illustrations/winter/app/tree.png")),
@@ -139,6 +159,12 @@ pub const ASSETS: [(&str, &[u8]); 12] = [
     ("illustrations/winter/reindeer-walk-left.png", include_bytes!("../assets/illustrations/winter/app/reindeer-walk-left.png")),
     ("illustrations/winter/reindeer-poses-left.png", include_bytes!("../assets/illustrations/winter/app/reindeer-poses-left.png")),
     ("illustrations/winter/reindeer-play-left.png", include_bytes!("../assets/illustrations/winter/app/reindeer-play-left.png")),
+    // The intro's, drawn far larger.
+    ("illustrations/winter/reindeer-run-intro.png", include_bytes!("../assets/illustrations/winter/app/reindeer-run-intro.png")),
+    ("illustrations/winter/bulbs.png", include_bytes!("../assets/illustrations/winter/app/bulbs.png")),
+    ("illustrations/winter/stockings.png", include_bytes!("../assets/illustrations/winter/app/stockings.png")),
+    ("illustrations/winter/tree-intro.png", include_bytes!("../assets/illustrations/winter/app/tree-intro.png")),
+    ("illustrations/winter/snowman-intro.png", include_bytes!("../assets/illustrations/winter/app/snowman-intro.png")),
 ];
 
 #[cfg(test)]

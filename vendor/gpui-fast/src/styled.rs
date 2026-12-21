@@ -749,6 +749,20 @@ pub trait Styled: Sized {
         self
     }
 
+    /// Waffle patch: blurs this element and its children by a Gaussian of sigma `blur`: fills, shadows, images
+    /// and text (paths and video draw sharp). Metal only; other renderers draw sharp.
+    fn blur(mut self, blur: Pixels) -> Self {
+        self.style().blur = Some(blur);
+        self
+    }
+
+    /// Waffle patch: this element and its children add their light to what's under them instead of covering it,
+    /// so glows brighten where they overlap. Fills, shadows and images; Metal only, others draw over.
+    fn blend_additive(mut self) -> Self {
+        self.style().additive = Some(true);
+        self
+    }
+
     /// Sets the grid columns of this element.
     fn grid_cols(mut self, cols: u16) -> Self {
         self.style().grid_cols = Some(GridTemplate {
