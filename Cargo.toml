@@ -19,7 +19,9 @@ dhat = { version = "0.3", optional = true }
 anyhow = "1"
 backtrace = "0.3"
 bytes = "1"
-gpui-kit = { version = "=0.10.0", features = ["component", "assets", "tree-sitter-languages", "gpui-fast"] }
+# Code-block grammars: gpui-kit's tree-sitter-languages less SQL, Kotlin, Swift and Scala, the largest (about 24 MB
+# of the binary's 48 MB of parse tables). A block in a language without its grammar shows as plain text.
+gpui-kit = { version = "=0.10.0", features = ["component", "assets", "gpui-fast", "tree-sitter-astro", "tree-sitter-bash", "tree-sitter-c", "tree-sitter-cmake", "tree-sitter-cpp", "tree-sitter-csharp", "tree-sitter-css", "tree-sitter-diff", "tree-sitter-ejs", "tree-sitter-elixir", "tree-sitter-erb", "tree-sitter-go", "tree-sitter-graphql", "tree-sitter-html", "tree-sitter-java", "tree-sitter-javascript", "tree-sitter-jsdoc", "tree-sitter-lua", "tree-sitter-make", "tree-sitter-markdown", "tree-sitter-php", "tree-sitter-proto", "tree-sitter-python", "tree-sitter-ruby", "tree-sitter-rust", "tree-sitter-svelte", "tree-sitter-toml", "tree-sitter-tsx", "tree-sitter-typescript", "tree-sitter-yaml", "tree-sitter-zig"] }
 gpui-motion-kit = "0.5"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "fs", "net", "io-util"] }
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
