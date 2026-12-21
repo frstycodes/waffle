@@ -234,7 +234,7 @@ impl Waffle {
                             this.leave_events();
                             this.open_channel(c, window, cx);
                         }
-                        None => cx.open_url(&place),
+                        None => crate::link_preview::open_web(&place, cx),
                     }
                 }))
             })
@@ -647,7 +647,7 @@ impl Waffle {
 
 // A description as Discord renders it: markdown, line breaks kept, custom emoji as images (the profile bio's way).
 pub(super) fn description_view(id: &str, text: &str, cx: &App) -> gpui_kit::Div {
-    let view = TextView::markdown(SharedString::from(id.to_owned()), crate::chat::inline_emoji(&crate::chat::discord_breaks(text)));
+    let view = crate::link_preview::markdown(SharedString::from(id.to_owned()), crate::chat::inline_emoji(&crate::chat::discord_breaks(text)));
     div().min_w_0().text_size(ui::TEXT_SM).line_height(ui::LINE_SM).text_color(palette::text(cx)).child(view)
 }
 

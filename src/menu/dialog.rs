@@ -34,6 +34,8 @@ pub(super) enum Other {
     CancelAs(SharedString),
     None,
     Instead(SharedString, OnConfirm),
+    // Cancel stays, with one more way through beside it (the leave-site confirm's "Trust This Site").
+    CancelOr(SharedString, OnConfirm),
 }
 
 // A confirm's title; `warn` leads it with the warning mark.
@@ -171,6 +173,12 @@ impl Waffle {
         }
     }
 
+    pub(crate) fn set_dialog_also(&mut self, label: impl Into<SharedString>, action: impl Fn(&mut Waffle, &mut Window, &mut Context<Waffle>) + 'static) {
+        if let Some(dialog) = &mut self.dialog {
+            dialog.other = Other::CancelOr(label.into(), Rc::new(move |this, _, window, cx| action(this, window, cx)));
+        }
+    }
+
     // The dismiss button's label when it isn't "Cancel" (Discord's "Never Mind").
     pub(crate) fn set_dialog_cancel(&mut self, label: impl Into<SharedString>) {
         if let Some(dialog) = &mut self.dialog {
@@ -192,7 +200,7 @@ impl Waffle {
         let button = |label: SharedString| ui::Button::new("dialog-cancel").variant(ui::ButtonVariant::Secondary).child(label);
         let second = |label: SharedString| {
             ui::Button::new("dialog-other").variant(ui::ButtonVariant::Secondary).child(label).on_click(cx.listener(|this, _, window, cx| {
-                let Some(Dialog { other: Other::Instead(_, action), .. }) = this.dialog.take() else { return };
+                let Some(Dialog { other: Other::Instead(_, action) | Other::CancelOr(_, action), .. }) = this.dialog.take() else { return };
                 action(this, String::new(), window, cx);
                 cx.notify(); // lint-allow(global-notify): the dialog's second action can change what any column draws
             }))
@@ -209,6 +217,7 @@ impl Waffle {
             Other::Cancel => vec![dismiss("Cancel".into())],
             Other::CancelAs(label) => vec![dismiss(label.clone())],
             Other::Instead(label, _) => vec![second(label.clone())],
+            Other::CancelOr(label, _) => vec![dismiss("Cancel".into()), second(label.clone())],
         }
     }
 

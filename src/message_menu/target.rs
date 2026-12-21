@@ -36,7 +36,7 @@ impl Waffle {
         }
         let (copy, open) = (url.clone(), url);
         out.push(item(format!("Copy {link_kind}"), move |this, _, cx| this.copy_text(copy.clone(), cx)).entry());
-        out.push(item(format!("Open {link_kind}"), move |_, _, cx| cx.open_url(&open)).entry());
+        out.push(item(format!("Open {link_kind}"), move |_, _, cx| crate::link_preview::open_web(&open, cx)).entry());
         out
     }
 

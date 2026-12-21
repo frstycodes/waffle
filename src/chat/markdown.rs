@@ -141,7 +141,8 @@ pub(super) fn markdown(id: SharedString, text: String, body: f32, ctx: &RowConte
     let badges = MentionBadges { this: ctx.this.clone(), role_inks: ctx.role_inks.clone(), fill: ctx.mention_fill, hover: ctx.mention_hover, ink: ctx.mention_ink };
     let text = discord_underline(&discord_quote_rest(&text));
     let text = if ctx.underline_links { underline_links(&text) } else { text };
-    TextView::markdown(id, discord_breaks(&text))
+    let written = text.clone();
+    crate::link_preview::markdown(id, discord_breaks(&text))
         // Constant: the plugin only changes how mentions draw, never what parses.
         .markdown_extensions(MarkdownExtensions::default().parser_revision(1).plugin(badges))
         // messages.css `.codeblock { margin-top: 6px }`: a block opening a message clears the name row.
@@ -162,7 +163,8 @@ pub(super) fn markdown(id: SharedString, text: String, body: f32, ctx: &RowConte
                 return;
             }
             if !url.starts_with("waffle://") {
-                this.update(cx, |this, cx| this.open_link(&url, window, cx)).ok();
+                let shown = crate::link_preview::shows_destination(&written, &url);
+                this.update(cx, |this, cx| this.follow_link(url, shown, window, cx)).ok();
             }
         })
 }

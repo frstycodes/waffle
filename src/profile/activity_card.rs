@@ -44,7 +44,7 @@ impl Waffle {
                 .when(missing, |b| b.tooltip(ui::Tooltip::text("Discord didn't share this link")))
                 .on_click(move |_, _, cx| {
                     if let Some(url) = &url {
-                        cx.open_url(url);
+                        crate::link_preview::open_web(url, cx);
                     }
                 })
                 .into_any_element()

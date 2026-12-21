@@ -15,7 +15,6 @@ use gpui_kit::{
     component::{
         Icon,
         input::{Input, InputEvent, InputState, Textarea, TextareaState},
-        text::TextView,
         time_field::{HourCycle, TimeFieldEvent, TimeFieldState, TimePrecision},
     },
     div,

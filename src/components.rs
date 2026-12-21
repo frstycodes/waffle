@@ -220,19 +220,6 @@ impl Waffle {
         self.interact(nonce, app, InteractionKind::Component { message_id: message.id.clone(), custom_id }, body, cx);
     }
 
-    // A link button goes through Discord's leaving-Discord confirm; a Discord link opens here.
-    // GAP: Discord's "Trust {domain} links from now on" checkbox; every outside link asks.
-    fn open_link_button(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
-        if crate::link_preview::parse(&url).is_some() {
-            return self.open_link(&url, window, cx);
-        }
-        let body = format!("This link is taking you to the following website\n\n{url}");
-        self.confirm("Leaving Discord", body, "Visit Site", move |_, _, cx| cx.open_url(&url), cx);
-        if let Some(dialog) = self.dialog.as_mut() {
-            dialog.danger = false;
-        }
-    }
-
     // Opens the select's menu under its field and as wide (at `fallback` before the field has painted).
     // Any other select's menu closes first, sending its picks.
     pub(crate) fn open_select(&mut self, host: SelectHost, select: Select, fallback: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {

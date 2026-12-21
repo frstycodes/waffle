@@ -1,7 +1,7 @@
 // The pieces every profile surface shares: its colours, the name block, badges, bio, sections and dates.
 use gpui_kit::{
     AnimationExt, AnyElement, App, ClickEvent, Context, Div, FontWeight, Hsla, MouseButton, SharedString, Stateful, StyledText, Window,
-    component::{ActiveTheme, text::TextView},
+    component::ActiveTheme,
     div, img, linear_color_stop, linear_gradient, prelude::*, px, relative,
 };
 
@@ -142,7 +142,7 @@ fn badges(badges: &[Badge], ink: Ink) -> Option<Div> {
             .flex_none()
             .child(img(badge.icon.clone()).size_full())
             .tooltip(move |window, cx| ui::Tooltip::new(label.clone()).build(window, cx))
-            .when_some(link, |b, url| b.cursor_pointer().on_click(move |_, _, cx| cx.open_url(&url)))
+            .when_some(link, |b, url| b.cursor_pointer().on_click(move |_, _, cx| crate::link_preview::open_web(&url, cx)))
     });
     let more = badges.len().saturating_sub(MAX_BADGES);
     // "+N" alone opens the full list: on the whole pill it opened over each badge's own tooltip.
@@ -168,7 +168,7 @@ pub(super) fn mutual_link(id: &'static str, faces: Option<Div>, label: String, i
 
 // Discord markdown with custom emoji as images, as a message renders it; Discord gives the bio no heading.
 pub(crate) fn bio_view(user_id: &str, bio: &str, ink: Ink) -> Div {
-    let view = TextView::markdown(SharedString::from(format!("bio-{user_id}")), crate::chat::inline_emoji(&crate::chat::discord_breaks(bio))).selectable(true);
+    let view = crate::link_preview::markdown(SharedString::from(format!("bio-{user_id}")), crate::chat::inline_emoji(&crate::chat::discord_breaks(bio))).selectable(true);
     div().text_size(ui::TEXT_SM).text_color(ink.strong).child(view)
 }
 
