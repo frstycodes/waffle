@@ -585,7 +585,7 @@ impl Waffle {
         });
         let ask = if view.asking_delete { Some(self.delete_ask(channel, cx).into_any_element()) } else { None };
         let rule = div().flex_none().px_2p5().py_2().child(ui::Separator::new().w_full());
-        let search = div().flex_none().pb_3().child(ui::InputGroup::search("channel-settings-search", &view.search, cx));
+        let search = div().flex_none().pb_3().child(ui::InputGroup::search("channel-settings-search", &view.search, cx).on_sidebar());
         let query = view.search.read(cx).value().to_string();
         let items = if query.trim().is_empty() { items } else { self.channel_setting_results(channel, guild_id, &query, cx) };
         ui::settings_sidebar("channel-settings-nav", &self.settings_nav_scroll, cx)
@@ -657,13 +657,13 @@ impl Waffle {
             .child(
                 ui::row().items_stretch()
                     .gap_2()
-                    .child(ui::Button::new("cs-delete-keep").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).flex_1().child("Keep").on_click(cx.listener(|this, _, _, cx| {
+                    .child(ui::Button::new("cs-delete-keep").variant(ui::ButtonVariant::Secondary).flex_1().child("Keep").on_click(cx.listener(|this, _, _, cx| {
                         if let Some(view) = &mut this.channel_settings {
                             view.asking_delete = false;
                         }
                         cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
                     })))
-                    .child(ui::Button::new("cs-delete-yes").variant(ui::ButtonVariant::Destructive).size(ui::ButtonSize::Sm).flex_1().child("Delete").on_click(cx.listener(move |this, _, _, cx| {
+                    .child(ui::Button::new("cs-delete-yes").variant(ui::ButtonVariant::Destructive).flex_1().child("Delete").on_click(cx.listener(move |this, _, _, cx| {
                         let id = id.clone();
                         this.rest(Method::DELETE, format!("/channels/{id}"), None, move |this, cx| {
                             this.on_event(Event::ChannelDelete { guild_id: this.channel_settings.as_ref().map(|v| v.guild_id.clone()).unwrap_or_default(), id: id.clone() }, cx);

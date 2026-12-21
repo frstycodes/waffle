@@ -68,7 +68,7 @@ impl Waffle {
                 .child(ui::media(url, ui::top(ui::RADIUS_XL)).size_full().object_fit(gpui_kit::ObjectFit::Cover).opacity(0.3))
                 .child(div().absolute().inset_0().bg(gpui_kit::linear_gradient(180., gpui_kit::linear_color_stop(fade.opacity(0.4), 0.), gpui_kit::linear_color_stop(fade, 1.))))
         });
-        let close = ui::Button::new("full-profile-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| {
+        let close = ui::Button::close("full-profile-close").on_click(cx.listener(|this, _, _, cx| {
             this.dismiss_overlay(cx);
         }));
         let inner = div()
@@ -102,7 +102,7 @@ impl Waffle {
             .flex_none()
             .child(banner)
             // lint-allow(raw-margin): the avatar pulls up over the banner's foot by half its size, which padding can't do.
-            .child(ui::row().px(px(PADDING - AVATAR_RING)).mt(px(-(AVATAR_FULL / 2. + AVATAR_RING))).child(self.profile_face(card, AVATAR_FULL, hovered, ink, cx)))
+            .child(ui::row().px(px(PADDING - ui::avatar_ring(AVATAR_FULL))).mt(px(-(AVATAR_FULL / 2. + ui::avatar_ring(AVATAR_FULL)))).child(self.profile_face(card, AVATAR_FULL, hovered, ink, cx)))
             .children(super::card_toast(card, BANNER_FULL, cx))
             .children(bubble);
         let is_me = self.me.as_ref().is_some_and(|me| me.id == card.user.id);

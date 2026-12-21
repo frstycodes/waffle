@@ -70,6 +70,7 @@ impl Waffle {
             .pb_3()
             .items_center()
             .gap(px(rail_gap()))
+            // lint-allow(raw-scroll): the server rail is a full-height column of the window, not a short box; ui::ScrollArea::new would draw a scrollbar over the tiles
             .overflow_y_scroll()
             .text_size(ui::TEXT_SM)
             // Without the lights, Home holds the slot over a drag strip; Home keeps its clicks from the strip,

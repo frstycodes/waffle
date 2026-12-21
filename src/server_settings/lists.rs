@@ -9,7 +9,7 @@ use gpui_kit::{
         Icon,
         input::{InputEvent, InputState},
     },
-    div, px,
+    div, prelude::FluentBuilder as _, px,
 };
 use serde_json::Value;
 
@@ -429,9 +429,9 @@ impl Waffle {
         if !self.asking(ask_id) {
             return ui::Button::new(SharedString::from(format!("ss-{ask_id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text(format!("Delete {label}")).on_click(cx.listener(move |this, _, _, cx| this.ask(ask.clone(), cx))).into_any_element();
         }
-        let keep = ui::Button::new(SharedString::from(format!("ss-keep-{ask_id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Keep").on_click(cx.listener(move |this, _, _, cx| this.ask(ask.clone(), cx)));
+        let keep = ui::Button::new(SharedString::from(format!("ss-keep-{ask_id}"))).variant(ui::ButtonVariant::Secondary).child("Keep").on_click(cx.listener(move |this, _, _, cx| this.ask(ask.clone(), cx)));
         let call = std::cell::Cell::new(Some(call));
-        let yes = ui::Button::new(SharedString::from(format!("ss-yes-{ask_id}"))).variant(ui::ButtonVariant::Destructive).size(ui::ButtonSize::Sm).child("Delete").on_click(cx.listener(move |this, _, _, cx| {
+        let yes = ui::Button::new(SharedString::from(format!("ss-yes-{ask_id}"))).variant(ui::ButtonVariant::Destructive).child("Delete").on_click(cx.listener(move |this, _, _, cx| {
             if let Some(call) = call.take() {
                 this.act_and_reload(call, page, cx);
             }
@@ -455,7 +455,7 @@ impl Waffle {
         let options: Vec<(String, String)> = PRUNE_DAYS.iter().map(|d| (d.to_string(), format!("Inactive for {}", plural(u64::from(*d), "day", "days")))).collect();
         let pick = div().w(px(SELECT_WIDTH)).flex_none().child(self.ss_select(Select::PruneDays, &options, &days.to_string(), cx));
         let action: AnyElement = match &view.lists.prune_count {
-            None => ui::Button::new("ss-prune-count").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Count members").on_click(cx.listener(move |this, _, _, cx| {
+            None => ui::Button::new("ss-prune-count").variant(ui::ButtonVariant::Secondary).child("Count members").on_click(cx.listener(move |this, _, _, cx| {
                 let g = guild_id.clone();
                 if let Some(l) = this.lists() {
                     l.prune_count = Some(Load::Loading);
@@ -465,7 +465,7 @@ impl Waffle {
             Some(Load::Loading) => ui::Skeleton::new("ss-prune-count").h_3().w_16().into_any_element(),
             Some(Load::Failed(e)) => failed("Couldn't count", e, cx),
             Some(Load::Ready(0)) => ui::settings_caption("Nobody would be removed.", cx).into_any_element(),
-            Some(Load::Ready(n)) => ui::Button::new("ss-prune-go").variant(ui::ButtonVariant::Destructive).size(ui::ButtonSize::Sm).child(format!("Remove {}", plural(*n, "member", "members"))).on_click(cx.listener(move |this, _, _, cx| {
+            Some(Load::Ready(n)) => ui::Button::new("ss-prune-go").variant(ui::ButtonVariant::Destructive).child(format!("Remove {}", plural(*n, "member", "members"))).on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(l) = this.lists() {
                     l.prune_count = None;
                 }
@@ -500,17 +500,18 @@ impl Waffle {
             .collect();
         let empty = rows.is_empty().then(|| ui::settings_caption("No active invite links.", cx));
         let (g1, g2) = (guild_id.clone(), guild_id);
+        let paused = self.guilds.iter().any(|g| g.id == g1 && g.has_feature("INVITES_DISABLED"));
         let pause = ui::Item::setting("ss-pause-invites", false, cx)
             .child(ui::settings_text("Pause invites", Some("Nobody can join with an invite for 24 hours. Useful during a raid."), cx))
-            .child(ui::Button::new("ss-pause-24").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Pause for 24 hours").on_click(cx.listener(move |this, _, _, cx| {
+            .when(!paused, |item| item.child(ui::Button::new("ss-pause-24").variant(ui::ButtonVariant::Secondary).child("Pause for 24 hours").on_click(cx.listener(move |this, _, _, cx| {
                 let until = (chrono::Utc::now() + chrono::Duration::hours(24)).to_rfc3339();
                 let g = g1.clone();
                 this.server_call(api::pause_invites(&g, Some(&until)), move |this, r, cx| match r {
                     Ok(_) => this.offer_undo("Invites paused for 24 hours", api::pause_invites(&g, None), cx),
                     Err(e) => this.show_toast(e, cx),
                 }, cx);
-            })))
-            .child(ui::Button::new("ss-resume").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).child("Resume").on_click(cx.listener(move |this, _, _, cx| this.act_and_reload(api::pause_invites(&g2, None), Page::Invites, cx))));
+            }))))
+            .when(paused, |item| item.child(ui::Button::new("ss-resume").variant(ui::ButtonVariant::Secondary).child("Resume invites").on_click(cx.listener(move |this, _, _, cx| this.act_and_reload(api::pause_invites(&g2, None), Page::Invites, cx)))));
         vec![
             ui::settings_group("Invite links", cx).child(ui::Card::new(cx).id("ss-invites").children(rows)).children(empty).into_any_element(),
             ui::settings_group("Pause", cx).child(ui::Card::new(cx).child(pause)).into_any_element(),
@@ -564,7 +565,7 @@ impl Waffle {
                     rows.push(
                         ui::Item::setting(SharedString::from(format!("ss-automod-{kind}")), i > 0, cx)
                             .child(ui::settings_text(template.name.clone(), Some("Not set up"), cx))
-                            .child(ui::Button::new(SharedString::from(format!("ss-automod-setup-{kind}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Set up").on_click(cx.listener(move |this, _, _, cx| {
+                            .child(ui::Button::new(SharedString::from(format!("ss-automod-setup-{kind}"))).variant(ui::ButtonVariant::Secondary).child("Set up").on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(call) = call.take() {
                                     this.act_and_reload(call, Page::AutoMod, cx);
                                 }
@@ -576,7 +577,7 @@ impl Waffle {
         }
         let custom: Vec<AnyElement> = rules.iter().filter(|r| r.trigger_type == automod::KEYWORD).enumerate().map(|(i, r)| self.ss_rule_row(&guild_id, r, i > 0, window, cx)).collect();
         let words = ui::InputGroup::search("ss-automod-words", &view.lists.words, cx);
-        let add = ui::Button::new("ss-automod-add").size(ui::ButtonSize::Sm).child("Create rule").on_click(cx.listener(move |this, _, _, cx| {
+        let add = ui::Button::new("ss-automod-add").size(ui::ButtonSize::Lg).child("Create rule").on_click(cx.listener(move |this, _, _, cx| {
             let Some(view) = &this.server_settings else { return };
             let words = custom_words(&view.lists.words.read(cx).value());
             if words.is_empty() {
@@ -637,7 +638,7 @@ impl Waffle {
             out.extend(self.ss_enable_community(&guild_id, &features, cx));
             return out;
         }
-        let disable = ui::Button::new("ss-community-disable").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Disable Community").on_click(cx.listener(move |this, _, _, cx| {
+        let disable = ui::Button::new("ss-community-disable").variant(ui::ButtonVariant::Secondary).child("Disable Community").on_click(cx.listener(move |this, _, _, cx| {
             let call = api::disable_community(&guild_id, &features);
             this.server_call(call, |this, r, cx| match r {
                 Ok(body) => {
@@ -692,15 +693,15 @@ impl Waffle {
             Some(t) => {
                 let (g, code) = (guild_id.clone(), t.code.clone());
                 let link = format!("https://discord.new/{}", t.code);
-                let sync = ui::Button::new("ss-template-sync").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Sync").on_click(cx.listener(move |this, _, _, cx| this.act_and_reload(api::sync_template(&g, &code), Page::Template, cx)));
-                let copy = ui::Button::new("ss-template-copy").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).child("Copy link").on_click(cx.listener(move |this, _, _, cx| this.copy_text(link.clone(), cx)));
+                let sync = ui::Button::new("ss-template-sync").variant(ui::ButtonVariant::Secondary).child("Sync").on_click(cx.listener(move |this, _, _, cx| this.act_and_reload(api::sync_template(&g, &code), Page::Template, cx)));
+                let copy = ui::Button::new("ss-template-copy").variant(ui::ButtonVariant::Ghost).child("Copy link").on_click(cx.listener(move |this, _, _, cx| this.copy_text(link.clone(), cx)));
                 let delete = self.ss_delete_control(&format!("template-{}", t.code), &t.name, api::delete_template(&guild_id, &t.code), Page::Template, cx);
                 let detail = if t.dirty { "The server changed since the last sync." } else { "In sync with the server." };
                 out.push(ui::settings_group("Template", cx).child(ui::Card::new(cx).id("ss-template").child(ui::Item::setting("ss-template-row", false, cx).child(ui::settings_text(format!("discord.new/{}", t.code), Some(format!("{} · {detail}", t.name)), cx)).child(sync).child(copy).child(delete))).into_any_element());
             }
             None => {
                 let field = ui::InputGroup::search("ss-template-name", &view.lists.template_name, cx);
-                let generate = ui::Button::new("ss-template-make").size(ui::ButtonSize::Sm).child("Generate template").on_click(cx.listener(move |this, _, _, cx| {
+                let generate = ui::Button::new("ss-template-make").child("Generate template").on_click(cx.listener(move |this, _, _, cx| {
                     let Some(view) = &this.server_settings else { return };
                     let name = view.lists.template_name.read(cx).value().trim().to_owned();
                     if name.is_empty() {

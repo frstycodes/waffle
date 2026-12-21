@@ -118,7 +118,7 @@ impl Waffle {
                 ui::Alert::new(Notice::Info, Glyph::Link, format!("Synced with {}", parent.name), "Changes to the category apply here too.", cx)
             } else {
                 let parent_overwrites = parent.overwrites.clone();
-                let sync = ui::Button::new("cs-sync").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child(format!("Sync with {}", parent.name)).on_click(cx.listener(move |this, _, _, cx| {
+                let sync = ui::Button::new("cs-sync").variant(ui::ButtonVariant::Secondary).child(format!("Sync with {}", parent.name)).on_click(cx.listener(move |this, _, _, cx| {
                     let next = parent_overwrites.clone();
                     this.edit_draft(cx, |d| d.overwrites = next);
                 }));
@@ -209,7 +209,7 @@ impl Waffle {
                 .collect();
             let remove_id = target.id.clone();
             let remove = (target.id != guild.id).then(|| {
-                ui::Button::new("cs-remove-target").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).child(Icon::new(Glyph::Trash).size(ui::ICON_MD)).child(format!("Remove {who}")).on_click(cx.listener(move |this, _, _, cx| {
+                ui::Button::new("cs-remove-target").variant(ui::ButtonVariant::Ghost).child(Icon::new(Glyph::Trash).size(ui::ICON_MD)).child(format!("Remove {who}")).on_click(cx.listener(move |this, _, _, cx| {
                     let id = remove_id.clone();
                     this.edit_draft(cx, |d| d.overwrites.retain(|o| o.id != id));
                 }))
@@ -240,7 +240,7 @@ impl Waffle {
                 .child(ui::settings_text(invite.code.clone(), Some(invite.inviter.clone()), cx))
                 .child(div().w_20().flex_none().text_color(palette::text(cx)).child(uses))
                 .child(div().w(px(EXPIRES_WIDTH)).flex_none().text_color(palette::muted(cx)).child(expires_label(invite.expires_at.as_deref(), now)))
-                .child(ui::Button::new(SharedString::from(format!("cs-revoke-{}", invite.code))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Revoke").on_click(cx.listener(move |this, _, _, cx| {
+                .child(ui::Button::new(SharedString::from(format!("cs-revoke-{}", invite.code))).variant(ui::ButtonVariant::Secondary).child("Revoke").on_click(cx.listener(move |this, _, _, cx| {
                     let code = code.clone();
                     this.rest(Method::DELETE, format!("/invites/{code}"), None, move |this, cx| {
                         if let Some(Load::Ready(list)) = this.channel_settings.as_mut().map(|v| &mut v.invites) {
@@ -263,7 +263,7 @@ impl Waffle {
         };
         let rows = hooks.into_iter().enumerate().map(|(i, hook)| {
             let (id, url) = (hook.id.clone(), hook.url.clone());
-            let copy = url.map(|url| ui::Button::new(SharedString::from(format!("cs-hook-copy-{}", hook.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Copy URL").on_click(cx.listener(move |this, _, _, cx| this.copy_text(url.clone(), cx))));
+            let copy = url.map(|url| ui::Button::new(SharedString::from(format!("cs-hook-copy-{}", hook.id))).variant(ui::ButtonVariant::Secondary).child("Copy URL").on_click(cx.listener(move |this, _, _, cx| this.copy_text(url.clone(), cx))));
             ui::Item::setting(SharedString::from(format!("cs-hook-{}", hook.id)), i > 0, cx)
                 .child(ui::ItemMedia::icon(Glyph::AppWindow, palette::selected(cx), palette::strong(cx)).flex_none())
                 .child(ui::settings_text(hook.name.clone(), hook.by.as_ref().map(|by| format!("Made by {by}")), cx))

@@ -421,7 +421,7 @@ impl Waffle {
             .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child("Keyboard combos"))
             .child(key_caps(&platform_combo(COMBOS_KEY)))
             .child(div().flex_1())
-            .child(ui::Button::new("combos-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.set_keyboard_combos(false, cx))));
+            .child(ui::Button::close("combos-close").on_click(cx.listener(|this, _, _, cx| this.set_keyboard_combos(false, cx))));
         let blurb = div().text_color(palette::muted(cx)).child("Master these to be the greatest Waffle Waffle Revolution player");
         let app: &App = cx;
         let column = |groups: &[Group]| ui::col().min_h_0().flex_1().gap_5().children(groups.iter().map(|&g| dialog_group(g, app)));
@@ -429,8 +429,8 @@ impl Waffle {
             true => ui::row().items_start().gap_6().child(column(&Group::ALL[..2])).child(column(&Group::ALL[2..])),
             false => column(&Group::ALL),
         };
-        // Room under the cap for the head and blurb; the groups scroll in the rest.
-        let list = div().id("combos-list").max_h(px(f32::from(viewport.height) * 0.92 - 140.)).overflow_y_scroll().child(columns);
+        // The groups scroll under the head and blurb, fading where more lies beyond the dialog's cap.
+        let list = ui::DialogContent::scroll("combos-list", [columns.into_any_element()], window, cx);
         let body = ui::DialogContent::new().child(head).child(blurb).child(list);
         let width = if wide { WIDE_DIALOG } else { NARROW_DIALOG };
         let backdrop = div().id("combos-backdrop").absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.set_keyboard_combos(false, cx)));
@@ -445,7 +445,7 @@ impl Waffle {
             card = card.children(rows(group).iter().enumerate().map(|(i, r)| row(format!("default-{}-{i}", group.title()), r, i > 0, cx)));
         }
         let open = ui::Button::new("open-combos").variant(ui::ButtonVariant::Secondary)
-            .size(ui::ButtonSize::Sm)
+            
             .child(Icon::new(Glyph::Keyboard).size(ui::ICON_MD))
             .child("Keyboard combos")
             .child(key_caps(&platform_combo(COMBOS_KEY)))

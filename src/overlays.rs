@@ -220,7 +220,7 @@ impl Waffle {
                         // As the pins popover: the head lines up with the cards' content, the cards and the foot sit the
                         // surface's own inset from its edge.
                         .child(div().px_3().pt_1p5().pb_2().child(self.inbox_head(true, window, cx)))
-                        .child(ui::ScrollArea::faded(div().id("inbox-list").child(self.inbox_body(Some(PREVIEW), cx)), &scroll, crate::ui::theme::popover(cx)).flex_shrink(1.).min_h_0())
+                        .child(ui::ScrollArea::faded(div().id("inbox-list").child(self.inbox_body(Some(PREVIEW), cx)), &scroll, crate::ui::theme::popover(cx)))
                         .child(div().pt_1p5().child(see_all)),
                 )
                 .into_any_element(),
@@ -229,11 +229,10 @@ impl Waffle {
 
     /// Your recent mentions as cards (at most `limit`), each jumping to its message on click.
     // A fetched list of messages as cards (mentions, saved), each opening its message.
-    pub(crate) fn message_cards(&self, list: &Option<Option<Result<Vec<Message>, SharedString>>>, limit: Option<usize>, empty: (&'static str, &'static str), cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
+    pub(crate) fn message_cards(&self, list: &Option<Option<Result<Vec<Message>, SharedString>>>, limit: Option<usize>, empty: (&'static str, &'static str), retry: fn(&mut Self, &mut Context<Self>), cx: &mut Context<Self>) -> AnyElement {
         match list {
             None | Some(None) => mention_skeletons(cx),
-            Some(Some(Err(error))) => div().p_4().text_color(theme.danger).child(error.clone()).into_any_element(),
+            Some(Some(Err(error))) => div().p_1p5().child(ui::Alert::load_failed("Couldn't load these messages", error.clone(), cx).child(ui::Button::retry("cards-retry").on_click(cx.listener(move |this, _, _, cx| retry(this, cx))))).into_any_element(),
             Some(Some(Ok(list))) => {
                 let shown: Vec<Message> = list.iter().filter(|m| self.hidden_author(&m.author.id).is_none()).take(limit.unwrap_or(usize::MAX)).cloned().collect();
                 if shown.is_empty() {
@@ -261,7 +260,7 @@ impl Waffle {
             move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| this.open_message(guild_id.clone(), &channel_id, message_id.clone(), window, cx)
         };
         let jump_open = open.clone();
-        let jump = ui::Button::new(SharedString::from(format!("inbox-jump-{}", m.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Jump").on_click(cx.listener(move |this, _, window, cx| {
+        let jump = ui::Button::new(SharedString::from(format!("inbox-jump-{}", m.id))).variant(ui::ButtonVariant::Secondary).child("Jump").on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();
             jump_open(this, window, cx);
         }));
@@ -364,10 +363,9 @@ impl Waffle {
 
     // The pins panel's body: newest first, each the message as search draws it.
     pub(crate) fn pins_body(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
         match &self.pins {
             None | Some(None) => mention_skeletons(cx),
-            Some(Some(Err(error))) => div().p_4().text_color(theme.danger).child(error.clone()).into_any_element(),
+            Some(Some(Err(error))) => div().p_1p5().child(ui::Alert::load_failed("Couldn't load pinned messages", error.clone(), cx).child(ui::Button::retry("pins-retry").on_click(cx.listener(|this, _, _, cx| this.open_pins(cx))))).into_any_element(),
             Some(Some(Ok(list))) if list.is_empty() => crate::ui::Empty::new("pins-empty", Illustration::PinsEmpty, "This channel doesn't have any pinned messages… yet.", "Pin a message from its menu to keep it here.", cx).into_any_element(),
             // A list, as the feed: it lays out only the cards in view, so scrolling doesn't redraw every pin.
             Some(Some(Ok(list))) => {
@@ -454,7 +452,7 @@ const PIN_CHROME: f32 = 16. + 24.;
 fn pin_card(m: &Message, ctx: &std::rc::Rc<crate::chat::RowContext>, cx: &mut App) -> AnyElement {
     let group = SharedString::from(format!("pin-{}", m.id));
     let (this, id) = (ctx.this(), m.id.clone());
-    let jump = ui::Button::new(SharedString::from(format!("pin-jump-{}", m.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Jump").on_click(move |_, _, cx| {
+    let jump = ui::Button::new(SharedString::from(format!("pin-jump-{}", m.id))).variant(ui::ButtonVariant::Secondary).child("Jump").on_click(move |_, _, cx| {
         this.update(cx, |this, cx| {
             this.pins = None;
             this.jump_to(id.clone(), cx);

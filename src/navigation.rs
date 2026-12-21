@@ -203,6 +203,15 @@ impl Waffle {
         // lint-allow(detached-task): one request for the latest messages, then it ends
         .detach();
     }
+    // Asks for the open channel's messages again after a failed load.
+    pub(crate) fn retry_feed(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.channel.as_ref().map(|c| c.id.clone()) else { return };
+        if let Some(feed) = self.feeds.get_mut(&id) {
+            feed.error = None;
+        }
+        self.fetch_latest(&id, cx);
+        self.redraw_main(cx);
+    }
     pub(crate) fn merge_latest(&mut self, channel_id: &str, result: Result<Vec<Message>, String>, cx: &mut Context<Self>) {
         let is_open = self.channel.as_ref().is_some_and(|c| c.id == channel_id);
         // Read before the feed changes: the reset below would otherwise drop a reader scrolled up back to the bottom.

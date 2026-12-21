@@ -1,7 +1,7 @@
 // The design system inside the app: every token and shared control from `palette` and `ui`, live, in both
 // themes, laid out like a Figma file. A page tree on the left (foundations, then one page per component); each
 // page holds frames: variants, states, edge cases (worst-case data in boxes too small for it) and flows (the
-// component in use, start to finish). Standalone with `WAVE_DESIGN=1 cargo run` (`WAVE_DESIGN=buttons` opens
+// component in use, start to finish). Standalone with `WAVE_DESIGN=1 cargo run` (`WAVE_DESIGN=button` opens
 // that page), or from the user menu in a debug build. Section ids mirror design/foundations.html and
 // design/primitives.html, so a drift between the two shows up side by side.
 mod actions;
@@ -37,7 +37,7 @@ use gpui_kit::{
         ActiveTheme, Icon, Theme, ThemeMode,
         input::{Input, InputState, Textarea, TextareaState},
     },
-    div, prelude::*, px, relative, size, svg,
+    div, prelude::*, px, relative, svg,
 };
 
 use crate::{
@@ -75,13 +75,17 @@ type Back = Box<dyn Fn(&mut Window, &mut App)>;
 
 pub fn open(cx: &mut App) {
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds::centered(None, size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)), cx))),
+        window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds::centered(None, crate::startup::opening_size(WINDOW_SIZE), cx))),
         titlebar: Some(gpui_kit::TitlebarOptions { title: Some("Waffle Design System".into()), ..Default::default() }),
+        focus: !crate::startup::quiet_launch(),
         ..Default::default()
     };
-    gpui_kit::open_window(options, cx, |window, cx| {
+    let _handle = gpui_kit::open_window(options, cx, |window, cx| {
         palette::sync(window, cx);
-        // `WAVE_DESIGN=buttons:edge` opens the Buttons page on its edge cases.
+        if crate::startup::quiet_launch() {
+            crate::material::show_behind(window);
+        }
+        // `WAVE_DESIGN=button:edge` opens the Buttons page on its edge cases.
         let var = std::env::var("WAVE_DESIGN").unwrap_or_default();
         let (key, kind) = var.split_once(':').unwrap_or((&var, ""));
         let page = Page::from_key(key).unwrap_or(Page::Colour);
@@ -90,6 +94,8 @@ pub fn open(cx: &mut App) {
         design
     })
     .expect("open design system window");
+    #[cfg(feature = "shots")]
+    crate::shots::schedule(_handle.0, cx);
 }
 
 // The page as a view for the app to show in place of itself; `on_back` adds the way back to the header.
@@ -355,7 +361,7 @@ impl DesignSystem {
             .border_b_1()
             .border_color(palette::line(cx))
             .when(self.on_back.is_some(), |d| {
-                d.child(ui::Button::new("ds-back").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child(glyph(Glyph::ChevronLeft)).child("Back to Waffle").on_click(cx.listener(|this, _, window, cx| {
+                d.child(ui::Button::new("ds-back").variant(ui::ButtonVariant::Secondary).child(glyph(Glyph::ChevronLeft)).child("Back to Waffle").on_click(cx.listener(|this, _, window, cx| {
                     if let Some(back) = &this.on_back {
                         back(window, cx);
                     }

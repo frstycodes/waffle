@@ -156,7 +156,7 @@ impl Shape {
     // How far a mark's outer edge sits inside the face's edge (negative: past it), and the ring cut around it.
     fn placement(self, size: f32) -> (f32, f32) {
         match self {
-            Shape::Round => (size * 0.04 - 2., 2.),
+            Shape::Round => (size * 0.04 - 2., super::avatar_ring(size)),
             Shape::Tile => (-4., 3.),
             Shape::Control => (-3., 2.),
         }
@@ -215,11 +215,11 @@ impl AvatarBadge {
     }
 }
 
-// A face with marks on its corners (presence, a count, a voice or stream badge, a channel's kind): each
+// A face with marks on its corners (presence, a count, a voice or stream badge, a channel's kind) and a speaking ring: each
 // placed for the face's `Shape` and ringed in `surface`, the colour the face sits on, so it reads cut out of
 // the face, and two marks never touch. `ui::badged(ui::avatar(url, 40.), 40., Shape::Round, page)
 // .status(mark).mark(Spot::TopRight, avatar_badge(...))`.
-// Keywords: avatar, tile, server icon, corner, badge, dot, count, notification, status, presence, voice, stream, overlay, cut-out, ring
+// Keywords: avatar, tile, server icon, corner, badge, dot, count, notification, status, presence, voice, stream, overlay, cut-out, ring, speaking, talking
 #[derive(IntoElement)]
 pub struct Badged {
     face: AnyElement,
@@ -229,12 +229,13 @@ pub struct Badged {
     marks: Vec<(Spot, AvatarBadge)>,
     // Keys the presence mark's morph from one status to the next; without it a change of status is a swap.
     morph: Option<ElementId>,
+    speaking: Option<Hsla>,
 }
 
 // A face (avatar, monogram, server or app tile) ready to take corner marks; see `Badged`.
 // Keywords: avatar, tile, server icon, corner, badge, dot, count, notification, status, presence, voice, overlay
 pub fn badged(face: impl IntoElement, size: f32, shape: Shape, surface: Hsla) -> Badged {
-    Badged { face: face.into_any_element(), size, shape, surface, marks: Vec::new(), morph: None }
+    Badged { face: face.into_any_element(), size, shape, surface, marks: Vec::new(), morph: None, speaking: None }
 }
 
 impl Badged {
@@ -262,6 +263,12 @@ impl Badged {
         self
     }
 
+    // Speaking: `ui::speaking_ring` around the face in `color`, under the marks so a status stays cut out over it.
+    pub fn speaking(mut self, color: Option<Hsla>) -> Self {
+        self.speaking = color;
+        self
+    }
+
     // An icon mark at `spot`, sized for the face.
     pub fn icon(self, spot: Spot, icon: Icon, fill: MarkFill) -> Self {
         self.mark(spot, AvatarBadge { el: Content::Icon(Box::new(icon), fill), radius: None, scale: 1., bare: false })
@@ -286,6 +293,7 @@ impl RenderOnce for Badged {
         let (inset, ring) = self.shape.placement(self.size);
         let at = inset - ring;
         let (surface, size, morph) = (self.surface, self.size, self.morph);
+        let speaking = self.speaking.map(|color| super::speaking_ring(size, color));
         let marks: Vec<AnyElement> = self.marks.into_iter().map(|(spot, badge)| {
             let el = match badge.el {
                 Content::El(el) => el,
@@ -310,6 +318,6 @@ impl RenderOnce for Badged {
             let holder = if badge.bare { holder } else if badge.scale >= 0.999 { cut_out(holder, surface) } else { holder.scale(badge.scale.max(0.)).opacity(badge.scale.clamp(0., 1.)) };
             holder.child(el).into_any_element()
         }).collect();
-        div().relative().flex_none().size(px(self.size)).child(self.face).children(marks)
+        div().relative().flex_none().size(px(size)).children(speaking).child(self.face).children(marks)
     }
 }

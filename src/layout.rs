@@ -205,7 +205,7 @@ impl Waffle {
             crate::NoticeWhy::Restarted => (palette::accent(), palette::on_accent(), format!("You left {} when Waffle restarted.", notice.channel.name)),
         };
         let reconnect = ui::Button::new("voice-notice-reconnect").variant(ui::ButtonVariant::Ghost)
-            .size(ui::ButtonSize::Sm)
+            
             .h_6()
             .px_2p5()
             .border_1()
@@ -387,7 +387,7 @@ impl Waffle {
     pub(crate) fn update_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let staged = self.updates.staged()?;
         let restart = ui::Button::new("restart-to-update")
-            .size(ui::ButtonSize::Sm)
+            
             .child("Restart")
             .tooltip(ui::Tooltip::text("Installs the update and reopens Waffle"))
             .on_click(cx.listener(|this, _, _, cx| this.request_restart(this.updates.staged().cloned(), cx)));

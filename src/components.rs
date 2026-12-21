@@ -639,7 +639,7 @@ fn button(message: &Message, b: &Button, path: &str, ctx: &Rc<RowContext>, cx: &
     // GAP: no shop glyph in Waffle's icon set; the tag stands in for Discord's ShopIcon.
     let (variant, scope) = button_look(b.style);
     ui::Button::new(SharedString::from(format!("component-{}-{path}", message.id))).variant(variant).scope(scope)
-        .size(ui::ButtonSize::Sm)
+        
         .disabled(b.disabled || blocked || premium.is_some() || message.state != SendState::Sent)
         .when(premium.is_some(), |c| c.child(Icon::new(Glyph::Tag).size(ui::ICON_SM)))
         .children(b.emoji.as_deref().map(|e| menu::emoji_face(&as_emoji(e), 18.)))

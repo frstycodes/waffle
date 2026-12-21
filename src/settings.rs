@@ -390,14 +390,17 @@ impl Waffle {
         // instead of an identity block stacked over the field.
         let search = div().flex_none().pb_3().child(ui::InputGroup::search("settings-search", &self.settings_search, cx).on_sidebar());
         let me = (!searching).then(|| self.me.clone()).flatten().map(|me| {
-            let sidebar = crate::material::sidebar_fill(cx);
-            let avatar = ui::badged(ui::Avatar::new(me.avatar.clone(), ui::AVATAR_LG), ui::AVATAR_LG, ui::Shape::Round, sidebar).status(self.my_mark());
+            // The presence ring is the row's own fill, solid even over the native sidebar, as a DM row's is.
+            let current = view.page == Page::Account;
+            let sidebar = palette::surface(palette::Level::Sidebar, cx);
+            let ring = if current { ui::over(sidebar, palette::selected(cx)) } else { sidebar };
+            let avatar = ui::badged(ui::Avatar::new(me.avatar.clone(), ui::AVATAR_LG), ui::AVATAR_LG, ui::Shape::Round, ring).status(self.my_mark());
             let text = ui::col().min_h_0()
                 .flex_1()
                 .line_height(ui::LINE_DETAIL)
                 .child(ui::line(me.name.clone()).font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)))
                 .child(div().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child(Page::Account.label()));
-            ui::DropdownMenuItem::new("nav-Account", cx).toggled(view.page == Page::Account, cx).h_auto().py_1p5().child(avatar).child(text).on_click(cx.listener(|this, _, window, cx| this.open_page(Page::Account, window, cx)))
+            ui::DropdownMenuItem::new("nav-Account", cx).toggled(current, cx).h_auto().py_1p5().child(avatar).child(text).on_click(cx.listener(|this, _, window, cx| this.open_page(Page::Account, window, cx)))
         });
         let mut list: Vec<AnyElement> = Vec::new();
         if searching {
@@ -447,8 +450,8 @@ impl Waffle {
     fn log_out_ask(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let buttons = ui::row().items_stretch()
             .gap_2()
-            .child(ui::Button::new("log-out-stay").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).flex_1().child("Stay").on_click(cx.listener(|this, _, _, cx| this.set_ask(None, cx))))
-            .child(ui::Button::new("log-out-yes").variant(ui::ButtonVariant::Destructive).size(ui::ButtonSize::Sm).flex_1().child("Log out").on_click(cx.listener(|this, _, window, cx| this.sign_out(window, cx))));
+            .child(ui::Button::new("log-out-stay").variant(ui::ButtonVariant::Secondary).flex_1().child("Stay").on_click(cx.listener(|this, _, _, cx| this.set_ask(None, cx))))
+            .child(ui::Button::new("log-out-yes").variant(ui::ButtonVariant::Destructive).flex_1().child("Log out").on_click(cx.listener(|this, _, window, cx| this.sign_out(window, cx))));
         reveal(
             "log-out-ask",
             div().py_1().child(
@@ -484,18 +487,15 @@ impl Waffle {
         let fill = palette::surface(Level::Group, cx);
         let banner_fill = div().size_full().bg(gpui_kit::linear_gradient(135., gpui_kit::linear_color_stop(palette::data_color(BANNER.0), 0.), gpui_kit::linear_color_stop(palette::data_color(BANNER.1), 1.)));
         let banner_art = match &self.my_account.banner {
-            Some(url) => ui::edge(crate::chat::animated_image(url.clone()).size_full().object_fit(gpui_kit::ObjectFit::Cover), ui::top(ui::RADIUS_XL)).into_any_element(),
+            // Absolute, so the picture's own size can't stretch the banner past its height.
+            Some(url) => ui::edge(crate::chat::animated_image(url.clone()).absolute().top_0().left_0().size_full().object_fit(gpui_kit::ObjectFit::Cover), ui::top(ui::RADIUS_XL)).into_any_element(),
             None => ui::edge(banner_fill, ui::top(ui::RADIUS_XL)).into_any_element(),
         };
         // Over a banner Waffle doesn't choose, so its own scrim, not a theme fill.
-        let banner_button = ui::Button::new("change-banner").scope(ui::ButtonScope::Media).size(ui::ButtonSize::Sm).child("Change banner").on_click(cx.listener(|this, _, _, cx| this.pick_profile_image(profile::ProfileImage::Banner, cx)));
-        let banner = div().relative().h(px(BANNER_HEIGHT)).child(banner_art).child(div().absolute().top_3().right_3().child(banner_button));
-        let avatar = ui::badged(ui::Avatar::new(me.avatar.clone(), PROFILE_AVATAR).border(px(AVATAR_RING)).border_color(fill), PROFILE_AVATAR, ui::Shape::Round, fill);
+        let banner_button = ui::Button::new("change-banner").scope(ui::ButtonScope::Media).child("Change banner").on_click(cx.listener(|this, _, _, cx| this.pick_profile_image(profile::ProfileImage::Banner, cx)));
+        let banner = div().relative().overflow_hidden().h(px(BANNER_HEIGHT)).child(banner_art).child(div().absolute().top_3().right_3().child(banner_button));
         // Your presence only once the live connection has confirmed it (see `my_mark`).
-        let avatar = match self.my_mark() {
-            Some(status) => avatar.mark(ui::Spot::BottomRight, ui::AvatarBadge::status(status, PROFILE_STATUS)),
-            None => avatar,
-        };
+        let avatar = ui::badged(ui::Avatar::new(me.avatar.clone(), PROFILE_AVATAR).border(px(ui::avatar_ring(PROFILE_AVATAR))).border_color(fill), PROFILE_AVATAR, ui::Shape::Round, fill).status(self.my_mark());
         let identity = ui::row()
             // lint-allow(raw-margin): the avatar rides up over the banner, which only a negative margin does
             .mt(px(-AVATAR_LIFT))
@@ -504,10 +504,10 @@ impl Waffle {
             .gap_4()
             .child(avatar)
             .child(ui::line(me.name.clone()).flex_1().pb_3().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)))
-            .child(div().flex_none().pb_2p5().child(ui::Button::new("change-avatar").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Change avatar").on_click(cx.listener(|this, _, _, cx| this.pick_profile_image(profile::ProfileImage::Avatar, cx)))));
+            .child(div().flex_none().pb_2p5().child(ui::Button::new("change-avatar").variant(ui::ButtonVariant::Secondary).child("Change avatar").on_click(cx.listener(|this, _, _, cx| this.pick_profile_image(profile::ProfileImage::Avatar, cx)))));
         let copied = self.settings.as_ref().is_some_and(|s| s.copied);
         let id = me.id.clone();
-        let copy = ui::Button::new("copy-user-id").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm)
+        let copy = ui::Button::new("copy-user-id").variant(ui::ButtonVariant::Secondary)
             .min_w_24()
             .when(copied, |b| b.text_color(palette::positive_ink(cx)))
             .child(Icon::new(if copied { Glyph::Checkmark } else { Glyph::Copy }).size(ui::ICON_MD))
@@ -529,7 +529,7 @@ impl Waffle {
     fn profile_row(&self, id: &'static str, field: profile::ProfileField, label: &'static str, value: SharedString, line: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let editing = self.settings.as_ref().and_then(|v| v.editing.as_ref()).is_some_and(|e| e.field == field);
         ui::Item::setting(id, line, cx).child(self.profile_value(field, label, value, cx)).when(!editing, |row| {
-            row.child(ui::Button::new(SharedString::from(format!("{id}-edit"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Edit").on_click(cx.listener(move |this, _, window, cx| this.start_profile_edit(field, window, cx))))
+            row.child(ui::Button::new(SharedString::from(format!("{id}-edit"))).variant(ui::ButtonVariant::Secondary).child("Edit").on_click(cx.listener(move |this, _, window, cx| this.start_profile_edit(field, window, cx))))
         })
     }
 
@@ -674,14 +674,12 @@ impl Hairlines {
 // The account card's banner height, the border ringing its avatar, how far the avatar rides up over the banner, and
 // how far the page drops while it fades in.
 const BANNER_HEIGHT: f32 = 120.;
-const AVATAR_RING: f32 = 6.;
 const AVATAR_LIFT: f32 = 42.;
 const PAGE_DROP: f32 = 4.;
 // A font picker's width and the nav sub-item's indent.
 const FONT_SELECT_WIDTH: f32 = 240.;
 const SUB_ITEM_INDENT: f32 = 38.;
 const PROFILE_AVATAR: f32 = 100.;
-const PROFILE_STATUS: f32 = 28.;
 
 const COPIED_FOR: Duration = Duration::from_secs(2);
 const UNDO_FOR: Duration = Duration::from_secs(8);

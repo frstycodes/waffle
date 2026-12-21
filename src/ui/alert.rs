@@ -23,6 +23,12 @@ impl Alert {
         super::callout_with(kind, glyph, title, body, actions, cx)
     }
 
+    // A list or panel that failed to load: the danger callout naming what failed over the reason, with room
+    // for `ui::Button::retry` after it. A whole page that failed is `ui::Empty` with the LoadFailed art.
+    pub fn load_failed(title: impl Into<SharedString>, error: impl Into<SharedString>, cx: &App) -> Div {
+        super::callout(Notice::Danger, Glyph::WarningCircle, title, error, cx)
+    }
+
     // An inline strip: a row on its own fill with its mark, message and action, the action at the row's end
     // (`flex_1` on the message). Callers add the children and may set their own padding or `.squircle(..)`.
     // Keywords: notice bar, banner, compact callout, action bar, follow bar, inline action, strip

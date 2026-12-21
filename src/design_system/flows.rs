@@ -7,7 +7,7 @@ const UNDO_MS: u64 = 4000;
 const COPIED_MS: u64 = 2400;
 // The dialog stage: tall enough for the dialog, wide enough to show the page behind it.
 const STAGE_HEIGHT: f32 = 340.;
-const DIALOG_WIDTH: f32 = 400.;
+const DIALOG_WIDTH: f32 = ui::DIALOG_SM;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Save {
@@ -88,9 +88,9 @@ impl DesignSystem {
         let leave = match self.flow.leave {
             Leave::Idle => ui::Button::new("fl-leave").variant(ui::ButtonVariant::Destructive).child("Leave server").on_click(go(Leave::Confirm)).into_any_element(),
             Leave::Confirm => ui::Alert::new(Notice::Danger, Glyph::Warning, "Leave Night Shift?", "You'll need a new invite to rejoin.", cx)
-                .child(row().child(ui::Button::new("fl-leave-yes").variant(ui::ButtonVariant::Destructive).size(ui::ButtonSize::Sm).child("Leave server").on_click(go(Leave::Left))).child(ui::Button::new("fl-leave-no").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Stay").on_click(go(Leave::Idle))))
+                .child(row().child(ui::Button::new("fl-leave-yes").variant(ui::ButtonVariant::Destructive).child("Leave server").on_click(go(Leave::Left))).child(ui::Button::new("fl-leave-no").variant(ui::ButtonVariant::Secondary).child("Stay").on_click(go(Leave::Idle))))
                 .into_any_element(),
-            Leave::Left => ui::Sonner::toast_with("fl-left", Glyph::Checkmark, palette::positive_ink(cx), "Left Night Shift", None, Some(ui::Button::new("fl-undo-leave").variant(ui::ButtonVariant::Link).size(ui::ButtonSize::Sm).child("Undo").on_click(go(Leave::Idle)).into_any_element()), cx),
+            Leave::Left => ui::Sonner::toast_with("fl-left", Glyph::Checkmark, palette::positive_ink(cx), "Left Night Shift", None, Some(ui::Button::new("fl-undo-leave").variant(ui::ButtonVariant::Link).child("Undo").on_click(go(Leave::Idle)).into_any_element()), cx),
         };
         section("Save, then confirm a destructive step", "Saving keeps the button's width and shows the wave, then says Saved and rests. Leaving a server asks once, in place, and the undo toast outlasts a second thought.", cx).child(
             board(cx).child(
@@ -130,7 +130,7 @@ impl DesignSystem {
         let on = self.flow.noise;
         let toggle = ui::toggle_row("fl-noise", "Noise suppression", Some("Applies at once".into()), on, window, cx).on_click(cx.listener(|this, _, _, cx| this.flip_noise(cx)));
         let undo = self.flow.undo.then(|| {
-            let button = ui::Button::new("fl-noise-undo").variant(ui::ButtonVariant::Link).size(ui::ButtonSize::Sm).child("Undo").on_click(cx.listener(|this, _, _, cx| {
+            let button = ui::Button::new("fl-noise-undo").variant(ui::ButtonVariant::Link).child("Undo").on_click(cx.listener(|this, _, _, cx| {
                 this.flow.undo = false;
                 this.flip_noise(cx);
                 this.flow.undo = false;
@@ -241,7 +241,7 @@ impl DesignSystem {
             .child(ui::DropdownMenuItem::new("fl-ch-2", cx).child(glyph(Glyph::Hashtag)).child("looking-for-group"))
             .when(self.flow.dialog, |d| d.child(ui::Dialog::modal(backdrop, dialog, cx)));
         let undo = self.flow.deleted.then(|| {
-            let restore = ui::Button::new("fl-restore-channel").variant(ui::ButtonVariant::Link).size(ui::ButtonSize::Sm).child("Undo").on_click(cx.listener(|this, _, _, cx| {
+            let restore = ui::Button::new("fl-restore-channel").variant(ui::ButtonVariant::Link).child("Undo").on_click(cx.listener(|this, _, _, cx| {
                 this.flow.deleted = false;
                 cx.notify();
             }));

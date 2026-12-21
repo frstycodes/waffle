@@ -78,7 +78,7 @@ impl Waffle {
                 if let Some(Some(Ok(list))) = &mut this.inbox {
                     list.insert(at.min(list.len()), removed);
                 }
-                this.show_toast(format!("Couldn't mark that mention read: {error}"), cx);
+                this.show_failure(format!("Couldn't mark that mention read: {error}"), cx);
             })
             .ok();
         })

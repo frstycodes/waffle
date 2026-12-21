@@ -7,7 +7,7 @@ use gpui_kit::{App, Div, IntoElement, ParentElement, Styled, div, img, prelude::
 use crate::{
     discord::{Mark, Profile, User},
     layout::decorated_avatar,
-    profile::{AVATAR, AVATAR_RING, Ink, WIDTH, banner, bio_view, inner_radius, name_block, themed_card},
+    profile::{AVATAR, Ink, WIDTH, banner, bio_view, inner_radius, name_block, themed_card},
 };
 
 // A picked file shows before it's uploaded; everything else is an address.
@@ -28,7 +28,7 @@ pub(super) fn profile_preview(user: &User, profile: &Profile, avatar: PreviewAva
         .flex_none()
         .child(banner)
         // lint-allow(raw-px, raw-margin): the avatar overlaps the banner by half its size plus its ring, offsets computed from those consts
-        .child(ui::row().items_stretch().px(px(16. - AVATAR_RING)).mt(px(-(AVATAR / 2. + AVATAR_RING))).mb_2().child(div().p(px(AVATAR_RING)).rounded_full().bg(ink.top).child(face)));
+        .child(ui::row().items_stretch().px(px(16. - ui::avatar_ring(AVATAR))).mt(px(-(AVATAR / 2. + ui::avatar_ring(AVATAR)))).mb_2().child(div().p(px(ui::avatar_ring(AVATAR))).rounded_full().bg(ink.top).child(face)));
     let body = ui::col()
         .px_4()
         .pb_4()

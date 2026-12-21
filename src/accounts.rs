@@ -88,7 +88,7 @@ impl Waffle {
             return cx.notify(); // lint-allow(global-notify): the status menu closing is an overlay, which only follows the app
         }
         let Some(token) = auth::stored_token(&id) else {
-            self.toast = Some("That account needs signing in again.".into());
+            self.toast = Some(crate::toast::Toast::plain("That account needs signing in again."));
             return self.remove_account(id, window, cx);
         };
         self.prefs.account = Some(id);
@@ -158,7 +158,7 @@ impl Waffle {
             return false;
         }
         self.status_menu = false;
-        self.toast = Some("Demo accounts can't be switched.".into());
+        self.toast = Some(crate::toast::Toast::plain("Demo accounts can't be switched."));
         cx.notify(); // lint-allow(global-notify): the status menu and the toast are overlays, which only follow the app
         true
     }

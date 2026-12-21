@@ -2,6 +2,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod accounts;
+#[cfg(feature = "shots")]
+mod shots;
 mod startup;
 mod boot;
 mod camera_preview;
@@ -698,7 +700,7 @@ pub struct Waffle {
     // Modify Attachment's Description (Alt Text).
     alt_input: Entity<TextareaState>,
     // A short notice at the bottom, e.g. why a moderation action failed.
-    toast: Option<SharedString>,
+    toast: Option<toast::Toast>,
     // A toast that carries a way back (Rejoin): its line under the title and its one action.
     toast_action: Option<toast::ToastAction>,
     // The Friends page's Add friend tab: the username field and how the last request went.

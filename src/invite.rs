@@ -331,8 +331,8 @@ impl Waffle {
             true => div().py_4().text_center().text_color(palette::muted(cx)).child("No results found").into_any_element(),
             false => {
                 let items: Vec<AnyElement> = rows.into_iter().map(|row| self.invite_friend_row(row, invite, can_send, cx)).collect();
-                let list = ui::col().id("invite-friends").gap_0p5().max_h(px(LIST_HEIGHT)).overflow_y_scroll().track_scroll(&invite.friends_scroll).children(items);
-                div().relative().child(list).child(ui::more_below(&invite.friends_scroll, palette::surface(palette::Level::Raised, cx))).into_any_element()
+                let list = ui::col().id("invite-friends").gap_0p5().max_h(px(LIST_HEIGHT)).children(items);
+                ui::ScrollArea::faded(list, &invite.friends_scroll, palette::surface(palette::Level::Raised, cx)).into_any_element()
             }
         };
         Some(ui::col().gap_2().child(ui::InputGroup::search("invite-search", &invite.search, cx)).child(list).into_any_element())
@@ -430,7 +430,7 @@ fn invite_head(guild: &Guild, channel: &Channel, cx: &mut Context<Waffle>) -> An
                 .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(strong).child(format!("Invite friends to {}", guild.name)))
                 .child(land),
         )
-        .child(ui::Button::new("invite-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_invite_dialog(cx))))
+        .child(ui::Button::close("invite-close").on_click(cx.listener(|this, _, _, cx| this.close_invite_dialog(cx))))
         .into_any_element()
 }
 
@@ -447,7 +447,7 @@ fn private_warning(cx: &App) -> AnyElement {
 
 // Invite, a wave while it sends, then Sent with a check; a failed send comes back as Invite.
 fn invite_button(row: Row, send: Option<Delivery>, can_send: bool, cx: &mut Context<Waffle>) -> AnyElement {
-    let button = ui::Button::new(SharedString::from(format!("invite-send-{}", row.key))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm);
+    let button = ui::Button::new(SharedString::from(format!("invite-send-{}", row.key))).variant(ui::ButtonVariant::Secondary);
     match send {
         Some(Delivery::Sent) => button.disabled(true).child(Icon::new(Glyph::Checkmark).size(ui::ICON_MD)).child("Sent").into_any_element(),
         Some(Delivery::Sending) => button.loading(Some("Invite")).into_any_element(),
@@ -466,7 +466,7 @@ fn link_section(invite: &Invite, paused: bool, editable: bool, cx: &mut Context<
     };
     let copy_off = paused || url.is_none();
     let copy = ui::Button::new("invite-copy")
-        .size(ui::ButtonSize::Sm)
+        
         .disabled(copy_off)
         .child(if invite.copied.is_some() { "Copied" } else { "Copy" })
         .when(!copy_off, |b| b.on_click(cx.listener(|this, _, _, cx| this.copy_invite(cx))));

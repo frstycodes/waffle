@@ -23,7 +23,7 @@ use crate::{
 };
 
 const MAX_PLACES: usize = 5;
-const DIALOG_WIDTH: f32 = 480.;
+const DIALOG_WIDTH: f32 = ui::DIALOG_MD;
 // Five rows tall; past that the list scrolls.
 const LIST_HEIGHT: f32 = 300.;
 // Rows listed at once; search reaches the rest.
@@ -172,7 +172,7 @@ impl Waffle {
                     .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child("Forward message"))
                     .child(div().text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child(format!("{} · {}", self.forward_subtitle(&dialog.message), picked_count(dialog.picked.len())))),
             )
-            .child(ui::Button::new("forward-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_forward(cx))));
+            .child(ui::Button::close("forward-close").on_click(cx.listener(|this, _, _, cx| this.close_forward(cx))));
         let places = self.forward_places(&query);
         let list: AnyElement = if places.is_empty() {
             ui::Empty::new("forward-empty", crate::mascot::Mood::Waiting, format!("Nothing called “{query}”"), "Search channels, DMs and group DMs by name.", cx).into_any_element()
@@ -184,7 +184,7 @@ impl Waffle {
                     self.place_row(place, on, full && !on, window, cx)
                 })
                 .collect();
-            ui::col().id("forward-places").gap_0p5().max_h(px(LIST_HEIGHT)).overflow_y_scroll().children(rows).into_any_element()
+            ui::ScrollArea::fading("forward-places", ui::col().gap_0p5().max_h(px(LIST_HEIGHT)).children(rows), crate::palette::surface(crate::palette::Level::Raised, cx)).into_any_element()
         };
         let body = ui::DialogContent::new()
             .child(head)
@@ -247,7 +247,7 @@ impl Waffle {
     pub(crate) fn forward_preview(&self, message: &Message, cx: &mut Context<Self>) -> Option<AnyElement> {
         let shown = message.forward.as_deref().unwrap_or(message);
         let ctx = self.row_context_everywhere(std::slice::from_ref(shown), DIALOG_WIDTH, cx);
-        let text = crate::chat::content(shown, &ctx, cx).map(|t| div().line_clamp(2).child(t).into_any_element());
+        let text = crate::chat::content(shown, &ctx, cx).map(|t| div().line_clamp(2).text_ellipsis().child(t).into_any_element());
         let text = text.or_else(|| {
             let (glyph, label) = attachment_summary(shown)?;
             Some(ui::row().gap_1p5().text_color(palette::muted(cx)).child(Icon::new(glyph).size(ui::ICON_MD)).child(label).into_any_element())

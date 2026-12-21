@@ -79,42 +79,26 @@ pub(crate) fn category_head(group: SharedString, label: Stateful<Div>, static_: 
 
 // The + at a category's end: creates a channel there (or, on Direct messages, opens the New Message picker).
 // With `reveal_on`, it shows only while that header group is hovered.
-pub(super) fn cat_add(id: impl Into<gpui_kit::ElementId>, reveal_on: Option<SharedString>, tooltip: &'static str, cx: &App) -> Stateful<Div> {
-    category_action(id, Nav::Plus.icon(), reveal_on, tooltip, cx)
+pub(super) fn cat_add(id: impl Into<gpui_kit::ElementId>, reveal_on: Option<SharedString>, tooltip: &'static str) -> ui::Button {
+    category_action(id, Nav::Plus.icon(), reveal_on, tooltip)
 }
 
 // A category head's trailing action: a 24px target with a 14px glyph, so every head's action is one size.
-pub(crate) fn category_action(id: impl Into<gpui_kit::ElementId>, icon: Icon, reveal_on: Option<SharedString>, tooltip: &'static str, cx: &App) -> Stateful<Div> {
-    let strong = palette::strong(cx);
-    // lint-allow(custom-button, custom-mark): ui::Button fills on hover and takes a Glyph; this action only strengthens its ink and sits at the head's end.
-    ui::row()
-        .id(id)
+pub(crate) fn category_action(id: impl Into<gpui_kit::ElementId>, icon: Icon, reveal_on: Option<SharedString>, tooltip: &'static str) -> ui::Button {
+    // lint-allow(custom-mark): ui::badged marks a face's corner; this action sits at the end of a category head's row
+    ui::Button::new(id)
+        .variant(ui::ButtonVariant::Plain)
+        .size(ui::ButtonSize::IconXs)
+        .tooltip_text(tooltip)
         .absolute()
         .right_0p5()
-        .size_6()
-        .squircle(ui::RADIUS_XS)
-        .justify_center()
-        .cursor_pointer()
-        .text_color(palette::muted(cx))
-        .hover(move |s| s.text_color(strong))
         .when_some(reveal_on, |add, group| add.opacity(0.).group_hover(group, |s| s.opacity(1.)))
         .child(icon.size(ui::ICON_SM))
-        .tooltip(move |window, cx| ui::Tooltip::new(tooltip).build(window, cx))
 }
 
 // A 24px action inside a row (.ch .acts button).
-pub(super) fn row_action(id: SharedString, icon: Icon, tooltip: &'static str, cx: &App) -> Stateful<Div> {
-    let strong = palette::strong(cx);
-    // lint-allow(custom-button): ui::Button fills on hover and takes a Glyph; a row's action only strengthens its ink.
-    ui::row()
-        .id(id)
-        .size_6()
-        .squircle(ui::RADIUS_XS)
-        .justify_center()
-        .text_color(palette::muted(cx))
-        .hover(move |s| s.text_color(strong))
-        .child(icon.size(ui::ICON_MD))
-        .tooltip(move |window, cx| ui::Tooltip::new(tooltip).build(window, cx))
+pub(super) fn row_action(id: SharedString, icon: Icon, tooltip: &'static str) -> ui::Button {
+    ui::Button::new(id).variant(ui::ButtonVariant::Plain).size(ui::ButtonSize::IconXs).tooltip_text(tooltip).child(icon.size(ui::ICON_MD))
 }
 
 // The pencil on a row whose channel holds an unsent draft.
@@ -304,7 +288,7 @@ impl Waffle {
                         rows.extend(self.dm_rows(&pinned, &pinned_list, rows.len(), cx));
                     }
                 }
-                let start = cat_add("dm-start", None, "Create DM", cx).on_click(cx.listener(|this, _, window, cx| this.open_group_picker(None, window, cx)));
+                let start = cat_add("dm-start", None, "Create DM").on_click(cx.listener(|this, _, window, cx| this.open_group_picker(None, window, cx)));
                 let head = div().pt(px(ui::density_pad(SECTION_GAP))).child(category_head("dm-head".into(), div().id("dm-head").child("Direct messages"), true, cx).child(start));
                 rows.push(slide(self.unpin_target(head, cx).into_any_element()));
                 match self.dms.is_empty() {
@@ -449,7 +433,7 @@ impl Waffle {
         let group: SharedString = format!("cathead-{}", category.id).into();
         let head = category_head(group.clone(), label, false, cx).when(can_add, |head| {
             let category = category.clone();
-            head.child(cat_add(SharedString::from(format!("section-add-{}", category.id)), Some(group), "Create channel", cx).on_mouse_down(
+            head.child(cat_add(SharedString::from(format!("section-add-{}", category.id)), Some(group), "Create channel").on_mouse_down(
                 gpui_kit::MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
                     let Some(guild_id) = this.guild_id.clone() else { return };
@@ -591,16 +575,16 @@ impl Waffle {
         let can_chat = channel.kind == ChannelKind::Voice && self.can_in(&channel.id, crate::discord::perm::CONNECT);
         let open_chat = can_chat.then(|| {
             let open = channel.clone();
-            row_action(SharedString::from(format!("open-chat-{}", channel.id)), Icon::new(Glyph::ChatRound), "Open Chat", cx).on_click(cx.listener(move |this, _, window, cx| {
+            row_action(SharedString::from(format!("open-chat-{}", channel.id)), Icon::new(Glyph::ChatRound), "Open Chat").on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.open_call_chat(open.clone(), window, cx);
             }))
         });
         let (gid, cid) = (guild.id.clone(), channel.id.clone());
         let (menu_channel, menu_guild) = (channel.clone(), guild.id.clone());
-        let invite = row_action(SharedString::from(format!("invite-{}", channel.id)), Icon::new(Glyph::GroupPlus), "Invite people", cx)
+        let invite = row_action(SharedString::from(format!("invite-{}", channel.id)), Icon::new(Glyph::GroupPlus), "Invite people")
             .on_click(cx.listener(move |this, _, window, cx| this.show_invite(gid.clone(), cid.clone(), window, cx)));
-        let options = row_action(SharedString::from(format!("options-{}", channel.id)), Icon::new(Glyph::Settings), "Edit channel", cx).on_mouse_down(
+        let options = row_action(SharedString::from(format!("options-{}", channel.id)), Icon::new(Glyph::Settings), "Edit channel").on_mouse_down(
             gpui_kit::MouseButton::Left,
             cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();

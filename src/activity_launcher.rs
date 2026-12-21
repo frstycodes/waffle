@@ -374,14 +374,14 @@ impl Waffle {
                     .child(ui::line(app.name.clone()).flex_1().text_size(TEXT_MD).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(palette::strong(cx))),
             )
             .child(
-                div().id("launcher-detail").flex_1().min_h_0().overflow_y_scroll().child(
+                ui::ScrollArea::fading("launcher-detail", div().flex_1().child(
                     ui::col()
                         .p_3()
                         .gap_3()
                         .children(art)
                         .child(ui::row().gap_3().child(ui::server_tile(app.icon.as_deref(), &app.name, AVATAR_XL, cx)).child(ui::col().min_h_0().flex_1().gap_0p5().child(ui::line(app.name.clone()).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(palette::strong(cx))).child(ui::line(facts).text_size(TEXT_XS).text_color(palette::muted(cx)))))
                         .when(!app.description.is_empty(), |d| d.child(div().text_size(TEXT_SM).line_height(relative(LEADING_BODY)).text_color(palette::text(cx)).child(app.description.clone()))),
-                ),
+                ), ui::theme::popover(cx)).flex_1(),
             )
             .child(
                 ui::col()
@@ -399,7 +399,7 @@ impl Waffle {
     }
 
     fn no_matches(&self, query: &str, cx: &mut Context<Self>) -> AnyElement {
-        let clear = ui::Button::new("launcher-clear").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Browse everything").on_click(cx.listener(|this, _, window, cx| {
+        let clear = ui::Button::new("launcher-clear").variant(ui::ButtonVariant::Secondary).child("Browse everything").on_click(cx.listener(|this, _, window, cx| {
             if let Some(launcher) = &this.activities.launcher {
                 launcher.search.update(cx, |state, cx| state.set_value("", window, cx));
             }
@@ -419,17 +419,8 @@ impl Waffle {
 
     fn shelf_failed(&self, error: &str, cx: &mut Context<Self>) -> AnyElement {
         let guild_id = self.activities.launcher.as_ref().and_then(|l| l.place.guild_id.clone());
-        let retry = ui::Button::new("launcher-retry").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Try again").on_click(cx.listener(move |this, _, _, cx| this.fetch_shelf(guild_id.clone(), cx)));
-        ui::col()
-            .items_center()
-            .gap_2()
-            .py_6()
-            .px_4()
-            .text_center()
-            .child(div().text_size(TEXT_SM).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(palette::strong(cx)).child("Couldn't load activities"))
-            .child(div().text_size(TEXT_XS).text_color(palette::muted(cx)).child(format!("Discord didn't answer ({error}). Your call is fine.")))
-            .child(retry)
-            .into_any_element()
+        let retry = ui::Button::retry("launcher-retry").on_click(cx.listener(move |this, _, _, cx| this.fetch_shelf(guild_id.clone(), cx)));
+        div().p_3().child(ui::Alert::load_failed("Couldn't load activities", format!("Discord didn't answer ({error}). Your call is fine."), cx).child(retry)).into_any_element()
     }
 }
 

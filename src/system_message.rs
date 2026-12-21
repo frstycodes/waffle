@@ -562,7 +562,7 @@ fn wave_button(message: &Message, ctx: &Rc<RowContext>, _cx: &App) -> Option<Any
     }
     let (this, join) = (ctx.this(), message.clone());
     let button = ui::Button::new(SharedString::from(format!("wave-{}", message.id))).variant(ui::ButtonVariant::Secondary)
-        .size(ui::ButtonSize::Sm)
+        
         .child(Icon::new(Glyph::Sticker).size(ui::ICON_MD))
         .child("Wave to say hi!")
         .on_click(move |_, _, cx| {
@@ -604,7 +604,7 @@ fn starter_row(message: &Message, ctx: &Rc<RowContext>, cx: &mut App) -> AnyElem
         return notice_line(&message.id, Glyph::Thread, palette::muted(cx), Sentence::new(&message.id, cx).text(copy), None, Vec::new(), cx);
     };
     let (this, guild_id, channel_id, id) = (ctx.this(), parent.guild_id.clone().or_else(|| message.guild_id.clone()), parent.channel_id.clone(), parent.id.clone());
-    let jump = ui::Button::new(SharedString::from(format!("starter-jump-{}", message.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Jump").on_click(move |_, window, cx| {
+    let jump = ui::Button::new(SharedString::from(format!("starter-jump-{}", message.id))).variant(ui::ButtonVariant::Secondary).child("Jump").on_click(move |_, window, cx| {
         cx.stop_propagation();
         this.update(cx, |this, cx| this.open_message(guild_id.clone(), &channel_id, id.clone(), window, cx)).ok();
     });

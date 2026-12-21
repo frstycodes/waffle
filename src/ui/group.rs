@@ -3,7 +3,7 @@
 // hairlines between them.
 use gpui_kit::{base::InteractiveElementExt as _, App, ClickEvent, Div, ElementId, ScrollHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, component::Icon, div, prelude::FluentBuilder, px, relative};
 
-use super::{Control, RADIUS_XL, Squircle, menu_row, pressable};
+use super::{Control, RADIUS_XL, Squircle, menu_row};
 use crate::{icons::Glyph, palette};
 
 // A heading over a card; the caller adds the card and any caption under it.
@@ -106,39 +106,11 @@ pub fn settings_nav_item(id: impl Into<ElementId>, glyph: Glyph, label: impl Int
     menu_row(id, cx).toggled(selected, cx).child(div().text_color(ink).child(Icon::new(glyph).size(px(18.)))).child(div().flex_1().min_w_0().truncate().child(label.into()))
 }
 
-// Pinned top right as a settings page scrolls: a ringed circle with "Esc" under it.
-pub fn settings_close(id: impl Into<ElementId>, on_close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, cx: &App) -> Div {
-    let (muted, strong, hover) = (palette::muted(cx), palette::strong(cx), palette::hover(cx));
+// Pinned top right as a settings page scrolls: the app's one close button, with the key in its tooltip.
+pub fn settings_close(id: impl Into<ElementId>, on_close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, _cx: &App) -> Div {
     // The Windows caption buttons take the window's top right corner.
     let top = if cfg!(target_os = "windows") { crate::layout::TITLE_HEIGHT + 8. } else { 32. };
-    div()
-        .absolute()
-        .top(px(top))
-        .right(px(24.))
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(4.))
-        .text_size(px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(muted)
-        .child(
-            pressable(div().id(id.into()), 0.94)
-                .size(px(36.))
-                .rounded_full()
-                .border(px(1.5))
-                .border_color(palette::line_strong(cx))
-                .bg(palette::surface(palette::Level::Page, cx))
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .text_color(muted)
-                .hover(move |s| s.bg(hover).text_color(strong))
-                .child(Icon::new(Glyph::X).size(px(18.)))
-                .on_click(on_close),
-        )
-        .child("Esc")
+    div().absolute().top(px(top)).right(px(24.)).child(super::Button::close(id).tooltip_text("Close \u{b7} Esc").on_click(on_close))
 }
 
 // A settings window: its nav on the sidebar tone, then the page, over the whole app window.

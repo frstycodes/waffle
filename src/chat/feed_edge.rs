@@ -1,9 +1,9 @@
 // Where the feed meets the composer: the feed stops at the composer's top edge, so nothing scrolls under it, and its
 // last FEED_FADE px fade into the page so the cut isn't a hard line. The typing line sits on that fade. The header
 // above ends on a hairline instead.
-use gpui_kit::{App, Div, Hsla, IntoElement, ParentElement, Styled, div, linear_color_stop, linear_gradient, px};
+use gpui_kit::{AnyElement, App, Context, Div, Hsla, IntoElement, ParentElement, SharedString, StatefulInteractiveElement as _, Styled, div, linear_color_stop, linear_gradient, px};
 
-use crate::{Waffle, palette::{self, Level}};
+use crate::{Waffle, illustration::Illustration, palette::{self, Level}, ui};
 
 // How tall the fade is.
 const FEED_FADE: f32 = 32.;
@@ -14,6 +14,12 @@ const TYPING_LINE: f32 = 28.;
 pub(crate) const FEED_FOOT: f32 = if FEED_FADE > TYPING_LINE { FEED_FADE } else { TYPING_LINE };
 
 impl Waffle {
+    // The open channel's failure state: what happened, and the way to ask again.
+    pub(crate) fn feed_failed(&self, error: SharedString, cx: &mut Context<Self>) -> AnyElement {
+        let retry = ui::Button::retry("feed-retry").on_click(cx.listener(|this, _, _, cx| this.retry_feed(cx)));
+        ui::Empty::new("failed", Illustration::LoadFailed, "Couldn't load messages", error, cx).child(div().pt_2().child(retry)).into_any_element()
+    }
+
     // `feed` in a box that ends at the composer's top, with the fade along its foot. The composer itself is laid
     // absolutely at the foot of the same box's parent, as before.
     pub(crate) fn feed_above_composer(&self, feed: impl IntoElement, cx: &App) -> Div {

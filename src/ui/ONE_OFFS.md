@@ -19,6 +19,7 @@ _Spacing: gpui's scale (gap_2, p_1p5, mt_3 … see ui/tokens.rs). Sizes: a ui to
 - `src/settings/accessibility.rs` — the gap before a group is the user's message-spacing setting, a size computed from data
 - `src/settings/profile_preview.rs` — the avatar overlaps the banner by half its size plus its ring, offsets computed from those consts
 - `src/settings/profiles.rs` — the slide-in distance is computed from the animation progress
+- `src/toast.rs` — the composer's measured height, so the toast never covers what is being typed
 - `src/ui/rolling_number.rs` — the smear's trail, computed from the digit's speed
 
 ## raw-color
@@ -437,8 +438,6 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/toast.rs` — the toast is drawn by the root, over every column
 - `src/toast.rs` — the toast is drawn by the root, over every column
 - `src/toast.rs` — the toast is drawn by the root, over every column
-- `src/toast.rs` — the toast is drawn by the root, over every column
-- `src/toast.rs` — the toast is drawn by the root, over every column
 - `src/viewer.rs` — the media viewer is drawn by the root, over every column
 - `src/viewer.rs` — the media viewer is drawn by the root, over every column
 - `src/viewer.rs` — the media viewer is drawn by the root, over every column
@@ -487,7 +486,6 @@ _Clickable: ui::Button (an icon button is size Icon), ui::round_button, ui::Togg
 - `src/call/header.rs` — ui::round_button lacks a stage toggle with a corner badge
 - `src/chat.rs` — ui::Button has no scope that washes the accent over a tinted bar
 - `src/chat/composer.rs` — ui::Button's Ghost variant is 30px at its smallest, this one sits in a 28px bar and takes the accent ink when on
-- `src/chat/composer.rs` — ui::DropdownMenuItem::new fills on hover but has no persistent selected state driven by the arrow keys
 - `src/chat/embeds.rs` — ui::Button's smallest Ghost is 30px with the muted ink; this is a 26px toggle in the accent ink that hangs 6px left under the text
 - `src/chat/format.rs` — ui::Button has no breadcrumb look (ui::Breadcrumb, once it exists, is the home), muted ink that strengthens on hover and takes the surrounding type
 - `src/command_picker/render.rs` — ui::Button takes a glyph, and a rail tile's face is an app icon or a section mark
@@ -500,8 +498,6 @@ _Clickable: ui::Button (an icon button is size Icon), ui::round_button, ui::Togg
 - `src/settings.rs` — ui::settings_nav_item has no icon-less, indented sub-entry
 - `src/settings/voice_pages.rs` — ui::Button has no hover to the danger ink without the danger fill, which this quiet remove must not take
 - `src/sidebar/channels.rs` — ui::Button (Ghost) is 36px with a 14px label; this one is the header's full-width name button, 16px semibold.
-- `src/sidebar/channels.rs` — ui::Button fills on hover and takes a Glyph; a row's action only strengthens its ink.
-- `src/sidebar/channels.rs` — ui::Button fills on hover and takes a Glyph; this action only strengthens its ink and sits at the head's end.
 - `src/sidebar/channels.rs` — ui::Item::new has fixed heights (36/48/60) and no unread pill; a channel row follows UI density.
 - `src/sidebar/tiles.rs` — ui::icon_button(...).sized(44) takes a Glyph and fills on hover; the rail's actions use Nav icons on the lifted raised tone.
 - `src/soundboard/picker.rs` — ui::DropdownMenuItem::new lacks a favourite toggle at a tile's corner
@@ -517,10 +513,7 @@ _Floating or raised surface: ui::PopoverContent, ui::Popover, ui::Sonner, ui::Di
 - `src/call_previews.rs` — ui::PopoverContent::new rings and shadows in the app's overlay colours, and this card is the call stage's own dark overlay
 - `src/chat/attachments.rs` — ui::toolbar occludes the wheel too, and this bar must let the feed scroll under it; it also rides above its row's edge
 - `src/chat/composer.rs` — ui::PopoverContent::new is a floating menu surface; the composer is a raised card in the flow of the chat
-- `src/chat/composer.rs` — ui::PopoverContent::new isn't positioned off its parent's top edge; ui::Popover::floating_at anchors to a window point, not to the composer card
-- `src/chat/composer.rs` — ui::PopoverContent::new isn't positioned off its parent's top edge; ui::Popover::floating_at anchors to a window point, not to the composer card
 - `src/chat/media.rs` — ui::PopoverContent::new sits in the flow; this popout hangs absolutely over a gallery tile and sizes itself
-- `src/command_picker/render.rs` — ui::PopoverContent::new lacks an anchored composer popup that rises from the field
 - `src/design_system/pip_stack.rs` — the stage stands in for the app window behind the stack; ui::Card would add its own padding and fill rules
 - `src/drag.rs` — ui::PopoverContent::new has a fixed fill and shadow; this one's fill and shadow fade with the lift.
 - `src/joining/rules.rs` — ui::PopoverContent::new is a floating menu surface; this bar is a raised card matching the composer
@@ -537,9 +530,7 @@ _Divider: ui::Separator (`.orientation`, `.label`, `.inset`)._
 
 - `src/call/dock.rs` — ui::Progress lacks a ping graph; these are data-sized bars, not dividers
 - `src/call/self_preview.rs` — ui::Separator draws a line, not a box's outline; a drag ghost, so it must not occlude
-- `src/command_picker/render.rs` — ui::Separator lacks a short centred rule in a rail; the margin is its optical gap
 - `src/components/parts.rs` — ui::Separator lacks a bare hairline with its own padding that follows a component's size
-- `src/soundboard/picker.rs` — ui::Separator lacks a short rule between the unlocked and locked tabs
 
 ## custom-badge
 
@@ -548,10 +539,7 @@ _Label: ui::Badge (`.variant`, `Badge::count`, `Badge::dot`), ui::pill or ui::ro
 - `src/activities/bridge.rs` — ui::Alert::new leads with an icon and a title, and this is a plain well for a URL
 - `src/call/dock.rs` — ui::PopoverContent::new lacks the stage-scoped quality card (stage colours, not palette)
 - `src/chat.rs` — ui::Alert::new is inline, not floating over a list; ui::Popover::bar docks at the foot, this one hangs from the feed's top
-- `src/chat/composer.rs` — ui::PopoverContent::new isn't positioned off its parent's top edge; ui::Popover::floating_at anchors to a window point, not to the composer card
-- `src/chat/composer.rs` — ui::PopoverContent::new isn't positioned off its parent's top edge; ui::Popover::floating_at anchors to a window point, not to the composer card
 - `src/chat/embeds.rs` — ui::Badge is a small solid label; this is a result row with its share drawn as a fill behind the text
-- `src/command_picker/render.rs` — ui::PopoverContent::new lacks an anchored composer popup that rises from the field
 - `src/create_channel.rs` — ui::Toggle's removable look is an outlined chip, not this filled selected-tone pill
 - `src/dm_call.rs` — ui::pill is a label, and this holds a face stack and the Join button
 - `src/drag.rs` — ui::Badge is a static label and ui::badged marks a face's corner; this chip hangs off the ghost's right edge.
@@ -582,14 +570,10 @@ _A mark on a face's or control's corner: ui::badged with a Spot (it places the m
 - `src/call/zoom.rs` — ui::media_label has no buttons and ui::pill is a role chip; this is a control bar floating over the stream, not a corner mark
 - `src/chat.rs` — ui::Alert::new is inline, not floating over a list; ui::Popover::bar docks at the foot, this one hangs from the feed's top
 - `src/chat/attachments.rs` — ui::toolbar occludes the wheel too, and this bar must let the feed scroll under it; it also rides above its row's edge
-- `src/chat/composer.rs` — ui::PopoverContent::new isn't positioned off its parent's top edge; ui::Popover::floating_at anchors to a window point, not to the composer card
-- `src/chat/composer.rs` — ui::PopoverContent::new isn't positioned off its parent's top edge; ui::Popover::floating_at anchors to a window point, not to the composer card
 - `src/chat/embeds.rs` — ui::Progress draws a thin track; this fill runs behind the row's text, as wide as the share
 - `src/chat/parts.rs` — ui::badged marks a face's corner; this is a connector line drawn from the preview to the avatar
-- `src/command_picker/render.rs` — ui::PopoverContent::new lacks an anchored composer popup that rises from the field
 - `src/design_system/timings.rs` — ui::badged places marks on faces; this is a motion demo's track and moving block
 - `src/dm_call.rs` — ui::badged marks a face's corner, and this is a picture inset in a video's corner
-- `src/dm_call.rs` — ui::speaking_ring is the accent shadow ring, and this one is the stage's presence green
 - `src/drag.rs` — ui::Badge is a static label and ui::badged marks a face's corner; this chip hangs off the ghost's right edge.
 - `src/go_live.rs` — ui::speaking_ring is a shadow ring that would paint over the still from above, and this one springs out from its edge
 - `src/group_dm.rs` — ui::badged marks a face's corner with a count or a status; this is the Edit pen, a 28px button ringed in the dialog's surface.
@@ -597,7 +581,7 @@ _A mark on a face's or control's corner: ui::badged with a Spot (it places the m
 - `src/pip/card.rs` — ui::pip_shaped takes this as its picture layer; it fills the card as the letterbox ground, it marks no corner
 - `src/settings/meter.rs` — ui::badged marks a face's corner, this is a ring around a whole control, which it can't wrap
 - `src/settings/profiles.rs` — ui::badged places marks on a face's corner but can't reveal one on hover, and ui::Button has no corner placement
-- `src/sidebar/channels.rs` — ui::Button fills on hover and takes a Glyph; this action only strengthens its ink and sits at the head's end.
+- `src/sidebar/channels.rs` — ui::badged marks a face's corner; this action sits at the end of a category head's row
 - `src/sidebar/rail.rs` — ui::badged marks a face's corner; this is the folder's tinted backdrop behind its servers.
 - `src/sidebar/threads.rs` — ui::Separator draws straight rules; this is an elbow that joins the thread to its channel.
 - `src/sidebar/tiles.rs` — ui::badged marks a face's corner; this ring surrounds the whole tile.
@@ -632,8 +616,6 @@ _Space between siblings is the parent's gap (gap_*, gap_x_*, gap_y_*) on a ui::r
 - `src/channel_settings/pages.rs` — centres the 12px role dot on the 16px icon column, an optical nudge
 - `src/chat.rs` — an optical 4px past the tool buttons, which the row's own gap_0p5 can't give one child
 - `src/chat.rs` — optical, pulls the jump button's wash to the bar's edge past its pl_3
-- `src/chat/composer.rs` — `bottom` is a fraction of the card's height, which can't also take a pixel lift
-- `src/chat/composer.rs` — `bottom` is a fraction of the card's height, which can't also take a pixel lift
 - `src/chat/composer.rs` — the entrance slides 8px as it fades, a margin computed from the animation's progress
 - `src/chat/embeds.rs` — optical, the toggle's wash hangs left so its label lines up with the text above
 - `src/chat/embeds.rs` — optical, the toggle's wash hangs left so its label lines up with the text above
@@ -647,8 +629,7 @@ _Space between siblings is the parent's gap (gap_*, gap_x_*, gap_y_*) on a ui::r
 - `src/chat/row.rs` — optical, lines the avatar's top with the name's cap height
 - `src/chat/row.rs` — the gap between groups is the reader's setting, and rows are list items with no parent gap to carry it
 - `src/chat/row.rs` — the gap between groups is the reader's setting, and rows are list items with no parent gap to carry it
-- `src/command_picker/render.rs` — lifts the popup clear of the composer by a computed amount, POPUP_RAISE
-- `src/command_picker/render.rs` — ui::Separator lacks a short centred rule in a rail; the margin is its optical gap
+- `src/command_picker/render.rs` — the rail's gap is too tight around its one rule; the margin is its optical gap
 - `src/components.rs` — the gap under the message body, whose row is stacked in chat.rs outside this component
 - `src/components/status.rs` — Discord's gap under the command line, as under a reply; the row's children have no parent gap
 - `src/components/status.rs` — optical gap under the component's body; the parent is a message row in another file
@@ -687,6 +668,7 @@ _Space between siblings is the parent's gap (gap_*, gap_x_*, gap_y_*) on a ui::r
 - `src/system_message.rs` — optical, sets the time 2px clear of the sentence beyond the row's word gap
 - `src/system_message.rs` — pulls a glued word back over the row's gap_x, which a gap can't take away from one child
 - `src/system_message/automod.rs` — optical, lines the shield's top with the name's cap height
+- `src/ui/popover.rs` — `bottom` is the parent's full height, which can't also carry the pixel lift
 
 ## custom-component
 
@@ -794,6 +776,12 @@ _A notify in a pointer-move, hover or scroll handler, or a timer loop, runs doze
 - `src/demo/scenes_calls.rs` — one step per 1.5 s, and each step changes a rail unread badge
 - `src/forum/composer.rs` — ticks once a second only while a post slowmode runs down, redrawing the dialog's clock, and stops when it ends
 - `src/ui/elapsed.rs` — the label is whole seconds, so it changes on every tick; the view is just this text.
+
+## full-refresh
+
+_An app-wide redraw past every cache: window.refresh() re-renders every view, cached columns included. Notify the view whose drawing changed (cx.notify() on its entity, or self.redraw(Column::X, cx))._
+
+- `src/shots.rs` — a hidden window has no frame loop to notify its cached views, and this is the capture hook
 
 ## render-scan
 
@@ -1102,6 +1090,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/settings/view.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings/view.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings/voice_pages.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
+- `src/shots.rs` — runs once, then quits the app
 - `src/sidebar/voice.rs` — ends itself once the one grace timer fires, and holds only a WeakEntity.
 - `src/soundboard.rs` — a one-shot timer: ends after the clip's length, or when Waffle is dropped
 - `src/soundboard.rs` — a one-shot timer: ends after the effect's life, or when Waffle is dropped
@@ -1124,7 +1113,6 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/text_file.rs` — ends when the fetch finishes, or at once if the app is gone
 - `src/text_file.rs` — ends when the fetch finishes, or at once if the app is gone
 - `src/thumbbar.rs` — reads thumbnail clicks for the life of the process; the sender lives with the window's subclass.
-- `src/toast.rs` — ends after the one timer, and holds only a WeakEntity.
 - `src/toast.rs` — ends after the one timer, and holds only a WeakEntity.
 - `src/tray.rs` — an app-quit subscription, with no view to drop; it lives as long as the process.
 - `src/tray.rs` — polls for a second launch for the life of the process; there is no view to drop.
@@ -1251,6 +1239,16 @@ _A title-line header (a WindowControlArea::Drag) shares the window's top with Wi
 - `src/layout.rs` — a bare drag band under the caption buttons, which occlude it; nothing in it to cover
 - `src/login.rs` — the whole screen drags; its content is centred, clear of both window corners
 - `src/setup.rs` — the setup window opens with titlebar: None, so no caption buttons or traffic lights share its top; its own close button ends this row.
+
+## raw-scroll
+
+_A box that scrolls says so: ui::ScrollArea::fading(id, list, fill) fades the edge where more lies beyond and needs no state (ui::ScrollArea::faded when you keep the ScrollHandle). A full-height page column is ui::ScrollArea::new. A raw overflow_y_scroll cuts its last row mid-glyph with no sign there is more._
+
+- `src/call/layouts.rs` — the call grid fills the stage and scrolls only past 25 tiles; tiles are pictures, a fade over them would read as a dimmed tile
+- `src/menu.rs` — the menu card scrolls itself only when it is taller than the window; ui::ScrollArea::fading would wrap the card whose own bounds place the flyouts
+- `src/profile.rs` — the popout's fill is the person's two-colour profile gradient; ui::ScrollArea::fading fades into one flat fill
+- `src/sidebar/rail.rs` — the server rail is a full-height column of the window, not a short box; ui::ScrollArea::new would draw a scrollbar over the tiles
+- `src/stage_view.rs` — the stage body is the full-height page under the stage header, not a short box
 
 ## per-item-permission
 

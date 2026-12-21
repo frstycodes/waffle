@@ -17,9 +17,10 @@ const GLASS_EDGE: f32 = 0.5;
 const TAG_GAP: f32 = 4.;
 const WELL_HEIGHT: f32 = 140.;
 const TRAY_CARD_WIDTH: f32 = 184.;
+// How far the emoticon chip rides above the composer's top edge.
+const POPUP_LIFT: f32 = 8.;
 // The popups above the composer: the lift off its top edge, Hold Up!'s side padding, the suggestion detail's
 // widest, and the list's tallest.
-const POPUP_LIFT: f32 = 8.;
 const HOLD_UP_PAD_X: f32 = 18.;
 const SUGGEST_DETAIL_MAX: f32 = 180.;
 const SUGGEST_MAX_H: f32 = 340.;
@@ -444,23 +445,11 @@ impl Waffle {
         }));
         let send = ui::Button::new("hold-up-send").gap_2().child("Send Now").child(ui::Kbd::new("Enter")).on_click(cx.listener(|this, _, window, cx| this.submit(true, window, cx)));
         Some(
-            // lint-allow(custom-badge, custom-mark, custom-surface): ui::PopoverContent::new isn't positioned off its parent's top edge; ui::Popover::floating_at anchors to a window point, not to the composer card
-            ui::col()
-                .id("hold-up")
-                .occlude()
-                .absolute()
-                .left_neg_px()
-                .right_neg_px()
-                .bottom(gpui_kit::relative(1.))
-                // lint-allow(raw-margin): `bottom` is a fraction of the card's height, which can't also take a pixel lift
-                .mb(px(POPUP_LIFT))
+            ui::PopoverContent::rising(
+                ui::PopoverContent::above("hold-up", cx)
                 .py_4()
                 .px(px(HOLD_UP_PAD_X))
                 .gap_2p5()
-                .squircle(RADIUS_LG)
-                .bg(palette::surface(Level::Overlay, cx))
-                .shadow(ui::shadow_pop(cx))
-                .text_size(ui::TEXT_SM)
                 .text_color(palette::text(cx))
                 .child(
                     ui::row().gap_2().text_size(ui::TEXT_MD).font_weight(FontWeight::SEMIBOLD).text_color(strong)
@@ -469,16 +458,16 @@ impl Waffle {
                 )
                 .child(div().line_height(ui::LINE_SM).child(body))
                 .child(ui::row().gap_1p5().text_size(ui::TEXT_XS).text_color(muted).child(Icon::new(Glyph::Info).size(ui::ICON_SM)).child("Maybe try mentioning a role or individual users instead?"))
-                .child(ui::row().items_stretch().flex_wrap().gap_2().child(edit).child(send))
-                .transform_origin(point(gpui_kit::relative(0.5), gpui_kit::relative(1.)))
-                .with_animation("hold-up", Animation::new(ui::DUR_POP).with_easing(gpui_kit::ease_out_quint()), |el, t| el.opacity(t).scale(0.95 + 0.05 * t)),
+                .child(ui::row().items_stretch().flex_wrap().gap_2().child(edit).child(send)),
+                "hold-up",
+            ),
         )
     }
 
     // Suggestions above the composer: its width, 8px above it, rising from it.
     pub(super) fn autocomplete_popup(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let auto = self.autocomplete.as_ref()?;
-        let (hover, selected, strong, muted, text) = (palette::hover(cx), palette::selected(cx), palette::strong(cx), palette::muted(cx), palette::text(cx));
+        let (strong, muted) = (palette::strong(cx), palette::muted(cx));
         let heading: SharedString = match auto.token.chars().next() {
             Some('#') => "Text Channels".into(),
             Some(':') => format!("Emoji matching {}", auto.token).into(),
@@ -488,17 +477,10 @@ impl Waffle {
             let lead = suggest_lead(&item.lead, cx);
             let upsell = matches!(item.lead, crate::SuggestLead::Upsell(_));
             let detail = item.detail.clone().map(|d| ui::line(d).flex_none().max_w(px(SUGGEST_DETAIL_MAX)).text_size(ui::TEXT_XS).text_color(muted));
-            // lint-allow(custom-button): ui::DropdownMenuItem::new fills on hover but has no persistent selected state driven by the arrow keys
-            ui::row()
-                .id(SharedString::from(format!("suggest-{i}")))
+            ui::DropdownMenuItem::new(SharedString::from(format!("suggest-{i}")), cx)
+                .highlighted(i == auto.selected)
                 .min_h_10()
-                .py_1p5()
-                .px_2p5()
-                .gap_2p5()
                 .squircle(RADIUS_LG)
-                .text_color(text)
-                .when(i == auto.selected, |r| r.bg(selected))
-                .when(!upsell && i != auto.selected, |r| r.hover(move |s| s.bg(hover)))
                 .child(lead)
                 .child(ui::line(item.label.clone()).flex_1().font_weight(FontWeight::MEDIUM).text_color(if upsell { muted } else { strong }))
                 .children(detail)
@@ -513,26 +495,16 @@ impl Waffle {
         });
         // msg-pop: it grows from 95% at its bottom centre as it fades in.
         Some(
-            // lint-allow(custom-badge, custom-mark, custom-surface): ui::PopoverContent::new isn't positioned off its parent's top edge; ui::Popover::floating_at anchors to a window point, not to the composer card
-            ui::col()
-                .absolute()
-                .left_neg_px()
-                .right_neg_px()
-                .bottom(gpui_kit::relative(1.))
-                // lint-allow(raw-margin): `bottom` is a fraction of the card's height, which can't also take a pixel lift
-                .mb(px(POPUP_LIFT))
+            ui::PopoverContent::rising(
+                ui::PopoverContent::above("autocomplete", cx)
                 .p_1p5()
                 .gap_0p5()
                 .max_h(px(SUGGEST_MAX_H))
-                .squircle(RADIUS_LG)
-                .bg(palette::surface(Level::Overlay, cx))
-                .shadow(ui::shadow_pop(cx))
-                .text_size(ui::TEXT_SM)
                 .child(div().flex_none().pt_1p5().px_2p5().pb_1().text_size(ui::TEXT_XS).font_weight(FontWeight::MEDIUM).text_color(muted).child(heading))
                 // The rows scroll inside the popup's height rather than spilling out over the composer.
-                .child(ui::col().min_h_0().id("autocomplete-list").flex_1().gap_0p5().overflow_y_scroll().track_scroll(&self.autocomplete_scroll).children(rows))
-                .transform_origin(point(gpui_kit::relative(0.5), gpui_kit::relative(1.)))
-                .with_animation("autocomplete", Animation::new(ui::DUR_POP).with_easing(gpui_kit::ease_out_quint()), |el, t| el.opacity(t).scale(0.95 + 0.05 * t)),
+                .child(ui::ScrollArea::faded(ui::col().id("autocomplete-list").flex_1().gap_0p5().children(rows), &self.autocomplete_scroll, ui::theme::popover(cx)).flex_1()),
+                "autocomplete",
+            ),
         )
     }
 }

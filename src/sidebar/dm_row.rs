@@ -105,7 +105,7 @@ impl Waffle {
         let group: SharedString = format!("dm-{}", channel.id).into();
         let pinned = self.guild_settings.get("@me").is_some_and(|s| s.pinned(&channel.id));
         // Hovered, the close button takes the count's and the pin's place.
-        let close = row_action(SharedString::from(format!("dm-close-{}", channel.id)), Nav::Close.icon(), "Close", cx)
+        let close = row_action(SharedString::from(format!("dm-close-{}", channel.id)), Nav::Close.icon(), "Close")
             .flex_none()
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();

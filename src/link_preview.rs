@@ -330,7 +330,7 @@ fn message_card(id: String, guild: &str, channel: &str, message: &Message, ctx: 
                 .text_size(ui::TEXT_XS)
                 .text_color(faint)
                 .child(place)
-                .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(palette::accent_ink(cx)).child("Jump")),
+                .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(palette::link(cx)).child("Jump")),
         );
     let (this, guild, channel, target) = (ctx.this.clone(), guild.to_owned(), channel.to_owned(), message.id.clone());
     let hover = palette::hover(cx);

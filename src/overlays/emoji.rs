@@ -161,16 +161,10 @@ impl Waffle {
         let preview = hovered.read(cx).clone().or_else(|| sections.first().and_then(|s| Some((s.items.first()?.clone(), s.source.clone()))));
         let in_view = scroll.top_item();
         let rail = ui::col()
-            .id("emoji-rail")
-            .w_12()
-            .flex_none()
             .px_1p5()
             .pb_1p5()
             .items_center()
             .gap_0p5()
-            .overflow_y_scroll()
-            .border_r_1()
-            .border_color(palette::line(cx))
             .children(sections.iter().enumerate().flat_map(|(i, section)| {
                 let scroll = scroll.clone();
                 // A line sets the server's own emoji apart from the Unicode groups after them.
@@ -217,10 +211,6 @@ impl Waffle {
         let grid = div()
             .id("emoji-scroll")
             .flex_1()
-            .min_w_0()
-            .h_full()
-            .overflow_y_scroll()
-            .track_scroll(&scroll)
             .px_2()
             .pb_2()
             .children(sections.into_iter().map(|section| {

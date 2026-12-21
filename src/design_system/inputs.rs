@@ -16,7 +16,7 @@ impl DesignSystem {
             .grid()
             .grid_cols(3)
             .gap_6()
-            .child(ui::Field::new("Display name", cx).child(input("f-name", &f.name, cx)).child(ui::FieldDescription::new("Shown to everyone", Some("3/32".into()), cx)))
+            .child(ui::Field::new("Display name", cx).child(input("f-name", &f.name, cx)).child(ui::FieldDescription::new("Shown to everyone", Some(ui::FieldDescription::count(3, 32)), cx)))
             .child(ui::Field::new("Search", cx).child(input("f-search", &f.search, cx).leading(Icon::new(Glyph::Search).size(ui::ICON_LG)).trailing(ui::KbdGroup::new(["⌘", "F"]))))
             .child(ui::Field::new("Channel name", cx).child(input("f-channel", &f.channel, cx).leading(div().text_size(ui::TEXT_MD).child("#"))))
             .child(ui::Field::new("Password", cx).child(input("f-password", &f.password, cx).trailing(self.show_password(cx))))
@@ -31,7 +31,7 @@ impl DesignSystem {
         let area = ui::Field::new("About me", cx)
             .max_w_96()
             .child(ui::Textarea::new("f-about", Textarea::new(about).appearance(false).px_0().text_size(ui::TEXT_MD), &about.read(cx).focus_handle(cx)))
-            .child(ui::FieldDescription::new("Markdown and emoji work here", Some("0/190".into()), cx));
+            .child(ui::FieldDescription::new("Markdown and emoji work here", Some(ui::FieldDescription::count(0, 190)), cx));
         vec![variant("Text area / State", "Grows from 88px; the count sits at the end of the hint line.", ui::col().child(area), cx)]
     }
 

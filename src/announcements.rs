@@ -534,7 +534,7 @@ impl Waffle {
         let detail = format!("#{} from {}{into}", followed.source_channel, followed.source_guild);
         let (guild, target) = (guild_id.to_owned(), followed.clone());
         let unfollow = ui::Button::new(SharedString::from(format!("ss-unfollow-{}", followed.id))).variant(ui::ButtonVariant::Secondary)
-            .size(ui::ButtonSize::Sm)
+            
             .child("Unfollow")
             .on_click(cx.listener(move |this, _, _, cx| this.ask_unfollow(guild.clone(), target.clone(), cx)));
         ui::Item::setting(SharedString::from(format!("ss-followed-{}", followed.id)), line, cx)
@@ -759,7 +759,7 @@ impl Waffle {
         let source = channel.clone();
         Some(
             ui::Button::new("follow-button").variant(ui::ButtonVariant::Secondary)
-                .size(ui::ButtonSize::Sm)
+                
                 .occlude()
                 .child(Icon::new(Glyph::Plus).size(ui::ICON_MD))
                 .child("Follow")
@@ -830,7 +830,7 @@ impl Waffle {
             .items_start()
             .gap_3()
             .child(dialog_title("Add this channel's updates to your server!", cx).flex_1().min_w_0())
-            .child(ui::Button::new("follow-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_announcement_dialog(cx))));
+            .child(ui::Button::close("follow-close").on_click(cx.listener(|this, _, _, cx| this.close_announcement_dialog(cx))));
         let source = ui::row()
             .gap_2p5()
             .py_2p5()

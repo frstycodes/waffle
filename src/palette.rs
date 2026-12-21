@@ -82,7 +82,7 @@ const DARK: Tokens = Tokens {
     sidebar: 0x111213,
     page: 0x17181A,
     raised: 0x202224,
-    group: 0x202224,
+    group: 0x25272A,
     overlay: 0x26282A,
     strong: 0xF3F5F8,
     text: 0xD4D8DD,
@@ -828,7 +828,7 @@ mod tests {
     fn text_meets_aa_on_every_surface() {
         for t in [&DARK, &LIGHT, &DARK_HC, &LIGHT_HC] {
             let selected_row = over(t.ink_wash, t.selected, t.sidebar);
-            let surfaces = [t.rail, t.sidebar, t.page, t.raised, t.overlay, selected_row];
+            let surfaces = [t.rail, t.sidebar, t.page, t.raised, t.group, t.overlay, selected_row];
             for ink in [t.text, t.strong, t.muted, t.faint] {
                 for surface in surfaces {
                     let ratio = contrast(ink, surface);
@@ -849,6 +849,21 @@ mod tests {
             assert!(contrast(ON_ACCENT, fill) >= 4.5, "{ON_ACCENT:06X} on {fill:06X}");
         }
         assert!(contrast(LOGO_ON_LIGHT, LIGHT.page) >= 3., "the mark on a light page");
+    }
+
+    // A surface set apart by tone alone (no hairline, no shadow) must read apart from what it sits on, or it
+    // vanishes: dark `group` once equalled `raised`, so a settings card in a dialog disappeared. Raised and
+    // overlay carry a shadow or edge, so they aren't held to this.
+    #[test]
+    fn surfaces_set_apart_by_tone_read_apart() {
+        const APART: f32 = 1.05;
+        for t in [&DARK, &LIGHT, &DARK_HC, &LIGHT_HC] {
+            let nested = [("group on page", t.group, t.page), ("group on raised", t.group, t.raised), ("page on sidebar", t.page, t.sidebar)];
+            for (name, top, under) in nested {
+                let ratio = contrast(top, under);
+                assert!(ratio >= APART, "{name}: {top:06X} on {under:06X} is {ratio:.3}:1, under {APART}");
+            }
+        }
     }
 
     // Graphite is the only neutral: a near-grey with a warm cast (the old ink-and-bone or plum ramps)

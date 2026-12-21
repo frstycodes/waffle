@@ -284,7 +284,7 @@ fn preview_card(preview: &Preview, ctx: &std::rc::Rc<crate::chat::RowContext>) -
                 .flex_1()
                 .gap_0p5()
                 .child(ui::line(message.author.name.clone()).text_size(ui::TEXT_XS).font_weight(FontWeight::SEMIBOLD).text_color(stage::strong()))
-                .children(body.map(|b| div().text_size(ui::TEXT_SM).text_color(stage::text()).line_clamp(2).child(b))),
+                .children(body.map(|b| div().text_size(ui::TEXT_SM).text_color(stage::text()).line_clamp(2).text_ellipsis().child(b))),
         )
 }
 

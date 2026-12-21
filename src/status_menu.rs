@@ -22,7 +22,7 @@ use crate::{
     menu::{self, Entry, emoji_face},
     overlays::backdrop,
     palette,
-    profile::{self, AVATAR, AVATAR_RING, Ink, name_block},
+    profile::{self, AVATAR, Ink, name_block},
     ui::{self, Squircle},
 };
 
@@ -32,7 +32,7 @@ const TEXT_MAX: usize = 128;
 const TEXT_WARN: usize = 110;
 // Wider than a plain menu so account names fit beside the log-out button.
 const MENU_WIDTH: f32 = 288.;
-const DIALOG_WIDTH: f32 = 480.;
+const DIALOG_WIDTH: f32 = ui::DIALOG_MD;
 const FLYOUT_WIDTH: f32 = 200.;
 const PRESENCES: [(Status, &str, &str); 4] = [
     (Status::Online, "Online", ""),
@@ -433,7 +433,8 @@ impl Waffle {
     fn account_row(&self, account: &crate::accounts::Account, cx: &mut Context<Self>) -> ui::Control {
         let current = self.me.as_ref().is_some_and(|me| me.id == account.id);
         let status = if current { self.my_status } else { account.status };
-        let ring = if current { palette::selected(cx) } else { palette::surface(palette::Level::Overlay, cx) };
+        let overlay = palette::surface(palette::Level::Overlay, cx);
+        let ring = if current { ui::over(overlay, palette::selected(cx)) } else { overlay };
         let name = ui::col().min_h_0()
             .flex_1()
             .line_height(ui::LINE_DETAIL)
@@ -470,7 +471,7 @@ impl Waffle {
                     .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child("Set your status"))
                     .child(div().text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child("Shown on your profile and in member lists.")),
             )
-            .child(ui::Button::new("status-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_status_editor(cx))));
+            .child(ui::Button::close("status-close").on_click(cx.listener(|this, _, _, cx| this.close_status_editor(cx))));
         let clear_after = ui::Select::new("status-clear-after", Some(self.clear_after.glyph()), self.clear_after.name(), false, cx)
             .on_click(cx.listener(|this, _, window, cx| this.open_menu(window.mouse_position(), this.clear_after_entries(), cx)));
         let footer = ui::row()
@@ -502,19 +503,19 @@ impl Waffle {
         let face = if text.is_empty() && editor.emoji.is_none() {
             face.text_color(ink.muted).child(div().italic().child("What's on your mind?"))
         } else {
-            face.children(editor.emoji.as_ref().map(|e| div().flex_none().child(emoji_face(e, 18.)))).when(!text.is_empty(), |f| f.child(div().min_w_0().line_clamp(2).child(text)))
+            face.children(editor.emoji.as_ref().map(|e| div().flex_none().child(emoji_face(e, 18.)))).when(!text.is_empty(), |f| f.child(div().min_w_0().line_clamp(2).text_ellipsis().child(text)))
         };
         let radius = profile::inner_radius(ink);
         let (banner, banner_height) = profile::banner(&profile, ink, radius, false, profile::BANNER, cx);
         let decoration = me.decoration.clone().or(profile.decoration.clone());
-        let avatar = div().p(px(AVATAR_RING)).rounded_full().bg(ink.top).child(crate::layout::decorated_avatar(&me.avatar, decoration.as_deref(), AVATAR, Some(editor.status.into()), ink.top));
+        let avatar = div().p(px(ui::avatar_ring(AVATAR))).rounded_full().bg(ink.top).child(crate::layout::decorated_avatar(&me.avatar, decoration.as_deref(), AVATAR, Some(editor.status.into()), ink.top));
         let inset = 16.;
         let header = ui::col()
             .relative()
             .child(banner)
             // lint-allow(raw-margin): the avatar row pulls up over the banner's foot, which padding can't do.
-            .child(ui::row().items_stretch().px(px(inset - AVATAR_RING)).mt(px(-(AVATAR / 2. + AVATAR_RING))).mb_2().child(avatar))
-            .child(ui::row().items_stretch().absolute().top(px(banner_height - 20.)).left(px(inset + AVATAR + AVATAR_RING + 6.)).right_3().child(ui::thought_bubble("status-bubble", face, ink.top, palette::line(cx))));
+            .child(ui::row().items_stretch().px(px(inset - ui::avatar_ring(AVATAR))).mt(px(-(AVATAR / 2. + ui::avatar_ring(AVATAR)))).mb_2().child(avatar))
+            .child(ui::row().items_stretch().absolute().top(px(banner_height - 20.)).left(px(inset + AVATAR + ui::avatar_ring(AVATAR) + 6.)).right_3().child(ui::thought_bubble("status-bubble", face, ink.top, palette::line(cx))));
         let (outer, inner) = profile::themed_card(ink, f32::MAX, cx);
         outer.child(inner.child(header).child(div().px(px(inset)).pb(px(inset)).child(name_block(me, &profile, ink, None, None, None)))).into_any_element()
     }
@@ -538,7 +539,7 @@ impl Waffle {
                 None => Icon::new(Glyph::Emoji).size(ui::ICON_XL).into_any_element(),
             })
             .on_click(cx.listener(|this, _, window, cx| this.open_emoji_picker(EmojiTarget::CustomStatus, window, cx)));
-        let count = div().text_size(ui::TEXT_XS).text_color(if length >= TEXT_WARN { palette::warning_ink(cx) } else { palette::faint(cx) }).child(format!("{length}/{TEXT_MAX}"));
+        let count = div().text_size(ui::TEXT_XS).text_color(if length >= TEXT_WARN { palette::warning_ink(cx) } else { palette::faint(cx) }).child(ui::FieldDescription::count(length, TEXT_MAX));
         let focus = self.status_input.read(cx).focus_handle(cx);
         let field = ui::Input::new("status-text", Input::new(&self.status_input).appearance(false), &focus).leading(emoji).trailing(count);
         if length == 0 {

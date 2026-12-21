@@ -176,6 +176,7 @@ impl Waffle {
         ui::col().min_h_0()
             .id("stage-body")
             .flex_1()
+            // lint-allow(raw-scroll): the stage body is the full-height page under the stage header, not a short box
             .overflow_y_scroll()
             .px(px(STAGE_PAD))
             .pt_4()
@@ -330,7 +331,7 @@ impl Waffle {
             true => requests_empty().into_any_element(),
             false => {
                 let rows: Vec<AnyElement> = asks.into_iter().map(|(state, place)| self.request_row(room, state, place, cx).into_any_element()).collect();
-                ui::col().min_h_0().id("stage-requests-list").flex_1().overflow_y_scroll().gap_0p5().children(rows).into_any_element()
+                ui::ScrollArea::fading("stage-requests-list", ui::col().flex_1().gap_0p5().children(rows), stage::overlay()).flex_1().into_any_element()
             }
         };
         let card = ui::PopoverContent::scoped(stage::overlay(), stage::wash(0.14), cx)
@@ -377,7 +378,7 @@ impl Waffle {
         let (dismiss_guild, dismiss_channel, dismiss_user) = (guild_id.clone(), channel_id.clone(), id.clone());
         let user = id.clone();
         let invite = ui::Button::new(SharedString::from(format!("stage-invite-{id}")))
-            .size(ui::ButtonSize::Sm)
+            
             .disabled(invited)
             .child(if invited { "Invite Sent" } else { "Invite to Speak" })
             .when(!invited, |b| b.on_click(cx.listener(move |this, _, _, cx| this.answer_request(&guild_id, &channel_id, &user, true, cx))));
@@ -442,7 +443,7 @@ impl Waffle {
                     ),
             )
             .child(stage_button("stage-invite-later", "Not Now", cx).on_click(cx.listener(move |this, _, _, cx| this.set_my_suppress(&guild_id, &channel_id, true, false, cx))))
-            .child(ui::Button::new("stage-invite-accept").size(ui::ButtonSize::Sm).child("Accept").on_click(cx.listener(move |this, _, _, cx| this.set_my_suppress(&accept_guild, &accept_channel, false, false, cx))));
+            .child(ui::Button::new("stage-invite-accept").child("Accept").on_click(cx.listener(move |this, _, _, cx| this.set_my_suppress(&accept_guild, &accept_channel, false, false, cx))));
         ui::rise(card.transform_origin(gpui_kit::point(relative(0.5), relative(1.))), "stage-invite", Duration::ZERO).into_any_element()
     }
 }

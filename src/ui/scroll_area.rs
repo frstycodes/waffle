@@ -2,7 +2,7 @@
 #![allow(unused_imports)]
 use gpui_kit::*;
 
-use super::*;
+use super::{control::part, *};
 use crate::{icons::Glyph, illustration::Illustration, palette};
 
 /// A vertical scroll area moving `list` on `scroll`, with the kit's scrollbar over it. Not `overflow_y_scrollbar`: that
@@ -21,6 +21,13 @@ impl ScrollArea {
     /// more to scroll to: a short box of rows doesn't look scrollable on its own, and the fade says it is.
     pub fn faded(list: Stateful<Div>, scroll: &gpui_kit::ScrollHandle, fill: Hsla) -> Div {
         super::scroll_fade(list, scroll, fill)
+    }
+
+    /// `faded` for a caller with no state to keep a handle in: the handle lives in the window, keyed by `id`.
+    /// The default for any box of rows (a popover's list, a dialog's group, a panel) that may hold more than fits.
+    /// Size it like a div: `.flex_1()` or a `max_h` on the result or on `list`.
+    pub fn fading(id: impl Into<ElementId>, list: Div, fill: Hsla) -> FadingScroll {
+        FadingScroll { id: id.into(), list, fill, style: StyleRefinement::default() }
     }
 
     /// `new` for a virtualized `list` on `state`: the kit's scrollbar over it, no fade at its edges.
@@ -52,3 +59,27 @@ impl ScrollArea {
     }
 }
 
+
+/// `ScrollArea::fading`'s element: it resolves its scroll handle when it renders, so callers need no window.
+#[derive(IntoElement)]
+pub struct FadingScroll {
+    id: ElementId,
+    list: Div,
+    fill: Hsla,
+    style: StyleRefinement,
+}
+
+impl Styled for FadingScroll {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
+    }
+}
+
+impl RenderOnce for FadingScroll {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let scroll = window.use_keyed_state(part(&self.id, "scroll"), cx, |_, _| gpui_kit::ScrollHandle::new()).read(cx).clone();
+        let mut area = super::scroll_fade(self.list.id(self.id), &scroll, self.fill);
+        area.style().refine(&self.style);
+        area
+    }
+}

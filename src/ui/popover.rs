@@ -48,5 +48,25 @@ impl PopoverContent {
     pub fn scoped(fill: Hsla, ring: Hsla, cx: &App) -> Div {
         super::surface_in(fill, ring, cx)
     }
+
+    // A popup that rises from the top edge of the field it belongs to (the composer's mention list, its command
+    // picker, a warning before sending): the parent's width, lifted clear of it, on the overlay fill. The parent is
+    // `relative()`; callers add padding and children, then wrap it in `rising`.
+    // Keywords: composer popup, autocomplete card, popup above field, anchored to parent, mention list, command picker
+    pub fn above(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
+        // lint-allow(raw-margin): `bottom` is the parent's full height, which can't also carry the pixel lift
+        col().id(id).occlude().absolute().left_neg_px().right_neg_px().bottom(relative(1.)).mb(px(POPUP_LIFT))
+            .squircle(RADIUS_LG).bg(palette::surface(palette::Level::Overlay, cx)).shadow(shadow_pop(cx)).text_size(TEXT_SM)
+    }
+
+    // A popup's entrance: it grows from 95% at its bottom centre as it fades in.
+    pub fn rising(card: Stateful<Div>, key: impl Into<ElementId>) -> AnimationElement<Stateful<Div>> {
+        card.transform_origin(point(relative(0.5), relative(1.)))
+            .with_animation(key, Animation::new(DUR_POP).with_easing(ease_out_quint()), |el, t| el.opacity(t).scale(0.95 + 0.05 * t))
+    }
 }
+
+// How far a popup sits above the field it rises from.
+const POPUP_LIFT: f32 = 8.;
+
 

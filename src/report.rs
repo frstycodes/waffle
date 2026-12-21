@@ -18,7 +18,7 @@ use crate::{
     ui::{self, Check, RADIUS_MD, Squircle},
 };
 
-const DIALOG_WIDTH: f32 = 480.;
+const DIALOG_WIDTH: f32 = ui::DIALOG_MD;
 const PREVIEW_AVATAR: f32 = 32.;
 // The thank-you illustration's size.
 const SENT_ART_WIDTH: f32 = 200.;
@@ -251,7 +251,7 @@ impl Waffle {
 
     pub(crate) fn report_overlay(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let dialog = self.report_dialog.as_ref()?;
-        let close = ui::Button::new("report-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_report(cx)));
+        let close = ui::Button::close("report-close").on_click(cx.listener(|this, _, _, cx| this.close_report(cx)));
         let body = match &dialog.menu {
             Load::Loading => ui::DialogContent::new().child(head(SharedString::from("Report"), None, close, cx)).child(
                 ui::col().gap_2().children((0..4usize).map(|i| ui::Skeleton::new(("report-loading", i)).radius(RADIUS_MD).h_11().w_full())),
@@ -431,7 +431,7 @@ impl Waffle {
         };
         // Block and ignore toggle so a slip can be undone here; a deleted message can't come back.
         let deleted = action == "delete" && active;
-        let button = ui::Button::new(SharedString::from(format!("report-{action}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).disabled(deleted).child(if active { undo } else { verb });
+        let button = ui::Button::new(SharedString::from(format!("report-{action}"))).variant(ui::ButtonVariant::Secondary).disabled(deleted).child(if active { undo } else { verb });
         let button = match deleted {
             true => button,
             false => button.on_click(cx.listener(move |this, _, _, cx| this.report_follow_up(action, person.clone(), cx))),
@@ -581,7 +581,7 @@ fn link_row(data: &Value, id: &str, cx: &mut Context<Waffle>) -> Option<AnyEleme
 }
 
 fn legal(cx: &mut Context<Waffle>) -> AnyElement {
-    let link = div().id("report-guidelines").text_color(palette::accent_ink(cx)).font_weight(FontWeight::SEMIBOLD).cursor_pointer().child("Community Guidelines").on_click(|_, _, cx| cx.open_url("https://discord.com/guidelines"));
+    let link = div().id("report-guidelines").text_color(palette::link(cx)).font_weight(FontWeight::SEMIBOLD).cursor_pointer().child("Community Guidelines").on_click(|_, _, cx| cx.open_url("https://discord.com/guidelines"));
     ui::row().items_stretch()
         .flex_wrap()
         .gap_x_1()

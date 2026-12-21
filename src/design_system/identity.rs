@@ -30,7 +30,7 @@ pub(super) fn presence_frames(window: &mut Window, cx: &mut App) -> Vec<Frame> {
     let person = |name: &'static str, label: &'static str, status: Option<Mark>| {
         let avatar = match status {
             Some(status) => ui::badged(ui::AvatarFallback::new(name, 40.), 40., ui::Shape::Round, ring).status(Some(status)).into_any_element(),
-            None => div().relative().child(ui::AvatarFallback::new(name, 40.)).child(ui::speaking_ring(40., palette::status_in(Status::Online, cx))).into_any_element(),
+            None => ui::badged(ui::AvatarFallback::new(name, 40.), 40., ui::Shape::Round, ring).speaking(Some(palette::status_in(Status::Online, cx))).into_any_element(),
         };
         row().child(avatar).child(div().text_color(palette::muted(cx)).child(label))
     };
@@ -72,7 +72,27 @@ pub(super) fn user_avatar_frames(cx: &App) -> Vec<Frame> {
         .child(ui::badged(person("Jun"), ui::AVATAR_XL, ui::Shape::Round, page).mark(ui::Spot::TopLeft, ui::avatar_badge(ui::Badge::dot())).mark(ui::Spot::BottomLeft, ui::avatar_badge(ui::Badge::dot())).count(3))
         .child(ui::badged(person("Kai"), ui::AVATAR_XL, ui::Shape::Round, page).mark(ui::Spot::TopRight, ui::avatar_badge(ui::Badge::dot()).bare()))
         .child(note("Round: presence bottom-right, any mark in any corner; a bare mark skips the ring", cx));
-    vec![variant("User avatar / Spot", "`ui::badged` puts marks on a face's corners; each is placed for the face's shape and ringed in the surface, so marks never collide with the edge.", ui::col().child(marks), cx)]
+    vec![
+        variant("User avatar / Spot", "`ui::badged` puts marks on a face's corners; each is placed for the face's shape and ringed in the surface, so marks never collide with the edge.", ui::col().child(marks), cx),
+        variant("User avatar / Size", "Every size the app draws, bare, with presence, on mobile and speaking: the mark, its ring and its inset come from Discord's avatar table for the size.", badge_sizes(page, cx), cx),
+    ]
+}
+
+fn badge_sizes(page: Hsla, cx: &App) -> Div {
+    let speaking = palette::status_in(Status::Online, cx);
+    let face = |size: f32| ui::badged(ui::AvatarFallback::new("Mira", size), size, ui::Shape::Round, page);
+    let row_at = |(size, label): (f32, &'static str)| {
+        row()
+            .gap_6()
+            .items_center()
+            .child(face(size))
+            .child(face(size).status(Some(Status::Online)))
+            .child(face(size).status(Some(Status::Dnd)))
+            .child(face(size).status(Some(Mark::Mobile)))
+            .child(face(size).status(Some(Status::Idle)).speaking(Some(speaking)))
+            .child(note(label, cx))
+    };
+    ui::col().gap_4().children([(16., "16"), (20., "20"), (24., "24"), (32., "32"), (40., "40"), (48., "48"), (56., "56"), (80., "80"), (120., "120")].map(row_at))
 }
 
 pub(super) fn server_tile_frames(cx: &App) -> Vec<Frame> {

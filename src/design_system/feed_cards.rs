@@ -142,7 +142,7 @@ enum PopoutSample {
 fn popout_sample(sample: PopoutSample, window: &mut Window, cx: &mut App) -> Div {
     let faces = |n: usize| ["juniper", "Mira", "Theo"].iter().take(n).map(|name| ui::AvatarFallback::new(name, ui::AVATAR_SM).into_any_element()).collect::<Vec<_>>();
     let clock = |id: &'static str, window: &mut Window, cx: &mut App| ui::FeedMeta::element(crate::sidebar::Nav::GameFill.icon(), ui::Elapsed::keyed(id, chrono::Utc::now().timestamp_millis() - 47 * 60_000, window, cx), "47:00").positive(true);
-    let action = |id: &'static str, glyph: Glyph, label: &'static str| ui::Button::new(id).scope(ui::ButtonScope::Art).size(ui::ButtonSize::Sm).flex_1().min_w_0().icon(glyph).child(ui::line(label)).into_any_element();
+    let action = |id: &'static str, glyph: Glyph, label: &'static str| ui::Button::new(id).scope(ui::ButtonScope::Art).flex_1().min_w_0().icon(glyph).child(ui::line(label)).into_any_element();
     let popout = match sample {
         PopoutSample::Listening => ui::FeedPopout::new("ds-feed-popout-listening", "Bad Apple!!")
             .faces(faces(1))

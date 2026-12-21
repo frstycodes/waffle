@@ -42,7 +42,7 @@ impl GameOverlay {
         let game = self.snap.game.clone().unwrap_or_else(|| "Game".into());
         let voice = ui::Button::new("overlay-voice")
             .variant(ui::ButtonVariant::Ghost)
-            .size(ui::ButtonSize::Icon)
+            .size(ui::ButtonSize::IconSm)
             .icon(Glyph::VolumeHigh)
             .toggled(self.show_voice)
             .tooltip_text("Voice")
@@ -52,7 +52,7 @@ impl GameOverlay {
             }));
         let chat = ui::Button::new("overlay-chat")
             .variant(ui::ButtonVariant::Ghost)
-            .size(ui::ButtonSize::Icon)
+            .size(ui::ButtonSize::IconSm)
             .icon(Glyph::ChatRound)
             .toggled(self.show_chat)
             .tooltip_text("Text chat")
@@ -62,7 +62,7 @@ impl GameOverlay {
             }));
         let settings = ui::Button::new("overlay-settings")
             .variant(ui::ButtonVariant::Ghost)
-            .size(ui::ButtonSize::Icon)
+            .size(ui::ButtonSize::IconSm)
             .icon(Glyph::Settings)
             .tooltip_text("Overlay settings")
             .on_click(cx.listener(|this, _, window, cx| {
@@ -71,7 +71,7 @@ impl GameOverlay {
             }));
         let close = ui::Button::new("overlay-close")
             .variant(ui::ButtonVariant::Ghost)
-            .size(ui::ButtonSize::Icon)
+            .size(ui::ButtonSize::IconSm)
             .icon(Glyph::X)
             .tooltip_text("Close overlay")
             .on_click(cx.listener(|this, _, window, cx| this.set_open(false, window, cx)));
@@ -98,8 +98,7 @@ impl GameOverlay {
         let header = ui::row().flex_1().min_w_0().gap_1().child(header).child(self.pin(Widget::Voice, self.snap.prefs.pin_voice, cx)).into_any_element();
         // lint-allow(unvirtualized-list): a voice channel's people, a few dozen at most
         let rows = voice.members.iter().map(|m| {
-            let ring = m.talking.then(|| ui::speaking_ring(ui::AVATAR_LG, palette::status_in(crate::discord::Status::Online, cx)));
-            let face = div().relative().flex_none().size(px(ui::AVATAR_LG)).child(ui::Avatar::new(m.avatar.clone(), ui::AVATAR_LG)).children(ring);
+            let face = ui::badged(ui::Avatar::new(m.avatar.clone(), ui::AVATAR_LG), ui::AVATAR_LG, ui::Shape::Round, palette::stage::bg()).speaking(m.talking.then(|| palette::status_in(crate::discord::Status::Online, cx)));
             let mark = match (m.ears_off, m.mic_off) {
                 (true, _) => Some(Glyph::HeadphonesOff),
                 (false, true) => Some(Glyph::MicOffFill),
@@ -118,21 +117,21 @@ impl GameOverlay {
         let (muted, deafened) = (voice.muted, voice.deafened);
         let mute = ui::Button::new("overlay-mute")
             .variant(ui::ButtonVariant::Ghost)
-            .size(ui::ButtonSize::Icon)
+            .size(ui::ButtonSize::IconSm)
             .icon(if muted { Glyph::MicOff } else { Glyph::Mic })
             .toggled(muted)
             .tooltip_text(if muted { "Unmute" } else { "Mute" })
             .on_click(cx.listener(|this, _, _, cx| this.with_waffle(cx, |w, cx| w.toggle_mute(cx))));
         let deafen = ui::Button::new("overlay-deafen")
             .variant(ui::ButtonVariant::Ghost)
-            .size(ui::ButtonSize::Icon)
+            .size(ui::ButtonSize::IconSm)
             .icon(if deafened { Glyph::HeadphonesOff } else { Glyph::Headphones })
             .toggled(deafened)
             .tooltip_text(if deafened { "Undeafen" } else { "Deafen" })
             .on_click(cx.listener(|this, _, _, cx| this.with_waffle(cx, |w, cx| w.toggle_deafen(cx))));
         let leave = ui::Button::new("overlay-leave")
             .variant(ui::ButtonVariant::Ghost)
-            .size(ui::ButtonSize::Icon)
+            .size(ui::ButtonSize::IconSm)
             .icon(Glyph::CallEnd)
             .tooltip_text("Disconnect")
             .text_color(palette::danger_ink(cx))

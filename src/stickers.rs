@@ -224,17 +224,11 @@ impl Waffle {
 
     fn sticker_rail(&self, sections: &[Section], scroll: &ScrollHandle, motion: StickerMotion, cx: &mut Context<Self>) -> impl IntoElement {
         let in_view = scroll.top_item();
-        ui::col()
-            .id("sticker-rail")
-            .w_12()
-            .flex_none()
+        let rail = ui::col()
             .px_1p5()
             .pb_1p5()
             .items_center()
             .gap_0p5()
-            .overflow_y_scroll()
-            .border_r_1()
-            .border_color(palette::line(cx))
             .children(sections.iter().enumerate().flat_map(|(i, section)| {
                 let scroll = scroll.clone();
                 // A line sets Discord's packs apart from yours.
@@ -255,19 +249,17 @@ impl Waffle {
                         cx.notify(); // lint-allow(global-notify): the sticker picker is drawn by the root's overlays, over every column
                     }));
                 line.into_iter().chain([tab.into_any_element()])
-            }))
+            }));
+        ui::ScrollArea::fading("sticker-rail", rail, ui::theme::popover(cx)).w_12().flex_none().border_r_1().border_color(palette::line(cx))
     }
 }
 
 fn sticker_grid(sections: Vec<Section>, scroll: &ScrollHandle, hovered: &Entity<Option<(Sticker, SharedString)>>, motion: StickerMotion, cx: &mut Context<Waffle>) -> impl IntoElement {
     // lint-allow(unvirtualized-list): Discord's packs and yours, a few dozen stickers each, a few hundred cells at most
-    div()
+    let fill = ui::theme::popover(cx);
+    let grid = div()
         .id("sticker-scroll")
         .flex_1()
-        .min_w_0()
-        .h_full()
-        .overflow_y_scroll()
-        .track_scroll(scroll)
         .px_2()
         .pb_2()
         .children(sections.into_iter().map(|section| {
@@ -279,7 +271,8 @@ fn sticker_grid(sections: Vec<Section>, scroll: &ScrollHandle, hovered: &Entity<
                 .pb_1()
                 .child(ui::row().gap_1p5().py_1p5().px_1().text_size(ui::TEXT_XS).font_weight(FontWeight::MEDIUM).text_color(palette::muted(cx)).child(section.lead.render(16., motion, cx)).child(section.name.clone()))
                 .child(ui::row().items_stretch().flex_wrap().children(cells))
-        }))
+        }));
+    ui::ScrollArea::faded(grid, scroll, fill).flex_1().h_full()
 }
 
 // Four to a row; animated ones carry a small play mark (the design's answer to "nothing says it moves"), and a locked
@@ -377,7 +370,7 @@ pub(crate) fn in_chat(sticker: &Sticker, animate: bool, cx: &App) -> AnyElement 
     let name = sticker.name.clone();
     let lottie = sticker.url(FETCH).is_none();
     let missing = move || {
-        let text = if lottie { format!("Can't play :{name}: here") } else { format!("Couldn't load :{name}:") };
+        let text = if lottie { format!("Can't play {name} here") } else { format!("Couldn't load {name}") };
         ui::col()
             .size(px(IN_CHAT))
             .p_3()

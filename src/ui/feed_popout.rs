@@ -175,7 +175,7 @@ impl RenderOnce for FeedPopout {
         let facts = row().flex_wrap().gap_x_2().gap_y_1().children(self.meta.into_iter().enumerate().map(|(i, meta)| meta.render(ElementId::NamedChild(std::sync::Arc::new(id.clone()), format!("hero-meta-{i}").into()), stage::text(), stage::online())));
         let body = col()
             .flex_1()
-            .child(div().pr_9().line_clamp(3).text_size(TEXT_MD).line_height(LINE_SM).font_weight(FontWeight::MEDIUM).text_color(stage::strong()).child(self.title))
+            .child(div().pr_9().line_clamp(3).text_ellipsis().text_size(TEXT_MD).line_height(LINE_SM).font_weight(FontWeight::MEDIUM).text_color(stage::strong()).child(self.title))
             .children(self.subtitle.map(|s| line(s).text_size(TEXT_SM).text_color(stage::text())))
             .child(facts.pt_2());
         let scrim = palette::media_scrim();

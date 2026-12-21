@@ -24,7 +24,7 @@ use crate::{
     ui::{self},
 };
 
-const WIDTH: f32 = 600.;
+const WIDTH: f32 = ui::DIALOG_LG;
 const MAX_HEIGHT: f32 = 720.;
 const FOREVER: i64 = -1;
 const LEVELS: [(&str, u8); 3] = [("All Messages", 0), ("Only @mentions", 1), ("Nothing", 2)];
@@ -123,10 +123,8 @@ impl Waffle {
         let view = self.notification_settings.as_ref()?;
         let guild = self.guilds.iter().find(|g| g.id == view.guild_id)?;
         let settings = self.settings_for(&view.guild_id);
-        let scroller = ui::col().min_h_0()
-            .id("ns-scroll")
+        let scroller = ui::col()
             .flex_1()
-            .overflow_y_scroll()
             .px_6()
             .pt_1()
             .pb_4()
@@ -136,6 +134,7 @@ impl Waffle {
             .child(ns_switches(&settings, window, cx))
             .child(ns_push_card(&settings, window, cx))
             .child(self.ns_overrides(view, guild, &settings, window, cx));
+        let scroller = ui::ScrollArea::fading("ns-scroll", scroller, crate::palette::surface(crate::palette::Level::Raised, cx)).flex_1();
         let done = ui::row().items_stretch().justify_end().px_6().pt_3().pb_5().child(ui::Button::new("ns-done").child("Done").on_click(cx.listener(|this, _, _, cx| this.close_notification_settings(cx))));
         let height = (f32::from(window.viewport_size().height) * 0.85).min(MAX_HEIGHT);
         let body = ui::col().h(px(height)).child(ns_head(guild, cx)).child(scroller).child(done);
@@ -207,7 +206,7 @@ impl Waffle {
         let query = view.search.read(cx).value().trim().to_lowercase();
         let sections = override_choices(guild, taken, &query);
         let muted = palette::muted(cx);
-        let mut list = ui::col().id("ns-pick-list").max_h(px(PICK_LIST_MAX)).overflow_y_scroll().gap_px();
+        let mut list = ui::col().max_h(px(PICK_LIST_MAX)).gap_px();
         if sections.is_empty() {
             list = list.child(div().px_2p5().py_2().text_color(muted).child("No channels found"));
         }
@@ -221,7 +220,7 @@ impl Waffle {
                     .on_click(cx.listener(move |this, _, _, cx| this.add_override(&id, cx)))
             }));
         }
-        let panel = ui::PopoverContent::new(cx).id("ns-pick-panel").occlude().gap_1().child(ui::InputGroup::search("ns-pick-search", &view.search, cx)).child(list);
+        let panel = ui::PopoverContent::new(cx).id("ns-pick-panel").occlude().gap_1().child(ui::InputGroup::search("ns-pick-search", &view.search, cx)).child(ui::ScrollArea::fading("ns-pick-list", list, ui::theme::popover(cx)));
         let this = cx.entity();
         ui::DropdownMenu::panel("ns-pick-dropdown", panel, SELECT_HEIGHT, move |_, cx| this.update(cx, |this, cx| this.close_popover(cx)))
     }
@@ -259,7 +258,7 @@ fn ns_head(guild: &Guild, cx: &mut Context<Waffle>) -> Div {
                 .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child("Notification Settings"))
                 .child(ui::line(guild.name.clone()).text_size(ui::TEXT_XS).text_color(palette::muted(cx))),
         )
-        .child(ui::Button::new("ns-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_notification_settings(cx))))
+        .child(ui::Button::close("ns-close").on_click(cx.listener(|this, _, _, cx| this.close_notification_settings(cx))))
 }
 
 fn ns_levels(settings: &GuildSettings, _window: &mut Window, cx: &mut Context<Waffle>) -> Div {

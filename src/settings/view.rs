@@ -317,7 +317,7 @@ impl Waffle {
                     this.account_settings = before;
                     this.set_developer_mode(this.account_settings.developer_mode);
                     this.publish_presence();
-                    this.show_toast("Couldn't save that setting", cx);
+                    this.show_failure("Couldn't save that setting", cx);
                 });
             }
         })
@@ -334,7 +334,7 @@ impl Waffle {
             if client.call(crate::discord::Method::PATCH, "/users/@me/settings-proto/1".into(), Some(json!({ "settings": settings }))).await.is_err() {
                 let _ = this.update(cx, |this, cx| {
                     this.account_settings = before;
-                    this.show_toast("Couldn't save that setting", cx);
+                    this.show_failure("Couldn't save that setting", cx);
                 });
             }
         })

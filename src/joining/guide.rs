@@ -156,7 +156,7 @@ impl Waffle {
             .gap_2p5();
         if !done.contains(&todo.channel_id) {
             let send = (todo.kind == ActionKind::Chat).then(|| {
-                ui::Button::new("guide-send").size(ui::ButtonSize::Sm).child("Send a message").on_click(cx.listener(|this, _, window, cx| this.composer.update(cx, |state, cx| state.focus(window, cx))))
+                ui::Button::new("guide-send").child("Send a message").on_click(cx.listener(|this, _, window, cx| this.composer.update(cx, |state, cx| state.focus(window, cx))))
             });
             return Some(
                 bar.child(Icon::new(Glyph::ChatRound).size(ui::ICON_LG).text_color(ink))
@@ -170,7 +170,7 @@ impl Waffle {
         Some(
             bar.child(Icon::new(Glyph::CheckCircle).size(ui::ICON_LG).text_color(ink))
                 .child(ui::row().items_stretch().flex_1().gap_1().child("Next:").child(ui::line(next.title.clone()).font_weight(FontWeight::SEMIBOLD)))
-                .child(ui::Button::new("guide-go").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Go").on_click(cx.listener(move |this, _, window, cx| this.open_channel(target.clone(), window, cx))))
+                .child(ui::Button::new("guide-go").variant(ui::ButtonVariant::Secondary).child("Go").on_click(cx.listener(move |this, _, window, cx| this.open_channel(target.clone(), window, cx))))
                 .into_any_element(),
         )
     }

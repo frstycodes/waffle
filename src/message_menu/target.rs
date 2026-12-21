@@ -46,7 +46,7 @@ impl Waffle {
             let result = task.await.map_err(|e| e.to_string()).and_then(|r| r);
             this.update(cx, |this, cx| match result {
                 Ok((bytes, format)) => cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(format, bytes))),
-                Err(error) => this.show_toast(format!("Couldn't copy the image: {error}"), cx),
+                Err(error) => this.show_failure(format!("Couldn't copy the image: {error}"), cx),
             })
             .ok();
         })
@@ -66,7 +66,7 @@ impl Waffle {
             let fetched = task.await.map_err(|e| e.to_string()).and_then(|r| r);
             let (bytes, mime) = match fetched {
                 Ok(got) => got,
-                Err(error) => return this.update(cx, |this, cx| this.show_toast(format!("Couldn't download it: {error}"), cx)).unwrap_or(()),
+                Err(error) => return this.update(cx, |this, cx| this.show_failure(format!("Couldn't download it: {error}"), cx)).unwrap_or(()),
             };
             // Windows sets USERPROFILE, not HOME.
             let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
@@ -77,7 +77,7 @@ impl Waffle {
             let result = cx.background_executor().spawn(async move { std::fs::write(&dest, bytes).map_err(|e| e.to_string()) }).await;
             this.update(cx, |this, cx| match result {
                 Ok(()) => cx.reveal_path(&to),
-                Err(error) => this.show_toast(format!("Couldn't save it: {error}"), cx),
+                Err(error) => this.show_failure(format!("Couldn't save it: {error}"), cx),
             })
             .ok();
         })

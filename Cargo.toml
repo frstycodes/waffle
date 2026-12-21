@@ -13,6 +13,8 @@ path = "src/main.rs"
 # 600); open it at https://nnethercote.github.io/dh_view/dh_view.html
 [features]
 dhat-heap = ["dep:dhat"]
+# `cargo build --features shots`: WAFFLE_SHOT=<file.png> draws the window to that file and quits (src/shots.rs).
+shots = ["gpui-kit/test-support"]
 
 [dependencies]
 dhat = { version = "0.3", optional = true }
@@ -136,12 +138,6 @@ debug = false
 # /convt3/Conv.bias") although release builds run it fine; debug builds skip the check like release.
 [profile.dev.package.tract-core]
 debug-assertions = false
-# Function names for the memory report's allocation sites (WAFFLE_MEMORY_SITES=1). On Windows they
-# go in a separate .pdb, so the exe doesn't grow; only the crates whose allocations matter.
-[profile.release.package.waffle]
-debug = "line-tables-only"
-[profile.release.package.gpui-pre]
-debug = "line-tables-only"
 [profile.release.package.image]
 debug = "line-tables-only"
 [profile.release.package.openh264]

@@ -10,7 +10,6 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::density_pad` — UI density, the space between the server, channel and member lists: `default` is the Default density's padding or gap, about a quarter less 
 - `ui::scrolled` — Whether a list has scrolled down from its top.
 - `ui::hard_edge` — A header with a hard edge over the list below it: a faint hairline along that edge shows once the list has scrolled under it.
-- `ui::more_below` — A fade over the foot of a scrolling list while more of it lies below, dissolving into `fill` (the surface under the list); it goes once the 
 - `ui::truncating` — A one-line label that truncates with an ellipsis and, when it does, shows its full text in a tooltip.
 - `ui::role_chip` — A role: its colour as a dot and a light tint of the capsule.
 - `ui::pill` — The role chip's capsule, for a lead mark other than a colour dot (a permission's shield).
@@ -58,7 +57,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 ## src/ui/button.rs
 
 - `ui::ButtonVariant` — What a button is for, as shadcn's cva variants: default, secondary, destructive, outline, ghost, link.
-- `ui::ButtonSize` — A button's size: default 36, sm 30, lg 44, and the icon squares 24, 32, 36 and 40.
+- `ui::ButtonSize` — A button's size on the shared control scale: sm 24, default 32, lg 40, and the same three as icon squares.
 - `ui::ButtonScope` — Where the button sits.
 - `ui::Button` — A text button for a verb and its object, in shadcn's variants and sizes; callers add the label and `.on_click`.
 
@@ -95,6 +94,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 ## src/ui/dialog.rs
 
 - `ui::Dialog` — A dialog's card around `body`, `width` wide.
+- `ui::DialogFooter` — A dialog's actions: at the end of the row, Cancel before the action, each at its own width.
 - `ui::DialogContent` — A dialog's usual body: 24px in, sections 16px apart.
 
 ## src/ui/dropdown_menu.rs
@@ -121,9 +121,8 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::MarkFill` — What an icon mark is filled with.
 - `ui::Spot` — Where on a face a mark sits.
 - `ui::Shape` — A face's outline, which decides where its corner marks land: on a round face a mark sits on the curve, tucked in; on a tile it hangs past th
-- `ui::AvatarBadge` — One mark for a face's corner: any element, ringed by the face in its surface colour.
 - `ui::avatar_badge` — A corner mark from any element (a count, an icon mark, a status), round unless given a `radius`.
-- `ui::Badged` — A face with marks on its corners (presence, a count, a voice or stream badge, a channel's kind): each placed for the face's `Shape` and ring
+- `ui::Badged` — A face with marks on its corners (presence, a count, a voice or stream badge, a channel's kind) and a speaking ring: each placed for the fac
 - `ui::badged` — A face (avatar, monogram, server or app tile) ready to take corner marks; see `Badged`.
 
 ## src/ui/feed_card.rs
@@ -147,7 +146,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 ## src/ui/field.rs
 
-- `ui::InputSize` — How tall a single-line field is: the 40px form field, or 32px where it sits among small controls (a header).
+- `ui::InputSize` — How tall a single-line field is, on the shared control scale: the 40px form field, or 32px where it sits among default buttons (a header).
 - `ui::drop_zone` — Where files can be dropped: a dashed edge that takes the accent while something is over it.
 - `ui::Align` — Which edge of its trigger a dropdown lines up with.
 - `ui::Field` — A labelled field: the label, then whatever the caller adds (a frame, a hint, an error).
@@ -165,7 +164,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::settings_switch` — A settings row with a switch at its end; the whole row toggles (the caller adds `on_click`).
 - `ui::settings_choice` — A whole-row control: the row fills on hover.
 - `ui::settings_nav_item` — A settings window's nav entry: its icon, then its label; the open page carries the selected fill.
-- `ui::settings_close` — Pinned top right as a settings page scrolls: a ringed circle with "Esc" under it.
+- `ui::settings_close` — Pinned top right as a settings page scrolls: the app's one close button, with the key in its tooltip.
 - `ui::settings_window` — A settings window: its nav on the sidebar tone, then the page, over the whole app window.
 - `ui::settings_sidebar` — A settings window's nav list, under its header strip (`settings_nav_edge`).
 - `ui::settings_nav_edge` — The settings nav's header strip: the traffic lights sit over it on macOS, as in System Settings, and it drags the window.
@@ -180,7 +179,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 ## src/ui/input.rs
 
-- `ui::Input` — The frame around a text input with its focus fade; focus takes the accent edge and ring.
+- `ui::Input` — The frame around a text input with its focus fade; focus takes the accent edge.
 
 ## src/ui/input_group.rs
 
@@ -310,6 +309,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 ## src/ui/status_mark.rs
 
 - `ui::status_mark` — A presence mark, bare: a dot for online, a moon for idle, a bar for do not disturb, a ring for offline, a phone for online on mobile only, a
+- `ui::avatar_ring` — The ring cut around a round face `size` across: around its presence mark and its corner marks, and around the face itself where it's lifted 
 
 ## src/ui/switch.rs
 

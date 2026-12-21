@@ -104,8 +104,8 @@ impl Waffle {
         });
         let empty = roles.is_empty().then(|| div().px_2().py_3().text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child("No roles"));
         // lint-allow(unvirtualized-list): a server's assignable roles, a few dozen at most (Discord caps a server at 250).
-        let list = ui::col().id("role-pick-list").max_h(px(ROLE_LIST_MAX)).overflow_y_scroll().children(rows).children(empty);
         let _ = window;
+        let list = ui::ScrollArea::fading("role-pick-list", ui::col().max_h(px(ROLE_LIST_MAX)).children(rows).children(empty), ui::theme::popover(cx));
         Some(ui::col().w(px(ROLE_PICKER_WIDTH)).gap_1().child(ui::InputGroup::search("role-pick-search", search, cx)).child(list).into_any_element())
     }
 

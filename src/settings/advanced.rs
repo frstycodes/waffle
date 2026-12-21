@@ -29,7 +29,7 @@ impl Waffle {
         for (i, log) in logs.iter().take(SHOWN).enumerate() {
             let when = chrono::DateTime::from_timestamp(log.unix, 0).map(|t| t.with_timezone(&chrono::Local).format("%b %-d, %H:%M").to_string()).unwrap_or_default();
             let path = log.path.clone();
-            let save = ui::Button::new(("crash-save", i)).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Save…").on_click(cx.listener(move |this, _, _, cx| this.save_crash_log(path.clone(), cx)));
+            let save = ui::Button::new(("crash-save", i)).variant(ui::ButtonVariant::Secondary).child("Save…").on_click(cx.listener(move |this, _, _, cx| this.save_crash_log(path.clone(), cx)));
             let row = ui::Item::setting(if i == 0 { "crash-logs".to_owned() } else { format!("crash-log-{i}") }, i > 0, cx);
             card = card.child(row.child(ui::settings_text(when, Some(log.summary.clone()), cx)).child(save));
         }
@@ -55,7 +55,7 @@ impl Waffle {
             let result = cx.background_executor().spawn(async move { std::fs::copy(&from, &dest) }).await;
             this.update(cx, |this, cx| match result {
                 Ok(_) => cx.reveal_path(&to),
-                Err(e) => this.show_toast(format!("Couldn't save the crash log: {e}"), cx),
+                Err(e) => this.show_failure(format!("Couldn't save the crash log: {e}"), cx),
             })
             .ok();
         })

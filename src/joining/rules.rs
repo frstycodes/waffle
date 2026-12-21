@@ -13,7 +13,7 @@ use crate::{
     ui::{self, Check, Notice, RADIUS_LG, Squircle},
 };
 
-const DIALOG_WIDTH: f32 = 520.;
+const DIALOG_WIDTH: f32 = ui::DIALOG_LG;
 const RULES_HEIGHT: f32 = 260.;
 // The composer-like bar's frosted blur and hairline edge.
 const BAR_EDGE: f32 = 0.5;
@@ -111,7 +111,7 @@ impl Waffle {
             // GAP: apply-to-join forms (questions beyond the rules) aren't filled in here yet; Discord takes them.
             _ if applies => body.child(apply_in_discord(&guild.id, cx)),
             Some(Load::Ready(form)) => body.child(rules_list(form, &view.rules_scroll, cx)).child(agree_row(view, window, cx)).children(view.refusal.as_ref().map(|r| ui::Alert::new(Notice::Danger, Glyph::WarningCircle, r.title.clone(), r.detail.unwrap_or_default(), cx))).child(
-                ui::row().items_stretch().justify_end().child(ui::Button::new("rules-submit").size(ui::ButtonSize::Lg).loading(view.submitting.then_some("Submitting")).child("Submit").on_click(cx.listener(|this, _, _, cx| this.submit_rules(cx)))),
+                ui::row().items_stretch().justify_end().child(ui::Button::new("rules-submit").loading(view.submitting.then_some("Submitting")).child("Submit").on_click(cx.listener(|this, _, _, cx| this.submit_rules(cx)))),
             ),
             Some(Load::Failed(error)) => body.child(load_failed(&guild.id, error, cx)),
             _ => body.child(rules_skeleton(cx)),
@@ -212,7 +212,7 @@ fn rules_head(guild: &Guild, applies: bool, cx: &mut Context<Waffle>) -> impl In
                 .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child(title))
                 .child(div().text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child(subtitle)),
         )
-        .child(ui::Button::new("rules-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| {
+        .child(ui::Button::close("rules-close").on_click(cx.listener(|this, _, _, cx| {
             this.join.rules = None;
             cx.notify();
         })))
@@ -300,13 +300,13 @@ fn apply_in_discord(guild_id: &str, cx: &mut Context<Waffle>) -> impl IntoElemen
         .child(
             ui::row().items_stretch()
                 .justify_end()
-                .child(ui::Button::new("rules-open-discord").size(ui::ButtonSize::Lg).child(Icon::new(Glyph::Open).size(ui::ICON_MD)).child("Open in Discord").on_click(move |_, _, cx| cx.open_url(&url))),
+                .child(ui::Button::new("rules-open-discord").child(Icon::new(Glyph::Open).size(ui::ICON_MD)).child("Open in Discord").on_click(move |_, _, cx| cx.open_url(&url))),
         )
 }
 
 fn load_failed(guild_id: &str, error: &str, cx: &mut Context<Waffle>) -> impl IntoElement + use<> {
     let guild_id = guild_id.to_owned();
-    let retry = ui::Button::new("rules-retry").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Try again").on_click(cx.listener(move |this, _, _, cx| this.fetch_form(&guild_id, cx)));
+    let retry = ui::Button::new("rules-retry").variant(ui::ButtonVariant::Secondary).child("Try again").on_click(cx.listener(move |this, _, _, cx| this.fetch_form(&guild_id, cx)));
     ui::Alert::with_actions(Notice::Danger, Glyph::WarningCircle, "Couldn't load the rules", error.to_owned(), div().pt_2().child(retry), cx)
 }
 

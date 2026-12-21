@@ -241,7 +241,7 @@ impl Waffle {
             }))
             .children(step);
         let backdrop = div().id("create-channel-backdrop").absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.close_create_channel(cx)));
-        Some(ui::Dialog::modal(backdrop, ui::Dialog::new("create-channel", 460., body, window, cx), cx))
+        Some(ui::Dialog::modal(backdrop, ui::Dialog::new("create-channel", ui::DIALOG_SM, body, window, cx), cx))
     }
 
     // Step one: the type, the name, and Private channel.
@@ -251,10 +251,9 @@ impl Waffle {
         let focus = gpui_kit::Focusable::focus_handle(self.dialog_input.read(cx), cx);
         let name = ui::Input::new("create-channel-name", Input::new(&self.dialog_input).appearance(false), &focus).leading(type_icon(form.kind, form.private).size_4());
         let primary = if needs_access_step(form) { "Next" } else { "Create channel" };
-        let actions = ui::row().items_stretch()
-            .gap_2()
-            .child(ui::Button::new("create-channel-cancel").variant(ui::ButtonVariant::Secondary).flex_1().child("Cancel").on_click(cx.listener(|this, _, _, cx| this.close_create_channel(cx))))
-            .child(ui::Button::new("create-channel-submit").flex_1().disabled(empty).child(primary).on_click(cx.listener(|this, _, window, cx| this.advance_create_channel(window, cx))));
+        let actions = ui::DialogFooter::new()
+            .child(ui::Button::new("create-channel-cancel").variant(ui::ButtonVariant::Secondary).child("Cancel").on_click(cx.listener(|this, _, _, cx| this.close_create_channel(cx))))
+            .child(ui::Button::new("create-channel-submit").disabled(empty).child(primary).on_click(cx.listener(|this, _, window, cx| this.advance_create_channel(window, cx))));
         let category = form.category.clone().map(|c| SharedString::from(format!("in {c}")));
         let mut step = vec![
             dialog_head("Create channel", None, category, cx).into_any_element(),
@@ -275,10 +274,9 @@ impl Waffle {
         let title = if stage { "Add Stage moderators" } else { "Add members or roles" };
         let name: SharedString = self.dialog_input.read(cx).value().trim().to_owned().into();
         let primary = if form.picked.is_empty() { "Skip" } else { "Create channel" };
-        let actions = ui::row().items_stretch()
-            .gap_2()
-            .child(ui::Button::new("create-channel-back").variant(ui::ButtonVariant::Secondary).flex_1().child("Back").on_click(cx.listener(|this, _, window, cx| this.back_to_channel_info(window, cx))))
-            .child(ui::Button::new("create-channel-create").flex_1().child(primary).on_click(cx.listener(|this, _, _, cx| this.submit_create_channel(cx))));
+        let actions = ui::DialogFooter::new()
+            .child(ui::Button::new("create-channel-back").variant(ui::ButtonVariant::Secondary).child("Back").on_click(cx.listener(|this, _, window, cx| this.back_to_channel_info(window, cx))))
+            .child(ui::Button::new("create-channel-create").child(primary).on_click(cx.listener(|this, _, _, cx| this.submit_create_channel(cx))));
         vec![
             dialog_head(title, Some(type_icon(form.kind, form.private)), Some(name), cx).into_any_element(),
             self.access_picker(form, guild, window, cx),
@@ -305,16 +303,17 @@ impl Waffle {
         let list: AnyElement = match candidates.is_empty() {
             true => div().py_4().text_center().text_color(muted).child(format!("No members or roles match “{}”", query.trim())).into_any_element(),
             // lint-allow(unvirtualized-list): at most 100 members plus the server's roles, a few hundred rows
-            false => ui::col()
-                .id("create-channel-access")
-                .gap_0p5()
-                .max_h(px(ACCESS_LIST_HEIGHT))
-                .overflow_y_scroll()
-                .children(candidates.into_iter().map(|c| {
-                    let on = form.picked.iter().any(|p| p.id == c.pick.id);
-                    candidate_row(c, on, window, cx)
-                }))
-                .into_any_element(),
+            false => {
+                let rows: Vec<_> = candidates
+                    .into_iter()
+                    .map(|c| {
+                        let on = form.picked.iter().any(|p| p.id == c.pick.id);
+                        candidate_row(c, on, window, cx)
+                    })
+                    .collect();
+                let fill = palette::surface(palette::Level::Raised, cx);
+                ui::ScrollArea::fading("create-channel-access", ui::col().gap_0p5().max_h(px(ACCESS_LIST_HEIGHT)).children(rows), fill).into_any_element()
+            }
         };
         group(head).children(explainer).child(ui::InputGroup::search("create-channel-search", &form.search, cx)).children(pills).child(list).into_any_element()
     }
@@ -468,7 +467,7 @@ fn dialog_head(title: &'static str, icon: Option<Icon>, sub: Option<SharedString
     ui::row()
         .items_start()
         .child(ui::col().min_h_0().flex_1().gap_0p5().child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(strong).child(title)).children(sub))
-        .child(ui::Button::new("create-channel-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_create_channel(cx))))
+        .child(ui::Button::close("create-channel-close").on_click(cx.listener(|this, _, _, cx| this.close_create_channel(cx))))
 }
 
 fn group(label: gpui_kit::Div) -> gpui_kit::Div {

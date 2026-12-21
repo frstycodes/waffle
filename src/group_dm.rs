@@ -435,7 +435,7 @@ impl Waffle {
             })
             .collect();
         let list = match (rows.is_empty(), friends.is_empty()) {
-            (false, _) => ui::col().id("group-picker-list").gap_0p5().max_h(px(LIST_HEIGHT)).overflow_y_scroll().children(rows).into_any_element(),
+            (false, _) => ui::ScrollArea::fading("group-picker-list", ui::col().gap_0p5().max_h(px(LIST_HEIGHT)).children(rows), ui::theme::popover(cx)).into_any_element(),
             (true, false) => div().py_4().text_color(palette::muted(cx)).child("No results found.").into_any_element(),
             (true, true) => div().into_any_element(),
         };
@@ -557,7 +557,7 @@ impl Waffle {
             .tooltip(ui::Tooltip::text("Edit Group Icon"))
             .on_click(cx.listener(|this, _, _, cx| this.pick_group_icon(cx)));
         let remove = has_icon.then(|| {
-            ui::Button::new("group-edit-remove-icon").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).danger().child("Remove Icon").on_click(cx.listener(|this, _, _, cx| {
+            ui::Button::new("group-edit-remove-icon").variant(ui::ButtonVariant::Ghost).danger().child("Remove Icon").on_click(cx.listener(|this, _, _, cx| {
                 if let Some(edit) = this.edit_mut() {
                     edit.icon = IconEdit::Remove;
                 }
@@ -568,7 +568,7 @@ impl Waffle {
         let focus = edit.name.read(cx).focus_handle(cx);
         let name = ui::Field::new("Group Name", cx)
             .child(ui::Input::new("group-edit-name", Input::new(&edit.name).appearance(false), &focus))
-            .child(ui::FieldDescription::new("", Some(format!("{} / {NAME_MAX}", typed.chars().count()).into()), cx));
+            .child(ui::FieldDescription::new("", Some(ui::FieldDescription::count(typed.chars().count(), NAME_MAX)), cx));
         let changed = edit_patch(&edit.was_named, &typed, &edit.icon).is_some();
         let save = ui::Button::new("group-edit-save")
             .disabled(!changed)
@@ -629,7 +629,7 @@ fn dialog_head(title: impl Into<SharedString>, subtitle: Option<SharedString>, c
         .gap_1()
         .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child(title.into()))
         .children(subtitle.map(|s| div().text_color(palette::muted(cx)).child(s)));
-    ui::row().items_start().gap_3().child(text).child(ui::Button::new("group-dialog-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_group_dialog(cx))))
+    ui::row().items_start().gap_3().child(text).child(ui::Button::close("group-dialog-close").on_click(cx.listener(|this, _, _, cx| this.close_group_dialog(cx))))
 }
 
 fn cancel_button(id: &'static str, cx: &mut Context<Waffle>) -> ui::Button {

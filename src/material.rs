@@ -182,7 +182,8 @@ fn apply(window: &mut gpui_kit::Window, backdrop: Backdrop, _: f32, dark: bool, 
 // AppKit's sidebar glass arrived in macOS 27; earlier, the sidebar item's background isn't the look.
 #[cfg(target_os = "macos")]
 fn supported() -> bool {
-    objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion().majorVersion >= 27
+    // An off-screen capture has no desktop behind it, so the glass would draw as clear.
+    !cfg!(feature = "shots") && objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion().majorVersion >= 27
 }
 
 // AppKit's own sidebar: an NSSplitViewController under GPUI's view whose sidebar item spans the window, so the
@@ -356,3 +357,23 @@ pub fn system_reduce_motion() -> bool {
     }
 }
 
+
+// Shows a window under every other app's windows without making it key: `orderFront:` from an app that
+// was never activated leaves the window off screen, and a quiet launch must not come to the front.
+#[cfg(target_os = "macos")]
+pub fn show_behind(window: &gpui_kit::Window) {
+    use objc2::{msg_send, runtime::AnyObject};
+    const BELOW_NORMAL: isize = -1;
+    let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) else { return };
+    let raw_window_handle::RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
+    let ns_view = handle.ns_view.as_ptr() as *mut AnyObject;
+    // SAFETY: AppKit calls on the main thread, where GPUI opens windows; the view belongs to a live window.
+    unsafe {
+        let ns_window: *mut AnyObject = msg_send![ns_view, window];
+        let _: () = msg_send![ns_window, setLevel: BELOW_NORMAL];
+        let _: () = msg_send![ns_window, orderFrontRegardless];
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn show_behind(_: &gpui_kit::Window) {}

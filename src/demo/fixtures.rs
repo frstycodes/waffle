@@ -92,7 +92,7 @@ pub(super) fn ready(me: User) -> Ready {
     Ready {
         developer_mode: true,
         account_settings: crate::discord::AccountSettings { developer_mode: true, ..Default::default() },
-        my_account: crate::discord::MyAccount { username: "kiwi.dev".into(), global_name: Some("kiwi".into()), banner: None, premium: false, premium_type: 0, nsfw_allowed: None },
+        my_account: crate::discord::MyAccount { username: "kiwi.dev".into(), global_name: Some("kiwi".into()), banner: Some("demo/banner.png".into()), premium: false, premium_type: 0, nsfw_allowed: None },
         guild_settings: Vec::new(),
         ignored: Vec::new(),
         me,

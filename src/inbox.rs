@@ -141,7 +141,7 @@ impl Waffle {
         let unread = self.unreads().len();
         let mark_all = (self.inbox_tab == InboxTab::Unreads).then(|| {
             ui::Button::new("inbox-mark-all").variant(ui::ButtonVariant::Ghost)
-                .size(ui::ButtonSize::Sm)
+                
                 .disabled(unread == 0)
                 .child(Icon::new(Glyph::Checks).size(ui::ICON_MD))
                 .child("Mark all read")
@@ -166,8 +166,8 @@ impl Waffle {
     /// The open tab's list: Mentions under its filter chips (at most `limit`), or the unread channels.
     pub(crate) fn inbox_body(&self, limit: Option<usize>, cx: &mut Context<Self>) -> AnyElement {
         match self.inbox_tab {
-            InboxTab::Mentions => ui::col().gap_2().child(self.mention_filters(cx)).child(self.message_cards(&self.inbox, limit, ("You're all caught up!", "Mentions of you and your roles land here."), cx)).into_any_element(),
-            InboxTab::Saved => self.message_cards(&self.saved, limit, ("No saved messages", "Save a message from its menu to find it here later."), cx),
+            InboxTab::Mentions => ui::col().gap_2().child(self.mention_filters(cx)).child(self.message_cards(&self.inbox, limit, ("You're all caught up!", "Mentions of you and your roles land here."), Self::fetch_mentions, cx)).into_any_element(),
+            InboxTab::Saved => self.message_cards(&self.saved, limit, ("No saved messages", "Save a message from its menu to find it here later."), Self::fetch_saved, cx),
             InboxTab::Unreads => self.unread_list(cx),
         }
     }
@@ -206,7 +206,7 @@ impl Waffle {
         let head = ui::Item::new(SharedString::from(format!("unread-{}", unread.channel.id)), format!("#{}", unread.channel.name), cx)
             .lead(ui::server_tile(unread.guild_icon.as_deref(), &unread.guild_name, 24., cx))
             .subtitle(format!("{} · {new}", unread.guild_name))
-            .trailing(ui::Button::new(SharedString::from(format!("unread-read-{}", unread.channel.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).child(Icon::new(Glyph::Checkmark).size(ui::ICON_MD)).child("Mark read").on_click(cx.listener(move |this, _, _, cx| {
+            .trailing(ui::Button::new(SharedString::from(format!("unread-read-{}", unread.channel.id))).variant(ui::ButtonVariant::Ghost).child(Icon::new(Glyph::Checkmark).size(ui::ICON_MD)).child("Mark read").on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.mark_channel_read(&channel_id, cx);
             })))
@@ -233,7 +233,7 @@ impl Waffle {
             .gap_2()
             .lead(ui::Avatar::new(m.author.avatar.clone(), 24.))
             .stamp(crate::chat::format_stamp(&m.timestamp))
-            .body(div().text_size(ui::TEXT_SM).line_clamp(2).text_color(palette::text(cx)).child(text))
+            .body(div().text_size(ui::TEXT_SM).line_clamp(2).text_ellipsis().text_color(palette::text(cx)).child(text))
             .on_click(cx.listener(move |this, _, window, cx| this.open_message(Some(guild_id.clone()), &channel_id, message_id.clone(), window, cx)));
         // Indented under its channel's head.
         div().pl_8().child(row).into_any_element()

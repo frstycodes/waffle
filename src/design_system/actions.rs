@@ -28,14 +28,16 @@ impl DesignSystem {
                 .child(ui::Button::new("v-destructive").variant(ui::ButtonVariant::Destructive).child("Destructive"))
                 .child(ui::Button::new("v-outline").variant(ui::ButtonVariant::Outline).child("Outline"))
                 .child(ui::Button::new("v-ghost").variant(ui::ButtonVariant::Ghost).child("Ghost"))
-                .child(ui::Button::new("v-link").variant(ui::ButtonVariant::Link).child("Link")),
+                .child(ui::Button::new("v-link").variant(ui::ButtonVariant::Link).child("Link"))
+                .child(ui::Button::new("v-toolbar").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).tooltip_text("Toolbar").child(glyph(Glyph::Bell)))
+                .child(ui::Button::new("v-plain").variant(ui::ButtonVariant::Plain).size(ui::ButtonSize::IconXs).tooltip_text("Plain").child(glyph(Glyph::Plus))),
         );
         let button_sizes = group("Size", cx).child(
             row()
                 .child(ui::Button::new("s-sm").size(ui::ButtonSize::Sm).child("Small"))
                 .child(ui::Button::new("s-default").child("Default"))
                 .child(ui::Button::new("s-lg").size(ui::ButtonSize::Lg).child("Large"))
-                .child(ui::Button::new("s-icon").size(ui::ButtonSize::Icon).variant(ui::ButtonVariant::Outline).child(glyph(Glyph::Bell)))
+                .child(ui::Button::new("s-icon").size(ui::ButtonSize::IconSm).variant(ui::ButtonVariant::Outline).child(glyph(Glyph::Bell)))
                 .child(ui::Button::new("s-off").disabled(true).child("Disabled")),
         );
         let over_art = group("Scope: Art, Media", cx).child(
@@ -45,7 +47,7 @@ impl DesignSystem {
             row()
                 .child(ui::Button::new("b-lg").size(ui::ButtonSize::Lg).child(glyph(Glyph::Stream)).child("Go live"))
                 .child(ui::Button::new("b-md").child(glyph(Glyph::Stream)).child("Go live"))
-                .child(ui::Button::new("b-sm").size(ui::ButtonSize::Sm).child(glyph(Glyph::Stream)).child("Go live"))
+                .child(ui::Button::new("b-sm").child(glyph(Glyph::Stream)).child("Go live"))
                 .child(note("Large 44 · Medium 36 · Small 30 · radius 10, small 8", cx)),
         );
         let states = group("State: Disabled, Loading, Toggled", cx).child(
@@ -61,7 +63,7 @@ impl DesignSystem {
                 .child(note("Loading keeps the width and shows the wave", cx)),
         );
         let matrix = {
-            let variants = [("Default", ui::ButtonVariant::Default), ("Secondary", ui::ButtonVariant::Secondary), ("Destructive", ui::ButtonVariant::Destructive), ("Outline", ui::ButtonVariant::Outline), ("Ghost", ui::ButtonVariant::Ghost), ("Link", ui::ButtonVariant::Link), ("Toolbar", ui::ButtonVariant::Toolbar)];
+            let variants = [("Default", ui::ButtonVariant::Default), ("Secondary", ui::ButtonVariant::Secondary), ("Destructive", ui::ButtonVariant::Destructive), ("Outline", ui::ButtonVariant::Outline), ("Ghost", ui::ButtonVariant::Ghost), ("Link", ui::ButtonVariant::Link), ("Toolbar", ui::ButtonVariant::Toolbar), ("Plain", ui::ButtonVariant::Plain)];
             let head = row().gap_4().child(div().w_24().flex_none()).children(["Default", "Hover", "Disabled", "Loading"].map(|s| div().w_32().flex_none().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(s)));
             ui::col().gap_2().child(head).children(variants.map(|(name, variant)| {
                 let id = |state: &'static str| gpui_kit::SharedString::from(format!("m-{name}-{state}"));

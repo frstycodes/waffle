@@ -351,7 +351,7 @@ impl Waffle {
             let written = cx.background_executor().spawn(async move { std::fs::write(&path, text) }).await;
             this.update(cx, |this, cx| match written {
                 Ok(()) => this.show_toast(format!("Saved {name} to Downloads"), cx),
-                Err(e) => this.show_toast(format!("Couldn't save the event: {e}"), cx),
+                Err(e) => this.show_failure(format!("Couldn't save the event: {e}"), cx),
             })
             .ok();
         })

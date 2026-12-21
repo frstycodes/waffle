@@ -8,10 +8,10 @@ pub(super) const NO_FOOT: f32 = 124.;
 // A narrower tile's Watch button says only "Watch", and goes small under the second width.
 const WATCH_SHORT: f32 = 175.;
 const WATCH_SMALL: f32 = 195.;
-// The avatar on a tile without a picture. It needs a tile 1.5x its height; a shorter one (a 124-207px strip tile,
-// where Discord's 80 would overflow) takes the 40px avatar.
+// The avatar on a tile without a picture. It needs a tile twice its height, or it runs into the name row along
+// the tile's foot (four stage speakers); a shorter tile takes the 40px avatar.
 const TILE_AVATAR: f32 = 80.;
-const TILE_AVATAR_FROM: f32 = 1.5 * TILE_AVATAR * 16. / 9.;
+const TILE_AVATAR_FROM: f32 = 2. * TILE_AVATAR * 16. / 9.;
 // The speaking ring: 2px of green with a 1px dark line inside it.
 const RING: f32 = 2.;
 // An unwatched stream's preview shows faintly behind its Watch button.
@@ -189,7 +189,7 @@ impl Waffle {
                 false => stream_fill(radius).size_full(),
             }
             .map(|f| match live_frame {
-                Some(frame) => f.child(ui::media(ImageSource::Render(frame), ui::all(radius)).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Contain)),
+                Some(frame) => f.child(ui::media(ImageSource::Render(frame), ui::all(radius)).absolute().inset_0().size_full().object_fit(fit)),
                 // Discord's preview is a stale, soft still: once we're waiting on the real picture, say so.
                 None if loading => f
                     .children(held.map(|frame| held_picture(ImageSource::Render(frame), radius)))

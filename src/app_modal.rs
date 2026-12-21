@@ -22,7 +22,7 @@ use crate::{
     ui::{self, Check},
 };
 
-const DIALOG_WIDTH: f32 = 460.;
+const DIALOG_WIDTH: f32 = ui::DIALOG_SM;
 // Not verified: Discord fills a missing bound with the API's defaults in its length message; these are
 // the API's (0 and 4000) for a text input.
 const DEFAULT_MIN_LENGTH: u32 = 0;
@@ -335,7 +335,8 @@ impl Waffle {
             .child(head(app, &m.modal.title, cx))
             .children(refused.then(|| ui::FieldError::new(crate::interactions::MODAL_FAILED, cx).text_size(ui::TEXT_SM)))
             .child(notice(&app.name, cx))
-            .children(blocks)
+            // The fields scroll between the head and the footer, so Submit stays in reach on a short window.
+            .child(ui::DialogContent::scroll("app-modal-fields", blocks, window, cx))
             .child(footer);
         let backdrop = div().id("app-modal-backdrop").absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.dismiss_app_modal(cx)));
         Some(ui::Dialog::modal(backdrop, ui::Dialog::new("app-modal", DIALOG_WIDTH, body, window, cx), cx))
@@ -429,7 +430,7 @@ fn head(app: &app_commands::App, title: &str, cx: &mut Context<Waffle>) -> impl 
         .gap_3()
         .child(ui::server_tile(app.icon.as_deref(), &app.name, 24., cx))
         .child(div().flex_1().min_w_0().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child(title.to_owned()))
-        .child(ui::Button::new("app-modal-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_app_modal(cx))))
+        .child(ui::Button::close("app-modal-close").on_click(cx.listener(|this, _, _, cx| this.close_app_modal(cx))))
 }
 
 // Discord's warning, always shown, the app's name in bold.

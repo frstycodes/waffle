@@ -503,7 +503,7 @@ impl Waffle {
             .child(div().flex_1().min_w_0().child(ui::Input::new("add-friend-name", Input::new(&self.add_friend_input).appearance(false), &username_focus).leading(Icon::new(Glyph::At).size(ui::ICON_MD))))
             .child(send);
         let note = ui::Textarea::new("add-friend-note", Textarea::new(&self.add_friend_note).appearance(false).px_0().text_size(ui::TEXT_SM), &note_focus).error(note_len > NOTE_MAX);
-        let hint = ui::FieldDescription::new("Optional. If they accept, it opens your DM.", Some(format!("{note_len} / {NOTE_MAX}").into()), cx);
+        let hint = ui::FieldDescription::new("Optional. If they accept, it opens your DM.", Some(ui::FieldDescription::count(note_len, NOTE_MAX)), cx);
         let result = self.add_friend_result.clone().map(|result| {
             let (ink, text) = match result {
                 Ok(text) => (palette::positive_ink(cx), text),
@@ -665,7 +665,7 @@ fn add_friend_error(error: &ApiError, username: &str) -> String {
 // ink it hovers to (accept green, ignore coral).
 fn friend_action(id: (&'static str, &str), glyph: Glyph, tooltip: &'static str, tone: Option<Hsla>, cx: &App) -> ui::Button {
     let ink = tone.unwrap_or(palette::strong(cx));
-    ui::Button::new(SharedString::from(format!("{}-{}", id.0, id.1))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Icon).icon(glyph).tooltip_text(tooltip).bordered().hover(move |s| s.text_color(ink))
+    ui::Button::new(SharedString::from(format!("{}-{}", id.0, id.1))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tooltip).bordered().hover(move |s| s.text_color(ink))
 }
 
 #[cfg(test)]

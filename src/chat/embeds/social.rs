@@ -81,7 +81,7 @@ fn track(embed: &Embed, key: &str, ctx: &RowContext, cx: &App) -> AnyElement {
             ui::col().min_h_0().flex_1().gap_0p5().child(ui::line(embed.title.clone().unwrap_or_default()).text_size(ui::TEXT_MD).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx))).children(subtitle.map(|s| ui::line(s.to_owned()).text_size(ui::TEXT_XS).text_color(palette::muted(cx)))),
         )
         .children(url.map(|url| {
-            ui::Button::new(SharedString::from(format!("{key}-play"))).size(ui::ButtonSize::Icon).icon(Glyph::Play).tooltip_text("Play on Spotify").on_click(open_link(ctx, url))
+            ui::Button::new(SharedString::from(format!("{key}-play"))).size(ui::ButtonSize::IconSm).icon(Glyph::Play).tooltip_text("Play on Spotify").on_click(open_link(ctx, url))
         }))
         .into_any_element()
 }

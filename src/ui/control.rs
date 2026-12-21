@@ -13,7 +13,7 @@ use gpui_kit::{
     div, point, prelude::FluentBuilder, px,
 };
 
-use super::{ButtonScope, ButtonSize, ButtonVariant, DUR_HOVER, DUR_PRESS, RADIUS_MD, RADIUS_SM, RADIUS_XS, SQUIRCLE, mix};
+use super::{CONTROL_LG, CONTROL_MD, CONTROL_SM, ButtonScope, ButtonSize, ButtonVariant, DUR_HOVER, DUR_PRESS, RADIUS_MD, RADIUS_SM, RADIUS_XS, SQUIRCLE, mix};
 use crate::{icons::Glyph, motion, palette};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -86,7 +86,6 @@ pub(super) fn button_control(id: ElementId, base: Stateful<Div>, variant: Button
         ButtonSize::Lg => (Kind::Button, Size::Large),
         ButtonSize::IconXs => (Kind::Icon, Size::Small),
         ButtonSize::IconSm => (Kind::Icon, Size::Medium),
-        ButtonSize::Icon => (Kind::Icon, Size::Exact(36)),
         ButtonSize::IconLg => (Kind::Icon, Size::Large),
         ButtonSize::Square(n) => (Kind::Icon, Size::Exact(n as u8)),
     };
@@ -447,23 +446,24 @@ impl Control {
     fn dimensions(&self) -> (f32, f32, f32) {
         // (height, radius, icon size); buttons size their width from padding.
         match (self.kind, self.size) {
-            (Kind::Button, Size::Small) => (30., RADIUS_SM, 18.),
-            (Kind::Button, Size::Medium) => (36., RADIUS_MD, 18.),
-            (Kind::Button, Size::Large) => (44., RADIUS_MD, 18.),
-            (Kind::Icon, Size::Small) => (24., RADIUS_XS, 16.),
-            (Kind::Icon, Size::Medium) => (32., RADIUS_SM, 20.),
-            (Kind::Icon, Size::Large) => (40., RADIUS_MD, 22.),
+            (Kind::Button, Size::Small) => (CONTROL_SM, RADIUS_XS, 16.),
+            (Kind::Button, Size::Medium) => (CONTROL_MD, RADIUS_SM, 18.),
+            (Kind::Button, Size::Large) => (CONTROL_LG, RADIUS_MD, 18.),
+            (Kind::Icon, Size::Small) => (CONTROL_SM, RADIUS_XS, 16.),
+            (Kind::Icon, Size::Medium) => (CONTROL_MD, RADIUS_SM, 20.),
+            (Kind::Icon, Size::Large) => (CONTROL_LG, RADIUS_MD, 22.),
             (Kind::Icon, Size::Exact(n)) => (n as f32, if n < 28 { RADIUS_XS } else if n < 36 { RADIUS_SM } else { RADIUS_MD }, (n as f32 * 0.55).round()),
             (Kind::Button, Size::Exact(n)) => (n as f32, RADIUS_MD, 18.),
             (Kind::Round(size), _) => (size as f32, size as f32 / 2., size as f32 / 2.),
-            (Kind::Chip, Size::Small) => (24., RADIUS_XS, 14.),
-            (Kind::Chip, Size::Large) => (36., RADIUS_MD, 16.),
-            (Kind::Chip, _) => (30., RADIUS_SM, 16.),
-            (Kind::Swatch, _) => (32., RADIUS_SM, 16.),
-            (Kind::Field, _) => (40., RADIUS_MD, 18.),
-            (Kind::Tab(TabKind::Underline), _) => (40., 0., 16.),
-            (Kind::Tab(TabKind::Pill), _) => (30., RADIUS_SM, 16.),
-            (Kind::Tab(TabKind::Segment), _) => (28., RADIUS_MD - 3., 16.),
+            (Kind::Chip, Size::Small) => (CONTROL_SM, RADIUS_XS, 14.),
+            (Kind::Chip, Size::Large) => (CONTROL_LG, RADIUS_MD, 16.),
+            (Kind::Chip, _) => (CONTROL_MD, RADIUS_SM, 16.),
+            (Kind::Swatch, _) => (CONTROL_MD, RADIUS_SM, 16.),
+            (Kind::Field, _) => (CONTROL_LG, RADIUS_MD, 18.),
+            (Kind::Tab(TabKind::Underline), _) => (CONTROL_LG, 0., 16.),
+            (Kind::Tab(TabKind::Pill), _) => (CONTROL_MD, RADIUS_SM, 16.),
+            // The track's 3px inset on each side brings the segmented control to the 32 step.
+            (Kind::Tab(TabKind::Segment), _) => (CONTROL_MD - 6., RADIUS_MD - 3., 16.),
             (Kind::Row, _) => (34., RADIUS_SM, 18.),
         }
     }
@@ -471,9 +471,9 @@ impl Control {
     // Horizontal padding, text size and weight by kind; `None` where the kind sets none.
     fn type_and_padding(&self) -> Option<(f32, f32, FontWeight)> {
         match (self.kind, self.size) {
-            (Kind::Button, Size::Small) => Some((10., 14., FontWeight::MEDIUM)),
-            (Kind::Button, Size::Medium) => Some((14., 14., FontWeight::MEDIUM)),
-            (Kind::Button, Size::Large) => Some((20., 16., FontWeight::MEDIUM)),
+            (Kind::Button, Size::Small) => Some((8., 12., FontWeight::MEDIUM)),
+            (Kind::Button, Size::Medium) => Some((12., 14., FontWeight::MEDIUM)),
+            (Kind::Button, Size::Large) => Some((16., 14., FontWeight::MEDIUM)),
             (Kind::Chip, Size::Small) => Some((8., 12., FontWeight::NORMAL)),
             (Kind::Chip, Size::Large) => Some((14., 14., FontWeight::NORMAL)),
             (Kind::Chip, _) => Some((12., 14., FontWeight::NORMAL)),
@@ -561,7 +561,7 @@ impl RenderOnce for Control {
             .when(caller.text.color.is_none(), |b| b.text_color(ink))
             .when_some(look.edge, |b, (rest, hover)| b.border_1().border_color(mix(rest, hover, t)))
             .when_some(self.ring, |b, ring| b.shadow(halo(ring, look.rest)))
-            .when(!self.disabled, |b| b.cursor_pointer())
+            .when(!self.disabled, |b| focus_stop(b.cursor_pointer(), if look.rest.a < 1. { Ring::Inside } else { Ring::Outside }))
             .when(self.disabled && !faint_row, |b| b.opacity(0.45));
         let base = base.child(hit_area(&self.id, &pointer, self.disabled, window)).when_some(self.glyph, |b, glyph| b.child(Icon::new(glyph).size(px(icon))));
         let bars = super::bars(part(&self.id, "busy"), ink, 12.);
@@ -600,7 +600,7 @@ impl RenderOnce for Pressable {
         let pressed = pointer.read(cx).pressed;
         let scale = press_scale(&id, pressed, self.to, motion::ease_out(), window, cx);
         let positioned = self.base.style().position.is_some();
-        self.base.when(!positioned, |b| b.relative()).when(scale < 1., |b| b.scale(scale)).child(hit_area(&id, &pointer, false, window))
+        focus_stop(self.base, Ring::Inside).when(!positioned, |b| b.relative()).when(scale < 1., |b| b.scale(scale)).child(hit_area(&id, &pointer, false, window))
     }
 }
 
@@ -656,6 +656,36 @@ fn hold<E: 'static>(pointer: &gpui_kit::Entity<Pointer>, held: bool, window: &Wi
 fn faint_look(cx: &App) -> Look {
     let (clear, faint) = (gpui_kit::transparent_black(), palette::faint(cx));
     Look { rest: clear, hover: clear, press: clear, ink: faint, ink_hover: faint, edge: None }
+}
+
+// A Tab stop that shows the focus ring when it was reached from the keyboard. The element needs an id.
+// A click must not take focus (it would pull it out of the composer), so mouse-down prevents gpui's
+// focus-on-click; this listener runs before it because same-element listeners fire in reverse order.
+// Keywords: focus ring, keyboard focus, tab stop, focus visible, accessibility, tab navigation
+pub fn tab_stop<E: InteractiveElement>(element: E) -> E {
+    focus_stop(element, Ring::Outside)
+}
+
+// Where the ring sits. gpui paints an outer shadow as a whole rectangle under the element, so it reads as a
+// ring only under an opaque fill; an element with no fill of its own takes the ring inside its edge.
+#[derive(Clone, Copy)]
+enum Ring {
+    Outside,
+    Inside,
+}
+
+fn focus_stop<E: InteractiveElement>(element: E, ring: Ring) -> E {
+    element.tab_index(0).focus_visible(move |s| s.shadow(focus_ring(ring))).on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+}
+
+// shadcn's `ring-[3px] ring-ring/50`, shown only when focus came from the keyboard. Inside, it is the
+// ring at full strength and 2px, as a 50% band inside reads as a fill.
+fn focus_ring(ring: Ring) -> Vec<BoxShadow> {
+    let (color, spread, inset) = match ring {
+        Ring::Outside => (super::theme::ring().opacity(0.5), super::FOCUS_RING, false),
+        Ring::Inside => (super::theme::ring(), super::FOCUS_RING - super::HAIRLINE, true),
+    };
+    vec![BoxShadow { color, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: spread, inset }]
 }
 
 // A 2px gap in the surface's colour, then a 2px ring in the control's: the chosen swatch.
