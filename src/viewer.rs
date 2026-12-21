@@ -43,7 +43,7 @@ pub(crate) struct Viewer {
     reveal: Cell<bool>,
     // Thumbnails asked for last frame, so the ones scrolled away can be dropped.
     loaded: Cell<Range<usize>>,
-    channel_id: String,
+    pub(crate) channel_id: String,
 }
 
 impl Waffle {

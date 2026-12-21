@@ -120,6 +120,7 @@ impl Waffle {
         // The feed and composer are the frame on the chrome (ui::SidebarInset), down to the window's foot.
         let chat = ui::SidebarInset::new(cx)
             .key_context("Chat")
+            .children(crate::wallpaper::backdrop(self.prefs.chat_wallpaper, cx))
             .on_action(cx.listener(Self::focus_search))
             // The feed stops above the composer and fades into the page there (feed_edge.rs).
             .child(self.feed_above_composer(body, cx).children(unread_bar).child(composer));

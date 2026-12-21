@@ -385,6 +385,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `palette::success_tint`
 - `palette::shade` — What drop shadows are made of, at full strength: black on dark, Graphite's near-black on light.
 - `palette::scrim` — What dims the app behind a dialog (tokens.css --scrim): a deep Graphite veil on dark, a lighter one on light.
+- `palette::wallpaper_ink` — The chat wallpaper's ink: a faint step off the page, just enough to read as texture behind text.
 - `palette::shimmer` — The skeleton's sweep.
 - `palette::oklch` — An OKLCH colour (hue in degrees), for colours the design computes: avatar gradients, role dots, swatches.
 - `palette::picture_oklch` — An OKLCH colour standing in for a picture (an avatar's monogram), which keeps its colour at any saturation.

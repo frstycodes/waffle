@@ -460,7 +460,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/voice_calls.rs` — the Copied label shows on whichever surface holds the button, in any column or the overlays
 - `src/voice_calls.rs` — the Copied label shows on whichever surface holds the button, in any column or the overlays
 - `src/voice_calls.rs` — the first frame changes the stage's layout and the watch state shown around it
-- `src/voice_calls.rs` — the self-view frame shows in the call view and in the stream PiP, which is drawn outside the columns
+- `src/voice_calls.rs` — the first frame changes the tile's layout and the camera marks around it
 - `src/voice_calls.rs` — the watch error shows in the dock and on the call tiles, outside the main column
 - `src/voice_calls.rs` — watching a stream changes the call tiles, the sidebar's participants and the PiP outside the columns
 - `src/voice_calls.rs` — watching a stream changes the call tiles, the sidebar's participants and the PiP outside the columns
@@ -654,10 +654,10 @@ _Space between siblings is the parent's gap (gap_*, gap_x_*, gap_y_*) on a ui::r
 - `src/report.rs` — a negative margin lets the row's hover fill reach the dialog's text edge, which ui::pick_row has no option for
 - `src/report.rs` — a negative margin lets the row's hover fill reach the dialog's text edge, which ui::pick_row has no option for
 - `src/report.rs` — spacing from the footer's neighbouring button, whose row sets no gap
-- `src/settings.rs` — an optical nudge that tucks the Default note up under its name, tighter than the tile's gap
 - `src/settings.rs` — the avatar rides up over the banner, which only a negative margin does
 - `src/settings/accessibility.rs` — media aligns under the text, past the time column and avatar; no sibling gap does that
 - `src/settings/accessibility.rs` — the gap before a group is the user's message-spacing setting, a size computed from data
+- `src/settings/app_icon.rs` — an optical nudge that tucks the Default note up under its name, tighter than the tile's gap
 - `src/settings/meter.rs` — the handle's centre sits on the threshold, so it shifts back half its width, which no gap or padding can do
 - `src/settings/profile_preview.rs` — the avatar overlaps the banner by half its size plus its ring, offsets computed from those consts
 - `src/sidebar/rail.rs` — cancels the rail's own gap above the first slot, as each slot carries the gap above it; padding can't be negative.
@@ -737,6 +737,7 @@ _Work on the render path runs on every redraw: sort, parse, read files or build 
 - `src/p2p/app.rs` — a few hundred bytes of base64 per link, only in messages that carry one
 - `src/p2p/details.rs` — sorts one transfer's peers, at most 48 (node::MAX_PEERS), while the card is open
 - `src/part.rs` — made once, on the column's first draw (get_or_insert_with), then kept.
+- `src/part.rs` — made once, on the first draw (get_or_insert_with), then kept.
 - `src/part.rs` — made once, on the first draw (get_or_insert_with), then kept.
 - `src/part.rs` — made once, on the first draw (get_or_insert_with), then kept.
 - `src/part.rs` — subscribed once with the part, which notifies itself, following the app.
@@ -1248,3 +1249,9 @@ _A box that scrolls says so: ui::ScrollArea::fading(id, list, fill) fades the ed
 - `src/profile.rs` — the popout's fill is the person's two-colour profile gradient; ui::ScrollArea::fading fades into one flat fill
 - `src/sidebar/rail.rs` — the server rail is a full-height column of the window, not a short box; ui::ScrollArea::new would draw a scrollbar over the tiles
 - `src/stage_view.rs` — the stage body is the full-height page under the stage header, not a short box
+
+## per-item-permission
+
+_can_view per channel works the server-wide permissions (every role) out again for each one: filter a list of channels through Guild::viewable(me, channels), which does that part once. One channel looked up by id carries lint-allow(per-item-permission) saying so._
+
+- `src/discord/tests.rs` — checks Guild::viewable against the one-by-one answer it replaces

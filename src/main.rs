@@ -77,6 +77,8 @@ mod favorites;
 mod emoticons;
 mod icons;
 mod illustration;
+mod wallpaper;
+mod winter;
 mod images;
 mod layout;
 mod user_panel;

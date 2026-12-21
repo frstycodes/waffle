@@ -308,11 +308,10 @@ impl Waffle {
                         return;
                     }
                     let Some(image) = render_image(frame) else { return };
-                    if let Some((old, _)) = call.self_view.replace((image, Instant::now())) {
-                        cx.drop_image(old, None);
-                    }
-                    // lint-allow(global-notify): the self-view frame shows in the call view and in the stream PiP, which is drawn outside the columns
-                    return cx.notify();
+                    // lint-allow(global-notify): the first frame changes the tile's layout and the camera marks around it
+                    let Some((old, _)) = call.self_view.replace((image, Instant::now())) else { return cx.notify() };
+                    cx.drop_image(old, None);
+                    return self.redraw_video(cx);
                 }
                 call.issues.remove(&(format!("stream:{user_id}"), voice::issues::RECEIVER_READY_TIMEOUT));
                 let Some(watching) = call.watching.iter_mut().find(|w| w.streamer_id == user_id) else { return };
