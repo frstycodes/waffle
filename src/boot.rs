@@ -243,6 +243,8 @@ impl Waffle {
             guild_settings: HashMap::new(),
             ignored: HashSet::new(),
             shown_folds: HashSet::new(),
+            catch_up: Default::default(),
+            glide_task: None,
             fold_layout: Default::default(),
             table_cache: Default::default(),
             ring_on_connect: None,

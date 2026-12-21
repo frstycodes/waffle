@@ -20,6 +20,7 @@ src/chat/embeds.rs	unreachable-click	4
 src/chat/embeds/social.rs	unreachable-click	1
 src/chat/parts.rs	unreachable-click	1
 src/chat/row.rs	unreachable-click	1
+src/chat/skim.rs	raw-row	1
 src/create_channel.rs	render-scan	1
 src/create_channel.rs	unreachable-click	1
 src/create_server.rs	unreachable-click	2

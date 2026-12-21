@@ -126,7 +126,7 @@
   --seg-shadow: 0 1px 3px oklch(0 0 0 / 0.4), inset 0 0.5px 0 oklch(1 0 0 / 0.14);
   --shadow-pop: 0 12px 32px oklch(0 0 0 / 0.45), 0 0 0 1px var(--line-strong);
   --scrim: oklch(0.08 var(--n-c) var(--n-h) / 0.7);
-  --wallpaper-ink: oklch(1 0 0 / 0.055);
+  --wallpaper-ink: oklch(1 0 0 / 0.035);
 }
 
 :root[data-theme="light"] {
@@ -164,7 +164,7 @@
   --idle: oklch(0.72 0.15 75);
   --shadow-pop: 0 12px 32px oklch(0.3 0.008 var(--n-h) / 0.16), 0 0 0 1px var(--line-strong);
   --scrim: oklch(0.2 var(--n-c) var(--n-h) / 0.4);
-  --wallpaper-ink: oklch(0.3 var(--n-c) var(--n-h) / 0.08);
+  --wallpaper-ink: oklch(0.3 var(--n-c) var(--n-h) / 0.05);
 }
 
 @media (prefers-color-scheme: light) {

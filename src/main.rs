@@ -63,6 +63,8 @@ mod dm_call;
 mod dm_start;
 mod announcements;
 mod chat;
+mod catch_up;
+mod glide;
 mod age_gate;
 mod reminders;
 mod chat_guard;
@@ -643,6 +645,8 @@ pub struct Waffle {
     ignored: HashSet<String>,
     // Folds of hidden messages opened with Show, by the run's first message id.
     shown_folds: HashSet<String>,
+    catch_up: catch_up::CatchUp,
+    glide_task: Option<gpui_kit::Task<()>>,
     // The open feed's folds as last drawn; when they change, the list re-measures their rows.
     fold_layout: std::cell::RefCell<hidden::FoldLayout>,
     table_cache: chat::TableCache,

@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Channel Tabs</title>
+<meta name="description" content="Several channels and DMs open as tabs: four places for the tab strip, with Discord's behaviour.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..800&family=Fragment+Mono&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/@phosphor-icons/web@2.1.1"></script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="css/primitives.css">
+<link rel="stylesheet" href="css/navigation.css">
+<link rel="stylesheet" href="css/messages.css">
+<link rel="stylesheet" href="css/overlays.css">
+<link rel="stylesheet" href="css/menus.css">
+<script>try{const p=JSON.parse(localStorage.getItem("waffle-ds")||"{}"),r=document.documentElement;if(p.theme)r.dataset.theme=p.theme}catch{}</script>
+<style>
+  .xt-controls { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-6); align-items: center; margin-bottom: var(--space-4); }
+  .xt-controls label { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-muted); }
+  .xt-pitch { margin: 0 0 var(--space-4); max-width: 72ch; color: var(--text-muted); min-height: 3em; }
+  .xt-pitch b { color: var(--text-strong); }
+
+  /* Window */
+  .xt-win { --win-w: 1180px; position: relative; width: var(--win-w); max-width: 100%; height: 600px; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-lg); border: 1px solid var(--line-strong); background: var(--bg-sidebar); --bg-ring: var(--bg-sidebar); }
+  .xt-win.narrow { --win-w: 800px; }
+  .xt-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 68px 240px minmax(0, 1fr); }
+  .xt-rail { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding-bottom: var(--space-3); min-height: 0; }
+  .xt-lights { height: 48px; display: flex; align-items: center; justify-content: center; flex: none; align-self: stretch; }
+  .xt-lights .tb-lights { width: auto; padding: 0; }
+  .xt-rail .srv { width: 44px; height: 44px; }
+  .xt-rail .srv.home, .xt-rail .srv.initials { background: var(--bg-raised); }
+  .xt-rail .srv.home i { font-size: 22px; color: var(--text-strong); }
+  .xt-rail .srv.home.sel { background: var(--accent); }
+  .xt-rail .srv.home.sel i { color: var(--on-accent); }
+  .xt-rail hr { width: 28px; border: 0; height: 2px; border-radius: 2px; background: var(--line-strong); flex: none; }
+  .xt-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .xt-side > header { height: 48px; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3) 0 var(--space-2); color: var(--text-strong); font-weight: var(--weight-bold); flex: none; }
+  .xt-side > header span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .xt-side > header i { color: var(--text-muted); flex: none; }
+  .xt-side .xt-find { flex: 1; height: 30px; display: flex; align-items: center; padding: 0 10px; border-radius: var(--radius-sm); background: var(--bg-raised); color: var(--text-faint); font-weight: var(--weight-medium); font-size: var(--text-sm); }
+  .xt-list { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-2) var(--space-2); display: grid; align-content: start; gap: 2px; }
+  .xt-list .cat { margin-top: var(--space-3); }
+  .xt-list .dm { display: flex; align-items: center; gap: var(--space-3); height: 40px; padding: 0 var(--space-2); border-radius: var(--radius-sm); color: var(--text-muted); font-weight: var(--weight-medium); cursor: pointer; min-width: 0; }
+  .xt-list .dm:hover { background: var(--hover); color: var(--text); }
+  .xt-list .dm.sel { background: var(--selected); color: var(--text-strong); }
+  .xt-list .dm .av { --size: 28px; font-size: 11px; }
+  .xt-list .dm.unread { color: var(--text-strong); font-weight: var(--weight-semibold); }
+  .xt-list .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .xt-list .ch .count, .xt-list .dm .count { margin-left: auto; flex: none; }
+  .xt-user { height: 52px; margin: 0 var(--space-2) var(--space-2); padding: 0 var(--space-2); display: flex; align-items: center; gap: var(--space-2); border-radius: var(--radius-md); background: var(--bg-raised); flex: none; }
+  .xt-user .av { --size: 32px; font-size: 12px; }
+  .xt-user b { flex: 1; font-size: var(--text-sm); color: var(--text-strong); }
+  .xt-user i { color: var(--text-muted); font-size: 18px; }
+
+  .xt-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .xt-card { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: var(--space-2) var(--space-2) var(--space-2) 0; border-radius: var(--radius-lg); background: var(--bg-page); --bg-ring: var(--bg-page); overflow: hidden; }
+  .xt-head { height: 48px; flex: none; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2) 0 var(--space-4); min-width: 0; }
+  .xt-head > i { font-size: 20px; color: var(--text-faint); flex: none; }
+  .xt-head > .av { --size: 24px; font-size: 10px; }
+  .xt-head b { color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+  .xt-topic { flex: 1 1 0; min-width: 0; color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: var(--space-3); }
+  .xt-acts { display: flex; align-items: center; gap: 2px; flex: none; margin-left: auto; }
+  .xt-acts .iconbtn { width: 32px; height: 32px; }
+  .xt-feed { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: var(--space-3); }
+  .xt-comp { margin: 0 var(--space-4) var(--space-4); height: 44px; flex: none; display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-3); border-radius: var(--radius-md); background: var(--bg-group); color: var(--text-faint); }
+  .xt-comp span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .xt-comp i { font-size: 20px; color: var(--text-muted); flex: none; }
+
+  /* Side panel: today it sits in the card under a header that spans it; "tall" lifts it beside the card with its own head. */
+  .xt-main.tall { flex-direction: row; }
+  .xt-mcol { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .xt-cbody { flex: 1; min-height: 0; display: flex; }
+  .xt-chat { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .xt-panel { width: var(--pw, 264px); flex: none; min-height: 0; overflow: hidden; display: grid; align-content: start; gap: 2px; }
+  .xt-win.narrow { --pw: 224px; }
+  .xt-panel .cat { margin-top: 4px; }
+  .xt-main.tall .xt-panel { padding-top: 0; }
+  .dir-c .xt-main.tall .xt-panel, .dir-d .xt-main.tall .xt-panel { padding-top: var(--space-2); }
+  .xt-phead { height: 48px; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); color: var(--text-strong); font-weight: var(--weight-bold); }
+  .xt-phead small { color: var(--text-faint); font-weight: var(--weight-medium); font-size: var(--text-sm); }
+  .dir-b .xt-phead { height: 40px; }
+  .xt-acts .iconbtn.xt-on { background: var(--selected); color: var(--text-strong); }
+
+  /* Tab: the same anatomy in every direction. */
+  .xt-tabs { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  /* Tabs shrink to their icon first; past that the strip scrolls and the + stays put. */
+  .xt-tabbar { display: flex; align-items: center; gap: var(--space-1); flex: 1; min-width: 0; }
+  .xt-tabbar > .xt-tabs { position: relative; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
+  .xt-tab { position: relative; isolation: isolate; container-type: inline-size; display: flex; width: 196px; flex: 0 1 auto; min-width: 36px; height: 30px; border-radius: var(--radius-sm); color: var(--text-muted); font-size: var(--text-sm); font-weight: var(--weight-medium); cursor: default; user-select: none; transition: background var(--dur-hover), color var(--dur-hover); }
+  .xt-tab-in { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 0 5px 0 8px; }
+  .xt-tab:hover, .xt-tab.is-hover { background: var(--hover); color: var(--text); }
+  .xt-tab.on { color: var(--text-strong); min-width: 156px; }
+  .xt-tab.unread { color: var(--text-strong); font-weight: var(--weight-semibold); }
+  .xt-tab:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+  .xt-lead { flex: none; display: grid; place-items: center; width: 18px; height: 18px; }
+  .xt-lead .srv-mini { width: 16px; height: 16px; border-radius: 5px; }
+  .xt-lead .av { --size: 18px; font-size: 9px; }
+  .xt-lead > i { font-size: 16px; }
+  /* A pinned tab shows a pin in place of its icon, as Discord does; squeezed, it shows its own icon again. */
+  .xt-pin > i { color: var(--text-muted); }
+  .xt-tab.pinned .xt-own { display: none; }
+  .xt-type { flex: none; font-size: 14px; color: var(--text-faint); margin-right: -3px; }
+  .xt-type.xt-live { color: var(--online-ink); }
+  .xt-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .xt-trail { flex: none; display: flex; align-items: center; gap: 4px; }
+  .xt-trail .count { height: 16px; min-width: 16px; padding: 0 4px; font-size: 11px; }
+  .xt-dot { width: 6px; height: 6px; margin: 0 7px; border-radius: 50%; background: var(--text-strong); corner-shape: round; }
+  .xt-timer { color: var(--online-ink); font-size: var(--text-xs); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
+  .xt-x { width: 20px; height: 20px; display: none; place-items: center; border-radius: var(--radius-xs); color: var(--text-muted); }
+  .xt-x i { font-size: 14px; }
+  .xt-x:hover { background: var(--hover); color: var(--text-strong); }
+  .xt-tab:is(:hover, .is-hover, .on) .xt-x { display: grid; }
+  .xt-tab:is(:hover, .is-hover, .on) .xt-dot { display: none; }
+  .xt-tab.solo .xt-x { display: none !important; }
+  /* Squeezed to its icon, the tab carries its mark on the icon's corner, as ui::badged does. */
+  @container (max-width: 96px) {
+    .xt-nm, .xt-type:not(.xt-live), .xt-timer { display: none; }
+    .xt-type.xt-live { position: absolute; top: 1px; left: calc(50% + 3px); font-size: 12px; margin: 0; }
+    .xt-tab-in { justify-content: center; padding: 0 4px; }
+    .xt-x, .xt-tab.pinned .xt-pin { display: none !important; }
+    .xt-tab.pinned .xt-own { display: grid; }
+    .xt-trail { position: absolute; top: 1px; left: calc(50% + 3px); }
+    .xt-trail .count { height: 14px; min-width: 14px; padding: 0 3px; font-size: 10px; box-shadow: 0 0 0 2px var(--tab-ring, var(--bg-sidebar)); }
+    .xt-dot { margin: 2px 0 0 6px; box-shadow: 0 0 0 2px var(--tab-ring, var(--bg-sidebar)); }
+  }
+  .xt-new { flex: none; }
+  .xt-new.iconbtn { width: 28px; height: 28px; }
+  .xt-new i { font-size: 16px; }
+  .xt-new[aria-disabled="true"] { opacity: 0.4; }
+
+  /* A: Title strip. A full-width row above everything, like Discord's title bar. */
+  .dir-a .xt-strip { height: 40px; flex: none; display: flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-2) 0 0; min-width: 0; }
+  .dir-a .xt-strip .xt-lights { width: 68px; height: 40px; }
+  .dir-a .xt-tab.on { background: var(--seg-thumb); box-shadow: var(--seg-shadow); }
+  .dir-a .xt-card { margin-top: 0; }
+  .dir-a .xt-body .xt-rail { padding-top: var(--space-1); }
+
+  /* B: Folder tabs. The active tab grows out of the main card. */
+  .dir-b .xt-tabbar { height: 40px; flex: none; padding: 0 var(--space-2) 0 14px; }
+  .dir-b .xt-tabbar > .xt-tabs { align-self: stretch; align-items: flex-end; padding: 0 10px; }
+  .dir-b .xt-tab { height: 34px; border-radius: var(--radius-md) var(--radius-md) 0 0; background: none; }
+  .dir-b .xt-tab-in { padding-bottom: 2px; }
+  .dir-b .xt-tab:not(.on)::after { content: ""; position: absolute; inset: 2px 0 6px; z-index: -1; border-radius: var(--radius-sm); transition: background var(--dur-hover); }
+  .dir-b .xt-tab:not(.on):is(:hover, .is-hover)::after { background: var(--hover); }
+  .dir-b .xt-tab.on { background: var(--bg-page); }
+  .dir-b .xt-tab.on::before, .dir-b .xt-tab.on::after { content: ""; position: absolute; bottom: 0; width: 10px; height: 10px; corner-shape: round; }
+  .dir-b .xt-tab.on::before { left: -10px; background: radial-gradient(circle at 0 0, transparent 9.5px, var(--bg-page) 10px); }
+  .dir-b .xt-tab.on::after { right: -10px; background: radial-gradient(circle at 100% 0, transparent 9.5px, var(--bg-page) 10px); }
+  .dir-b .xt-new { margin-top: 4px; }
+  .dir-b .xt-card { margin-top: 0; border-top-left-radius: var(--radius-md); }
+  .dir-b .xt-rail .xt-lights, .dir-b .xt-side > header { height: 40px; }
+
+  /* C: Header tabs. The channel header itself is the strip. */
+  .dir-c .xt-head { padding-left: var(--space-2); gap: var(--space-1); }
+  .dir-c .xt-tab { height: 32px; --tab-ring: var(--bg-page); }
+  .dir-c .xt-tab.on { background: var(--selected); }
+  .dir-c .xt-tab.on .xt-nm { font-weight: var(--weight-bold); }
+
+  /* D: Sidebar tabs. Open tabs stack at the top of the channel list, Arc-style. */
+  .dir-d .xt-tabsec { flex: none; padding: 0 var(--space-2) var(--space-2); display: grid; gap: 2px; }
+  .dir-d .xt-tabsec .cat { margin-top: 0; }
+  .dir-d .xt-tabsec .cat span { flex: 1; }
+  .dir-d .xt-tabsec .cat .iconbtn { width: 22px; height: 22px; }
+  .dir-d .xt-tabsec .cat .iconbtn i { font-size: 14px; }
+  .dir-d .xt-tab { flex: none; width: 100%; height: 32px; }
+  .dir-d .xt-tab.on { background: var(--selected); }
+  .dir-d .xt-srvname { flex: 0 1 auto; max-width: 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); font-size: var(--text-xs); font-weight: var(--weight-medium); }
+  .dir-d .xt-tab:is(:hover, .is-hover, .on) .xt-srvname { display: none; }
+  .dir-d .xt-more { height: 28px; padding: 0 var(--space-2); display: flex; align-items: center; gap: var(--space-2); border-radius: var(--radius-sm); color: var(--text-faint); font-size: var(--text-sm); font-weight: var(--weight-medium); text-align: left; }
+  .dir-d .xt-more:hover { background: var(--hover); color: var(--text); }
+  .dir-d .xt-split { height: 1px; margin: var(--space-1) var(--space-2) var(--space-2); background: var(--line); flex: none; }
+
+  /* Floating: new tab picker, tab menu, limit toast */
+  .xt-pick { position: absolute; z-index: 5; --menu-w: 340px; gap: 0; padding: var(--space-2); animation: xt-pop var(--dur-pop) var(--ease-out); transform-origin: top left; }
+  .xt-q { height: 36px; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); margin-bottom: var(--space-1); border-radius: var(--radius-sm); background: var(--bg-group); box-shadow: inset 0 0 0 2px var(--accent-ink); color: var(--text-faint); font-size: var(--text-sm); }
+  .xt-q i { font-size: 16px; }
+  .xt-sec { padding: 10px 10px 4px; font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--text-faint); }
+  .xt-pick .mi { gap: var(--space-3); }
+  .xt-pick .mi .srv-mini, .xt-pick .mi .xt-pi { width: 32px; height: 32px; border-radius: var(--radius-sm); flex: none; }
+  .xt-pick .mi .av { --size: 32px; font-size: 12px; }
+  .xt-pick .mi b { display: block; font-weight: var(--weight-medium); color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; }
+  .xt-pick .mi b i { font-size: 14px; color: var(--text-faint); margin-right: 2px; vertical-align: -2px; }
+  .xt-pick .mi small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .xt-pick .mi.hover { background: var(--hover); }
+  .xt-cm { position: absolute; z-index: 6; --menu-w: 208px; animation: xt-pop var(--dur-pop) var(--ease-out); }
+  .xt-toast { position: absolute; z-index: 7; left: 50%; bottom: 76px; transform: translateX(-50%); display: flex; align-items: center; gap: var(--space-2); max-width: 90%; padding: 10px 14px; border-radius: var(--radius-md); background: var(--bg-overlay); box-shadow: var(--shadow-pop); color: var(--text-strong); font-size: var(--text-sm); font-weight: var(--weight-medium); animation: xt-pop var(--dur-pop) var(--ease-out); }
+  .xt-toast i { color: var(--danger-ink); font-size: 18px; flex: none; }
+  @keyframes xt-pop { from { opacity: 0; transform: scale(0.96); } }
+  .xt-toast { animation-name: xt-toast; }
+  @keyframes xt-toast { from { opacity: 0; transform: translate(-50%, 6px); } }
+
+  /* Anatomy */
+  .xt-anat { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-6); }
+  .xt-anat figure { margin: 0; display: grid; gap: var(--space-2); justify-items: start; }
+  .xt-anat .xt-pad { width: 190px; padding: 8px 8px 0; border-radius: var(--radius-md); background: var(--bg-sidebar); }
+  .xt-anat .xt-pad .xt-tabs { padding: 0 0 8px; height: auto; }
+  .xt-anat .xt-tab { width: 100%; }
+  .dir-b.xt-anat .xt-pad { padding: 8px 18px 0; overflow: hidden; }
+  .dir-b.xt-anat .xt-pad .xt-tabs { padding: 0; }
+  .dir-b.xt-anat .xt-lip { height: 10px; margin: 0 -18px; background: var(--bg-page); }
+  .dir-c.xt-anat .xt-pad { background: var(--bg-page); }
+  .xt-anat figcaption { font-size: var(--text-xs); color: var(--text-faint); }
+  .xt-anat h3 { flex-basis: 100%; margin: 0; }
+  .xt-limit { position: relative; display: grid; justify-items: center; gap: 6px; }
+  .xt-limit .tooltip { width: 220px; }
+  .xt-facts { columns: 2 340px; column-gap: var(--space-8); }
+  .xt-facts li { break-inside: avoid; margin-bottom: 6px; }
+  .xt-cmp { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+  .xt-cmp th, .xt-cmp td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .xt-cmp th { color: var(--text-strong); }
+  .xt-cmp td:first-child { color: var(--text-strong); font-weight: var(--weight-semibold); white-space: nowrap; }
+</style>
+</head>
+<body>
+<header id="top"></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Design system"></nav>
+<main>
+<section id="tabs">
+  <h1>Channel tabs</h1>
+  <p class="lede">Keep several channels and DMs open as tabs, the way Discord's desktop client now does. The behaviour below is Discord's. Pick where the strip lives. Everything works: click a tab, close it, right-click it, press <span class="kbd">+</span> for the picker, middle-click or <span class="kbd">⌘</span>-click a channel to open it behind, and press <span class="kbd">Ctrl</span> <span class="kbd">Tab</span> to cycle.</p>
+  <div class="xt-controls">
+    <label>Direction <div class="seg" role="group" aria-label="Direction" id="c-dir">
+      <button data-v="a">A · Title strip</button><button data-v="b">B · Folder tabs</button><button data-v="c">C · Header tabs</button><button data-v="d">D · Sidebar stack</button>
+    </div></label>
+    <label>Data <div class="seg" role="group" aria-label="Data" id="c-data"><button data-v="demo">Demo</button><button data-v="worst">Worst case</button></div></label>
+    <label>Window <div class="seg" role="group" aria-label="Window" id="c-w"><button data-v="wide">1180</button><button data-v="narrow">800, the minimum</button></div></label>
+    <label>Side panel <div class="seg" role="group" aria-label="Side panel" id="c-panel"><button data-v="under">Under the header</button><button data-v="tall">Full height</button><button data-v="off">Off</button></div></label>
+  </div>
+  <p class="xt-pitch" id="pitch"></p>
+  <div class="xt-win" id="win"></div>
+</section>
+
+<section id="anatomy">
+  <h2>Tab states</h2>
+  <p class="lede">One anatomy in every direction: what's open (server icon, DM avatar, page glyph, or a pin), the channel's glyph, its name, then one trailing mark. A mention count beats the unread dot, which beats the voice timer. Close shows on hover and on the active tab, and takes the dot's place.</p>
+  <div id="anat"></div>
+</section>
+
+<section id="findings">
+  <h2>How Discord does it</h2>
+  <ul class="xt-facts">
+    <li><b>Opt-in.</b> An experiment you turn on; the strip shows only while it's on and a tab is open. Your current place is always a tab, so there's never zero tabs and the last one can't close.</li>
+    <li><b>Where.</b> In the title bar, in place of the centred title. Double-clicking the strip maximizes the window.</li>
+    <li><b>A tab is a place.</b> A channel, DM or group DM, or a page (Friends, Shop, Quests, Nitro). Each tab keeps its own back/forward history.</li>
+    <li><b>Clicking a channel navigates the current tab</b>, like a browser. In a pinned tab, it opens a new tab instead.</li>
+    <li><b>Opening.</b> The + after the last tab, or <span class="kbd">⌘T</span>, opens the picker: "Open in a new tab…", with Frequently Opened, Recently Closed and Previous Channels (three each). Middle-click a channel, or "Open in New Tab" in its menu, to open it behind. The quick switcher and notifications jump to a tab that already shows the channel.</li>
+    <li><b>Limit.</b> Nine tabs. The + greys out: "You can have up to 9 tabs open. Close one to open another."</li>
+    <li><b>Closing.</b> The ×, middle-click or <span class="kbd">⌘W</span>. Closing the active tab returns to the tab it was opened from, else the next one. The other tabs keep their width while the pointer stays on the strip, so the next × lands under it.</li>
+    <li><b>Pinning.</b> Right-click: Pin Tab / Close Tab. <span class="kbd">⌘⇧P</span> toggles it. Pinned tabs sit first, show a pin in place of the icon, and reorder only among themselves.</li>
+    <li><b>Cycling.</b> <span class="kbd">Ctrl Tab</span> or <span class="kbd">⌘⇧]</span>. Drag to reorder.</li>
+    <li><b>Marks.</b> Mention count, else an unread dot (never on a muted channel), else a green call timer for the voice channel you're in. The tooltip reads "general in Night Shift".</li>
+  </ul>
+  <h2>Directions compared</h2>
+  <table class="xt-cmp">
+    <thead><tr><th></th><th>Costs</th><th>Wins</th><th>Loses</th></tr></thead>
+    <tbody>
+      <tr><td>A · Title strip</td><td>40px over the whole window</td><td>Discord's placement. Room for nine tabs plus back/forward and the inbox</td><td>Waffle has no title bar today; this brings one back and pushes the rail and channel list down</td></tr>
+      <tr><td>B · Folder tabs</td><td>40px over the main column only</td><td>The tab grows out of the card it opens, so which tab you're in reads at a glance. Rail and channel list keep their full height</td><td>Nine tabs share the main column's width, so they squeeze sooner at 800px</td></tr>
+      <tr><td>C · Header tabs</td><td>Nothing</td><td>No new row; the header already names the channel</td><td>The topic and the header's room go. Header actions crowd the strip</td></tr>
+      <tr><td>D · Sidebar stack</td><td>Rows in the channel list</td><td>Long names and server names fit; nothing squeezes</td><td>Fights the channel list for height; tabs drift from the content they switch</td></tr>
+    </tbody>
+  </table>
+</section>
+</main>
+</div>
+<script src="site.js"></script>
+<script>
+(() => {
+const MAX = 9;
+const SRV = {
+  ns: { name: "Night Shift", av: "a1", topic: "Late-night hangs, clips and the occasional tournament" },
+  pc: { name: "Pixel Club", av: "a2", topic: "Pixel art, palettes and critique" },
+  rg: { name: "Rust Gamedev", av: "a3", topic: "Bevy, gpui, wgpu and everything that compiles eventually" },
+  bc: { name: "Breakfast Club", av: "a4", topic: "Waffles are a personality" },
+  xl: { name: "The Extremely Long Server Name Society of Late Night Gamers", av: "a5", topic: "A topic that is deliberately very long so it has to truncate somewhere in the header, no matter how wide the window gets" },
+};
+// kind: text | voice | news | dm | gdm | page
+const CH = {
+  "ns/announcements": { srv: "ns", name: "announcements", kind: "news" },
+  "ns/general": { srv: "ns", name: "general", kind: "text" },
+  "ns/clips": { srv: "ns", name: "clips", kind: "text", unread: true },
+  "ns/off-topic": { srv: "ns", name: "off-topic", kind: "text" },
+  "ns/voice-lounge": { srv: "ns", name: "Lounge", kind: "voice" },
+  "pc/showcase": { srv: "pc", name: "showcase", kind: "text" },
+  "pc/critique": { srv: "pc", name: "critique", kind: "text", mentions: 1 },
+  "pc/voice": { srv: "pc", name: "Drawing Room", kind: "voice", call: "12:04" },
+  "rg/help": { srv: "rg", name: "help", kind: "text", mentions: 3 },
+  "rg/showcase": { srv: "rg", name: "showcase", kind: "text" },
+  "bc/zatsudan": { srv: "bc", name: "雑談・ゲーム", kind: "text", unread: true },
+  "bc/recipes": { srv: "bc", name: "recipes", kind: "text" },
+  "xl/long": { srv: "xl", name: "breakfast-of-champions-and-extremely-long-channel-names", kind: "text", mentions: 128 },
+  "xl/rules": { srv: "xl", name: "rules", kind: "news" },
+  "dm/mira": { name: "mira", kind: "dm", unread: true },
+  "dm/long": { name: "ThisDisplayNameIsAsLongAsAllowed", kind: "dm", mentions: 2 },
+  "dm/benji": { name: "benji", kind: "dm" },
+  "gdm/squad": { name: "Ana, Benji, Chidi, Dmitri, Eun-ji, Farah", kind: "gdm", unread: true },
+  "page/friends": { name: "Friends", kind: "page", icon: "ph-fill ph-users" },
+};
+const SETS = {
+  demo: { tabs: [["ns/announcements", true], ["ns/general"], ["dm/mira"], ["pc/voice"], ["rg/help"]], active: 1 },
+  worst: { tabs: [["page/friends", true], ["ns/announcements", true], ["xl/long"], ["gdm/squad"], ["dm/long"], ["pc/voice"], ["rg/help"], ["bc/zatsudan"], ["ns/general"]], active: 2 },
+};
+const PITCH = {
+  a: "<b>A · Title strip.</b> Discord's own placement: a 40px row across the top of the window, after the traffic lights and back/forward. The active tab is a raised chip, like a segmented control's thumb.",
+  b: "<b>B · Folder tabs.</b> The strip sits over the main card only, and the active tab is cut from the card itself, so the place you're in grows out of the content it shows. Rail and channel list keep their full height.",
+  c: "<b>C · Header tabs.</b> No new row: the channel header becomes the strip. The active tab carries the title; the topic moves into its tooltip, and the header actions stay on the right.",
+  d: "<b>D · Sidebar stack.</b> Open tabs stack at the top of the channel list, Arc-style, with the server named beside each. Nothing squeezes, but the tabs take height from the channel list.",
+};
+
+const q = new URLSearchParams(location.search);
+const st = { dir: q.get("dir") || "b", data: q.get("data") || "demo", w: q.get("w") || "wide", panel: q.get("panel") || "under", lastPanel: "under", picker: q.has("picker"), menu: null, toast: null, more: false };
+let seq = 0;
+function load() {
+  const s = SETS[st.data];
+  st.tabs = s.tabs.map(([ch, pinned]) => ({ id: ++seq, ch, pinned: !!pinned, opener: null }));
+  st.active = st.tabs[s.active].id;
+  st.read = new Set();
+}
+load();
+
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const chOf = t => CH[t.ch];
+const activeTab = () => st.tabs.find(t => t.id === st.active);
+const glyph = c => ({ text: "ph ph-hash", news: "ph-fill ph-megaphone", voice: "ph-fill ph-speaker-high" })[c.kind];
+function marks(key) {
+  const c = CH[key];
+  if (st.read.has(key)) return {};
+  return { mentions: c.mentions || 0, unread: !c.mentions && !!c.unread, call: c.call };
+}
+function lead(t) {
+  const c = chOf(t);
+  if (c.kind === "page") return `<i class="${c.icon}"></i>`;
+  if (c.kind === "dm" || c.kind === "gdm") return `<span class="av" data-av="${esc(c.name)}"></span>`;
+  return `<span class="srv-mini ${SRV[c.srv].av}"></span>`;
+}
+function tip(c) { return c.srv ? `${c.name} in ${SRV[c.srv].name}` : c.name; }
+function tabHTML(t, o = {}) {
+  const c = chOf(t), m = marks(t.ch), on = t.id === st.active;
+  const g = glyph(c), live = c.kind === "voice" && m.call;
+  const trail = m.mentions ? `<span class="count">${m.mentions > 99 ? "99+" : m.mentions}</span>` : m.unread ? `<span class="xt-dot" aria-hidden="true"></span>` : live ? `<span class="xt-timer">${m.call}</span>` : "";
+  const cls = ["xt-tab", on && "on", t.pinned && "pinned", m.unread && "unread", o.hover && "is-hover", st.tabs.length === 1 && "solo"].filter(Boolean).join(" ");
+  const srvname = st.dir === "d" && c.srv ? `<span class="xt-srvname">${esc(SRV[c.srv].name)}</span>` : "";
+  const pin = t.pinned ? `<span class="xt-lead xt-pin"><i class="ph-fill ph-push-pin"></i></span>` : "";
+  return `<div class="${cls}" role="tab" tabindex="${on ? 0 : -1}" aria-selected="${on}" data-tab="${t.id}" title="${esc(tip(c))}${c.srv && st.dir === "c" ? " · " + esc(SRV[c.srv].topic) : ""}">
+    <span class="xt-tab-in">${pin}<span class="xt-lead xt-own">${lead(t)}</span>${g ? `<i class="${g} xt-type${live ? " xt-live" : ""}"></i>` : ""}<span class="xt-nm">${esc(c.name)}</span>${srvname}
+    <span class="xt-trail">${trail}<button class="xt-x" data-close="${t.id}" aria-label="Close tab, ${esc(c.name)}" title="Close Tab (⌘W)"><i class="ph ph-x"></i></button></span></span></div>`;
+}
+function plus() {
+  const full = st.tabs.length >= MAX;
+  return `<button class="iconbtn xt-new" id="xt-new" aria-label="New Tab" aria-haspopup="dialog" aria-expanded="${st.picker}" ${full ? `aria-disabled="true" title="You can have up to ${MAX} tabs open. Close one to open another."` : `title="New Tab (⌘T)"`}><i class="ph ph-plus"></i></button>`;
+}
+const strip = () => `<div class="xt-tabbar"><div class="xt-tabs" role="tablist" aria-label="Channel tabs">${st.tabs.map(t => tabHTML(t)).join("")}</div>${plus()}</div>`;
+
+function rail() {
+  const c = chOf(activeTab());
+  const here = c.srv || "home";
+  const tiles = Object.entries(SRV).slice(0, 5).map(([k, s]) => `<button class="srv ${s.av}${k === here ? " sel" : ""}${k === "rg" || k === "xl" ? " unread" : ""}" data-srv="${k}" aria-label="${esc(s.name)}"></button>`).join("");
+  return `<nav class="xt-rail">${st.dir === "a" ? "" : `<div class="xt-lights"><div class="tb-lights" aria-hidden="true"><span></span><span></span><span></span></div></div>`}
+    <button class="srv home${here === "home" ? " sel" : ""}" data-srv="home" aria-label="Direct Messages"><i class="ph-fill ph-chats-circle"></i></button><hr>${tiles}</nav>`;
+}
+function rowFor(key) {
+  const c = CH[key], m = marks(key), sel = chOf(activeTab()) === c;
+  const cnt = m.mentions ? `<span class="count">${m.mentions}</span>` : "";
+  if (c.kind === "dm" || c.kind === "gdm") return `<div class="dm${sel ? " sel" : ""}${m.unread ? " unread" : ""}" data-ch="${key}"><span class="av" data-av="${esc(c.name)}"></span><span class="nm">${esc(c.name)}</span>${cnt}</div>`;
+  if (c.kind === "page") return `<div class="dm${sel ? " sel" : ""}" data-ch="${key}"><i class="${c.icon}" style="width:28px;text-align:center;font-size:20px"></i><span class="nm">${c.name}</span></div>`;
+  return `<div class="ch${sel ? " sel" : ""}${m.unread || m.mentions ? " unread" : ""}" data-ch="${key}"><i class="${glyph(c)}"></i><span class="nm">${esc(c.name)}</span>${cnt}</div>`;
+}
+function side() {
+  const c = chOf(activeTab());
+  const keys = c.srv ? Object.keys(CH).filter(k => CH[k].srv === c.srv) : Object.keys(CH).filter(k => !CH[k].srv);
+  const header = c.srv ? `<header><span>${esc(SRV[c.srv].name)}</span><i class="ph ph-caret-down"></i></header>` : `<header><div class="xt-find">Find or start a conversation</div></header>`;
+  const text = keys.filter(k => CH[k].kind !== "voice"), voice = keys.filter(k => CH[k].kind === "voice");
+  const list = c.srv
+    ? `<div class="cat"><i class="ph ph-caret-down"></i>Text Channels</div>${text.map(rowFor).join("")}${voice.length ? `<div class="cat"><i class="ph ph-caret-down"></i>Voice Channels</div>${voice.map(rowFor).join("")}` : ""}`
+    : `${rowFor("page/friends")}<div class="cat">Direct Messages</div>${keys.filter(k => k !== "page/friends").map(rowFor).join("")}`;
+  let sec = "";
+  if (st.dir === "d") {
+    const cap = 5, shown = st.more ? st.tabs : st.tabs.slice(0, cap), rest = st.tabs.length - shown.length;
+    sec = `<div class="xt-tabsec"><div class="cat"><span>Open tabs</span>${plus()}</div><div class="xt-tabs" role="tablist" aria-label="Channel tabs" style="display:grid;gap:2px">${shown.map(t => tabHTML(t)).join("")}</div>
+      ${rest > 0 ? `<button class="xt-more" data-more><i class="ph ph-caret-down"></i>${rest} more</button>` : st.tabs.length > cap ? `<button class="xt-more" data-more><i class="ph ph-caret-up"></i>Show fewer</button>` : ""}</div><div class="xt-split"></div>`;
+  }
+  return `<aside class="xt-side">${header}${sec}<div class="xt-list">${list}</div>
+    <div class="xt-user"><span class="av" data-av="You"></span><b>you</b><i class="ph-fill ph-microphone"></i><i class="ph-fill ph-headphones"></i><i class="ph-fill ph-gear"></i></div></aside>`;
+}
+function head() {
+  const c = chOf(activeTab());
+  const acts = `<div class="xt-acts">${c.srv ? `<button class="iconbtn" aria-label="Threads"><i class="ph-fill ph-chats-teardrop"></i></button>` : ""}<button class="iconbtn" aria-label="Pinned Messages"><i class="ph-fill ph-push-pin"></i></button>${c.srv ? `<button class="iconbtn${st.panel !== "off" ? " xt-on" : ""}" data-members aria-label="Member List"><i class="ph-fill ph-users"></i></button>` : ""}<button class="iconbtn" aria-label="Search"><i class="ph ph-magnifying-glass"></i></button></div>`;
+  if (st.dir === "c") return `<div class="xt-head">${strip()}${acts}</div>`;
+  const title = c.kind === "dm" || c.kind === "gdm" ? `<span class="av" data-av="${esc(c.name)}"></span>` : c.kind === "page" ? `<i class="${c.icon}"></i>` : `<i class="${glyph(c)}"></i>`;
+  return `<div class="xt-head">${title}<b>${esc(c.name)}</b>${c.srv ? `<span class="xt-topic">${esc(SRV[c.srv].topic)}</span>` : ""}${acts}</div>`;
+}
+const MEMBERS = [["Mira", "oklch(0.72 0.14 145)", "Playing EA SPORTS FC 26"], ["Ana", "oklch(0.70 0.13 250)", "Listening to Spotify"], ["Benji", "", "In Lounge"], ["ThisDisplayNameIsAsLongAsAllowed", "", "A custom status long enough that it has to truncate"], ["Chidi", "", ""], ["Dmitri", "", ""], ["Eun-ji", "oklch(0.72 0.14 145)", ""]];
+function panelHTML(tall) {
+  const head = tall ? `<div class="xt-phead">Members <small>${MEMBERS.length}</small></div>` : "";
+  return `<aside class="members xt-panel" aria-label="Members">${head}<div class="cat">Online · ${MEMBERS.length}</div>${MEMBERS.map(([n, role, sub]) => `<div class="mem"><span class="av" data-av="${esc(n)}"></span><div><b><bdi${role ? ` class="role-ink" style="--role: ${role}"` : ""}>${esc(n)}</bdi></b>${sub ? `<span>${esc(sub)}</span>` : ""}</div></div>`).join("")}</aside>`;
+}
+// What each direction does with the side panel, under the header (today) or lifted to full height.
+const PANEL = {
+  a: { under: "The panel stays where it is today: under the channel header, inside the card.", tall: "Full height, the panel rises under the title strip with its own head, and the channel header covers the chat alone." },
+  b: { under: "With the panel under the header, the card stacks tabs, header, then chat and panel: 88px of chrome above the members.", tall: "Full height, the panel stands beside the card with its own head on the tab row, mirroring the channel list; the tabs and header cover the chat alone, so the tabs belong to the chat they switch." },
+  c: { under: "The tab header spans the chat and the panel, as the header does today, so the tabs get the panel's width too.", tall: "Full height, the tab header covers the chat only and the panel keeps its own head; tabs lose the panel's width." },
+  d: { under: "The panel is untouched: the tabs live on the left.", tall: "Full height, the panel takes its own head; the tabs on the left are untouched." },
+};
+const LINES = [["Mira", "anyone up for a few rounds after dinner?"], ["Benji", "bringing snacks this time, promise"], ["Chidi", "ranked or chill, your call"], ["Mira", "chill. I have work tomorrow and I refuse to tilt"]];
+function feed() {
+  const c = chOf(activeTab());
+  if (c.kind === "page") return `<div class="xt-feed" style="justify-content:center;align-items:center;color:var(--text-muted)">Friends list</div>`;
+  return `<div class="xt-feed">${LINES.map(([n, t], i) => `<div class="msg${i === 0 || n !== LINES[i - 1][0] ? " first" : ""}">${i === 0 || n !== LINES[i - 1][0] ? `<span class="av" data-av="${n}"></span><div><div class="head"><span class="name">${n}</span><span class="time">Today at 9:4${i} PM</span></div><div class="body">${t}</div></div>` : `<span class="gutter"></span><div class="body">${t}</div>`}</div>`).join("")}</div>
+    <div class="xt-comp"><i class="ph-fill ph-plus-circle"></i><span>Message ${c.kind === "dm" ? "@" : c.kind === "gdm" ? "" : "#"}${esc(c.name)}</span><i class="ph-fill ph-smiley"></i></div>`;
+}
+function picker() {
+  const open = new Set(st.tabs.map(t => t.ch));
+  const pool = Object.keys(CH).filter(k => !open.has(k));
+  const sections = [["Frequently Opened", pool.slice(0, 3)], ["Recently Closed", (st.closed || []).filter(k => !open.has(k)).slice(0, 3)], ["Previous Channels", pool.slice(3, 6)]];
+  const row = (k, i) => {
+    const c = CH[k];
+    const vis = c.srv ? `<span class="srv-mini ${SRV[c.srv].av}"></span>` : c.kind === "page" ? `<span class="xt-pi icontile"><i class="${c.icon}"></i></span>` : `<span class="av" data-av="${esc(c.name)}"></span>`;
+    const sub = c.srv ? SRV[c.srv].name : c.kind === "gdm" ? "Group DM" : c.kind === "dm" ? c.name.toLowerCase() : "";
+    return `<button class="mi${i === 0 ? " hover" : ""}" role="option" data-pick="${k}">${vis}<div><b>${c.srv ? `<i class="${glyph(c)}"></i>` : ""}${esc(c.name)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></button>`;
+  };
+  let n = 0;
+  return `<div class="menu xt-pick" id="xt-pick" role="dialog" aria-label="New Tab"><div class="xt-q"><i class="ph ph-magnifying-glass"></i>Open in a new tab…</div>
+    <div role="listbox" aria-label="Places to open in a new tab">${sections.filter(([, ks]) => ks.length).map(([h, ks]) => `<div class="xt-sec">${h}</div>${ks.map(k => row(k, n++)).join("")}`).join("")}</div></div>`;
+}
+function menu() {
+  const t = st.tabs.find(x => x.id === st.menu.id);
+  if (!t) return "";
+  return `<div class="menu xt-cm" role="menu" aria-label="Tab actions" style="left:${st.menu.x}px;top:${st.menu.y}px">
+    <button class="mi" role="menuitem" data-pin="${t.id}"><i class="ph-fill ph-push-pin${t.pinned ? "-slash" : ""}"></i><div>${t.pinned ? "Unpin Tab" : "Pin Tab"}</div><kbd>⌘⇧P</kbd></button><hr>
+    <button class="mi danger" role="menuitem" data-close="${t.id}" ${st.tabs.length === 1 ? "disabled" : ""}><i class="ph ph-x"></i><div>Close Tab</div><kbd>⌘W</kbd></button></div>`;
+}
+
+function render() {
+  const w = document.getElementById("win");
+  w.className = `xt-win dir-${st.dir}${st.w === "narrow" ? " narrow" : ""}`;
+  const top = st.dir === "a" ? `<div class="xt-strip"><div class="xt-lights"><div class="tb-lights" aria-hidden="true"><span></span><span></span><span></span></div></div>
+      <button class="iconbtn" aria-label="Back" style="width:28px;height:28px"><i class="ph ph-arrow-left" style="font-size:18px"></i></button><button class="iconbtn" aria-label="Forward" disabled style="width:28px;height:28px;opacity:.4"><i class="ph ph-arrow-right" style="font-size:18px"></i></button>
+      ${strip()}<button class="iconbtn" aria-label="Inbox" style="width:28px;height:28px"><i class="ph ph-tray" style="font-size:18px"></i></button></div>` : "";
+  const pan = st.panel !== "off" && !!chOf(activeTab()).srv, chat = `<div class="xt-chat">${feed()}</div>`, tabs = st.dir === "b" ? strip() : "";
+  const main = pan && st.panel === "tall"
+    ? `<div class="xt-main tall"><div class="xt-mcol">${tabs}<div class="xt-card">${head()}${chat}</div></div>${panelHTML(true)}</div>`
+    : `<div class="xt-main">${tabs}<div class="xt-card">${head()}<div class="xt-cbody">${chat}${pan ? panelHTML(false) : ""}</div></div></div>`;
+  w.innerHTML = `${top}<div class="xt-body">${rail()}${side()}${main}</div>${st.picker ? picker() : ""}${st.menu ? menu() : ""}${st.toast ? `<div class="xt-toast" role="alert"><i class="ph-fill ph-warning-circle"></i>${st.toast}</div>` : ""}`;
+  if (st.picker) placePicker();
+  const on = w.querySelector(".xt-tabbar .xt-tab.on"), bar = on?.parentElement;
+  if (bar) bar.scrollLeft = Math.max(0, Math.min(bar.scrollLeft, on.offsetLeft - 10), on.offsetLeft + on.offsetWidth + 10 - bar.clientWidth);
+  document.getElementById("pitch").innerHTML = PITCH[st.dir] + (PANEL[st.dir]?.[st.panel] ? " " + PANEL[st.dir][st.panel] : "");
+  for (const [id, v] of [["c-dir", st.dir], ["c-data", st.data], ["c-w", st.w], ["c-panel", st.panel]]) for (const b of document.querySelectorAll(`#${id} button`)) b.setAttribute("aria-pressed", b.dataset.v === v);
+  document.querySelectorAll(".seg").forEach(s => s.dispatchEvent(new Event("xt")));
+  anatomy();
+  paintAvatars();
+}
+function placePicker() {
+  const w = document.getElementById("win"), b = document.getElementById("xt-new"), p = document.getElementById("xt-pick");
+  if (!b || !p) return;
+  const wr = w.getBoundingClientRect(), br = b.getBoundingClientRect();
+  p.style.left = Math.max(8, Math.min(br.left - wr.left, wr.width - p.offsetWidth - 8)) + "px";
+  p.style.top = br.bottom - wr.top + 6 + "px";
+}
+
+// Anatomy rows: the same tab in each direction, in each state.
+function anatomy() {
+  const saved = { tabs: st.tabs, active: st.active, read: st.read, dir: st.dir };
+  st.read = new Set();
+  const cases = [["Rest", { ch: "ns/general" }], ["Hover", { ch: "ns/general" }, { hover: true }], ["Active", { ch: "ns/general", active: true }], ["Unread", { ch: "ns/clips" }], ["Mentions", { ch: "rg/help" }], ["Pinned", { ch: "ns/announcements", pinned: true }], ["In the call", { ch: "pc/voice" }], ["Group DM, unread", { ch: "gdm/squad" }], ["Page", { ch: "page/friends" }]];
+  const out = ["a", "b", "c", "d"].map(d => {
+    st.dir = d;
+    const cells = cases.map(([label, t, o]) => {
+      const tab = { id: -1, ch: t.ch, pinned: !!t.pinned };
+      st.tabs = [tab, { id: -2 }]; st.active = t.active ? -1 : -2;
+      return `<figure><div class="xt-pad"><div class="xt-tabs">${tabHTML(tab, o)}</div>${d === "b" ? `<div class="xt-lip"></div>` : ""}</div><figcaption>${label}</figcaption></figure>`;
+    }).join("");
+    return `<div class="xt-anat dir-${d}"><h3>${PITCH[d].match(/<b>(.*?)<\/b>/)[1]}</h3>${cells}</div>`;
+  }).join("");
+  Object.assign(st, saved);
+  document.getElementById("anat").innerHTML = out + `<div class="xt-anat"><h3>At the limit</h3><figure class="xt-limit"><button class="iconbtn xt-new" aria-disabled="true" aria-label="New Tab"><i class="ph ph-plus"></i></button><div class="tooltip" data-side="top" role="tooltip">You can have up to ${MAX} tabs open. Close one to open another.</div><figcaption>The + greys out at nine tabs</figcaption></figure></div>`;
+}
+
+// Behaviour
+function openTab(key, { focus = true } = {}) {
+  const have = st.tabs.find(t => t.ch === key);
+  if (have) { if (focus) activate(have.id); return; }
+  if (st.tabs.length >= MAX) return toast(`You can have up to ${MAX} tabs open. Close one to open another.`);
+  const t = { id: ++seq, ch: key, pinned: false, opener: st.active };
+  st.tabs.push(t);
+  if (focus) activate(t.id); else render();
+}
+function activate(id) {
+  st.active = id; st.picker = false; st.menu = null;
+  st.read.add(activeTab().ch);
+  render();
+  document.querySelector(`[data-tab="${id}"]`)?.focus({ preventScroll: true });
+}
+function close(id) {
+  if (st.tabs.length === 1) return;
+  const i = st.tabs.findIndex(t => t.id === id), t = st.tabs[i];
+  st.closed = [t.ch, ...(st.closed || []).filter(k => k !== t.ch)].slice(0, 10);
+  st.tabs.splice(i, 1);
+  st.menu = null;
+  if (st.active === id) {
+    const opener = st.tabs.find(x => x.id === t.opener);
+    st.active = (opener || st.tabs[i] || st.tabs[i - 1]).id;
+  }
+  render();
+}
+function navigate(key) {
+  const t = activeTab();
+  if (t.pinned) return openTab(key);
+  t.ch = key; st.read.add(key); st.picker = false;
+  render();
+}
+let toastTimer;
+function toast(text) {
+  st.toast = text; render();
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { st.toast = null; render(); }, 2600);
+}
+function sync() {
+  const p = new URLSearchParams(location.search);
+  p.set("dir", st.dir); p.set("data", st.data); p.set("w", st.w); p.set("panel", st.panel);
+  history.replaceState(null, "", "?" + p);
+}
+
+for (const [id, key] of [["c-dir", "dir"], ["c-data", "data"], ["c-w", "w"], ["c-panel", "panel"]]) {
+  document.getElementById(id).addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    st[key] = b.dataset.v; st.picker = false; st.menu = null; st.more = false;
+    if (key === "data") load();
+    sync(); render();
+  });
+}
+const win = document.getElementById("win");
+win.addEventListener("click", e => {
+  const x = e.target.closest("[data-close]");
+  if (x) { e.stopPropagation(); return close(+x.dataset.close); }
+  const pin = e.target.closest("[data-pin]");
+  if (pin) {
+    const t = st.tabs.find(t => t.id === +pin.dataset.pin);
+    t.pinned = !t.pinned; st.menu = null;
+    st.tabs = [...st.tabs.filter(t => t.pinned), ...st.tabs.filter(t => !t.pinned)];
+    return render();
+  }
+  if (e.target.closest("#xt-new")) {
+    if (st.tabs.length >= MAX) return;
+    st.picker = !st.picker; st.menu = null; return render();
+  }
+  const pick = e.target.closest("[data-pick]");
+  if (pick) return openTab(pick.dataset.pick);
+  if (e.target.closest("[data-members]")) {
+    if (st.panel === "off") st.panel = st.lastPanel; else { st.lastPanel = st.panel; st.panel = "off"; }
+    sync(); return render();
+  }
+  if (e.target.closest("[data-more]")) { st.more = !st.more; return render(); }
+  const tab = e.target.closest("[data-tab]");
+  if (tab) return activate(+tab.dataset.tab);
+  const row = e.target.closest("[data-ch]");
+  if (row) return e.metaKey || e.ctrlKey ? openTab(row.dataset.ch, { focus: false }) : navigate(row.dataset.ch);
+  const srv = e.target.closest("[data-srv]");
+  if (srv) return navigate(srv.dataset.srv === "home" ? "dm/mira" : Object.keys(CH).find(k => CH[k].srv === srv.dataset.srv));
+  if (st.picker || st.menu) { st.picker = false; st.menu = null; render(); }
+});
+win.addEventListener("auxclick", e => {
+  if (e.button !== 1) return;
+  e.preventDefault();
+  const tab = e.target.closest("[data-tab]");
+  if (tab) return close(+tab.dataset.tab);
+  const row = e.target.closest("[data-ch]");
+  if (row) openTab(row.dataset.ch, { focus: false });
+});
+win.addEventListener("mousedown", e => { if (e.button === 1) e.preventDefault(); });
+win.addEventListener("contextmenu", e => {
+  const tab = e.target.closest("[data-tab]");
+  if (!tab) return;
+  e.preventDefault();
+  const r = win.getBoundingClientRect();
+  st.menu = { id: +tab.dataset.tab, x: Math.min(e.clientX - r.left, r.width - 216), y: e.clientY - r.top + 4 };
+  st.picker = false; render();
+});
+document.addEventListener("keydown", e => {
+  const mod = e.metaKey || e.ctrlKey;
+  if (e.ctrlKey && e.key === "Tab") {
+    e.preventDefault();
+    const i = st.tabs.findIndex(t => t.id === st.active), n = st.tabs.length;
+    return activate(st.tabs[(i + (e.shiftKey ? -1 : 1) + n) % n].id);
+  }
+  if (e.key === "Escape" && (st.picker || st.menu)) { st.picker = false; st.menu = null; return render(); }
+  if (mod && e.shiftKey && e.key.toLowerCase() === "p") { e.preventDefault(); const t = activeTab(); t.pinned = !t.pinned; st.tabs = [...st.tabs.filter(t => t.pinned), ...st.tabs.filter(t => !t.pinned)]; return render(); }
+  if (mod && e.key.toLowerCase() === "t") { e.preventDefault(); if (st.tabs.length < MAX) { st.picker = true; render(); } }
+  if (mod && e.key.toLowerCase() === "w") { e.preventDefault(); close(st.active); }
+});
+addEventListener("resize", () => st.picker && placePicker());
+render();
+})();
+</script>
+</body>
+</html>

@@ -20,7 +20,7 @@ pub(crate) use crate::emphasis::emphasised;
 use crate::{
     EmojiTarget, Feed, Waffle, components,
     discord::{Channel, ChannelKind, Embed, Emoji, MediaKind, Message, NameEffect, NameStyle, Poll, PollAnswer, SendState, User},
-    hidden::{Hidden, Run},
+    hidden::{Fold, Hidden, Run},
     icons::Glyph,
     layout::HEADER_HEIGHT,
     mascot::Mood,
@@ -43,6 +43,7 @@ mod media;
 mod parts;
 mod roles;
 mod row;
+mod skim;
 pub(crate) mod row_motion;
 mod side_feed;
 mod tables;
@@ -98,7 +99,8 @@ impl Waffle {
         if let Some(gate) = self.age_gate_for(&channel) {
             return main.child(header).child(ui::SidebarInset::new(cx).child(self.render_age_gate(gate, cx)));
         }
-        let unread_bar = self.unread_bar(&channel.id, cx);
+        // A busy channel's catch-up, docked over the composer, takes the unread bar's place (catch_up.rs).
+        let unread_bar = self.skim(cx).is_none().then(|| self.unread_bar(&channel.id, cx)).flatten();
         // The feed starts below the unread bar, so it never covers the first rows: opened on its first unread,
         // the NEW line sits just under the bar.
         let top = if unread_bar.is_some() { UNREAD_BAR_SPACE } else { 0. };
@@ -393,7 +395,7 @@ impl Waffle {
         // A pointer copy: the feed is copy-on-write, so this frame shares it rather than cloning every message.
         let messages = feed.messages.clone();
         let ctx = self.row_context(&messages, Some(channel), feed.has_more, feed_width::content_width(&self.list), cx);
-        let folds = self.folds(&messages);
+        let folds = self.folds(&messages, cx);
         self.refold(&channel.id, &messages, &folds);
         let arrivals = self.arrivals.clone();
         let messages = list(self.list.clone(), move |ix, window, cx| crate::perf::timed("message rows built", || {
@@ -407,7 +409,8 @@ impl Waffle {
             let message = &messages[ix];
             let previous = ix.checked_sub(1).map(|i| &messages[i]);
             let new_day = day(&message.timestamp) != previous.and_then(|p| day(&p.timestamp));
-            let starts_group = new_day || message.reply.is_some() || message.reply_deleted || previous.is_none_or(|p| crate::system_message::is_notice(p) || !continues(p, message));
+            // A skimmed feed's kept message always shows who wrote it, under its reason.
+            let starts_group = new_day || ctx.skim_reasons.contains_key(&message.id) || message.reply.is_some() || message.reply_deleted || previous.is_none_or(|p| crate::system_message::is_notice(p) || !continues(p, message));
             let row = match crate::hidden::run_at(&folds, ix) {
                 None => feed_row(&messages, ix, starts_group, &ctx, cx),
                 Some(run) => folded_row(&messages, ix, run, starts_group, &ctx, cx),
@@ -506,6 +509,7 @@ impl Waffle {
             link_previews: self.link_previews.clone(),
             joined: tables.joined,
             unread_marker: self.unread_marker,
+            skim_reasons: Rc::new(self.skim(cx).filter(|_| channel.is_some()).map(|s| s.kept.iter().filter_map(|(ix, r)| messages.get(*ix).map(|m| (m.id.clone(), *r))).collect()).unwrap_or_default()),
             this: cx.weak_entity(),
             has_more,
             history_start: channel.and_then(|c| self.history_start(c, has_more, cx)),
@@ -626,6 +630,8 @@ pub(crate) struct RowContext {
     // Servers you're in, so an invite to one reads "Joined".
     joined: Rc<std::collections::HashSet<String>>,
     unread_marker: Option<u64>,
+    // Why a busy channel's catch-up kept each message open, by id (catch_up.rs).
+    pub(crate) skim_reasons: Rc<HashMap<String, crate::catch_up::Reason>>,
     this: WeakEntity<Waffle>,
     // What each activity a message posts is doing now, for its live card.
     activity_cards: Rc<crate::activities::ChatCards>,

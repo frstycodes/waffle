@@ -108,6 +108,7 @@ pub(super) fn message_row(message: &Message, starts_group: bool, ctx: &Rc<RowCon
     let row = row
         // lint-allow(raw-margin): the gap between groups is the reader's setting, and rows are list items with no parent gap to carry it
         .mt(px(group_gap(ctx)))
+        .children(ctx.skim_reasons.get(&message.id).map(|r| crate::chat::skim::reason_line(*r, message, ctx, cx)))
         .children(message.reply.as_ref().map(|reply| reply_preview(reply, message.reply_to.clone(), ctx, cx)))
         .when(message.reply_deleted, |r| r.child(deleted_reply_preview(ctx, cx)))
         .children(components::used_command(message, ctx, cx))
@@ -136,19 +137,34 @@ pub(super) fn feed_row(messages: &[Message], ix: usize, starts_group: bool, ctx:
 }
 
 pub(super) fn folded_row(messages: &[Message], ix: usize, run: &Run, starts_group: bool, ctx: &Rc<RowContext>, cx: &mut App) -> AnyElement {
-    let row = run.shown.then(|| div().opacity(0.72).child(feed_row(messages, ix, starts_group, ctx, cx)));
-    div().w_full().when(ix == run.start, |d| d.child(fold_line(&messages[run.start].id, run, ctx, cx))).children(row).into_any_element()
+    // A hidden author's messages stay dimmed once shown; skimmed chatter opens as it is.
+    let dim = if matches!(run.kind, Fold::Hidden(_)) { 0.72 } else { 1. };
+    let row = run.shown.then(|| div().opacity(dim).child(feed_row(messages, ix, starts_group, ctx, cx)));
+    let fold = &messages[run.start..run.start + run.len];
+    div().w_full().when(ix == run.start, |d| d.child(fold_line(fold, run, ctx, cx))).children(row).into_any_element()
 }
 
 // design/explore-chat-guard.html `.fold`: one quiet line in the content column, and Show / Hide.
-pub(super) fn fold_line(first_id: &str, run: &Run, ctx: &Rc<RowContext>, cx: &App) -> AnyElement {
-    let (glyph, word) = match run.hidden {
-        Hidden::Blocked => (Glyph::Prohibit, "blocked"),
-        Hidden::Ignored => (Glyph::EyeSlash, "ignored"),
-    };
-    let label = match run.len {
-        1 => format!("1 {word} message"),
-        n => format!("{n} {word} messages"),
+pub(super) fn fold_line(fold: &[Message], run: &Run, ctx: &Rc<RowContext>, cx: &App) -> AnyElement {
+    let first_id = fold.first().map_or("", |m| m.id.as_str());
+    let (lead, label) = match run.kind {
+        Fold::Hidden(hidden) => {
+            let (glyph, word) = match hidden {
+                Hidden::Blocked => (Glyph::Prohibit, "blocked"),
+                Hidden::Ignored => (Glyph::EyeSlash, "ignored"),
+            };
+            let label = match run.len {
+                1 => format!("1 {word} message"),
+                n => format!("{n} {word} messages"),
+            };
+            (Icon::new(glyph).size(ui::ICON_MD).into_any_element(), label)
+        }
+        Fold::Skimmed => {
+            let people = crate::chat::skim::chatter_people(fold);
+            let faces = people.iter().take(3).map(|u| u.avatar.clone());
+            let lead = ui::AvatarGroup::new(faces, ui::AVATAR_XS, palette::surface(palette::Level::Page, cx)).flex_none();
+            (lead.into_any_element(), crate::chat::skim::chatter_label(run.len, &people, ctx))
+        }
     };
     let (this, key) = (ctx.this.clone(), first_id.to_owned());
     let toggle = ui::Button::new(SharedString::from(format!("fold-{first_id}"))).variant(ui::ButtonVariant::Ghost)
@@ -172,8 +188,8 @@ pub(super) fn fold_line(first_id: &str, run: &Run, ctx: &Rc<RowContext>, cx: &Ap
         .gap_2()
         .text_size(ui::TEXT_MD)
         .text_color(palette::faint(cx))
-        .child(Icon::new(glyph).size(ui::ICON_MD))
-        .child(label)
+        .child(lead)
+        .child(ui::line(label))
         .child(toggle);
     // A blocked run starts its own group, as Discord's.
     inset(div().pt(px(group_gap(ctx))).child(line).into_any_element(), false)
