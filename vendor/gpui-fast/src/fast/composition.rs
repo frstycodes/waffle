@@ -1430,7 +1430,7 @@ pub(crate) fn present(window: &mut Window) {
     };
     if !splits {
         let frame = &window.rendered_frame;
-        let ordered = if state.borrow().enabled {
+        let mut ordered = if state.borrow().enabled {
             ordered_plain_scene(
                 &state.borrow(),
                 &frame.fast_composition_starts.0,
@@ -1441,6 +1441,10 @@ pub(crate) fn present(window: &mut Window) {
         } else {
             None
         };
+        // Waffle patch: the reordered copy keeps the frame's post effect.
+        if let Some(ordered) = &mut ordered {
+            ordered.post_effect = frame.scene.post_effect.clone();
+        }
         window
             .platform_window
             .draw(ordered.as_ref().unwrap_or(&frame.scene));

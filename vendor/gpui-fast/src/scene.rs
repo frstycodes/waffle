@@ -54,6 +54,90 @@ pub struct Scene {
     pub(crate) sort_scratch: crate::fast::scene::SortScratch,
     pub(crate) fast_rounded_clip: crate::fast::rounded_clip::SceneClips,
     pub layers: crate::fast::layers::scene::SceneLayers,
+    /// Waffle patch: a pass over the finished frame, from [`Window::set_post_effect`].
+    pub post_effect: Option<PostEffect>,
+}
+
+/// Waffle patch: a pass over the whole finished frame: the frame redrawn pushed about by a ripple, then light added
+/// round the window's rounded edge. Every value is the app's; sizes are in device pixels. Metal only, and only
+/// while the window draws as one surface (not while native views split it); elsewhere the frame draws as it is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PostEffect {
+    /// A wave pushing the frame's pixels out from a point.
+    pub ripple: Option<Ripple>,
+    /// Light round the window's edge.
+    pub edge_light: Option<EdgeLight>,
+}
+
+/// Waffle patch: a wave travelling out from `origin` at `speed` (px/s), `time` seconds after it set off, pushing
+/// each pixel along the line from the origin by `amplitude * sin(frequency * t) * exp(-decay * t)`, where `t` is the
+/// time since the front passed it, and scaling its colour by up to `light` on the crest.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[expect(missing_docs)]
+pub struct Ripple {
+    pub origin: Point<ScaledPixels>,
+    pub time: f32,
+    pub amplitude: f32,
+    pub frequency: f32,
+    pub decay: f32,
+    pub speed: f32,
+    pub light: f32,
+}
+
+/// Waffle patch: light round the window's edge from two colour fields turning round its middle: the rim draws a
+/// `line` inside the edge and a `glow` on it, the pools a `bloom` on the edge and a `wash` inside it. Each band is
+/// as wide as its width and softened by its blur (a Gaussian's sigma); `level` scales it all. With `reveal`, the
+/// light shows only within a circle growing from a point.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[expect(missing_docs)]
+pub struct EdgeLight {
+    pub corner_radius: f32,
+    pub level: f32,
+    pub rim: EdgeField,
+    pub pools: EdgeField,
+    pub line: f32,
+    pub line_blur: f32,
+    pub glow: f32,
+    pub glow_blur: f32,
+    pub bloom: f32,
+    pub bloom_blur: f32,
+    pub bloom_opacity: f32,
+    pub wash: f32,
+    pub wash_blur: f32,
+    pub wash_opacity: f32,
+    pub reveal: Option<Reveal>,
+}
+
+/// Waffle patch: colours placed round a turn (`at` from 0 to 1, clockwise from the right), each with a strength,
+/// turned by `turn` (in turns). At most [`EdgeField::MAX_STOPS`] stops are used.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[expect(missing_docs)]
+pub struct EdgeField {
+    pub stops: Vec<EdgeStop>,
+    pub turn: f32,
+}
+
+impl EdgeField {
+    /// The stops a field can hold; more are dropped.
+    pub const MAX_STOPS: usize = 8;
+}
+
+/// Waffle patch: one colour in an [`EdgeField`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[expect(missing_docs)]
+pub struct EdgeStop {
+    pub color: crate::Hsla,
+    pub strength: f32,
+    pub at: f32,
+}
+
+/// Waffle patch: a circle of `radius` round `origin`, its edge softened over `softness`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[expect(missing_docs)]
+pub struct Reveal {
+    pub origin: Point<ScaledPixels>,
+    pub radius: f32,
+    pub softness: f32,
 }
 
 #[expect(missing_docs)]
@@ -72,6 +156,7 @@ impl Scene {
         self.polychrome_sprites.clear();
         self.surfaces.clear();
         crate::fast::layers::scene::SceneLayers::clear(&mut self.layers);
+        self.post_effect = None;
     }
 
     pub fn len(&self) -> usize {
@@ -272,7 +357,14 @@ impl Primitive {
             // GAP: video surfaces are not transformed.
             Primitive::Path(_) | Primitive::Surface(_) => TransformationMatrix::unit(),
         };
-        transformation.transform_bounds(*self.bounds())
+        // Waffle patch: a blurred sprite draws three sigmas past its bounds, so ordering and damage cover the tail.
+        let blur = match self {
+            Primitive::MonochromeSprite(sprite) => sprite.blur,
+            Primitive::PolychromeSprite(sprite) => sprite_effects_blur(sprite.effects),
+            _ => 0.,
+        };
+        let bounds = transformation.transform_bounds(*self.bounds());
+        if blur > 0. { bounds.dilate(ScaledPixels(3. * blur)) } else { bounds }
     }
 }
 
@@ -561,8 +653,16 @@ pub struct Quad {
     pub transformation: TransformationMatrix,
     /// See [`CornerShape::exponent`].
     pub corner_exponent: f32,
-    pub pad: u32, // align to 8 bytes
+    /// Waffle patch: how the quad meets what's under it, a [`BLEND_OVER`] or [`BLEND_ADD`]. It was the struct's
+    /// padding, so the layout (and the Windows renderer, which ignores it) is unchanged.
+    pub blend: u32,
 }
+
+/// Waffle patch: a primitive drawn over what's under it, the usual way.
+pub const BLEND_OVER: u32 = 0;
+/// Waffle patch: a primitive whose light adds to what's under it, so overlapping glows brighten instead of
+/// muddying. Metal only; elsewhere it draws over.
+pub const BLEND_ADD: u32 = 1;
 
 impl Default for Quad {
     fn default() -> Self {
@@ -577,7 +677,7 @@ impl Default for Quad {
             border_widths: Edges::default(),
             transformation: TransformationMatrix::unit(),
             corner_exponent: CornerShape::Round.exponent(),
-            pad: 0,
+            blend: BLEND_OVER,
         }
     }
 }
@@ -622,7 +722,8 @@ pub struct Shadow {
     pub element_corner_radii: Corners<ScaledPixels>,
     /// 0 = drop shadow (rendered outside the element), 1 = inset shadow (rendered inside).
     pub inset: u32,
-    pub pad: u32, // align to 8 bytes
+    /// Waffle patch: a [`BLEND_OVER`] or [`BLEND_ADD`], in what was padding.
+    pub blend: u32,
     pub transformation: TransformationMatrix,
     /// See [`CornerShape::exponent`].
     pub corner_exponent: f32,
@@ -854,7 +955,8 @@ impl TransformationMatrix {
 #[expect(missing_docs)]
 pub struct MonochromeSprite {
     pub order: DrawOrder,
-    pub pad: u32,
+    /// Waffle patch: a Gaussian blur's sigma in device pixels, 0 for none, in what was padding. Metal only.
+    pub blur: f32,
     pub tile: AtlasTile,
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
@@ -902,7 +1004,21 @@ pub struct PolychromeSprite {
     pub transformation: TransformationMatrix,
     /// See [`CornerShape::exponent`].
     pub corner_exponent: f32,
-    pub pad2: u32, // align to 8 bytes
+    /// Waffle patch: the sprite's blend and blur in what was padding (`pad` already carries a dynamic texture's
+    /// version): see [`sprite_effects`]. Metal only; elsewhere it draws sharp and over.
+    pub effects: u32,
+}
+
+/// Waffle patch: packs a sprite's blend ([`BLEND_OVER`] or [`BLEND_ADD`], bit 0) and its blur's sigma in device
+/// pixels (quarters of a pixel, above it) into [`PolychromeSprite::effects`].
+pub fn sprite_effects(blend: u32, blur: ScaledPixels) -> u32 {
+    let quarters = (blur.0.max(0.) * 4.).round().min((u32::MAX >> 1) as f32) as u32;
+    (quarters << 1) | (blend & 1)
+}
+
+/// Waffle patch: the blur's sigma in device pixels packed into a sprite's `effects`.
+pub fn sprite_effects_blur(effects: u32) -> f32 {
+    (effects >> 1) as f32 * 0.25
 }
 
 impl From<PolychromeSprite> for Primitive {
