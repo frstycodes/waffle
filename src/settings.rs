@@ -281,6 +281,7 @@ impl Waffle {
 
     pub(crate) fn apply_prefs(&mut self) {
         sounds::silence(&self.prefs.silenced_cues);
+        sounds::set_winter(self.prefs.winter_sounds);
         crate::chat::set_clock_24(self.prefs.clock_24h);
         palette::set_look(&self.prefs);
         crate::winter::set_on(self.prefs.winter_look);

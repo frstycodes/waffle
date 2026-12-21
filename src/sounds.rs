@@ -36,8 +36,52 @@ pub enum Cue {
     DragTick,
 }
 
+// Waffle winter (assets/sounds/christmas, made by tools/winter_cues.py), played in place of the plain cues it covers
+// while it's on; Settings sets it from Appearance > Christmas.
+static WINTER: AtomicBool = AtomicBool::new(true);
+
+pub fn set_winter(on: bool) {
+    WINTER.store(on, Ordering::Relaxed);
+}
+
 impl Cue {
     fn bytes(self) -> &'static [u8] {
+        if WINTER.load(Ordering::Relaxed)
+            && let Some(winter) = self.winter()
+        {
+            return winter;
+        }
+        self.plain()
+    }
+
+    // Push-to-talk fires many times a minute and the drag tick many times a second, so they stay plain.
+    fn winter(self) -> Option<&'static [u8]> {
+        Some(match self {
+            Cue::Mute => include_bytes!("../assets/sounds/christmas/mute.mp3"),
+            Cue::Unmute => include_bytes!("../assets/sounds/christmas/unmute.mp3"),
+            Cue::Deafen => include_bytes!("../assets/sounds/christmas/deafen.mp3"),
+            Cue::Undeafen => include_bytes!("../assets/sounds/christmas/undeafen.mp3"),
+            Cue::UserJoin => include_bytes!("../assets/sounds/christmas/user_join.mp3"),
+            Cue::UserLeave => include_bytes!("../assets/sounds/christmas/user_leave.mp3"),
+            Cue::UserMoved => include_bytes!("../assets/sounds/christmas/user_moved.mp3"),
+            Cue::Disconnect => include_bytes!("../assets/sounds/christmas/disconnect.mp3"),
+            Cue::StreamStarted => include_bytes!("../assets/sounds/christmas/stream_started.mp3"),
+            Cue::StreamEnded => include_bytes!("../assets/sounds/christmas/stream_ended.mp3"),
+            Cue::StreamUserJoined => include_bytes!("../assets/sounds/christmas/stream_user_joined.mp3"),
+            Cue::StreamUserLeft => include_bytes!("../assets/sounds/christmas/stream_user_left.mp3"),
+            Cue::Message => include_bytes!("../assets/sounds/christmas/message.mp3"),
+            Cue::Mention => include_bytes!("../assets/sounds/christmas/mention.mp3"),
+            Cue::CallCalling => include_bytes!("../assets/sounds/christmas/call_calling.mp3"),
+            Cue::CallRinging => include_bytes!("../assets/sounds/christmas/call_ringing.mp3"),
+            Cue::ActivityLaunch => include_bytes!("../assets/sounds/christmas/activity_launch.mp3"),
+            Cue::ActivityEnd => include_bytes!("../assets/sounds/christmas/activity_end.mp3"),
+            Cue::ActivityUserJoin => include_bytes!("../assets/sounds/christmas/activity_user_join.mp3"),
+            Cue::ActivityUserLeft => include_bytes!("../assets/sounds/christmas/activity_user_left.mp3"),
+            Cue::PttStart | Cue::PttStop | Cue::DragTick => return None,
+        })
+    }
+
+    fn plain(self) -> &'static [u8] {
         match self {
             Cue::Mute => include_bytes!("../assets/sounds/mute.mp3"),
             Cue::Unmute => include_bytes!("../assets/sounds/unmute.mp3"),
@@ -289,6 +333,19 @@ mod tests {
         assert!(super::tick_due(None, now));
         assert!(!super::tick_due(Some(now), now + super::TICK_EVERY / 2));
         assert!(super::tick_due(Some(now), now + super::TICK_EVERY));
+    }
+
+    #[test]
+    fn winter_covers_all_but_the_rapid_cues_and_decodes() {
+        use super::Cue;
+        for cue in [Cue::Mute, Cue::UserJoin, Cue::CallCalling, Cue::CallRinging] {
+            let winter = cue.winter().expect("has a winter sound");
+            assert_ne!(winter, cue.plain(), "{cue:?}");
+            assert!(rodio::Decoder::try_from(std::io::Cursor::new(winter)).is_ok(), "{cue:?} decodes");
+        }
+        for cue in [Cue::PttStart, Cue::PttStop, Cue::DragTick] {
+            assert!(cue.winter().is_none(), "{cue:?} stays plain");
+        }
     }
 
     #[test]

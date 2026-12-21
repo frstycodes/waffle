@@ -38,6 +38,15 @@ use super::{
 pub const BLOCK: usize = SAMPLE_RATE as usize / 100;
 // 10 ms blocks in one 20 ms Opus frame.
 pub const BLOCKS_PER_FRAME: usize = FRAME_LEN / 2 / BLOCK;
+
+// Who hears the cleaned mic. Muted (by us, deafened, the server or a stage), nothing is sent and only
+// the voice gate reads it, for the "you're muted" hint; RNNoise, which runs anyway for the gate's
+// speech probability, stands in for DeepFilterNet, which costs about a third of a core.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MicUse {
+    Sending,
+    Watching,
+}
 const _: () = assert!(BLOCK == DenoiseState::FRAME_SIZE, "a 10 ms block is one RNNoise frame");
 // RNNoise and the WebRTC VAD work on 16-bit sample values.
 const I16_SCALE: f32 = 32768.0;
@@ -170,7 +179,7 @@ impl Processor {
     }
 
     // Cleans one 20 ms mic frame in place (interleaved 48 kHz stereo) and analyses each 10 ms block.
-    pub fn capture(&self, frame: &mut [f32; FRAME_LEN]) -> [Block; BLOCKS_PER_FRAME] {
+    pub fn capture(&self, frame: &mut [f32; FRAME_LEN], mic_use: MicUse) -> [Block; BLOCKS_PER_FRAME] {
         let mut blocks = [Block::default(); BLOCKS_PER_FRAME];
         let (echo, noise, gain) = (self.echo(), self.noise(), self.gain());
         let Ok(mut state) = self.state.lock() else { return blocks };
@@ -178,7 +187,7 @@ impl Processor {
         state.drain_render(echo);
         for (stereo, block) in frame.as_chunks_mut::<{ BLOCK * 2 }>().0.iter_mut().zip(&mut blocks) {
             fold(stereo, &mut state.mono);
-            let touched = state.process(echo, noise, gain, block);
+            let touched = state.process(echo, noise, gain, mic_use, block);
             if touched {
                 stereo.as_chunks_mut::<2>().0.iter_mut().zip(&state.mono).for_each(|(pair, &s)| *pair = [s, s]);
             }
@@ -221,7 +230,7 @@ impl State {
     }
 
     // One 10 ms block of `self.mono` through the chain; false when nothing changed the audio.
-    fn process(&mut self, echo: bool, noise: NoiseSuppression, gain: bool, block: &mut Block) -> bool {
+    fn process(&mut self, echo: bool, noise: NoiseSuppression, gain: bool, mic_use: MicUse, block: &mut Block) -> bool {
         tap(&mut self.taps, "1-mic", &self.mono);
         if (echo || noise == NoiseSuppression::Standard) && self.front.process_capture_f32(&[&self.mono], &mut [&mut self.out]).is_ok() {
             self.mono = self.out;
@@ -231,7 +240,7 @@ impl State {
         self.mono.iter().zip(&mut self.scaled).for_each(|(s, dst)| *dst = s * I16_SCALE);
         block.speech = self.neural.rnnoise.process_frame(&mut self.out, &self.scaled);
         if noise == NoiseSuppression::Advanced {
-            if !self.neural.denoise(&self.mono, &mut self.out) {
+            if mic_use == MicUse::Watching || !self.neural.denoise(&self.mono, &mut self.out) {
                 self.out.iter_mut().for_each(|s| *s /= I16_SCALE);
             }
             self.mono.iter_mut().zip(&self.out).for_each(|(dst, s)| *dst = s.clamp(-1.0, 1.0));
@@ -422,7 +431,7 @@ mod tests {
         for chunk in mono.as_chunks::<{ FRAME_LEN / 2 }>().0 {
             let mut frame = [0.0; FRAME_LEN];
             frame.as_chunks_mut::<2>().0.iter_mut().zip(chunk).for_each(|(pair, &s)| *pair = [s, s]);
-            blocks.extend(processor.capture(&mut frame));
+            blocks.extend(processor.capture(&mut frame, MicUse::Sending));
             out.extend(frame.as_chunks::<2>().0.iter().map(|[l, _]| *l));
         }
         (out, blocks)
@@ -475,12 +484,39 @@ mod tests {
         }
 
         let mut untouched = [0.25; FRAME_LEN];
-        Processor::new(false, NoiseSuppression::Off, false).capture(&mut untouched);
+        Processor::new(false, NoiseSuppression::Off, false).capture(&mut untouched, MicUse::Sending);
         assert!(untouched.iter().all(|&s| s == 0.25), "all processing off leaves audio alone");
 
         let switched = Processor::new(false, NoiseSuppression::Off, false);
         switched.set(None, Some(NoiseSuppression::Standard), None);
         assert_eq!(switched.noise(), NoiseSuppression::Standard, "switches live");
+    }
+
+    #[test]
+    fn a_muted_mic_skips_deep_filter_net_for_rnnoise() {
+        let noisy: Vec<[f32; FRAME_LEN]> = {
+            let mut noise = Noise(3);
+            (0..25).map(|_| std::array::from_fn(|_| noise.next(0.05))).collect()
+        };
+        let run = |processor: &Processor, mic_use: MicUse| -> Vec<f32> {
+            noisy.iter().flat_map(|frame| {
+                let mut frame = *frame;
+                processor.capture(&mut frame, mic_use);
+                frame
+            }).collect()
+        };
+        let muted = Processor::new(false, NoiseSuppression::Advanced, false);
+        muted.wait_for_model();
+        let rnnoise = Processor::new(false, NoiseSuppression::Advanced, false);
+        rnnoise.wait_for_model();
+        if let Ok(mut state) = rnnoise.state.lock() {
+            state.neural.dfn = None;
+        }
+        let sending = Processor::new(false, NoiseSuppression::Advanced, false);
+        sending.wait_for_model();
+        let watched = run(&muted, MicUse::Watching);
+        assert_eq!(watched, run(&rnnoise, MicUse::Sending), "muted, RNNoise stands in");
+        assert_ne!(watched, run(&sending, MicUse::Sending), "sending uses DeepFilterNet");
     }
 
     #[test]

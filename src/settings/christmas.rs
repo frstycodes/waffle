@@ -1,4 +1,4 @@
-// Appearance's Christmas section: Waffle's winter edition.
+// Appearance's Christmas section: Waffle's winter edition and its sounds.
 use gpui_kit::{Context, ParentElement, Window};
 
 use super::{Section, SwitchRow};
@@ -14,7 +14,16 @@ impl Waffle {
             enabled: true,
             field: |p| &mut p.winter_look,
         };
-        let card = ui::Card::new(cx).child(self.switch_row(look, false, window, cx));
-        Section::keyed("Christmas", ui::settings_group("Christmas", cx).child(card).child(ui::settings_caption("From 1 December to 6 January. The reindeer holds still while Waffle isn't the window in front.", cx)))
+        let sounds = SwitchRow {
+            id: "set-winter-sounds",
+            title: "Winter sounds",
+            detail: Some("Sleigh bells and fairy dust on Waffle's sounds, and a ringtone that builds"),
+            on: self.prefs.winter_sounds,
+            enabled: true,
+            field: |p| &mut p.winter_sounds,
+        };
+        let card = ui::Card::new(cx).child(self.switch_row(look, true, window, cx)).child(self.switch_row(sounds, false, window, cx));
+        let caption = "The winter edition shows from 1 December to 6 January, and the reindeer holds still while Waffle isn't the window in front. Push to talk keeps its usual sound.";
+        Section::keyed("Christmas", ui::settings_group("Christmas", cx).child(card).child(ui::settings_caption(caption, cx)))
     }
 }

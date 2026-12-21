@@ -37,6 +37,7 @@ use video_in::VideoIn;
 use super::{
     GoLiveOptions, InputMode, MicLevel, QOS_TOS, Role, ShareSource, Shared, Ssrcs, VideoKind, VideoSource, VoiceEvent,
     audio::{AudioSettings, FRAME_LEN, FRAME_SAMPLES, Mixer, SAMPLE_RATE},
+    dsp::MicUse,
     feedback::{self, Feedback, Remote},
     nack::{self, NackRequester},
     playout::Playout,
@@ -322,7 +323,8 @@ fn send_loop(link: &Link, pcm: Receiver<Vec<f32>>, stop: &AtomicBool) {
             frame.copy_from_slice(&pending[..FRAME_LEN]);
             pending.drain(..FRAME_LEN);
             let audio = &link.shared.audio;
-            let mic = audio.process_mic(&mut frame);
+            let may_transmit = link.shared.may_transmit();
+            let mic = audio.process_mic(&mut frame, if may_transmit { MicUse::Sending } else { MicUse::Watching });
             let detected = watch.update(mic.raw_db);
             link.shared.input_detected.store(detected.map_or(0, |d| if d { 1 } else { 2 }), Ordering::Relaxed);
             let held = link.shared.talk_key_held.load(Ordering::Relaxed);
@@ -331,7 +333,7 @@ fn send_loop(link: &Link, pcm: Receiver<Vec<f32>>, stop: &AtomicBool) {
             if frames.is_multiple_of(LEVEL_EVERY) {
                 let _ = link.events.unbounded_send(VoiceEvent::InputLevel { db: mic.db, gate_open: open });
             }
-            let wants = link.shared.may_transmit() && open;
+            let wants = may_transmit && open;
 
             if wants != speaking {
                 speaking = wants;
@@ -418,7 +420,7 @@ pub fn mic_test_loop(
         while pending.len() >= FRAME_LEN {
             frame.copy_from_slice(&pending[..FRAME_LEN]);
             pending.drain(..FRAME_LEN);
-            let mic = audio.process_mic(&mut frame);
+            let mic = audio.process_mic(&mut frame, MicUse::Sending);
             let input_detected = watch.update(mic.raw_db);
             let speaking = gate.update(mode, audio.processor.gain(), &mic.blocks, false);
             // Only what a call would send: silence while the voice gate is closed.
