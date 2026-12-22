@@ -14,6 +14,7 @@ mod capture;
 #[path = "capture_windows.rs"]
 mod capture;
 mod dave;
+mod display_awake;
 pub mod issues;
 mod dsp;
 mod feedback;
@@ -418,6 +419,7 @@ impl GatewayHandle {
 
 pub struct VoiceSession {
     shared: Arc<Shared>,
+    awake: Mutex<Option<display_awake::DisplayAwake>>,
     // Dropping this sender is the leave signal.
     _leave: oneshot::Sender<()>,
 }
@@ -713,7 +715,7 @@ pub fn join(
     }
     let (leave_tx, leave_rx) = oneshot::channel();
     crate::discord::runtime().spawn(run(shared.clone(), leave_rx));
-    (VoiceSession { shared, _leave: leave_tx }, rx)
+    (VoiceSession { shared, awake: Mutex::default(), _leave: leave_tx }, rx)
 }
 
 impl VoiceSession {
@@ -728,6 +730,14 @@ impl VoiceSession {
     pub fn set_voice_bitrate(&self, bitrate: u32) {
         let bitrate = i32::try_from(bitrate).ok().filter(|&b| b > 0).unwrap_or(media::BITRATE);
         self.shared.voice_bitrate.store(bitrate.clamp(OPUS_BITRATE_MIN, OPUS_BITRATE_MAX), Ordering::Relaxed);
+    }
+
+    // Called on the UI thread, where the call also ends.
+    pub fn keep_display_awake(&self, on: bool) {
+        let Ok(mut awake) = self.awake.lock() else { return };
+        if on != awake.is_some() {
+            *awake = if on { display_awake::DisplayAwake::hold() } else { None };
+        }
     }
 
     pub fn set_stream_region(&self, region: Option<String>) {

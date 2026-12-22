@@ -424,12 +424,14 @@ impl Waffle {
         let guild = self.guilds.iter().find(|g| Some(&g.id) == call.guild_id.as_ref())?;
         guild.channels.iter().find(|c| c.id == call.channel.id)
     }
-    // Once a second in a call: follows the channel's bitrate.
+    // Once a second in a call: follows the channel's bitrate, and keeps the display on while there is video
+    // to look at (Discord's rule: anyone's camera, or a stream we send or watch).
     fn tend_call(&self) {
         let Some(call) = &self.call else { return };
         if let Some(channel) = self.live_call_channel() {
             call.session.set_voice_bitrate(channel.props.bitrate);
         }
+        call.session.keep_display_awake(call.camera_on || !call.cameras.is_empty() || !call.watching.is_empty() || call.sharing.is_some());
     }
     // Our Go Live's key, as Discord builds it.
     pub(crate) fn own_stream_key(&self) -> Option<String> {
