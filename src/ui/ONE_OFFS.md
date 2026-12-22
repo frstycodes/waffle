@@ -186,6 +186,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/gateway.rs` — connecting changes the status every column and the splash draw
 - `src/gateway.rs` — starting a sign-in swaps the whole window to the login screen
 - `src/gateway.rs` — voice rows and call tiles draw in the sidebar, the main column and the call window
+- `src/go_live.rs` — the error and what our Go Live shows are drawn in the dock and the call stage, outside the columns
 - `src/go_live.rs` — the share picker is an overlay, which only follows the app
 - `src/go_live.rs` — the share picker is an overlay, which only follows the app
 - `src/go_live.rs` — the share picker is an overlay, which only follows the app
@@ -457,7 +458,6 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/voice_calls.rs` — ending the call changes the dock, the rail and the participant list as well as the main column
 - `src/voice_calls.rs` — focusing a stream changes the call tiles, the sidebar's participants and the PiP outside the columns
 - `src/voice_calls.rs` — joining changes the dock, the rail and the participant list as well as the main column
-- `src/voice_calls.rs` — restarting our Go Live changes the call tiles, the dock and the PiP outside the columns
 - `src/voice_calls.rs` — starting our Go Live changes the call tiles, the dock, the rail and the PiP outside the columns
 - `src/voice_calls.rs` — the Copied label shows on whichever surface holds the button, in any column or the overlays
 - `src/voice_calls.rs` — the Copied label shows on whichever surface holds the button, in any column or the overlays

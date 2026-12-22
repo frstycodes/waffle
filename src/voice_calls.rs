@@ -347,6 +347,7 @@ impl Waffle {
                     watching.state = WatchState::Connecting(None);
                 }
             }
+            voice::VoiceEvent::ShareKept { source, error } => return self.keep_share_source(source, error, cx),
             voice::VoiceEvent::StreamConnected { user_id } => {
                 if let Some(watching) = call.watching.iter_mut().find(|w| w.streamer_id == user_id)
                     && matches!(watching.state, WatchState::Connecting(_) | WatchState::Reconnecting)
@@ -696,7 +697,7 @@ impl Waffle {
         call.sharing = None;
         call.share_source = None;
         call.live_since = None;
-        if let Some(icon) = call.share_face.take().and_then(|face| face.icon) {
+        for icon in call.share_face.take().into_iter().flat_map(crate::go_live::ShareFace::into_icons) {
             cx.drop_image(icon, None);
         }
         if let Some((frame, _)) = call.self_view.take() {
@@ -713,9 +714,12 @@ impl Waffle {
         let icon = self.take_share_icon(source);
         self.close_share_picker(cx);
         let label = self.share_choice_label.take();
-        if self.go_live(source, cx) {
+        let face = label.map(|label| crate::go_live::ShareFace { label, icon, before: None });
+        if self.call.as_ref().is_some_and(|c| c.sharing.as_ref().is_some_and(|live| !live.ended())) {
+            self.change_share_source(source, face, cx);
+        } else if self.go_live(source, cx) {
             if let Some(call) = &mut self.call {
-                call.share_face = label.map(|label| crate::go_live::ShareFace { label, icon });
+                call.share_face = face;
                 call.live_since = Some(Instant::now());
             }
             sounds::play(sounds::Cue::StreamStarted);
@@ -723,13 +727,16 @@ impl Waffle {
         // lint-allow(global-notify): starting our Go Live changes the call tiles, the dock, the rail and the PiP outside the columns
         cx.notify();
     }
-    // Starts (or restarts) our Go Live of `source` with the current quality prefs.
-    pub(crate) fn go_live(&mut self, source: voice::ShareSource, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn stream_options(&self) -> voice::GoLiveOptions {
+        voice::GoLiveOptions { resolution: self.prefs.stream_resolution, fps: self.prefs.stream_fps, audio: self.prefs.stream_audio }
+    }
+    // Starts our Go Live of `source` with the current quality prefs.
+    fn go_live(&mut self, source: voice::ShareSource, cx: &mut Context<Self>) -> bool {
         let region = self.call_channel_region();
+        let options = self.stream_options();
         let Some(call) = &mut self.call else { return false };
         call.session.set_stream_region(region);
-        let options = voice::GoLiveOptions { resolution: self.prefs.stream_resolution, fps: self.prefs.stream_fps, audio: self.prefs.stream_audio };
-        match call.session.go_live_with_options(source, options, call.sharing.take()) {
+        match call.session.go_live_with_options(source, options) {
             Ok(live) => {
                 call.sharing = Some(live);
                 call.share_source = Some(source);
@@ -742,13 +749,12 @@ impl Waffle {
             }
         }
     }
-    // Quality and sound changes take effect by restarting the same stream; viewers rejoin it.
-    pub(crate) fn restart_share(&mut self, cx: &mut Context<Self>) {
-        let Some(call) = self.call.as_mut() else { return };
-        let Some(source) = call.share_source.filter(|_| call.sharing.is_some()) else { return };
-        self.go_live(source, cx);
-        // lint-allow(global-notify): restarting our Go Live changes the call tiles, the dock and the PiP outside the columns
-        cx.notify();
+    // Quality and sound changes apply to the running stream; its viewers stay.
+    pub(crate) fn apply_stream_options(&self) {
+        let Some(call) = &self.call else { return };
+        if let Some(source) = call.share_source.filter(|_| call.sharing.is_some()) {
+            call.session.change_share(source, self.stream_options());
+        }
     }
     // Mute and deafen apply to the call as well as the buttons; deafening also mutes, as in Discord.
     pub(crate) fn sync_voice_flags(&self) {

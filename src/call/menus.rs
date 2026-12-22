@@ -415,7 +415,7 @@ impl Waffle {
             submenu("Stream Quality", quality).hint(quality_label(res, fps)).entry(),
             item("Share Stream Audio", |this, _, cx| {
                 this.update_prefs(cx, |p| p.stream_audio = !p.stream_audio);
-                this.restart_share(cx);
+                this.apply_stream_options();
             })
             .checked(audio)
             .entry(),
@@ -429,7 +429,7 @@ impl Waffle {
             p.stream_resolution = resolution.unwrap_or(p.stream_resolution);
             p.stream_fps = fps.unwrap_or(p.stream_fps);
         });
-        self.restart_share(cx);
+        self.apply_stream_options();
     }
 
     pub(crate) fn toggle_noise_suppression(&mut self, cx: &mut Context<Self>) {

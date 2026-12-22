@@ -261,20 +261,7 @@ pub(super) fn parse_server(d: &Value) -> Option<Server> {
 
 // Main-gateway stream ops: 18 create (go live), 19 delete (stop streaming or watching),
 // 20 watch, 22 set paused.
-// How a stream task starts and stops: `after` holds it until the stream it replaces is gone, `stop` ends
-// it, and `gone` tells whatever replaces it that Discord has deleted it.
-pub(super) struct StreamEnds {
-    pub(super) stop: oneshot::Receiver<()>,
-    pub(super) after: Option<oneshot::Receiver<()>>,
-    pub(super) gone: oneshot::Sender<()>,
-}
-
-pub(super) async fn stream(shared: Arc<Shared>, role: Role, streamer: String, key: String, session_id: String, ends: StreamEnds) {
-    let StreamEnds { stop, after, gone } = ends;
-    if let Some(after) = after {
-        let _ = after.await;
-    }
-    // Subscribed only now, so the replaced stream's STREAM_DELETE isn't taken for ours.
+pub(super) async fn stream(shared: Arc<Shared>, role: Role, streamer: String, key: String, session_id: String, stop: oneshot::Receiver<()>) {
     let mut dispatches = shared.gateway.dispatches.subscribe();
     if role.broadcasts() {
         let kind = if shared.guild_id.is_some() { "guild" } else { "call" };
@@ -283,16 +270,11 @@ pub(super) async fn stream(shared: Arc<Shared>, role: Role, streamer: String, ke
     } else {
         shared.gateway.send(20, json!({ "stream_key": key }));
     }
-    let (reason, stopped) = tokio::select! {
-        result = connect_stream(&shared, role, &streamer, &key, session_id, &mut dispatches) => (result.err().unwrap_or_else(|| "Stream connection closed".to_owned()), false),
-        _ = stop => ("Stopped".to_owned(), true),
+    let reason = tokio::select! {
+        result = connect_stream(&shared, role, &streamer, &key, session_id, &mut dispatches) => result.err().unwrap_or_else(|| "Stream connection closed".to_owned()),
+        _ = stop => "Stopped".to_owned(),
     };
     shared.gateway.send(19, json!({ "stream_key": key }));
-    // A stream that ended on its own was already deleted; one we stopped is gone once Discord says so.
-    if stopped && role.broadcasts() {
-        let _ = tokio::time::timeout(DELETE_TIMEOUT, deleted(&key, &mut dispatches)).await;
-    }
-    let _ = gone.send(());
     shared.emit(VoiceEvent::StreamEnded { user_id: streamer.clone(), reason });
     // After the end, so the app still sees what ended it.
     let ended: &[u16] = if role.broadcasts() { &issues::BROADCAST_ISSUES } else { &issues::WATCH_ISSUES };
@@ -309,14 +291,6 @@ pub(super) async fn next_dispatch(dispatches: &mut broadcast::Receiver<(String, 
             Ok(dispatch) => return Some(dispatch),
             Err(broadcast::error::RecvError::Lagged(missed)) => eprintln!("voice: missed {missed} gateway dispatches"),
             Err(broadcast::error::RecvError::Closed) => return None,
-        }
-    }
-}
-
-pub(super) async fn deleted(key: &str, dispatches: &mut broadcast::Receiver<(String, Value)>) {
-    while let Some((kind, d)) = next_dispatch(dispatches).await {
-        if kind == "STREAM_DELETE" && d["stream_key"].as_str() == Some(key) {
-            return;
         }
     }
 }
@@ -651,7 +625,7 @@ async fn connection(
                         pings.last()
                     });
                     // Discord rates a connection bad past 500 ms or 10% loss of what it sends (2006).
-                    if matches!(target.role, Role::Broadcast(..)) {
+                    if target.role.broadcasts() {
                         let bad = ping > 500 || counters.outbound_loss().is_some_and(|loss| loss > issues::LOSS_LINE);
                         shared.issue(&shared.user_id, issues::STREAM_SEND_NETWORK_QUALITY, bad);
                     }
@@ -699,8 +673,9 @@ async fn connection(
                 stats.encryption = mode.to_owned();
                 let cipher = rtp::Cipher::new(mode, &key).ok_or("Server picked an unsupported mode")?;
                 dave.set_protocol_version(d["dave_protocol_version"].as_u64().unwrap_or(0) as u16);
-                if let Role::Broadcast(_, options) = target.role {
-                    sink.send(WsMessage::Text(announce_video(&ssrcs, VideoKind::Screen(options), true).to_string())).await.map_err(|e| e.to_string())?;
+                let share = shared.share().filter(|_| target.role.broadcasts());
+                if let Some(share) = share {
+                    sink.send(WsMessage::Text(announce_video(&ssrcs, VideoKind::Screen(share.options), true).to_string())).await.map_err(|e| e.to_string())?;
                 }
                 media = Some(media::Media::start(
                     media::Link {
@@ -713,6 +688,7 @@ async fn connection(
                         e2ee: dave.e2ee(),
                         shared: shared.clone(),
                         role: target.role,
+                        share,
                         my_id: shared.user_id.clone(),
                         events: shared.events.clone(),
                         ws: out.clone(),
