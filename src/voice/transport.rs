@@ -416,44 +416,6 @@ pub(super) async fn await_stream_server(key: &str, dispatches: &mut broadcast::R
     }
 }
 
-// Round-trip times from heartbeat acks.
-#[derive(Default)]
-pub(super) struct Pings(pub(super) VecDeque<u32>);
-
-impl Pings {
-    pub(super) fn record(&mut self, sent_ms: i64) {
-        let rtt = (chrono::Utc::now().timestamp_millis() - sent_ms).clamp(0, u32::MAX as i64) as u32;
-        self.0.push_back(rtt);
-        if self.0.len() > PINGS_KEPT {
-            self.0.pop_front();
-        }
-    }
-
-    pub(super) fn stats(&self) -> (u32, u32, u32, Vec<u32>) {
-        let last = self.0.back().copied().unwrap_or(0);
-        (last, median(self.0.iter().copied()), mean(self.0.iter().copied()), self.0.iter().copied().collect())
-    }
-}
-
-// The arithmetic mean, rounded like Discord's `toFixed(0)`: its connection card's "Average ping".
-pub(super) fn mean(values: impl Iterator<Item = u32>) -> u32 {
-    let (sum, count) = values.fold((0u64, 0u64), |(sum, count), v| (sum + v as u64, count + 1));
-    if count == 0 {
-        return 0;
-    }
-    (sum as f64 / count as f64).round() as u32
-}
-
-pub(super) fn median(values: impl Iterator<Item = u32>) -> u32 {
-    let mut sorted: Vec<u32> = values.collect();
-    sorted.sort_unstable();
-    match sorted.len() {
-        0 => 0,
-        n if n % 2 == 1 => sorted[n / 2],
-        n => (sorted[n / 2 - 1] + sorted[n / 2]) / 2,
-    }
-}
-
 // The server's outbound-loss reports over the last LOSS_WINDOW stats ticks, averaged.
 #[derive(Default)]
 pub(super) struct LossWindow(pub(super) VecDeque<f32>);
@@ -534,7 +496,6 @@ async fn connection(
     let mut heartbeat = tokio::time::interval(HELLO_TIMEOUT);
     heartbeat.tick().await;
     let mut stats_tick = tokio::time::interval(STATS_EVERY);
-    let mut pings = Pings::default();
     let mut loss = LossWindow::default();
     let mut stats = Stats { endpoint: host.clone(), ..Stats::default() };
     let mut resumes = 0;
@@ -571,7 +532,14 @@ async fn connection(
                 }
             },
             _ = stats_tick.tick(), if is_voice && media.is_some() => {
-                (stats.ping_ms, stats.median_ping_ms, stats.average_ping_ms, stats.last_pings) = pings.stats();
+                // Nothing to show until the first answer: stats sent now would read as a 0 ms ping.
+                if counters.pings.lock().is_ok_and(|pings| pings.is_empty()) {
+                    stats_tick.reset_after(FIRST_PING_CHECK);
+                    continue;
+                }
+                if let Ok(pings) = counters.pings.lock() {
+                    (stats.ping_ms, stats.median_ping_ms, stats.average_ping_ms, stats.last_pings) = pings.stats();
+                }
                 stats.outbound_loss_pct = loss.push(counters.outbound_loss());
                 stats.dave = dave.e2ee().load(Ordering::Relaxed);
                 let playout = shared.mixer.playout_stats();
@@ -678,15 +646,17 @@ async fn connection(
                 expedited = None;
                 last_ack = Instant::now();
                 if let Some(sent) = d["t"].as_i64() {
-                    pings.record(sent);
+                    let ping = counters.pings.lock().map_or(0, |mut pings| {
+                        pings.heartbeat(sent);
+                        pings.last()
+                    });
                     // Discord rates a connection bad past 500 ms or 10% loss of what it sends (2006).
                     if matches!(target.role, Role::Broadcast(..)) {
-                        let ping = pings.0.back().copied().unwrap_or(0);
                         let bad = ping > 500 || counters.outbound_loss().is_some_and(|loss| loss > issues::LOSS_LINE);
                         shared.issue(&shared.user_id, issues::STREAM_SEND_NETWORK_QUALITY, bad);
                     }
                     if debug() {
-                        eprintln!("[{:?}] heartbeat ack after {} ms", target.role, pings.0.back().copied().unwrap_or(0));
+                        eprintln!("[{:?}] heartbeat ack after {} ms", target.role, chrono::Utc::now().timestamp_millis() - sent);
                     }
                 }
             }

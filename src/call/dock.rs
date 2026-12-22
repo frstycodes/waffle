@@ -261,7 +261,7 @@ impl Waffle {
         Some(call_backdrop("noise-backdrop", cx).child(ui::Popover::floating_at("noise-card", at, gpui_kit::Anchor::BottomRight, ui::rise(card.transform_origin(ui::corner(true, true)), "noise-card", Duration::ZERO))).into_any_element())
     }
 
-    // .connpop: how the connection is doing, ping over the last few minutes, the numbers behind it,
+    // .connpop: how the connection is doing, ping over the last two minutes, the numbers behind it,
     // and how the call is secured.
     pub(super) fn connection_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.voice_popover != Some(VoicePopover::Connection) {
@@ -334,8 +334,8 @@ impl Waffle {
                 ui::col()
                     .gap_1()
                     .child(graph)
-                    // GAP: the engine keeps its last 20 heartbeat pings, about 13.75s apart, so the graph spans roughly five minutes.
-                    .child(ui::row().items_stretch().justify_between().text_size(ui::TEXT_XS).text_color(faint).child("5 min ago").child("Now"))
+                    // GAP: the engine keeps its last 24 pings, 5s apart, so a full graph spans two minutes.
+                    .child(ui::row().items_stretch().justify_between().text_size(ui::TEXT_XS).text_color(faint).child("2 min ago").child("Now"))
                     .child(legend),
             )
             .child(
