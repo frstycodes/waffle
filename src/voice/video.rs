@@ -460,7 +460,11 @@ pub enum Content {
     Screen,
 }
 
-// A keyframe every few seconds lets late viewers start even if keyframe requests are lost.
+// Frames between keyframes nobody asked for (libwebrtc's for VideoToolbox). Viewers and the server ask when they
+// need one. Each is dozens of times a normal frame, which takes the pacer half a second to send: one every
+// few seconds was a hitch every few seconds.
+pub const KEYFRAME_INTERVAL: u32 = 7200;
+
 fn software(fps: u32, bitrate: u32, content: Content) -> Result<Encoder, String> {
     let camera = content == Content::Camera;
     let usage = if camera { UsageType::CameraVideoRealTime } else { UsageType::ScreenContentRealTime };
@@ -470,7 +474,7 @@ fn software(fps: u32, bitrate: u32, content: Content) -> Result<Encoder, String>
         .background_detection(camera)
         .bitrate(BitRate::from_bps(bitrate))
         .max_frame_rate(FrameRate::from_hz(fps as f32))
-        .intra_frame_period(IntraFramePeriod::from_num_frames(fps * 3));
+        .intra_frame_period(IntraFramePeriod::from_num_frames(KEYFRAME_INTERVAL));
     Encoder::with_api_config(OpenH264API::from_source(), config).map_err(|e| e.to_string())
 }
 
@@ -672,6 +676,33 @@ mod tests {
         assert!(first.contains(&7) && first.contains(&8) && first.contains(&5), "first unit is SPS+PPS+IDR: {first:?}");
         assert!(units.iter().skip(1).any(|t| t.contains(&5)), "a requested keyframe arrives");
         assert!(decoded + 2 >= units.len(), "nearly every unit decodes ({decoded}/{})", units.len());
+    }
+
+    #[test]
+    fn keyframes_come_only_when_asked_for() {
+        // Ten seconds of motion; a keyframe every three used to hold the stream up each time.
+        let mut encoder = VideoEncoder::new(10, 500_000, Content::Screen).unwrap();
+        let mut keyframes = Vec::new();
+        for i in 0..100u32 {
+            if i == 70 {
+                encoder.force_keyframe();
+            }
+            let bgra = (0..320 * 240u32).flat_map(|p| [(p + i * 3) as u8, (p / 320) as u8, 90, 255]).collect();
+            if encoder.encode(&VideoFrame { width: 320, height: 240, bgra }).is_some_and(|unit| nal_types(&unit).contains(&5)) {
+                keyframes.push(i);
+            }
+        }
+        assert_eq!(keyframes, [0, 70]);
+    }
+
+    #[test]
+    fn a_new_size_starts_again_from_a_keyframe() {
+        let mut encoder = VideoEncoder::new(30, 1_000_000, Content::Screen).unwrap();
+        for (w, h) in [(320, 240), (640, 360)] {
+            let unit = encoder.encode(&moving_frame(w, h, 0)).expect("a unit");
+            let picture = VideoDecoder::new().unwrap().decode(&unit).expect("a picture without earlier frames");
+            assert_eq!((picture.width, picture.height), (w, h));
+        }
     }
 
     #[test]

@@ -792,7 +792,11 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
         if let Some(sent) = rate.rate(Instant::now()) {
             raise(low_code, sent < low_line);
         }
-        let Some(sealed) = dave_seal_video(link, &video::without_nal_types(&unit, &UNSENT_NAL_TYPES)) else { continue };
+        let Some(sealed) = dave_seal_video(link, &video::without_nal_types(&unit, &UNSENT_NAL_TYPES)) else {
+            // Viewers never get this frame, and the ones after it build on it.
+            link.keyframe.store(true, Ordering::Relaxed);
+            continue;
+        };
         let timestamp = (taken.duration_since(started).as_micros() * VIDEO_CLOCK_HZ / 1_000_000) as u32;
         let Ok(payloads) = payloader.payload(VIDEO_MTU, &Bytes::from(sealed)) else { continue };
         let last_index = payloads.len().saturating_sub(1);

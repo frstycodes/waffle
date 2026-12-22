@@ -24,7 +24,7 @@ use objc2_core_video::{
 };
 use objc2_video_toolbox::*;
 
-use super::video::{VideoFrame, nal_types};
+use super::video::{KEYFRAME_INTERVAL, VideoFrame, nal_types};
 
 // How long one encode waits for the session to hand back the frame it was given.
 const OUTPUT_WAIT: Duration = Duration::from_millis(100);
@@ -85,7 +85,7 @@ impl VtEncoder {
             encoder.set(kVTCompressionPropertyKey_AverageBitRate, &CFNumber::new_i32(bitrate as i32))?;
             // The matrix our decoder and the other encoders use.
             encoder.set(kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_601_4)?;
-            encoder.set(kVTCompressionPropertyKey_MaxKeyFrameInterval, &CFNumber::new_i32((fps * 3) as i32))?;
+            encoder.set(kVTCompressionPropertyKey_MaxKeyFrameInterval, &CFNumber::new_i32(KEYFRAME_INTERVAL as i32))?;
             encoder.set(kVTCompressionPropertyKey_ExpectedFrameRate, &CFNumber::new_i32(fps as i32))?;
         }
         Ok(encoder)
