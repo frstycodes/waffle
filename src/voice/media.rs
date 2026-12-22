@@ -555,13 +555,18 @@ fn recv_loop(link: &Arc<Link>, feedback: &Arc<Feedback>, socket: &UdpSocket, sto
                     rtp::H264_PAYLOAD_TYPE => {
                         let video = match videos.entry(ssrc) {
                             Entry::Occupied(e) => e.into_mut(),
-                            Entry::Vacant(e) => match VideoIn::start(link, feedback, user, ssrc) {
-                                Ok(video) => e.insert(video),
-                                Err(err) => {
-                                    eprintln!("voice: h264 decoder: {err}");
-                                    continue;
+                            Entry::Vacant(_) => {
+                                // Someone who reconnected sends on a new SSRC. The old picture would
+                                // otherwise go on taking the retransmissions meant for this one.
+                                videos.retain(|_, old| old.user != user);
+                                match VideoIn::start(link, feedback, user, ssrc) {
+                                    Ok(video) => videos.entry(ssrc).insert_entry(video).into_mut(),
+                                    Err(err) => {
+                                        eprintln!("voice: h264 decoder: {err}");
+                                        continue;
+                                    }
                                 }
-                            },
+                            }
                         };
                         video.receive(packet);
                     }
