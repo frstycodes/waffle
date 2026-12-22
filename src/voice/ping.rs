@@ -92,6 +92,7 @@ impl Prober {
             if super::debug() {
                 eprintln!("[{:?}] udp ping answered after {rtt:?}", link.role);
             }
+            link.rtt.set(rtt);
             if let Ok(mut pings) = link.counters.pings.lock() {
                 pings.answered(rtt);
             }

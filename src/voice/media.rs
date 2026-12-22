@@ -781,7 +781,7 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
                 }
             }
         };
-        if let Some(target) = adapt.next(Instant::now(), &link.video_loss, pacer.backlog()) {
+        if let Some(target) = adapt.next(Instant::now(), &link.video_loss, pacer.backlog(), link.rtt.get()) {
             encoder.set_bitrate(target);
             pacer.set_bitrate(target);
         }

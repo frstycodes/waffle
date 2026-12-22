@@ -1,7 +1,9 @@
-// Video bitrate that follows what the network carries: back off when the server reports loss or the
-// pacer's queue grows, climb back toward the ceiling when reports are clean.
+// Video bitrate that follows what the network carries: back off when the server reports loss, the pacer's
+// queue grows or packets take longer to get through (a router queueing them, which adds lag for a whole
+// connection long before it loses any), climb back toward the ceiling when reports are clean.
 
 use std::{
+    collections::VecDeque,
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
@@ -16,6 +18,11 @@ const LOSS_LOW: f32 = 2.;
 // Receiver reports come every 1 to 5 s; a queue this deep in the pacer says the link is behind sooner.
 // Chosen by reasoning, not measured: a keyframe alone should not fill it.
 const BACKLOG_HIGH: Duration = Duration::from_millis(250);
+// This much over the quickest recent round trip is a queue on the way; half of it is no time to climb.
+// Chosen by reasoning, not measured: libwebrtc estimates the queue from per-packet arrival times instead.
+const DELAY_HIGH: Duration = Duration::from_millis(100);
+// Reports the quickest round trip is remembered for, so a longer route becomes the new normal.
+const DELAY_WINDOW: usize = 60;
 const BACKLOG_GAP: Duration = Duration::from_millis(500);
 
 // The server's latest loss report on our video, written by the RTCP thread and read by the send loop.
@@ -44,14 +51,15 @@ struct Controller {
     target: u32,
     seen: u32,
     backed_off: Option<Instant>,
+    trips: VecDeque<Duration>,
 }
 
 impl Controller {
     fn new(ceiling: u32) -> Self {
-        Self { ceiling, target: ceiling, seen: 0, backed_off: None }
+        Self { ceiling, target: ceiling, seen: 0, backed_off: None, trips: VecDeque::new() }
     }
 
-    fn step(&mut self, now: Instant, report: Option<(u32, f32)>, backlog: Duration) -> u32 {
+    fn step(&mut self, now: Instant, report: Option<(u32, f32)>, backlog: Duration, rtt: Option<Duration>) -> u32 {
         let congested = backlog > BACKLOG_HIGH;
         if congested && self.backed_off.is_none_or(|at| now.duration_since(at) >= BACKLOG_GAP) {
             self.backed_off = Some(now);
@@ -59,12 +67,22 @@ impl Controller {
         }
         let Some((count, loss)) = report.filter(|(count, _)| *count != self.seen) else { return self.target };
         self.seen = count;
-        if loss > LOSS_HIGH {
+        let queued = rtt.map_or(Duration::ZERO, |rtt| self.queued(rtt));
+        if loss > LOSS_HIGH || queued > DELAY_HIGH {
             self.target = self.scaled(BACK_OFF);
-        } else if loss < LOSS_LOW && !congested {
+        } else if loss < LOSS_LOW && !congested && queued < DELAY_HIGH / 2 {
             self.target = self.scaled(1. + CLIMB);
         }
         self.target
+    }
+
+    // How much of a round trip is waiting in queues.
+    fn queued(&mut self, rtt: Duration) -> Duration {
+        self.trips.push_back(rtt);
+        if self.trips.len() > DELAY_WINDOW {
+            self.trips.pop_front();
+        }
+        rtt - self.trips.iter().min().copied().unwrap_or(rtt)
     }
 
     fn scaled(&self, factor: f64) -> u32 {
@@ -84,8 +102,8 @@ impl AdaptiveRate {
     }
 
     // The bitrate to hand the encoder and pacer, when it moved over 5% (or reached the ceiling).
-    pub(super) fn next(&mut self, now: Instant, report: &LossReport, backlog: Duration) -> Option<u32> {
-        let target = self.controller.step(now, report.latest(), backlog);
+    pub(super) fn next(&mut self, now: Instant, report: &LossReport, backlog: Duration, rtt: Option<Duration>) -> Option<u32> {
+        let target = self.controller.step(now, report.latest(), backlog, rtt);
         let moved = target.abs_diff(self.applied) * 20 > self.applied || (target == self.controller.ceiling && target != self.applied);
         if !moved {
             return None;
@@ -102,7 +120,7 @@ mod tests {
     const CEILING: u32 = 2_000_000;
 
     fn step(c: &mut Controller, count: u32, loss: f32) -> u32 {
-        c.step(Instant::now(), Some((count, loss)), Duration::ZERO)
+        c.step(Instant::now(), Some((count, loss)), Duration::ZERO, None)
     }
 
     #[test]
@@ -151,9 +169,9 @@ mod tests {
         let mut c = Controller::new(CEILING);
         let start = Instant::now();
         let deep = BACKLOG_HIGH * 2;
-        assert_eq!(c.step(start, None, deep), 1_700_000);
-        assert_eq!(c.step(start + BACKLOG_GAP / 2, None, deep), 1_700_000);
-        assert_eq!(c.step(start + BACKLOG_GAP, None, deep), 1_445_000);
+        assert_eq!(c.step(start, None, deep, None), 1_700_000);
+        assert_eq!(c.step(start + BACKLOG_GAP / 2, None, deep, None), 1_700_000);
+        assert_eq!(c.step(start + BACKLOG_GAP, None, deep, None), 1_445_000);
     }
 
     #[test]
@@ -162,7 +180,20 @@ mod tests {
         c.target = 1_000_000;
         let now = Instant::now();
         c.backed_off = Some(now);
-        assert_eq!(c.step(now, Some((1, 0.)), BACKLOG_HIGH * 2), 1_000_000);
+        assert_eq!(c.step(now, Some((1, 0.)), BACKLOG_HIGH * 2, None), 1_000_000);
+    }
+
+    #[test]
+    fn a_growing_round_trip_backs_off_before_anything_is_lost() {
+        let mut c = Controller::new(CEILING);
+        let mut trip = |count, ms| c.step(Instant::now(), Some((count, 0.)), Duration::ZERO, Some(Duration::from_millis(ms)));
+        assert_eq!(trip(1, 40), CEILING);
+        assert_eq!(trip(2, 200), 1_700_000);
+        assert_eq!(trip(3, 100), 1_700_000, "no climbing while some of the queue is left");
+        assert_eq!(trip(4, 45), 1_785_000);
+        // A longer route for good: backs off at first, then it is the new normal.
+        let settled = (5..200).map(|count| trip(count, 200)).last().unwrap();
+        assert_eq!(settled, CEILING);
     }
 
     #[test]
@@ -170,13 +201,13 @@ mod tests {
         let report = LossReport::default();
         let mut rate = AdaptiveRate::new(CEILING);
         let now = Instant::now();
-        assert_eq!(rate.next(now, &report, Duration::ZERO), None);
+        assert_eq!(rate.next(now, &report, Duration::ZERO, None), None);
         report.record(20.);
-        assert_eq!(rate.next(now, &report, Duration::ZERO), Some(1_700_000));
+        assert_eq!(rate.next(now, &report, Duration::ZERO, None), Some(1_700_000));
         report.record(0.);
-        assert_eq!(rate.next(now, &report, Duration::ZERO), None);
+        assert_eq!(rate.next(now, &report, Duration::ZERO, None), None);
         report.record(0.);
-        assert_eq!(rate.next(now, &report, Duration::ZERO), Some(1_874_250));
+        assert_eq!(rate.next(now, &report, Duration::ZERO, None), Some(1_874_250));
     }
 
     #[test]
