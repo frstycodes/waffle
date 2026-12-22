@@ -177,6 +177,16 @@ pub enum InputMode {
     PushToTalk { release_delay_ms: u32 },
 }
 
+impl InputMode {
+    // Push to talk holding on for `latency` more, which is how long the last words take through the mic chain.
+    fn held_for(self, latency: Duration) -> Self {
+        match self {
+            Self::PushToTalk { release_delay_ms } => Self::PushToTalk { release_delay_ms: release_delay_ms.saturating_add(latency.as_millis() as u32) },
+            Self::VoiceActivity { .. } => self,
+        }
+    }
+}
+
 // Everything that shapes our audio, applied from the first packet. All of it can also be changed
 // live on the session.
 #[derive(Clone, Debug, PartialEq)]

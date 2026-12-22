@@ -1,6 +1,8 @@
 // Decides when the mic transmits, per `InputMode`, the way Discord's media engine is configured
 // (docs/discord-audio.md): automatic sensitivity listens to Advanced Voice Activity (a neural
-// speech probability) or else WebRTC's VAD; a manual threshold compares the level. Every voiced
+// speech probability) or else WebRTC's VAD; a manual threshold compares the level. Once DeepFilterNet has
+// taken the noise out, WebRTC's VAD decides there too: Discord's activation is on Krisp's own score, and
+// RNNoise's, held to the same number, opened up to 120 ms into a word. Every voiced
 // 10 ms block holds the gate open for `TRAILING_BLOCKS` more (Discord `vadTrailing: 25`), and an
 // onset also sends the `LEADING_BLOCKS` before it (Discord `vadLeading: 5`).
 // Not verified: the native engine is closed, so "blocks" being 10 ms and leading being pre-roll
@@ -38,6 +40,7 @@ impl Gate {
         let mut open = false;
         for block in blocks {
             let voiced = match (auto, advanced) {
+                (true, true) if block.cleaned => block.vad,
                 (true, true) => block.speech >= activation,
                 (true, false) => block.vad,
                 (false, _) => block.db > threshold_db,
@@ -148,7 +151,7 @@ mod tests {
     const WEBRTC: InputMode = InputMode::VoiceActivity { auto: true, threshold_db: -60.0, advanced: false };
 
     fn blocks(speech: f32, vad: bool, db: f32) -> [Block; BLOCKS_PER_FRAME] {
-        [Block { db, speech, vad }; BLOCKS_PER_FRAME]
+        [Block { db, speech, vad, cleaned: false }; BLOCKS_PER_FRAME]
     }
 
     #[test]
@@ -180,6 +183,20 @@ mod tests {
         let mut gate = Gate::default();
         assert!(!gate.update(WEBRTC, false, &blocks(1.0, false, 0.0), false), "without Advanced Voice Activity only WebRTC's VAD counts");
         assert!(gate.update(WEBRTC, false, &blocks(0.0, true, -90.0), false));
+    }
+
+    #[test]
+    fn cleaned_audio_opens_on_webrtcs_detector() {
+        let cleaned = |speech, vad| blocks(speech, vad, 0.0).map(|block| Block { cleaned: true, ..block });
+        assert!(Gate::default().update(ADVANCED, true, &cleaned(0.3, true), false), "a soft onset RNNoise is unsure of");
+        assert!(!Gate::default().update(ADVANCED, true, &cleaned(0.9, false), false));
+    }
+
+    #[test]
+    fn push_to_talk_waits_for_what_the_chain_still_holds() {
+        let ptt = InputMode::PushToTalk { release_delay_ms: 20 };
+        assert_eq!(ptt.held_for(Duration::from_millis(40)), InputMode::PushToTalk { release_delay_ms: 60 });
+        assert_eq!(ADVANCED.held_for(Duration::from_millis(40)), ADVANCED);
     }
 
     #[test]

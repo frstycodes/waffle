@@ -49,13 +49,17 @@ pub enum MicUse {
 }
 const _: () = assert!(BLOCK == DenoiseState::FRAME_SIZE, "a 10 ms block is one RNNoise frame");
 // RNNoise and the WebRTC VAD work on 16-bit sample values.
-const I16_SCALE: f32 = 32768.0;
+pub const I16_SCALE: f32 = 32768.0;
 // Played audio waiting for the echo canceller: 500 ms, after which the oldest is dropped.
 const RENDER_QUEUE_BLOCKS: usize = 50;
 // Discord reports KRISP_CPU_OVERUSE when its suppressor averages over 8 ms per 10 ms frame across
 // more than 50 frames; past that we fall back to RNNoise, as Discord falls back to Standard.
 const OVERRUN_PER_BLOCK: Duration = Duration::from_millis(8);
 const OVERRUN_WINDOW: u32 = 100;
+
+// Measured from microphone to output: 8 ms, and 38 ms with DeepFilterNet.
+const CHAIN_LATENCY: Duration = Duration::from_millis(10);
+const NEURAL_LATENCY: Duration = Duration::from_millis(40);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NoiseSuppression {
@@ -74,13 +78,15 @@ pub struct Block {
     pub db: f32,
     // RNNoise's speech probability, 0..=1.
     pub speech: f32,
-    // WebRTC's VAD in its very aggressive mode.
+    // WebRTC's VAD in its very aggressive mode, on the processed audio.
     pub vad: bool,
+    // DeepFilterNet cleaned it.
+    pub cleaned: bool,
 }
 
 impl Default for Block {
     fn default() -> Self {
-        Self { db: SILENCE_DB, speech: 0.0, vad: false }
+        Self { db: SILENCE_DB, speech: 0.0, vad: false, cleaned: false }
     }
 }
 
@@ -101,6 +107,8 @@ struct State {
     // AGC2 alone, so it runs after the neural suppressor.
     back: AudioProcessing,
     neural: Neural,
+    // The last frame was for sending.
+    sending: bool,
     vad: Box<VoiceActivityDetector>,
     mono: [f32; BLOCK],
     out: [f32; BLOCK],
@@ -125,6 +133,7 @@ impl Processor {
             front,
             back,
             neural,
+            sending: false,
             vad: Box::new(VoiceActivityDetector::new(VoiceActivityProfile::VERY_AGGRESSIVE)),
             mono: [0.0; BLOCK],
             out: [0.0; BLOCK],
@@ -156,6 +165,11 @@ impl Processor {
         }
     }
 
+    // How far the chain's output runs behind the microphone.
+    pub fn latency(&self) -> Duration {
+        if self.noise() == NoiseSuppression::Advanced && !self.degraded() { NEURAL_LATENCY } else { CHAIN_LATENCY }
+    }
+
     pub fn gain(&self) -> bool {
         self.gain.load(Ordering::Relaxed)
     }
@@ -185,6 +199,10 @@ impl Processor {
         let Ok(mut state) = self.state.lock() else { return blocks };
         let state = &mut *state;
         state.drain_render(echo);
+        let sending = mic_use == MicUse::Sending;
+        if std::mem::replace(&mut state.sending, sending) && !sending {
+            state.neural.forget();
+        }
         for (stereo, block) in frame.as_chunks_mut::<{ BLOCK * 2 }>().0.iter_mut().zip(&mut blocks) {
             fold(stereo, &mut state.mono);
             let touched = state.process(echo, noise, gain, mic_use, block);
@@ -240,7 +258,8 @@ impl State {
         self.mono.iter().zip(&mut self.scaled).for_each(|(s, dst)| *dst = s * I16_SCALE);
         block.speech = self.neural.rnnoise.process_frame(&mut self.out, &self.scaled);
         if noise == NoiseSuppression::Advanced {
-            if mic_use == MicUse::Watching || !self.neural.denoise(&self.mono, &mut self.out) {
+            block.cleaned = mic_use == MicUse::Sending && self.neural.denoise(&self.mono, &mut self.out);
+            if !block.cleaned {
                 self.out.iter_mut().for_each(|s| *s /= I16_SCALE);
             }
             self.mono.iter_mut().zip(&self.out).for_each(|(dst, s)| *dst = s.clamp(-1.0, 1.0));
@@ -300,6 +319,17 @@ impl Neural {
     #[cfg(test)]
     fn ready(&self) -> bool {
         self.dfn.as_ref().is_some_and(|w| w.ready.load(Ordering::Acquire))
+    }
+
+    // Pushes out what DeepFilterNet still holds, which is skipped while muted: it would otherwise go out
+    // after the next unmute.
+    fn forget(&mut self) {
+        let Some(worker) = self.dfn.as_ref().filter(|w| w.ready.load(Ordering::Acquire)) else { return };
+        for _ in 0..NEURAL_LATENCY.as_millis() / 10 {
+            if worker.requests.send([0.0; BLOCK]).is_err() || worker.replies.recv().is_err() {
+                return;
+            }
+        }
     }
 
     // DeepFilterNet into `out` (true), or false when RNNoise's output, already in `out` at 16-bit

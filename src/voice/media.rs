@@ -324,7 +324,7 @@ fn send_loop(link: &Link, pcm: Receiver<Vec<f32>>, stop: &AtomicBool) {
             let detected = watch.update(mic.raw_db);
             link.shared.input_detected.store(detected.map_or(0, |d| if d { 1 } else { 2 }), Ordering::Relaxed);
             let held = link.shared.talk_key_held.load(Ordering::Relaxed);
-            let open = gate.update(link.shared.input_mode(), audio.processor.gain(), &mic.blocks, held);
+            let open = gate.update(link.shared.input_mode().held_for(audio.processor.latency()), audio.processor.gain(), &mic.blocks, held);
             frames = frames.wrapping_add(1);
             if frames.is_multiple_of(LEVEL_EVERY) {
                 let _ = link.events.unbounded_send(VoiceEvent::InputLevel { db: mic.db, gate_open: open });
