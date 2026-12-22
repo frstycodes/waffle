@@ -158,11 +158,12 @@ impl Link {
 pub struct Counters {
     // Percent, as f32 bits; NaN until the server has reported.
     pub(super) outbound_loss: AtomicU32,
+    pub(super) pings: Mutex<super::ping::Pings>,
 }
 
 impl Default for Counters {
     fn default() -> Self {
-        Self { outbound_loss: AtomicU32::new(f32::NAN.to_bits()) }
+        Self { outbound_loss: AtomicU32::new(f32::NAN.to_bits()), pings: Mutex::default() }
     }
 }
 
@@ -506,12 +507,15 @@ fn recv_loop(link: &Arc<Link>, feedback: &Arc<Feedback>, socket: &UdpSocket, sto
     let mut buf = [0u8; 2048];
     let mut twcc = feedback::Twcc::new(link);
     let mut sender_reports = super::reports::SenderReports::default();
+    let mut prober = super::ping::Prober::default();
     let mut audio_streams: HashMap<u32, feedback::Remote> = HashMap::new();
     let speaking_events = link.role == Role::Voice;
 
     while !stop.load(Ordering::Relaxed) {
         sender_reports.tick(link);
+        prober.tick(link);
         match socket.recv(&mut buf) {
+            Ok(n) if prober.receive(link, &buf[..n]) => {}
             Ok(n) if rtp::is_rtcp(&buf[..n]) => super::reports::handle_rtcp(link, feedback, &buf[..n]),
             Ok(n) => {
                 let Some((user, packet)) = open(link, users, &mut twcc, &buf[..n]) else { continue };
@@ -832,9 +836,12 @@ fn dave_seal_video(link: &Link, unit: &[u8]) -> Option<Vec<u8>> {
 fn rtcp_loop(link: &Link, feedback: &Feedback, socket: &UdpSocket, stop: &AtomicBool) {
     let mut buf = [0u8; 1500];
     let mut sender_reports = super::reports::SenderReports::default();
+    let mut prober = super::ping::Prober::default();
     while !stop.load(Ordering::Relaxed) {
         sender_reports.tick(link);
+        prober.tick(link);
         match socket.recv(&mut buf) {
+            Ok(n) if prober.receive(link, &buf[..n]) => {}
             Ok(n) if rtp::is_rtcp(&buf[..n]) => super::reports::handle_rtcp(link, feedback, &buf[..n]),
             Ok(_) => {}
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}

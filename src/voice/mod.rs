@@ -38,6 +38,7 @@ pub use wants::VideoWants;
 use reconnect::{Backoff, Reconnect, close_label, reconnect};
 mod media;
 mod pacer;
+mod ping;
 mod rate;
 mod reports;
 mod nack;
@@ -84,7 +85,10 @@ const DISPATCH_BACKLOG: usize = 1024;
 // How long a stopped stream waits for Discord to confirm its delete before a replacement starts anyway.
 const DELETE_TIMEOUT: Duration = Duration::from_secs(3);
 const STATS_EVERY: Duration = Duration::from_secs(2);
-const PINGS_KEPT: usize = 20;
+// How often a new connection looks for its first ping, so the stats show as soon as there is one.
+const FIRST_PING_CHECK: Duration = Duration::from_millis(100);
+// Two minutes of pings, one every 5 s.
+const PINGS_KEPT: usize = 24;
 // Stats ticks of outbound loss averaged: 15 × 2 s = 30 s.
 const LOSS_WINDOW: usize = 15;
 const DUCK_TICK: Duration = Duration::from_millis(20);
@@ -145,7 +149,7 @@ pub enum Stage {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Stats {
     pub ping_ms: u32,
-    // The median of the kept pings: one slow heartbeat can't make the whole call read as poor.
+    // The median of the kept pings: one slow ping can't make the whole call read as poor.
     pub median_ping_ms: u32,
     // The mean of the kept pings, which the connection card shows as Discord's "Average ping".
     pub average_ping_ms: u32,
@@ -945,13 +949,7 @@ mod tests {
     }
 
     #[test]
-    fn median_ping_and_loss_window() {
-        assert_eq!(median([40, 300, 45, 50].into_iter()), 47, "two middles average; one spike doesn't move it");
-        assert_eq!(median([40, 300, 45].into_iter()), 45);
-        assert_eq!(median(std::iter::empty()), 0);
-        assert_eq!(mean([40, 300, 45, 50].into_iter()), 109, "the mean follows a spike; the median doesn't");
-        assert_eq!(mean([40, 45].into_iter()), 43, "rounded to a whole ms like toFixed(0)");
-        assert_eq!(mean(std::iter::empty()), 0);
+    fn loss_window() {
         let mut window = LossWindow::default();
         assert_eq!(window.push(None), None, "unknown until the server reports");
         assert_eq!(window.push(Some(4.0)), Some(4.0));
@@ -1159,15 +1157,5 @@ mod tests {
         shared.self_speaking.store(true, Ordering::Relaxed);
         assert_eq!(shared.attenuation_target(), 1.0, "not while only I speak, by default");
         assert_eq!(detected_from(shared.input_detected.load(Ordering::Relaxed)), None);
-    }
-
-    #[test]
-    fn pings_median_and_cap() {
-        let mut pings = Pings::default();
-        let now = chrono::Utc::now().timestamp_millis();
-        (0..25).for_each(|_| pings.record(now - 40));
-        let (last, median, average, all) = pings.stats();
-        assert!((40..60).contains(&last) && (40..60).contains(&median) && (40..60).contains(&average), "{last} {median} {average}");
-        assert_eq!(all.len(), PINGS_KEPT);
     }
 }
