@@ -361,6 +361,7 @@ impl Neural {
 
 // Owns the model; ends when the processor drops its side of the channels.
 fn run_worker(ready: &AtomicBool, inbox: &Receiver<[f32; BLOCK]>, outbox: &SyncSender<Option<[f32; BLOCK]>>) {
+    super::raise_priority();
     let mut model = match DfTract::new(DfParams::default(), &dfn_params()) {
         Ok(model) => model,
         Err(e) => return eprintln!("voice: DeepFilterNet failed to load, using RNNoise: {e:?}"),

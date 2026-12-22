@@ -51,7 +51,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native"] }
 davey = "0.2"
 opus = "0.4"
-cpal = "0.18"
+# `realtime` raises the audio threads' priority on Windows.
+cpal = { version = "0.18", features = ["realtime"] }
 aes-gcm = "0.10"
 chacha20poly1305 = "0.10"
 openh264 = "0.9"

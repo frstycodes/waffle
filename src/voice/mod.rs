@@ -97,6 +97,19 @@ const DUCK_TICK: Duration = Duration::from_millis(20);
 // DSCP Expedited Forwarding in the IPv4 TOS byte: the "high packet priority" Quality of Service asks for.
 const QOS_TOS: u32 = 0xb8;
 
+// For the threads voice passes through. Windows runs a game's threads level with ours, and a late one is heard
+// as crackle; macOS already runs its own audio thread in real time.
+fn raise_priority() {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
+        // SAFETY: the pseudo-handle of the calling thread needs no closing.
+        if let Err(e) = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) } {
+            eprintln!("voice: thread priority: {e}");
+        }
+    }
+}
+
 pub enum VoiceEvent {
     Connected,
     Stage(Stage),

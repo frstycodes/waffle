@@ -245,6 +245,7 @@ impl Media {
                 let (engine, pcm) = super::audio::start(shared.audio.clone(), shared.mixer.clone(), true)?;
                 let (l, s) = (link.clone(), stop.clone());
                 spawn("waffle-voice-send", move || {
+                    super::raise_priority();
                     send_loop(&l, pcm, &s);
                     l.shared.self_speaking.store(false, Ordering::Relaxed);
                     let _ = l.events.unbounded_send(VoiceEvent::Speaking { user_id: l.my_id.clone(), speaking: false });
@@ -253,6 +254,7 @@ impl Media {
                 spawn("waffle-camera-control", move || camera_loop(&l, &f, &s))?;
                 let (l, f, s, u) = (link.clone(), feedback, stop.clone(), users.clone());
                 spawn("waffle-voice-recv", move || {
+                    super::raise_priority();
                     recv_loop(&l, &f, &rx_socket, &s, &u);
                 })?;
                 Box::new(engine)
