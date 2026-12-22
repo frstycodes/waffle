@@ -9,37 +9,62 @@ const GU: i32 = 1605;
 const GV: i32 = 3330;
 const BU: i32 = 8261;
 
+// Pictures past 1080p are split over this many threads.
+const SPLIT_ABOVE: usize = 1920 * 1088;
+const STRIPS: usize = 4;
+
 pub fn to_bgra(planes: [&[u8]; 3], strides: (usize, usize, usize), (width, height): (usize, usize)) -> Vec<u8> {
     let [y_plane, u_plane, v_plane] = planes;
     let chroma_width = width.div_ceil(2);
     let last_chroma_row = height.div_ceil(2) - 1;
     let mut bgra = vec![0u8; width * height * 4];
-    // Each chroma row blended for one output row, times 4.
-    let (mut u_row, mut v_row) = (vec![0u16; chroma_width], vec![0u16; chroma_width]);
-    for (row, out) in bgra.chunks_exact_mut(width * 4).enumerate() {
-        // A row sits a quarter sample from its own chroma row, toward the neighbour on its side.
-        let near = row / 2;
-        let far = if row % 2 == 0 { near.saturating_sub(1) } else { (near + 1).min(last_chroma_row) };
-        for (plane, stride, blended) in [(u_plane, strides.1, &mut u_row), (v_plane, strides.2, &mut v_row)] {
-            let (near, far) = (&plane[near * stride..][..chroma_width], &plane[far * stride..][..chroma_width]);
-            for ((b, &n), &f) in blended.iter_mut().zip(near).zip(far) {
-                *b = 3 * u16::from(n) + u16::from(f);
+    // A strip of rows per thread: a 1440p or 4K picture takes one core longer than a 60 fps frame lasts.
+    let threads = if width * height > SPLIT_ABOVE { STRIPS } else { 1 };
+    let strip = height.div_ceil(threads);
+    std::thread::scope(|scope| {
+        let mut strips = bgra.chunks_mut(strip * width * 4).enumerate();
+        let first = strips.next();
+        let convert = |(index, out): (usize, &mut [u8])| {
+            // Each chroma row blended for one output row, times 4, then spread over its columns, times 8.
+            let (mut u_row, mut v_row) = (vec![0u16; chroma_width], vec![0u16; chroma_width]);
+            let (mut u_wide, mut v_wide) = (vec![0i32; width], vec![0i32; width]);
+            for (row, out) in out.chunks_exact_mut(width * 4).enumerate() {
+                let row = index * strip + row;
+                // A row sits a quarter sample from its own chroma row, toward the neighbour on its side.
+                let near = row / 2;
+                let far = if row % 2 == 0 { near.saturating_sub(1) } else { (near + 1).min(last_chroma_row) };
+                for (plane, stride, blended, wide) in [(u_plane, strides.1, &mut u_row, &mut u_wide), (v_plane, strides.2, &mut v_row, &mut v_wide)] {
+                    let (near, far) = (&plane[near * stride..][..chroma_width], &plane[far * stride..][..chroma_width]);
+                    for ((b, &n), &f) in blended.iter_mut().zip(near).zip(far) {
+                        *b = 3 * u16::from(n) + u16::from(f);
+                    }
+                    spread(blended, wide);
+                }
+                let luma = &y_plane[row * strides.0..][..width];
+                for (((px, &y), &u), &v) in out.as_chunks_mut::<4>().0.iter_mut().zip(luma).zip(&u_wide).zip(&v_wide) {
+                    let y = Y_GAIN * (i32::from(y) - 16) + 2048;
+                    *px = [channel(y + ((BU * u) >> 3)), channel(y - ((GU * u + GV * v) >> 3)), channel(y + ((RV * v) >> 3)), 255];
+                }
             }
+        };
+        for strip in strips {
+            scope.spawn(move || convert(strip));
         }
-        let luma = &y_plane[row * strides.0..][..width];
-        for (x, (px, &y)) in out.as_chunks_mut::<4>().0.iter_mut().zip(luma).enumerate() {
-            let (c, next) = (x / 2, (x / 2 + 1).min(chroma_width - 1));
-            // Times 8: even columns take their sample, odd ones the mean of the two beside them.
-            let (u, v) = match x % 2 {
-                0 => (2 * u_row[c], 2 * v_row[c]),
-                _ => (u_row[c] + u_row[next], v_row[c] + v_row[next]),
-            };
-            let (u, v) = (i32::from(u) - 1024, i32::from(v) - 1024);
-            let y = Y_GAIN * (i32::from(y) - 16) + 2048;
-            *px = [channel(y + ((BU * u) >> 3)), channel(y - ((GU * u + GV * v) >> 3)), channel(y + ((RV * v) >> 3)), 255];
+        first.into_iter().for_each(convert);
+    });
+    bgra
+}
+
+// Even columns take their sample, odd ones the mean of the two beside them; centred on zero.
+fn spread(blended: &[u16], wide: &mut [i32]) {
+    let last = blended.last().copied().unwrap_or_default();
+    let nexts = blended.iter().skip(1).copied().chain([last]);
+    for ((pair, &here), next) in wide.chunks_mut(2).zip(blended).zip(nexts) {
+        pair[0] = 2 * i32::from(here) - 1024;
+        if let Some(odd) = pair.get_mut(1) {
+            *odd = i32::from(here) + i32::from(next) - 1024;
         }
     }
-    bgra
 }
 
 fn channel(q12: i32) -> u8 {
