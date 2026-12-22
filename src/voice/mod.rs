@@ -45,6 +45,8 @@ mod nack;
 mod playout;
 mod held_camera;
 mod share;
+#[cfg(target_os = "windows")]
+pub mod shell_image;
 mod rtp;
 mod vad;
 mod video;
@@ -330,7 +332,9 @@ pub fn thumbnail(source: ShareSource, max_width: u32) -> Result<VideoFrame, Stri
 pub fn app_icon(pid: i32, size: u32) -> Option<VideoFrame> {
     #[cfg(target_os = "macos")]
     return capture::app_icon(pid, size);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    return shell_image::app_icon(pid, size);
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = (pid, size);
         None
