@@ -370,7 +370,7 @@ struct Call {
     sharing: Option<voice::GoLive>,
     // What we're sharing, as the Go Live panel names it ("Screen 1", an app, a window), with the app's icon.
     share_face: Option<go_live::ShareFace>,
-    // The source behind `sharing`, kept so a quality change can restart the same stream.
+    // The source behind `sharing`, kept so a quality change can keep it.
     share_source: Option<voice::ShareSource>,
     live_since: Option<Instant>,
     // When we joined, for the call header's timer.

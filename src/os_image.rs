@@ -105,69 +105,7 @@ mod platform {
 }
 
 #[cfg(target_os = "windows")]
-mod platform {
-    use std::{os::windows::ffi::OsStrExt as _, path::Path};
-
-    use windows::{
-        Win32::{
-            Foundation::SIZE,
-            Graphics::Gdi::{BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDIBits, GetObjectW, HBITMAP, HGDIOBJ},
-            System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
-            UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT},
-        },
-        core::PCWSTR,
-    };
-
-    // Explorer's own picture: a thumbnail where the type has one (images, videos), else the icon.
-    pub fn thumbnail(path: &Path, side: u32) -> Option<(u32, u32, Vec<u8>)> {
-        shell_image(path, side, SIIGBF_RESIZETOFIT)
-    }
-
-    pub fn icon(path: &Path, side: u32) -> Option<(u32, u32, Vec<u8>)> {
-        shell_image(path, side, SIIGBF_ICONONLY)
-    }
-
-    fn shell_image(path: &Path, side: u32, flags: SIIGBF) -> Option<(u32, u32, Vec<u8>)> {
-        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-        // SAFETY: COM calls on this thread with a NUL-terminated path; the bitmap is freed below.
-        unsafe {
-            // Already initialised on this thread (in either mode) is fine: the shell item works in both.
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            let factory: IShellItemImageFactory = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).ok()?;
-            let bitmap = factory.GetImage(SIZE { cx: side as i32, cy: side as i32 }, flags).ok()?;
-            let pixels = bgra(bitmap);
-            let _ = DeleteObject(HGDIOBJ(bitmap.0));
-            pixels
-        }
-    }
-
-    // SAFETY (caller): `bitmap` is a live HBITMAP.
-    unsafe fn bgra(bitmap: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
-        let mut info = BITMAP::default();
-        if unsafe { GetObjectW(HGDIOBJ(bitmap.0), size_of::<BITMAP>() as i32, Some((&raw mut info).cast())) } == 0 {
-            return None;
-        }
-        let (width, height) = (info.bmWidth.max(1) as u32, info.bmHeight.unsigned_abs().max(1));
-        let mut header = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: width as i32,
-                // Negative: rows top-down.
-                biHeight: -(height as i32),
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut out = vec![0u8; (width * height * 4) as usize];
-        let dc = unsafe { CreateCompatibleDC(None) };
-        let rows = unsafe { GetDIBits(dc, bitmap, 0, height, Some(out.as_mut_ptr().cast()), &mut header, DIB_RGB_COLORS) };
-        let _ = unsafe { DeleteDC(dc) };
-        (rows > 0).then_some((width, height, out))
-    }
-}
+use crate::voice::shell_image as platform;
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 mod platform {

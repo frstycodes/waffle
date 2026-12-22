@@ -35,7 +35,7 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use video_in::VideoIn;
 
 use super::{
-    GoLiveOptions, InputMode, MicLevel, QOS_TOS, Role, ShareSource, Shared, Ssrcs, VideoKind, VideoSource, VoiceEvent,
+    InputMode, MicLevel, QOS_TOS, Role, ShareSource, Shared, Ssrcs, VideoKind, VideoSource, VoiceEvent,
     audio::{AudioSettings, FRAME_LEN, FRAME_SAMPLES, Mixer, SAMPLE_RATE},
     dsp::MicUse,
     feedback::{self, Feedback, Remote},
@@ -47,6 +47,7 @@ use super::{
     video::{self, FrameAssembler, Picture, VideoDecoder, VideoEncoder, VideoFrame},
 };
 
+mod go_live;
 mod video_in;
 
 const DAVE_MARKER: [u8; 2] = [0xfa, 0xfa];
@@ -107,6 +108,8 @@ pub struct Link {
     pub e2ee: Arc<AtomicBool>,
     pub shared: Arc<Shared>,
     pub role: Role,
+    // What a Broadcast connection starts out sharing; None on the others.
+    pub share: Option<super::share::Share>,
     pub my_id: String,
     pub events: UnboundedSender<VoiceEvent>,
     pub ws: UnboundedSender<WsMessage>,
@@ -186,7 +189,7 @@ pub struct Media {
     stop: Arc<AtomicBool>,
     link: Arc<Link>,
     users: Users,
-    // Audio devices or the screen capture; dropping it stops them.
+    // Audio devices; dropping it stops them. A screen capture belongs to its send loop.
     _devices: Devices,
 }
 
@@ -227,19 +230,11 @@ impl Media {
         let feedback = Feedback::new(&link)?;
 
         let devices: Devices = match link.role {
-            Role::Broadcast(source, options) => {
-                let ScreenFeed { capture, frames, sound, covered } = start_capture(source, options).inspect_err(|_| link.shared.issue(&link.my_id, issues::SCREENSHARE_OS_ERROR, true))?;
-                let (width, height) = go_live_size(options.resolution);
-                let bitrate = video_bitrate(width, height, options.fps);
-                let (l, f, s, fps) = (link.clone(), feedback.clone(), stop.clone(), options.fps);
-                spawn("waffle-golive-send", move || video_send_loop(&l, &f, Feed { frames, covered }, fps, bitrate, &s))?;
-                if let Some(sound) = sound {
-                    let (l, s) = (link.clone(), stop.clone());
-                    spawn("waffle-golive-audio", move || stream_audio_loop(&l, sound, &s))?;
-                }
+            Role::Broadcast => {
+                go_live::start(&link, &feedback, link.share.ok_or("Nothing to share")?, &stop)?;
                 let (l, f, s) = (link.clone(), feedback.clone(), stop.clone());
                 spawn("waffle-golive-rtcp", move || rtcp_loop(&l, &f, &rx_socket, &s))?;
-                capture
+                Box::new(())
             }
             Role::Voice => {
                 let shared = &link.shared;
@@ -494,7 +489,8 @@ fn start_camera(link: &Arc<Link>, feedback: &Arc<Feedback>, id: &str, stop: &Arc
     let (l, f, s) = (link.clone(), feedback.clone(), stop.clone());
     let bitrate = video_bitrate(CAMERA_SIZE.0, CAMERA_SIZE.1, CAMERA_FPS);
     // The loop ends with the connection, or when the held camera's sender moves on (another camera, or off).
-    spawn("waffle-camera-send", move || video_send_loop(&l, &f, Feed { frames, covered: Arc::default() }, CAMERA_FPS, bitrate, &s))?;
+    let feed = Feed { frames, covered: Arc::default(), fps: CAMERA_FPS, bitrate, shares_app: false, _device: Box::new(()) };
+    spawn("waffle-camera-send", move || video_send_loop(&l, &f, feed, &std_mpsc::channel().1, &s))?;
     Ok(())
 }
 
@@ -594,102 +590,49 @@ fn socket_error(link: &Link, e: &std::io::Error) {
 
 type Devices = Box<dyn std::any::Any + Send>;
 
-struct ScreenFeed {
-    capture: Devices,
-    frames: Receiver<Picture>,
-    sound: Option<Receiver<Vec<f32>>>,
+// A video source: its frames, how to encode them, and what keeps the device delivering them.
+struct Feed<T> {
+    frames: Receiver<T>,
+    // What it shows is out of sight; the stream pauses meanwhile.
     covered: Arc<AtomicBool>,
-}
-
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-fn start_capture(source: ShareSource, options: GoLiveOptions) -> Result<ScreenFeed, String> {
-    let (width, height) = go_live_size(options.resolution);
-    let captured = super::capture::start(source, options.fps, width, height, options.audio)?;
-    let sound = options.audio.then_some(captured.audio);
-    Ok(ScreenFeed { capture: Box::new(captured.capture), frames: captured.frames, sound, covered: captured.covered })
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn start_capture(_source: ShareSource, _options: GoLiveOptions) -> Result<ScreenFeed, String> {
-    Err("Screen sharing is only implemented on macOS and Windows".into())
-}
-
-// The stream's sound: always on (not gated by mic mute or voice detection), music-tuned Opus.
-fn stream_audio_loop(link: &Link, sound: Receiver<Vec<f32>>, stop: &AtomicBool) {
-    let mut encoder = match Encoder::new(SAMPLE_RATE, Channels::Stereo, Application::Audio) {
-        Ok(encoder) => encoder,
-        Err(e) => {
-            link.shared.issue(&link.my_id, issues::SOUNDSHARE_FAILED, true);
-            return eprintln!("voice: opus encoder: {e}");
-        }
-    };
-    let _ = encoder.set_bitrate(opus::Bitrate::Bits(STREAM_AUDIO_BITRATE));
-    // Not verified: speaking flag 2 (soundshare) marks this SSRC as stream audio.
-    let op = json!({ "op": 5, "d": { "speaking": 2, "delay": 0, "ssrc": link.ssrc } });
-    let _ = link.ws.unbounded_send(WsMessage::Text(op.to_string()));
-    let mut out = RtpOut { sequence: rand::random(), timestamp: rand::random() };
-    let mut pending: Vec<f32> = Vec::with_capacity(FRAME_LEN * 2);
-    let mut opus_buf = [0u8; 4000];
-    while !stop.load(Ordering::Relaxed) {
-        match sound.recv_timeout(POLL) {
-            Ok(chunk) => pending.extend(chunk),
-            Err(RecvTimeoutError::Timeout) => continue,
-            // The capture's sound ended while the stream goes on (Discord's 1001).
-            Err(RecvTimeoutError::Disconnected) => {
-                if !stop.load(Ordering::Relaxed) {
-                    link.shared.issue(&link.my_id, issues::SOUNDSHARE_FAILED, true);
-                }
-                return;
-            }
-        }
-        while pending.len() >= FRAME_LEN {
-            let frame: Vec<f32> = pending.drain(..FRAME_LEN).collect();
-            let Ok(n) = encoder.encode_float(&frame, &mut opus_buf) else { continue };
-            if let Some(packet) = seal(link, &mut out, &opus_buf[..n]) {
-                let _ = link.socket.send(&packet);
-            }
-        }
-    }
+    fps: u32,
+    bitrate: u32,
+    // Sharing an app or a window, Discord pauses the stream while it can't be seen, and when its
+    // capture ends.
+    shares_app: bool,
+    _device: Devices,
 }
 
 // Encodes frames as they come (camera or screen) and sends them on our video SSRC, through the
-// responder so viewers' NACKs can be answered. Ends when `stop` is set or the frame source is dropped.
-// A video source's frames, and whether what it shows is out of sight (the stream pauses meanwhile).
-struct Feed<T> {
-    frames: Receiver<T>,
-    covered: Arc<AtomicBool>,
-}
-
-fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, feed: Feed<T>, fps: u32, bitrate: u32, stop: &AtomicBool) {
-    let Feed { frames, covered } = feed;
-    let content = if matches!(link.role, Role::Broadcast(..)) { video::Content::Screen } else { video::Content::Camera };
-    let mut encoder = match VideoEncoder::new(fps, bitrate, content) {
+// responder so viewers' NACKs can be answered. A feed from `changes` takes over in the same RTP stream.
+// Ends when `stop` is set or the camera is dropped.
+fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut feed: Feed<T>, changes: &Receiver<Feed<T>>, stop: &AtomicBool) {
+    let content = if link.role == Role::Broadcast { video::Content::Screen } else { video::Content::Camera };
+    let mut encoder = match VideoEncoder::new(feed.fps, feed.bitrate, content) {
         Ok(encoder) => encoder,
         Err(e) => return eprintln!("voice: h264 encoder: {e}"),
     };
     let writer = feedback.send_video(link);
     let mut payloader = H264Payloader::default();
     let started = Instant::now();
+    let mut fed = started;
     let mut sequence: u16 = rand::random();
     // Discord's viewers flag a stream under half its frame rate (error 2002, "stream-view-low-fps"),
     // so a still screen repeats its last frame at the full rate, as Discord's own capturer does; an
     // unchanged frame encodes to a few bytes.
-    let mut interval = Duration::from_secs_f64(1.0 / f64::from(fps.max(1)));
+    let mut interval = frame_interval(feed.fps);
     let mut spoke = Instant::now();
     let mut rung = super::ladder::rung(100);
     let mut last: Option<Picture> = None;
     let mut due = Instant::now() + interval;
     // Discord's checks on what we send: frames encoded per second against its line (2005 for a stream,
     // 2013 under 10 for a camera), and a source that never delivers a first frame (2011).
-    let streaming = matches!(link.role, Role::Broadcast(..));
-    let (low_code, low_line) = if streaming { (issues::STREAM_SEND_LOW_FPS, issues::low_fps_line(fps)) } else { (issues::CAMERA_SEND_LOW_FPS, 10.) };
+    let streaming = link.role == Role::Broadcast;
+    let (low_code, mut low_line) = if streaming { (issues::STREAM_SEND_LOW_FPS, issues::low_fps_line(feed.fps)) } else { (issues::CAMERA_SEND_LOW_FPS, 10.) };
     let mut rate = issues::RateMeter::new(Instant::now());
     // A camera's issues are told under "camera:{id}", apart from the stream's.
     let who = if streaming { link.my_id.clone() } else { format!("camera:{}", link.my_id) };
     let raise = |code, on| link.shared.issue(&who, code, on);
-    // Sharing an app or a window, Discord pauses the stream while it can't be seen, and when its
-    // capture ends; a whole screen's capture ending ends the stream.
-    let shares_app = matches!(link.role, Role::Broadcast(ShareSource::App(_) | ShareSource::Window(_), _));
     let paused = std::cell::Cell::new(false);
     let pause = |on: bool| {
         if paused.replace(on) != on {
@@ -699,9 +642,26 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, feed
         }
     };
     let mut last_keyframe: Option<Instant> = None;
-    let mut pacer = super::pacer::Pacer::new(bitrate);
-    let mut adapt = super::rate::AdaptiveRate::new(bitrate);
+    let mut pacer = super::pacer::Pacer::new(feed.bitrate);
+    let mut adapt = super::rate::AdaptiveRate::new(feed.bitrate);
     while !stop.load(Ordering::Relaxed) {
+        if let Some(next) = changes.try_iter().last() {
+            match VideoEncoder::new(next.fps, next.bitrate, content) {
+                Ok(rebuilt) => encoder = rebuilt,
+                Err(e) => {
+                    eprintln!("voice: h264 encoder: {e}");
+                    encoder.set_bitrate(next.bitrate);
+                }
+            }
+            (pacer, adapt) = (super::pacer::Pacer::new(next.bitrate), super::rate::AdaptiveRate::new(next.bitrate));
+            (interval, low_line) = (frame_interval(next.fps), issues::low_fps_line(next.fps));
+            (fed, last, last_keyframe) = (Instant::now(), None, None);
+            (due, rate) = (fed + interval, issues::RateMeter::new(fed));
+            link.keyframe.store(true, Ordering::Relaxed);
+            raise(issues::SCREENSHARE_OS_ERROR, false);
+            // Drops the old capture.
+            feed = next;
+        }
         // Every viewer's request forces one, and each is the largest frame there is: answering them
         // all would flood the link and lose more packets, which brings more requests.
         let every = link.keyframe_every.load(Ordering::Relaxed);
@@ -711,9 +671,9 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, feed
         let keyframe_due = link.keyframe.load(Ordering::Relaxed) && last_keyframe.is_none_or(|at| at.elapsed() >= KEYFRAME_MIN_GAP);
         // ScreenCaptureKit only delivers frames when the screen changes; repeating the last one
         // keeps the stream alive and lets keyframe requests be answered on a still screen.
-        let frame = match frames.recv_timeout(due.saturating_duration_since(Instant::now())).map(Into::into) {
+        let frame = match feed.frames.recv_timeout(due.saturating_duration_since(Instant::now())).map(Into::into) {
             // Our own Go Live comes back to the UI as its self-view, as the camera's does.
-            Ok(frame) if matches!(link.role, Role::Broadcast(..)) => {
+            Ok(frame) if streaming => {
                 pause(false);
                 if let Some(preview) = frame.preview() {
                     link.shared.publish_frame(&link.my_id, VideoSource::GoLive, preview);
@@ -721,7 +681,7 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, feed
                 frame
             }
             Ok(frame) => frame,
-            Err(RecvTimeoutError::Timeout) if shares_app && covered.load(Ordering::Relaxed) => {
+            Err(RecvTimeoutError::Timeout) if feed.shares_app && feed.covered.load(Ordering::Relaxed) => {
                 pause(true);
                 due = Instant::now() + interval;
                 continue;
@@ -729,25 +689,22 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, feed
             Err(RecvTimeoutError::Timeout) => match &last {
                 Some(frame) => frame.clone(),
                 None => {
-                    raise(issues::SENDER_READY_TIMEOUT, started.elapsed() >= issues::READY_TIMEOUT);
+                    raise(issues::SENDER_READY_TIMEOUT, fed.elapsed() >= issues::READY_TIMEOUT);
                     due = Instant::now() + interval;
                     continue;
                 }
             },
-            Err(RecvTimeoutError::Disconnected) if shares_app => {
-                pause(true);
-                while !stop.load(Ordering::Relaxed) {
-                    thread::sleep(POLL);
+            // The capture ended under a stream that goes on, until another source is picked. A whole
+            // screen's only ends when the OS stops it (Discord's 3004).
+            Err(RecvTimeoutError::Disconnected) if streaming => {
+                match feed.shares_app {
+                    true => pause(true),
+                    false => raise(issues::SCREENSHARE_OS_ERROR, true),
                 }
-                return clear_send_issues(link, &who, low_code);
+                thread::sleep(POLL);
+                continue;
             }
-            // The capture ended under a stream that goes on: the OS stopped it (Discord's 3004).
-            Err(RecvTimeoutError::Disconnected) => {
-                if streaming && !stop.load(Ordering::Relaxed) {
-                    raise(issues::SCREENSHARE_OS_ERROR, true);
-                }
-                return clear_send_issues(link, &who, low_code);
-            }
+            Err(RecvTimeoutError::Disconnected) => return clear_send_issues(link, &who, low_code),
         };
         if last.is_none() {
             raise(issues::SENDER_READY_TIMEOUT, false);
@@ -763,7 +720,7 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, feed
             true => frame,
             false => {
                 let want = link.sink_want.load(Ordering::Relaxed);
-                if want != rung.want && let Ok(rebuilt) = VideoEncoder::new(fps, super::ladder::rung(want).bitrate(), content) {
+                if want != rung.want && let Ok(rebuilt) = VideoEncoder::new(feed.fps, super::ladder::rung(want).bitrate(), content) {
                     (rung, encoder) = (super::ladder::rung(want), rebuilt);
                     pacer = super::pacer::Pacer::new(rung.bitrate());
                     adapt = super::rate::AdaptiveRate::new(rung.bitrate());
@@ -772,7 +729,7 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, feed
                     spoke = Instant::now();
                 }
                 let quiet = link.shared.muted.load(Ordering::Relaxed) || spoke.elapsed() >= CAMERA_QUIET_AFTER;
-                interval = Duration::from_secs_f64(1.0 / f64::from(if quiet { rung.quiet_fps.min(fps) } else { fps }.max(1)));
+                interval = frame_interval(if quiet { rung.quiet_fps.min(feed.fps) } else { feed.fps });
                 if want == 0 {
                     due = Instant::now() + interval;
                     continue;
@@ -808,6 +765,10 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, feed
         }
     }
     clear_send_issues(link, &who, low_code);
+}
+
+fn frame_interval(fps: u32) -> Duration {
+    Duration::from_secs_f64(1.0 / f64::from(fps.max(1)))
 }
 
 // What a send loop raised goes with it.

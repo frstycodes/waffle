@@ -164,6 +164,14 @@ pub struct SharePicker {
 pub(crate) struct ShareFace {
     pub(crate) label: String,
     pub(crate) icon: Option<Arc<RenderImage>>,
+    // What the running stream showed until this was picked, for when this can't be captured.
+    pub(crate) before: Option<(ShareSource, Box<ShareFace>)>,
+}
+
+impl ShareFace {
+    pub(crate) fn into_icons(self) -> impl Iterator<Item = Arc<RenderImage>> {
+        [self.icon, self.before.and_then(|(_, face)| face.icon)].into_iter().flatten()
+    }
 }
 
 impl SharePicker {
@@ -258,6 +266,37 @@ impl Waffle {
         let icon = picker.icon(source)?;
         picker.icons.retain(|(_, image)| !Arc::ptr_eq(image, &icon));
         Some(icon)
+    }
+
+    // Another window or screen in the running stream, which its viewers stay in.
+    pub(crate) fn change_share_source(&mut self, source: ShareSource, face: Option<ShareFace>, cx: &mut Context<Self>) {
+        let options = self.stream_options();
+        let Some(call) = &mut self.call else { return };
+        call.session.change_share(source, options);
+        let from = call.share_source.replace(source);
+        let mut old = call.share_face.take();
+        for icon in old.as_mut().and_then(|old| old.before.take()).into_iter().flat_map(|(_, face)| face.into_icons()) {
+            cx.drop_image(icon, None);
+        }
+        call.share_face = face.map(|face| ShareFace { before: from.zip(old.map(Box::new)), ..face });
+        self.upload_stream_previews(source, cx);
+    }
+
+    // What was picked couldn't be captured: the stream still shows `source`.
+    pub(crate) fn keep_share_source(&mut self, source: ShareSource, error: String, cx: &mut Context<Self>) {
+        self.voice_error = Some(error.into());
+        if let Some(call) = self.call.as_mut().filter(|c| c.sharing.is_some() && c.share_source != Some(source)) {
+            call.share_source = Some(source);
+            if let Some(mut failed) = call.share_face.take() {
+                call.share_face = failed.before.take_if(|(from, _)| *from == source).map(|(_, face)| *face);
+                for icon in failed.into_icons() {
+                    cx.drop_image(icon, None);
+                }
+            }
+            self.upload_stream_previews(source, cx);
+        }
+        // lint-allow(global-notify): the error and what our Go Live shows are drawn in the dock and the call stage, outside the columns
+        cx.notify();
     }
 
     pub(crate) fn close_share_picker(&mut self, cx: &mut Context<Self>) -> bool {

@@ -151,7 +151,7 @@ pub fn handle_rtcp(link: &Link, feedback: &Feedback, packet: &[u8]) {
             && let Some(loss) = reported_loss(reports, link.video_ssrc)
         {
             link.video_loss.record(loss);
-            if matches!(link.role, Role::Broadcast(..)) {
+            if link.role == Role::Broadcast {
                 link.shared.issue(&link.my_id, issues::STREAM_SEND_HIGH_PACKET_LOSS, loss > issues::LOSS_LINE);
             }
         }

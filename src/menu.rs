@@ -53,6 +53,8 @@ const LABEL: f32 = 26.;
 // Rows sit 1px apart.
 const GAP: f32 = 1.;
 const LEAD: f32 = 18.;
+// A radio button in a row, the checkbox's size.
+const MENU_RADIO: f32 = 18.;
 // Submenus open on hover after a short intent delay, then fade in on the pop duration.
 const SUB_DELAY: Duration = Duration::from_millis(80);
 
@@ -92,6 +94,9 @@ enum Mark {
     Check(bool),
     // One of a group: the chosen row takes a fill a step above hover, no dot.
     Radio(bool),
+    // One of a group, with its radio button: for a card holding several groups, whose filled rows would
+    // read as one multiple choice.
+    RadioButton(bool),
 }
 
 #[derive(Clone)]
@@ -165,6 +170,11 @@ impl Item {
 
     pub fn radio(mut self, on: bool) -> Self {
         self.mark = Some(Mark::Radio(on));
+        self
+    }
+
+    pub fn radio_button(mut self, on: bool) -> Self {
+        self.mark = Some(Mark::RadioButton(on));
         self
     }
 
@@ -658,6 +668,7 @@ pub(crate) fn menu_item_row(id: SharedString, item: &Item, sub_open: bool, lead_
         .when_some(item.mark, |d, mark| match mark {
             Mark::Check(on) => d.child(ui::Checkbox::mark(if on { ui::Check::On } else { ui::Check::Off }).size(ui::ICON_LG)),
             Mark::Radio(_) => d,
+            Mark::RadioButton(on) => d.child(ui::RadioGroupItem::mark(on).scoped(MENU_RADIO, palette::line_strong(cx))),
         })
         .when(has_sub, |d| d.child(div().text_color(palette::faint(cx)).child(Icon::new(Glyph::ChevronRight).size(ui::ICON_SM))))
 }

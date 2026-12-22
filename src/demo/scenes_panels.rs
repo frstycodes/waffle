@@ -18,6 +18,11 @@ pub(super) fn panel_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window
             let target = Some(crate::message_menu::MenuTarget::Image(avatar_url("3", None)));
             waffle.open_message_menu_on(message, target, demo_at(700., 120.), cx);
         }
+        // Our Go Live's menu with its quality choices open.
+        "stream-menu" => {
+            waffle.open_stream_menu(demo_at(300., 300.), cx);
+            waffle.open_submenu_named("Stream Quality", cx);
+        }
         "text-box-menu" => waffle.open_text_box_menu(demo_at(600., 700.), cx),
         // Wren mentions you in #media three seconds in: a real desktop notification, which opens #media when clicked.
         "desktop-notification" => {

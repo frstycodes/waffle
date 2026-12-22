@@ -44,6 +44,9 @@ mod reports;
 mod nack;
 mod playout;
 mod held_camera;
+mod share;
+#[cfg(target_os = "windows")]
+pub mod shell_image;
 mod rtp;
 mod vad;
 mod video;
@@ -82,8 +85,6 @@ const PRIORITY_SPEAKING: u64 = 4;
 // Every voice state in every guild passes through: a receiver more than this far behind misses
 // dispatches, and a missed STREAM_DELETE leaves a stream we watch frozen on its last frame.
 const DISPATCH_BACKLOG: usize = 1024;
-// How long a stopped stream waits for Discord to confirm its delete before a replacement starts anyway.
-const DELETE_TIMEOUT: Duration = Duration::from_secs(3);
 const STATS_EVERY: Duration = Duration::from_secs(2);
 // How often a new connection looks for its first ping, so the stats show as soon as there is one.
 const FIRST_PING_CHECK: Duration = Duration::from_millis(100);
@@ -114,6 +115,8 @@ pub enum VoiceEvent {
     // Discord created a stream we asked for (STREAM_CREATE and its server): a watch no longer times out, and
     // our own Go Live may notify friends.
     StreamCreated { user_id: String },
+    // Our Go Live couldn't change to what was asked, and still shows `source`.
+    ShareKept { source: ShareSource, error: String },
     // A watched Go Live's media connection is up (Discord's RTC_CONNECTED for the stream).
     StreamConnected { user_id: String },
     // `reason` is STREAM_DELETE's (`STREAM_DELETE_*` below), "Stopped" when we ended it, or the
@@ -244,20 +247,20 @@ enum Role {
     Voice,
     // Someone else's Go Live: their screen and its audio in.
     Watch,
-    // Our Go Live: our screen (or one app / window) out.
-    Broadcast(ShareSource, GoLiveOptions),
+    // Our Go Live: `Shared::share` out.
+    Broadcast,
 }
 
 impl Role {
     fn video_source(self) -> VideoSource {
         match self {
             Role::Voice => VideoSource::Camera,
-            Role::Watch | Role::Broadcast(..) => VideoSource::GoLive,
+            Role::Watch | Role::Broadcast => VideoSource::GoLive,
         }
     }
 
     fn broadcasts(self) -> bool {
-        matches!(self, Role::Broadcast(..))
+        self == Role::Broadcast
     }
 }
 
@@ -329,7 +332,9 @@ pub fn thumbnail(source: ShareSource, max_width: u32) -> Result<VideoFrame, Stri
 pub fn app_icon(pid: i32, size: u32) -> Option<VideoFrame> {
     #[cfg(target_os = "macos")]
     return capture::app_icon(pid, size);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    return shell_image::app_icon(pid, size);
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = (pid, size);
         None
@@ -404,18 +409,15 @@ impl StreamWatch {
 // Our Go Live; dropping it ends the stream.
 pub struct GoLive {
     stop: oneshot::Sender<()>,
-    // Fires once Discord has deleted this stream, so a replacement under the same key can start.
-    gone: oneshot::Receiver<()>,
 }
 
 impl GoLive {
     // A stream with nothing behind it, for the demo scenes.
     pub fn demo() -> Self {
-        let ((stop, _), (_, gone)) = (oneshot::channel(), oneshot::channel());
-        Self { stop, gone }
+        Self { stop: oneshot::channel().0 }
     }
 
-    // As `StreamWatch::ended`: a restarted stream's predecessor ends after it began.
+    // As `StreamWatch::ended`: a stopped stream's end can arrive after the next one began.
     pub fn ended(&self) -> bool {
         self.stop.is_canceled()
     }
@@ -459,6 +461,8 @@ struct Shared {
     camera_feed: Mutex<Option<held_camera::HeldCamera>>,
     // The camera the user wants on (None = off); the voice connection follows it.
     camera: Mutex<Option<String>>,
+    // What our Go Live shares; its connection follows changes.
+    share: Mutex<Option<share::Share>>,
     attenuation: Mutex<Attenuation>,
     qos: bool,
     // Who is speaking right now, for attenuation.
@@ -656,6 +660,7 @@ pub fn join(
         stream_volume: Mutex::new(HashMap::new()),
         camera_feed: Mutex::default(),
         camera: Mutex::new(None),
+        share: Mutex::default(),
         attenuation: Mutex::new(settings.attenuation),
         qos: settings.qos,
         self_speaking: AtomicBool::new(false),
@@ -798,8 +803,7 @@ impl VoiceSession {
     // Watch `streamer_id`'s Go Live. Frames arrive as `StreamFrame { source: GoLive, .. }` on this
     // session's event stream, and `StreamEnded` when it stops. Needs `Connected` first.
     pub fn watch_stream(&self, streamer_id: &str) -> Result<StreamWatch, String> {
-        let (stop, _) = self.start_stream(streamer_id, Role::Watch, None)?;
-        Ok(StreamWatch { stop })
+        Ok(StreamWatch { stop: self.start_stream(streamer_id, Role::Watch)? })
     }
 
     // The frame a `StreamFrame` announced; None if it was already taken.
@@ -811,31 +815,27 @@ impl VoiceSession {
     #[allow(dead_code, reason = "examples/voice_join.rs drives it; the app doesn't yet")]
     pub fn go_live(&self) -> Result<GoLive, String> {
         let main = screens()?.first().map(|s| s.id).ok_or("No display to share")?;
-        self.go_live_with_options(ShareSource::Screen(main), GoLiveOptions::default(), None)
+        self.go_live_with_options(ShareSource::Screen(main), GoLiveOptions::default())
     }
 
     // Share one app or window, with only its audio; see `shareable_windows` for the choices.
     #[allow(dead_code, reason = "examples/voice_join.rs drives it; the app doesn't yet")]
     pub fn go_live_with(&self, source: ShareSource) -> Result<GoLive, String> {
-        self.go_live_with_options(source, GoLiveOptions::default(), None)
+        self.go_live_with_options(source, GoLiveOptions::default())
     }
 
-    // Our streams share one key, so a stream that `replaces` another (new quality, another window) waits
-    // for Discord to delete the old one; otherwise that delete ends the new stream too.
-    pub fn go_live_with_options(&self, source: ShareSource, options: GoLiveOptions, replaces: Option<GoLive>) -> Result<GoLive, String> {
-        let after = replaces.map(|old| old.gone);
-        let (stop, gone) = self.start_stream(&self.shared.user_id, Role::Broadcast(source, options), after)?;
-        Ok(GoLive { stop, gone })
+    // Starts our Go Live; `change_share` changes what a running one shows.
+    pub fn go_live_with_options(&self, source: ShareSource, options: GoLiveOptions) -> Result<GoLive, String> {
+        self.change_share(source, options);
+        Ok(GoLive { stop: self.start_stream(&self.shared.user_id, Role::Broadcast)? })
     }
 
-    fn start_stream(&self, streamer_id: &str, role: Role, after: Option<oneshot::Receiver<()>>) -> Result<(oneshot::Sender<()>, oneshot::Receiver<()>), String> {
+    fn start_stream(&self, streamer_id: &str, role: Role) -> Result<oneshot::Sender<()>, String> {
         let session_id = self.shared.session_id.lock().ok().and_then(|id| id.clone()).ok_or("Not connected to voice yet")?;
         let key = self.shared.stream_key(streamer_id);
         let (stop_tx, stop_rx) = oneshot::channel();
-        let (gone_tx, gone_rx) = oneshot::channel();
-        let ends = StreamEnds { stop: stop_rx, after, gone: gone_tx };
-        crate::discord::runtime().spawn(stream(self.shared.clone(), role, streamer_id.to_owned(), key, session_id, ends));
-        Ok((stop_tx, gone_rx))
+        crate::discord::runtime().spawn(stream(self.shared.clone(), role, streamer_id.to_owned(), key, session_id, stop_rx));
+        Ok(stop_tx)
     }
 
     #[allow(dead_code, reason = "examples/voice_join.rs drives it; the app doesn't yet")]
@@ -922,20 +922,6 @@ pub fn mic_test(device: Option<String>, settings: &VoiceSettings) -> Result<(Mic
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_stopped_stream_is_gone_on_its_own_delete_only() {
-        use super::{Value, broadcast, deleted};
-        use serde_json::json;
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
-        let (tx, mut rx) = broadcast::channel::<(String, Value)>(8);
-        let waits = |rx: &mut broadcast::Receiver<(String, Value)>| runtime.block_on(async { tokio::time::timeout(std::time::Duration::from_millis(50), deleted("k", rx)).await }).is_ok();
-        tx.send(("STREAM_DELETE".into(), json!({ "stream_key": "other" }))).unwrap();
-        tx.send(("STREAM_CREATE".into(), json!({ "stream_key": "k" }))).unwrap();
-        assert!(!waits(&mut rx), "another stream's delete or our create isn't the delete");
-        tx.send(("STREAM_DELETE".into(), json!({ "stream_key": "k" }))).unwrap();
-        assert!(waits(&mut rx));
-    }
-
     use super::*;
 
     #[test]
@@ -976,7 +962,7 @@ mod tests {
         assert_eq!(told, [true, false]);
     }
 
-    fn shared() -> (Shared, mpsc::UnboundedReceiver<VoiceEvent>) {
+    pub(super) fn shared() -> (Shared, mpsc::UnboundedReceiver<VoiceEvent>) {
         let (gateway, _out) = GatewayHandle::new();
         let (events, rx) = mpsc::unbounded();
         let shared = Shared {
@@ -1005,6 +991,7 @@ mod tests {
             stream_volume: Mutex::new(HashMap::new()),
             camera_feed: Mutex::default(),
         camera: Mutex::new(None),
+        share: Mutex::default(),
             attenuation: Mutex::new(Attenuation { strength: 40, ..Attenuation::default() }),
             qos: false,
             self_speaking: AtomicBool::new(false),
