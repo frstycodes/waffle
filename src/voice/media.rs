@@ -244,11 +244,17 @@ impl Media {
                 }
                 let (engine, pcm) = super::audio::start(shared.audio.clone(), shared.mixer.clone(), true)?;
                 let (l, s) = (link.clone(), stop.clone());
-                spawn("waffle-voice-send", move || send_loop(&l, pcm, &s))?;
+                spawn("waffle-voice-send", move || {
+                    send_loop(&l, pcm, &s);
+                    l.shared.self_speaking.store(false, Ordering::Relaxed);
+                    let _ = l.events.unbounded_send(VoiceEvent::Speaking { user_id: l.my_id.clone(), speaking: false });
+                })?;
                 let (l, f, s) = (link.clone(), feedback.clone(), stop.clone());
                 spawn("waffle-camera-control", move || camera_loop(&l, &f, &s))?;
                 let (l, f, s, u) = (link.clone(), feedback, stop.clone(), users.clone());
-                spawn("waffle-voice-recv", move || recv_loop(&l, &f, &rx_socket, &s, &u))?;
+                spawn("waffle-voice-recv", move || {
+                    recv_loop(&l, &f, &rx_socket, &s, &u);
+                })?;
                 Box::new(engine)
             }
             // Plays through the voice connection's mixer and speakers, so echo cancellation
@@ -312,7 +318,12 @@ fn send_loop(link: &Link, pcm: Receiver<Vec<f32>>, stop: &AtomicBool) {
     while !stop.load(Ordering::Relaxed) {
         match pcm.recv_timeout(POLL) {
             Ok(chunk) => pending.extend(chunk),
-            Err(RecvTimeoutError::Timeout) => continue,
+            // A microphone that went away delivers nothing at all.
+            Err(RecvTimeoutError::Timeout) => {
+                let detected = (0..POLL.as_millis() / 20).fold(None, |_, _| watch.update(super::audio::SILENCE_DB));
+                link.shared.note_input(detected);
+                continue;
+            }
             Err(RecvTimeoutError::Disconnected) => return,
         }
         while pending.len() >= FRAME_LEN {
@@ -322,7 +333,7 @@ fn send_loop(link: &Link, pcm: Receiver<Vec<f32>>, stop: &AtomicBool) {
             let may_transmit = link.shared.may_transmit();
             let mic = audio.process_mic(&mut frame, if may_transmit { MicUse::Sending } else { MicUse::Watching });
             let detected = watch.update(mic.raw_db);
-            link.shared.input_detected.store(detected.map_or(0, |d| if d { 1 } else { 2 }), Ordering::Relaxed);
+            link.shared.note_input(detected);
             let held = link.shared.talk_key_held.load(Ordering::Relaxed);
             let open = gate.update(link.shared.input_mode().held_for(audio.processor.latency()), audio.processor.gain(), &mic.blocks, held);
             frames = frames.wrapping_add(1);
@@ -572,6 +583,13 @@ fn recv_loop(link: &Arc<Link>, feedback: &Arc<Feedback>, socket: &UdpSocket, sto
         });
         if speaking_events {
             link.shared.others_speaking.store(!heard.is_empty(), Ordering::Relaxed);
+        }
+    }
+    // Nobody is heard on a connection that ended; the next one says who is.
+    if speaking_events {
+        link.shared.others_speaking.store(false, Ordering::Relaxed);
+        for user_id in heard.into_keys() {
+            let _ = link.events.unbounded_send(VoiceEvent::Speaking { user_id, speaking: false });
         }
     }
     // Left in the mixer, a track would be decoded forever, and watching the same stream again

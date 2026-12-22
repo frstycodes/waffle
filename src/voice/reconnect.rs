@@ -117,6 +117,17 @@ fn route() -> Option<std::net::IpAddr> {
     via("0.0.0.0:0", "1.1.1.1:53").or_else(|| via("[::]:0", "[2606:4700:4700::1111]:53"))
 }
 
+// The local and remote ends of a connection's media socket.
+pub(super) type Ends = (std::net::SocketAddr, std::net::SocketAddr);
+
+// Whether the OS now reaches the voice server from another local address. The media socket keeps the one it
+// connected from, so a session resumed from elsewhere would carry no audio either way.
+pub(super) fn moved(ends: Option<Ends>) -> bool {
+    let Some((local, remote)) = ends else { return false };
+    let now = std::net::UdpSocket::bind("0.0.0.0:0").and_then(|s| s.connect(remote).and_then(|()| s.local_addr()));
+    now.is_ok_and(|now| now.ip() != local.ip())
+}
+
 fn slept(mono: Duration, wall: Duration) -> bool {
     wall > mono + SLEPT_PAST
 }

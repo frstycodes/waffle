@@ -5,7 +5,7 @@ use std::{
     collections::{HashMap, VecDeque},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         mpsc,
     },
     thread,
@@ -13,7 +13,7 @@ use std::{
 };
 
 use cpal::{
-    SampleFormat, Stream, StreamConfig, SupportedStreamConfig,
+    ErrorKind, SampleFormat, Stream, StreamConfig, SupportedStreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 
@@ -34,6 +34,8 @@ pub const FRAME_LEN: usize = FRAME_SAMPLES * 2;
 const MAX_QUEUE: usize = FRAME_LEN * 10;
 // How often the audio thread checks for a device change.
 const DEVICE_POLL: Duration = Duration::from_millis(200);
+// How often a stream that died or couldn't open is tried again, and a better device looked for.
+const DEVICE_RETRY: Duration = Duration::from_secs(1);
 pub const MAX_VOLUME: f32 = 2.0;
 // Discord's per-user slider goes to 400%; the global input and output sliders stop at MAX_VOLUME.
 pub const MAX_USER_VOLUME: f32 = 4.0;
@@ -256,7 +258,7 @@ impl Track {
 }
 
 // Keeps the cpal streams on their own thread (cpal streams are not Send on every host) and
-// reopens a stream when its chosen device changes. Dropping it stops audio.
+// reopens a stream when its chosen device changes or its device goes away. Dropping it stops audio.
 pub struct Engine {
     stop: mpsc::Sender<()>,
 }
@@ -281,9 +283,80 @@ pub fn start(settings: Arc<AudioSettings>, mixer: Arc<Mixer>, capture: bool) -> 
     Ok((Engine { stop }, pcm_rx))
 }
 
-// A stream and the device choice it was opened for (None stream = opening failed; not retried
-// until the choice changes).
-type Open = Option<(Option<String>, Option<Stream>)>;
+// One direction's stream, kept open on the device it should be on.
+struct Line {
+    input: bool,
+    want: Option<String>,
+    // The device it was opened on, which is the default one when the chosen one is missing.
+    on: Option<String>,
+    stream: Option<Stream>,
+    // Set by the stream's error callback once it can't go on.
+    broken: Arc<AtomicBool>,
+    checked: Instant,
+    // A failure is logged once, not on every retry.
+    failing: bool,
+}
+
+type Opened = Result<(Stream, Option<String>), String>;
+
+impl Line {
+    fn open(input: bool, want: Option<String>, open: &impl Fn(Option<&str>, Arc<AtomicBool>) -> Opened) -> Result<Self, String> {
+        let broken = Arc::new(AtomicBool::new(false));
+        let (stream, on) = open(want.as_deref(), broken.clone())?;
+        Ok(Self { input, want, on, stream: Some(stream), broken, checked: Instant::now(), failing: false })
+    }
+
+    fn keep(&mut self, want: Option<String>, open: &impl Fn(Option<&str>, Arc<AtomicBool>) -> Opened) {
+        if self.want == want {
+            if self.checked.elapsed() < DEVICE_RETRY {
+                return;
+            }
+            self.checked = Instant::now();
+            let dead = self.stream.is_none() || self.broken.load(Ordering::Relaxed);
+            if !dead && !self.misplaced() {
+                return;
+            }
+        }
+        // Closed before the new one opens: the old one may hold the device.
+        self.stream = None;
+        match Self::open(self.input, want.clone(), open) {
+            Ok(line) => *self = line,
+            Err(e) => {
+                if !std::mem::replace(&mut self.failing, true) || self.want != want {
+                    eprintln!("voice: opening the {} failed: {e}", if self.input { "microphone" } else { "speaker" });
+                }
+                (self.want, self.checked) = (want, Instant::now());
+            }
+        }
+    }
+
+    // Whether it runs on a stand-in for the chosen device that is back, or a default that has moved.
+    fn misplaced(&self) -> bool {
+        match &self.want {
+            Some(want) => self.on.as_ref() != Some(want) && device_id(find_device(self.input, Some(want))).as_ref() == Some(want),
+            // macOS moves a default output by itself and cpal reports a moved default on Windows; a
+            // microphone on macOS stays where it was opened.
+            None => cfg!(target_os = "macos") && self.input && device_id(default_device(&cpal::default_host(), true)).is_some_and(|now| Some(now) != self.on),
+        }
+    }
+}
+
+fn device_id(device: Option<cpal::Device>) -> Option<String> {
+    device.and_then(|d| d.id().ok()).map(|id| id.to_string())
+}
+
+// Whether a stream reporting this has stopped and must be opened again, as cpal describes its errors.
+fn is_fatal(kind: ErrorKind) -> bool {
+    !matches!(kind, ErrorKind::DeviceChanged | ErrorKind::Xrun | ErrorKind::RealtimeDenied)
+}
+
+fn on_error(what: &'static str, broken: Arc<AtomicBool>) -> impl FnMut(cpal::Error) + Send + 'static {
+    move |e| {
+        if is_fatal(e.kind()) && !broken.swap(true, Ordering::Relaxed) {
+            eprintln!("voice: {what} stream stopped: {e}");
+        }
+    }
+}
 
 fn run_engine(
     settings: &Arc<AudioSettings>,
@@ -292,53 +365,30 @@ fn run_engine(
     ready: &mpsc::Sender<Result<(), String>>,
     stop: &mpsc::Receiver<()>,
 ) {
-    let (mut output, mut input): (Open, Open) = (None, None);
-    let mut first = true;
-    loop {
-        let want = settings.output_device.lock().map(|d| d.clone()).unwrap_or_default();
-        if output.as_ref().is_none_or(|(id, _)| *id != want) {
-            output = Some((want.clone(), reopen(first, ready, open_output(settings.clone(), mixer.clone(), want.as_deref()))));
-            if first && output.as_ref().is_some_and(|(_, s)| s.is_none()) {
-                return;
-            }
-        }
-        if let Some(pcm_tx) = &pcm_tx {
-            let want = settings.input_device.lock().map(|d| d.clone()).unwrap_or_default();
-            if input.as_ref().is_none_or(|(id, _)| *id != want) {
-                input = Some((want.clone(), reopen(first, ready, open_input(pcm_tx.clone(), want.as_deref()))));
-                if first && input.as_ref().is_some_and(|(_, s)| s.is_none()) {
-                    return;
-                }
-            }
-        }
-        if first {
-            let _ = ready.send(Ok(()));
-            first = false;
-        }
-        match stop.recv_timeout(DEVICE_POLL) {
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            _ => return,
-        }
-    }
-}
-
-// The first open reports failure to the caller; later ones (a device switch) only log, so a
-// bad choice doesn't end the call.
-fn reopen(first: bool, ready: &mpsc::Sender<Result<(), String>>, opened: Result<Stream, String>) -> Option<Stream> {
-    match opened {
-        Ok(stream) => Some(stream),
-        Err(e) if first => {
-            let _ = ready.send(Err(e));
-            None
-        }
+    let choice = |device: &Mutex<Option<String>>| device.lock().map(|d| d.clone()).unwrap_or_default();
+    let speaker = |id: Option<&str>, broken| open_output(settings.clone(), mixer.clone(), id, broken);
+    let microphone = pcm_tx.map(|tx| move |id: Option<&str>, broken| open_input(tx.clone(), id, broken));
+    // The first open reports failure to the caller; later ones only log, so a bad choice or a lost
+    // device doesn't end the call.
+    let opened = Line::open(false, choice(&settings.output_device), &speaker)
+        .and_then(|output| Ok((output, microphone.as_ref().map(|open| Line::open(true, choice(&settings.input_device), open)).transpose()?)));
+    let (mut output, mut input) = match opened {
+        Ok(lines) => lines,
         Err(e) => {
-            eprintln!("voice: switching audio device failed: {e}");
-            None
+            let _ = ready.send(Err(e));
+            return;
+        }
+    };
+    let _ = ready.send(Ok(()));
+    while stop.recv_timeout(DEVICE_POLL) == Err(mpsc::RecvTimeoutError::Timeout) {
+        output.keep(choice(&settings.output_device), &speaker);
+        if let (Some(input), Some(open)) = (&mut input, &microphone) {
+            input.keep(choice(&settings.input_device), open);
         }
     }
 }
 
-fn open_output(settings: Arc<AudioSettings>, mixer: Arc<Mixer>, id: Option<&str>) -> Result<Stream, String> {
+fn open_output(settings: Arc<AudioSettings>, mixer: Arc<Mixer>, id: Option<&str>, broken: Arc<AtomicBool>) -> Opened {
     let output = find_device(false, id).ok_or("No speaker found")?;
     let config = pick_config(output.supported_output_configs().map_err(|e| e.to_string())?, output.default_output_config().ok())?;
     let mut playback = Playback::new(config.sample_rate, config.channels as usize);
@@ -346,12 +396,12 @@ fn open_output(settings: Arc<AudioSettings>, mixer: Arc<Mixer>, id: Option<&str>
         .build_output_stream(
             config,
             move |data: &mut [f32], _: &_| playback.fill(&settings, &mixer, data),
-            |e| eprintln!("voice: output stream error: {e}"),
+            on_error("output", broken),
             None,
         )
         .map_err(|e| e.to_string())?;
     stream.play().map_err(|e| e.to_string())?;
-    Ok(stream)
+    Ok((stream, device_id(Some(output))))
 }
 
 // The speaker side of the output callback: mixes 10 ms blocks at output volume, hands each one to
@@ -406,7 +456,7 @@ fn limit(limiter: &mut Limiter, chunk: &mut [f32; FRAME_LEN / 2], volume: f32) {
     }
 }
 
-fn open_input(pcm_tx: mpsc::Sender<Vec<f32>>, id: Option<&str>) -> Result<Stream, String> {
+fn open_input(pcm_tx: mpsc::Sender<Vec<f32>>, id: Option<&str>, broken: Arc<AtomicBool>) -> Opened {
     let input = find_device(true, id).ok_or("No microphone found")?;
     let config = pick_config(input.supported_input_configs().map_err(|e| e.to_string())?, input.default_input_config().ok())?;
     let channels = config.channels as usize;
@@ -417,12 +467,12 @@ fn open_input(pcm_tx: mpsc::Sender<Vec<f32>>, id: Option<&str>) -> Result<Stream
             move |data: &[f32], _: &_| {
                 let _ = pcm_tx.send(from_device.process(&to_stereo(data, channels)));
             },
-            |e| eprintln!("voice: input stream error: {e}"),
+            on_error("input", broken),
             None,
         )
         .map_err(|e| e.to_string())?;
     stream.play().map_err(|e| e.to_string())?;
-    Ok(stream)
+    Ok((stream, device_id(Some(input))))
 }
 
 // 48 kHz when the device offers it; otherwise its default rate, resampled. Bluetooth headsets

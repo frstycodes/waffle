@@ -544,6 +544,10 @@ impl Shared {
         );
     }
 
+    fn note_input(&self, detected: Option<bool>) {
+        self.input_detected.store(detected.map_or(0, |d| if d { 1 } else { 2 }), Ordering::Relaxed);
+    }
+
     fn may_transmit(&self) -> bool {
         ![&self.muted, &self.deafened, &self.server_muted].iter().any(|flag| flag.load(Ordering::Relaxed))
     }
