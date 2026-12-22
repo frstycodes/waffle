@@ -24,7 +24,6 @@ use ::rtp::{
 use bytes::Bytes;
 use davey::{Codec, DaveSession, MediaType, OPUS_SILENCE_PACKET};
 use futures::channel::mpsc::UnboundedSender;
-use interceptor::Attributes;
 use opus::{Application, Channels, Encoder};
 use rtcp::{
     payload_feedbacks::picture_loss_indication::PictureLossIndication,
@@ -47,6 +46,7 @@ use super::{
     video::{self, FrameAssembler, Picture, VideoDecoder, VideoEncoder, VideoFrame},
 };
 
+mod cadence;
 mod go_live;
 mod video_in;
 
@@ -638,7 +638,10 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
         Ok(encoder) => encoder,
         Err(e) => return eprintln!("voice: h264 encoder: {e}"),
     };
-    let writer = feedback.send_video(link);
+    let pacer = match super::pacer::Pacer::new(feedback.send_video(link), feed.bitrate) {
+        Ok(pacer) => pacer,
+        Err(e) => return eprintln!("voice: video pacer: {e}"),
+    };
     let mut payloader = H264Payloader::default();
     let started = Instant::now();
     let mut fed = started;
@@ -650,10 +653,11 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
     let mut spoke = Instant::now();
     let mut rung = super::ladder::rung(100);
     let mut last: Option<Picture> = None;
-    let mut due = Instant::now() + interval;
+    let streaming = link.role == Role::Broadcast;
+    let cadence_of = |interval: Duration| cadence::Cadence::new(if streaming { interval } else { Duration::ZERO }, interval);
+    let mut cadence = cadence_of(interval);
     // Discord's checks on what we send: frames encoded per second against its line (2005 for a stream,
     // 2013 under 10 for a camera), and a source that never delivers a first frame (2011).
-    let streaming = link.role == Role::Broadcast;
     let (low_code, mut low_line) = if streaming { (issues::STREAM_SEND_LOW_FPS, issues::low_fps_line(feed.fps)) } else { (issues::CAMERA_SEND_LOW_FPS, 10.) };
     let mut rate = issues::RateMeter::new(Instant::now());
     // A camera's issues are told under "camera:{id}", apart from the stream's.
@@ -668,7 +672,6 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
         }
     };
     let mut last_keyframe: Option<Instant> = None;
-    let mut pacer = super::pacer::Pacer::new(feed.bitrate);
     let mut adapt = super::rate::AdaptiveRate::new(feed.bitrate);
     while !stop.load(Ordering::Relaxed) {
         if let Some(next) = changes.try_iter().last() {
@@ -679,10 +682,11 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
                     encoder.set_bitrate(next.bitrate);
                 }
             }
-            (pacer, adapt) = (super::pacer::Pacer::new(next.bitrate), super::rate::AdaptiveRate::new(next.bitrate));
+            pacer.set_bitrate(next.bitrate);
+            adapt = super::rate::AdaptiveRate::new(next.bitrate);
             (interval, low_line) = (frame_interval(next.fps), issues::low_fps_line(next.fps));
             (fed, last, last_keyframe) = (Instant::now(), None, None);
-            (due, rate) = (fed + interval, issues::RateMeter::new(fed));
+            (cadence, rate) = (cadence_of(interval), issues::RateMeter::new(fed));
             link.keyframe.store(true, Ordering::Relaxed);
             raise(issues::SCREENSHARE_OS_ERROR, false);
             // Drops the old capture.
@@ -697,7 +701,14 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
         let keyframe_due = link.keyframe.load(Ordering::Relaxed) && last_keyframe.is_none_or(|at| at.elapsed() >= KEYFRAME_MIN_GAP);
         // ScreenCaptureKit only delivers frames when the screen changes; repeating the last one
         // keeps the stream alive and lets keyframe requests be answered on a still screen.
-        let frame = match feed.frames.recv_timeout(due.saturating_duration_since(Instant::now())).map(Into::into) {
+        let next = cadence.frame(&feed.frames).map(Into::into);
+        // Viewers play frames by this time: the picture's, not when its encoding or sending ended.
+        let taken = Instant::now();
+        match next {
+            Ok(_) => cadence.took_new(taken, interval),
+            Err(_) => cadence.repeated(taken, interval),
+        }
+        let frame = match next {
             // Our own Go Live comes back to the UI as its self-view, as the camera's does.
             Ok(frame) if streaming => {
                 pause(false);
@@ -709,14 +720,18 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
             Ok(frame) => frame,
             Err(RecvTimeoutError::Timeout) if feed.shares_app && feed.covered.load(Ordering::Relaxed) => {
                 pause(true);
-                due = Instant::now() + interval;
+                rate = issues::RateMeter::new(taken);
                 continue;
             }
             Err(RecvTimeoutError::Timeout) => match &last {
-                Some(frame) => frame.clone(),
+                Some(frame) => {
+                    if streaming {
+                        pause(false);
+                    }
+                    frame.clone()
+                }
                 None => {
                     raise(issues::SENDER_READY_TIMEOUT, fed.elapsed() >= issues::READY_TIMEOUT);
-                    due = Instant::now() + interval;
                     continue;
                 }
             },
@@ -727,6 +742,7 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
                     true => pause(true),
                     false => raise(issues::SCREENSHARE_OS_ERROR, true),
                 }
+                rate = issues::RateMeter::new(taken);
                 thread::sleep(POLL);
                 continue;
             }
@@ -748,7 +764,7 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
                 let want = link.sink_want.load(Ordering::Relaxed);
                 if want != rung.want && let Ok(rebuilt) = VideoEncoder::new(feed.fps, super::ladder::rung(want).bitrate(), content) {
                     (rung, encoder) = (super::ladder::rung(want), rebuilt);
-                    pacer = super::pacer::Pacer::new(rung.bitrate());
+                    pacer.set_bitrate(rung.bitrate());
                     adapt = super::rate::AdaptiveRate::new(rung.bitrate());
                 }
                 if link.shared.self_speaking.load(Ordering::Relaxed) {
@@ -757,7 +773,6 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
                 let quiet = link.shared.muted.load(Ordering::Relaxed) || spoke.elapsed() >= CAMERA_QUIET_AFTER;
                 interval = frame_interval(if quiet { rung.quiet_fps.min(feed.fps) } else { feed.fps });
                 if want == 0 {
-                    due = Instant::now() + interval;
                     continue;
                 }
                 match frame {
@@ -766,8 +781,6 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
                 }
             }
         };
-        // Behind (a slow encode): the next frame is due now rather than in a burst catching up.
-        due = (due + interval).max(Instant::now());
         if let Some(target) = adapt.next(Instant::now(), &link.video_loss, pacer.backlog()) {
             encoder.set_bitrate(target);
             pacer.set_bitrate(target);
@@ -780,14 +793,14 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
             raise(low_code, sent < low_line);
         }
         let Some(sealed) = dave_seal_video(link, &video::without_nal_types(&unit, &UNSENT_NAL_TYPES)) else { continue };
-        let timestamp = (started.elapsed().as_micros() * VIDEO_CLOCK_HZ / 1_000_000) as u32;
+        let timestamp = (taken.duration_since(started).as_micros() * VIDEO_CLOCK_HZ / 1_000_000) as u32;
         let Ok(payloads) = payloader.payload(VIDEO_MTU, &Bytes::from(sealed)) else { continue };
         let last_index = payloads.len().saturating_sub(1);
         for (i, payload) in payloads.into_iter().enumerate() {
             let header = Header { version: 2, marker: i == last_index, payload_type: rtp::H264_PAYLOAD_TYPE, sequence_number: sequence, timestamp, ssrc: link.video_ssrc, ..Default::default() };
             sequence = sequence.wrapping_add(1);
-            pacer.wait(rtp::HEADER_LEN + payload.len());
-            feedback::run(writer.write(&Packet { header, payload }, &Attributes::new())).ok();
+            let bytes = rtp::HEADER_LEN + payload.len();
+            pacer.send(Packet { header, payload }, bytes);
         }
     }
     clear_send_issues(link, &who, low_code);
