@@ -52,8 +52,10 @@ mod video_in;
 
 const DAVE_MARKER: [u8; 2] = [0xfa, 0xfa];
 const SILENCE_FRAMES: u8 = 5;
+// Discord's, for a call and for a channel that names none.
 pub const BITRATE: i32 = 64_000;
-const EXPECTED_LOSS_PERCENT: i32 = 5;
+// Discord's `packetLossRate`.
+const EXPECTED_LOSS_PERCENT: i32 = 30;
 const QUIET_AFTER: Duration = Duration::from_millis(250);
 const POLL: Duration = Duration::from_millis(100);
 const CAMERA_POLL: Duration = Duration::from_millis(200);
@@ -301,9 +303,8 @@ fn send_loop(link: &Link, pcm: Receiver<Vec<f32>>, stop: &AtomicBool) {
         Ok(encoder) => encoder,
         Err(e) => return eprintln!("voice: opus encoder: {e}"),
     };
-    let _ = encoder.set_bitrate(opus::Bitrate::Bits(BITRATE));
+    let mut bitrate = 0;
     // Discord negotiates useinbandfec=1; Opus only adds the FEC copy when it expects loss.
-    // TODO(voice): feed the loss from RTCP receiver reports instead of a fixed guess.
     let _ = encoder.set_inband_fec(true);
     let _ = encoder.set_packet_loss_perc(EXPECTED_LOSS_PERCENT);
     let mut out = RtpOut { sequence: rand::random(), timestamp: rand::random() };
@@ -318,6 +319,11 @@ fn send_loop(link: &Link, pcm: Receiver<Vec<f32>>, stop: &AtomicBool) {
     let mut frames = 0u32;
 
     while !stop.load(Ordering::Relaxed) {
+        let channel_bitrate = link.shared.voice_bitrate.load(Ordering::Relaxed);
+        if bitrate != channel_bitrate {
+            bitrate = channel_bitrate;
+            let _ = encoder.set_bitrate(opus::Bitrate::Bits(bitrate));
+        }
         match pcm.recv_timeout(POLL) {
             Ok(chunk) => pending.extend(chunk),
             // A microphone that went away delivers nothing at all.

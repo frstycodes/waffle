@@ -61,7 +61,7 @@ use std::{
     collections::{HashMap, VecDeque},
     sync::{
         Arc, Mutex, Weak,
-        atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU64, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -93,6 +93,9 @@ const FIRST_PING_CHECK: Duration = Duration::from_millis(100);
 const PINGS_KEPT: usize = 24;
 // Stats ticks of outbound loss averaged: 15 × 2 s = 30 s.
 const LOSS_WINDOW: usize = 15;
+// What Opus takes, in bits a second (RFC 6716, 2.1.1; libopus's own upper limit).
+const OPUS_BITRATE_MIN: i32 = 6_000;
+const OPUS_BITRATE_MAX: i32 = 510_000;
 const DUCK_TICK: Duration = Duration::from_millis(20);
 // DSCP Expedited Forwarding in the IPv4 TOS byte: the "high packet priority" Quality of Service asks for.
 const QOS_TOS: u32 = 0xb8;
@@ -464,6 +467,8 @@ struct Shared {
     server_muted: AtomicBool,
     // Who is talking as a priority speaker (op 5's speaking flag 4): everyone else plays at a tenth meanwhile.
     priority: Mutex<std::collections::HashSet<String>>,
+    // The voice channel's bitrate, which our voice is encoded at.
+    voice_bitrate: AtomicI32,
     // The voice channel's region, which our Go Live is created in (op 18); None lets Discord pick.
     stream_region: Mutex<Option<String>>,
     // What video we ask the SFU for (op 15), and a wake-up for the connection to send it again.
@@ -675,6 +680,7 @@ pub fn join(
         deafened: AtomicBool::new(false),
         server_muted: AtomicBool::new(false),
         priority: Mutex::default(),
+        voice_bitrate: AtomicI32::new(media::BITRATE),
         stream_region: Mutex::default(),
         video_wants: Mutex::default(),
         wants_changed: tokio::sync::Notify::new(),
@@ -714,6 +720,12 @@ impl VoiceSession {
         self.shared.muted.store(muted, Ordering::Relaxed);
         self.shared.deafened.store(deafened, Ordering::Relaxed);
         send_flags_soon(&self.shared);
+    }
+
+    // The channel's own setting, in bits a second; 0 (a DM call has none) is Discord's default.
+    pub fn set_voice_bitrate(&self, bitrate: u32) {
+        let bitrate = i32::try_from(bitrate).ok().filter(|&b| b > 0).unwrap_or(media::BITRATE);
+        self.shared.voice_bitrate.store(bitrate.clamp(OPUS_BITRATE_MIN, OPUS_BITRATE_MAX), Ordering::Relaxed);
     }
 
     pub fn set_stream_region(&self, region: Option<String>) {
@@ -1006,7 +1018,8 @@ mod tests {
             deafened: AtomicBool::new(false),
             server_muted: AtomicBool::new(false),
             priority: Mutex::default(),
-            stream_region: Mutex::default(),
+            voice_bitrate: AtomicI32::new(media::BITRATE),
+        stream_region: Mutex::default(),
             video_wants: Mutex::default(),
             wants_changed: tokio::sync::Notify::new(),
             flags_pending: AtomicBool::new(false),
