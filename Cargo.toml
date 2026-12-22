@@ -58,6 +58,8 @@ openh264 = "0.9"
 openh264-sys2 = "0.9"
 mp4 = "0.14"
 sonora = "0.3"
+# Its output limiter, for the mix we play.
+sonora-agc2 = "0.3"
 # Already in the tree through sonora; the offline echo check measures in the frequency domain.
 rustfft = "6.4"
 nokhwa = { version = "0.10", features = ["input-native", "output-threaded"] }

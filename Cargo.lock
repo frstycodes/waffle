@@ -12983,6 +12983,7 @@ dependencies = [
  "sha2 0.10.9",
  "socket2",
  "sonora",
+ "sonora-agc2",
  "sys-locale",
  "tokio",
  "tokio-tungstenite 0.24.0",

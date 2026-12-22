@@ -13,9 +13,10 @@ use rustfft::{FftPlanner, num_complex::Complex32};
 
 use super::{
     DEFAULT_INPUT_MODE, NoiseSuppression,
-    audio::{AudioSettings, FRAME_LEN, Mixer, Playback, Resampler, SAMPLE_RATE, to_stereo},
+    audio::{AudioSettings, FRAME_LEN, Mixer, Playback, SAMPLE_RATE, to_stereo},
     dsp::{MicUse, Processor},
     fixtures::{Noise, scaled_to, talker},
+    resample::Resampler,
     vad::Gate,
 };
 

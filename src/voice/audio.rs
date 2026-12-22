@@ -17,9 +17,12 @@ use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 
+use sonora_agc2::limiter::Limiter;
+
 use super::{
-    dsp::{BLOCKS_PER_FRAME, Block, MicUse, Processor},
+    dsp::{BLOCKS_PER_FRAME, Block, I16_SCALE, MicUse, Processor},
     jitter::{JitterBuffer, JitterStats},
+    resample::Resampler,
     taps::Taps,
 };
 
@@ -220,7 +223,7 @@ impl Mixer {
         }
     }
 
-    // Interleaved 48 kHz stereo.
+    // Interleaved 48 kHz stereo, over full scale where loud speakers add up (`Playback` limits it).
     fn fill(&self, out: &mut [f32]) {
         out.fill(0.0);
         let Ok(mut tracks) = self.0.lock() else { return };
@@ -230,7 +233,6 @@ impl Mixer {
                 frame[0] += track.pcm.pop_front().unwrap_or(0.0);
                 frame[1] += track.pcm.pop_front().unwrap_or(0.0);
             }
-            frame.iter_mut().for_each(|s| *s = s.clamp(-1.0, 1.0));
         }
     }
 }
@@ -248,7 +250,8 @@ impl Track {
             taps.record("received", &left);
         }
         let gain = self.gain;
-        self.pcm.extend(self.frame.iter().map(|s| s * gain));
+        let len = jitter.pulled();
+        self.pcm.extend(self.frame[..len].iter().map(|s| s * gain));
     }
 }
 
@@ -358,11 +361,12 @@ pub struct Playback {
     to_device: Resampler,
     pending: VecDeque<f32>,
     chunk: [f32; FRAME_LEN / 2],
+    limiter: Limiter,
 }
 
 impl Playback {
     pub fn new(device_rate: u32, channels: usize) -> Self {
-        Self { channels: channels.max(1), to_device: Resampler::new(SAMPLE_RATE, device_rate), pending: VecDeque::new(), chunk: [0.0; FRAME_LEN / 2] }
+        Self { channels: channels.max(1), to_device: Resampler::new(SAMPLE_RATE, device_rate), pending: VecDeque::new(), chunk: [0.0; FRAME_LEN / 2], limiter: Limiter::new(FRAME_SAMPLES / 2) }
     }
 
     pub fn fill(&mut self, settings: &AudioSettings, mixer: &Mixer, data: &mut [f32]) {
@@ -370,7 +374,7 @@ impl Playback {
         while self.pending.len() < frames * 2 {
             mixer.fill(&mut self.chunk);
             let volume = settings.output_volume();
-            self.chunk.iter_mut().for_each(|s| *s = (*s * volume).clamp(-1.0, 1.0));
+            limit(&mut self.limiter, &mut self.chunk, volume);
             settings.processor.render(&self.chunk);
             self.pending.extend(self.to_device.process(&self.chunk));
         }
@@ -385,6 +389,20 @@ impl Playback {
                 [] => {}
             }
         }
+    }
+}
+
+// Applies `volume` and brings what is over full scale down with libwebrtc's limiter, which it runs on its own
+// mix: cutting the peaks off instead is heard as distortion.
+fn limit(limiter: &mut Limiter, chunk: &mut [f32; FRAME_LEN / 2], volume: f32) {
+    let (mut left, mut right) = ([0.0; FRAME_SAMPLES / 2], [0.0; FRAME_SAMPLES / 2]);
+    let pairs = chunk.as_chunks::<2>().0;
+    for ((l, r), pair) in left.iter_mut().zip(&mut right).zip(pairs) {
+        (*l, *r) = (pair[0] * volume * I16_SCALE, pair[1] * volume * I16_SCALE);
+    }
+    limiter.process(&mut [&mut left, &mut right]);
+    for ((l, r), pair) in left.iter().zip(&right).zip(chunk.as_chunks_mut::<2>().0) {
+        *pair = [l / I16_SCALE, r / I16_SCALE];
     }
 }
 
@@ -423,38 +441,6 @@ fn pick_config(
         .ok_or_else(|| "Audio device has no float mode".into())
 }
 
-// Streaming linear-interpolation resampler for interleaved stereo. Plenty for speech; a
-// windowed-sinc resampler would be the upgrade for music.
-pub struct Resampler {
-    step: f64,
-    position: f64,
-    previous: [f32; 2],
-}
-
-impl Resampler {
-    pub fn new(from_hz: u32, to_hz: u32) -> Self {
-        Self { step: from_hz as f64 / to_hz.max(1) as f64, position: 0.0, previous: [0.0; 2] }
-    }
-
-    pub fn process(&mut self, stereo: &[f32]) -> Vec<f32> {
-        if self.step == 1.0 {
-            return stereo.to_vec();
-        }
-        let mut out = Vec::with_capacity((stereo.len() as f64 / self.step) as usize + 4);
-        for frame in stereo.as_chunks::<2>().0 {
-            while self.position < 1.0 {
-                let t = self.position as f32;
-                out.push(self.previous[0] + (frame[0] - self.previous[0]) * t);
-                out.push(self.previous[1] + (frame[1] - self.previous[1]) * t);
-                self.position += self.step;
-            }
-            self.position -= 1.0;
-            self.previous = [frame[0], frame[1]];
-        }
-        out
-    }
-}
-
 pub fn to_stereo(data: &[f32], channels: usize) -> Vec<f32> {
     match channels {
         0 => Vec::new(),
@@ -468,26 +454,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resampler_converts_rates_and_keeps_level() {
-        let mut up = Resampler::new(24_000, 48_000);
-        let out: Vec<f32> = (0..10).flat_map(|_| up.process(&[0.5, -0.5, 0.5, -0.5])).collect();
-        assert_eq!(out.len(), 10 * 2 * 2 * 2, "24 kHz -> 48 kHz doubles the frame count");
-        assert!(out[out.len() - 4..].iter().all(|s| s.abs() == 0.5), "a constant signal stays constant: {out:?}");
-
-        let mut down = Resampler::new(48_000, 16_000);
-        let n: usize = (0..30).map(|_| down.process(&[0.1; FRAME_LEN]).len()).sum();
-        assert_eq!(n, 30 * FRAME_LEN / 3);
-        assert_eq!(Resampler::new(48_000, 48_000).process(&[0.3, 0.4]), [0.3, 0.4]);
-    }
-
-    #[test]
     fn stereo_conversion() {
         assert_eq!(to_stereo(&[0.1, 0.2], 1), [0.1, 0.1, 0.2, 0.2]);
         assert_eq!(to_stereo(&[0.1, 0.2, 0.3, 0.4, 0.5, 0.6], 3), [0.1, 0.2, 0.4, 0.5]);
     }
 
     #[test]
-    fn mixer_sums_clamps_caps_and_applies_user_gain() {
+    fn a_loud_mix_is_turned_down_and_a_normal_one_left_alone() {
+        let mut limiter = Limiter::new(FRAME_SAMPLES / 2);
+        let mut out = [0.0; FRAME_LEN / 2];
+        let sine = |gain: f32| std::array::from_fn(|i| gain * ((i / 2) as f32 * 0.1).sin());
+        for _ in 0..20 {
+            out = sine(0.5);
+            limit(&mut limiter, &mut out, 1.0);
+        }
+        assert!(out.iter().zip(sine(0.5)).all(|(a, b): (&f32, f32)| (a - b).abs() < 0.01), "a normal level passes as it is");
+        for _ in 0..20 {
+            out = sine(1.0);
+            limit(&mut limiter, &mut out, 4.0);
+        }
+        let flat = out.iter().filter(|s| s.abs() > 0.999).count();
+        assert!(level_db(&out) > -6.0 && flat < FRAME_LEN / 40, "loud but not cut off (hard clipping holds most samples there): {} dB, {flat} samples at the limit", level_db(&out));
+    }
+
+    #[test]
+    fn mixer_sums_caps_and_applies_user_gain() {
         let mixer = Mixer::default();
         mixer.push(1, &[0.5, -0.5, 0.9, 0.9], 1.0);
         mixer.push(2, &[0.5, -0.5], 0.5);

@@ -32,6 +32,7 @@ mod chain_check;
 mod fixtures;
 mod jitter;
 mod reconnect;
+mod resample;
 mod wants;
 mod ladder;
 pub use wants::VideoWants;
