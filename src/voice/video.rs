@@ -1,10 +1,8 @@
 // H.264 video: frames reassembled from RTP (the rtp crate's RFC 6184 depacketizer, in our own
-// reorder buffer), OpenH264 decode to BGRA, and BGRA encode (OpenH264, or Media Foundation on
-// Windows). Sending packetizes with the rtp crate's payloader (media.rs).
+// reorder buffer), OpenH264 decode to BGRA, and BGRA encode (the hardware's encoder on
+// Windows and macOS, else OpenH264). Sending packetizes with the rtp crate's payloader (media.rs).
 // ponytail: H.264 only, and it is the only video codec we advertise, so Discord should not send
 // VP8/VP9/AV1 to us. Add those decoders (libvpx, dav1d) if streams arrive in another codec.
-// ponytail: software encode (OpenH264, also portable to Windows/Linux); VideoToolbox hardware
-// encode on macOS if CPU use while streaming matters.
 
 use std::{
     ffi::c_int,
@@ -74,13 +72,15 @@ impl VideoFrame {
     }
 }
 
-// What a video source hands the encoder: BGRA pixels, or on Windows a frame still on the GPU that
-// the hardware encoder reads in place.
+// What a video source hands the encoder: BGRA pixels, or a frame still where the capture drew it
+// (GPU memory on Windows, a pixel buffer on macOS) that the hardware encoder reads in place.
 #[derive(Clone)]
 pub enum Picture {
     Pixels(Arc<VideoFrame>),
     #[cfg(target_os = "windows")]
     Surface(Arc<super::gpu_frames::Surface>),
+    #[cfg(target_os = "macos")]
+    Surface(Arc<super::video_vt::Surface>),
 }
 
 impl From<Arc<VideoFrame>> for Picture {
@@ -90,12 +90,14 @@ impl From<Arc<VideoFrame>> for Picture {
 }
 
 impl Picture {
-    // What the self-view shows: every frame of pixels, an occasional thumbnail of a GPU frame.
+    // What the self-view shows: every frame's pixels, but on Windows an occasional thumbnail of a GPU frame.
     pub fn preview(&self) -> Option<Arc<VideoFrame>> {
         match self {
             Picture::Pixels(frame) => Some(frame.clone()),
             #[cfg(target_os = "windows")]
             Picture::Surface(surface) => surface.preview.clone(),
+            #[cfg(target_os = "macos")]
+            Picture::Surface(surface) => Some(surface.pixels.clone()),
         }
     }
 }
@@ -218,34 +220,39 @@ impl VideoDecoder {
     }
 }
 
-// On Windows the first frame opens a Media Foundation hardware encoder (video_mf.rs) at that size;
+#[cfg(target_os = "windows")]
+use super::video_mf::MfEncoder as HardwareEncoder;
+#[cfg(target_os = "macos")]
+use super::video_vt::VtEncoder as HardwareEncoder;
+
+// On Windows and macOS the first frame opens a hardware encoder (video_mf.rs, video_vt.rs) at that size;
 // OpenH264 takes over if there is none, it fails, or WAFFLE_VIDEO_ENCODER=software. A size change
 // reopens the hardware encoder; OpenH264 follows size changes by itself.
 pub struct VideoEncoder {
-    // Reopening an encoder after a size change or a hardware failure, which only Windows does.
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    // Reopening an encoder after a size change or a hardware failure, which only platforms with one do.
+    #[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
     fps: u32,
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
     bitrate: u32,
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
     content: Content,
     backend: Backend,
     keyframe_pending: bool,
 }
 
 enum Backend {
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     Undecided,
-    #[cfg(target_os = "windows")]
-    Hardware(super::video_mf::MfEncoder),
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    Hardware(HardwareEncoder),
     Software(Box<Encoder>),
 }
 
 impl VideoEncoder {
     pub fn new(fps: u32, bitrate: u32, content: Content) -> Result<Self, String> {
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         let backend = if std::env::var("WAFFLE_VIDEO_ENCODER").as_deref() == Ok("software") { Backend::Software(Box::new(software(fps, bitrate, content)?)) } else { Backend::Undecided };
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         let backend = Backend::Software(Box::new(software(fps, bitrate, content)?));
         Ok(Self { fps, bitrate, content, backend, keyframe_pending: false })
     }
@@ -254,7 +261,7 @@ impl VideoEncoder {
         match &mut self.backend {
             Backend::Software(encoder) => encoder.force_intra_frame(),
             // Applied once the encoder for the next frame exists.
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
             _ => self.keyframe_pending = true,
         }
     }
@@ -264,9 +271,9 @@ impl VideoEncoder {
         self.bitrate = bitrate;
         match &mut self.backend {
             Backend::Software(encoder) => set_software_bitrate(encoder, bitrate),
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
             Backend::Hardware(encoder) => encoder.set_bitrate(bitrate),
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
             Backend::Undecided => {}
         }
     }
@@ -276,9 +283,9 @@ impl VideoEncoder {
     pub fn backend_name(&self) -> String {
         match &self.backend {
             Backend::Software(_) => "OpenH264".into(),
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
             Backend::Hardware(encoder) => encoder.name.clone(),
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
             Backend::Undecided => "undecided".into(),
         }
     }
@@ -286,15 +293,15 @@ impl VideoEncoder {
     pub fn encode_picture(&mut self, picture: &Picture) -> Option<Vec<u8>> {
         match picture {
             Picture::Pixels(frame) => self.encode(frame),
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
             Picture::Surface(surface) => self.encode_surface(surface),
         }
     }
 
     // One Annex-B access unit, or None when the encoder skipped or is still holding the frame.
     pub fn encode(&mut self, frame: &VideoFrame) -> Option<Vec<u8>> {
-        #[cfg(target_os = "windows")]
-        self.ensure_hardware(frame);
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        self.ensure_hardware(frame.width, frame.height);
         let keyframe = std::mem::take(&mut self.keyframe_pending);
         match &mut self.backend {
             Backend::Software(encoder) => {
@@ -306,41 +313,47 @@ impl VideoEncoder {
                 let unit = encoder.encode(&yuv).ok()?.to_vec();
                 (!unit.is_empty()).then_some(unit)
             }
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
             Backend::Hardware(encoder) => {
                 if keyframe {
                     encoder.force_keyframe();
                 }
-                match encoder.encode(frame) {
-                    Ok(unit) => unit,
-                    Err(e) => {
-                        eprintln!("voice: {} failed ({e}); switching to OpenH264", encoder.name);
-                        self.backend = Backend::Software(Box::new(software(self.fps, self.bitrate, self.content).ok()?));
-                        self.keyframe_pending = true;
-                        self.encode(frame)
-                    }
-                }
+                let encoded = encoder.encode(frame);
+                self.or_software(encoded, frame)
             }
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
             Backend::Undecided => None,
         }
     }
 
-    // Opens the hardware encoder for this frame's size, or settles on OpenH264.
-    #[cfg(target_os = "windows")]
-    fn ensure_hardware(&mut self, frame: &VideoFrame) {
+    // What the hardware gave, or once it breaks, OpenH264's keyframe of the same picture.
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    fn or_software(&mut self, encoded: Result<Option<Vec<u8>>, String>, frame: &VideoFrame) -> Option<Vec<u8>> {
+        let e = match encoded {
+            Ok(unit) => return unit,
+            Err(e) => e,
+        };
+        eprintln!("voice: the hardware encoder failed ({e}); switching to OpenH264");
+        self.backend = Backend::Software(Box::new(software(self.fps, self.bitrate, self.content).ok()?));
+        self.keyframe_pending = true;
+        self.encode(frame)
+    }
+
+    // Opens the hardware encoder for this size, or settles on OpenH264.
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    fn ensure_hardware(&mut self, width: u32, height: u32) {
         let fits = match &self.backend {
             Backend::Undecided => false,
-            Backend::Hardware(encoder) => !encoder.on_gpu && (encoder.width, encoder.height) == (frame.width, frame.height),
+            Backend::Hardware(encoder) => takes_pixels(encoder) && (encoder.width, encoder.height) == (width, height),
             Backend::Software(_) => return,
         };
         if fits {
             return;
         }
-        self.backend = match super::video_mf::MfEncoder::new(frame.width, frame.height, self.fps, self.bitrate, None) {
+        self.backend = match open_hardware(width, height, self.fps, self.bitrate) {
             Ok(encoder) => {
                 if super::debug() {
-                    eprintln!("voice: video encoder: {} at {}x{}", encoder.name, frame.width, frame.height);
+                    eprintln!("voice: video encoder: {} at {}x{}", encoder.name, width, height);
                 }
                 Backend::Hardware(encoder)
             }
@@ -405,6 +418,41 @@ impl VideoEncoder {
     }
 }
 
+#[cfg(target_os = "macos")]
+impl VideoEncoder {
+    // The buffer goes to the hardware as it is; anything else takes its pixels.
+    fn encode_surface(&mut self, surface: &super::video_vt::Surface) -> Option<Vec<u8>> {
+        self.ensure_hardware(surface.pixels.width, surface.pixels.height);
+        let Backend::Hardware(encoder) = &mut self.backend else { return self.encode(&surface.pixels) };
+        if std::mem::take(&mut self.keyframe_pending) {
+            encoder.force_keyframe();
+        }
+        let encoded = encoder.encode_surface(surface);
+        self.or_software(encoded, &surface.pixels)
+    }
+}
+
+// An encoder opened for GPU textures reads nothing else.
+#[cfg(target_os = "windows")]
+fn takes_pixels(encoder: &HardwareEncoder) -> bool {
+    !encoder.on_gpu
+}
+
+#[cfg(target_os = "macos")]
+fn takes_pixels(_: &HardwareEncoder) -> bool {
+    true
+}
+
+#[cfg(target_os = "windows")]
+fn open_hardware(width: u32, height: u32, fps: u32, bitrate: u32) -> Result<HardwareEncoder, String> {
+    HardwareEncoder::new(width, height, fps, bitrate, None)
+}
+
+#[cfg(target_os = "macos")]
+fn open_hardware(width: u32, height: u32, fps: u32, bitrate: u32) -> Result<HardwareEncoder, String> {
+    HardwareEncoder::new(width, height, fps, bitrate)
+}
+
 // What an encoder is tuned for: a camera's motion and noise, or a screen's text and still areas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Content {
@@ -412,7 +460,11 @@ pub enum Content {
     Screen,
 }
 
-// A keyframe every few seconds lets late viewers start even if keyframe requests are lost.
+// Frames between keyframes nobody asked for (libwebrtc's for VideoToolbox). Viewers and the server ask when they
+// need one. Each is dozens of times a normal frame, which takes the pacer half a second to send: one every
+// few seconds was a hitch every few seconds.
+pub const KEYFRAME_INTERVAL: u32 = 7200;
+
 fn software(fps: u32, bitrate: u32, content: Content) -> Result<Encoder, String> {
     let camera = content == Content::Camera;
     let usage = if camera { UsageType::CameraVideoRealTime } else { UsageType::ScreenContentRealTime };
@@ -422,7 +474,7 @@ fn software(fps: u32, bitrate: u32, content: Content) -> Result<Encoder, String>
         .background_detection(camera)
         .bitrate(BitRate::from_bps(bitrate))
         .max_frame_rate(FrameRate::from_hz(fps as f32))
-        .intra_frame_period(IntraFramePeriod::from_num_frames(fps * 3));
+        .intra_frame_period(IntraFramePeriod::from_num_frames(KEYFRAME_INTERVAL));
     Encoder::with_api_config(OpenH264API::from_source(), config).map_err(|e| e.to_string())
 }
 
@@ -438,8 +490,8 @@ fn set_software_bitrate(encoder: &mut Encoder, bitrate: u32) {
 }
 
 /// The NAL unit types in an Annex-B access unit, in order.
-// Used by the Windows hardware encoder (video_mf.rs) and the tests.
-#[cfg(any(test, target_os = "windows"))]
+// Used by the hardware encoders (video_mf.rs, video_vt.rs) and the tests.
+#[cfg(any(test, target_os = "windows", target_os = "macos"))]
 pub fn nal_types(unit: &[u8]) -> Vec<u8> {
     nal_units(unit).iter().filter_map(|nal| nal.first().map(|h| h & 0x1f)).collect()
 }
@@ -624,6 +676,33 @@ mod tests {
         assert!(first.contains(&7) && first.contains(&8) && first.contains(&5), "first unit is SPS+PPS+IDR: {first:?}");
         assert!(units.iter().skip(1).any(|t| t.contains(&5)), "a requested keyframe arrives");
         assert!(decoded + 2 >= units.len(), "nearly every unit decodes ({decoded}/{})", units.len());
+    }
+
+    #[test]
+    fn keyframes_come_only_when_asked_for() {
+        // Ten seconds of motion; a keyframe every three used to hold the stream up each time.
+        let mut encoder = VideoEncoder::new(10, 500_000, Content::Screen).unwrap();
+        let mut keyframes = Vec::new();
+        for i in 0..100u32 {
+            if i == 70 {
+                encoder.force_keyframe();
+            }
+            let bgra = (0..320 * 240u32).flat_map(|p| [(p + i * 3) as u8, (p / 320) as u8, 90, 255]).collect();
+            if encoder.encode(&VideoFrame { width: 320, height: 240, bgra }).is_some_and(|unit| nal_types(&unit).contains(&5)) {
+                keyframes.push(i);
+            }
+        }
+        assert_eq!(keyframes, [0, 70]);
+    }
+
+    #[test]
+    fn a_new_size_starts_again_from_a_keyframe() {
+        let mut encoder = VideoEncoder::new(30, 1_000_000, Content::Screen).unwrap();
+        for (w, h) in [(320, 240), (640, 360)] {
+            let unit = encoder.encode(&moving_frame(w, h, 0)).expect("a unit");
+            let picture = VideoDecoder::new().unwrap().decode(&unit).expect("a picture without earlier frames");
+            assert_eq!((picture.width, picture.height), (w, h));
+        }
     }
 
     #[test]

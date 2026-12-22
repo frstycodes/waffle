@@ -465,6 +465,7 @@ async fn connection(
     let users = media::Users::default();
     let counters = Arc::new(media::Counters::default());
     let mut ready: Option<(Ssrcs, std::net::UdpSocket)> = None;
+    let mut ends: Option<reconnect::Ends> = None;
     let mut seq_ack: i64 = -1;
     // Until HELLO (op 8) sets the real beat, this is how long the server gets to send it (Discord's 20 s).
     let mut heartbeat = tokio::time::interval(HELLO_TIMEOUT);
@@ -561,7 +562,7 @@ async fn connection(
                 stage(Stage::Authenticating);
                 let resume = WsMessage::Text(resume_payload(&target, seq_ack).to_string());
                 (sink, stream) = loop {
-                    if reconnect(code, resumes, media.is_some(), last_ack.elapsed()) == Reconnect::Identify {
+                    if reconnect(code, resumes, media.is_some(), last_ack.elapsed()) == Reconnect::Identify || reconnect::moved(ends) {
                         return Err(Ended::Lost(lost));
                     }
                     resumes += 1;
@@ -668,6 +669,7 @@ async fn connection(
             }
             Some(4) => {
                 let (ssrcs, socket) = ready.take().ok_or("Session description before ready")?;
+                ends = socket.local_addr().ok().zip(socket.peer_addr().ok());
                 let key: Vec<u8> = d["secret_key"].as_array().into_iter().flatten().filter_map(|b| b.as_u64().map(|b| b as u8)).collect();
                 let mode = d["mode"].as_str().unwrap_or_default();
                 stats.encryption = mode.to_owned();

@@ -14,6 +14,7 @@ mod capture;
 #[path = "capture_windows.rs"]
 mod capture;
 mod dave;
+mod display_awake;
 pub mod issues;
 mod dsp;
 mod feedback;
@@ -32,6 +33,7 @@ mod chain_check;
 mod fixtures;
 mod jitter;
 mod reconnect;
+mod resample;
 mod wants;
 mod ladder;
 pub use wants::VideoWants;
@@ -53,6 +55,8 @@ mod video;
 mod yuv;
 #[cfg(target_os = "windows")]
 mod video_mf;
+#[cfg(target_os = "macos")]
+mod video_vt;
 #[cfg(target_os = "windows")]
 mod gpu_frames;
 
@@ -60,7 +64,7 @@ use std::{
     collections::{HashMap, VecDeque},
     sync::{
         Arc, Mutex, Weak,
-        atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU64, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -92,9 +96,25 @@ const FIRST_PING_CHECK: Duration = Duration::from_millis(100);
 const PINGS_KEPT: usize = 24;
 // Stats ticks of outbound loss averaged: 15 × 2 s = 30 s.
 const LOSS_WINDOW: usize = 15;
+// What Opus takes, in bits a second (RFC 6716, 2.1.1; libopus's own upper limit).
+const OPUS_BITRATE_MIN: i32 = 6_000;
+const OPUS_BITRATE_MAX: i32 = 510_000;
 const DUCK_TICK: Duration = Duration::from_millis(20);
 // DSCP Expedited Forwarding in the IPv4 TOS byte: the "high packet priority" Quality of Service asks for.
 const QOS_TOS: u32 = 0xb8;
+
+// For the threads voice passes through. Windows runs a game's threads level with ours, and a late one is heard
+// as crackle; macOS already runs its own audio thread in real time.
+fn raise_priority() {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
+        // SAFETY: the pseudo-handle of the calling thread needs no closing.
+        if let Err(e) = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) } {
+            eprintln!("voice: thread priority: {e}");
+        }
+    }
+}
 
 pub enum VoiceEvent {
     Connected,
@@ -175,6 +195,16 @@ pub enum InputMode {
     VoiceActivity { auto: bool, threshold_db: f32, advanced: bool },
     // Transmits while the talk key is held, plus `release_delay_ms` after release.
     PushToTalk { release_delay_ms: u32 },
+}
+
+impl InputMode {
+    // Push to talk holding on for `latency` more, which is how long the last words take through the mic chain.
+    fn held_for(self, latency: Duration) -> Self {
+        match self {
+            Self::PushToTalk { release_delay_ms } => Self::PushToTalk { release_delay_ms: release_delay_ms.saturating_add(latency.as_millis() as u32) },
+            Self::VoiceActivity { .. } => self,
+        }
+    }
 }
 
 // Everything that shapes our audio, applied from the first packet. All of it can also be changed
@@ -389,6 +419,7 @@ impl GatewayHandle {
 
 pub struct VoiceSession {
     shared: Arc<Shared>,
+    awake: Mutex<Option<display_awake::DisplayAwake>>,
     // Dropping this sender is the leave signal.
     _leave: oneshot::Sender<()>,
 }
@@ -440,6 +471,8 @@ struct Shared {
     server_muted: AtomicBool,
     // Who is talking as a priority speaker (op 5's speaking flag 4): everyone else plays at a tenth meanwhile.
     priority: Mutex<std::collections::HashSet<String>>,
+    // The voice channel's bitrate, which our voice is encoded at.
+    voice_bitrate: AtomicI32,
     // The voice channel's region, which our Go Live is created in (op 18); None lets Discord pick.
     stream_region: Mutex<Option<String>>,
     // What video we ask the SFU for (op 15), and a wake-up for the connection to send it again.
@@ -531,6 +564,10 @@ impl Shared {
             self.deafened.load(Ordering::Relaxed),
             in_channel && camera_on,
         );
+    }
+
+    fn note_input(&self, detected: Option<bool>) {
+        self.input_detected.store(detected.map_or(0, |d| if d { 1 } else { 2 }), Ordering::Relaxed);
     }
 
     fn may_transmit(&self) -> bool {
@@ -647,6 +684,7 @@ pub fn join(
         deafened: AtomicBool::new(false),
         server_muted: AtomicBool::new(false),
         priority: Mutex::default(),
+        voice_bitrate: AtomicI32::new(media::BITRATE),
         stream_region: Mutex::default(),
         video_wants: Mutex::default(),
         wants_changed: tokio::sync::Notify::new(),
@@ -677,7 +715,7 @@ pub fn join(
     }
     let (leave_tx, leave_rx) = oneshot::channel();
     crate::discord::runtime().spawn(run(shared.clone(), leave_rx));
-    (VoiceSession { shared, _leave: leave_tx }, rx)
+    (VoiceSession { shared, awake: Mutex::default(), _leave: leave_tx }, rx)
 }
 
 impl VoiceSession {
@@ -686,6 +724,20 @@ impl VoiceSession {
         self.shared.muted.store(muted, Ordering::Relaxed);
         self.shared.deafened.store(deafened, Ordering::Relaxed);
         send_flags_soon(&self.shared);
+    }
+
+    // The channel's own setting, in bits a second; 0 (a DM call has none) is Discord's default.
+    pub fn set_voice_bitrate(&self, bitrate: u32) {
+        let bitrate = i32::try_from(bitrate).ok().filter(|&b| b > 0).unwrap_or(media::BITRATE);
+        self.shared.voice_bitrate.store(bitrate.clamp(OPUS_BITRATE_MIN, OPUS_BITRATE_MAX), Ordering::Relaxed);
+    }
+
+    // Called on the UI thread, where the call also ends.
+    pub fn keep_display_awake(&self, on: bool) {
+        let Ok(mut awake) = self.awake.lock() else { return };
+        if on != awake.is_some() {
+            *awake = if on { display_awake::DisplayAwake::hold() } else { None };
+        }
     }
 
     pub fn set_stream_region(&self, region: Option<String>) {
@@ -978,7 +1030,8 @@ mod tests {
             deafened: AtomicBool::new(false),
             server_muted: AtomicBool::new(false),
             priority: Mutex::default(),
-            stream_region: Mutex::default(),
+            voice_bitrate: AtomicI32::new(media::BITRATE),
+        stream_region: Mutex::default(),
             video_wants: Mutex::default(),
             wants_changed: tokio::sync::Notify::new(),
             flags_pending: AtomicBool::new(false),

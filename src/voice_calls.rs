@@ -78,6 +78,7 @@ impl Waffle {
         // join, so the call starts with the deafen state the test held.
         self.stop_mic_test();
         let (session, mut events) = voice::join(me.id, guild_id.clone(), channel.id.clone(), client.voice.clone(), self.prefs.voice_settings());
+        session.set_voice_bitrate(channel.props.bitrate);
         for (user_id, volume) in &self.prefs.user_volumes {
             session.set_user_volume(user_id, *volume);
         }
@@ -102,6 +103,7 @@ impl Waffle {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let in_call = this.update(cx, |this, cx| {
                     let secs = this.call.as_ref().map(|call| call.joined.elapsed().as_secs());
+                    this.tend_call();
                     if secs.is_some() && shown.replace(secs) != Some(secs) {
                         this.redraw_main(cx);
                     }
@@ -414,9 +416,22 @@ impl Waffle {
     // Adds `streamer_id`'s Go Live to the streams we watch and focuses it; Discord lets you watch several.
     // The call's voice channel as the server now has it, for its region.
     fn call_channel_region(&self) -> Option<String> {
+        self.live_call_channel()?.props.rtc_region.clone()
+    }
+    // The call's channel as it is now; `Call::channel` is as it was on joining. None for a DM call.
+    fn live_call_channel(&self) -> Option<&Channel> {
         let call = self.call.as_ref()?;
         let guild = self.guilds.iter().find(|g| Some(&g.id) == call.guild_id.as_ref())?;
-        guild.channels.iter().find(|c| c.id == call.channel.id)?.props.rtc_region.clone()
+        guild.channels.iter().find(|c| c.id == call.channel.id)
+    }
+    // Once a second in a call: follows the channel's bitrate, and keeps the display on while there is video
+    // to look at (Discord's rule: anyone's camera, or a stream we send or watch).
+    fn tend_call(&self) {
+        let Some(call) = &self.call else { return };
+        if let Some(channel) = self.live_call_channel() {
+            call.session.set_voice_bitrate(channel.props.bitrate);
+        }
+        call.session.keep_display_awake(call.camera_on || !call.cameras.is_empty() || !call.watching.is_empty() || call.sharing.is_some());
     }
     // Our Go Live's key, as Discord builds it.
     pub(crate) fn own_stream_key(&self) -> Option<String> {

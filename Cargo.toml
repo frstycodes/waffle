@@ -51,13 +51,16 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native"] }
 davey = "0.2"
 opus = "0.4"
-cpal = "0.18"
+# `realtime` raises the audio threads' priority on Windows.
+cpal = { version = "0.18", features = ["realtime"] }
 aes-gcm = "0.10"
 chacha20poly1305 = "0.10"
 openh264 = "0.9"
 openh264-sys2 = "0.9"
 mp4 = "0.14"
 sonora = "0.3"
+# Its output limiter, for the mix we play.
+sonora-agc2 = "0.3"
 # Already in the tree through sonora; the offline echo check measures in the frequency domain.
 rustfft = "6.4"
 nokhwa = { version = "0.10", features = ["input-native", "output-threaded"] }
@@ -113,8 +116,11 @@ block2 = "0.6"
 # Camera capture (behind the Native camera capture experiment): AVFoundation asked for BGRA, which
 # converts whatever the device sends, virtual cameras' formats included.
 objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "dispatch2", "objc2-core-media", "objc2-core-video", "AVCaptureDevice", "AVCaptureInput", "AVCaptureOutputBase", "AVCaptureVideoDataOutput", "AVCaptureSession", "AVMediaFormat", "AVAsset", "AVAssetReader", "AVAssetReaderOutput", "AVAssetTrack", "AVAssetWriter", "AVAssetWriterInput", "AVVideoSettings", "AVAssetImageGenerator", "objc2-core-foundation"] }
-objc2-core-media = { version = "0.3", default-features = false, features = ["std", "objc2-core-video", "CMSampleBuffer", "CMFormatDescription", "CMBase", "CMTime", "CMTimeRange"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "objc2-core-video", "CMSampleBuffer", "CMBlockBuffer", "CMFormatDescription", "CMBase", "CMTime", "CMTimeRange"] }
 objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVPixelBuffer", "CVImageBuffer", "CVBuffer", "CVReturn", "CVBase"] }
+# Hardware H.264 for Go Live and the camera (src/voice/video_vt.rs).
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFDictionary", "CFNumber", "CFString"] }
+objc2-video-toolbox = { version = "0.3", default-features = false, features = ["std", "objc2-core-media", "objc2-core-video", "VTCompressionSession", "VTCompressionProperties", "VTSession", "VTErrors"] }
 dispatch2 = { version = "0.3", default-features = false, features = ["std", "objc2"] }
 screencapturekit = { version = "11", features = ["macos_14_0"] }
 # Process footprint for the memory report (proc_pid_rusage) and game detection (libproc, sysctl).
@@ -184,6 +190,7 @@ windows = { version = "0.62", features = [
     "Win32_System_ProcessStatus",
     "Win32_System_Registry",
     "Win32_System_SystemInformation",
+    "Win32_System_Power",
     "Win32_System_Threading",
     "Win32_System_Variant",
     "Win32_UI_Accessibility",

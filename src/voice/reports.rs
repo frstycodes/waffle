@@ -78,8 +78,13 @@ impl Rtt {
     // Reads the round trip from a receiver report about one of our streams.
     pub fn record(&self, report: &ReceptionReport, now: SystemTime) {
         if let Some(rtt) = round_trip(report, now) {
-            self.0.store(rtt.as_millis().max(1) as u32, Ordering::Relaxed);
+            self.set(rtt);
         }
+    }
+
+    // A round trip timed some other way: a viewer's connection sends no stream to get reports about.
+    pub fn set(&self, rtt: Duration) {
+        self.0.store(rtt.as_millis().max(1) as u32, Ordering::Relaxed);
     }
 }
 

@@ -19,14 +19,18 @@ use std::{
         mpsc::{Receiver, Sender, SyncSender, channel, sync_channel},
     },
     thread::JoinHandle,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11DeviceContext};
+use windows::Win32::{
+    Foundation::HWND,
+    Graphics::Direct3D11::{ID3D11Device, ID3D11DeviceContext},
+    UI::WindowsAndMessaging::IsIconic,
+};
 use windows_capture::{
     capture::{CaptureControl, Context, GraphicsCaptureApiHandler},
     frame::Frame,
-    graphics_capture_api::InternalCaptureControl,
+    graphics_capture_api::{GraphicsCaptureApi, InternalCaptureControl},
     monitor::Monitor,
     settings::{
         ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings, GraphicsCaptureItemType, MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
@@ -65,9 +69,13 @@ pub struct Captured {
     pub capture: Capture,
     pub frames: Receiver<Picture>,
     pub audio: Receiver<Vec<f32>>,
-    // GAP: Windows.Graphics.Capture says nothing of a minimized window, so this stays false there.
+    // The shared window is minimized: Discord pauses the stream.
     pub covered: Arc<AtomicBool>,
 }
+
+// Frames waiting for the send loop, which takes the newest: enough to outlast one slow encode.
+const FRAME_QUEUE: usize = 3;
+const MINIMIZED_POLL: Duration = Duration::from_millis(250);
 
 pub fn start(source: ShareSource, fps: u32, max_width: u32, max_height: u32, with_audio: bool) -> Result<Captured, String> {
     start_with(source, fps, (max_width, max_height), with_audio, Arc::default())
@@ -76,17 +84,23 @@ pub fn start(source: ShareSource, fps: u32, max_width: u32, max_height: u32, wit
 // `pixels_only` set from the start sends pixels rather than GPU frames (thumbnails); the encoder sets
 // it later when it can't take GPU frames.
 fn start_with(source: ShareSource, fps: u32, max: (u32, u32), with_audio: bool, pixels_only: Arc<AtomicBool>) -> Result<Captured, String> {
-    let (tx, frames) = sync_channel(1);
-    let flags = FrameFlags { tx, max_width: max.0, max_height: max.1, fps, pixels_only };
-    let interval = MinimumUpdateIntervalSettings::Custom(Duration::from_micros(1_000_000 / u64::from(fps.max(1))));
+    let (tx, frames) = sync_channel(FRAME_QUEUE);
+    // Half a frame, as OBS asks for. Windows looks whether the interval has passed only when it draws the
+    // screen, so a whole one loses every refresh that comes a hair early (60 Hz) or doesn't divide into the
+    // frame rate (144 Hz gives 48). The send loop thins the extra frames evenly (media/cadence.rs).
+    let interval = Duration::from_micros(500_000 / u64::from(fps.max(1)));
+    let supported = Supported::here();
+    let flags = FrameFlags { tx: Some(tx), max_width: max.0, max_height: max.1, fps, pixels_only, hold: (!supported.interval).then_some(interval) };
+    let mut shown = None;
     let (control, audio_pid) = match source {
         ShareSource::Screen(id) => {
             let monitor = monitor(id)?;
-            (FrameHandler::start_free_threaded(settings(monitor, interval, flags)), AudioTarget::AllExcept(std::process::id()))
+            (FrameHandler::start_free_threaded(settings(monitor, &supported, interval, flags)), AudioTarget::AllExcept(std::process::id()))
         }
         ShareSource::App(pid) => {
             let window = app_window(pid)?;
-            (FrameHandler::start_free_threaded(settings(window, interval, flags)), AudioTarget::Only(pid as u32))
+            shown = Some(window);
+            (FrameHandler::start_free_threaded(settings(window, &supported, interval, flags)), AudioTarget::Only(pid as u32))
         }
         ShareSource::Window(id) => {
             let window = window_from_id(id);
@@ -94,12 +108,27 @@ fn start_with(source: ShareSource, fps: u32, max: (u32, u32), with_audio: bool, 
                 return Err("That window is gone".into());
             }
             let pid = window.process_id().map_err(|e| e.to_string())?;
-            (FrameHandler::start_free_threaded(settings(window, interval, flags)), AudioTarget::Only(pid))
+            shown = Some(window);
+            (FrameHandler::start_free_threaded(settings(window, &supported, interval, flags)), AudioTarget::Only(pid))
         }
     };
     let control = control.map_err(|e| format!("Screen capture failed: {e}"))?;
 
     let audio_stop = Arc::new(AtomicBool::new(false));
+    let covered = Arc::new(AtomicBool::new(false));
+    if let Some(window) = shown {
+        let hwnd = window_id(&window);
+        let (covered, stop) = (covered.clone(), audio_stop.clone());
+        // Windows.Graphics.Capture just goes quiet for a minimized window, so it is asked about, as OBS does.
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                // SAFETY: takes any window handle, live or not.
+                let minimized = unsafe { IsIconic(HWND(window_from_id(hwnd).as_raw_hwnd())) }.as_bool();
+                covered.store(minimized, Ordering::Relaxed);
+                std::thread::sleep(MINIMIZED_POLL);
+            }
+        });
+    }
     let (audio_tx, audio) = channel();
     let audio_thread = with_audio.then(|| {
         let stop = audio_stop.clone();
@@ -109,7 +138,7 @@ fn start_with(source: ShareSource, fps: u32, max: (u32, u32), with_audio: bool, 
             }
         })
     });
-    Ok(Captured { capture: Capture { control: Some(control), audio_stop, audio_thread }, frames, audio, covered: Arc::default() })
+    Ok(Captured { capture: Capture { control: Some(control), audio_stop, audio_thread }, frames, audio, covered })
 }
 
 // `ShareableScreen::id` is the display number Windows gives the monitor (`\\.\DISPLAYn`); 0 or a
@@ -147,14 +176,34 @@ pub fn thumbnail(source: ShareSource, max_width: u32) -> Result<VideoFrame, Stri
     Ok(Arc::try_unwrap(frame).unwrap_or_else(|shared| VideoFrame { width: shared.width, height: shared.height, bgra: shared.bgra.clone() }))
 }
 
-fn settings<T: TryInto<GraphicsCaptureItemType>>(item: T, interval: MinimumUpdateIntervalSettings, flags: FrameFlags) -> Settings<FrameFlags, T> {
+// The capture settings this Windows has. windows-capture refuses to start when asked for one it lacks.
+struct Supported {
+    // Windows 10 2004. Without it the cursor is always captured, which is what we ask for.
+    cursor: bool,
+    // Windows 11. Without it Windows draws its yellow border around what's shared.
+    border: bool,
+    // Windows 11 24H2. Without it `FrameHandler` paces the capture.
+    interval: bool,
+}
+
+impl Supported {
+    fn here() -> Self {
+        Self {
+            cursor: GraphicsCaptureApi::is_cursor_settings_supported().unwrap_or(false),
+            border: GraphicsCaptureApi::is_border_settings_supported().unwrap_or(false),
+            interval: GraphicsCaptureApi::is_minimum_update_interval_supported().unwrap_or(false),
+        }
+    }
+}
+
+fn settings<T: TryInto<GraphicsCaptureItemType>>(item: T, supported: &Supported, interval: Duration, flags: FrameFlags) -> Settings<FrameFlags, T> {
     Settings::new(
         item,
-        CursorCaptureSettings::WithCursor,
+        if supported.cursor { CursorCaptureSettings::WithCursor } else { CursorCaptureSettings::Default },
         // The yellow capture border is a privacy cue Windows shows by default; keep it off the stream.
-        DrawBorderSettings::WithoutBorder,
+        if supported.border { DrawBorderSettings::WithoutBorder } else { DrawBorderSettings::Default },
         SecondaryWindowSettings::Default,
-        interval,
+        if supported.interval { MinimumUpdateIntervalSettings::Custom(interval) } else { MinimumUpdateIntervalSettings::Default },
         DirtyRegionSettings::Default,
         ColorFormat::Bgra8,
         flags,
@@ -196,11 +245,15 @@ pub fn shareable_windows() -> Result<Vec<ShareableWindow>, String> {
 }
 
 struct FrameFlags {
-    tx: SyncSender<Picture>,
+    // Dropped when the capture ends, which is how the send loop hears of it: windows-capture holds on to this
+    // handler until `Capture` goes.
+    tx: Option<SyncSender<Picture>>,
     max_width: u32,
     max_height: u32,
     fps: u32,
     pixels_only: Arc<AtomicBool>,
+    // The least time between frames, where Windows can't be told it.
+    hold: Option<Duration>,
 }
 
 struct FrameHandler {
@@ -226,6 +279,23 @@ impl GraphicsCaptureApiHandler for FrameHandler {
     }
 
     fn on_frame_arrived(&mut self, frame: &mut Frame, control: InternalCaptureControl) -> Result<(), Self::Error> {
+        // An error ends the capture.
+        self.forward(frame, control).inspect_err(|e| {
+            eprintln!("voice: screen capture stopped: {e}");
+            self.flags.tx = None;
+        })
+    }
+
+    // The window closed or the display went away.
+    fn on_closed(&mut self) -> Result<(), Self::Error> {
+        self.flags.tx = None;
+        Ok(())
+    }
+}
+
+impl FrameHandler {
+    fn forward(&mut self, frame: &mut Frame, control: InternalCaptureControl) -> Result<(), String> {
+        let arrived = Instant::now();
         let source = (frame.width(), frame.height());
         let size = fit(source.0, source.1, self.flags.max_width, self.flags.max_height);
         let pixels_only = self.flags.pixels_only.clone();
@@ -243,14 +313,17 @@ impl GraphicsCaptureApiHandler for FrameHandler {
         // None: every pooled GPU frame is still in use, so this one is skipped.
         let Some(picture) = picture else { return Ok(()) };
         // The receiver is gone once Go Live stops; end the capture thread too.
-        if let Err(std::sync::mpsc::TrySendError::Disconnected(_)) = self.flags.tx.try_send(picture) {
+        let Some(tx) = &self.flags.tx else { return Ok(()) };
+        if let Err(std::sync::mpsc::TrySendError::Disconnected(_)) = tx.try_send(picture) {
             control.stop();
+        } else if let Some(hold) = self.flags.hold {
+            // Windows draws no new frame until this one, the pool's only one, is given back on return; what
+            // changes meanwhile is in the next. So nothing is lost, unlike dropping frames that come too soon.
+            std::thread::sleep(hold.saturating_sub(arrived.elapsed()));
         }
         Ok(())
     }
-}
 
-impl FrameHandler {
     // The GPU scaler for frames this big, made on the first frame (and again if the source resizes).
     fn scaler(&mut self, source: (u32, u32), size: (u32, u32)) -> Option<&mut Scaler> {
         if self.cpu_only {

@@ -60,6 +60,8 @@ pub(crate) fn open_main(splash: Option<gpui_kit::WindowHandle<splash::Splash>>, 
         // Every drag area moves the window and zooms on double click itself; AppKit's own titlebar
         // handling covers only its 28pt strip and changed between macOS 26 and 27.
         app_owns_titlebar_drag: true,
+        // A 60 fps stream is watched beside the game or document that has the focus.
+        inactive_frame_interval: None,
         ..Default::default()
     };
     let handle = gpui_kit::open_window(options, cx, |window, cx| {

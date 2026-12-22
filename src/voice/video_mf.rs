@@ -121,8 +121,7 @@ impl MfEncoder {
             let _ = unsafe { codec.SetValue(&CODECAPI_AVEncCommonRateControlMode, &variant_u32(eAVEncCommonRateControlMode_CBR.0 as u32)) };
             let _ = unsafe { codec.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &variant_u32(bitrate)) };
             let _ = unsafe { codec.SetValue(&CODECAPI_AVEncMPVDefaultBPictureCount, &variant_u32(0)) };
-            // A keyframe every few seconds lets late viewers start even if keyframe requests are lost.
-            let _ = unsafe { codec.SetValue(&CODECAPI_AVEncMPVGOPSize, &variant_u32(fps * 3)) };
+            let _ = unsafe { codec.SetValue(&CODECAPI_AVEncMPVGOPSize, &variant_u32(super::video::KEYFRAME_INTERVAL)) };
         }
 
         // Output type first (encoders require it), Constrained Baseline, then plain Baseline for

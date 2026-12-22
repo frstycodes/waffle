@@ -5,7 +5,7 @@ use std::{
     collections::{HashMap, VecDeque},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         mpsc,
     },
     thread,
@@ -13,13 +13,16 @@ use std::{
 };
 
 use cpal::{
-    SampleFormat, Stream, StreamConfig, SupportedStreamConfig,
+    ErrorKind, SampleFormat, Stream, StreamConfig, SupportedStreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 
+use sonora_agc2::limiter::Limiter;
+
 use super::{
-    dsp::{BLOCKS_PER_FRAME, Block, MicUse, Processor},
+    dsp::{BLOCKS_PER_FRAME, Block, I16_SCALE, MicUse, Processor},
     jitter::{JitterBuffer, JitterStats},
+    resample::Resampler,
     taps::Taps,
 };
 
@@ -31,6 +34,8 @@ pub const FRAME_LEN: usize = FRAME_SAMPLES * 2;
 const MAX_QUEUE: usize = FRAME_LEN * 10;
 // How often the audio thread checks for a device change.
 const DEVICE_POLL: Duration = Duration::from_millis(200);
+// How often a stream that died or couldn't open is tried again, and a better device looked for.
+const DEVICE_RETRY: Duration = Duration::from_secs(1);
 pub const MAX_VOLUME: f32 = 2.0;
 // Discord's per-user slider goes to 400%; the global input and output sliders stop at MAX_VOLUME.
 pub const MAX_USER_VOLUME: f32 = 4.0;
@@ -220,7 +225,7 @@ impl Mixer {
         }
     }
 
-    // Interleaved 48 kHz stereo.
+    // Interleaved 48 kHz stereo, over full scale where loud speakers add up (`Playback` limits it).
     fn fill(&self, out: &mut [f32]) {
         out.fill(0.0);
         let Ok(mut tracks) = self.0.lock() else { return };
@@ -230,7 +235,6 @@ impl Mixer {
                 frame[0] += track.pcm.pop_front().unwrap_or(0.0);
                 frame[1] += track.pcm.pop_front().unwrap_or(0.0);
             }
-            frame.iter_mut().for_each(|s| *s = s.clamp(-1.0, 1.0));
         }
     }
 }
@@ -248,12 +252,13 @@ impl Track {
             taps.record("received", &left);
         }
         let gain = self.gain;
-        self.pcm.extend(self.frame.iter().map(|s| s * gain));
+        let len = jitter.pulled();
+        self.pcm.extend(self.frame[..len].iter().map(|s| s * gain));
     }
 }
 
 // Keeps the cpal streams on their own thread (cpal streams are not Send on every host) and
-// reopens a stream when its chosen device changes. Dropping it stops audio.
+// reopens a stream when its chosen device changes or its device goes away. Dropping it stops audio.
 pub struct Engine {
     stop: mpsc::Sender<()>,
 }
@@ -278,9 +283,80 @@ pub fn start(settings: Arc<AudioSettings>, mixer: Arc<Mixer>, capture: bool) -> 
     Ok((Engine { stop }, pcm_rx))
 }
 
-// A stream and the device choice it was opened for (None stream = opening failed; not retried
-// until the choice changes).
-type Open = Option<(Option<String>, Option<Stream>)>;
+// One direction's stream, kept open on the device it should be on.
+struct Line {
+    input: bool,
+    want: Option<String>,
+    // The device it was opened on, which is the default one when the chosen one is missing.
+    on: Option<String>,
+    stream: Option<Stream>,
+    // Set by the stream's error callback once it can't go on.
+    broken: Arc<AtomicBool>,
+    checked: Instant,
+    // A failure is logged once, not on every retry.
+    failing: bool,
+}
+
+type Opened = Result<(Stream, Option<String>), String>;
+
+impl Line {
+    fn open(input: bool, want: Option<String>, open: &impl Fn(Option<&str>, Arc<AtomicBool>) -> Opened) -> Result<Self, String> {
+        let broken = Arc::new(AtomicBool::new(false));
+        let (stream, on) = open(want.as_deref(), broken.clone())?;
+        Ok(Self { input, want, on, stream: Some(stream), broken, checked: Instant::now(), failing: false })
+    }
+
+    fn keep(&mut self, want: Option<String>, open: &impl Fn(Option<&str>, Arc<AtomicBool>) -> Opened) {
+        if self.want == want {
+            if self.checked.elapsed() < DEVICE_RETRY {
+                return;
+            }
+            self.checked = Instant::now();
+            let dead = self.stream.is_none() || self.broken.load(Ordering::Relaxed);
+            if !dead && !self.misplaced() {
+                return;
+            }
+        }
+        // Closed before the new one opens: the old one may hold the device.
+        self.stream = None;
+        match Self::open(self.input, want.clone(), open) {
+            Ok(line) => *self = line,
+            Err(e) => {
+                if !std::mem::replace(&mut self.failing, true) || self.want != want {
+                    eprintln!("voice: opening the {} failed: {e}", if self.input { "microphone" } else { "speaker" });
+                }
+                (self.want, self.checked) = (want, Instant::now());
+            }
+        }
+    }
+
+    // Whether it runs on a stand-in for the chosen device that is back, or a default that has moved.
+    fn misplaced(&self) -> bool {
+        match &self.want {
+            Some(want) => self.on.as_ref() != Some(want) && device_id(find_device(self.input, Some(want))).as_ref() == Some(want),
+            // macOS moves a default output by itself and cpal reports a moved default on Windows; a
+            // microphone on macOS stays where it was opened.
+            None => cfg!(target_os = "macos") && self.input && device_id(default_device(&cpal::default_host(), true)).is_some_and(|now| Some(now) != self.on),
+        }
+    }
+}
+
+fn device_id(device: Option<cpal::Device>) -> Option<String> {
+    device.and_then(|d| d.id().ok()).map(|id| id.to_string())
+}
+
+// Whether a stream reporting this has stopped and must be opened again, as cpal describes its errors.
+fn is_fatal(kind: ErrorKind) -> bool {
+    !matches!(kind, ErrorKind::DeviceChanged | ErrorKind::Xrun | ErrorKind::RealtimeDenied)
+}
+
+fn on_error(what: &'static str, broken: Arc<AtomicBool>) -> impl FnMut(cpal::Error) + Send + 'static {
+    move |e| {
+        if is_fatal(e.kind()) && !broken.swap(true, Ordering::Relaxed) {
+            eprintln!("voice: {what} stream stopped: {e}");
+        }
+    }
+}
 
 fn run_engine(
     settings: &Arc<AudioSettings>,
@@ -289,53 +365,30 @@ fn run_engine(
     ready: &mpsc::Sender<Result<(), String>>,
     stop: &mpsc::Receiver<()>,
 ) {
-    let (mut output, mut input): (Open, Open) = (None, None);
-    let mut first = true;
-    loop {
-        let want = settings.output_device.lock().map(|d| d.clone()).unwrap_or_default();
-        if output.as_ref().is_none_or(|(id, _)| *id != want) {
-            output = Some((want.clone(), reopen(first, ready, open_output(settings.clone(), mixer.clone(), want.as_deref()))));
-            if first && output.as_ref().is_some_and(|(_, s)| s.is_none()) {
-                return;
-            }
-        }
-        if let Some(pcm_tx) = &pcm_tx {
-            let want = settings.input_device.lock().map(|d| d.clone()).unwrap_or_default();
-            if input.as_ref().is_none_or(|(id, _)| *id != want) {
-                input = Some((want.clone(), reopen(first, ready, open_input(pcm_tx.clone(), want.as_deref()))));
-                if first && input.as_ref().is_some_and(|(_, s)| s.is_none()) {
-                    return;
-                }
-            }
-        }
-        if first {
-            let _ = ready.send(Ok(()));
-            first = false;
-        }
-        match stop.recv_timeout(DEVICE_POLL) {
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            _ => return,
-        }
-    }
-}
-
-// The first open reports failure to the caller; later ones (a device switch) only log, so a
-// bad choice doesn't end the call.
-fn reopen(first: bool, ready: &mpsc::Sender<Result<(), String>>, opened: Result<Stream, String>) -> Option<Stream> {
-    match opened {
-        Ok(stream) => Some(stream),
-        Err(e) if first => {
-            let _ = ready.send(Err(e));
-            None
-        }
+    let choice = |device: &Mutex<Option<String>>| device.lock().map(|d| d.clone()).unwrap_or_default();
+    let speaker = |id: Option<&str>, broken| open_output(settings.clone(), mixer.clone(), id, broken);
+    let microphone = pcm_tx.map(|tx| move |id: Option<&str>, broken| open_input(tx.clone(), id, broken));
+    // The first open reports failure to the caller; later ones only log, so a bad choice or a lost
+    // device doesn't end the call.
+    let opened = Line::open(false, choice(&settings.output_device), &speaker)
+        .and_then(|output| Ok((output, microphone.as_ref().map(|open| Line::open(true, choice(&settings.input_device), open)).transpose()?)));
+    let (mut output, mut input) = match opened {
+        Ok(lines) => lines,
         Err(e) => {
-            eprintln!("voice: switching audio device failed: {e}");
-            None
+            let _ = ready.send(Err(e));
+            return;
+        }
+    };
+    let _ = ready.send(Ok(()));
+    while stop.recv_timeout(DEVICE_POLL) == Err(mpsc::RecvTimeoutError::Timeout) {
+        output.keep(choice(&settings.output_device), &speaker);
+        if let (Some(input), Some(open)) = (&mut input, &microphone) {
+            input.keep(choice(&settings.input_device), open);
         }
     }
 }
 
-fn open_output(settings: Arc<AudioSettings>, mixer: Arc<Mixer>, id: Option<&str>) -> Result<Stream, String> {
+fn open_output(settings: Arc<AudioSettings>, mixer: Arc<Mixer>, id: Option<&str>, broken: Arc<AtomicBool>) -> Opened {
     let output = find_device(false, id).ok_or("No speaker found")?;
     let config = pick_config(output.supported_output_configs().map_err(|e| e.to_string())?, output.default_output_config().ok())?;
     let mut playback = Playback::new(config.sample_rate, config.channels as usize);
@@ -343,12 +396,12 @@ fn open_output(settings: Arc<AudioSettings>, mixer: Arc<Mixer>, id: Option<&str>
         .build_output_stream(
             config,
             move |data: &mut [f32], _: &_| playback.fill(&settings, &mixer, data),
-            |e| eprintln!("voice: output stream error: {e}"),
+            on_error("output", broken),
             None,
         )
         .map_err(|e| e.to_string())?;
     stream.play().map_err(|e| e.to_string())?;
-    Ok(stream)
+    Ok((stream, device_id(Some(output))))
 }
 
 // The speaker side of the output callback: mixes 10 ms blocks at output volume, hands each one to
@@ -358,11 +411,12 @@ pub struct Playback {
     to_device: Resampler,
     pending: VecDeque<f32>,
     chunk: [f32; FRAME_LEN / 2],
+    limiter: Limiter,
 }
 
 impl Playback {
     pub fn new(device_rate: u32, channels: usize) -> Self {
-        Self { channels: channels.max(1), to_device: Resampler::new(SAMPLE_RATE, device_rate), pending: VecDeque::new(), chunk: [0.0; FRAME_LEN / 2] }
+        Self { channels: channels.max(1), to_device: Resampler::new(SAMPLE_RATE, device_rate), pending: VecDeque::new(), chunk: [0.0; FRAME_LEN / 2], limiter: Limiter::new(FRAME_SAMPLES / 2) }
     }
 
     pub fn fill(&mut self, settings: &AudioSettings, mixer: &Mixer, data: &mut [f32]) {
@@ -370,7 +424,7 @@ impl Playback {
         while self.pending.len() < frames * 2 {
             mixer.fill(&mut self.chunk);
             let volume = settings.output_volume();
-            self.chunk.iter_mut().for_each(|s| *s = (*s * volume).clamp(-1.0, 1.0));
+            limit(&mut self.limiter, &mut self.chunk, volume);
             settings.processor.render(&self.chunk);
             self.pending.extend(self.to_device.process(&self.chunk));
         }
@@ -388,7 +442,21 @@ impl Playback {
     }
 }
 
-fn open_input(pcm_tx: mpsc::Sender<Vec<f32>>, id: Option<&str>) -> Result<Stream, String> {
+// Applies `volume` and brings what is over full scale down with libwebrtc's limiter, which it runs on its own
+// mix: cutting the peaks off instead is heard as distortion.
+fn limit(limiter: &mut Limiter, chunk: &mut [f32; FRAME_LEN / 2], volume: f32) {
+    let (mut left, mut right) = ([0.0; FRAME_SAMPLES / 2], [0.0; FRAME_SAMPLES / 2]);
+    let pairs = chunk.as_chunks::<2>().0;
+    for ((l, r), pair) in left.iter_mut().zip(&mut right).zip(pairs) {
+        (*l, *r) = (pair[0] * volume * I16_SCALE, pair[1] * volume * I16_SCALE);
+    }
+    limiter.process(&mut [&mut left, &mut right]);
+    for ((l, r), pair) in left.iter().zip(&right).zip(chunk.as_chunks_mut::<2>().0) {
+        *pair = [l / I16_SCALE, r / I16_SCALE];
+    }
+}
+
+fn open_input(pcm_tx: mpsc::Sender<Vec<f32>>, id: Option<&str>, broken: Arc<AtomicBool>) -> Opened {
     let input = find_device(true, id).ok_or("No microphone found")?;
     let config = pick_config(input.supported_input_configs().map_err(|e| e.to_string())?, input.default_input_config().ok())?;
     let channels = config.channels as usize;
@@ -399,12 +467,12 @@ fn open_input(pcm_tx: mpsc::Sender<Vec<f32>>, id: Option<&str>) -> Result<Stream
             move |data: &[f32], _: &_| {
                 let _ = pcm_tx.send(from_device.process(&to_stereo(data, channels)));
             },
-            |e| eprintln!("voice: input stream error: {e}"),
+            on_error("input", broken),
             None,
         )
         .map_err(|e| e.to_string())?;
     stream.play().map_err(|e| e.to_string())?;
-    Ok(stream)
+    Ok((stream, device_id(Some(input))))
 }
 
 // 48 kHz when the device offers it; otherwise its default rate, resampled. Bluetooth headsets
@@ -423,38 +491,6 @@ fn pick_config(
         .ok_or_else(|| "Audio device has no float mode".into())
 }
 
-// Streaming linear-interpolation resampler for interleaved stereo. Plenty for speech; a
-// windowed-sinc resampler would be the upgrade for music.
-pub struct Resampler {
-    step: f64,
-    position: f64,
-    previous: [f32; 2],
-}
-
-impl Resampler {
-    pub fn new(from_hz: u32, to_hz: u32) -> Self {
-        Self { step: from_hz as f64 / to_hz.max(1) as f64, position: 0.0, previous: [0.0; 2] }
-    }
-
-    pub fn process(&mut self, stereo: &[f32]) -> Vec<f32> {
-        if self.step == 1.0 {
-            return stereo.to_vec();
-        }
-        let mut out = Vec::with_capacity((stereo.len() as f64 / self.step) as usize + 4);
-        for frame in stereo.as_chunks::<2>().0 {
-            while self.position < 1.0 {
-                let t = self.position as f32;
-                out.push(self.previous[0] + (frame[0] - self.previous[0]) * t);
-                out.push(self.previous[1] + (frame[1] - self.previous[1]) * t);
-                self.position += self.step;
-            }
-            self.position -= 1.0;
-            self.previous = [frame[0], frame[1]];
-        }
-        out
-    }
-}
-
 pub fn to_stereo(data: &[f32], channels: usize) -> Vec<f32> {
     match channels {
         0 => Vec::new(),
@@ -468,26 +504,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resampler_converts_rates_and_keeps_level() {
-        let mut up = Resampler::new(24_000, 48_000);
-        let out: Vec<f32> = (0..10).flat_map(|_| up.process(&[0.5, -0.5, 0.5, -0.5])).collect();
-        assert_eq!(out.len(), 10 * 2 * 2 * 2, "24 kHz -> 48 kHz doubles the frame count");
-        assert!(out[out.len() - 4..].iter().all(|s| s.abs() == 0.5), "a constant signal stays constant: {out:?}");
-
-        let mut down = Resampler::new(48_000, 16_000);
-        let n: usize = (0..30).map(|_| down.process(&[0.1; FRAME_LEN]).len()).sum();
-        assert_eq!(n, 30 * FRAME_LEN / 3);
-        assert_eq!(Resampler::new(48_000, 48_000).process(&[0.3, 0.4]), [0.3, 0.4]);
-    }
-
-    #[test]
     fn stereo_conversion() {
         assert_eq!(to_stereo(&[0.1, 0.2], 1), [0.1, 0.1, 0.2, 0.2]);
         assert_eq!(to_stereo(&[0.1, 0.2, 0.3, 0.4, 0.5, 0.6], 3), [0.1, 0.2, 0.4, 0.5]);
     }
 
     #[test]
-    fn mixer_sums_clamps_caps_and_applies_user_gain() {
+    fn a_loud_mix_is_turned_down_and_a_normal_one_left_alone() {
+        let mut limiter = Limiter::new(FRAME_SAMPLES / 2);
+        let mut out = [0.0; FRAME_LEN / 2];
+        let sine = |gain: f32| std::array::from_fn(|i| gain * ((i / 2) as f32 * 0.1).sin());
+        for _ in 0..20 {
+            out = sine(0.5);
+            limit(&mut limiter, &mut out, 1.0);
+        }
+        assert!(out.iter().zip(sine(0.5)).all(|(a, b): (&f32, f32)| (a - b).abs() < 0.01), "a normal level passes as it is");
+        for _ in 0..20 {
+            out = sine(1.0);
+            limit(&mut limiter, &mut out, 4.0);
+        }
+        let flat = out.iter().filter(|s| s.abs() > 0.999).count();
+        assert!(level_db(&out) > -6.0 && flat < FRAME_LEN / 40, "loud but not cut off (hard clipping holds most samples there): {} dB, {flat} samples at the limit", level_db(&out));
+    }
+
+    #[test]
+    fn mixer_sums_caps_and_applies_user_gain() {
         let mixer = Mixer::default();
         mixer.push(1, &[0.5, -0.5, 0.9, 0.9], 1.0);
         mixer.push(2, &[0.5, -0.5], 0.5);

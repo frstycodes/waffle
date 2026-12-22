@@ -25,10 +25,17 @@ const SHRINK_RATE: f32 = 0.002;
 // Concealed frames in a row: the first ones at full level, then faded to silence by the last.
 const PLC_FULL: u32 = 2;
 const MAX_CONCEALED: u32 = 5;
-// Past target by this much, a quiet frame is dropped to shrink the buffer; past the larger
-// margin, any frame is (sender clock running fast while someone talks without pause).
-const QUIET_DROP_MS: f32 = 40.0;
-const FORCE_DROP_MS: f32 = 100.0;
+// Past target by this much, a quiet frame is dropped to shrink the buffer and speech is sped up by one
+// pitch period a frame, as NetEQ's Accelerate does; past the larger margin on a looser match, as its
+// fast mode does.
+const CATCH_UP_MS: f32 = 40.0;
+const HURRY_MS: f32 = 100.0;
+// How alike two periods must be to be merged into one (NetEQ's 0.9, and 0.5 in a hurry).
+const ALIKE: f32 = 0.9;
+const ALIKE_IN_A_HURRY: f32 = 0.5;
+// The pitch periods looked for, in samples (2.5 to 10 ms), and the search's first, coarse step.
+const PERIODS: std::ops::RangeInclusive<usize> = 120..=480;
+const COARSE: usize = 4;
 const QUIET_DB: f32 = -45.0;
 // Crossfade over a dropped frame, in interleaved samples (5 ms).
 const CROSSFADE: usize = 480;
@@ -58,8 +65,9 @@ pub struct JitterStats {
     pub fec: u32,
     // Arrived after their slot was played.
     pub late: u32,
-    // Dropped to shrink the delay.
+    // Quiet frames dropped, and speech sped up, to shrink the delay.
     pub dropped: u32,
+    pub sped_up_ms: f32,
 }
 
 struct Packet {
@@ -86,6 +94,8 @@ pub struct JitterBuffer {
     target_ms: f32,
     stats: JitterStats,
     scratch: Vec<f32>,
+    // Samples the last pull filled: a whole frame unless it was sped up.
+    pulled: usize,
 }
 
 impl JitterBuffer {
@@ -104,6 +114,7 @@ impl JitterBuffer {
             target_ms: MIN_DELAY_MS,
             stats: JitterStats::default(),
             scratch: vec![0.0; FRAME_LEN],
+            pulled: FRAME_LEN,
         })
     }
 
@@ -130,9 +141,15 @@ impl JitterBuffer {
         }
     }
 
-    // Fills one 20 ms frame of interleaved 48 kHz stereo.
+    // How much of the last `pull` to play, in interleaved samples.
+    pub fn pulled(&self) -> usize {
+        self.pulled
+    }
+
+    // Fills one 20 ms frame of interleaved 48 kHz stereo, or less of it (`pulled`) while catching up.
     pub fn pull(&mut self, out: &mut [f32]) -> Playout {
         out.fill(0.0);
+        self.pulled = FRAME_LEN;
         let next = match self.next {
             Some(next) => next,
             None => match self.start() {
@@ -183,14 +200,17 @@ impl JitterBuffer {
         let n = (n * 2).min(FRAME_LEN);
         let excess = self.buffered_ms() - self.target_ms;
         let quiet = self.last_was_silence || level_db(&self.scratch[..n]) < QUIET_DB;
-        let shrink = excess >= FORCE_DROP_MS || (excess >= QUIET_DROP_MS && quiet);
-        if shrink && let Some(following) = self.packets.remove(&(seq + 1)) {
+        if excess >= CATCH_UP_MS && quiet && let Some(following) = self.packets.remove(&(seq + 1)) {
             self.drop_frame(seq + 1, &following, out);
             return;
         }
         out[..n].copy_from_slice(&self.scratch[..n]);
         if fade_in {
             ramp(&mut out[..CROSSFADE], 0.0, 1.0);
+        } else if excess >= CATCH_UP_MS && n == FRAME_LEN {
+            let alike = if excess >= HURRY_MS { ALIKE_IN_A_HURRY } else { ALIKE };
+            self.pulled = accelerate(&mut out[..n], alike);
+            self.stats.sped_up_ms += (n - self.pulled) as f32 / (2 * SAMPLE_RATE / 1000) as f32;
         }
     }
 
@@ -270,6 +290,34 @@ impl JitterBuffer {
         let want = (spread + FRAME_MS).clamp(MIN_DELAY_MS, MAX_DELAY_MS);
         self.target_ms = if want > self.target_ms { want } else { self.target_ms + (want - self.target_ms) * SHRINK_RATE };
     }
+}
+
+// Merges the frame's first two pitch periods into one, which shortens speech without changing its pitch or
+// losing a sound. Returns the samples left; all of them when no period matches the next well enough.
+fn accelerate(stereo: &mut [f32], alike: f32) -> usize {
+    let mono: Vec<f32> = stereo.as_chunks::<2>().0.iter().map(|[l, r]| l + r).collect();
+    let best = |periods: &mut dyn Iterator<Item = usize>, step| periods.map(|p| (p, likeness(&mono, p, step))).max_by(|a, b| a.1.total_cmp(&b.1));
+    let Some((near, _)) = best(&mut PERIODS.step_by(COARSE), COARSE) else { return stereo.len() };
+    let around = near.saturating_sub(COARSE).max(*PERIODS.start())..=(near + COARSE).min(*PERIODS.end());
+    let Some((period, _)) = best(&mut around.into_iter(), 1).filter(|(_, likeness)| *likeness >= alike) else { return stereo.len() };
+    for i in 0..period * 2 {
+        let w = (i / 2) as f32 / period as f32;
+        stereo[i] = stereo[i] * (1.0 - w) + stereo[i + period * 2] * w;
+    }
+    stereo.copy_within(period * 4.., period * 2);
+    stereo.len() - period * 2
+}
+
+// Normalized correlation of the first `PERIODS` end's worth of samples with those `period` later.
+fn likeness(mono: &[f32], period: usize, step: usize) -> f32 {
+    let (mut product, mut now, mut later) = (0.0, 1e-9, 1e-9);
+    for i in (0..*PERIODS.end()).step_by(step) {
+        let (a, b) = (mono[i], mono[i + period]);
+        product += a * b;
+        now += a * a;
+        later += b * b;
+    }
+    product / f32::sqrt(now * later)
 }
 
 // Linear gain from `from` to `to` across interleaved stereo `samples`.
@@ -471,8 +519,44 @@ mod tests {
         // The sender's 20 ms is our 19.6 ms (2% fast): 30 s of speech gains 600 ms of backlog.
         let arrivals = (0..1500u16).map(|seq| (seq, seq as u64 * 19_600, talker.next().unwrap())).collect();
         let max_buffered = simulate(&mut jb, arrivals, 31_000_000).iter().map(|f| f.buffered_ms).max().unwrap();
-        assert!(jb.stats().dropped >= 25, "dropped {}", jb.stats().dropped);
-        assert!(max_buffered <= (MIN_DELAY_MS + FORCE_DROP_MS + 2.0 * FRAME_MS) as u32, "bounded, got {max_buffered} ms");
+        let stats = jb.stats();
+        let absorbed = stats.dropped as f32 * FRAME_MS + stats.sped_up_ms;
+        assert!(absorbed >= 450.0, "absorbed {absorbed} ms: {stats:?}");
+        assert!(max_buffered <= (MIN_DELAY_MS + HURRY_MS + 2.0 * FRAME_MS) as u32, "bounded, got {max_buffered} ms");
+    }
+
+    #[test]
+    fn a_stall_is_caught_up_by_speeding_speech_up_not_cutting_it() {
+        let mut jb = JitterBuffer::new().unwrap();
+        let mut talker = Talker::new(12.0);
+        // Everything sent in the half second from 4 s on arrives at its end.
+        let arrivals = (0..600u16)
+            .map(|seq| {
+                let sent = seq as u64 * 20;
+                let arrival = if (4000..4500).contains(&sent) { 4500 } else { sent };
+                (seq, arrival * 1000, talker.next().unwrap())
+            })
+            .collect();
+        let pulled = simulate(&mut jb, arrivals, 12_000_000);
+        let after = |ms: u64| pulled.iter().find(|p| p.at_us >= ms * 1000).unwrap().buffered_ms;
+        assert!(jb.stats().sped_up_ms > 50.0, "{:?}", jb.stats());
+        assert!(after(8000) < after(4600), "the delay shrinks: {} -> {} ms", after(4600), after(8000));
+    }
+
+    #[test]
+    fn speeding_up_keeps_the_pitch_and_leaves_noise_alone() {
+        // 200 Hz with a harmonic: a 5 ms period.
+        let voiced = |i: usize| (i as f32 * 0.02618).sin() * 0.3 + (i as f32 * 0.05236).sin() * 0.1;
+        let mut frame: Vec<f32> = (0..FRAME_LEN).map(|i| voiced(i / 2)).collect();
+        let left = accelerate(&mut frame, ALIKE);
+        let cut = (FRAME_LEN - left) / 2;
+        assert!((cut as i32 % 240).min(240 - cut as i32 % 240) <= 2 && cut >= 240, "whole periods: {cut} samples");
+        let step = frame[..left].chunks(2).collect::<Vec<_>>().windows(2).map(|w| (w[0][0] - w[1][0]).abs()).fold(0.0, f32::max);
+        assert!(step < 0.02, "no click: {step}");
+
+        let mut noise = fixtures::Noise(5);
+        let mut hiss: Vec<f32> = (0..FRAME_LEN / 2).flat_map(|_| [noise.next(0.1); 2]).collect();
+        assert_eq!(accelerate(&mut hiss, ALIKE), FRAME_LEN);
     }
 
     struct Pulled {
@@ -488,16 +572,17 @@ mod tests {
         arrivals.sort_by_key(|a| a.1);
         let mut arrivals = arrivals.into_iter().peekable();
         let mut out = vec![0.0; FRAME_LEN];
-        (0..until_us / 20_000)
-            .map(|tick| {
-                let at_us = tick * 20_000;
-                while let Some((seq, arrival, opus)) = arrivals.next_if(|a| a.1 <= at_us) {
-                    jb.insert(seq, seq as u32 * TS_STEP, opus, Duration::from_micros(arrival));
-                }
-                let playout = jb.pull(&mut out);
-                Pulled { at_us, playout, played: jb.played, buffered_ms: jb.stats().buffered_ms }
-            })
-            .collect()
+        let mut at_us = 0;
+        std::iter::from_fn(|| {
+            let now = at_us;
+            while let Some((seq, arrival, opus)) = arrivals.next_if(|a| a.1 <= now) {
+                jb.insert(seq, seq as u32 * TS_STEP, opus, Duration::from_micros(arrival));
+            }
+            let playout = jb.pull(&mut out);
+            at_us += jb.pulled() as u64 * 1_000_000 / u64::from(2 * SAMPLE_RATE);
+            (now < until_us).then(|| Pulled { at_us: now, playout, played: jb.played, buffered_ms: jb.stats().buffered_ms })
+        })
+        .collect()
     }
 
     // How the receive path worked before this buffer: decode on arrival, conceal gaps of up to 5

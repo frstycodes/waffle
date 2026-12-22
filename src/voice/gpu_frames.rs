@@ -31,9 +31,9 @@ use windows::{
 
 use super::video::VideoFrame;
 
-// Samples the pool may hand out at once: the one being drawn, the one queued for the encoder, the
+// Samples the pool may hand out at once: the one being drawn, the three queued for the encoder, the
 // send loop's last frame (repeated on a still screen) and what the encoder still holds.
-const POOL_SIZE: u32 = 6;
+const POOL_SIZE: u32 = 8;
 // The self-view is a thumbnail: at most this big, this often.
 const PREVIEW_SIZE: (u32, u32) = (960, 540);
 const PREVIEW_INTERVAL: Duration = Duration::from_millis(66);

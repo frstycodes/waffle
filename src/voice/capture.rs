@@ -3,10 +3,11 @@
 // viewers don't hear the call echoed. Needs the Screen Recording permission; macOS asks the first time.
 
 use std::sync::{
-    Arc,
+    Arc, Mutex, Weak,
     atomic::{AtomicBool, Ordering},
     mpsc::{Receiver, Sender, SyncSender, channel, sync_channel},
 };
+use std::time::Duration;
 
 use screencapturekit::{SCFrameStatus, cv::CVPixelBufferLockFlags, prelude::*, screenshot_manager::SCScreenshotManager};
 
@@ -17,11 +18,22 @@ use objc2_foundation::{NSPoint, NSRect, NSSize};
 use super::{
     ShareSource, ShareableScreen, ShareableWindow,
     video::{Picture, VideoFrame},
+    video_vt::Surface,
 };
+
+// Frames waiting for the send loop, which takes the newest: enough to outlast one slow encode.
+const FRAME_QUEUE: usize = 3;
+// ScreenCaptureKit draws into this many buffers in turn (8 at most) and stalls when all are held: the send
+// loop's last frame, the one it's encoding, those queued for it, and room for the capture to draw the next.
+const CAPTURE_BUFFERS: u32 = 8;
+
+// A window's size has to hold still this long before the capture follows it, so dragging its edge doesn't
+// restart the encoder on every step.
+const RESIZE_SETTLES: Duration = Duration::from_millis(300);
 
 // Stops capturing when dropped.
 pub struct Capture {
-    stream: SCStream,
+    stream: Arc<SCStream>,
 }
 
 impl Drop for Capture {
@@ -46,31 +58,103 @@ pub fn start(source: ShareSource, fps: u32, max_width: u32, max_height: u32, wit
     // Capture at the content's pixel size (points x Retina scale), then fit the stream bounds.
     let rect = filter.content_rect();
     let scale = filter.point_pixel_scale() as f64;
-    let (width, height) = fit((rect.size.width * scale) as u32, (rect.size.height * scale) as u32, max_width, max_height);
-    let config = SCStreamConfiguration::new()
-        .with_width(width)
-        .with_height(height)
-        .with_pixel_format(PixelFormat::BGRA)
-        .with_shows_cursor(true)
-        .with_fps(fps)
-        .with_captures_audio(with_audio)
-        .with_sample_rate(48_000)
-        .with_channel_count(2)
-        .with_excludes_current_process_audio(true);
+    let bounds = (max_width, max_height);
+    let size = fit((rect.size.width * scale) as u32, (rect.size.height * scale) as u32, max_width, max_height);
+    let configuration = move |(width, height)| {
+        SCStreamConfiguration::new()
+            .with_width(width)
+            .with_height(height)
+            .with_pixel_format(PixelFormat::BGRA)
+            .with_shows_cursor(true)
+            .with_fps(fps)
+            .with_queue_depth(CAPTURE_BUFFERS)
+            .with_captures_audio(with_audio)
+            .with_sample_rate(48_000)
+            .with_channel_count(2)
+            .with_excludes_current_process_audio(true)
+    };
 
-    let (tx, rx) = sync_channel(1);
+    let (tx, rx) = sync_channel(FRAME_QUEUE);
     let covered = Arc::new(AtomicBool::new(false));
-    let mut stream = SCStream::new(&filter, &config).map_err(|e| e.to_string())?;
+    // Dropped when macOS ends the capture (Stop Sharing in the menu bar, a display unplugged), which is how the
+    // send loop hears of it.
+    let tx = Arc::new(Mutex::new(Some(tx)));
+    let frames = tx.clone();
+    let ended = ErrorHandler::new(move |e| {
+        eprintln!("voice: screen capture stopped: {e}");
+        if let Ok(mut tx) = tx.lock() {
+            *tx = None;
+        }
+    });
+    let mut stream = SCStream::new_with_delegate(&filter, &configuration(size), ended).map_err(|e| e.to_string())?;
     let seen = covered.clone();
+    let (resized, sizes) = channel();
+    let follows = matches!(source, ShareSource::Window(_));
     stream
-        .add_output_handler(move |sample: CMSampleBuffer, kind: SCStreamOutputType| forward(&sample, kind, &tx, &seen), SCStreamOutputType::Screen)
+        .add_output_handler(
+            move |sample: CMSampleBuffer, kind: SCStreamOutputType| {
+                if kind != SCStreamOutputType::Screen {
+                    return;
+                }
+                if follows && let Some((width, height)) = source_size(&sample) {
+                    let _ = resized.send(fit(width, height, bounds.0, bounds.1));
+                }
+                if let Some(tx) = frames.lock().ok().and_then(|tx| tx.clone()) {
+                    forward(&sample, &tx, &seen);
+                }
+            },
+            SCStreamOutputType::Screen,
+        )
         .map_err(|e| e.to_string())?;
     let (audio_tx, audio) = channel();
     stream
         .add_output_handler(move |sample: CMSampleBuffer, kind: SCStreamOutputType| forward_audio(&sample, kind, &audio_tx), SCStreamOutputType::Audio)
         .map_err(|e| e.to_string())?;
     stream.start_capture().map_err(|e| e.to_string())?;
+    let stream = Arc::new(stream);
+    let followed = Arc::downgrade(&stream);
+    std::thread::spawn(move || follow_size(&followed, size, &sizes, configuration));
     Ok(Captured { capture: Capture { stream }, frames: rx, audio, covered })
+}
+
+// The size of what is captured, in pixels: frames say where in them it was drawn and how far it was scaled.
+fn source_size(sample: &CMSampleBuffer) -> Option<(u32, u32)> {
+    let (rect, drawn, scale) = (sample.content_rect()?, sample.content_scale()?, sample.scale_factor()?);
+    let pixels = |points: f64| (points / drawn * scale).round() as u32;
+    (drawn > 0.0 && rect.size.width >= 1.0 && rect.size.height >= 1.0).then(|| (pixels(rect.size.width), pixels(rect.size.height)))
+}
+
+// Captures a window at its new size once it stops changing, as libwebrtc does: the size a capture starts with
+// is otherwise the one it keeps, and a larger window is drawn small, with bars where its shape differs. Ends
+// with the capture, whose handler holds the sending side.
+fn follow_size(stream: &Weak<SCStream>, mut size: (u32, u32), sizes: &Receiver<(u32, u32)>, configuration: impl Fn((u32, u32)) -> SCStreamConfiguration) {
+    while let Ok(mut want) = sizes.recv() {
+        if !resized(size, want) {
+            continue;
+        }
+        let mut still = std::time::Instant::now();
+        while let Some(left) = RESIZE_SETTLES.checked_sub(still.elapsed()) {
+            match sizes.recv_timeout(left) {
+                Ok(next) if resized(want, next) => (want, still) = (next, std::time::Instant::now()),
+                Ok(_) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+            }
+        }
+        if !resized(size, want) {
+            continue;
+        }
+        let Some(stream) = stream.upgrade() else { return };
+        size = want;
+        if let Err(e) = stream.update_configuration(&configuration(want)) {
+            eprintln!("voice: resizing the capture: {e}");
+        }
+    }
+}
+
+// More than the rounding of a scaled frame's measurements.
+fn resized(from: (u32, u32), to: (u32, u32)) -> bool {
+    from.0.abs_diff(to.0) > 4 || from.1.abs_diff(to.1) > 4
 }
 
 fn shareable_content() -> Result<SCShareableContent, String> {
@@ -186,16 +270,13 @@ fn floats(bytes: &[u8]) -> Vec<f32> {
 }
 
 // Not verified on every macOS: a minimized or off-Space window comes as blank or suspended frames.
-fn forward(sample: &CMSampleBuffer, kind: SCStreamOutputType, tx: &SyncSender<Picture>, covered: &AtomicBool) {
-    if kind != SCStreamOutputType::Screen {
-        return;
-    }
+fn forward(sample: &CMSampleBuffer, tx: &SyncSender<Picture>, covered: &AtomicBool) {
     if matches!(sample.frame_status(), Some(SCFrameStatus::Blank | SCFrameStatus::Suspended)) {
         return covered.store(true, Ordering::Relaxed);
     }
-    let Some(frame) = sample.pixel_buffer().and_then(|buffer| copy_bgra(&buffer)) else { return };
+    let Some((buffer, pixels)) = sample.pixel_buffer().and_then(|buffer| copy_bgra(&buffer).map(|pixels| (buffer, pixels))) else { return };
     covered.store(false, Ordering::Relaxed);
-    let _ = tx.try_send(Picture::Pixels(Arc::new(frame)));
+    let _ = tx.try_send(Picture::Surface(Arc::new(Surface { buffer, pixels: Arc::new(pixels) })));
 }
 
 fn copy_bgra(buffer: &screencapturekit::cv::CVPixelBuffer) -> Option<VideoFrame> {
