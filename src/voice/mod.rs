@@ -54,6 +54,8 @@ mod video;
 mod yuv;
 #[cfg(target_os = "windows")]
 mod video_mf;
+#[cfg(target_os = "macos")]
+mod video_vt;
 #[cfg(target_os = "windows")]
 mod gpu_frames;
 

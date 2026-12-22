@@ -17,6 +17,7 @@ use objc2_foundation::{NSPoint, NSRect, NSSize};
 use super::{
     ShareSource, ShareableScreen, ShareableWindow,
     video::{Picture, VideoFrame},
+    video_vt::Surface,
 };
 
 // Stops capturing when dropped.
@@ -193,9 +194,9 @@ fn forward(sample: &CMSampleBuffer, kind: SCStreamOutputType, tx: &SyncSender<Pi
     if matches!(sample.frame_status(), Some(SCFrameStatus::Blank | SCFrameStatus::Suspended)) {
         return covered.store(true, Ordering::Relaxed);
     }
-    let Some(frame) = sample.pixel_buffer().and_then(|buffer| copy_bgra(&buffer)) else { return };
+    let Some((buffer, pixels)) = sample.pixel_buffer().and_then(|buffer| copy_bgra(&buffer).map(|pixels| (buffer, pixels))) else { return };
     covered.store(false, Ordering::Relaxed);
-    let _ = tx.try_send(Picture::Pixels(Arc::new(frame)));
+    let _ = tx.try_send(Picture::Surface(Arc::new(Surface { buffer, pixels: Arc::new(pixels) })));
 }
 
 fn copy_bgra(buffer: &screencapturekit::cv::CVPixelBuffer) -> Option<VideoFrame> {
