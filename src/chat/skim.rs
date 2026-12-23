@@ -1,6 +1,7 @@
 // The catch-up's drawing (catch_up.rs; design/explore-catch-up.html, direction E): the banner docked over the
 // composer of a skimmed feed, the reason above each kept message, and the folded chatter's line.
 use super::*;
+use crate::ui::Icon;
 use crate::catch_up::{Reason, Skim};
 
 /// The distinct people in a run of chatter, most messages first.

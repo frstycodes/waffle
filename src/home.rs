@@ -4,11 +4,11 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::{
     AnyElement, App, Context, Entity, Focusable, FontWeight, Hsla, SharedString, Window, WindowControlArea,
     component::{
-        Icon,
         input::{Input, InputEvent, Textarea},
     },
     div, prelude::*, px,
 };
+use crate::ui::Icon;
 use crate::discord::Method;
 use serde_json::json;
 
@@ -21,7 +21,7 @@ use crate::{
     layout::avatar_with_status,
     mascot::Mood,
     palette,
-    sidebar::{Nav, RowState, channel_row},
+    sidebar::{RowState, channel_row},
     ui::{self, Squircle},
 };
 
@@ -330,14 +330,14 @@ impl Waffle {
         let selected = self.guild_id.is_none() && self.channel.is_none() && self.requests_page.is_none();
         let pending = self.relationships.iter().filter(|r| r.kind == Relation::Incoming).count() as u32;
         let state = RowState { selected, unread: false, muted: false, strong: false };
-        channel_row("friends-row".into(), "friends-row".into(), state, cx)
+        let row = channel_row("friends-row".into(), "friends-row".into(), state, cx)
             .h_10()
             .gap_3()
             .child(Icon::new(Glyph::Users).size(ui::ICON_XL).flex_none())
             .child(ui::line("Friends").flex_1())
             .when(pending > 0, |r| r.child(ui::Badge::count(pending)))
-            .on_click(cx.listener(|this, _, _, cx| this.open_home(cx)))
-            .into_any_element()
+            .on_click(cx.listener(|this, _, _, cx| this.open_home(cx)));
+        ui::icon_area("friends-row", row).into_any_element()
     }
 
     /// The Friends page: a header with the filter tabs, then the people in that tab.
@@ -518,7 +518,7 @@ impl Waffle {
         });
         let explore = ui::Item::new("add-friend-explore", "Explore public servers", cx)
             .height(ui::RowHeight::Tall)
-            .lead(ui::row().size_9().flex_none().squircle(ui::RADIUS_MD).bg(palette::positive_ink(cx)).text_color(gpui_kit::white()).justify_center().child(Nav::Compass.icon().size_5()))
+            .lead(ui::row().size_9().flex_none().squircle(ui::RADIUS_MD).bg(palette::positive_ink(cx)).text_color(gpui_kit::white()).justify_center().child(Icon::new(Glyph::Compass).size_5()))
             .subtitle("No username handy? Meet people around gaming, music, anime and more.")
             .trailing(div().text_color(palette::faint(cx)).child(Icon::new(Glyph::ChevronRight).size(ui::ICON_MD)))
             .on_click(|_, _, cx| cx.open_url("https://discord.com/servers"));

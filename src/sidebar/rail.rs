@@ -1,4 +1,5 @@
 // The server rail: Home, Favorites, DM tiles, the servers and their folders.
+use crate::ui::Icon;
 use super::*;
 
 // One tile's state, as the rail draws it.
@@ -83,7 +84,7 @@ impl Waffle {
             .children(items)
 
             .child(rail_action("rail-add-server", Icon::new(Glyph::Plus), "Add a Server", cx).on_click(cx.listener(|this, _, window, cx| this.open_create_server(window, cx))))
-            .child(rail_action("rail-discover", Nav::Compass.icon(), "Discover servers", cx).on_click(|_, _, cx| cx.open_url("https://discord.com/servers")))
+            .child(ui::icon_area("rail-discover", rail_action("rail-discover", Icon::new(Glyph::Compass), "Discover servers", cx).on_click(|_, _, cx| cx.open_url("https://discord.com/servers"))))
     }
 
     /// The rail: Home and the servers scroll; the Inbox tile stays pinned at its foot, above the user
@@ -106,7 +107,7 @@ impl Waffle {
             .items_center()
             .children(strip)
             .child(div().relative().flex_1().min_h_0().w_full().child(self.render_rail(window, cx)))
-            .child(div().flex_none().pt(px(rail_gap())).pb_2().child(inbox))
+            .child(div().flex_none().pt(px(rail_gap())).pb_2().child(ui::icon_area("rail-inbox", inbox)))
             .child(div().flex_none().h(self.user_panel_clearance()))
     }
 

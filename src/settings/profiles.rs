@@ -7,7 +7,6 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, AppContext, Context, Div, Entity, Focusable, InteractiveElement, IntoElement, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
     component::{
-        Icon,
         input::{Input, InputEvent, InputState, Textarea, TextareaState},
     },
     div,
@@ -24,6 +23,7 @@ use super::{
     profile_draft::{self as draft, AvatarChoice, Field, Looks, MainProfile, RecentAvatar, Request, ServerProfile, TagGuild},
     profile_preview::{PreviewAvatar, profile_preview},
 };
+use crate::ui::Icon;
 use crate::{
     Waffle,
     discord::{Client, GuildTag},

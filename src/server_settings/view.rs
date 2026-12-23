@@ -7,7 +7,6 @@ use std::collections::HashSet;
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, Entity, Focusable, FontWeight, IntoElement, ParentElement, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window,
     component::{
-        Icon,
         input::{Input, InputEvent, InputState, Textarea, TextareaState},
     },
     div, px,
@@ -22,6 +21,7 @@ use super::{
     registry::SERVER_SETTINGS,
     roles::RolesView,
 };
+use crate::ui::Icon;
 use crate::{
     Waffle,
     channel_settings::Load,
@@ -409,7 +409,7 @@ impl Waffle {
             }
             for page in pages {
                 let item = if page == Page::Delete {
-                    ui::DropdownMenuItem::new("ss-nav-Delete", cx).danger(cx).toggled(view.page == page, cx).child(Icon::new(Glyph::Trash).size(ui::ICON_LG)).child(page.label(community))
+                    ui::DropdownMenuItem::new("ss-nav-Delete", cx).plays(ui::IconPlay::Always).danger(cx).toggled(view.page == page, cx).child(Icon::new(Glyph::Trash).size(ui::ICON_LG)).child(page.label(community))
                 } else {
                     ui::settings_nav_item(SharedString::from(format!("ss-nav-{page:?}")), glyph(page), page.label(community), view.page == page, cx)
                 };

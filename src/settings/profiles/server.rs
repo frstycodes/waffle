@@ -3,7 +3,6 @@
 use gpui_kit::{
     AnyElement, Context, Div, Focusable, IntoElement, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window,
     component::{
-        Icon,
         input::{Input, Textarea},
     },
     div,
@@ -12,6 +11,7 @@ use gpui_kit::{
 use super::{
     AvatarChoice, Menu, ProfileEditor, Waffle, count_hint, draft, field_row, nitro_row, text_input,
 };
+use crate::ui::Icon;
 use crate::{discord::perm, icons::Glyph, palette, ui};
 
 impl Waffle {

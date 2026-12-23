@@ -5,9 +5,10 @@
 use std::{cell::Cell, ops::Range, time::Duration};
 
 use gpui_kit::{
-    Animation, AnimationExt, AnyElement, Context, Keystroke, MouseButton, ObjectFit, ScrollHandle, SharedString, Window, component::Icon, div, img, point, prelude::*, px,
+    Animation, AnimationExt, AnyElement, Context, Keystroke, MouseButton, ObjectFit, ScrollHandle, SharedString, Window, div, img, point, prelude::*, px,
 };
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     discord::{self, Media, MediaKind},

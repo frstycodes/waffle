@@ -7,13 +7,14 @@ use std::{cmp::Reverse, collections::HashSet};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
     component::{
-        ActiveTheme as _, Icon,
+        ActiveTheme as _, 
         input::{Input, InputEvent, InputState as SearchState},
     },
     div,
     prelude::FluentBuilder as _,
     px,
 };
+use crate::ui::Icon;
 use crate::discord::Method;
 use serde_json::{Value, json};
 
@@ -22,7 +23,6 @@ use crate::{
     discord::{Guild, ListItem, User, VIEW_CHANNEL, perm},
     icons::Glyph,
     palette,
-    sidebar::Nav,
     ui::{self, Check, Squircle as _},
 };
 
@@ -364,11 +364,11 @@ fn type_icon(kind: u64, private: bool) -> Icon {
         (VOICE, true) => Icon::new(Glyph::VoiceLocked),
         (FORUM, false) => Icon::new(Glyph::Forum),
         (FORUM, true) => Icon::new(Glyph::ForumLocked),
-        (MEDIA, false) => Nav::Media.icon(),
+        (MEDIA, false) => Icon::new(Glyph::Gallery),
         (MEDIA, true) => Icon::new(Glyph::MediaLocked),
-        (ANNOUNCEMENT, false) => Nav::Megaphone.icon(),
+        (ANNOUNCEMENT, false) => Icon::new(Glyph::Megaphone),
         (ANNOUNCEMENT, true) => Icon::new(Glyph::AnnouncementLocked),
-        (STAGE, false) => Nav::Stage.icon(),
+        (STAGE, false) => Icon::new(Glyph::Stage),
         (STAGE, true) => Icon::new(Glyph::StageLocked),
         (_, false) => Icon::new(Glyph::Hashtag),
         (_, true) => Icon::new(Glyph::TextLocked),

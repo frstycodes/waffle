@@ -4,10 +4,11 @@ use std::collections::HashSet;
 
 use gpui_kit::{
     AnyElement, App, Context, Div, FontWeight, SharedString, Window, linear_color_stop, linear_gradient, relative,
-    component::{ActiveTheme, Icon},
+    component::ActiveTheme,
     div, prelude::*, px,
 };
 
+use crate::ui::Icon;
 use crate::{
     Waffle, Edge, RightPanel,
     discord::{ActivityKind, ListItem, Mark, Member, Presence, Status},

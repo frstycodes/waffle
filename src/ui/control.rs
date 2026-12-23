@@ -3,17 +3,17 @@
 // DUR_PRESS, the way the design's CSS transitions do (gpui's own `.hover` and `.active` styles swap in one
 // frame), and keeps the caller's builder chain: `.child`, `.on_click`, `.tooltip`, layout. A fill, ink or
 // corner the caller sets wins over the control's own.
-use std::sync::Arc;
+use std::{rc::Rc, sync::Arc};
 
 use gpui_kit::{
     AnyElement, App, BoxShadow, Div, ElementId, FontWeight, Hsla, InteractiveElement, Interactivity, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString,
     Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window,
     base::{Easing, Transition, transition},
-    component::Icon,
     div, point, prelude::FluentBuilder, px,
 };
 
-use super::{CONTROL_LG, CONTROL_MD, CONTROL_SM, ButtonScope, ButtonSize, ButtonVariant, DUR_HOVER, DUR_PRESS, RADIUS_MD, RADIUS_SM, RADIUS_XS, SQUIRCLE, mix};
+use super::{icon::{Hover, IconPlay, icons_follow}, CONTROL_LG, CONTROL_MD, CONTROL_SM, ButtonScope, ButtonSize, ButtonVariant, DUR_HOVER, DUR_PRESS, RADIUS_MD, RADIUS_SM, RADIUS_XS, SQUIRCLE, mix};
+use super::Icon;
 use crate::{icons::Glyph, motion, palette};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -72,6 +72,7 @@ pub struct Control {
     loading: Option<SharedString>,
     // In flight with its size kept: the content hidden under the mini wave (Discord's loading button).
     busy: bool,
+    plays: IconPlay,
     ring: Option<Hsla>,
     // How far a kind that holds still shrinks while held (a card that presses in).
     shrink: Option<f32>,
@@ -305,7 +306,7 @@ pub(super) fn tab_option(id: impl Into<ElementId>, kind: TabKind, on: bool, glyp
 impl Control {
     fn new(id: impl Into<ElementId>, kind: Kind, look: Look) -> Self {
         let id = id.into();
-        Self { base: div().id(id.clone()), id, children: Vec::new(), kind, size: Size::Medium, look, glyph: None, disabled: false, highlighted: false, loading: None, busy: false, ring: None, shrink: None }
+        Self { base: div().id(id.clone()), id, children: Vec::new(), kind, size: Size::Medium, look, glyph: None, disabled: false, highlighted: false, loading: None, busy: false, plays: if kind == Kind::Row { IconPlay::Once } else { IconPlay::Always }, ring: None, shrink: None }
     }
 
     fn base_style(mut self, f: impl FnOnce(Stateful<Div>) -> Stateful<Div>) -> Self {
@@ -437,6 +438,12 @@ impl Control {
         self
     }
 
+    // How often its icons play as the pointer arrives: always, or once for a row (a sidebar's says always).
+    pub fn plays(mut self, plays: IconPlay) -> Self {
+        self.plays = plays;
+        self
+    }
+
     // Busy without changing size: the content stays in place, invisible, under the mini wave.
     pub fn busy(mut self, busy: bool) -> Self {
         self.busy = busy;
@@ -505,6 +512,8 @@ impl Control {
 struct Pointer {
     hovered: bool,
     pressed: bool,
+    // For the icons inside, which play when the pointer arrives.
+    icons: Rc<Hover>,
 }
 
 // Whether the control `id` is held down, for parts that answer the whole control's press (a toggle row's
@@ -516,9 +525,9 @@ pub(super) fn pressed(id: &ElementId, window: &mut Window, cx: &mut App) -> bool
 impl RenderOnce for Control {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pointer = window.use_keyed_state(part(&self.id, "pointer"), cx, |_, _| Pointer::default());
-        let (hovered, pressed) = {
+        let (hovered, pressed, icons) = {
             let p = pointer.read(cx);
-            ((p.hovered || self.highlighted) && !self.disabled, p.pressed && !self.disabled)
+            ((p.hovered || self.highlighted) && !self.disabled, p.pressed && !self.disabled, p.icons.clone())
         };
         // A disabled row goes faint and still; other kinds fade to 0.45 below.
         let faint_row = self.disabled && self.kind == Kind::Row;
@@ -563,15 +572,16 @@ impl RenderOnce for Control {
             .when_some(self.ring, |b, ring| b.shadow(halo(ring, look.rest)))
             .when(!self.disabled, |b| focus_stop(b.cursor_pointer(), if look.rest.a < 1. { Ring::Inside } else { Ring::Outside }))
             .when(self.disabled && !faint_row, |b| b.opacity(0.45));
-        let base = base.child(hit_area(&self.id, &pointer, self.disabled, window)).when_some(self.glyph, |b, glyph| b.child(Icon::new(glyph).size(px(icon))));
+        let base = base.child(hit_area(&self.id, &pointer, self.disabled, self.plays, window)).when_some(self.glyph, |b, glyph| b.child(Icon::new(glyph).size(px(icon))));
         let bars = super::bars(part(&self.id, "busy"), ink, 12.);
-        match (self.loading, self.busy) {
+        let base = match (self.loading, self.busy) {
             (Some(label), _) => base.child(bars).child(label),
             (None, true) => base
                 .child(div().flex().items_center().gap(px(gap)).invisible().children(self.children))
                 .child(div().absolute().inset_0().flex().items_center().justify_center().child(bars)),
             (None, false) => base.children(self.children),
-        }
+        };
+        icons_follow(icons, base)
     }
 }
 
@@ -595,12 +605,13 @@ pub struct Pressable {
 
 impl RenderOnce for Pressable {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Some(id) = self.base.interactivity().element_id.clone() else { return self.base };
+        let Some(id) = self.base.interactivity().element_id.clone() else { return self.base.into_any_element() };
         let pointer = window.use_keyed_state(part(&id, "pointer"), cx, |_, _| Pointer::default());
-        let pressed = pointer.read(cx).pressed;
+        let (pressed, icons) = pointer.read_with(cx, |p, _| (p.pressed, p.icons.clone()));
         let scale = press_scale(&id, pressed, self.to, motion::ease_out(), window, cx);
         let positioned = self.base.style().position.is_some();
-        focus_stop(self.base, Ring::Inside).when(!positioned, |b| b.relative()).when(scale < 1., |b| b.scale(scale)).child(hit_area(&id, &pointer, false, window))
+        let base = focus_stop(self.base, Ring::Inside).when(!positioned, |b| b.relative()).when(scale < 1., |b| b.scale(scale)).child(hit_area(&id, &pointer, false, IconPlay::Always, window));
+        icons_follow(icons, base).into_any_element()
     }
 }
 
@@ -626,15 +637,16 @@ impl ParentElement for Pressable {
 
 // The transparent layer that tracks the pointer, so the caller keeps `on_hover` and the mouse handlers
 // on the control itself. Disabled, it swallows the pointer so the control's own click never fires.
-fn hit_area(id: &ElementId, pointer: &gpui_kit::Entity<Pointer>, disabled: bool, window: &mut Window) -> Stateful<Div> {
+fn hit_area(id: &ElementId, pointer: &gpui_kit::Entity<Pointer>, disabled: bool, plays: IconPlay, window: &mut Window) -> Stateful<Div> {
     div()
         .id(part(id, "hit"))
         .absolute()
         .top_0()
         .left_0()
         .size_full()
-        .on_hover(window.listener_for(pointer, |p, hovered: &bool, _, cx| {
+        .on_hover(window.listener_for(pointer, move |p, hovered: &bool, _, cx| {
             p.hovered = *hovered;
+            p.icons.set(*hovered && !disabled, plays);
             cx.notify();
         }))
         .on_mouse_down(MouseButton::Left, hold(pointer, true, window))

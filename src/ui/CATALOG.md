@@ -177,6 +177,12 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 - `ui::HoverCard` — Shows the full list when `el` is hovered; the card itself stays up while the pointer is on it.
 
+## src/ui/icon.rs
+
+- `ui::Icon` — One of Waffle's glyphs, at its text's size unless sized.
+- `ui::IconPlay` — How often the icons in something hoverable play as the pointer arrives.
+- `ui::icon_area` — Makes the icons in `child` play when the pointer comes onto it.
+
 ## src/ui/input.rs
 
 - `ui::Input` — The frame around a text input with its focus fade; focus takes the accent edge.

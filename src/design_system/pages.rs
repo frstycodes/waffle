@@ -36,7 +36,7 @@ pages! {
     Type, Foundations, "Typography", "One interface family and a mono for code, on a fixed scale.", [("Size", "XXS · XS · SM · MD · LG · XL"), ("Weight", "Normal · Medium · Semibold")];
     Space, Foundations, "Spacing, radius and elevation", "The spacing scale, the radius ladder and the elevation tiers, each naming what uses it.", [("Radius", "XS · SM · MD · LG · XL"), ("Icon", "XS · SM · MD · LG · XL"), ("Avatar", "XS · SM · MD · LG · XL")];
     Motion, Foundations, "Motion", "Six timings: press, hover, pop, spring, panel, move.", [("Timing", "Press · Hover · Pop · Spring · Panel · Move")];
-    Icons, Foundations, "Icons", "Reicon's filled weight; line-only glyphs stay lines.", [("Weight", "Filled · Line")];
+    Icons, Foundations, "Icons", "Waffle's own family; icons on buttons have their own hover motion, everyday marks hold still, and states morph.", [("Motion", "Hover · State")];
     Illustrations, Foundations, "Illustrations", "Spot art that heads dialogs, empty states and first-run, in Waffle's own style.", [("Art", "Every illustration in assets/illustrations")];
 
     Button, Actions, "Button", "A text button for a verb and its object.", [("Variant", "Default · Secondary · Destructive · Outline · Ghost · Link · Toolbar · Plain"), ("Scope", "Page · Media · Art · Stage · Success"), ("Size", "Sm 24 · Default 32 · Lg 40 · IconXs 24 · IconSm 32 · IconLg 40 · Square n"), ("State", "Rest · Hover · Pressed · Focus · Disabled · Loading · Toggled")];

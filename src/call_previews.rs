@@ -3,8 +3,9 @@
 // sidebar's Open Chat opens it.
 use std::time::{Duration, Instant};
 
-use gpui_kit::{Animation, AnimationExt, AnyElement, Context, FontWeight, SharedString, Window, component::Icon, div, prelude::*, px};
+use gpui_kit::{Animation, AnimationExt, AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*, px};
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     discord::{Channel, Message},

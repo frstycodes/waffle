@@ -8,12 +8,12 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Div, Entity, FocusHandle, Focusable, FontWeight, Hsla, KeyDownEvent, MouseButton, Pixels, Point, SharedString, Stateful, Window,
     component::{
-        Icon,
         input::{Input, InputState},
     },
     div, img, point, prelude::*, px, size,
 };
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     discord::{Emoji, Status},

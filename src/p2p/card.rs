@@ -1,6 +1,6 @@
 // A Waffle P2P file in a message: what it is, who's sharing it, and the one thing to do with it now. Drawn as
 // its own cached view at a fixed height, so a transfer's ticks redraw the card alone.
-use gpui_kit::{AnyElement, InteractiveElement as _, AnyView, App, Context, FontWeight, IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, component::Icon, div, prelude::FluentBuilder as _, px};
+use gpui_kit::{AnyElement, InteractiveElement as _, AnyView, App, Context, FontWeight, IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div, prelude::FluentBuilder as _, px};
 
 use super::transfer::{Phase, Place, Transfer};
 use crate::{attachments::FileKind, chat::format_size, palette::Level, ui::prelude::*};

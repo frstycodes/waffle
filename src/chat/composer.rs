@@ -1,3 +1,4 @@
+use crate::ui::Icon;
 use super::*;
 
 mod emoticon;
@@ -266,7 +267,7 @@ impl Waffle {
         };
         let bar = bar_row(cx).child(bar_label(label));
         let bar = match self.replying.is_some() {
-            true => bar.child(self.ping_mention(cx)),
+            true => bar.child(ui::icon_area("reply-ping", self.ping_mention(cx))),
             false => bar.child(ui::key_hint(ui::Kbd::new("Esc"), "Cancel", cx)).child(ui::key_hint(ui::Kbd::new("Enter"), "Save", cx)),
         };
         Some(bar.child(ui::Button::new("cancel-compose").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Cancel").on_click(cx.listener(|this, _, window, cx| this.cancel_compose(window, cx)))))

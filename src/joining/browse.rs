@@ -6,7 +6,6 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::{
     AnyElement, Context, Div, Entity, FontWeight, SharedString, Task, Window, WindowControlArea,
     component::{
-        Icon,
         input::{InputEvent, InputState},
     },
     div, img, prelude::*, px,
@@ -14,6 +13,7 @@ use gpui_kit::{
 use serde_json::{Value, json};
 
 use super::{GuildPage, Onboarding, Prompt, api, features, settings_flags::{OPT_IN_CHANNELS_ON, OPT_IN_ENABLED}};
+use crate::ui::Icon;
 use crate::{
     Waffle,
     channel_settings::Load,

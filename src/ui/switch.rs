@@ -4,10 +4,11 @@ use std::{sync::atomic::{AtomicBool, Ordering}, time::Duration};
 use gpui_kit::{
     AnyElement, App, BoxShadow, Div, ElementId, InteractiveElement, Interactivity, IntoElement, MouseButton, ParentElement, RenderOnce, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window,
     base::{Transition, transition},
-    component::Icon, div, prelude::FluentBuilder, px,
+    div, prelude::FluentBuilder, px,
 };
 
 use super::{DUR_POP, control, hover_fade, mix, shadow, stretch};
+use super::Icon;
 use crate::{icons::Glyph, motion, palette};
 
 // Settings › Accessibility's switch indicators, read while laying out.

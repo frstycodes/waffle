@@ -1,6 +1,15 @@
+// Waffle's own icons, drawn in design/icon-set.js and written to src/icons/ by tools/icon_set.js, and the app's other
+// built-in art.
+mod drawing;
+mod glyph;
+
 use std::borrow::Cow;
 
 use gpui_kit::{AssetSource, Result, SharedString, assets::IconNamed};
+
+pub use drawing::{Drawing, Posed};
+pub use glyph::Glyph;
+use glyph::SHOWN;
 
 // Waffle's own mark: a tilted waffle with honey dripping off its edge, one colour, tinted where it's drawn.
 // Written by tools/app_icons.py from design/waffle.html.
@@ -9,199 +18,6 @@ pub const MARK: &str = "brand/waffle-mark.svg";
 // and the word outlined, both tilted in the art itself. 48x26; written by tools/new_sticker.py.
 pub const NEW_STICKER: &str = "shapes/new-sticker.svg";
 pub const NEW_STICKER_WORD: &str = "shapes/new-sticker-word.svg";
-
-// Reicon (MIT, github.com/dqev/reicon) in its filled weight, like Discord's chrome, plus Waffle's own glyphs
-// (muted, deafened, camera off, GIF...), all written to assets/icons/reicon/ by tools/reicon.py, which also
-// keeps these paths in step with its map (design/icons.html). Order matches `Glyph`.
-const GLYPHS: [(&str, &[u8]); 175] = [
-    ("icons/hashtag.svg", include_bytes!("../assets/icons/reicon/hashtag2.svg")),
-    ("icons/hashtag-lock.svg", include_bytes!("../assets/icons/reicon/lock2.svg")),
-    ("icons/volume-high.svg", include_bytes!("../assets/icons/reicon/volume-high.svg")),
-    ("icons/chat-round.svg", include_bytes!("../assets/icons/reicon/chat-round.svg")),
-    ("icons/user.svg", include_bytes!("../assets/icons/reicon/user.svg")),
-    ("icons/mic.svg", include_bytes!("../assets/icons/reicon/microphone2.svg")),
-    ("icons/mic-off.svg", include_bytes!("../assets/icons/reicon/muted.svg")),
-    ("icons/headphones.svg", include_bytes!("../assets/icons/reicon/headphone.svg")),
-    ("icons/headphones-off.svg", include_bytes!("../assets/icons/reicon/deafened.svg")),
-    ("icons/settings.svg", include_bytes!("../assets/icons/reicon/gear2.svg")),
-    ("icons/users.svg", include_bytes!("../assets/icons/reicon/users.svg")),
-    ("icons/reply.svg", include_bytes!("../assets/icons/reicon/reply.svg")),
-    ("icons/pen.svg", include_bytes!("../assets/icons/reicon/pen.svg")),
-    ("icons/trash.svg", include_bytes!("../assets/icons/reicon/trash4.svg")),
-    ("icons/x.svg", include_bytes!("../assets/icons/reicon/xmark.svg")),
-    ("icons/plus.svg", include_bytes!("../assets/icons/reicon/add.svg")),
-    ("icons/chevron-down.svg", include_bytes!("../assets/icons/reicon/chevron-down.svg")),
-    ("icons/search.svg", include_bytes!("../assets/icons/reicon/search.svg")),
-    ("icons/folder.svg", include_bytes!("../assets/icons/reicon/folder.svg")),
-    ("icons/copy.svg", include_bytes!("../assets/icons/reicon/copy.svg")),
-    ("icons/play.svg", include_bytes!("../assets/icons/reicon/play.svg")),
-    ("icons/open.svg", include_bytes!("../assets/icons/reicon/arrow-up-right-line.svg")),
-    ("icons/chevron-left.svg", include_bytes!("../assets/icons/reicon/chevron-left.svg")),
-    ("icons/chevron-right.svg", include_bytes!("../assets/icons/reicon/chevron-right.svg")),
-    ("icons/checkmark.svg", include_bytes!("../assets/icons/reicon/check.svg")),
-    ("icons/call-end.svg", include_bytes!("../assets/icons/reicon/phone-hangup.svg")),
-    ("icons/share-screen.svg", include_bytes!("../assets/icons/reicon/screencast.svg")),
-    ("icons/emoji.svg", include_bytes!("../assets/icons/reicon/emoji-happy.svg")),
-    ("icons/emoji-add.svg", include_bytes!("../assets/icons/reicon/face-plus.svg")),
-    ("icons/game.svg", include_bytes!("../assets/icons/reicon/gamepad.svg")),
-    ("icons/stream.svg", include_bytes!("../assets/icons/reicon/signal-stream.svg")),
-    ("icons/pin.svg", include_bytes!("../assets/icons/reicon/thumbtack.svg")),
-    ("icons/inbox.svg", include_bytes!("../assets/icons/reicon/inbox-tray.svg")),
-    ("icons/gif.svg", include_bytes!("../assets/icons/reicon/gif.svg")),
-    ("icons/bell.svg", include_bytes!("../assets/icons/reicon/bell.svg")),
-    ("icons/keyboard.svg", include_bytes!("../assets/icons/reicon/keyboard.svg")),
-    ("icons/video.svg", include_bytes!("../assets/icons/reicon/video.svg")),
-    ("icons/video-off.svg", include_bytes!("../assets/icons/reicon/camera-off.svg")),
-    ("icons/palette.svg", include_bytes!("../assets/icons/reicon/palette.svg")),
-    ("icons/screen.svg", include_bytes!("../assets/icons/reicon/monitor.svg")),
-    ("icons/screen-off.svg", include_bytes!("../assets/icons/reicon/monitor-off.svg")),
-    ("icons/door-exit.svg", include_bytes!("../assets/icons/reicon/logout.svg")),
-    ("icons/crown.svg", include_bytes!("../assets/icons/reicon/crown.svg")),
-    ("icons/id.svg", include_bytes!("../assets/icons/reicon/user-id.svg")),
-    ("icons/more.svg", include_bytes!("../assets/icons/reicon/more-h.svg")),
-    // Discord's own thread mark: Reicon's chat bubbles read as DMs.
-    ("icons/thread.svg", include_bytes!("../assets/icons/thread.svg")),
-    ("icons/forum.svg", include_bytes!("../assets/icons/reicon/messages2.svg")),
-    ("icons/soundboard.svg", include_bytes!("../assets/icons/reicon/music-square.svg")),
-    ("icons/activities.svg", include_bytes!("../assets/icons/reicon/rocket.svg")),
-    ("icons/fullscreen.svg", include_bytes!("../assets/icons/reicon/fullscreen.svg")),
-    ("icons/fullscreen-exit.svg", include_bytes!("../assets/icons/reicon/exit-fullscreen.svg")),
-    ("icons/chevron-up.svg", include_bytes!("../assets/icons/reicon/chevron-up.svg")),
-    ("icons/group-plus.svg", include_bytes!("../assets/icons/reicon/user-add.svg")),
-    ("icons/pause.svg", include_bytes!("../assets/icons/reicon/pause.svg")),
-    ("icons/volume-off.svg", include_bytes!("../assets/icons/reicon/volume-slash.svg")),
-    ("icons/checks.svg", include_bytes!("../assets/icons/reicon/check-read.svg")),
-    ("icons/link.svg", include_bytes!("../assets/icons/reicon/link.svg")),
-    ("icons/bell-slash.svg", include_bytes!("../assets/icons/reicon/bell-off2.svg")),
-    ("icons/bell-ringing.svg", include_bytes!("../assets/icons/reicon/bell-ring.svg")),
-    ("icons/arrow-elbow-down-right.svg", include_bytes!("../assets/icons/reicon/arrow-right-down.svg")),
-    ("icons/arrows-in-line-vertical.svg", include_bytes!("../assets/icons/reicon/collapse-all.svg")),
-    ("icons/arrows-in-simple.svg", include_bytes!("../assets/icons/reicon/minimize.svg")),
-    ("icons/eye-slash.svg", include_bytes!("../assets/icons/reicon/eye-slash.svg")),
-    ("icons/user-circle-gear.svg", include_bytes!("../assets/icons/reicon/user-edit.svg")),
-    ("icons/folder-plus.svg", include_bytes!("../assets/icons/reicon/folder-plus.svg")),
-    ("icons/sign-in.svg", include_bytes!("../assets/icons/reicon/login.svg")),
-    ("icons/archive.svg", include_bytes!("../assets/icons/reicon/archive.svg")),
-    ("icons/smiley-x-eyes.svg", include_bytes!("../assets/icons/reicon/emoji-sad.svg")),
-    ("icons/envelope-simple.svg", include_bytes!("../assets/icons/reicon/envelope-unread.svg")),
-    ("icons/push-pin-slash.svg", include_bytes!("../assets/icons/reicon/thumbtack-off.svg")),
-    ("icons/arrow-clockwise.svg", include_bytes!("../assets/icons/reicon/refresh2.svg")),
-    ("icons/user-circle.svg", include_bytes!("../assets/icons/reicon/user-circle.svg")),
-    ("icons/at.svg", include_bytes!("../assets/icons/reicon/at-sign.svg")),
-    ("icons/phone.svg", include_bytes!("../assets/icons/reicon/phone.svg")),
-    ("icons/note-pencil.svg", include_bytes!("../assets/icons/reicon/note-text.svg")),
-    ("icons/tag.svg", include_bytes!("../assets/icons/reicon/tag.svg")),
-    ("icons/signature.svg", include_bytes!("../assets/icons/reicon/signpost.svg")),
-    ("icons/shield.svg", include_bytes!("../assets/icons/reicon/shield.svg")),
-    ("icons/paper-plane-tilt.svg", include_bytes!("../assets/icons/reicon/send2.svg")),
-    ("icons/user-minus.svg", include_bytes!("../assets/icons/reicon/user-minus.svg")),
-    ("icons/timer.svg", include_bytes!("../assets/icons/reicon/timer.svg")),
-    ("icons/door-open.svg", include_bytes!("../assets/icons/reicon/exit.svg")),
-    ("icons/gavel.svg", include_bytes!("../assets/icons/reicon/judge.svg")),
-    ("icons/speaker-simple-slash.svg", include_bytes!("../assets/icons/reicon/music-square-remove.svg")),
-    ("icons/phone-disconnect.svg", include_bytes!("../assets/icons/reicon/phone-off.svg")),
-    ("icons/copy-simple.svg", include_bytes!("../assets/icons/reicon/copy3.svg")),
-    ("icons/minus.svg", include_bytes!("../assets/icons/reicon/minus.svg")),
-    ("icons/arrow-line-up.svg", include_bytes!("../assets/icons/reicon/arrow-up5.svg")),
-    ("icons/arrow-line-down.svg", include_bytes!("../assets/icons/reicon/arrow-down-line.svg")),
-    ("icons/info.svg", include_bytes!("../assets/icons/reicon/info-circle.svg")),
-    ("icons/device-mobile-bold.svg", include_bytes!("../assets/icons/reicon/mobile.svg")),
-    ("icons/clock-counter-clockwise.svg", include_bytes!("../assets/icons/reicon/history.svg")),
-    ("icons/hand-waving.svg", include_bytes!("../assets/icons/reicon/hand.svg")),
-    ("icons/leaf.svg", include_bytes!("../assets/icons/reicon/leaf.svg")),
-    ("icons/hamburger.svg", include_bytes!("../assets/icons/reicon/pizza-slice.svg")),
-    ("icons/soccer-ball.svg", include_bytes!("../assets/icons/reicon/football.svg")),
-    ("icons/airplane-tilt.svg", include_bytes!("../assets/icons/reicon/airplane.svg")),
-    ("icons/lightbulb.svg", include_bytes!("../assets/icons/reicon/lightbulb.svg")),
-    ("icons/heart.svg", include_bytes!("../assets/icons/reicon/heart.svg")),
-    ("icons/flag.svg", include_bytes!("../assets/icons/reicon/flag.svg")),
-    ("icons/warning-fill.svg", include_bytes!("../assets/icons/reicon/triangle-warning.svg")),
-    ("icons/warning-circle-fill.svg", include_bytes!("../assets/icons/reicon/alert-circle.svg")),
-    ("icons/check-circle-fill.svg", include_bytes!("../assets/icons/reicon/check-circle.svg")),
-    ("icons/stop-fill.svg", include_bytes!("../assets/icons/reicon/stop.svg")),
-    ("icons/record-fill.svg", include_bytes!("../assets/icons/reicon/record.svg")),
-    ("icons/arrow-clockwise-bold.svg", include_bytes!("../assets/icons/reicon/refresh2.svg")),
-    ("icons/warning-bold.svg", include_bytes!("../assets/icons/reicon/triangle-warning.svg")),
-    ("icons/prohibit.svg", include_bytes!("../assets/icons/reicon/forbidden.svg")),
-    ("icons/eye.svg", include_bytes!("../assets/icons/reicon/eye.svg")),
-    ("icons/upload-simple.svg", include_bytes!("../assets/icons/reicon/upload.svg")),
-    ("icons/image.svg", include_bytes!("../assets/icons/reicon/image.svg")),
-    ("icons/file.svg", include_bytes!("../assets/icons/reicon/file.svg")),
-    ("icons/x-circle-fill.svg", include_bytes!("../assets/icons/reicon/x-circle.svg")),
-    ("icons/info-fill.svg", include_bytes!("../assets/icons/reicon/info-circle.svg")),
-    ("icons/minus-bold.svg", include_bytes!("../assets/icons/reicon/minus.svg")),
-    ("icons/at-fill.svg", include_bytes!("../assets/icons/reicon/at-sign.svg")),
-    ("icons/paper-plane-tilt-bold.svg", include_bytes!("../assets/icons/reicon/send2.svg")),
-    ("icons/more-vertical.svg", include_bytes!("../assets/icons/reicon/more-v.svg")),
-    ("icons/thread-new.svg", include_bytes!("../assets/icons/reicon/message-add.svg")),
-    ("icons/download.svg", include_bytes!("../assets/icons/reicon/download.svg")),
-    ("icons/clock.svg", include_bytes!("../assets/icons/reicon/clock.svg")),
-    ("icons/app-window.svg", include_bytes!("../assets/icons/reicon/window.svg")),
-    ("icons/usb.svg", include_bytes!("../assets/icons/reicon/usb.svg")),
-    ("icons/plus-circle.svg", include_bytes!("../assets/icons/reicon/add-circle.svg")),
-    ("icons/arrow-up.svg", include_bytes!("../assets/icons/reicon/arrow-up5.svg")),
-    ("icons/arrow-down.svg", include_bytes!("../assets/icons/reicon/arrow-down-line.svg")),
-    ("icons/at-bold.svg", include_bytes!("../assets/icons/reicon/at-sign.svg")),
-    ("icons/eye-bold.svg", include_bytes!("../assets/icons/reicon/eye.svg")),
-    ("icons/chevron-up-bold.svg", include_bytes!("../assets/icons/reicon/chevron-up.svg")),
-    ("icons/stream-bold.svg", include_bytes!("../assets/icons/reicon/signal-stream.svg")),
-    ("icons/mic-fill.svg", include_bytes!("../assets/icons/reicon/microphone2.svg")),
-    ("icons/mic-off-fill.svg", include_bytes!("../assets/icons/reicon/muted.svg")),
-    ("icons/video-fill.svg", include_bytes!("../assets/icons/reicon/video.svg")),
-    ("icons/video-off-fill.svg", include_bytes!("../assets/icons/reicon/camera-off.svg")),
-    ("icons/share-screen-fill.svg", include_bytes!("../assets/icons/reicon/screencast.svg")),
-    ("icons/activities-fill.svg", include_bytes!("../assets/icons/reicon/rocket.svg")),
-    ("icons/arrow-right.svg", include_bytes!("../assets/icons/reicon/arrow-right5.svg")),
-    ("icons/text-locked.svg", include_bytes!("../assets/icons/reicon/text-locked.svg")),
-    ("icons/voice-locked.svg", include_bytes!("../assets/icons/reicon/voice-locked.svg")),
-    ("icons/announcement-locked.svg", include_bytes!("../assets/icons/reicon/announcement-locked.svg")),
-    ("icons/stage-locked.svg", include_bytes!("../assets/icons/reicon/stage-locked.svg")),
-    ("icons/forum-locked.svg", include_bytes!("../assets/icons/reicon/forum-locked.svg")),
-    ("icons/media-locked.svg", include_bytes!("../assets/icons/reicon/media-locked.svg")),
-    ("icons/calendar.svg", include_bytes!("../assets/icons/reicon/calendar.svg")),
-    ("icons/filter.svg", include_bytes!("../assets/icons/reicon/filter.svg")),
-    ("icons/star.svg", include_bytes!("../assets/icons/reicon/star.svg")),
-    ("icons/megaphone.svg", include_bytes!("../assets/icons/reicon/bullhorn.svg")),
-    // Reicon has no moon; drawn to match its filled weight.
-    ("icons/moon.svg", include_bytes!("../assets/icons/moon.svg")),
-    // Reicon has no sticker; drawn to match its filled weight.
-    ("icons/sticker.svg", include_bytes!("../assets/icons/sticker.svg")),
-    // Reicon has no forward; reply mirrored.
-    ("icons/calendar-add.svg", include_bytes!("../assets/icons/reicon/calendar-add.svg")),
-    ("icons/calendar-x.svg", include_bytes!("../assets/icons/reicon/calendar-x.svg")),
-    ("icons/sort-desc.svg", include_bytes!("../assets/icons/reicon/sort-desc.svg")),
-    ("icons/rows.svg", include_bytes!("../assets/icons/reicon/row-vertical.svg")),
-    ("icons/gallery.svg", include_bytes!("../assets/icons/reicon/gallery.svg")),
-    ("icons/map-point.svg", include_bytes!("../assets/icons/reicon/map-point.svg")),
-    ("icons/repeat.svg", include_bytes!("../assets/icons/reicon/repeat.svg")),
-    ("icons/forward.svg", include_bytes!("../assets/icons/forward.svg")),
-    ("icons/grip.svg", include_bytes!("../assets/icons/reicon/grip.svg")),
-    ("icons/gem.svg", include_bytes!("../assets/icons/gem.svg")),
-    ("icons/bookmark.svg", include_bytes!("../assets/icons/bookmark.svg")),
-    ("icons/book-open.svg", include_bytes!("../assets/icons/reicon/book-open.svg")),
-    ("icons/arrow-left.svg", include_bytes!("../assets/icons/reicon/arrow-left-line.svg")),
-    // Raise hand on a stage: the same hand as HandWaving, named for its own concept.
-    ("icons/hand.svg", include_bytes!("../assets/icons/reicon/hand.svg")),
-    ("icons/stage.svg", include_bytes!("../assets/icons/reicon/podcast.svg")),
-    // Reicon's chart-square, from design/explore-system-messages.html.
-    ("icons/poll.svg", include_bytes!("../assets/icons/poll.svg")),
-    // Reicon has no sleeping bell (@silent); its bell, shrunk, with a z drawn to match.
-    ("icons/bell-z.svg", include_bytes!("../assets/icons/bell-z.svg")),
-    ("icons/arrow-counter-clockwise.svg", include_bytes!("../assets/icons/reicon/rotate-left.svg")),
-    // Noise suppression, Discord's waveform: Reicon's soundwave, thickened like the rest.
-    ("icons/soundwave.svg", include_bytes!("../assets/icons/reicon/soundwave.svg")),
-    ("icons/stream-settings.svg", include_bytes!("../assets/icons/reicon/gear-stream.svg")),
-    ("icons/fire.svg", include_bytes!("../assets/icons/reicon/fire.svg")),
-    ("icons/trophy.svg", include_bytes!("../assets/icons/reicon/cup-trophy.svg")),
-    ("icons/apps.svg", include_bytes!("../assets/icons/reicon/shapes.svg")),
-    // Waffle's own, drawn to Reicon's filled 24 grid: the set Waffle carries has no scissors.
-    ("icons/scissors.svg", include_bytes!("../assets/icons/scissors.svg")),
-    // Waffle P2P's mark: two full comb cells and one with honey rising in it, a file arriving.
-    ("icons/p2p.svg", include_bytes!("../assets/icons/p2p.svg")),
-    // A hand mid-wave, with its motion lines: the catch-up banner's welcome. Phosphor's fill weight, picked over
-    // Reicon's still hand, which reads as "raise hand".
-    ("icons/wave.svg", include_bytes!("../assets/icons/wave.svg")),
-];
 
 const BRAND: [(&str, &[u8]); 11] = [
     (MARK, include_bytes!("../assets/brand/waffle-mark.svg")),
@@ -249,188 +65,24 @@ pub fn brand_mark(kind: &str) -> Option<&'static str> {
     BRAND_MARKS.iter().map(|(path, _)| *path).find(|path| path.strip_prefix("brands/").and_then(|p| p.strip_suffix(".svg")) == Some(stem))
 }
 
-#[derive(Clone, Copy)]
-pub enum Glyph {
-    Hashtag,
-    HashtagLock,
-    VolumeHigh,
-    ChatRound,
-    User,
-    Mic,
-    MicOff,
-    Headphones,
-    HeadphonesOff,
-    Settings,
-    Users,
-    Reply,
-    Pen,
-    Trash,
-    X,
-    Plus,
-    ChevronDown,
-    Search,
-    Folder,
-    Copy,
-    Play,
-    Open,
-    ChevronLeft,
-    ChevronRight,
-    Checkmark,
-    CallEnd,
-    ShareScreen,
-    Emoji,
-    EmojiAdd,
-    Game,
-    Stream,
-    Pin,
-    Inbox,
-    Gif,
-    Bell,
-    Keyboard,
-    Video,
-    VideoOff,
-    Palette,
-    Screen,
-    ScreenOff,
-    DoorExit,
-    Crown,
-    Id,
-    More,
-    Thread,
-    Forum,
-    Soundboard,
-    Activities,
-    Fullscreen,
-    FullscreenExit,
-    ChevronUp,
-    GroupPlus,
-    Pause,
-    VolumeOff,
-    Checks,
-    Link,
-    BellSlash,
-    BellRinging,
-    MoveTo,
-    Collapse,
-    CollapseAll,
-    EyeSlash,
-    UserGear,
-    FolderPlus,
-    SignIn,
-    Archive,
-    SmileyXEyes,
-    Envelope,
-    PinSlash,
-    Retry,
-    UserCircle,
-    At,
-    Phone,
-    Note,
-    Tag,
-    Signature,
-    Shield,
-    PaperPlane,
-    UserMinus,
-    Timer,
-    DoorOpen,
-    Gavel,
-    SoundboardOff,
-    PhoneDisconnect,
-    CopySimple,
-    Minus,
-    ArrowLineUp,
-    ArrowLineDown,
-    Info,
-    DeviceMobile,
-    Recent,
-    HandWaving,
-    Leaf,
-    Hamburger,
-    SoccerBall,
-    Airplane,
-    Lightbulb,
-    Heart,
-    Flag,
-    Warning,
-    WarningCircle,
-    CheckCircle,
-    Stop,
-    Record,
-    TryAgain,
-    WarningBold,
-    Prohibit,
-    Eye,
-    Upload,
-    Image,
-    File,
-    XCircle,
-    InfoFill,
-    MinusBold,
-    AtFill,
-    PaperPlaneBold,
-    MoreVertical,
-    ThreadNew,
-    Download,
-    Clock,
-    AppWindow,
-    Usb,
-    PlusCircle,
-    ArrowUp,
-    ArrowDown,
-    AtBold,
-    EyeBold,
-    ChevronUpBold,
-    StreamBold,
-    MicFill,
-    MicOffFill,
-    VideoFill,
-    VideoOffFill,
-    ShareScreenFill,
-    ActivitiesFill,
-    ArrowRight,
-    TextLocked,
-    VoiceLocked,
-    AnnouncementLocked,
-    StageLocked,
-    ForumLocked,
-    MediaLocked,
-    Calendar,
-    Filter,
-    Star,
-    Megaphone,
-    Moon,
-    Sticker,
-    CalendarAdd,
-    CalendarX,
-    SortDesc,
-    Rows,
-    Gallery,
-    MapPoint,
-    Repeat,
-    Forward,
-    Grip,
-    Gem,
-    Bookmark,
-    BookOpen,
-    ArrowLeft,
-    Hand,
-    Stage,
-    Poll,
-    BellZ,
-    ArrowCounterClockwise,
-    Soundwave,
-    StreamSettings,
-    Fire,
-    Trophy,
-    Apps,
-    Scissors,
-    P2p,
-    Wave,
+impl Glyph {
+    // The drawing and which of its states this glyph is: `Mic` and `MicOff` are two states of one drawing.
+    pub fn drawing(self) -> (&'static Drawing, usize) {
+        let (_, drawing, state) = SHOWN[self as usize];
+        (&drawing::DRAWINGS[drawing], state)
+    }
+
+    // The glyph at rest, as SVG.
+    pub fn svg(self) -> String {
+        let (drawing, state) = self.drawing();
+        let at: Vec<f32> = (1..=drawing.states()).map(|i| if i == state { 1. } else { 0. }).collect();
+        drawing.svg(&at, &[])
+    }
 }
 
 impl IconNamed for Glyph {
     fn path(self) -> SharedString {
-        GLYPHS[self as usize].0.into()
+        SHOWN[self as usize].0.into()
     }
 }
 
@@ -439,7 +91,10 @@ pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        match GLYPHS.iter().chain(BRAND.iter()).chain(BRAND_MARKS.iter()).chain(crate::app_icon::BRAND_ICONS.iter()).chain(crate::illustration::ASSETS.iter()).chain(crate::chat::code_lang::ICONS.iter()).chain(crate::winter::ASSETS.iter()).chain(crate::wallpaper::ASSETS.iter()).find(|(p, _)| *p == path) {
+        if let Some(i) = SHOWN.iter().position(|(p, ..)| *p == path) {
+            return Ok(Some(Cow::Owned(Glyph::ALL[i].svg().into_bytes())));
+        }
+        match BRAND.iter().chain(BRAND_MARKS.iter()).chain(crate::app_icon::BRAND_ICONS.iter()).chain(crate::illustration::ASSETS.iter()).chain(crate::chat::code_lang::ICONS.iter()).chain(crate::winter::ASSETS.iter()).chain(crate::wallpaper::ASSETS.iter()).find(|(p, _)| *p == path) {
             Some((_, bytes)) => Ok(Some(Cow::Borrowed(bytes))),
             None => gpui_kit::assets::Assets.load(path),
         }
@@ -447,7 +102,8 @@ impl AssetSource for Assets {
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
         let mut paths = gpui_kit::assets::Assets.list(path)?;
-        paths.extend(GLYPHS.iter().chain(BRAND.iter()).chain(BRAND_MARKS.iter()).chain(crate::app_icon::BRAND_ICONS.iter()).chain(crate::illustration::ASSETS.iter()).chain(crate::chat::code_lang::ICONS.iter()).chain(crate::winter::ASSETS.iter()).chain(crate::wallpaper::ASSETS.iter()).map(|(p, _)| *p).filter(|p| p.starts_with(path)).map(SharedString::from));
+        paths.extend(SHOWN.iter().map(|(p, ..)| *p).filter(|p| p.starts_with(path)).map(SharedString::from));
+        paths.extend(BRAND.iter().chain(BRAND_MARKS.iter()).chain(crate::app_icon::BRAND_ICONS.iter()).chain(crate::illustration::ASSETS.iter()).chain(crate::chat::code_lang::ICONS.iter()).chain(crate::winter::ASSETS.iter()).chain(crate::wallpaper::ASSETS.iter()).map(|(p, _)| *p).filter(|p| p.starts_with(path)).map(SharedString::from));
         Ok(paths)
     }
 }

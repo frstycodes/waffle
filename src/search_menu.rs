@@ -8,12 +8,12 @@ use chrono::{Datelike, Months, NaiveDate};
 use gpui_kit::{
     AnyElement, App, Context, Entity, FontWeight, KeyDownEvent, MouseButton, SharedString, Window,
     component::{
-        Icon,
         input::{InlineToken, InlineTokenContext, InputContent, InputEvent},
     },
     div, prelude::*, px,
 };
 
+use crate::ui::Icon;
 use crate::{
     RightPanel, Waffle, SearchState,
     discord::ChannelKind,

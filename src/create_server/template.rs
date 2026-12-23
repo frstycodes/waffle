@@ -1,9 +1,10 @@
 // Create a server from a template link: the link typed into Join a server (discord.new/code or
 // discord.com/template/code) loads the template's preview, then names and creates the server from it.
-use gpui_kit::{Context, Div, Focusable as _, ParentElement, StatefulInteractiveElement as _, Styled, Window, component::{Icon, input::Input}, div, prelude::*, px};
+use gpui_kit::{Context, Div, Focusable as _, ParentElement, StatefulInteractiveElement as _, Styled, Window, component::{input::Input}, div, prelude::*, px};
 use serde_json::{Value, json};
 
 use super::{CreateServer, Step, back_button, captcha_opener, head, required_label, upload_tile};
+use crate::ui::Icon;
 use crate::{Waffle, discord::Method, icons::Glyph, palette, ui};
 
 const GUIDELINES_URL: &str = "https://discord.com/guidelines";

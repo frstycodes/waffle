@@ -9,10 +9,10 @@ use std::{
 
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Context, Div, FontWeight, Hsla, ImageSource, RenderImage, SharedString, Stateful,
-    component::Icon,
     div, prelude::*, px,
 };
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     discord::{Channel, ChannelKind, VoiceState},

@@ -1,7 +1,8 @@
 // A role's icon: an image shown beside the role's name in chat and the member list.
-use gpui_kit::{AnyElement, AppContext, Context, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, component::Icon};
+use gpui_kit::{AnyElement, AppContext, Context, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled};
 
 use super::RoleRow;
+use crate::ui::Icon;
 use crate::{
     Waffle, icons::Glyph,
     server_settings::{api, view::mime_of},

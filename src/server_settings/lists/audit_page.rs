@@ -1,10 +1,10 @@
 // The audit log page: its filters, the entries as rows that open to show what changed, and Load more.
 use gpui_kit::{
     AnyElement, Context, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled,
-    component::Icon,
     div, px,
 };
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     icons::Glyph,

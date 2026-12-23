@@ -4,11 +4,11 @@ use std::{rc::Rc, time::Duration};
 
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Context, Corners, Div, ElementId, FontWeight, HighlightStyle, SharedString, StyledText, Window,
-    component::Icon,
     canvas, div, fill, point, prelude::*, px, size, svg,
 };
 use qrcode::{EcLevel, QrCode};
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     discord::User,

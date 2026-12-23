@@ -1,9 +1,10 @@
 // The Direct Messages list's rows.
 use std::collections::{HashMap, HashSet};
 
-use gpui_kit::{AnyElement, Context, Div, FontWeight, SharedString, component::{ActiveTheme, Icon}, div, prelude::*, px};
+use gpui_kit::{AnyElement, Context, Div, FontWeight, SharedString, component::ActiveTheme, div, prelude::*, px};
 
 use super::{RowState, channel_row, draft_mark, row_action, row_gap};
+use crate::ui::Icon;
 use crate::{
     Waffle,
     active_now::voice_seats,
@@ -12,7 +13,6 @@ use crate::{
     layout::{decorated_avatar, playing_avatar},
     palette,
     panel::{PlateRow, avatar_mark, row_nameplate},
-    sidebar::Nav,
     ui,
 };
 
@@ -105,7 +105,7 @@ impl Waffle {
         let group: SharedString = format!("dm-{}", channel.id).into();
         let pinned = self.guild_settings.get("@me").is_some_and(|s| s.pinned(&channel.id));
         // Hovered, the close button takes the count's and the pin's place.
-        let close = row_action(SharedString::from(format!("dm-close-{}", channel.id)), Nav::Close.icon(), "Close")
+        let close = row_action(SharedString::from(format!("dm-close-{}", channel.id)), Icon::new(Glyph::X), "Close")
             .flex_none()
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
@@ -115,7 +115,7 @@ impl Waffle {
         let status = presence.as_ref().zip(channel.recipient.as_ref()).and_then(|(p, user)| crate::panel::activity_status(user, p, voice.get(&user.id).cloned()));
         let look = crate::drag::Look::Dm { channel: Box::new(channel.clone()), mark, status };
         let row = self.dm_draggable(row, channel, look, pinned, DM_ROW_HEIGHT, cx);
-        self.track_row_hover(row, &channel.id, cx)
+        let row = self.track_row_hover(row, &channel.id, cx)
             .h(px(DM_ROW_HEIGHT))
             .gap_3()
             .font_weight(FontWeight::NORMAL)
@@ -129,8 +129,8 @@ impl Waffle {
             .on_mouse_down(gpui_kit::MouseButton::Right, {
                 let channel = channel.clone();
                 cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| this.open_dm_menu(channel.clone(), e.position, cx))
-            })
-            .into_any_element()
+            });
+        ui::icon_area(SharedString::from(format!("dm-icons-{}", channel.id)), row).into_any_element()
     }
 }
 

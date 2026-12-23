@@ -1,7 +1,8 @@
 // The Inbox (panels.html#inbox): Unreads, the server channels with messages you haven't read, each with
 // Mark read; and Mentions, filtered by visible chips. Shown in the rail's popover and on the Inbox page.
-use gpui_kit::{AnyElement, Context, Div, FontWeight, SharedString, Window, component::Icon, div, prelude::*};
+use gpui_kit::{AnyElement, Context, Div, FontWeight, SharedString, Window, div, prelude::*};
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     discord::{Channel, ChannelKind, Message},

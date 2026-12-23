@@ -34,12 +34,13 @@ use gpui_kit::{
     AnyElement, App, Context, Div, Entity, Focusable, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, Render, StatefulInteractiveElement, Styled, Window, WindowBounds, WindowOptions,
     base::{Easing, Transition, transition},
     component::{
-        ActiveTheme, Icon, Theme, ThemeMode,
+        ActiveTheme, Theme, ThemeMode,
         input::{Input, InputState, Textarea, TextareaState},
     },
     div, prelude::*, px, relative, svg,
 };
 
+use crate::ui::Icon;
 use crate::{
     discord::Status,
     icons::{Glyph, MARK},
@@ -245,7 +246,7 @@ impl DesignSystem {
             Page::Type => vec![variants(type_scale(cx).into_any_element())],
             Page::Space => vec![variants(space(cx).into_any_element())],
             Page::Motion => vec![variants(self.motion(window, cx).into_any_element())],
-            Page::Icons => vec![variants(icons(cx).into_any_element())],
+            Page::Icons => vec![variants(icons(window, cx).into_any_element())],
             Page::Illustrations => vec![variants(illustrations(cx).into_any_element())],
             Page::Button => self.button_frames(cx).into_iter().chain(self.icon_button_frames(cx)).collect(),
             Page::ButtonGroup => self.button_group_frames(cx),

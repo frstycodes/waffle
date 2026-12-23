@@ -1,6 +1,6 @@
 // What the overlay draws while you play: the pinned roster and chat, bare over the game, and the toasts in
 // their corner. Nothing here takes the pointer; the window lets it through.
-use gpui_kit::{AnyElement, App, Context, IntoElement, ParentElement, SharedString, Styled, component::Icon, div, prelude::*, px, transparent_black};
+use gpui_kit::{AnyElement, App, Context, IntoElement, ParentElement, SharedString, Styled, div, prelude::*, px, transparent_black};
 
 use super::{Corner, GameOverlay, Line, Member, RosterView, Toast, Voice};
 use crate::{palette::stage, ui::prelude::*};

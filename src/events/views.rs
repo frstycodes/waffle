@@ -1,4 +1,5 @@
 // What the events feature draws: the list, an event's card and details, the wizard and the Start dialog.
+use crate::ui::Icon;
 use super::*;
 
 // The events list's tallest scroll, a card's and the wizard's cover heights, an event's title size, the
@@ -40,7 +41,7 @@ impl Waffle {
             .child(Icon::new(Glyph::Calendar).size(ui::ICON_XL).flex_none())
             .child(ui::line(events_title(count)).flex_1())
             .on_click(cx.listener(move |this, _, _, cx| this.open_events(gid.clone(), cx)));
-        out.push(row.into_any_element());
+        out.push(ui::icon_area("upcoming-events", row).into_any_element());
         out
     }
 
@@ -507,7 +508,7 @@ impl Waffle {
         let community = guild.is_some_and(|g| g.features.iter().any(|f| f == "COMMUNITY"));
         let me = self.my_id();
         let options = [
-            (ScheduledEvent::STAGE, crate::sidebar::Nav::Stage.icon(), "Stage Channel", "Great for larger community audio events."),
+            (ScheduledEvent::STAGE, Icon::new(Glyph::Stage), "Stage Channel", "Great for larger community audio events."),
             (ScheduledEvent::VOICE, Icon::new(Glyph::VolumeHigh), "Voice Channel", "Hang out with voice, video, screenshare, and Go Live."),
             (ScheduledEvent::EXTERNAL, Icon::new(Glyph::MapPoint), "Somewhere Else", "Text channel, external link, or in-person location."),
         ];

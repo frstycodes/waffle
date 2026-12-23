@@ -1,7 +1,8 @@
 // The side panel's pinned messages and threads, which the header's Pins and Threads buttons open in place of the
 // members.
-use gpui_kit::{Context, Div, FontWeight, component::Icon, prelude::*};
+use gpui_kit::{Context, Div, FontWeight, prelude::*};
 
+use crate::ui::Icon;
 use crate::{
     RightPanel, Waffle,
     discord::{Channel, ChannelKind},

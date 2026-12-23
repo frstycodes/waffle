@@ -4,7 +4,6 @@ use std::{collections::HashMap, time::Duration};
 
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, BoxShadow, Context, Div, ElementId, FontWeight, Hsla, MouseButton, Pixels, Radians, ScrollHandle, SharedString, Stateful, Task, Window, canvas,
-    component::Icon,
     div, prelude::*, px, relative,
 };
 use serde::{Deserialize, Serialize};
@@ -44,6 +43,7 @@ pub use prefs::*;
 
 pub(crate) use profiles::ProfileTab;
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     hotkeys::{self, Action, Keybind},

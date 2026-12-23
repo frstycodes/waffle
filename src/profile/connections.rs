@@ -2,6 +2,7 @@
 use gpui_kit::{FontWeight, Hsla, Stateful, svg};
 
 use super::*;
+use crate::ui::Icon;
 use crate::{discord::Connection, ui::RADIUS_SM};
 
 // The blue check Discord draws on a verified X account.

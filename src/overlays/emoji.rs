@@ -1,4 +1,5 @@
 // The emoji picker: its sections, rail, grid and the pick.
+use crate::ui::Icon;
 use super::*;
 
 mod skin_tone;

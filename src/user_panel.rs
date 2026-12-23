@@ -4,12 +4,12 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    AnyElement, App, Context, Div, Hsla, IntoElement, MouseButton, MouseDownEvent, SharedString, Stateful, Task, Window,
-    AnimationExt as _,
-    component::{ActiveTheme, Icon},
+    AnyElement, App, Context, Div, Hsla, IntoElement, MouseButton, MouseDownEvent, Stateful, Task, Window,
+    component::ActiveTheme,
     div, prelude::*, px,
 };
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     call::DeviceKind,
@@ -18,7 +18,6 @@ use crate::{
     layout::{PANEL_HEIGHT, nameplate, playing_avatar},
     palette,
     settings::Page,
-    sidebar::Nav,
     ui::{self, Squircle},
 };
 
@@ -64,12 +63,12 @@ impl Waffle {
         };
         // Push to talk in a call: a small ring at the mic's corner, red at rest and green while you talk.
         let ptt = (self.prefs.push_to_talk && self.call.is_some()).then(|| self.call.as_ref().is_some_and(|c| c.level.1 && !muted));
-        let mic = me_button("mic", if muted { Nav::MicOff } else { Nav::Mic }, muted, mic_denied, mic_tip, cx)
+        let mic = me_button("mic", if muted { Glyph::MicOff } else { Glyph::Mic }, muted, mic_denied, mic_tip, cx)
             .when_some(ptt, |b, talking| b.child(ptt_ring(talking, cx)))
             .when(!mic_denied, |b| b.on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx))))
             .on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| this.open_device_menu(DeviceKind::Input, e.position, cx)))
             .when_some(plate(muted), |b, fill| b.bg(fill));
-        let headphones = me_button("deafen", if deafened { Nav::HeadphonesOff } else { Nav::Headphones }, deafened, server_deafened, deaf_tip, cx)
+        let headphones = me_button("deafen", if deafened { Glyph::HeadphonesOff } else { Glyph::Headphones }, deafened, server_deafened, deaf_tip, cx)
             .when(!server_deafened, |b| b.on_click(cx.listener(|this, _, _, cx| this.toggle_deafen(cx))))
             .on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| this.open_device_menu(DeviceKind::Output, e.position, cx)))
             .when_some(plate(deafened), |b, fill| b.bg(fill));
@@ -84,7 +83,7 @@ impl Waffle {
             .when_some(plate(deafened), |b, fill| b.bg(fill));
         // In a call, settings opens on Voice & Video, as Discord's does.
         let page = if self.call.is_some() { Page::VoiceVideo } else { Page::Account };
-        let settings = me_button("settings", Nav::Settings, false, false, "User Settings", cx).on_click(cx.listener(move |this, _, window, cx| this.open_settings(page, window, cx)));
+        let settings = me_button("settings", Glyph::Settings, false, false, "User Settings", cx).on_click(cx.listener(move |this, _, window, cx| this.open_settings(page, window, cx)));
         // The card's bottom corners, and its top ones too when nothing sits above; outside them, the sidebar.
         let stacked = self.panel_stack_height() > PANEL_HEIGHT;
         let top = if stacked { 0. } else { ui::RADIUS_LG };
@@ -234,12 +233,11 @@ fn me_chevron(id: &'static str, group: &'static str, label: &'static str, open: 
         .tooltip(move |window, cx| ui::Tooltip::new(label).build(window, cx))
 }
 
-// A user-panel control: Waffle's own mic, headphones and settings icons, popping in when they switch. `on`
+// A user-panel control: Waffle's own mic, headphones and settings icons. `on`
 // (muted, deafened) puts it on Discord's red glow; `denied` (a moderator's doing) adds the prohibited mark.
-fn me_button(id: &'static str, icon: Nav, on: bool, denied: bool, label: &'static str, cx: &App) -> ui::Control {
-    let face = icon.icon().size(ui::ICON_XL).with_animation(SharedString::from(format!("{id}-{on}")), gpui_kit::Animation::new(ui::DUR_POP).with_easing(crate::motion::back_out), |icon, t| icon.size(ui::ICON_XL * (0.7 + 0.3 * t)));
+fn me_button(id: &'static str, glyph: Glyph, on: bool, denied: bool, label: &'static str, cx: &App) -> ui::Control {
     let danger = palette::danger_ink(cx);
-    let control = ui::icon_slot(id, label, cx).sized(ME_CONTROL).relative().text_color(if on { danger } else { palette::strong(cx) }).child(face);
+    let control = ui::icon_slot(id, label, cx).sized(ME_CONTROL).relative().text_color(if on { danger } else { palette::strong(cx) }).child(Icon::new(glyph).size(ui::ICON_XL));
     let control = match on {
         true => control.scoped(palette::danger().opacity(GLOW), palette::danger().opacity(GLOW_HOVER), danger, danger),
         false => control,

@@ -1,5 +1,6 @@
 // A waiting file's second line: its size, or how compressing it is going and how it came out.
 use super::*;
+use crate::ui::Icon;
 use crate::attachments::{Fit, Look, PendingFile, watch::Tier};
 
 pub(super) fn size_line(i: usize, file: &PendingFile, limit: u64, cx: &App) -> AnyElement {

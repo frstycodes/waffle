@@ -1,3 +1,4 @@
+use crate::ui::Icon;
 use crate::ui;
 use super::{overlay::{Overlay, bare_button}, *};
 use crate::sidebar::VoiceMark;

@@ -4,11 +4,12 @@ use std::collections::HashSet;
 
 use gpui_kit::{
     AnyElement, Context, FontWeight, IntoElement, ScrollHandle, SharedString, Window, WindowControlArea,
-    component::{ActiveTheme, Icon},
+    component::ActiveTheme,
     div, img, linear_color_stop, linear_gradient, prelude::*, px,
 };
 
 use super::{ActionKind, GuildPage, MemberAction, OptionEmoji, Welcome, api, features};
+use crate::ui::Icon;
 use crate::{
     Waffle,
     channel_settings::Load,

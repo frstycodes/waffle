@@ -7,8 +7,9 @@ use std::{
     rc::Rc,
 };
 
-use gpui_kit::{AnyElement, App, Context, Div, FontWeight, HighlightStyle, Hsla, SharedString, Stateful, StyledText, component::Icon, div, prelude::*, px};
+use gpui_kit::{AnyElement, App, Context, Div, FontWeight, HighlightStyle, Hsla, SharedString, Stateful, StyledText, div, prelude::*, px};
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     chat::{self, AVATAR, RowContext},

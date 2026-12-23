@@ -9,7 +9,7 @@ use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Bounds, Context, Corners, Div, Focusable, FontWeight, HighlightStyle, Hsla, KeyDownEvent, Pixels, SharedString, Stateful, StyledText, WeakEntity, Window,
     WindowControlArea,
     component::{
-        Icon, Sizable, Size,
+        Sizable, Size,
         input::{Input, Textarea},
         text::{InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode, MarkdownParseContext, MarkdownPlugin, TextView, markdown_ast},
     },
@@ -17,6 +17,7 @@ use gpui_kit::{
 };
 
 pub(crate) use crate::emphasis::emphasised;
+use crate::ui::Icon;
 use crate::{
     EmojiTarget, Feed, Waffle, components,
     discord::{Channel, ChannelKind, Embed, Emoji, MediaKind, Message, NameEffect, NameStyle, Poll, PollAnswer, SendState, User},

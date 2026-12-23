@@ -6,13 +6,13 @@ use std::path::PathBuf;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, StatefulInteractiveElement, Styled, StyledImage, Window,
     component::{
-        Icon,
         input::{Input, InputEvent, Textarea, TextareaState},
     },
     div,
     prelude::FluentBuilder as _,
 };
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     attachments::FileKind,

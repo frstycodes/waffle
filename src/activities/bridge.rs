@@ -2,6 +2,7 @@
 // Waffle's consent dialog), and the asks that need your say first (links, sharing, buying).
 use std::collections::HashSet;
 
+use crate::ui::Icon;
 use super::*;
 
 pub(super) const CONSENT_WIDTH: f32 = ui::DIALOG_SM;

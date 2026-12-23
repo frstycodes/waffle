@@ -4,7 +4,8 @@
 // to signed-out reporters (free text, dropdowns, content URLs) and the settings upsells aren't drawn.
 use std::collections::{HashMap, HashSet};
 
-use gpui_kit::{AnyElement, Context, FontWeight, SharedString, Window, component::Icon, div, img, prelude::*, px};
+use gpui_kit::{AnyElement, Context, FontWeight, SharedString, Window, div, img, prelude::*, px};
+use crate::ui::Icon;
 use crate::discord::Method;
 use serde_json::{Map, Value, json};
 

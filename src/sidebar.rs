@@ -4,11 +4,12 @@ use std::time::Duration;
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Context, Div, FontWeight, Hsla, Radians, SharedString, Stateful, TooltipPlacement, Window,
     base::{Transition as Tween, transition},
-    component::{ActiveTheme, Icon},
+    component::ActiveTheme,
     div, img, point, prelude::*, px, relative, svg,
 };
 use gpui_motion_kit::core::{Bezier, Easing, Motion, Target, Transition};
 
+use crate::ui::Icon;
 use crate::{
     Waffle, Edge, Part, RailEntry, Status,
     discord::{ActivityKind, Channel, ChannelKind, Folder, Guild, GuildSettings, OnStage, Status as Status_, channel_flag},
@@ -93,74 +94,13 @@ pub(crate) fn hover_ease() -> Transition {
 
 // ICONS
 
-// MOVE(icons): glyphs the navigation chrome needs that `icons::Glyph` lacks yet (window controls and
-// voice marks included); promote each into `Glyph` and drop this.
-#[derive(Clone, Copy)]
-pub(crate) enum Nav {
-    Megaphone,
-    Media,
-    Stage,
-    BellSlash,
-    Compass,
-    Plus,
-    Caret,
-    Close,
-    MicOffFill,
-    DeafenedFill,
-    CameraFill,
-    GameFill,
-    MusicFill,
-    TvFill,
-    Mic,
-    Headphones,
-    HeadphonesOff,
-    MicOff,
-    Settings,
-    Minimize,
-    Maximize,
-    Restore,
-}
-
-impl Nav {
-    pub(crate) fn icon(self) -> Icon {
-        Icon::default().data(self.svg())
-    }
-
-    fn svg(self) -> &'static [u8] {
-        match self {
-            Nav::Megaphone => include_bytes!("../assets/icons/reicon/bullhorn.svg"),
-            Nav::Media => include_bytes!("../assets/icons/reicon/gallery.svg"),
-            Nav::Stage => include_bytes!("../assets/icons/reicon/podcast.svg"),
-            Nav::BellSlash => include_bytes!("../assets/icons/reicon/bell-off2.svg"),
-            Nav::Compass => include_bytes!("../assets/icons/reicon/compass.svg"),
-            Nav::Plus => include_bytes!("../assets/icons/reicon/add.svg"),
-            Nav::Caret => include_bytes!("../assets/icons/reicon/chevron-down.svg"),
-            Nav::Close => include_bytes!("../assets/icons/reicon/xmark.svg"),
-            Nav::MicOffFill => include_bytes!("../assets/icons/reicon/muted.svg"),
-            Nav::DeafenedFill => include_bytes!("../assets/icons/reicon/deafened.svg"),
-            Nav::CameraFill => include_bytes!("../assets/icons/reicon/video.svg"),
-            Nav::GameFill => include_bytes!("../assets/icons/reicon/gamepad.svg"),
-            Nav::MusicFill => include_bytes!("../assets/icons/reicon/music-notes.svg"),
-            Nav::TvFill => include_bytes!("../assets/icons/reicon/tv.svg"),
-            Nav::Mic => include_bytes!("../assets/icons/reicon/microphone2.svg"),
-            Nav::Headphones => include_bytes!("../assets/icons/reicon/headphone.svg"),
-            Nav::HeadphonesOff => include_bytes!("../assets/icons/reicon/deafened.svg"),
-            Nav::MicOff => include_bytes!("../assets/icons/reicon/muted.svg"),
-            Nav::Settings => include_bytes!("../assets/icons/reicon/gear2.svg"),
-            Nav::Minimize => include_bytes!("../assets/icons/reicon/minus.svg"),
-            Nav::Maximize => include_bytes!("../assets/icons/reicon/win-max.svg"),
-            Nav::Restore => include_bytes!("../assets/icons/reicon/win-restore.svg"),
-        }
-    }
-}
-
 // An activity's kind as its filled glyph: what someone is playing, hearing, streaming or watching.
 pub(crate) fn activity_glyph(kind: ActivityKind) -> Option<Icon> {
     match kind {
-        ActivityKind::Playing | ActivityKind::Competing => Some(Nav::GameFill.icon()),
-        ActivityKind::Listening => Some(Nav::MusicFill.icon()),
+        ActivityKind::Playing | ActivityKind::Competing => Some(Icon::new(Glyph::Game)),
+        ActivityKind::Listening => Some(Icon::new(Glyph::Music)),
         // Discord draws a TV for both.
-        ActivityKind::Streaming | ActivityKind::Watching => Some(Nav::TvFill.icon()),
+        ActivityKind::Streaming | ActivityKind::Watching => Some(Icon::new(Glyph::Tv)),
         ActivityKind::Custom => None,
     }
 }

@@ -1,4 +1,5 @@
 // The picker's popups: the command list, the option names and choices, and the hint bar.
+use crate::ui::Icon;
 use crate::ui;
 
 use super::*;

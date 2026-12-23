@@ -1,7 +1,7 @@
 // Settings › Accessibility: Discord's five sections (docs/discord-settings-re.md §2). Choice groups (Role colors,
 // Play sticker animations) come from the registry; the rest is drawn here, under a preview that follows them.
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, HighlightStyle, Hsla, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, StyledText, UnderlineStyle, Window, component::Icon, div,
+    AnyElement, Context, Div, FontWeight, HighlightStyle, Hsla, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, StyledText, UnderlineStyle, Window, div,
     linear_color_stop, linear_gradient, prelude::FluentBuilder, px,
 };
 use serde_json::json;
@@ -11,6 +11,7 @@ use super::{
     registry::{self, Setting, Toggle},
     stack_row,
 };
+use crate::ui::Icon;
 use crate::{
     Waffle,
     app_keys::ZOOM_STEPS,

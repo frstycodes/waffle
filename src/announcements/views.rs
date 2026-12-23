@@ -1,8 +1,9 @@
 // What announcements draw by themselves: the dialogs' parts, the Publish button and bump, a crosspost's tag
 // and source trigger.
-use gpui_kit::{AnyElement, App, Context, Div, FontWeight, SharedString, Stateful, WeakEntity, component::Icon, div, prelude::*, px};
+use gpui_kit::{AnyElement, App, Context, Div, FontWeight, SharedString, Stateful, WeakEntity, div, prelude::*, px};
 
 use super::{PUBLISH_LIMIT, Newsroom, Source, is_official, published};
+use crate::ui::Icon;
 use crate::{
     Waffle,
     discord::Message,

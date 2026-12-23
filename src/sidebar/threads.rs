@@ -1,4 +1,5 @@
 // A channel's threads in the list: hung under it on a hairline tree, folded away by the chevron beside its name.
+use crate::ui::Icon;
 use super::*;
 use super::channels::{ChannelRow, RowState, THREAD_HEIGHT, channel_row};
 
@@ -36,7 +37,7 @@ impl Waffle {
                     .children((thread.raw_type == 12).then(|| Icon::new(Glyph::HashtagLock).size(ui::ICON_SM).flex_none().text_color(palette::faint(cx))))
                     .on_click(cx.listener(move |this, _, window, cx| this.open_channel(target.clone(), window, cx)))
                     .on_mouse_down(gpui_kit::MouseButton::Right, cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| this.open_thread_menu(menu_thread.clone(), guild_id.clone(), e.position, cx)));
-                ChannelRow { keep: selected || unread, element: row.into_any_element() }
+                ChannelRow { keep: selected || unread, element: ui::icon_area(SharedString::from(format!("thread-icons-{}", thread.id)), row).into_any_element() }
             })
             .collect()
     }

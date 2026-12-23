@@ -1,9 +1,10 @@
 // Grouped settings (design/css/settings.css `.set-group`, `.set-card`, `.set-row`), iOS inset-grouped style: a
 // heading over a borderless card of rows, each a title and description with its control at the end, inset
 // hairlines between them.
-use gpui_kit::{base::InteractiveElementExt as _, App, ClickEvent, Div, ElementId, ScrollHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, component::Icon, div, prelude::FluentBuilder, px, relative};
+use gpui_kit::{base::InteractiveElementExt as _, App, ClickEvent, Div, ElementId, ScrollHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px, relative};
 
 use super::{Control, RADIUS_XL, Squircle, menu_row};
+use super::Icon;
 use crate::{icons::Glyph, palette};
 
 // A heading over a card; the caller adds the card and any caption under it.
@@ -103,7 +104,7 @@ pub fn settings_choice(row: Stateful<Div>, cx: &App) -> Stateful<Div> {
 // A settings window's nav entry: its icon, then its label; the open page carries the selected fill.
 pub fn settings_nav_item(id: impl Into<ElementId>, glyph: Glyph, label: impl Into<SharedString>, selected: bool, cx: &App) -> Control {
     let ink = if selected { palette::strong(cx) } else { palette::muted(cx) };
-    menu_row(id, cx).toggled(selected, cx).child(div().text_color(ink).child(Icon::new(glyph).size(px(18.)))).child(div().flex_1().min_w_0().truncate().child(label.into()))
+    menu_row(id, cx).plays(super::IconPlay::Always).toggled(selected, cx).child(div().text_color(ink).child(Icon::new(glyph).size(px(18.)))).child(div().flex_1().min_w_0().truncate().child(label.into()))
 }
 
 // Pinned top right as a settings page scrolls: the app's one close button, with the key in its tooltip.

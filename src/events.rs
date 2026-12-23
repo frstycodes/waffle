@@ -13,7 +13,6 @@ use gpui_kit::{
     AnyElement, App,
     base::{CalendarEvent, CalendarState, Matcher}, AppContext as _, Context, Entity, Focusable, FontWeight, Hsla, ImageSource, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window,
     component::{
-        Icon,
         input::{Input, InputEvent, InputState, Textarea, TextareaState},
         time_field::{HourCycle, TimeFieldEvent, TimeFieldState, TimePrecision},
     },

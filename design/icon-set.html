@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waffle icon set</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg-page); color: var(--text); font: 14px/20px var(--font-ui); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.sq { corner-shape: superellipse(1.4); }
+.wi { display: block; flex: none; overflow: visible; }
+
+
+.page { max-width: 1240px; margin: 0 auto; padding: 40px 32px 96px; }
+.top { display: flex; align-items: flex-end; gap: 24px; flex-wrap: wrap; margin-bottom: 40px; }
+.top > div:first-child { flex: 1; min-width: min(100%, 320px); }
+h1 { margin: 0 0 6px; font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -.01em; color: var(--text-strong); }
+.top p { margin: 0; max-width: 58ch; color: var(--text-muted); text-wrap: pretty; }
+h2 { margin: 0 0 12px; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--text-strong); }
+.controls { display: flex; gap: 12px; flex-wrap: wrap; }
+.seg { display: flex; padding: 2px; border-radius: 11px; background: var(--seg-track); }
+.seg button { height: 28px; padding: 0 12px; border-radius: 9px; color: var(--text-muted); }
+.seg button[aria-pressed="true"] { background: var(--seg-thumb); box-shadow: var(--seg-shadow); color: var(--text-strong); }
+
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 48px; align-items: start; }
+.group + .group { margin-top: 40px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; margin: 0 -8px; }
+.cell { display: grid; justify-items: center; align-content: center; gap: 12px; height: 112px; padding: 4px 6px 0; border-radius: 14px; color: var(--text); min-width: 0; }
+.cell span { width: 100%; text-align: center; font-size: 12px; line-height: 16px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cell:hover, .cell[aria-current="true"] { background: var(--hover); color: var(--text-strong); }
+
+.close { position: sticky; top: 24px; }
+.big { display: grid; place-items: center; height: 300px; border-radius: 28px; background: var(--bg-sidebar); color: var(--text-strong); }
+.big > div { display: block; }
+.big[data-lines="true"] > div { background: linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 8px 8px, linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0 / 8px 8px; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.close h2 { margin: 20px 0 2px; }
+.close p { margin: 0; color: var(--text-muted); min-height: 40px; }
+.sizes { display: flex; align-items: center; gap: 24px; margin-top: 16px; height: 32px; }
+.states { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 16px; }
+.states button { height: 28px; padding: 0 10px; border-radius: 9px; color: var(--text-muted); }
+.states button:hover { background: var(--hover); color: var(--text); }
+.states button[aria-pressed="true"] { background: var(--selected); color: var(--text-strong); }
+.dots { display: flex; gap: 3px; height: 4px; margin-top: -6px; }
+.dots b { width: 4px; height: 4px; border-radius: 50%; background: var(--text-muted); opacity: .4; transition: opacity 150ms; }
+.dots b.on { opacity: 1; }
+.textbtn { margin-top: 16px; height: 32px; padding: 0 12px; margin-left: -12px; border-radius: 11px; color: var(--link); }
+.textbtn:hover { background: var(--hover); }
+
+.place { margin-top: 72px; }
+.place > p { margin: -8px 0 20px; color: var(--text-muted); max-width: 60ch; }
+.app { display: grid; grid-template-columns: 264px minmax(0, 1fr); height: 480px; border-radius: 20px; background: var(--bg-sidebar); overflow: hidden; }
+.side { display: flex; flex-direction: column; padding: 12px 8px 8px; min-width: 0; }
+.side .label { padding: 0 8px; height: 28px; display: flex; align-items: center; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.row { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border-radius: 11px; color: var(--text-muted); text-align: left; margin-bottom: 2px; }
+.row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row:hover { background: var(--hover); color: var(--text); }
+.row.on { background: var(--selected); color: var(--text-strong); }
+.voice { margin-top: auto; padding: 10px 8px 8px 12px; border-radius: 20px; background: var(--bg-raised); }
+.voice .head { display: flex; align-items: center; gap: 4px; }
+.voice .head div { flex: 1; min-width: 0; }
+.voice b { display: block; color: var(--online-ink); font-weight: 600; }
+.voice small { font-size: 12px; line-height: 16px; color: var(--text-muted); }
+.bar { display: flex; justify-content: space-between; gap: 2px; margin: 6px 0 0 -4px; }
+.ib { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 11px; color: var(--text); flex: none; }
+.ib:hover { background: var(--press); color: var(--text-strong); }
+.ib.off[aria-pressed="true"] { color: var(--danger-ink); }
+.main { display: flex; flex-direction: column; min-width: 0; margin: 8px 8px 8px 0; border-radius: 20px; background: var(--bg-page); }
+.mhead { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 8px 0 16px; color: var(--text-strong); font-weight: 600; }
+.mhead span { flex: 1; min-width: 0; }
+.mhead .wi { color: inherit; }
+.feed { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; padding-bottom: 16px; }
+.msg { position: relative; display: flex; gap: 12px; padding: 6px 16px; }
+.msg.hot { background: var(--hover); }
+.av { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-weight: 600; flex: none; color: #2a1c00; background: #efa831; }
+.av.b { background: #8fb7a4; color: #10231a; }
+.msg b { font-weight: 600; color: var(--text-strong); }
+.msg time { font-size: 12px; color: var(--text-muted); margin-left: 6px; }
+.msg p { margin: 0; font-size: 15px; line-height: 21px; }
+.tools { position: absolute; right: 16px; top: -18px; display: flex; padding: 2px; border-radius: 13px; background: var(--bg-overlay); box-shadow: var(--shadow-pop); }
+.composer { display: flex; align-items: center; gap: 4px; margin: 0 12px 12px; height: 48px; padding: 0 8px; border-radius: 20px; background: var(--bg-raised); color: var(--text-muted); font-size: 15px; }
+.composer span { flex: 1; min-width: 0; padding-left: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+@media (max-width: 860px) {
+  .page { padding: 24px 16px 64px; }
+  .cols { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .close { order: -1; top: 0; z-index: 1; display: grid; grid-template-columns: 112px minmax(0, 1fr); column-gap: 16px; align-items: center; margin: 0 -16px; padding: 8px 16px; background: var(--bg-page); }
+  .big { height: 112px; border-radius: 20px; grid-row: 1 / 3; }
+  .big .wi { width: 72px; height: 72px; }
+  .close h2 { margin: 0; align-self: end; } .close p { align-self: start; }
+  .sizes, .textbtn { display: none; }
+  .states { grid-column: 1 / 3; margin-top: 8px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); }
+  .app { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .side { min-height: 380px; } .main { margin: 0 8px 8px; min-height: 340px; }
+}
+</style>
+<script>try { const t = JSON.parse(localStorage.getItem("waffle-ds") || "{}").theme; if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <div>
+      <h1>Waffle icon set</h1>
+      <p>Each icon is built from solid pieces set the same small gap apart. Hover one and those pieces move the way the real thing would; everyday marks such as the plus, the cross and the arrows hold still. Click one with dots to step through its states. <span id="count"></span></p>
+    </div>
+    <div class="controls">
+      <div class="seg" id="speed" role="group" aria-label="Speed"><button data-v="1" aria-pressed="true">Full speed</button><button data-v="0.25" aria-pressed="false">Slow motion</button></div>
+      <div class="seg" id="theme" role="group" aria-label="Theme"><button data-v="dark" aria-pressed="false">Dark</button><button data-v="light" aria-pressed="false">Light</button></div>
+    </div>
+  </header>
+
+  <div class="cols">
+    <main id="groups"></main>
+    <aside class="close" aria-live="off">
+      <div class="big sq" id="big" data-lines="false"><div></div></div>
+      <h2 id="name"></h2>
+      <p id="says"></p>
+      <div class="sizes" id="sizes"></div>
+      <div class="states" id="state" role="group" aria-label="State"></div>
+      <button class="textbtn sq" id="lines" aria-pressed="false">Show the grid</button>
+    </aside>
+  </div>
+
+  <section class="place">
+    <h2>In Waffle</h2>
+    <p>The same icons at their real sizes. Click the microphone, headphones, camera, screen, bell, pin or plus to switch it.</p>
+    <div class="app sq">
+      <div class="side">
+        <button class="row sq"><i data-i="friends" data-s="20"></i><span>Friends</span></button>
+        <button class="row sq"><i data-i="discover" data-s="20"></i><span>Discover</span></button>
+        <div class="label" style="margin-top: 12px">Night Shift</div>
+        <button class="row sq"><i data-i="rules" data-s="18"></i><span>rules</span></button>
+        <button class="row sq"><i data-i="announce" data-s="18"></i><span>announcements</span></button>
+        <button class="row sq on"><i data-i="hashtag" data-s="18"></i><span>general</span></button>
+        <button class="row sq"><i data-i="forum" data-s="18"></i><span>ideas</span></button>
+        <button class="row sq"><i data-i="voice" data-s="18"></i><span>Lounge</span></button>
+        <button class="row sq"><i data-i="stage" data-s="18"></i><span>Open mic</span></button>
+        <div class="voice sq">
+          <div class="head"><div><b>Voice connected</b><small>Lounge, Night Shift</small></div><button class="ib sq" aria-label="Hang up"><i data-i="call" data-on="1" data-s="20"></i></button></div>
+          <div class="bar"><button class="ib sq off" aria-pressed="false" aria-label="Mute"><i data-i="mic" data-s="20"></i></button><button class="ib sq off" aria-pressed="false" aria-label="Deafen"><i data-i="headphones" data-s="20"></i></button><button class="ib sq off" aria-pressed="false" aria-label="Turn off camera"><i data-i="camera" data-s="20"></i></button><button class="ib sq" aria-label="Share screen"><i data-i="screen" data-s="20"></i></button><button class="ib sq" aria-label="Activities"><i data-i="activity" data-s="20"></i></button><button class="ib sq" aria-label="Soundboard"><i data-i="soundboard" data-s="20"></i></button><button class="ib sq" aria-label="Settings"><i data-i="settings" data-s="20"></i></button></div>
+        </div>
+      </div>
+      <div class="main sq">
+        <div class="mhead"><i data-i="hashtag" data-s="20"></i><span>general</span><button class="ib sq" aria-label="Threads"><i data-i="thread" data-s="20"></i></button><button class="ib sq" aria-label="Notifications"><i data-i="bell" data-s="20"></i></button><button class="ib sq" aria-label="Pins"><i data-i="pin" data-s="20"></i></button><button class="ib sq" aria-label="Search"><i data-i="search" data-s="20"></i></button><button class="ib sq" aria-label="Inbox"><i data-i="inbox" data-s="20"></i></button></div>
+        <div class="feed">
+          <div class="msg"><div class="av b">M</div><div><b>Mira</b><time>21:04</time><p>who left the waffle iron on again</p></div></div>
+          <div class="msg hot"><div class="av">T</div><div><b>Theo</b><time>21:06</time><p>it was for the stream, I swear</p></div>
+            <div class="tools sq"><button class="ib sq" aria-label="React"><i data-i="emoji" data-s="18"></i></button><button class="ib sq" aria-label="Reply"><i data-i="reply" data-s="18"></i></button><button class="ib sq" aria-label="Forward"><i data-i="forward" data-s="18"></i></button><button class="ib sq" aria-label="Edit"><i data-i="edit" data-s="18"></i></button><button class="ib sq" aria-label="Delete"><i data-i="delete" data-s="18"></i></button><button class="ib sq" aria-label="More"><i data-i="more" data-s="18"></i></button></div></div>
+        </div>
+        <div class="composer sq"><button class="ib sq" aria-label="Add a file"><i data-i="attach" data-s="20"></i></button><span>Message #general</span><button class="ib sq" aria-label="GIFs"><i data-i="gif" data-s="22"></i></button><button class="ib sq" aria-label="Stickers"><i data-i="sticker" data-s="20"></i></button><button class="ib sq" aria-label="Emoji"><i data-i="emoji" data-s="20"></i></button><button class="ib sq" aria-label="Send"><i data-i="send" data-s="20"></i></button></div>
+      </div>
+    </div>
+  </section>
+</div>
+<script src="icon-set.js"></script>
+<script>
+const $ = s => document.querySelector(s), root = document.documentElement;
+for (const slot of document.querySelectorAll("i[data-i]")) slot.replaceWith(draw(slot.dataset.i, slot.dataset.s, +slot.dataset.on || 0));
+
+const states = {}, at = id => { const icon = find(id); return icon.on[(states[id] || 0) - 1] || icon; };
+$("#count").textContent = `${ICONS.length} drawings, ${ICONS.reduce((sum, i) => sum + 1 + i.on.length, 0)} icons counting every state.`;
+for (const group of new Set(ICONS.map(i => i.group))) {
+  const section = document.createElement("section"), grid = document.createElement("div");
+  section.className = "group"; grid.className = "grid";
+  section.innerHTML = `<h2>${group}</h2>`; section.append(grid);
+  for (const icon of ICONS.filter(i => i.group === group)) {
+    const cell = document.createElement("button"), name = document.createElement("span"), dots = document.createElement("i");
+    cell.className = "cell sq"; cell.dataset.show = icon.id; name.textContent = icon.name; dots.className = "dots";
+    if (icon.on.length) dots.append(...[icon, ...icon.on].map((_, i) => { const dot = document.createElement("b"); dot.className = i ? "" : "on"; return dot; }));
+    cell.append(draw(icon.id, 32), name, dots); grid.append(cell);
+  }
+  $("#groups").append(section);
+}
+
+let shown;
+const closeUp = () => document.querySelectorAll("#big .wi, #sizes .wi");
+function describe() {
+  $("#name").textContent = at(shown).name; $("#says").textContent = at(shown).says;
+  const icon = find(shown);
+  $("#state").replaceChildren(...(icon.on.length ? [icon, ...icon.on] : []).map((s, i) => {
+    const button = document.createElement("button"); button.className = "sq";
+    button.textContent = s.name; button.setAttribute("aria-pressed", (states[shown] || 0) === i); button.onclick = () => change(icon.id, i);
+    return button;
+  }));
+}
+function show(id) {
+  shown = id;
+  for (const cell of document.querySelectorAll(".cell")) cell.setAttribute("aria-current", cell.dataset.show === id);
+  $("#big > div").replaceChildren(draw(id, 192, states[id]));
+  $("#sizes").replaceChildren(...[16, 20, 24, 32].map(s => draw(id, s, states[id])));
+  describe();
+}
+function change(id, state) {
+  if ((states[id] || 0) === state) return;
+  states[id] = state;
+  const cell = $(`.cell[data-show="${id}"]`);
+  cell.querySelector("span").textContent = at(id).name;
+  [...cell.querySelectorAll(".dots b")].forEach((dot, i) => dot.className = i === state ? "on" : "");
+  turn(cell.querySelector(".wi"), state);
+  if (shown === id) { closeUp().forEach(svg => turn(svg, state)); [...$("#state").children].forEach((b, i) => b.setAttribute("aria-pressed", i === state)); $("#name").textContent = at(id).name; $("#says").textContent = at(id).says; }
+}
+const go = target => {
+  if (target.dataset.show) { if (shown !== target.dataset.show) show(target.dataset.show); closeUp().forEach(play); }
+  target.querySelectorAll(".wi").forEach(play);
+};
+for (const target of document.querySelectorAll(".cell, .row, .ib, #big, #sizes")) {
+  const icon = target.matches(".ib") && find(target.querySelector(".wi").dataset.icon), two = icon && icon.on.length && !target.matches("[aria-label='Hang up']");
+  if (two) target.setAttribute("aria-pressed", "false");
+  target.addEventListener("pointerenter", () => go(target));
+  target.addEventListener("focus", () => target.matches(":focus-visible") && go(target));
+  target.addEventListener("click", () => {
+    const id = target.dataset.show || (target.id && shown);
+    if (id && find(id).on.length) return change(id, ((states[id] || 0) + 1) % (find(id).on.length + 1));
+    if (!two) return go(target);
+    const on = target.getAttribute("aria-pressed") !== "true";
+    target.setAttribute("aria-pressed", on);
+    turn(target.querySelector(".wi"), +on);
+  });
+}
+const pick = (id, start, apply) => {
+  const buttons = [...$(id).children], set = v => { for (const b of buttons) b.setAttribute("aria-pressed", b.dataset.v === v); apply(v); };
+  for (const b of buttons) b.onclick = () => set(b.dataset.v);
+  set(start);
+};
+pick("#speed", "1", v => { speed = +v; });
+pick("#theme", root.dataset.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"), v => { root.dataset.theme = v; });
+$("#lines").onclick = e => { const on = $("#big").dataset.lines !== "true"; $("#big").dataset.lines = on; e.target.textContent = on ? "Hide the grid" : "Show the grid"; };
+show("fullscreen");
+</script>
+</body>
+</html>

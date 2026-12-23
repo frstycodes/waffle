@@ -238,7 +238,7 @@ impl Waffle {
         }
         let powers = self.with_access(&view.guild_id, |me| BulkPowers::new(|bits| me.has(bits))).unwrap_or_default();
         let (count, busy) = (m.selected.len(), m.bulk_busy);
-        let button = |id: &'static str, glyph: Glyph, label: &'static str, _cx: &mut Context<Self>| ui::Button::new(id).variant(ui::ButtonVariant::Secondary).disabled(busy).child(gpui_kit::component::Icon::new(glyph).size(ui::ICON_MD)).child(label);
+        let button = |id: &'static str, glyph: Glyph, label: &'static str, _cx: &mut Context<Self>| ui::Button::new(id).variant(ui::ButtonVariant::Secondary).disabled(busy).child(crate::ui::Icon::new(glyph).size(ui::ICON_MD)).child(label);
         let role = powers.role.then(|| button("ss-bulk-role", Glyph::Plus, "Add role", cx).on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.open_bulk_roles(event, cx))));
         let timeout = powers.timeout.then(|| button("ss-bulk-timeout", Glyph::Timer, "Time out", cx).on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.open_bulk_timeout(event, cx))));
         let kick = powers.kick.then(|| button("ss-bulk-kick", Glyph::DoorExit, "Kick", cx).danger().on_click(cx.listener(|this, _, _, cx| this.ask_bulk_kick(cx))));

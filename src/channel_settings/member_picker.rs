@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use super::*;
+use crate::ui::Icon;
 use crate::discord::User;
 
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(300);

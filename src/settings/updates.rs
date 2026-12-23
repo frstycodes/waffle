@@ -2,9 +2,10 @@
 // moves it on (check, download, restart), the release notes, and whether downloads start by themselves.
 use std::time::SystemTime;
 
-use gpui_kit::{AnyElement, App, Context, FontWeight, IntoElement, Window, ParentElement, StatefulInteractiveElement, Styled, component::Icon, div, img};
+use gpui_kit::{AnyElement, App, Context, FontWeight, IntoElement, Window, ParentElement, StatefulInteractiveElement, Styled, div, img};
 
 use super::Section;
+use crate::ui::Icon;
 use crate::{
     Waffle,
     icons::Glyph,

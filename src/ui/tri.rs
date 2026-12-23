@@ -1,8 +1,9 @@
 // Three joined segments, deny / inherit / allow (design/css/server-settings.css `.ss-tri`): 36x30 each, the
 // chosen one tinted by meaning and keeping its icon, so the state never rests on colour alone.
-use gpui_kit::{App, Div, ElementId, Hsla, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled, Window, component::Icon, div, prelude::FluentBuilder, px};
+use gpui_kit::{App, Div, ElementId, Hsla, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px};
 
 use super::{RADIUS_SM, Squircle, control::part, pressable, Tooltip};
+use super::Icon;
 use crate::{icons::Glyph, palette};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

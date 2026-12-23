@@ -1,4 +1,5 @@
 // The player's controls: its pill, the waveform, the speed and the volume.
+use crate::ui::Icon;
 use crate::ui;
 
 use super::*;

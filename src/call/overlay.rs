@@ -3,6 +3,7 @@
 // stage chrome and a head under the hover actions; a tile without one shows them on the person's colour.
 use super::*;
 use super::tiles::{COMPACT, NO_FOOT};
+use crate::ui::Icon;
 use crate::{call_issues::issue_mark, sidebar::VoiceMark, ui};
 
 // The foot's fade holds 65% black from halfway down, so white 14px text stays near 5:1 even over a white picture

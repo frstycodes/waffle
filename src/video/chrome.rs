@@ -1,4 +1,5 @@
 // The player's controls drawn over the video: the centre button, the bar, the scrubber, the corners and the volume.
+use crate::ui::Icon;
 use crate::ui;
 
 use super::*;

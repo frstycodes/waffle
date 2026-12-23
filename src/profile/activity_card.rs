@@ -5,6 +5,7 @@ use gpui_kit::{FontWeight, Hsla, component::ActiveTheme};
 use super::activity::{Fit, art, card_button, head, shell};
 use super::activity_text as text;
 use super::*;
+use crate::ui::Icon;
 use crate::discord::{ActivityKind, RichPresence};
 
 impl Waffle {

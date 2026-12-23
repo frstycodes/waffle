@@ -1,8 +1,9 @@
 // One Active Now card as Discord draws it: a tinted header with who and what, then a section per voice channel,
 // per stream and per activity, each under a hairline. A click opens the card's menu.
-use gpui_kit::{AnyElement, App, Context, Div, FontWeight, Hsla, SharedString, Stateful, component::Icon, div, prelude::*, px};
+use gpui_kit::{AnyElement, App, Context, Div, FontWeight, Hsla, SharedString, Stateful, div, prelude::*, px};
 
 use super::{Party, app_key, now_ms, subtitle, title};
+use crate::ui::Icon;
 use crate::{
     Waffle,
     discord::{ActivityKind, RichPresence, User},
@@ -10,7 +11,6 @@ use crate::{
     menu::{Entry, item, label},
     palette,
     profile::activity_text::is_spotify,
-    sidebar::Nav,
     ui::{self, Squircle},
 };
 
@@ -62,7 +62,7 @@ impl Waffle {
             ([], Some(first)) if is_spotify(first) => Some(brand("spotify", palette::positive_ink(cx)).into_any_element()),
             ([game], _) => Some(self.game_art(game, ui::AVATAR_MD, cx)),
             ([], _) => None,
-            _ => Some(ui::row().size_6().flex_none().justify_center().rounded_full().bg(palette::hover(cx)).text_color(palette::muted(cx)).child(Nav::GameFill.icon().size(ui::ICON_LG)).into_any_element()),
+            _ => Some(ui::row().size_6().flex_none().justify_center().rounded_full().bg(palette::hover(cx)).text_color(palette::muted(cx)).child(Icon::new(Glyph::Game).size(ui::ICON_LG)).into_any_element()),
         }
     }
 
@@ -139,7 +139,7 @@ impl Waffle {
         let image = rich.image.clone().or_else(|| rich.app_id.as_deref().and_then(|id| self.app_icon(id, cx)));
         match image {
             Some(url) => ui::media(url, ui::all(ui::RADIUS_XS)).size(px(size)).flex_none().object_fit(gpui_kit::ObjectFit::Cover).into_any_element(),
-            None => ui::row().size(px(size)).flex_none().justify_center().squircle(ui::RADIUS_XS).bg(palette::hover(cx)).text_color(palette::muted(cx)).child(Nav::GameFill.icon().size(px(size * 0.6))).into_any_element(),
+            None => ui::row().size(px(size)).flex_none().justify_center().squircle(ui::RADIUS_XS).bg(palette::hover(cx)).text_color(palette::muted(cx)).child(Icon::new(Glyph::Game).size(px(size * 0.6))).into_any_element(),
         }
     }
 

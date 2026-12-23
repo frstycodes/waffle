@@ -4,12 +4,13 @@
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, Entity, Focusable, FontWeight, IntoElement, ParentElement, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window,
     component::{
-        ActiveTheme, Icon,
+        ActiveTheme, 
         input::{Input, InputEvent, InputState, Textarea, TextareaState},
     },
     div,
     px,
 };
+use crate::ui::Icon;
 use crate::discord::Method;
 use serde_json::{Map, Value, json};
 

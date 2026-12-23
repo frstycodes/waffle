@@ -6,7 +6,7 @@ use std::f32::consts::PI;
 use gpui_kit::{
     AnyElement, App, Div, ElementId, Entity, FocusHandle, Focusable, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
     base::{Transition, transition},
-    component::{ActiveTheme, Icon, input::{Input, InputState}},
+    component::{ActiveTheme, input::{Input, InputState}},
     div, point, prelude::FluentBuilder, px, radians,
 };
 
@@ -15,6 +15,7 @@ use super::{
     control::{Control, hover_fade, icon_control, part},
     mix,
 };
+use super::Icon;
 use crate::{icons::Glyph, motion, palette};
 
 // A labelled field: the label, then whatever the caller adds (a frame, a hint, an error).

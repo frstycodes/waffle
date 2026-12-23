@@ -31,6 +31,8 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Measures a stroke, so an icon's line can draw itself; gpui's SVG renderer already builds it.
+kurbo = "0.13"
 percent-encoding = "2"
 # Discord's display-name fonts: its .woff2 files decoded to TTF, its client build read for the font table.
 wuff = { version = "0.2", default-features = false, features = ["brotli"] }
@@ -107,6 +109,8 @@ gpui-kit = { version = "=0.10.0", features = ["test-support"] }
 minisign = "0.7"
 # Makes the animated PNGs tests/gpui_apng_cap.rs loads.
 png = "0.18"
+# Reads the icons' frames back with the renderer gpui uses.
+resvg = "0.46"
 
 [build-dependencies]
 # Same version gpui-pre already builds with; only used for Windows targets.

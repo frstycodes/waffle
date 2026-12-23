@@ -12,7 +12,7 @@ use std::{
 
 use gpui_kit::{
     AnyElement, Anchor, App, Bounds, Context, Entity, FocusHandle, FontFeatures, FontWeight, Global, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Render,
-    SharedString, WeakEntity, Window, canvas, component::Icon, div, fill, point, prelude::*, px, size,
+    SharedString, WeakEntity, Window, canvas, div, fill, point, prelude::*, px, size,
 };
 
 use crate::{

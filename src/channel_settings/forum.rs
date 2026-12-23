@@ -3,6 +3,7 @@
 use gpui_kit::InteractiveElement;
 
 use super::*;
+use crate::ui::Icon;
 use crate::discord::{Emoji, ForumTag};
 
 // Discord's limits on a forum's tags.

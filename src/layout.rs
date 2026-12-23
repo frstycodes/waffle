@@ -3,12 +3,13 @@
 use gpui_kit::{
     AnyElement, Context, Div, FontWeight, Hsla, IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, NavigationDirection,
     Render, SharedString, Stateful, StyleRefinement, Window,
-    component::{ActiveTheme, Icon},
+    component::ActiveTheme,
     div, img, linear_color_stop, linear_gradient, prelude::*, px,
 };
 
 mod resize;
 
+use crate::ui::Icon;
 use crate::{
     Waffle, Edge, Status,
     discord,

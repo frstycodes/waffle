@@ -9,7 +9,7 @@ const PAGES = [
   ["foundations.html", "Foundations"],
   ["accent-candidates.html", "Accent candidates"],
   ["waffle.html", "Waffle"],
-  ["icons.html", "Icons"],
+  ["icon-set.html", "Icons"],
   ["window-chrome.html", "Window frame"],
   ["primitives.html", "Primitives"],
   ["navigation.html", "Navigation"],

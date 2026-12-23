@@ -1,4 +1,5 @@
 // People in a voice channel's rows, and the card a streamer's row opens.
+use crate::ui::Icon;
 use super::*;
 
 // A stage lists only its speakers; everyone else folds into one row, as Discord's does.
@@ -70,12 +71,12 @@ pub(crate) fn voice_mark_for(state: &crate::discord::VoiceState, cx: &App) -> Op
     let (faint, danger) = (palette::faint(cx), palette::danger_ink(cx));
     let mark = |icon: Icon, color: Hsla| ui::row().items_stretch().flex_none().text_color(color).child(icon.size(ui::ICON_MD)).into_any_element();
     let elements = marks.into_iter().map(|m| match m {
-        VoiceMark::ServerMuted => mark(Nav::MicOffFill.icon(), danger),
-        VoiceMark::ServerDeafened => mark(Nav::DeafenedFill.icon(), danger),
+        VoiceMark::ServerMuted => mark(Icon::new(Glyph::MicOff), danger),
+        VoiceMark::ServerDeafened => mark(Icon::new(Glyph::HeadphonesOff), danger),
         VoiceMark::Live => ui::Badge::live().h(px(LIVE_MARK_HEIGHT)).px_1p5().text_size(ui::TEXT_XXS).into_any_element(),
-        VoiceMark::Camera => mark(Nav::CameraFill.icon(), faint),
-        VoiceMark::Muted => mark(Nav::MicOffFill.icon(), faint),
-        VoiceMark::Deafened => mark(Nav::DeafenedFill.icon(), faint),
+        VoiceMark::Camera => mark(Icon::new(Glyph::Video), faint),
+        VoiceMark::Muted => mark(Icon::new(Glyph::MicOff), faint),
+        VoiceMark::Deafened => mark(Icon::new(Glyph::HeadphonesOff), faint),
     });
     Some(ui::row().flex_none().gap_1().children(elements).into_any_element())
 }

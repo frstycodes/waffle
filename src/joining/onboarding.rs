@@ -3,11 +3,11 @@ use std::{collections::HashSet, iter, time::Duration};
 
 use gpui_kit::{
     AnyElement, App, Context, Div, FontWeight, Hsla, InteractiveElement, IntoElement, ObjectFit, ParentElement, Pixels, Point, Resource, ScrollHandle, StatefulInteractiveElement, Styled, Window,
-    component::Icon,
     div, img, prelude::*, px, relative,
 };
 
 use super::{Form, Onboarding, OptionEmoji, Prompt, PromptKind, PromptOption, api, features, member_flags};
+use crate::ui::Icon;
 use crate::{
     Waffle,
     channel_settings::Load,

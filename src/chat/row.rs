@@ -1,3 +1,4 @@
+use crate::ui::Icon;
 use super::*;
 
 // The fold line's left inset: the row's own side padding plus the content column's.

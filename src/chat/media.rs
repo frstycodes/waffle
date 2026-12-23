@@ -1,3 +1,4 @@
+use crate::ui::Icon;
 use super::*;
 
 // The blur over a spoiler picture, over a veiled one, and the alt popout's width.

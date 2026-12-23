@@ -7,6 +7,7 @@ use gpui_kit::{
 };
 
 use super::*;
+use crate::ui::Icon;
 use crate::{
     mascot::Mood,
     ui::{RADIUS_LG, RowHeight},

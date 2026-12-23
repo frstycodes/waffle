@@ -6,8 +6,8 @@ use std::sync::Arc;
 use futures::StreamExt;
 use gpui_kit::{Context, RenderImage, Task, WeakEntity, Window, div, prelude::*};
 
-use gpui_kit::component::Icon;
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     icons::Glyph,

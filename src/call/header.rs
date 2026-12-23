@@ -1,3 +1,4 @@
+use crate::ui::Icon;
 use crate::ui;
 use super::*;
 
@@ -191,7 +192,7 @@ impl Waffle {
     pub(super) fn strip_toggle(&self, shown: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> { // lint-allow(custom-component): ui::Button lacks a stage tone with a corner badge; this wraps it for the call header
         let (glyph, tip) = if shown { (Glyph::ChevronDown, "Hide Members") } else { (Glyph::ChevronUp, "Show Members") };
         // It occludes, so it counts as the stage's chrome: hovering it keeps the header and the bar up.
-        keeps_chrome(ui::row().id("strip-toggle"), cx) // lint-allow(custom-button): ui::round_button lacks a stage toggle with a corner badge
+        ui::icon_area("strip-toggle", keeps_chrome(ui::row().id("strip-toggle"), cx) // lint-allow(custom-button): ui::round_button lacks a stage toggle with a corner badge
             .occlude()
             .h(px(STRIP_TOGGLE))
             .px_2p5()
@@ -208,6 +209,6 @@ impl Waffle {
                 cx.stop_propagation();
                 this.stage_ui.strip_hidden = !this.stage_ui.strip_hidden;
                 this.redraw(Column::Main, cx);
-            }))
+            })))
     }
 }

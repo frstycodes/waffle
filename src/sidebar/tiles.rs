@@ -1,4 +1,5 @@
 // What the rail's tiles are made of: faces, folder trips, badges and their sortable lists.
+use crate::ui::Icon;
 use super::*;
 
 pub(super) const MINI: f32 = 16.;
@@ -239,7 +240,7 @@ pub(super) fn media_state(states: &[crate::discord::VoiceState], me: &str, conne
 pub(super) fn media_mark(media: Media, cx: &App) -> (Icon, ui::MarkFill) {
     let icon = match media.kind {
         MediaKind::Voice => Icon::new(Glyph::VolumeHigh),
-        MediaKind::Video => Nav::CameraFill.icon(),
+        MediaKind::Video => Icon::new(Glyph::Video),
         MediaKind::Screen => Icon::new(Glyph::ShareScreen),
     };
     let fill = if media.connected { palette::status_in(Status_::Online, cx) } else { palette::media_badge() };

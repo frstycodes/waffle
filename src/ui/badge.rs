@@ -1,7 +1,8 @@
 // shadcn/ui's Badge: a small label for what something is, a count that asks for you, or an unread dot.
-use gpui_kit::{AnyElement, App, Div, FontWeight, Hsla, IntoElement, ParentElement, RenderOnce, SharedString, StyleRefinement, Styled, Window, component::Icon, div, prelude::FluentBuilder, px};
+use gpui_kit::{AnyElement, App, Div, FontWeight, Hsla, IntoElement, ParentElement, RenderOnce, SharedString, StyleRefinement, Styled, Window, div, prelude::FluentBuilder, px};
 
 use super::{HAIRLINE, RADIUS_XS, Squircle};
+use super::Icon;
 use crate::{icons::Glyph, palette};
 
 // A badge's colours: the accent solid, the quiet fill, what asks for you, a hairline, or the accent's tint.

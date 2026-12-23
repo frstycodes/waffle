@@ -1,4 +1,5 @@
 // Overlays: Tooltip, Menu, Popover, Hover card, Toast, Callout, Strip, Empty state. Dialog is in dialogs.rs.
+use crate::ui::Icon;
 use super::*;
 
 fn variant(title: &'static str, lede_text: &'static str, content: Div, cx: &App) -> Frame {

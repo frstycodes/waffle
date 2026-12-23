@@ -1,8 +1,9 @@
 // shadcn/ui's Checkbox: pick many, a parent showing mixed. Static (no id) it is the plain mark; with an id it fades its
 // fill and pops its tick in on the spring (200ms), as the design's does.
-use gpui_kit::{App, Div, ElementId, Hsla, IntoElement, ParentElement, RenderOnce, StyleRefinement, Styled, Window, base::{Transition, transition}, component::Icon, div, prelude::FluentBuilder, px};
+use gpui_kit::{App, Div, ElementId, Hsla, IntoElement, ParentElement, RenderOnce, StyleRefinement, Styled, Window, base::{Transition, transition}, div, prelude::FluentBuilder, px};
 
 use super::{DUR_POP, Squircle, control, hover_fade, mix};
+use super::Icon;
 use crate::{icons::Glyph, motion, palette};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

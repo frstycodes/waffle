@@ -5,7 +5,6 @@ use futures::channel::mpsc;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
     component::{
-        Icon,
         input::{Input, InputEvent, InputState},
     },
     div, img, linear_color_stop, linear_gradient,
@@ -14,6 +13,7 @@ use gpui_kit::{
 };
 mod template;
 
+use crate::ui::Icon;
 use crate::discord::Method;
 use serde_json::{Value, json};
 

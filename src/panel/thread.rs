@@ -1,8 +1,9 @@
 // A thread open in the side panel beside its channel, as Slack opens one: its messages and a field to reply in.
 use std::{cell::Cell, rc::Rc};
 
-use gpui_kit::{AnyElement, Context, Div, FocusHandle, FontWeight, ListAlignment, ListState, Window, component::Icon, prelude::*, px};
+use gpui_kit::{AnyElement, Context, Div, FocusHandle, FontWeight, ListAlignment, ListState, Window, prelude::*, px};
 
+use crate::ui::Icon;
 use crate::{
     RightPanel, Waffle,
     discord::Channel,

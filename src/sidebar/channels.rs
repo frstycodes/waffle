@@ -1,6 +1,7 @@
 // The channel list: categories, channel rows, threads and the drag between them.
 use std::collections::HashMap;
 
+use crate::ui::Icon;
 use super::*;
 
 // CHANNEL LIST
@@ -93,7 +94,7 @@ pub(crate) fn category_head(group: SharedString, label: Stateful<Div>, static_: 
 // The + at a category's end: creates a channel there (or, on Direct messages, opens the New Message picker).
 // With `reveal_on`, it shows only while that header group is hovered.
 pub(super) fn cat_add(id: impl Into<gpui_kit::ElementId>, reveal_on: Option<SharedString>, tooltip: &'static str) -> ui::Button {
-    category_action(id, Nav::Plus.icon(), reveal_on, tooltip)
+    category_action(id, Icon::new(Glyph::Plus), reveal_on, tooltip)
 }
 
 // A category head's trailing action: a 24px target with a 14px glyph, so every head's action is one size.
@@ -133,9 +134,9 @@ pub(crate) fn channel_glyph(channel: &Channel) -> Icon {
         });
     }
     match (channel.kind, channel.raw_type) {
-        (_, 5) => Nav::Megaphone.icon(),
-        (_, 13) => Nav::Stage.icon(),
-        (_, 16) => Nav::Media.icon(),
+        (_, 5) => Icon::new(Glyph::Megaphone),
+        (_, 13) => Icon::new(Glyph::Stage),
+        (_, 16) => Icon::new(Glyph::Gallery),
         (ChannelKind::Voice, _) => Icon::new(Glyph::VolumeHigh),
         (ChannelKind::Forum, _) => Icon::new(Glyph::Forum),
         _ => Icon::new(Glyph::Hashtag),
@@ -252,7 +253,7 @@ pub(crate) fn server_name_button(name: SharedString, cx: &mut Context<Waffle>) -
         .text_color(palette::strong(cx))
         .hover(move |s| s.bg(hover))
         .child(ui::truncating("server-name", name).flex_1())
-        .child(Nav::Caret.icon().size_4().text_color(palette::muted(cx)))
+        .child(Icon::new(Glyph::ChevronDown).size_4().text_color(palette::muted(cx)))
         .on_mouse_down(gpui_kit::MouseButton::Left, cx.listener(|this, _: &gpui_kit::MouseDownEvent, _, cx| {
             // Drops from the button's bottom edge, at its left.
             let at = gpui_kit::point(px(RAIL_WIDTH + 8.), px(crate::layout::HEADER_HEIGHT - 4.));
@@ -422,7 +423,7 @@ impl Waffle {
         let id = category.id.clone();
         let label = div()
             .id(SharedString::from(format!("section-{}", category.id)))
-            .child(Nav::Caret.icon().size(px(CARET_SIZE)).rotate(Radians(degrees.to_radians())))
+            .child(Icon::new(Glyph::ChevronDown).size(px(CARET_SIZE)).rotate(Radians(degrees.to_radians())))
             .child(ui::truncating(format!("category-name-{}", category.id), category.name.clone()))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if !this.folded.remove(&id) {
@@ -492,7 +493,7 @@ impl Waffle {
         // An unsent draft outranks the muted bell in the meta slot.
         let meta = match self.drafts.has(&channel.id) {
             true => Some(draft_mark()),
-            false => muted.then(|| Nav::BellSlash.icon().size_4()),
+            false => muted.then(|| Icon::new(Glyph::BellSlash).size_4()),
         };
         let faint = palette::faint(cx);
         let topic = guild.stage(&channel.id).map(|s| s.topic.clone());
@@ -526,6 +527,7 @@ impl Waffle {
         };
         let row = self.track_row_hover(self.channel_draggable(row, channel, guild, cx), &channel.id, cx);
         let keep = selected || unread;
+        let icons = SharedString::from(format!("ch-icons-{}", channel.id));
         if !is_voice {
             let open = channel.clone();
             let row = row
@@ -534,7 +536,7 @@ impl Waffle {
                     let (channel, guild_id) = (channel.clone(), guild.id.clone());
                     cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| this.open_channel_menu(channel.clone(), guild_id.clone(), e.position, cx))
                 });
-            let mut rows = vec![ChannelRow { keep, element: row.into_any_element() }];
+            let mut rows = vec![ChannelRow { keep, element: ui::icon_area(icons, row).into_any_element() }];
             rows.extend(self.thread_rows(channel, guild, cx));
             return rows;
         }
@@ -557,6 +559,7 @@ impl Waffle {
                 let (channel, guild_id) = (channel.clone(), guild.id.clone());
                 cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| this.open_channel_menu(channel.clone(), guild_id.clone(), e.position, cx))
             });
+        let row = ui::icon_area(icons, row);
         // A carried channel takes its people along in the ghost.
         let people = match carried {
             RowDrag::Rest => self.voice_rows(channel, guild, in_call, window, cx),

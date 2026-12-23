@@ -4,7 +4,6 @@
 use gpui_kit::{
     AnyElement, Context, Entity, Focusable, FontWeight, SharedString, Subscription, Window,
     component::{
-        Icon,
         input::{Input, InputEvent, InputState as SearchState},
     },
     div,
@@ -12,6 +11,7 @@ use gpui_kit::{
     px,
 };
 
+use crate::ui::Icon;
 use crate::{
     EmojiTarget, Waffle,
     discord::{Channel, ChannelKind, Guild, MediaKind, Message, perm},

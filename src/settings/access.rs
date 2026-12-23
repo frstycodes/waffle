@@ -1,10 +1,11 @@
 // Devices and Authorized Apps: what is signed in to the account and which apps it authorised, each with the
 // way to take that access away. Both lists come from Discord when the page opens.
 use chrono::{DateTime, Utc};
-use gpui_kit::{Context, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, component::Icon, div};
+use gpui_kit::{Context, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, div};
 use serde_json::json;
 
 use super::{Page, Section};
+use crate::ui::Icon;
 use crate::{
     Waffle,
     discord::{AuthSession, AuthorizedApp, Method, parse_auth_sessions, parse_authorized_apps},

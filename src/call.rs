@@ -8,7 +8,7 @@ use std::{
 
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Context, Div, ElementId, FontFeatures, FontWeight, Hsla, ImageSource, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Stateful, Window,
-    component::{ActiveTheme, Icon},
+    component::ActiveTheme,
     div, prelude::*, px, relative,
 };
 
@@ -32,6 +32,7 @@ pub(crate) use previews::avatar_color;
 pub(crate) use layouts::StageUi;
 pub(crate) use zoom::Zoom;
 
+use crate::ui::Icon;
 use crate::{
     call_issues::failure_line,
     Waffle,

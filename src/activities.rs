@@ -7,7 +7,7 @@ use std::{
 
 use gpui_kit::{
     AnyElement, Context, relative, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
-    component::Icon, div, prelude::*, px,
+    div, prelude::*, px,
 };
 use serde_json::{Value, json};
 

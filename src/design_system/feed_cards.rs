@@ -1,6 +1,7 @@
 // Feed card: the member list's Activity cards, built through the app's own per-kind mapping so every kind, fact
 // and edge here is exactly what the rail draws.
 use super::*;
+use crate::ui::Icon;
 use crate::{
     activity_feed::card::{Byline, Now, feed_card},
     discord::{ActivityKind, FeedEntry, FeedKind, RichPresence, Traits},
@@ -141,7 +142,7 @@ enum PopoutSample {
 // A popout as the rail opens one, with made-up people and the poster for art.
 fn popout_sample(sample: PopoutSample, window: &mut Window, cx: &mut App) -> Div {
     let faces = |n: usize| ["juniper", "Mira", "Theo"].iter().take(n).map(|name| ui::AvatarFallback::new(name, ui::AVATAR_SM).into_any_element()).collect::<Vec<_>>();
-    let clock = |id: &'static str, window: &mut Window, cx: &mut App| ui::FeedMeta::element(crate::sidebar::Nav::GameFill.icon(), ui::Elapsed::keyed(id, chrono::Utc::now().timestamp_millis() - 47 * 60_000, window, cx), "47:00").positive(true);
+    let clock = |id: &'static str, window: &mut Window, cx: &mut App| ui::FeedMeta::element(Icon::new(Glyph::Game), ui::Elapsed::keyed(id, chrono::Utc::now().timestamp_millis() - 47 * 60_000, window, cx), "47:00").positive(true);
     let action = |id: &'static str, glyph: Glyph, label: &'static str| ui::Button::new(id).scope(ui::ButtonScope::Art).flex_1().min_w_0().icon(glyph).child(ui::line(label)).into_any_element();
     let popout = match sample {
         PopoutSample::Listening => ui::FeedPopout::new("ds-feed-popout-listening", "Bad Apple!!")
@@ -149,23 +150,23 @@ fn popout_sample(sample: PopoutSample, window: &mut Window, cx: &mut App) -> Div
             .headline("juniper is listening to", std::iter::once(0..7).collect())
             .subtitle(Some("Alstroemeria Records, nomico"))
             .meta([clock("ds-feed-popout-clock-1", window, cx)])
-            .art(Some(POSTER), crate::sidebar::Nav::MusicFill.icon())
+            .art(Some(POSTER), Icon::new(Glyph::Music))
             .mark(crate::icons::brand_mark("spotify"))
             .actions([action("ds-feed-popout-spotify", Glyph::Play, "Play on Spotify")]),
         PopoutSample::Game => ui::FeedPopout::new("ds-feed-popout-game", "Hades II")
             .faces(faces(2))
             .headline("juniper and Mira are playing", vec![0..7, 12..16])
             .subtitle(Some("Ranked"))
-            .meta([clock("ds-feed-popout-clock-2", window, cx), ui::FeedMeta::new(gpui_kit::component::Icon::new(Glyph::Users), "Ranked (3 of 5)"), ui::FeedMeta::new(gpui_kit::component::Icon::new(Glyph::Fire), "Trending")])
-            .art(Some(POSTER), crate::sidebar::Nav::GameFill.icon())
+            .meta([clock("ds-feed-popout-clock-2", window, cx), ui::FeedMeta::new(crate::ui::Icon::new(Glyph::Users), "Ranked (3 of 5)"), ui::FeedMeta::new(crate::ui::Icon::new(Glyph::Fire), "Trending")])
+            .art(Some(POSTER), Icon::new(Glyph::Game))
             .cover(true)
             .tint(Some(palette::oklch(0.36, 0.06, 60.)))
             .actions([action("ds-feed-popout-join", Glyph::VolumeHigh, "Join Lounge")]),
         PopoutSample::Long => ui::FeedPopout::new("ds-feed-popout-long", LONG_TITLE)
             .faces(faces(3))
             .headline(format!("{LONG_NAME}, Mira and 9 others played"), vec![0..LONG_NAME.len(), LONG_NAME.len() + 2..LONG_NAME.len() + 6, LONG_NAME.len() + 11..LONG_NAME.len() + 19])
-            .meta([ui::FeedMeta::new(crate::sidebar::Nav::GameFill.icon(), "1d ago"), ui::FeedMeta::new(gpui_kit::component::Icon::new(Glyph::Timer), "8h Marathon"), ui::FeedMeta::new(gpui_kit::component::Icon::new(Glyph::Star), "New Release")])
-            .art(Some(POSTER), crate::sidebar::Nav::GameFill.icon())
+            .meta([ui::FeedMeta::new(Icon::new(Glyph::Game), "1d ago"), ui::FeedMeta::new(crate::ui::Icon::new(Glyph::Timer), "8h Marathon"), ui::FeedMeta::new(crate::ui::Icon::new(Glyph::Star), "New Release")])
+            .art(Some(POSTER), Icon::new(Glyph::Game))
             .mark(crate::icons::brand_mark("spotify")),
     };
     let faces = ["💀", "👍", "😂", "🥺", "🔥"].iter().map(|e| crate::menu::emoji_face(&crate::discord::Emoji::unicode(e), ui::FEED_REACTION)).collect();

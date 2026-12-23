@@ -3,8 +3,9 @@
 // (bottom right) fade in. The controls only ever end what this card shows, never the call.
 use std::{rc::Rc, sync::Arc};
 
-use gpui_kit::{AnyElement, App, Div, ElementId, ImageSource, MouseButton, Pixels, Point, RenderImage, SharedString, Stateful, Window, component::Icon, div, prelude::*, px};
+use gpui_kit::{AnyElement, App, Div, ElementId, ImageSource, MouseButton, Pixels, Point, RenderImage, SharedString, Stateful, Window, div, prelude::*, px};
 
+use crate::ui::Icon;
 use crate::{
     call::Viewer,
     icons::Glyph,
