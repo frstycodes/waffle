@@ -101,6 +101,8 @@ iroh = "1.7"
 [dev-dependencies]
 # Headless windows for the tests/gpui_*.rs checks of the vendored gpui patches.
 gpui-kit = { version = "=0.10.0", features = ["test-support"] }
+# Makes the animated PNGs tests/gpui_apng_cap.rs loads.
+png = "0.18"
 
 [build-dependencies]
 # Same version gpui-pre already builds with; only used for Windows targets.

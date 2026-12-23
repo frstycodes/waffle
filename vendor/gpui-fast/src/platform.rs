@@ -3458,7 +3458,7 @@ pub(crate) fn decode_static_image_from_decoder(
 /// it shows as its first frame.
 const MAX_ANIMATION_BYTES: usize = 64 << 20;
 
-fn decode_animated_frames<'a>(
+pub(crate) fn decode_animated_frames<'a>(
     decoder: impl image::AnimationDecoder<'a>,
     format_name: &str,
 ) -> Result<SmallVec<[Frame; 1]>> {
