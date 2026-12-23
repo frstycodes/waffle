@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::ladder::BITRATE_MIN;
+use super::{ladder::BITRATE_MIN, pacer::PACING_FACTOR};
 
 const BACK_OFF: f64 = 0.85;
 const CLIMB: f64 = 0.05;
@@ -16,7 +16,8 @@ const CLIMB: f64 = 0.05;
 const LOSS_HIGH: f32 = 10.;
 const LOSS_LOW: f32 = 2.;
 // Receiver reports come every 1 to 5 s; a queue this deep in the pacer says the link is behind sooner.
-// Chosen by reasoning, not measured: a keyframe alone should not fill it.
+// Chosen by reasoning, not measured. One large frame (a keyframe) fills it by itself on any link, so that
+// is given the time it needs to go out before the queue counts against the link.
 const BACKLOG_HIGH: Duration = Duration::from_millis(250);
 // This much over the quickest recent round trip is a queue on the way; half of it is no time to climb.
 // Chosen by reasoning, not measured: libwebrtc estimates the queue from per-packet arrival times instead.
@@ -24,6 +25,8 @@ const DELAY_HIGH: Duration = Duration::from_millis(100);
 // Reports the quickest round trip is remembered for, so a longer route becomes the new normal.
 const DELAY_WINDOW: usize = 60;
 const BACKLOG_GAP: Duration = Duration::from_millis(500);
+const LARGE_FRAME: Duration = Duration::from_millis(125);
+const LONGEST_EXCUSE: Duration = Duration::from_secs(1);
 
 // The server's latest loss report on our video, written by the RTCP thread and read by the send loop.
 // Packed as report count (high half) and loss percent as f32 bits (low half) so a read can't tear.
@@ -52,16 +55,19 @@ struct Controller {
     seen: u32,
     backed_off: Option<Instant>,
     trips: VecDeque<Duration>,
+    // A large frame is going out until then.
+    excused: Option<Instant>,
 }
 
 impl Controller {
     fn new(ceiling: u32) -> Self {
-        Self { ceiling, target: ceiling, seen: 0, backed_off: None, trips: VecDeque::new() }
+        Self { ceiling, target: ceiling, seen: 0, backed_off: None, trips: VecDeque::new(), excused: None }
     }
 
     fn step(&mut self, now: Instant, report: Option<(u32, f32)>, backlog: Duration, rtt: Option<Duration>) -> u32 {
         let congested = backlog > BACKLOG_HIGH;
-        if congested && self.backed_off.is_none_or(|at| now.duration_since(at) >= BACKLOG_GAP) {
+        let excused = self.excused.is_some_and(|until| now < until);
+        if congested && !excused && self.backed_off.is_none_or(|at| now.duration_since(at) >= BACKLOG_GAP) {
             self.backed_off = Some(now);
             self.target = self.scaled(BACK_OFF);
         }
@@ -69,11 +75,22 @@ impl Controller {
         self.seen = count;
         let queued = rtt.map_or(Duration::ZERO, |rtt| self.queued(rtt));
         if loss > LOSS_HIGH || queued > DELAY_HIGH {
-            self.target = self.scaled(BACK_OFF);
+            // What was lost is what the link has no room for, so it comes off along with the usual step.
+            self.target = self.scaled(BACK_OFF * (1. - f64::from(loss) / 100.));
         } else if loss < LOSS_LOW && !congested && queued < DELAY_HIGH / 2 {
             self.target = self.scaled(1. + CLIMB);
         }
         self.target
+    }
+
+    // A frame that takes `alone` to go out joined the queue, now `backlog` long. The frames after it keep
+    // arriving while it drains, at the pacer's rate over the bitrate. One excuse at a time, so large frames
+    // back to back still count.
+    fn frame_queued(&mut self, now: Instant, alone: Duration, backlog: Duration) {
+        if alone >= LARGE_FRAME && self.excused.is_none_or(|until| now >= until) {
+            let drains = backlog.mul_f64(PACING_FACTOR / (PACING_FACTOR - 1.));
+            self.excused = Some(now + drains.min(LONGEST_EXCUSE));
+        }
     }
 
     // How much of a round trip is waiting in queues.
@@ -101,6 +118,10 @@ impl AdaptiveRate {
         Self { controller: Controller::new(ceiling), applied: ceiling }
     }
 
+    pub(super) fn queued(&mut self, now: Instant, alone: Duration, backlog: Duration) {
+        self.controller.frame_queued(now, alone, backlog);
+    }
+
     // The bitrate to hand the encoder and pacer, when it moved over 5% (or reached the ceiling).
     pub(super) fn next(&mut self, now: Instant, report: &LossReport, backlog: Duration, rtt: Option<Duration>) -> Option<u32> {
         let target = self.controller.step(now, report.latest(), backlog, rtt);
@@ -126,9 +147,9 @@ mod tests {
     #[test]
     fn heavy_loss_backs_off_once_per_report() {
         let mut c = Controller::new(CEILING);
-        assert_eq!(step(&mut c, 1, 20.), 1_700_000);
-        assert_eq!(step(&mut c, 1, 20.), 1_700_000);
-        assert_eq!(step(&mut c, 2, 20.), 1_445_000);
+        assert_eq!(step(&mut c, 1, 20.), 1_360_000);
+        assert_eq!(step(&mut c, 1, 20.), 1_360_000);
+        assert_eq!(step(&mut c, 2, 20.), 924_800);
     }
 
     #[test]
@@ -175,6 +196,19 @@ mod tests {
     }
 
     #[test]
+    fn one_large_frame_is_given_time_to_go_out() {
+        let mut c = Controller::new(CEILING);
+        let (start, deep) = (Instant::now(), BACKLOG_HIGH * 2);
+        c.frame_queued(start, deep, deep);
+        assert_eq!(c.step(start + deep, None, deep, None), CEILING);
+        c.frame_queued(start + deep, deep, deep);
+        assert_eq!(c.step(start + LONGEST_EXCUSE, None, deep, None), 1_700_000, "another one doesn't extend it");
+        let mut c = Controller::new(CEILING);
+        c.frame_queued(start, LARGE_FRAME / 2, deep);
+        assert_eq!(c.step(start, None, deep, None), 1_700_000, "many small frames are a link that's behind");
+    }
+
+    #[test]
     fn no_climbing_while_the_queue_is_deep() {
         let mut c = Controller::new(CEILING);
         c.target = 1_000_000;
@@ -203,11 +237,11 @@ mod tests {
         let now = Instant::now();
         assert_eq!(rate.next(now, &report, Duration::ZERO, None), None);
         report.record(20.);
-        assert_eq!(rate.next(now, &report, Duration::ZERO, None), Some(1_700_000));
+        assert_eq!(rate.next(now, &report, Duration::ZERO, None), Some(1_360_000));
         report.record(0.);
         assert_eq!(rate.next(now, &report, Duration::ZERO, None), None);
         report.record(0.);
-        assert_eq!(rate.next(now, &report, Duration::ZERO, None), Some(1_874_250));
+        assert_eq!(rate.next(now, &report, Duration::ZERO, None), Some(1_499_400));
     }
 
     #[test]

@@ -805,12 +805,15 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
         let timestamp = (taken.duration_since(started).as_micros() * VIDEO_CLOCK_HZ / 1_000_000) as u32;
         let Ok(payloads) = payloader.payload(VIDEO_MTU, &Bytes::from(sealed)) else { continue };
         let last_index = payloads.len().saturating_sub(1);
+        let mut frame_bytes = 0;
         for (i, payload) in payloads.into_iter().enumerate() {
             let header = Header { version: 2, marker: i == last_index, payload_type: rtp::H264_PAYLOAD_TYPE, sequence_number: sequence, timestamp, ssrc: link.video_ssrc, ..Default::default() };
             sequence = sequence.wrapping_add(1);
             let bytes = rtp::HEADER_LEN + payload.len();
+            frame_bytes += bytes;
             pacer.send(Packet { header, payload }, bytes);
         }
+        adapt.queued(Instant::now(), pacer.takes(frame_bytes), pacer.backlog());
     }
     clear_send_issues(link, &who, low_code);
 }
