@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Entity, Focusable, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window,
     component::{
-        ActiveTheme, Icon,
+        ActiveTheme, 
         input::{Input, InputEvent, InputState},
     },
     div, prelude::FluentBuilder, px,
@@ -28,6 +28,7 @@ use super::{
     perms,
     view::{failed, loading_rows, plural},
 };
+use crate::ui::Icon;
 use crate::{
     Waffle,
     channel_settings::Load,

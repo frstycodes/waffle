@@ -124,13 +124,14 @@ pub struct Button {
     succeeded: bool,
     round: bool,
     bordered: bool,
+    quiet: bool,
     loading: Option<SharedString>,
 }
 
 impl Button {
     pub fn new(id: impl Into<ElementId>) -> Self {
         let id = id.into();
-        Self { base: div().id(id.clone()), id, children: Vec::new(), variant: ButtonVariant::default(), size: ButtonSize::default(), scope: ButtonScope::default(), disabled: false, toggled: false, busy: false, danger: false, highlighted: false, glyph: None, tooltip: None, off: false, succeeded: false, round: false, bordered: false, loading: None }
+        Self { base: div().id(id.clone()), id, children: Vec::new(), variant: ButtonVariant::default(), size: ButtonSize::default(), scope: ButtonScope::default(), disabled: false, toggled: false, busy: false, danger: false, highlighted: false, glyph: None, tooltip: None, off: false, succeeded: false, round: false, bordered: false, quiet: false, loading: None }
     }
 
     // The one close button: a ghost X at the top right of whatever it closes (dialog, panel, popover, settings).
@@ -168,6 +169,12 @@ impl Button {
     // The glyph of an icon button, sized for the button.
     pub fn icon(mut self, glyph: Glyph) -> Self {
         self.glyph = Some(glyph);
+        self
+    }
+
+    // For a button the pointer crosses all day (a message's bar): its icon doesn't play on hover.
+    pub fn quiet(mut self) -> Self {
+        self.quiet = true;
         self
     }
 
@@ -240,6 +247,7 @@ impl RenderOnce for Button {
             .when(self.round, |c| c.round())
             .when(self.bordered, |c| c.bordered(cx))
             .busy(self.busy)
+            .when(self.quiet, |c| c.plays(super::IconPlay::Never))
             .when(self.danger, |c| c.danger(cx))
             .loading(self.loading);
         gpui_kit::ParentElement::children(control, self.children).render(window, cx)

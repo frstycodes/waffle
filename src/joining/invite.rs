@@ -3,7 +3,6 @@ use gpui_kit::{
     AnyElement, App, AppContext, Context, Corners, Div, Entity, Focusable, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window,
     base::{Transition, transition},
     component::{
-        Icon,
         input::{Input, InputState},
     },
     div,
@@ -13,6 +12,7 @@ use gpui_kit::{
 use serde_json::{Value, json};
 
 use super::{api, features};
+use crate::ui::Icon;
 use crate::server_settings::api::Call;
 use crate::{
     Waffle,

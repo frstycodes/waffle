@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, HashSet};
 
 use base64::Engine;
-use gpui_kit::{AnyElement, Context, FontWeight, MouseButton, MouseDownEvent, Pixels, Point, Radians, SharedString, Window, component::Icon, div, point, prelude::*, px};
+use gpui_kit::{AnyElement, Context, FontWeight, MouseButton, MouseDownEvent, Pixels, Point, Radians, SharedString, Window, div, point, prelude::*, px};
+use crate::ui::Icon;
 use crate::discord::Method;
 use serde_json::json;
 
@@ -14,7 +15,7 @@ use crate::{
     icons::Glyph,
     menu::{Entry, HeadLead, header, item, submenu},
     palette,
-    sidebar::{Nav, RowState, row_gap, row_height, category_head, channel_glyph, channel_row},
+    sidebar::{RowState, row_gap, row_height, category_head, channel_glyph, channel_row},
     sortable::{Board, Finished, Place},
     ui,
 };
@@ -688,7 +689,7 @@ impl Waffle {
                 let target_ink = palette::accent_ink(cx);
                 label
                     .when(carried == RowDrag::Hidden, |l| l.invisible())
-                    .child(Nav::Caret.icon().size(px(crate::sidebar::CARET_SIZE)).rotate(Radians(degrees.to_radians())))
+                    .child(Icon::new(Glyph::ChevronDown).size(px(crate::sidebar::CARET_SIZE)).rotate(Radians(degrees.to_radians())))
                     .child(ui::truncating(format!("fav-cat-name-{id}"), name.clone()))
                     .on_click(cx.listener(move |this, _, _, cx| this.edit_favorite(id, |e| e.collapsed = !e.collapsed, cx)))
                     .drag_over::<FavoriteDrag>(move |s, _, _, _| s.text_color(target_ink))
@@ -740,7 +741,7 @@ impl Waffle {
             ChannelKind::Voice => row.on_click(cx.listener(move |this, _, _, cx| this.join_voice_in(guild_id.clone(), channel.clone(), cx))),
             _ => row.on_click(cx.listener(move |this, _, window, cx| this.open_favorite(channel.clone(), guild_id.clone(), window, cx))),
         };
-        Some(row.into_any_element())
+        Some(ui::icon_area(SharedString::from(format!("fav-icons-{id}")), row).into_any_element())
     }
 }
 

@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use gpui_kit::{AnyElement, App, ClickEvent, Context, Div, FontWeight, SharedString, Window, component::Icon, div, prelude::*, px};
+use gpui_kit::{AnyElement, App, ClickEvent, Context, Div, FontWeight, SharedString, Window, div, prelude::*, px};
+use crate::ui::Icon;
 use crate::discord::Method;
 use serde_json::{Value, json};
 
@@ -389,7 +390,8 @@ impl Waffle {
         };
         let tab_row = |tab: Tab, glyph, label, n: Count, cx: &mut Context<Self>| {
             let (g, u) = (view.guild_id.clone(), view.user_id.clone());
-            count_row(SharedString::from(format!("mod-view-{label}")), glyph, label, n, cx).when(n.navigates(), |r| r.on_click(cx.listener(move |this, _, _, cx| this.mod_view_search(&g, &u, tab, cx))))
+            let id = SharedString::from(format!("mod-view-{label}"));
+            count_row(id, glyph, label, n, cx).when(n.navigates(), |r| r.on_click(cx.listener(move |this, _, _, cx| this.mod_view_search(&g, &u, tab, cx))))
         };
         let audit = match &view.audit {
             None => Count::Loading,

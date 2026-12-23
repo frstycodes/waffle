@@ -1,3 +1,4 @@
+use crate::ui::Icon;
 use super::*;
 
 /// Discord's wire syntax made readable: mentions become links the transcript styles and routes,

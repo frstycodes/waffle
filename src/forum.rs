@@ -15,13 +15,13 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::{
     AnyElement, Context, Div, Entity, Focusable, FontWeight, HighlightStyle, KeyDownEvent, MouseButton, SharedString, Stateful, StyledText, Window, WindowControlArea,
     component::{
-        Icon,
         input::{Input, InputEvent, InputState, Textarea, TextareaState},
     },
     div,
     prelude::*,
     px,
 };
+use crate::ui::Icon;
 use crate::discord::Method;
 use serde_json::{Value, json};
 

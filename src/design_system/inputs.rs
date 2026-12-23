@@ -1,4 +1,5 @@
 // Inputs: Text field, Text area, Select, Stepper, Code cell, Swatch, Drop zone.
+use crate::ui::Icon;
 use super::*;
 
 const DEVICES: [&str; 3] = ["MacBook Pro Microphone (Built-in)", "Studio Display Microphone", "AirPods Pro"];

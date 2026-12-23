@@ -1,10 +1,11 @@
 // shadcn/ui's Kbd and KbdGroup: a key you could press, and a shortcut as keys side by side.
 use gpui_kit::{
     AnyElement, App, Div, FontWeight, Hsla, IntoElement, ParentElement, RenderOnce, SharedString, StyleRefinement, Styled, Window,
-    component::Icon, div, prelude::FluentBuilder, px,
+    div, prelude::FluentBuilder, px,
 };
 
 use super::{Squircle, RADIUS_XS, shadow};
+use super::Icon;
 use crate::{icons::Glyph, palette};
 
 // A keycap: the raised fill, a hairline ring and a deeper bottom edge, so it reads as a key you could press.

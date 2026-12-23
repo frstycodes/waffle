@@ -1,4 +1,5 @@
 // The design-system page's foundations: the type scale and the spacing steps, drawn from the tokens.
+use crate::ui::Icon;
 use super::*;
 
 pub(super) fn type_scale(cx: &App) -> impl IntoElement {

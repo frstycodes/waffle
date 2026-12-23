@@ -5,13 +5,13 @@ use std::collections::HashMap;
 use gpui_kit::{
     AnyElement, Context, Entity, FontWeight, SharedString, Subscription, Window,
     component::{
-        Icon,
         input::{InputEvent, InputState},
     },
     div,
     prelude::*,
 };
 
+use crate::ui::Icon;
 use crate::{
     RightPanel, Waffle,
     discord::{Channel, Message, Method, parse_message, parse_thread, perm},

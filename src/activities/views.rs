@@ -1,5 +1,6 @@
 // What a game looks like around it: its card on the stage, the bar over it, the corner window and pop-out away from
 // its place, over a chat, as a line in the channel list, and as a live card in chats.
+use crate::ui::Icon;
 use crate::ui;
 use super::*;
 

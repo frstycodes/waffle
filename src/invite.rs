@@ -6,13 +6,13 @@ use std::{collections::HashMap, time::Duration};
 use gpui_kit::{
     AnyElement, App, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, MouseButton, SharedString, Subscription, Window,
     component::{
-        Icon,
         input::{InputEvent, InputState as SearchState},
     },
     div,
     prelude::*,
     px,
 };
+use crate::ui::Icon;
 use crate::discord::Method;
 use serde_json::json;
 

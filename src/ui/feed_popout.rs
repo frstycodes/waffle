@@ -3,10 +3,11 @@ use std::{ops::Range, rc::Rc};
 
 use gpui_kit::{
     AnyElement, App, ElementId, FontWeight, HighlightStyle, InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled, StyledImage, StyledText,
-    Window, component::Icon, div, img, linear_color_stop, linear_gradient, prelude::FluentBuilder, px,
+    Window, div, img, linear_color_stop, linear_gradient, prelude::FluentBuilder, px,
 };
 
 use super::{AVATAR_SM, AvatarGroup, Button, ButtonSize, ButtonVariant, FeedMeta, ICON_XL, LINE_SM, PopoverContent, RADIUS_SM, RADIUS_XS, Squircle, TEXT_MD, TEXT_SM, col, line, row};
+use super::Icon;
 use crate::palette::{self, stage};
 
 type OnReact = Rc<dyn Fn(usize, &mut Window, &mut App)>;

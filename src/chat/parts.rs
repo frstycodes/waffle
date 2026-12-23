@@ -1,3 +1,4 @@
+use crate::ui::Icon;
 use super::*;
 
 // The reference above a reply, in the content column; clicking it jumps to the original and flashes it.

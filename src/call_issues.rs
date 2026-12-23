@@ -1,6 +1,7 @@
 // What went wrong with a stream or camera, in Waffle's words: Discord's AV error codes as a tile's line or tooltip.
-use gpui_kit::{Div, InteractiveElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, component::Icon};
+use gpui_kit::{Div, InteractiveElement, ParentElement, SharedString, StatefulInteractiveElement, Styled};
 
+use crate::ui::Icon;
 use crate::{
     icons::Glyph,
     palette::stage,

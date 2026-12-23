@@ -1,8 +1,9 @@
 // The rows atop a server's channel list: Get Started, Finish joining, Server Guide, Channels & Roles
 // (design/explore-joining.html §3).
-use gpui_kit::{AnyElement, Context, FontWeight, SharedString, Stateful, Div, Window, component::Icon, div, prelude::*};
+use gpui_kit::{AnyElement, Context, FontWeight, SharedString, Stateful, Div, Window, div, prelude::*};
 
 use super::{GuildPage, browse::page_title, features, settings_flags::OPT_IN_CHANNELS_ON};
+use crate::ui::Icon;
 use crate::{
     Waffle,
     discord::Guild,
@@ -44,7 +45,7 @@ impl Waffle {
     }
 
     fn page_row(&self, id: &'static str, glyph: Glyph, label: &'static str, page: GuildPage, cx: &mut Context<Self>) -> AnyElement {
-        self.entry_row(id, glyph, label, Some(page), cx).on_click(cx.listener(move |this, _, _, cx| this.open_guild_page(page, cx))).into_any_element()
+        ui::icon_area(id, self.entry_row(id, glyph, label, Some(page), cx).on_click(cx.listener(move |this, _, _, cx| this.open_guild_page(page, cx)))).into_any_element()
     }
 
     // A channel row's look with a page glyph in place of the channel's; selected while its page is open.

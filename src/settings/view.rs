@@ -2,13 +2,14 @@
 // the nav while you type, and the jump from a result to its row.
 use std::time::Duration;
 
-use gpui_kit::{AnyElement, App, Context, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, component::Icon, div};
+use gpui_kit::{AnyElement, App, Context, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, div};
 use serde_json::json;
 
 use super::{
     ReactionNotifications, RoleStyle, Section, Spoilers,
     registry::{self, Choice, Control, Setting, Toggle},
 };
+use crate::ui::Icon;
 use crate::{
     Waffle,
     game_overlay::{Corner, RosterView},

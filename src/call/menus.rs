@@ -1,3 +1,4 @@
+use crate::ui::Icon;
 use crate::ui;
 use super::*;
 

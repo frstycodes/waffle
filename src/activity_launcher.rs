@@ -3,7 +3,6 @@
 use gpui_kit::{
     AnyElement, Anchor, Context, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Point, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
     component::{
-        Icon,
         input::{InputEvent, InputState},
     },
     div, img, prelude::*, px, relative,

@@ -130,7 +130,7 @@ pub(crate) fn dm_start_header(start: &DmStart, this: WeakEntity<Waffle>, cx: &Ap
         .child(ui::line(start.name.clone()).max_w_full().text_size(ui::TEXT_XL).line_height(relative(1.2)).font_weight(FontWeight::BOLD).text_color(palette::strong(cx)))
         .children(start.subtitle.clone().map(|s| ui::line(s).max_w_full().text_size(ui::TEXT_MD).text_color(palette::muted(cx))))
         .child(div().pt_1p5().text_size(ui::TEXT_MD).text_color(palette::muted(cx)).child(emphasised(&start.line, palette::strong(cx))))
-        .children(start.mutual.clone().map(|m| ui::row().pt_0p5().gap_1p5().text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child(gpui_kit::component::Icon::new(Glyph::Users).size(ui::ICON_MD)).child(m)))
+        .children(start.mutual.clone().map(|m| ui::row().pt_0p5().gap_1p5().text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child(crate::ui::Icon::new(Glyph::Users).size(ui::ICON_MD)).child(m)))
         .children(actions(start, this, cx))
         .into_any_element()
 }
@@ -142,7 +142,7 @@ fn actions(start: &DmStart, this: WeakEntity<Waffle>, cx: &App) -> Option<AnyEle
         let (this, person) = (this.clone(), person.clone());
         ui::Button::new(id).variant(variant)
             
-            .children(glyph.map(|g| gpui_kit::component::Icon::new(g).size(ui::ICON_MD)))
+            .children(glyph.map(|g| crate::ui::Icon::new(g).size(ui::ICON_MD)))
             .child(label)
             .on_click(move |_, _, cx| {
                 let person = person.clone();
@@ -150,7 +150,7 @@ fn actions(start: &DmStart, this: WeakEntity<Waffle>, cx: &App) -> Option<AnyEle
             })
     };
     let state = |glyph: Glyph, label: &'static str| {
-        ui::row().gap_1p5().text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(palette::muted(cx)).child(gpui_kit::component::Icon::new(glyph).size(ui::ICON_LG).text_color(palette::positive_ink(cx))).child(label)
+        ui::row().gap_1p5().text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(palette::muted(cx)).child(crate::ui::Icon::new(glyph).size(ui::ICON_LG).text_color(palette::positive_ink(cx))).child(label)
     };
     let block = || act("dm-start-block", ui::ButtonVariant::Ghost, "Block", None, |this, user, cx| this.ask_block(user, cx));
     let row = match start.next {

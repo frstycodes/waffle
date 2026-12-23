@@ -3,7 +3,7 @@
 use gpui_kit::{
     AnyElement, App, Context, Div, Focusable, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window,
-    component::{Icon, input::Input},
+    component::{input::Input},
     div, prelude::*, px,
 };
 

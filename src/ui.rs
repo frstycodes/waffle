@@ -28,7 +28,6 @@ use gpui_kit::{
     StatefulInteractiveElement, Stateful, Styled, Window,
     base::InteractiveElementExt as _,
     component::scroll::ScrollableElement as _,
-    component::Icon,
     div, img, linear_color_stop, linear_gradient, point, prelude::FluentBuilder, px, relative,
 };
 
@@ -75,6 +74,7 @@ mod signal_bars;
 mod sparkline;
 mod spinner;
 mod looping;
+mod icon;
 mod textarea;
 mod kbd;
 mod progress;
@@ -131,6 +131,7 @@ pub use signal_bars::{signal_bars};
 pub use sparkline::{sparkline};
 pub use spinner::{Spinner};
 pub use looping::Looping;
+pub use icon::{Icon, IconPlay, icon_area};
 pub use table::{Table};
 pub use textarea::{Textarea};
 pub use button_group::{ButtonGroup};

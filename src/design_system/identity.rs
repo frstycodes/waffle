@@ -1,5 +1,6 @@
 // Identity: Avatar, Presence mark, User avatar, Server tile, App tile, Avatar stack, List row.
 use super::*;
+use crate::ui::Icon;
 use crate::discord::Mark;
 
 // The rail's tile size, which the badge offsets are drawn for.

@@ -4,13 +4,14 @@
 // the beginning is loaded, and rests at the foot of an empty channel.
 use gpui_kit::{
     AnyElement, App, FontWeight, Hsla, SharedString, WeakEntity,
-    component::{ActiveTheme, Icon},
+    component::ActiveTheme,
     div,
     prelude::*,
     px,
 };
 
 use super::{DmStart, dm_start_header};
+use crate::ui::Icon;
 use crate::{
     Waffle,
     chat::emphasised,

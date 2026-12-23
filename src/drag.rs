@@ -14,8 +14,9 @@ use std::{
 
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Bounds, BoxShadow, Context, Div, Entity, FontWeight, IntoElement, Pixels, Point, Radians, Render, SharedString, SizeRefinement, SpringConfig,
-    SpringState, WeakEntity, Window, anchored, canvas, component::Icon, deferred, div, point, prelude::*, px, relative,
+    SpringState, WeakEntity, Window, anchored, canvas, deferred, div, point, prelude::*, px, relative,
 };
+use crate::ui::Icon;
 use crate::discord::Method;
 use serde_json::json;
 
@@ -409,7 +410,7 @@ fn ghost(held: &Held, origin: Point<Pixels>, settle: f32, cx: &App) -> Div {
             .gap_1()
             .text_size(ui::TEXT_XS)
             .font_weight(FontWeight::MEDIUM)
-            .child(crate::sidebar::Nav::Caret.icon().size(px(crate::sidebar::CARET_SIZE)))
+            .child(Icon::new(Glyph::ChevronDown).size(px(crate::sidebar::CARET_SIZE)))
             .child(ui::line(name.clone()).flex_1()),
     };
     let ghost = div().relative().w(held.size.x).font_weight(FontWeight::NORMAL).text_size(ui::TEXT_MD).child(body).children(held.tag.clone().filter(|_| settle == 0.).map(|tag| tag_chip(tag, cx)));

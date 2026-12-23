@@ -1,9 +1,10 @@
 // A feed card: who did something, what it was, a row of small facts about it, and its art on the right.
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement, Styled, StyledImage, Window, component::Icon, div, img, px,
+    AnyElement, App, ClickEvent, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement, Styled, StyledImage, Window, div, img, px,
     prelude::FluentBuilder,
 };
 
+use super::Icon;
 use super::{AvatarGroup, Card, ICON_XL, ICON_XS, LINE_DETAIL, LINE_XS, RADIUS_MD, Squircle, TEXT_SM, TEXT_XS, TEXT_XXS, Tooltip, line, row};
 use crate::{icons::Glyph, palette};
 

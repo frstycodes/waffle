@@ -1,4 +1,5 @@
 // The lines around an app's reply: who used which command, its status and failures, and the ephemeral footer.
+use crate::ui::Icon;
 use crate::ui;
 
 use super::*;

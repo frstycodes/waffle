@@ -10,10 +10,11 @@ use std::{
 
 use gpui_kit::{
     Anchor, Animation, AnimationExt, AnyElement, App, Bounds, Context, Entity, FontWeight, Hsla, MouseButton, Pixels, Point, ScrollHandle, SharedString, Task, Window, canvas,
-    component::{Icon, input::InputEvent},
+    component::{input::InputEvent},
     div, img, linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 
+use crate::ui::Icon;
 use crate::{
     SearchState, Waffle,
     discord::{Emoji, SoundboardSound, VoiceEffect, perm},

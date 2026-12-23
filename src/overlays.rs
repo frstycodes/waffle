@@ -6,7 +6,7 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, Entity, FontWeight, HighlightStyle, KeyDownEvent, MouseButton, ScrollHandle, SharedString, StyledText, Window,
     component::{
-        ActiveTheme, Icon,
+        ActiveTheme, 
         input::InputEvent,
     },
     div, img, prelude::*, px, relative,

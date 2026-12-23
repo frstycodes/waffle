@@ -5,7 +5,6 @@ use chrono::{DateTime, Local, Months, NaiveDate, TimeZone, Utc};
 use gpui_kit::{
     AnyElement, AppContext, Context, Entity, Focusable, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window,
     component::{
-        Icon,
         input::{Input, InputEvent, InputState},
     },
     div,
@@ -13,6 +12,7 @@ use gpui_kit::{
 };
 
 use super::{api::DateRange, members::Pop};
+use crate::ui::Icon;
 use crate::{
     Waffle,
     icons::Glyph,

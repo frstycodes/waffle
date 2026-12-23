@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use gpui_kit::{
     AnyElement, AppContext, Context, Entity, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
     component::{
-        Icon,
         input::{Input, InputEvent, InputState},
     },
     div, px,
@@ -13,6 +12,7 @@ use gpui_kit::{
 use serde_json::json;
 
 use super::Expression;
+use crate::ui::Icon;
 use crate::{
     Waffle,
     channel_settings::Load,

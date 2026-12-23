@@ -1,8 +1,9 @@
 // A message request opened beside the requests page, as Discord's side panel: the conversation and a field to
 // answer in. A spam request carries Discord's banner with Mark as Not Spam; sending a message here moves you into
 // the conversation, and accepting closes the panel.
-use gpui_kit::{AnyElement, Context, Div, FontWeight, Window, component::Icon, div, prelude::*};
+use gpui_kit::{AnyElement, Context, Div, FontWeight, Window, div, prelude::*};
 
+use crate::ui::Icon;
 use crate::{
     RightPanel, Waffle,
     discord::Channel,

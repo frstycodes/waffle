@@ -1,5 +1,6 @@
 // How the call stage fits the space it has: the control bar drops Invite, then its second section, as it narrows
 // (Discord's widths, `Tray`), and the voice chat floats over the stage once docking it beside the stage would crowd it.
+use crate::ui::Icon;
 use super::{grid::{CARETS_UNTIL, Tray}, *};
 
 // The stage keeps at least this width beside a docked chat; narrower, the chat floats over it instead.

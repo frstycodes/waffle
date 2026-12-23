@@ -1,12 +1,13 @@
 // Faces (avatars, monograms, server and app tiles) and the marks that sit on their corners. A face takes
 // marks through `badged`: one component with four corner slots that places each mark for the face's shape
 // and cuts its ring out of the face, so callers never position or ring a mark by hand.
-use gpui_kit::{AnyElement, ElementId, component::Icon, App, Div, FontWeight, Hsla, Img, IntoElement, ParentElement, RenderOnce, Styled, Window, div, img, linear_color_stop, linear_gradient, prelude::FluentBuilder as _, px};
+use gpui_kit::{AnyElement, ElementId, App, Div, FontWeight, Hsla, Img, IntoElement, ParentElement, RenderOnce, Styled, Window, div, img, linear_color_stop, linear_gradient, prelude::FluentBuilder as _, px};
 
 use super::{
     RADIUS_LG, Squircle, Badge,
     status_mark::{ringed_status, status_mark, status_metrics},
 };
+use super::Icon;
 use crate::{
     discord::Mark,
     palette,

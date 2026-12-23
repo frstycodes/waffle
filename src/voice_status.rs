@@ -5,13 +5,13 @@
 use gpui_kit::{
     AnyElement, AppContext, Context, Div, Entity, Focusable, FontWeight, InteractiveElement, KeyDownEvent, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Window,
     component::{
-        Icon,
         input::{Input, InputEvent, InputState as SearchState},
     },
     div, img,
     px,
 };
 
+use crate::ui::Icon;
 use crate::{
     EmojiTarget, Waffle,
     discord::{Channel, ChannelKind, VIEW_CHANNEL, perm},

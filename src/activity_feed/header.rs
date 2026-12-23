@@ -5,7 +5,8 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use gpui_kit::{AnyElement, ClickEvent, Context, Div, FontWeight, HighlightStyle, InteractiveText, Radians, StyledText, Window, div, prelude::*, px};
 
 use super::SHOWN;
-use crate::{Waffle, icons::Glyph, menu::item, overlays::backdrop, palette, settings::Page, sidebar::Nav, ui};
+use crate::ui::Icon;
+use crate::{Waffle, icons::Glyph, menu::item, overlays::backdrop, palette, settings::Page, ui};
 
 const ABOUT_WIDTH: f32 = ui::DIALOG_SM;
 const LEARN_MORE: &str = "https://support.discord.com/hc/en-us/articles/22045487931799";
@@ -33,7 +34,7 @@ impl Waffle {
             .child(format!("Activity · {count}"))
             .child(gear)
             .child(div().flex_1())
-            .when(foldable, |l| l.child(Nav::Caret.icon().size(px(crate::sidebar::CARET_SIZE)).rotate(Radians(turn))))
+            .when(foldable, |l| l.child(Icon::new(Glyph::ChevronDown).size(px(crate::sidebar::CARET_SIZE)).rotate(Radians(turn))))
             .on_mouse_down(gpui_kit::MouseButton::Right, cx.listener(|this, e: &gpui_kit::MouseDownEvent, _, cx| this.open_feed_menu(e.position, cx)))
             .when(foldable, |l| l.on_click(cx.listener(|this, _, _, cx| this.fold_activity(cx))));
         crate::sidebar::category_head("activity-head".into(), label, !foldable, cx)
@@ -95,7 +96,7 @@ impl Waffle {
             })
             .ok();
         });
-        let point = |glyph: Glyph, text: AnyElement| ui::row().gap_3().text_color(muted).child(gpui_kit::component::Icon::new(glyph).size(ui::ICON_MD).flex_none()).child(div().flex_1().min_w_0().child(text));
+        let point = |glyph: Glyph, text: AnyElement| ui::row().gap_3().text_color(muted).child(crate::ui::Icon::new(glyph).size(ui::ICON_MD).flex_none()).child(div().flex_1().min_w_0().child(text));
         let body = ui::DialogContent::new()
             .child(
                 ui::dialog_header("activity-about-head", "About Recent Activity")

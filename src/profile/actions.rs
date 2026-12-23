@@ -3,11 +3,11 @@
 use gpui_kit::{
     AnyElement, ClickEvent, Context, Div, FontWeight, MouseButton, MouseDownEvent, SharedString, Window,
     component::{
-        Icon,
         input::{Input, InputEvent, InputState},
     },
     div, prelude::*, px,
 };
+use crate::ui::Icon;
 use crate::discord::Method;
 
 use super::{Ink, ProfileCard};

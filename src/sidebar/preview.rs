@@ -1,5 +1,5 @@
 // A rail tile's hover card, as Discord's: its name, then who's talking in voice and who's live.
-use gpui_kit::{Context, FontWeight, Hsla, IntoElement, ParentElement, Render, SharedString, Styled, Window, component::Icon, div, prelude::FluentBuilder as _, px};
+use gpui_kit::{Context, FontWeight, Hsla, IntoElement, ParentElement, Render, SharedString, Styled, Window, div, prelude::FluentBuilder as _, px};
 
 use crate::ui::prelude::*;
 

@@ -1,4 +1,5 @@
 // The quick switcher: its results, keys and rows.
+use crate::ui::Icon;
 use super::*;
 
 impl Waffle {

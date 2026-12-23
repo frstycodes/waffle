@@ -1,9 +1,10 @@
 // Registered games, as Discord's Activity settings page lays it out: what's playing now (or "No game
 // detected" with Add it!, which lists running programs to add as a game), then every game seen here,
 // each with its detection switch. Added programs can be removed.
-use gpui_kit::{Context, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, component::Icon, div, prelude::FluentBuilder as _};
+use gpui_kit::{Context, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _};
 
 use super::Section;
+use crate::ui::Icon;
 use crate::{
     Waffle,
     games::{Added, Seen},

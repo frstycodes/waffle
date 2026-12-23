@@ -11,7 +11,6 @@ use std::{
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, Context, Div, Entity, FontWeight, Hsla, Pixels, Point, SharedString, Window,
     component::{
-        Icon,
         input::{InputEvent, InputState},
     },
     div, point,
@@ -20,6 +19,7 @@ use gpui_kit::{
 };
 use serde_json::Value;
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     app_commands::{self, Button, ButtonStyle, Component, DefaultValue, GalleryItem, Origin, Select, SelectKind, SelectOption},

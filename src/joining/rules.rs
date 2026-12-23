@@ -1,7 +1,8 @@
 // The rules gate: the composer bar for members who haven't agreed yet, and its dialog (design/explore-joining.html §1).
-use gpui_kit::{AnyElement, Context, FontWeight, SharedString, Window, component::Icon, div, prelude::*, px, relative};
+use gpui_kit::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*, px, relative};
 
 use super::{Form, api, features, fixtures};
+use crate::ui::Icon;
 use crate::{
     Waffle,
     channel_settings::Load,

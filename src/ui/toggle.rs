@@ -2,10 +2,11 @@
 // options and any "on or off" pill; a chip that takes its label away is `.removable`.
 use gpui_kit::{
     AnyElement, App, Div, ElementId, InteractiveElement, Interactivity, IntoElement, ParentElement, RenderOnce, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
-    component::Icon, prelude::FluentBuilder,
+    prelude::FluentBuilder,
 };
 
 use super::control;
+use super::Icon;
 use crate::icons::Glyph;
 
 type Remove = Box<dyn Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static>;

@@ -5,7 +5,8 @@
 use std::collections::HashSet;
 
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::{AnyElement, Context, Div, FontWeight, SharedString, Window, WindowControlArea, component::Icon, div, prelude::*, px};
+use gpui_kit::{AnyElement, Context, Div, FontWeight, SharedString, Window, WindowControlArea, div, prelude::*, px};
+use crate::ui::Icon;
 use crate::discord::Method;
 use serde_json::json;
 
@@ -55,16 +56,14 @@ impl Waffle {
         let open_request = self.channel.as_ref().is_some_and(Channel::is_request);
         let selected = self.guild_id.is_none() && (open_request || (self.channel.is_none() && self.requests_page.is_some()));
         let state = RowState { selected, unread: false, muted: false, strong: false };
-        Some(
-            channel_row("requests-row".into(), "requests-row".into(), state, cx)
-                .h_10()
-                .gap_3()
-                .child(Icon::new(Glyph::Envelope).size(ui::ICON_XL).flex_none())
-                .child(ui::line("Message Requests").flex_1())
-                .when(pending > 0, |r| r.child(ui::Badge::count(pending)))
-                .on_click(cx.listener(|this, _, _, cx| this.open_requests(RequestsTab::Requests, cx)))
-                .into_any_element(),
-        )
+        let row = channel_row("requests-row".into(), "requests-row".into(), state, cx)
+            .h_10()
+            .gap_3()
+            .child(Icon::new(Glyph::Envelope).size(ui::ICON_XL).flex_none())
+            .child(ui::line("Message Requests").flex_1())
+            .when(pending > 0, |r| r.child(ui::Badge::count(pending)))
+            .on_click(cx.listener(|this, _, _, cx| this.open_requests(RequestsTab::Requests, cx)));
+        Some(ui::icon_area("requests-row", row).into_any_element())
     }
 
     pub(crate) fn open_requests(&mut self, tab: RequestsTab, cx: &mut Context<Self>) {

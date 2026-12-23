@@ -1,8 +1,9 @@
 // Search results in the side panel (design/overlays.html#search): the count with Filters and Sort, hits
 // grouped by channel and drawn as the feed draws them, and the pages. Filters opens every filter at once:
 // fixed values toggle as chips, people, channels and dates show their tokens and add through the field.
-use gpui_kit::{AnyElement, App, Context, Div, FontWeight, MouseButton, SharedString, Window, component::Icon, div, prelude::*, px};
+use gpui_kit::{AnyElement, App, Context, Div, FontWeight, MouseButton, SharedString, Window, div, prelude::*, px};
 
+use crate::ui::Icon;
 use crate::{
     RightPanel, Waffle,
     discord::{Message, SearchPage},

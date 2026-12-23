@@ -13029,6 +13029,7 @@ dependencies = [
  "interceptor",
  "iroh",
  "keyring",
+ "kurbo 0.13.1",
  "libc",
  "mach2 0.6.0",
  "markdown",

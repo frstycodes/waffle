@@ -14,7 +14,6 @@ use std::{
 use gpui_kit::{
     AnyElement, App, Context, Div, FontWeight, HighlightStyle, IntoElement, ScrollHandle, SharedString, StyledText, Task, Window,
     component::{
-        Icon,
         input::{InlineToken, InputContent},
     },
     div, point, prelude::*, px,

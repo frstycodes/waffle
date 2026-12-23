@@ -1,4 +1,5 @@
 // AutoMod's notices: its row, what it flagged and the actions offered under it.
+use crate::ui::Icon;
 use super::*;
 
 // AutoMod's notices look like messages (types 24 and 36 to 39): its shield, its name in the brand ink and

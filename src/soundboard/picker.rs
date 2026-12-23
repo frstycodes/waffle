@@ -1,4 +1,5 @@
 // The picker's contents: its sections of sounds, a tile for each, and the volume card.
+use crate::ui::Icon;
 use crate::ui;
 
 use super::*;
@@ -156,8 +157,8 @@ impl Waffle {
             .bg(linear_gradient(90., linear_color_stop(hover.opacity(0.), 0.), linear_color_stop(hover, 0.25)))
             .opacity(0.)
             .group_hover(group.clone(), |s| s.opacity(1.))
-            .child(preview)
-            .child(star);
+            .child(ui::icon_area("sound-preview", preview))
+            .child(ui::icon_area("sound-star", star));
         let (played, menu) = (sound.clone(), sound.clone());
         tile.cursor_pointer()
             .hover(move |s| s.bg(hover))

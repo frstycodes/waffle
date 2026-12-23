@@ -1,6 +1,6 @@
 // Server settings › Welcome screen: the greeting new members see, with its "Top things to do" channels. Like
 // Discord's own page, the description is read-only here (onboarding replaced it), and every change saves at once.
-use gpui_kit::{AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, component::Icon, div, img};
+use gpui_kit::{AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, div, img};
 use serde_json::{Value, json};
 
 use super::{
@@ -8,6 +8,7 @@ use super::{
     api::Call,
     view::{failed, loading_rows},
 };
+use crate::ui::Icon;
 use crate::{
     Waffle,
     channel_settings::Load,

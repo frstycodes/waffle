@@ -12,8 +12,9 @@ use std::{
     time::Duration,
 };
 
-use gpui_kit::{AnyElement, App, Context, FontWeight, SharedString, Stateful, WeakEntity, Window, component::Icon, div, img, prelude::*, px};
+use gpui_kit::{AnyElement, App, Context, FontWeight, SharedString, Stateful, WeakEntity, Window, div, img, prelude::*, px};
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     discord::{Invite, MediaKind, Message, Status},

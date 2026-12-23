@@ -6,7 +6,6 @@ use chrono::{DateTime, Datelike, Local, NaiveDateTime, TimeDelta, Utc};
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Div, Entity, Focusable, FontWeight, MouseButton, MouseMoveEvent, Pixels, SharedString, Window,
     component::{
-        Icon,
         input::{Input, InputEvent, InputState as SearchState},
     },
     div,
@@ -14,6 +13,7 @@ use gpui_kit::{
     px,
 };
 
+use crate::ui::Icon;
 use crate::{
     EmojiTarget, Waffle,
     discord::{CustomStatus, Emoji, Profile, Status},

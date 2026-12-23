@@ -1,7 +1,8 @@
 // A picture-in-picture player: a 16:9 picture with a header and a foot over it that ease in on hover.
-use gpui_kit::{AnyElement, App, Div, ElementId, FontWeight, InteractiveElement, ParentElement, SharedString, Stateful, Styled, Window, component::Icon, div, px};
+use gpui_kit::{AnyElement, App, Div, ElementId, FontWeight, InteractiveElement, ParentElement, SharedString, Stateful, Styled, Window, div, px};
 
 use super::{Button, ButtonScope, ButtonSize, ButtonVariant, DUR_POP, ICON_LG, Squircle, TEXT_SM, col, line, row, shadow_pop};
+use super::Icon;
 use crate::{icons::Glyph, motion};
 
 // The player's size: 320 wide at 16:9.

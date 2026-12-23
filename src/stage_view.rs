@@ -5,10 +5,10 @@ use std::time::Duration;
 
 use gpui_kit::{
     AnyElement, Context, Div, FontWeight, Global, MouseButton, MouseDownEvent, SharedString, Stateful, Window,
-    component::Icon,
     div, prelude::*, px, relative,
 };
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     call::{CONTROLS_HEIGHT, Control, DOCK_PAD, FOCUS_HEAD, STAGE_PAD, control, control_group, stage_button, stage_icon_button, tabular},

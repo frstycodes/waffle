@@ -6,7 +6,6 @@ use std::collections::HashSet;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
     component::{
-        Icon,
         input::{InputEvent, InputState},
     },
     div,
@@ -15,6 +14,7 @@ use gpui_kit::{
 };
 use serde_json::{Value, json};
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     channel_menu::{MUTE_FOR, effective, mute_body, until},

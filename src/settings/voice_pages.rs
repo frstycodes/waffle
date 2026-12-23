@@ -1,3 +1,4 @@
+use crate::ui::Icon;
 use super::*;
 
 // The Test mic button's least width, a keybind recorder's preferred width and left inset, the reset prompt's least

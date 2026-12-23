@@ -36,7 +36,7 @@ impl Waffle {
         let folder = crate::crash::dir();
         let show = (!logs.is_empty()).then(|| {
             ui::settings_choice(ui::Item::setting("crash-folder", true, cx).child(ui::settings_text("Show in folder", Some(format!("{} saved", logs.len())), cx)), cx)
-                .child(div().text_color(palette::faint(cx)).child(gpui_kit::component::Icon::new(crate::icons::Glyph::ChevronRight).size(ui::ICON_MD)))
+                .child(div().text_color(palette::faint(cx)).child(crate::ui::Icon::new(crate::icons::Glyph::ChevronRight).size(ui::ICON_MD)))
                 .when_some(folder, |row, dir| row.on_click(move |_, _, cx: &mut App| cx.reveal_path(&dir)))
         });
         let caption = "Waffle keeps its last 20 crashes. Attach one when you report a bug; it holds no messages or tokens.";

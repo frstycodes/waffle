@@ -1,3 +1,4 @@
+use crate::ui::Icon;
 use super::*;
 
 pub(crate) mod code_lang;
@@ -250,7 +251,7 @@ pub(super) fn actions(message: &Message, mine: bool, ctx: &Rc<RowContext>, cx: &
             A::CopyId => (Glyph::Id, "Copy Message ID"),
         };
         let (this, msg) = (ctx.this.clone(), message.clone());
-        let button = ui::Button::new(SharedString::from(format!("{action:?}-{}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tip).on_click(move |_, window, cx| {
+        let button = ui::Button::new(SharedString::from(format!("{action:?}-{}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).quiet().icon(glyph).tooltip_text(tip).on_click(move |_, window, cx| {
             cx.stop_propagation();
             let quick = window.modifiers().shift;
             this.update(cx, |this, cx| this.run_message_action(action, &msg, quick, window, cx)).ok();
@@ -267,7 +268,7 @@ pub(super) fn actions(message: &Message, mine: bool, ctx: &Rc<RowContext>, cx: &
     if !sent {
         // A failed send: Discord's Retry and Delete, nothing else.
         let (this, msg) = (ctx.this.clone(), message.clone());
-        let retry = ui::Button::new(SharedString::from(format!("retry-{}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Retry).tooltip_text("Retry").on_click(move |_, _, cx| {
+        let retry = ui::Button::new(SharedString::from(format!("retry-{}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).quiet().icon(Glyph::Retry).tooltip_text("Retry").on_click(move |_, _, cx| {
             cx.stop_propagation();
             this.update(cx, |this, cx| this.retry(msg.clone(), cx)).ok();
         });
@@ -275,7 +276,7 @@ pub(super) fn actions(message: &Message, mine: bool, ctx: &Rc<RowContext>, cx: &
     } else if ctx.shift {
         // Shift: the menu's direct actions laid out on the bar, in Discord's order.
         let (this, msg) = (ctx.this.clone(), message.clone());
-        let link = ui::Button::new(SharedString::from(format!("link-{}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Link).tooltip_text("Copy Message Link").on_click(move |_, _, cx| {
+        let link = ui::Button::new(SharedString::from(format!("link-{}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).quiet().icon(Glyph::Link).tooltip_text("Copy Message Link").on_click(move |_, _, cx| {
             cx.stop_propagation();
             this.update(cx, |this, cx| this.copy_text(this.message_link(&msg), cx)).ok();
         });
@@ -315,7 +316,7 @@ pub(super) fn actions(message: &Message, mine: bool, ctx: &Rc<RowContext>, cx: &
     }
     if !ctx.shift && sent {
         let (this, msg) = (ctx.this.clone(), message.clone());
-        bar = bar.child(ui::Button::new(SharedString::from(format!("more-{}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::MoreVertical).tooltip_text("More").on_click(move |event, _, cx| { cx.stop_propagation();
+        bar = bar.child(ui::Button::new(SharedString::from(format!("more-{}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).quiet().icon(Glyph::MoreVertical).tooltip_text("More").on_click(move |event, _, cx| { cx.stop_propagation();
             let at = event.position();
             this.update(cx, |this, cx| this.open_message_menu(msg.clone(), at, cx)).ok();
         }));

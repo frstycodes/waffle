@@ -6,7 +6,6 @@ use std::collections::HashSet;
 use gpui_kit::{
     AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window,
     component::{
-        Icon,
         input::{InputEvent, InputState},
     },
     div, prelude::FluentBuilder as _, px,
@@ -28,6 +27,7 @@ use super::{
     perms,
     view::{SELECT_WIDTH, Select, failed, link_out, loading_rows, plural},
 };
+use crate::ui::Icon;
 use crate::{
     Waffle,
     channel_settings::{Load, expires_label},

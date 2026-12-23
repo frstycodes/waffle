@@ -1,6 +1,7 @@
 // Discord's ways into a voice channel's stage: the entry tile at the grid's end (Start An Activity with company,
 // Invite to Voice alone) and the join screen of a voice channel you're looking at but not in.
 use super::*;
+use crate::ui::Icon;
 use crate::{illustration::Illustration, ui};
 
 // Under this width the entry tile is just its one button.

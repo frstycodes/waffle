@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window,
     component::{
-        ActiveTheme, Icon,
+        ActiveTheme, 
         input::{InputEvent, InputState},
     },
     div,
@@ -23,6 +23,7 @@ use super::{
     perms,
     view::{failed, loading_rows, plural, snowflake_ms},
 };
+use crate::ui::Icon;
 use crate::{
     Waffle,
     channel_settings::Load,

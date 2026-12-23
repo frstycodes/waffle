@@ -5,10 +5,10 @@ use chrono::{Month, NaiveTime, Timelike};
 use gpui_kit::{
     AnyElement, App, Bounds, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window,
     base::{Calendar, CalendarItem, CalendarItemKind, CalendarItemState, CalendarState, TimeFieldState},
-    component::Icon,
     div, point, prelude::FluentBuilder, px, size,
 };
 
+use super::Icon;
 use super::{RADIUS_SM, Squircle, control::part};
 use crate::{icons::Glyph, palette};
 

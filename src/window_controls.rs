@@ -4,10 +4,14 @@
 // caption buttons of its own. Each button is tagged with its WindowControlArea, so Windows does the
 // hit-testing: clicks, Snap Layouts on maximize hover, and the close button all behave like native
 // ones. Nothing is drawn on other platforms.
-use gpui_kit::{AnyElement, App, Hsla, Window, WindowControlArea, component::Icon, prelude::*, px};
+use gpui_kit::{component::Icon, AnyElement, App, Hsla, Window, WindowControlArea, prelude::*, px};
 
-use crate::{icons::Glyph, layout::HEADER_HEIGHT, palette, sidebar::Nav, ui};
+use crate::{icons::Glyph, layout::HEADER_HEIGHT, palette, ui};
 
+// Windows' own caption glyphs, which stay as Windows draws them.
+const MINIMIZE: &[u8] = include_bytes!("../assets/icons/window/minimize.svg");
+const MAXIMIZE: &[u8] = include_bytes!("../assets/icons/window/maximize.svg");
+const RESTORE: &[u8] = include_bytes!("../assets/icons/window/restore.svg");
 const BUTTON_WIDTH: f32 = 46.;
 /// Room the controls take at the right of the header line.
 pub const WIDTH: f32 = width(cfg!(target_os = "windows"));
@@ -37,15 +41,15 @@ pub fn render(window: &Window, cx: &App) -> Option<AnyElement> {
             .window_control_area(area)
             .child(icon.size(ui::ICON_MD))
     };
-    let maximize = if window.is_maximized() { Nav::Restore } else { Nav::Maximize };
+    let maximize = if window.is_maximized() { RESTORE } else { MAXIMIZE };
     Some(
         ui::row().items_stretch()
             .absolute()
             .top_0()
             .right_0()
             .h(px(HEADER_HEIGHT))
-            .child(button("window-minimize", Nav::Minimize.icon(), WindowControlArea::Min, hover, strong))
-            .child(button("window-maximize", maximize.icon(), WindowControlArea::Max, hover, strong))
+            .child(button("window-minimize", Icon::default().data(MINIMIZE), WindowControlArea::Min, hover, strong))
+            .child(button("window-maximize", Icon::default().data(maximize), WindowControlArea::Max, hover, strong))
             .child(button("window-close", Icon::new(Glyph::X), WindowControlArea::Close, palette::window_close_hover(), gpui_kit::white()))
             .into_any_element(),
     )

@@ -3,7 +3,6 @@
 use gpui_kit::{
     AnyElement, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window,
     component::{
-        Icon,
         input::{Input, InputEvent, InputState},
     },
     div, px,
@@ -15,6 +14,7 @@ use super::{
     lists::Hook,
     view::{SELECT_WIDTH, Select, failed, loading_rows, mime_of},
 };
+use crate::ui::Icon;
 use crate::{Waffle, channel_settings::Load, discord::ChannelKind, icons::Glyph, ui};
 
 // The webhook being edited. The avatar holds a data URI once replaced.

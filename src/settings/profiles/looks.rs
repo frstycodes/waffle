@@ -1,9 +1,10 @@
 // What you wear on your main profile: your display name's style (font, effect, colours) and the avatar
 // decoration and profile effect you own. Each edits the draft; the preview shows it and Save sends it.
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, component::Icon, div, px};
+use gpui_kit::{AnyElement, Context, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, div, px};
 use serde_json::Value;
 
 use super::{Looks, ProfileEditor, Waffle};
+use crate::ui::Icon;
 use crate::{
     discord::{CDN, NameEffect, NameStyle},
     icons::Glyph,

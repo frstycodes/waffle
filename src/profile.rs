@@ -8,12 +8,12 @@ use std::{
 use gpui_kit::{
     AnyElement, App, Context, Corners, Div, Entity, MouseButton, Pixels, Point, ScrollHandle, SharedString, Window,
     component::{
-        Icon,
         input::{InputState, TextareaState},
     },
     div, prelude::*, px,
 };
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     discord::{FrameAnchor, FrameKind, FrameLayer, Profile, Relation, User},

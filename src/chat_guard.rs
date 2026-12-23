@@ -7,8 +7,9 @@ use std::{
 };
 
 use chrono::{DateTime, Local, Utc};
-use gpui_kit::{AnyElement, Context, Div, FontWeight, HighlightStyle, Hsla, SharedString, Stateful, StyledText, Task, component::{ActiveTheme, Icon, tooltip::Tooltip}, div, prelude::*, px};
+use gpui_kit::{AnyElement, Context, Div, FontWeight, HighlightStyle, Hsla, SharedString, Stateful, StyledText, Task, component::{ActiveTheme, tooltip::Tooltip}, div, prelude::*, px};
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     discord::{Channel, ChannelKind, Guild, Relation, Relationship, perm},

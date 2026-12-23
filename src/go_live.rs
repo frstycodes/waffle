@@ -5,11 +5,11 @@ use std::sync::Arc;
 
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, AppContext, Context, Div, FontWeight, Hsla, MouseButton, RenderImage, SharedString, Window,
-    component::Icon,
     div, img, prelude::*, px,
 };
 use serde::{Deserialize, Serialize};
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     icons::Glyph,

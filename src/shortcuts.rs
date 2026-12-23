@@ -4,9 +4,10 @@
 // applies hands the key back with `cx.propagate()`.
 use gpui_kit::{
     AnyElement, App, Context, Div, FontWeight, InteractiveElement, IntoElement, KeyBinding, MouseButton, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
-    actions, component::Icon, div, px,
+    actions, div, px,
 };
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     discord::{Channel, ChannelKind},

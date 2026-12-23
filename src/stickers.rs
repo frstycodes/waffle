@@ -3,7 +3,6 @@
 use gpui_kit::{
     AnyElement, App, Context, Div, Entity, FontWeight, ObjectFit, ScrollHandle, SharedString, StyledImage, Window,
     component::{
-        Icon,
         input::{InputEvent, InputState as SearchState},
     },
     div, img,
@@ -11,6 +10,7 @@ use gpui_kit::{
     px, relative,
 };
 
+use crate::ui::Icon;
 use crate::{
     Waffle,
     discord::{Message, SendState, Sticker},

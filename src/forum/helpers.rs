@@ -1,5 +1,6 @@
 // What the forum computes and draws without the app: arranging and searching posts, snowflake times, the
 // picture mosaic, the post body Discord takes, and the small chips and labels.
+use crate::ui::Icon;
 use super::*;
 
 pub(super) fn insert_previews(state: &mut ForumState, body: &Value) {

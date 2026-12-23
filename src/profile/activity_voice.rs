@@ -3,6 +3,7 @@ use gpui_kit::FontWeight;
 
 use super::activity::{Fit, card_button, solid_tile};
 use super::*;
+use crate::ui::Icon;
 use crate::discord::{Channel, Guild};
 
 // Who's in the channel, drawn on its tile: (top, left, size) per head for one to four people, at the 60px tile;

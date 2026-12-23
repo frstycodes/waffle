@@ -1,3 +1,4 @@
+use crate::ui::Icon;
 use crate::ui;
 use super::*;
 
@@ -151,7 +152,8 @@ impl Waffle {
             .child(ui::Separator::new().inset(PANEL_PAD))
             .children(self.stream_panel_row(cx)).children(self.activity_panel_row(cx)).child(top)
             // A stage's audience has no camera, share or activities, as Discord's.
-            .when(!self.in_stage_audience(), |v| v.child(ui::row().items_stretch().gap_2().child(camera).child(share).children(soundboard).child(activities)));
+            .when(!self.in_stage_audience(), |v| v.child(ui::row().items_stretch().gap_2().child(ui::icon_area("panel-camera", camera))
+                .child(ui::icon_area("panel-share", share)).children(soundboard.map(|b| ui::icon_area("panel-soundboard", b))).child(ui::icon_area("panel-activities", activities))));
         Some(voice.into_any_element())
     }
 

@@ -1,4 +1,5 @@
 // The prompt, confirmation and notice dialogs that menu actions open.
+use crate::ui::Icon;
 use super::*;
 
 // A dialog's 420px less its padding, the well's and the hit's avatar column.

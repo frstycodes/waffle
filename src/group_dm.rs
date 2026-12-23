@@ -10,13 +10,13 @@ use std::path::PathBuf;
 use gpui_kit::{
     AnyElement, Context, Entity, Focusable, FontWeight, SharedString, Subscription, Window,
     component::{
-        Icon,
         input::{Input, InputEvent, InputState as SearchState},
     },
     div, img,
     prelude::*,
     px,
 };
+use crate::ui::Icon;
 use crate::discord::Method;
 use serde_json::{Value, json};
 

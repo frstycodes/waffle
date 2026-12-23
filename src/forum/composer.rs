@@ -1,5 +1,6 @@
 // New Post: the dialog that starts a post (title, opening message, files, tags, Post Guidelines), its slowmode
 // clock and its submit.
+use crate::ui::Icon;
 use super::*;
 
 impl Waffle {

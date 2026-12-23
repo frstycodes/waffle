@@ -21,6 +21,7 @@ use windows::{
     core::w,
 };
 
+use crate::icons::Glyph;
 use crate::{Waffle, call_controls::CallState};
 
 // Drawn at the small-icon size the taskbar asks for at 100%; it scales them itself.
@@ -43,7 +44,7 @@ struct Thumbbar {
     added: bool,
     state: CallState,
     // Rendered glyphs, keyed by file and whether they're drawn dark for a light taskbar; ten at most, kept for the process.
-    icons: HashMap<(&'static str, bool), HICON>,
+    icons: HashMap<(usize, bool), HICON>,
     clicks: Option<mpsc::UnboundedSender<Button>>,
 }
 
@@ -107,15 +108,15 @@ fn sync() {
     });
 }
 
-fn thumb_button(button: Button, state: CallState, light: bool, icons: &mut HashMap<(&'static str, bool), HICON>) -> THUMBBUTTON {
-    let (svg_name, svg, tooltip) = match button {
-        Button::Mute if state.muted => ("muted", include_bytes!("../assets/icons/reicon/muted.svg").as_slice(), "Unmute"),
-        Button::Mute => ("microphone2", include_bytes!("../assets/icons/reicon/microphone2.svg").as_slice(), "Mute"),
-        Button::Deafen if state.deafened => ("deafened", include_bytes!("../assets/icons/reicon/deafened.svg").as_slice(), "Undeafen"),
-        Button::Deafen => ("headphone", include_bytes!("../assets/icons/reicon/headphone.svg").as_slice(), "Deafen"),
-        Button::Disconnect => ("phone-hangup", include_bytes!("../assets/icons/reicon/phone-hangup.svg").as_slice(), "Disconnect"),
+fn thumb_button(button: Button, state: CallState, light: bool, icons: &mut HashMap<(usize, bool), HICON>) -> THUMBBUTTON {
+    let (glyph, tooltip) = match button {
+        Button::Mute if state.muted => (Glyph::MicOff, "Unmute"),
+        Button::Mute => (Glyph::Mic, "Mute"),
+        Button::Deafen if state.deafened => (Glyph::HeadphonesOff, "Undeafen"),
+        Button::Deafen => (Glyph::Headphones, "Deafen"),
+        Button::Disconnect => (Glyph::CallEnd, "Disconnect"),
     };
-    let icon = *icons.entry((svg_name, light)).or_insert_with(|| icon(svg, light).unwrap_or_default());
+    let icon = *icons.entry((glyph as usize, light)).or_insert_with(|| icon(&glyph.svg(), light).unwrap_or_default());
     let mut tip = [0u16; 260];
     for (slot, unit) in tip.iter_mut().zip(tooltip.encode_utf16()) {
         *slot = unit;
@@ -131,8 +132,8 @@ fn thumb_button(button: Button, state: CallState, light: bool, icons: &mut HashM
 }
 
 // A glyph as a 32-bit icon: white on the dark taskbar, graphite on a light one.
-fn icon(svg: &[u8], light: bool) -> Option<HICON> {
-    let tree = resvg::usvg::Tree::from_data(svg, &resvg::usvg::Options::default()).ok()?;
+fn icon(svg: &str, light: bool) -> Option<HICON> {
+    let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).ok()?;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(ICON_PX, ICON_PX)?;
     let scale = ICON_PX as f32 / tree.size().width();
     resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());

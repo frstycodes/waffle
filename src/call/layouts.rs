@@ -4,6 +4,7 @@ use super::{
     grid::{GRID_GAP, STRIP_FROM_HEIGHT, STRIP_MAX, StripRank, grid_fit, strip_fit},
     *,
 };
+use crate::ui::Icon;
 use crate::ui;
 
 // The black that fades in under the header and the bar, from the stage's edge.

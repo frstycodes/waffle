@@ -1,4 +1,5 @@
 // The pages of channel settings: Overview, Permissions, Invites and Webhooks, each a column of rows.
+use crate::ui::Icon;
 use super::*;
 
 impl Waffle {

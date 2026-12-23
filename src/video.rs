@@ -13,7 +13,6 @@ use std::{
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Bounds, Context, Entity, FocusHandle, FontFeatures, Global, ImageSource, KeyDownEvent, MouseButton,
     ObjectFit, Pixels, Render, RenderImage, SharedString, StyleRefinement, WeakEntity, Window, canvas,
-    component::Icon,
     div, img, linear_color_stop, linear_gradient, prelude::*, px, relative,
 };
 use gpui_motion_kit::{

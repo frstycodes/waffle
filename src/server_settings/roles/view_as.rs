@@ -14,7 +14,7 @@ impl Waffle {
         let allowed = self.with_access(guild_id, |me| me.has(ADMINISTRATOR)).unwrap_or(false);
         let (guild_id, role_id) = (guild_id.to_owned(), role_id.to_owned());
         allowed.then(|| {
-            ui::Button::new("ss-role-view-as").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child(gpui_kit::component::Icon::new(Glyph::Eye).size(ui::ICON_MD)).child("View Server As Role").tooltip_text(VIEW_AS_NOTE).on_click(cx.listener(move |this, _, _, cx| this.start_view_as(&guild_id, &role_id, cx)))
+            ui::Button::new("ss-role-view-as").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child(crate::ui::Icon::new(Glyph::Eye).size(ui::ICON_MD)).child("View Server As Role").tooltip_text(VIEW_AS_NOTE).on_click(cx.listener(move |this, _, _, cx| this.start_view_as(&guild_id, &role_id, cx)))
         })
     }
 

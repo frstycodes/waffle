@@ -1,16 +1,15 @@
 // One Activity card per kind, as Discord's member list draws them: which facts each kind shows, in its order,
 // worked out from the entry and what its author is doing now, then drawn as a `ui::FeedCard`.
 use chrono::{Datelike, TimeZone, Utc};
-use gpui_kit::{AnyElement, App, Hsla, SharedString, Window, component::Icon};
+use gpui_kit::{AnyElement, App, Hsla, SharedString, Window};
 
+use crate::ui::Icon;
 use crate::{
     discord::{ActivityKind, FeedEntry, FeedKind, RichPresence},
     icons::Glyph,
-    sidebar::Nav,
     ui::{Elapsed, FeedCard, FeedMeta},
 };
 
-const BOLT: &[u8] = include_bytes!("../../assets/icons/reicon/bolt.svg");
 const HOUR: i64 = 3_600_000;
 const DAY: i64 = 24 * HOUR;
 // "10:00:00": a clock is measured as if it read at least this many seconds.
@@ -152,11 +151,11 @@ fn meta(fact: Fact, key: SharedString, window: &mut Window, cx: &mut App) -> Fee
     match fact {
         Fact::Time { glyph, when, live } => {
             let icon = match glyph {
-                TimeGlyph::Game => Nav::GameFill.icon(),
+                TimeGlyph::Game => Icon::new(Glyph::Game),
                 TimeGlyph::App => Icon::new(Glyph::Activities),
                 TimeGlyph::Screen => Icon::new(Glyph::ShareScreen),
-                TimeGlyph::Tv => Nav::TvFill.icon(),
-                TimeGlyph::Music => Nav::MusicFill.icon(),
+                TimeGlyph::Tv => Icon::new(Glyph::Tv),
+                TimeGlyph::Music => Icon::new(Glyph::Music),
             };
             let text = match when {
                 When::Ago(text) => FeedMeta::new(icon, text),
@@ -169,7 +168,7 @@ fn meta(fact: Fact, key: SharedString, window: &mut Window, cx: &mut App) -> Fee
         Fact::Voice(channel) => FeedMeta::new(Icon::new(Glyph::VolumeHigh), channel),
         Fact::NewRelease => FeedMeta::new(Icon::new(Glyph::Star), "New Release"),
         Fact::NewPlayer => FeedMeta::new(Icon::new(Glyph::User), "New Player").positive_icon(),
-        Fact::Streak(days) => FeedMeta::new(Icon::default().data(BOLT), format!("{days}x Streak")).tooltip(Some(format!("Played {days} days in a row"))),
+        Fact::Streak(days) => FeedMeta::new(Icon::new(Glyph::Bolt), format!("{days}x Streak")).tooltip(Some(format!("Played {days} days in a row"))),
         Fact::Trending => FeedMeta::new(Icon::new(Glyph::Fire), "Trending"),
         Fact::Returning(after) => FeedMeta::new(Icon::new(Glyph::Retry), "Returning").tooltip(Some(after)),
         Fact::Marathon { hours, live } => FeedMeta::new(Icon::new(Glyph::Timer), format!("{hours}h Marathon")).tooltip((!live).then(|| format!("Played for {hours}h"))),
@@ -182,10 +181,10 @@ fn meta(fact: Fact, key: SharedString, window: &mut Window, cx: &mut App) -> Fee
 // The art tile's glyph when there's no picture.
 pub(crate) fn fallback(kind: FeedKind) -> Icon {
     match kind {
-        FeedKind::PlayedGame | FeedKind::TopGame => Nav::GameFill.icon(),
+        FeedKind::PlayedGame | FeedKind::TopGame => Icon::new(Glyph::Game),
         FeedKind::LaunchedActivity => Icon::new(Glyph::Activities),
-        FeedKind::WatchedMedia => Nav::TvFill.icon(),
-        FeedKind::ListenedSession | FeedKind::TopArtist => Nav::MusicFill.icon(),
+        FeedKind::WatchedMedia => Icon::new(Glyph::Tv),
+        FeedKind::ListenedSession | FeedKind::TopArtist => Icon::new(Glyph::Music),
     }
 }
 
