@@ -68,8 +68,8 @@ impl SendTurns {
     // Held until the answer. None once the wait is up: one stuck request mustn't stop the channel.
     pub(super) async fn take(&self, channel_id: &str) -> Option<tokio::sync::OwnedMutexGuard<()>> {
         let lock = self.0.lock().ok()?.entry(channel_id.to_owned()).or_default().clone();
-        // On the runtime, since the caller may be on gpui's executor, where tokio's timers don't run.
-        let timer = runtime().spawn(tokio::time::sleep(TURN_WAIT));
+        // On the runtime, since the caller may be on gpui's executor, where even making one of tokio's timers panics.
+        let timer = runtime().spawn(async { tokio::time::sleep(TURN_WAIT).await });
         let stop = timer.abort_handle();
         let turn = match futures::future::select(Box::pin(lock.lock_owned()), timer).await {
             futures::future::Either::Left((turn, _)) => Some(turn),
@@ -218,6 +218,22 @@ mod tests {
         assert!(!kept.contains(&"a".to_owned()), "the least recent drops out");
         subs.clear();
         assert!(subs.open("g", "b").is_some(), "a fresh session subscribes again");
+    }
+
+    // Sends start on gpui's executor, a thread with no tokio runtime of its own.
+    #[test]
+    fn a_turn_is_taken_from_outside_the_runtime() {
+        let turns = SendTurns::default();
+        let first = futures::executor::block_on(turns.take("c"));
+        assert!(first.is_some());
+        let waiting = runtime().spawn({
+            let turns = turns.clone();
+            async move { turns.take("c").await.is_some() }
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(!waiting.is_finished(), "the second waits for the first");
+        drop(first);
+        assert!(futures::executor::block_on(waiting).expect("the waiting send ends"));
     }
 
     #[test]
