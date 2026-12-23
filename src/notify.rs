@@ -83,6 +83,10 @@ impl Waffle {
         let Some(me) = &self.me else { return Notify::None };
         // @silent: no sound and no desktop notification; it still counts as a mention.
         let quiet = self.my_status == Status::Dnd || self.account_settings.quiet_mode;
+        // A stranger's message request waits in Message Requests without a sound, as in Discord.
+        if self.dm_requests.iter().any(|d| d.id == message.channel_id) {
+            return Notify::None;
+        }
         if message.author.id == me.id || focused_here || quiet || message.silent() || self.hidden_author(&message.author.id).is_some() {
             return Notify::None;
         }

@@ -188,9 +188,11 @@ impl Waffle {
             return self.open_role_popout(None, beside, cx);
         }
         let Some(id) = url.strip_prefix("waffle://channel/") else { return };
-        let channel = self.guild().and_then(|g| g.channels.iter().find(|c| c.id == id).cloned());
-        if let Some(channel) = channel {
+        let Some(guild) = self.guild() else { return };
+        if let Some(channel) = guild.channels.iter().find(|c| c.id == id).cloned() {
             self.open_channel(channel, window, cx);
+        } else if let Some(thread) = guild.threads.iter().find(|t| t.id == id).cloned() {
+            self.open_thread_panel(thread, window, cx);
         }
     }
 

@@ -616,7 +616,9 @@ impl Waffle {
         self.note_call_message(&message, own_send, cx);
         let is_dm = self.dms.iter().any(|d| d.id == channel_id);
         let hidden = self.hidden_author(&message.author.id).is_some();
-        if !mine && !is_open && !hidden && (self.mentions_me(&message, cx) || is_dm) {
+        // Open but scrolled up, or behind another window, isn't read.
+        let reading = is_open && self.window_active && !self.scrolled_up;
+        if !reading && !hidden && self.counts_as_mention(&message, cx) {
             self.read_states.entry(channel_id.clone()).or_default().mentions += 1;
         }
         self.speak_tts(&message, is_open, mine, cx);

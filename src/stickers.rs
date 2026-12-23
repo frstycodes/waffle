@@ -159,6 +159,7 @@ impl Waffle {
             nonce: Some(nonce.clone()),
             state: SendState::Sending,
             stickers: vec![sticker.clone()],
+            quiet_reply: !ping,
             ..Default::default()
         };
         self.push_local(pending, cx);

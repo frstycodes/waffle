@@ -102,6 +102,7 @@ impl Waffle {
             timestamp: chrono::Utc::now().to_rfc3339(),
             reply_to: reply.as_ref().map(|r| r.id.clone()),
             reply: reply.clone().map(Box::new),
+            quiet_reply: !ping,
             nonce: Some(nonce.clone()),
             state: SendState::Sending,
             flags: options.flags(),
@@ -170,9 +171,9 @@ impl Waffle {
         }
         cx.spawn(async move |this, cx| {
             let result = match (message.stickers.first(), poll::draft_of(&message)) {
-                (Some(sticker), _) => client.send_sticker(&message.channel_id, &sticker.id, &nonce, message.reply_to.as_deref(), true).await,
+                (Some(sticker), _) => client.send_sticker(&message.channel_id, &sticker.id, &nonce, message.reply_to.as_deref(), !message.quiet_reply).await,
                 (None, Some(draft)) => client.send_poll(&message.channel_id, &draft, &nonce).await,
-                (None, None) => client.send_message(&message.channel_id, &message.content, &nonce, message.reply_to.as_deref(), true, message.send_options()).await,
+                (None, None) => client.send_message(&message.channel_id, &message.content, &nonce, message.reply_to.as_deref(), !message.quiet_reply, message.send_options()).await,
             };
             this.update(cx, |this, cx| this.settle(&message.channel_id, &nonce, result, cx)).ok();
         })

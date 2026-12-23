@@ -393,6 +393,7 @@ pub fn parse_message(m: &Value) -> Option<Message> {
             .flatten()
             .map(|r| Reaction { emoji: parse_emoji(&r["emoji"]), count: r["count"].as_u64().unwrap_or(1) as u32, me: r["me"].as_bool().unwrap_or(false) })
             .collect(),
+        quiet_reply: false,
         reply_deleted,
         reply_to: m["message_reference"]["message_id"].as_str().filter(|_| is_reply).map(str::to_owned),
         reply,

@@ -518,6 +518,8 @@ impl Waffle {
             shift: self.shift_held,
             manage_messages: channel.is_some_and(|c| self.can_in(&c.id, crate::discord::perm::MANAGE_MESSAGES)),
             facts: crate::message_menu::Facts {
+                send: channel.is_some_and(|c| self.can_write_in(c)),
+                react: channel.is_some_and(|c| self.dms.iter().any(|d| d.id == c.id) || self.can_in(&c.id, crate::discord::perm::ADD_REACTIONS)),
                 mine: false,
                 manage: channel.is_some_and(|c| self.can_in(&c.id, crate::discord::perm::MANAGE_MESSAGES)),
                 pin: channel.is_some_and(|c| self.can_in(&c.id, crate::discord::perm::PIN_MESSAGES)),
@@ -783,6 +785,9 @@ mod tests {
         assert_eq!(hide_spoilers("a ||bc|| d", true), "a [bc](waffle://spoiler/open) d");
         assert_eq!(hide_spoilers("||a\nb||", false), "`███`");
         assert_eq!(hide_spoilers("a || b", false), "a || b");
+        assert_eq!(hide_spoilers("`a || b || c`", false), "`a || b || c`", "an operator in code");
+        assert_eq!(hide_spoilers("||`x`||", false), "[`x`](waffle://spoiler/shut)", "code in a spoiler");
+        assert_eq!(format::link_everyone("@here, me@here.com"), "[@here](waffle://here), me@here.com");
     }
 
     #[test]

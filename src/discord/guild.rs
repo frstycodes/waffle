@@ -38,7 +38,19 @@ impl Guild {
     // together, then one for us personally. Threads follow their parent channel.
     pub fn channel_permissions(&self, me: &str, channel: &Channel) -> u64 {
         let (user, roles) = self.acting_as(me);
-        self.channel_permissions_with(user, roles, channel)
+        let bits = self.channel_permissions_with(user, roles, channel);
+        // Discord leaves a timed-out member only these; it can't time out an owner or an administrator.
+        match self.timed_out_until.is_some_and(|until| until > chrono::Utc::now()) && bits != u64::MAX {
+            true => bits & (VIEW_CHANNEL | perm::READ_MESSAGE_HISTORY),
+            false => bits,
+        }
+    }
+
+    /// Whether we may post in `channel`: a locked thread takes messages from its moderators alone.
+    pub fn can_send(&self, me: &str, channel: &Channel) -> bool {
+        let bits = self.channel_permissions(me, channel);
+        let locked = channel.thread.as_ref().is_some_and(|t| t.locked);
+        bits & send_permission(channel) != 0 && (!locked || bits & perm::MANAGE_THREADS != 0)
     }
 
     // `user` holding `roles`: our own permissions with `my_roles`, someone else's with theirs from the member list.

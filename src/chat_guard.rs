@@ -40,8 +40,11 @@ pub fn guard(channel: &Channel, guild: Option<&Guild>, me: &str, relationships: 
     if let Some(until) = guild.timed_out_until.filter(|until| *until > now) {
         return Some(Guard::TimedOut(until));
     }
-    if guild.channel_permissions(me, channel) & crate::discord::send_permission(channel) != 0 {
+    if guild.can_send(me, channel) {
         return None;
+    }
+    if channel.thread.as_ref().is_some_and(|t| t.locked) {
+        return Some(Guard::NoPermission { channel: channel.name.clone(), roles: Vec::new() });
     }
     let roles = guild.posting_roles(channel).into_iter().map(|r| (r.name.clone(), r.color)).collect();
     Some(Guard::NoPermission { channel: channel.name.clone(), roles })
@@ -54,15 +57,13 @@ pub enum Slowmode {
     Counting { interval: u32, left: Duration },
 }
 
-const IMMUNE: u64 = perm::MANAGE_CHANNELS | perm::MANAGE_MESSAGES | perm::BYPASS_SLOWMODE;
-
 // `ready_at`: when our last send here lets us send again.
 pub fn slowmode(channel: &Channel, guild: &Guild, me: &str, ready_at: Option<Instant>, now: Instant) -> Option<Slowmode> {
     let interval = channel.props.slowmode;
     if interval == 0 || !matches!(channel.kind, ChannelKind::Text | ChannelKind::Thread) {
         return None;
     }
-    if guild.channel_permissions(me, channel) & IMMUNE != 0 {
+    if guild.channel_permissions(me, channel) & perm::BYPASS_SLOWMODE != 0 {
         return Some(Slowmode::Immune(interval));
     }
     match ready_at.map(|at| at.saturating_duration_since(now)).filter(|left| !left.is_zero()) {
@@ -462,10 +463,9 @@ mod tests {
         assert_eq!(slowmode(&channel, &member, "me", None, now), Some(Slowmode::Interval(120)));
         assert_eq!(slowmode(&channel, &member, "me", Some(now + Duration::from_secs(90)), now), Some(Slowmode::Counting { interval: 120, left: Duration::from_secs(90) }));
         assert_eq!(slowmode(&channel, &member, "me", Some(now), now), Some(Slowmode::Interval(120)), "an ended countdown is idle");
-        for mine in ["mods", "bypass"] {
-            let immune = Guild { my_roles: vec![mine.into()], ..member.clone() };
-            assert_eq!(slowmode(&channel, &immune, "me", Some(now + Duration::from_secs(90)), now), Some(Slowmode::Immune(120)));
-        }
+        let holding = |role: &str| Guild { my_roles: vec![role.into()], ..member.clone() };
+        assert_eq!(slowmode(&channel, &holding("bypass"), "me", Some(now + Duration::from_secs(90)), now), Some(Slowmode::Immune(120)));
+        assert_eq!(slowmode(&channel, &holding("mods"), "me", None, now), Some(Slowmode::Interval(120)), "managing messages doesn't bypass it");
         assert_eq!(slowmode(&text_channel(0, Vec::new()), &member, "me", None, now), None);
     }
 

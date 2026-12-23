@@ -53,6 +53,12 @@ impl Waffle {
         found.is_some_and(|(channel, guild)| guild.channel_permissions(&me.id, channel) & bit != 0)
     }
 
+    /// Whether we may post in `channel`; a DM always takes messages.
+    pub(crate) fn can_write_in(&self, channel: &Channel) -> bool {
+        let guild = self.guilds.iter().find(|g| g.channel(&channel.id).is_some()).or_else(|| self.guild().filter(|_| self.channel.as_ref().is_some_and(|c| c.id == channel.id)));
+        guild.map_or_else(|| self.dms.iter().any(|d| d.id == channel.id), |g| g.can_send(self.my_id(), channel))
+    }
+
     // Saves part of our notification settings for a server ("@me" for DMs). The change shows at
     // once; Discord's answer then replaces it, or a refusal puts the old settings back.
     pub(crate) fn patch_guild_settings(&mut self, guild_key: String, body: Value, cx: &mut Context<Self>) {

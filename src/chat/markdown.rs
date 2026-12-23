@@ -328,20 +328,45 @@ pub(super) fn next_link(text: &str) -> Option<(usize, usize, bool)> {
 // same length closes, as in markdown; a run never closed is plain text.
 pub(crate) fn outside_code(text: &str, mut f: impl FnMut(&str) -> String) -> String {
     let mut out = String::with_capacity(text.len());
-    let (mut plain, mut at) = (0, 0);
-    while let Some(open) = text[at..].find('`').map(|i| at + i) {
-        let len = backtick_run(&text[open..]);
-        match closing_run(text, open + len, len) {
-            Some(end) => {
-                out.push_str(&f(&text[plain..open]));
-                out.push_str(&text[open..end]);
-                (plain, at) = (end, end);
-            }
-            None => at = open + len,
-        }
+    let mut plain = 0;
+    for code in code_spans(text) {
+        out.push_str(&f(&text[plain..code.start]));
+        out.push_str(&text[code.clone()]);
+        plain = code.end;
     }
     out.push_str(&f(&text[plain..]));
     out
+}
+
+fn code_spans(text: &str) -> Vec<std::ops::Range<usize>> {
+    let (mut spans, mut at) = (Vec::new(), 0);
+    while let Some(open) = text[at..].find('`').map(|i| at + i) {
+        let len = backtick_run(&text[open..]);
+        at = match closing_run(text, open + len, len) {
+            Some(end) => {
+                spans.push(open..end);
+                end
+            }
+            None => open + len,
+        };
+    }
+    spans
+}
+
+// `text` split at each `||` outside code, where it is an operator and not a spoiler.
+fn spoiler_parts(text: &str) -> Vec<&str> {
+    let code = code_spans(text);
+    let (mut parts, mut from, mut at) = (Vec::new(), 0, 0);
+    while let Some(mark) = text[at..].find("||").map(|i| at + i) {
+        if let Some(span) = code.iter().find(|span| span.contains(&mark)) {
+            at = span.end;
+            continue;
+        }
+        parts.push(&text[from..mark]);
+        (from, at) = (mark + 2, mark + 2);
+    }
+    parts.push(&text[from..]);
+    parts
 }
 
 pub(super) fn backtick_run(text: &str) -> usize {
@@ -367,7 +392,7 @@ pub(super) const SPOILER_SHUT: &str = "waffle://spoiler/shut";
 pub(super) const SPOILER_OPEN: &str = "waffle://spoiler/open";
 
 pub(super) fn hide_spoilers(text: &str, revealed: bool) -> String {
-    let parts: Vec<&str> = text.split("||").collect();
+    let parts = spoiler_parts(text);
     // An odd number of `||` leaves the last one unmatched: it stays literal text.
     let paired = if parts.len().is_multiple_of(2) { parts.len() - 1 } else { parts.len() };
     let mut out = String::with_capacity(text.len());

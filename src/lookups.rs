@@ -150,9 +150,13 @@ impl Waffle {
         let settings = self.guild_settings.get(&guild.id);
         let server_muted = settings.is_some_and(|s| s.is_muted());
         let me = self.my_id();
-        let text = guild.viewable(me, guild.channels.iter().filter(|c| c.kind == ChannelKind::Text));
-        text.fold((false, 0), |(unread, mentions), c| {
-            let muted = server_muted || settings.is_some_and(|s| s.channel_muted(&c.id) || c.parent_id.as_ref().is_some_and(|p| s.channel_muted(p)));
+        // Threads you're in count as channels do. A voice channel's chat adds its mentions alone.
+        let threads = guild.threads.iter().filter(|t| t.thread.as_ref().is_some_and(|m| m.joined && !m.archived));
+        let shown = guild.viewable(me, guild.channels.iter().filter(|c| matches!(c.kind, ChannelKind::Text | ChannelKind::Voice)).chain(threads));
+        shown.fold((false, 0), |(unread, mentions), c| {
+            let either = |test: &dyn Fn(&String) -> bool| test(&c.id) || c.parent_id.as_ref().is_some_and(test);
+            let hidden = settings.is_some_and(|s| s.opt_in() && c.thread.is_none() && !either(&|id| s.opted_in(id)));
+            let muted = server_muted || hidden || c.kind == ChannelKind::Voice || c.thread.as_ref().is_some_and(|t| t.muted) || settings.is_some_and(|s| either(&|id| s.channel_muted(id)));
             (unread || (self.unread(&c.id) && !muted), mentions + self.mention_count(&c.id))
         })
     }
