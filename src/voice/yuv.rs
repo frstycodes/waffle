@@ -78,6 +78,19 @@ pub fn to_bgra(planes: [&[u8]; 3], strides: (usize, usize, usize), (width, heigh
     bgra
 }
 
+// NV12, as graphics cards decode it: chroma in one plane, U and V side by side, at the luma's pitch.
+#[cfg(any(target_os = "windows", test))]
+pub fn nv12_to_bgra(luma: &[u8], chroma: &[u8], pitch: usize, (width, height): (usize, usize)) -> Vec<u8> {
+    let (across, down) = (width.div_ceil(2), height.div_ceil(2));
+    let (mut u, mut v) = (Vec::with_capacity(across * down), Vec::with_capacity(across * down));
+    for row in chroma.chunks(pitch).take(down) {
+        let pairs = &row.as_chunks::<2>().0[..across];
+        u.extend(pairs.iter().map(|[u, _]| u));
+        v.extend(pairs.iter().map(|[_, v]| v));
+    }
+    to_bgra([luma, &u, &v], (pitch, across, across), (width, height))
+}
+
 // Even columns take their sample, odd ones the mean of the two beside them; centred on zero.
 fn spread(blended: &[u16], wide: &mut [i32]) {
     let last = blended.last().copied().unwrap_or_default();
@@ -106,6 +119,15 @@ mod tests {
         // BT.601 red: Y 81, U 90, V 240.
         let red = pixel(81, 90, 240);
         assert!(red[2] >= 254 && red[1] <= 1 && red[0] <= 1, "{red:?}");
+    }
+
+    #[test]
+    fn nv12_gives_what_the_separate_planes_give() {
+        // 6x4, in rows of 8 whose last two bytes are padding.
+        let (y, u, v): (Vec<u8>, Vec<u8>, Vec<u8>) = ((0..24).map(|i| 20 + i * 9).collect(), (0..6).map(|i| 40 + i * 30).collect(), (0..6).map(|i| 220 - i * 25).collect());
+        let luma: Vec<u8> = y.chunks(6).flat_map(|row| row.iter().copied().chain([0, 0])).collect();
+        let chroma: Vec<u8> = u.chunks(3).zip(v.chunks(3)).flat_map(|(u, v)| u.iter().zip(v).flat_map(|(u, v)| [*u, *v]).chain([0, 0])).collect();
+        assert_eq!(nv12_to_bgra(&luma, &chroma, 8, (6, 4)), to_bgra([&y, &u, &v], (6, 3, 3), (6, 4)));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 // H.264 video: frames reassembled from RTP (the rtp crate's RFC 6184 depacketizer, in our own
-// reorder buffer), decode to BGRA (the hardware's decoder on macOS, else OpenH264), and BGRA encode
+// reorder buffer), decode to BGRA (the hardware's decoder on Windows and macOS, else OpenH264), and BGRA encode
 // (the hardware's encoder on Windows and macOS, else OpenH264). Sending packetizes with the rtp crate's payloader (media.rs).
 // ponytail: H.264 only, and it is the only video codec we advertise, so Discord should not send
 // VP8/VP9/AV1 to us. Add those decoders (libvpx, dav1d) if streams arrive in another codec.
@@ -188,20 +188,20 @@ fn assemble<'a>(mut payloads: impl Iterator<Item = &'a Bytes>) -> Option<Vec<u8>
     (!unit.is_empty()).then_some(unit)
 }
 
-// On macOS the first keyframe opens the hardware's decoder (video_vtd.rs); OpenH264 takes over if there is none,
-// it fails, or WAFFLE_VIDEO_DECODER=software.
+// On Windows and macOS the first keyframe opens the hardware's decoder (video_mfd.rs, video_vtd.rs); OpenH264 takes
+// over if there is none, it fails, or WAFFLE_VIDEO_DECODER=software.
 enum DecoderBackend {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     Undecided,
-    #[cfg(target_os = "macos")]
-    Hardware(VtDecoder),
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    Hardware(HardwareDecoder),
     Software(Box<Decoder>),
 }
 
 // A picture nobody has seen, as the decoder left it.
 enum Held {
-    #[cfg(target_os = "macos")]
-    Buffer(super::video_vtd::Picture),
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    Buffer(DecodedPicture),
     Planes(super::yuv::Planes),
 }
 
@@ -220,13 +220,13 @@ pub struct VideoDecoder {
     awaiting_keyframe: bool,
     held: Option<Held>,
     // The hardware session was lost, and no picture has come from the one after it yet.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     session_lost: bool,
 }
 
 impl VideoDecoder {
     pub fn new() -> Result<Self, String> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         if std::env::var("WAFFLE_VIDEO_DECODER").as_deref() != Ok("software") {
             return Ok(Self::with(DecoderBackend::Undecided));
         }
@@ -238,7 +238,7 @@ impl VideoDecoder {
             backend,
             awaiting_keyframe: true,
             held: None,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
             session_lost: false,
         }
     }
@@ -263,26 +263,26 @@ impl VideoDecoder {
         decoded.unwrap_or(Decoded::Nothing)
     }
 
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(test, any(target_os = "windows", target_os = "macos")))]
     pub fn software() -> Self {
         Self::with(DecoderBackend::Software(software_decoder().unwrap()))
     }
 
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(test, any(target_os = "windows", target_os = "macos")))]
     pub fn is_hardware(&self) -> bool {
         matches!(self.backend, DecoderBackend::Hardware(_))
     }
 
     // Ends the hardware session under the decoder, as sleep does.
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(test, any(target_os = "windows", target_os = "macos")))]
     pub fn end_session(&mut self) {
-        let DecoderBackend::Hardware(decoder) = &self.backend else { panic!("no session") };
+        let DecoderBackend::Hardware(decoder) = &mut self.backend else { panic!("no session") };
         decoder.end();
     }
 
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(test, any(target_os = "windows", target_os = "macos")))]
     pub fn open_ended_session(&mut self, keyframe: &[u8]) {
-        self.backend = DecoderBackend::Hardware(VtDecoder::new(keyframe).unwrap());
+        self.backend = DecoderBackend::Hardware(HardwareDecoder::new(keyframe).unwrap());
         self.end_session();
     }
 
@@ -297,14 +297,14 @@ impl VideoDecoder {
     // The last picture that was decoded without being shown, once.
     pub fn held(&mut self) -> Option<VideoFrame> {
         match self.held.take()? {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
             Held::Buffer(picture) => picture.to_frame(),
             Held::Planes(planes) => Some(planes.to_frame()),
         }
     }
 
     fn decode_unit(&mut self, unit: &[u8], shown: bool) -> Result<Decoded, Broken> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         if let Some(picture) = self.decode_hardware(unit) {
             let Some(picture) = picture? else { return Ok(Decoded::Nothing) };
             if shown {
@@ -314,7 +314,7 @@ impl VideoDecoder {
             self.held = Some(Held::Buffer(picture));
             return Ok(Decoded::Held);
         }
-        #[cfg_attr(not(target_os = "macos"), allow(irrefutable_let_patterns))]
+        #[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(irrefutable_let_patterns))]
         let DecoderBackend::Software(decoder) = &mut self.backend else { return Err(Broken) };
         let Some(yuv) = decoder.decode(unit).map_err(|_| Broken)? else { return Ok(Decoded::Nothing) };
         let (planes, strides, size) = ([yuv.y(), yuv.u(), yuv.v()], yuv.strides(), yuv.dimensions());
@@ -333,8 +333,8 @@ impl VideoDecoder {
     }
 
     // The hardware's picture (None when it skipped the unit), or None once OpenH264 has taken over.
-    #[cfg(target_os = "macos")]
-    fn decode_hardware(&mut self, unit: &[u8]) -> Option<Result<Option<super::video_vtd::Picture>, Broken>> {
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    fn decode_hardware(&mut self, unit: &[u8]) -> Option<Result<Option<DecodedPicture>, Broken>> {
         let keyframe = has_idr(unit);
         loop {
             let fits = match &mut self.backend {
@@ -343,7 +343,7 @@ impl VideoDecoder {
                 DecoderBackend::Hardware(decoder) => !keyframe || decoder.follows(unit),
             };
             if !fits {
-                match VtDecoder::new(unit) {
+                match HardwareDecoder::new(unit) {
                     Ok(decoder) => self.backend = DecoderBackend::Hardware(decoder),
                     Err(e) => return self.give_up_hardware(&e),
                 }
@@ -371,7 +371,7 @@ impl VideoDecoder {
     }
 
     // OpenH264 from here on, starting with the unit at hand.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     fn give_up_hardware<T>(&mut self, why: &str) -> Option<Result<T, Broken>> {
         eprintln!("voice: no hardware decoding ({why}); using OpenH264");
         match software_decoder() {
@@ -388,8 +388,10 @@ fn software_decoder() -> Result<Box<Decoder>, String> {
     Decoder::new().map(Box::new).map_err(|e| e.to_string())
 }
 
+#[cfg(target_os = "windows")]
+use super::video_mfd::{Failure, MfDecoder as HardwareDecoder, Picture as DecodedPicture};
 #[cfg(target_os = "macos")]
-use super::video_vtd::{Failure, VtDecoder};
+use super::video_vtd::{Failure, Picture as DecodedPicture, VtDecoder as HardwareDecoder};
 #[cfg(target_os = "windows")]
 use super::video_mf::MfEncoder as HardwareEncoder;
 #[cfg(target_os = "macos")]

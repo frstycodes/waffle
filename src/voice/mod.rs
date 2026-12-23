@@ -55,6 +55,10 @@ mod video;
 mod yuv;
 #[cfg(target_os = "windows")]
 mod video_mf;
+#[cfg(target_os = "windows")]
+mod video_mfd;
+#[cfg(all(test, any(target_os = "windows", target_os = "macos")))]
+mod video_hw_tests;
 #[cfg(target_os = "macos")]
 mod video_vt;
 #[cfg(target_os = "macos")]
