@@ -171,6 +171,12 @@ impl Waffle {
         platform::install();
         cx.spawn_in(window, async move |this, cx| {
             while let Some(link) = clicks.next().await {
+                // Activating doesn't show a window that was closed to the tray. Outside the update below, since
+                // showing it sends the window messages that gpui handles at once.
+                #[cfg(target_os = "windows")]
+                if let Ok(Some(hwnd)) = cx.update(|window, _| crate::tray::hwnd(window)) {
+                    crate::tray::show(hwnd);
+                }
                 let opened = this.update_in(cx, |this, window, cx| {
                     cx.activate(true);
                     window.activate_window();
