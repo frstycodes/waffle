@@ -7,7 +7,7 @@
 use std::sync::OnceLock;
 
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio_tungstenite::{WebSocketStream, tungstenite::protocol::Role};
+use tokio_tungstenite::{WebSocketStream, tungstenite::protocol::{Role, WebSocketConfig}};
 pub use wreq::{Body, Method, RequestBuilder as Request, StatusCode, header, multipart};
 use wreq_util::{Emulation, Platform, Profile};
 
@@ -16,13 +16,18 @@ use super::identity;
 // Keep in step with identity.rs's CHROME_MAJOR, so the handshake and the user agent name the same Chrome.
 const PROFILE: Profile = Profile::Chrome149;
 
+const CONNECT_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+const UPGRADE_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+// READY arrives as one frame, and an account in many large servers can pass tungstenite's 16 MiB default.
+const MAX_MESSAGE: usize = 64 << 20;
+
 // One client for the run, so connections and Discord's cookies carry over between requests, as a tab's do.
 fn http() -> &'static wreq::Client {
     static HTTP: OnceLock<wreq::Client> = OnceLock::new();
     HTTP.get_or_init(|| {
         // identity.rs sets every header itself, so the profile's own (a page load's, not a fetch's) stay off.
         let emulation = Emulation::builder().profile(PROFILE).platform(Platform::Windows).headers(false).build();
-        wreq::Client::builder().emulation(emulation).cookie_store(true).build().expect("the Chrome profile builds a client")
+        wreq::Client::builder().emulation(emulation).cookie_store(true).connect_timeout(CONNECT_WAIT).build().expect("the Chrome profile builds a client")
     })
 }
 
@@ -41,7 +46,7 @@ pub fn plain(method: Method, url: impl AsRef<str>) -> Request {
 // Over HTTP/1.1, as Chrome opens them, with Chrome's header case and order: Cloudflare refuses (403) a
 // handshake that carries a browser's Origin in wreq's lowercase order.
 pub async fn websocket(url: &str) -> Result<WebSocketStream<impl AsyncRead + AsyncWrite + Unpin + Send + 'static>, String> {
-    let socket = http()
+    let upgrade = http()
         .websocket(url)
         .version(wreq::Version::HTTP_11)
         .orig_headers(chrome_upgrade_order())
@@ -51,14 +56,13 @@ pub async fn websocket(url: &str) -> Result<WebSocketStream<impl AsyncRead + Asy
         .header(wreq::header::ORIGIN, "https://discord.com")
         .header(wreq::header::ACCEPT_ENCODING, "gzip, deflate, br, zstd")
         .header(wreq::header::ACCEPT_LANGUAGE, "en-US,en;q=0.9")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .into_websocket()
-        .await
-        .map_err(|e| e.to_string())?;
+        .send();
+    // `connect_timeout` ends with TCP and TLS; a server that takes the connection and never answers hangs here.
+    let response = tokio::time::timeout(UPGRADE_WAIT, upgrade).await.map_err(|_| "The server didn't answer".to_owned())?.map_err(|e| e.to_string())?;
+    let socket = response.into_websocket().await.map_err(|e| e.to_string())?;
     // Nothing has been read past the handshake yet, so the raw stream hands over without losing a frame.
-    Ok(WebSocketStream::from_raw_socket(socket.into_inner(), Role::Client, None).await)
+    let config = WebSocketConfig { max_message_size: Some(MAX_MESSAGE), max_frame_size: Some(MAX_MESSAGE), ..Default::default() };
+    Ok(WebSocketStream::from_raw_socket(socket.into_inner(), Role::Client, Some(config)).await)
 }
 
 // The order Chrome writes an upgrade's headers in. Not offered: permessage-deflate, which Chrome sends and

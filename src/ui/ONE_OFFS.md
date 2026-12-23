@@ -1162,6 +1162,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/components.rs` — one entry per select the user changed, a few dozen at most
 - `src/discord/message.rs` — capped at four pictures per embed, as the comment above says.
 - `src/discord/pacing.rs` — one entry per server opened, cleared on every READY
+- `src/discord/pacing.rs` — one small lock per channel written in this run
 - `src/drafts.rs` — one pick per option of one typed command, 25 at most (Discord's cap)
 - `src/forum.rs` — bounded by the posts loaded from one forum, 25 per page of scrolling
 - `src/forum.rs` — bounded by the posts loaded from one forum, 25 per page of scrolling

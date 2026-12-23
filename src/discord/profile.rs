@@ -390,6 +390,16 @@ impl AccountSettings {
     }
 }
 
+// One part of a server changing, from GUILD_UPDATE, GUILD_ROLE_*, GUILD_EMOJIS_UPDATE and GUILD_STICKERS_UPDATE.
+pub enum GuildChange {
+    // The server's own fields (name, icon, owner, features…): apply with `Guild::apply_settings`.
+    Settings(Value),
+    Role(Role),
+    RoleDelete(String),
+    Emojis { all: Vec<Emoji>, unavailable: Vec<String> },
+    Stickers(Vec<Sticker>),
+}
+
 pub enum Event {
     Ready(Box<Ready>),
     // Account settings changed here or in another client: only the changed fields.
@@ -429,6 +439,13 @@ pub enum Event {
     RecipientChange { channel_id: String, user: User, added: bool },
     // Our membership of a thread changed (joined or left).
     ThreadJoined { id: String, joined: bool },
+    // We're in this thread, with these settings; None where Discord left one out.
+    ThreadMember { id: String, muted: Option<bool>, flags: Option<u64> },
+    // A server we left, were removed from, or that was deleted.
+    GuildDelete(String),
+    GuildChange { guild_id: String, change: GuildChange },
+    // Our own account's name or avatar changed.
+    MeUpdate(User),
     GuildSettings((String, GuildSettings)),
     Batch(Vec<Event>),
     GuildCreate(Guild),
@@ -437,6 +454,8 @@ pub enum Event {
     MessageUpdate(Value),
     MessageDelete { channel_id: String, id: String },
     Reaction { channel_id: String, message_id: String, user_id: String, emoji: Emoji, added: bool },
+    // Every reaction on a message, or every one of `emoji`, taken off by a moderator.
+    ReactionsCleared { channel_id: String, message_id: String, emoji: Option<Emoji> },
     PollVote { channel_id: String, message_id: String, user_id: String, answer_id: u32, added: bool },
     Typing { channel_id: String, user_id: String, name: Option<String> },
     Presence { user_id: String, presence: Presence },

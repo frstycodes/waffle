@@ -22,14 +22,14 @@ impl Waffle {
         read.mentions = 0;
         if let Some(client) = self.client.clone() {
             let id = channel_id.to_owned();
-            crate::discord::runtime().spawn(async move { client.ack(&id, &last.to_string()).await });
+            crate::discord::runtime().spawn(async move { _ = client.ack(&id, &last.to_string()).await });
         }
         cx.notify(); // lint-allow(global-notify): the unread marks draw in the rail, the channel list and the chat
     }
 
     pub(crate) fn mark_guild_read(&mut self, guild_id: &str, cx: &mut Context<Self>) {
         let Some(guild) = self.guilds.iter().find(|g| g.id == guild_id) else { return };
-        let channels: Vec<String> = guild.channels.iter().filter(|c| self.unread(&c.id) || self.mention_count(&c.id) > 0).map(|c| c.id.clone()).collect();
+        let channels: Vec<String> = guild.channels.iter().chain(&guild.threads).filter(|c| self.unread(&c.id) || self.mention_count(&c.id) > 0).map(|c| c.id.clone()).collect();
         self.mark_channels_read(&channels, cx);
     }
 

@@ -75,21 +75,42 @@ pub fn demo_media(url: &str) -> Option<bytes::Bytes> {
 // `retry_after` and tries again; a 5xx is retried once, only for methods that are safe to repeat, so a
 // message never sends twice; 401 means the token is no longer accepted. Every other failure shows
 // Discord's own message (its JSON `message`, field errors included).
+//
+// Only a GET gives up on a silent server: a message or an upload may have got through all the same.
 pub async fn send(req: transport::Request) -> Result<Value, String> {
-    let idempotent = req.try_clone().and_then(|r| r.build().ok()).is_some_and(|r| matches!(*r.method(), transport::Method::GET | transport::Method::PUT | transport::Method::DELETE | transport::Method::HEAD));
+    let method = req.try_clone().and_then(|r| r.build().ok()).map(|r| r.method().clone());
+    let get = method == Some(transport::Method::GET);
+    let idempotent = method.is_some_and(|m| matches!(m, transport::Method::GET | transport::Method::PUT | transport::Method::DELETE | transport::Method::HEAD));
     let mut req = req;
     let mut retries = 0;
     loop {
         // None for a streamed body (uploads): those aren't retried.
         let again = req.try_clone();
-        let res = req.send().await.map_err(|e| e.to_string())?;
-        let status = res.status();
-        let url = res.uri().path().to_owned();
-        let header_wait = res.headers().get(transport::header::RETRY_AFTER).and_then(|v| v.to_str().ok()?.parse::<f64>().ok());
-        let body: Value = res.json().await.unwrap_or(Value::Null);
+        let exchange = async {
+            let res = req.send().await.map_err(|e| e.to_string())?;
+            let status = res.status();
+            let url = res.uri().path().to_owned();
+            let header_wait = res.headers().get(transport::header::RETRY_AFTER).and_then(|v| v.to_str().ok()?.parse::<f64>().ok());
+            Ok::<_, String>((status, url, header_wait, res.bytes().await.map_err(|e| e.to_string())))
+        };
+        let (status, url, header_wait, body) = match get {
+            true => tokio::time::timeout(GET_WAIT, exchange).await.map_err(|_| "Discord didn't answer".to_owned())??,
+            false => exchange.await?,
+        };
+        let body = body.and_then(|bytes| parse_body(&bytes, get));
         if status.is_success() {
-            return Ok(body);
+            // A reply cut off on the way isn't an empty one: a page of history would read as the channel's start.
+            match (body, again) {
+                (Err(error), Some(next)) if get && retries == 0 => {
+                    eprintln!("http: {url} was cut off ({error}), retrying");
+                    req = next;
+                    retries += 1;
+                    continue;
+                }
+                (body, _) => return body,
+            }
         }
+        let body = body.unwrap_or(Value::Null);
         if let (Some(wait), Some(next)) = (retry_wait(status.as_u16(), &body, header_wait, idempotent, retries), again) {
             eprintln!("http: {status} {url}, retrying in {wait:?}");
             tokio::time::sleep(wait).await;
@@ -99,6 +120,15 @@ pub async fn send(req: transport::Request) -> Result<Value, String> {
         }
         eprintln!("http: {status} {url} (code {}): {body}", body["code"]);
         return Err(error_text(status.as_u16(), &body));
+    }
+}
+
+const GET_WAIT: Duration = Duration::from_secs(30);
+
+fn parse_body(bytes: &[u8], strict: bool) -> Result<Value, String> {
+    match serde_json::from_slice(bytes) {
+        Err(error) if strict && !bytes.is_empty() => Err(error.to_string()),
+        parsed => Ok(parsed.unwrap_or(Value::Null)),
     }
 }
 

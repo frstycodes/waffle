@@ -1,8 +1,11 @@
 //! Signing in and handling gateway events.
 
 use crate::*;
+use servers::seed_read_states;
 
+mod reconcile;
 mod redraw;
+mod servers;
 
 impl Waffle {
     pub(crate) fn connect(&mut self, token: String, cx: &mut Context<Self>) {
@@ -161,10 +164,8 @@ impl Waffle {
                 self.p2p_restore(cx);
                 self.custom_status = ready.custom_status;
                 self.expire_custom_status_later(cx);
-                // The identify went out with no activities; a game running or a track playing goes back in.
-                if self.games.mine.is_some() || self.spotify.playing.is_some() {
-                    self.publish_presence();
-                }
+                // The identify named no status and no activities.
+                self.publish_presence();
                 for channel in ready.guilds.iter().flat_map(|g| &g.channels).chain(&ready.dms) {
                     if let Some(id) = channel.last_message_id.as_deref().and_then(|id| id.parse().ok()) {
                         self.last_message.insert(channel.id.clone(), id);
@@ -196,6 +197,9 @@ impl Waffle {
                 self.account_settings = ready.account_settings;
                 self.my_account = ready.my_account;
                 self.guild_settings = ready.guild_settings.into_iter().collect();
+                for guild in &self.guilds {
+                    seed_read_states(&mut self.read_states, guild);
+                }
                 self.ignored = ready.ignored.into_iter().collect();
                 self.presences.update(cx, |p, cx| p.reset(ready.presences, cx));
                 self.status = Status::Online;
@@ -204,33 +208,14 @@ impl Waffle {
                 self.rejoin_after_restart(cx);
                 self.load_favorites(cx);
                 self.reconcile_ready(cx);
+                self.catch_up_after_ready(cx);
             }
             Event::Batch(events) => {
                 for event in events {
                     self.apply_event(event, cx);
                 }
             }
-            Event::ChannelUpsert { guild_id, channel } => {
-                let ours = self.call.as_ref().is_some_and(|c| c.channel.id == channel.id);
-                let Some(guild) = self.guilds.iter_mut().find(|g| g.id == guild_id) else { return };
-                let region_moved = ours && guild.channels.iter().find(|c| c.id == channel.id).is_some_and(|old| old.props.rtc_region != channel.props.rtc_region);
-                let list = if channel.kind == ChannelKind::Thread { &mut guild.threads } else { &mut guild.channels };
-                match list.iter_mut().find(|c| c.id == channel.id) {
-                    Some(existing) => {
-                        // THREAD_UPDATE carries no membership: keep whether we'd joined.
-                        let joined = existing.thread.as_ref().is_some_and(|t| t.joined);
-                        *existing = channel;
-                        if let Some(thread) = existing.thread.as_mut() {
-                            thread.joined |= joined;
-                        }
-                    }
-                    None => list.push(channel),
-                }
-                guild.channels.sort_by_key(|c| c.position);
-                if region_moved {
-                    self.follow_stream_region(cx);
-                }
-            }
+            Event::ChannelUpsert { guild_id, channel } => self.channel_upsert(&guild_id, channel, cx),
             Event::ScheduledEvent(event) => {
                 let Some(guild) = self.guilds.iter_mut().find(|g| g.id == event.guild_id) else { return };
                 match guild.events.iter_mut().find(|e| e.id == event.id) {
@@ -331,39 +316,12 @@ impl Waffle {
             Event::GuildSettings((key, settings)) => {
                 self.guild_settings.insert(key, settings);
             }
-            Event::GuildCreate(mut guild) => {
-                let joined = self.joining.take_if(|id| *id == guild.id);
-                // GUILD_CREATE carries no member entry for us: keep the roles we know (READY, or
-                // GUILD_MEMBER_UPDATE), or take them from the member cache, so permissions hold.
-                let me = self.me.as_ref().map(|m| m.id.clone()).unwrap_or_default();
-                let known_roles = self.members.read(cx).roles.get(&guild.id).and_then(|r| r.get(&me)).cloned();
-                match self.guilds.iter_mut().find(|g| g.id == guild.id) {
-                    Some(existing) => {
-                        if guild.my_roles.is_empty() {
-                            guild.my_roles = std::mem::take(&mut existing.my_roles);
-                        }
-                        guild.timed_out_until = guild.timed_out_until.or(existing.timed_out_until);
-                        guild.viewing_as = existing.viewing_as.take();
-                        // Same for our membership state: GUILD_CREATE doesn't carry it.
-                        guild.me = std::mem::take(&mut existing.me);
-                        for thread in existing.threads.drain(..) {
-                            if !guild.threads.iter().any(|t| t.id == thread.id) {
-                                guild.threads.push(thread);
-                            }
-                        }
-                        *existing = guild;
-                    }
-                    None => {
-                        if guild.my_roles.is_empty() {
-                            guild.my_roles = known_roles.unwrap_or_default();
-                        }
-                        self.guilds.push(guild);
-                    }
-                }
-                if let Some(id) = joined {
-                    self.open_joined_guild(id, cx);
-                }
-            }
+            Event::GuildCreate(guild) => self.guild_created(guild, cx),
+            Event::GuildDelete(id) => self.guild_removed(&id, cx),
+            Event::GuildChange { guild_id, change } => self.guild_changed(&guild_id, change),
+            Event::MeUpdate(user) => self.me = Some(user),
+            Event::ThreadMember { id, muted, flags } => self.thread_member(&id, muted, flags),
+            Event::ReactionsCleared { channel_id, message_id, emoji } => self.reactions_cleared(&channel_id, &message_id, emoji.as_ref()),
             Event::MessageCreate(message) => {
                 self.watch_deferred(&message.id, message.flags, cx);
                 self.offer_publish_bump(&message);
@@ -405,10 +363,8 @@ impl Waffle {
             Event::MemberList { guild_id, groups, ops } => {
                 // Only the presences these ops carry: the rest of the list holds older copies, which would undo
                 // any PRESENCE_UPDATE that landed since.
-                let fresh: Vec<(String, discord::Presence)> = ops.iter().flat_map(list_op_items).filter_map(|item| match item {
-                    ListItem::Member(m) => Some((m.user.id.clone(), m.presence.clone())),
-                    ListItem::Group { .. } => None,
-                }).collect();
+                let written: Vec<discord::Member> = ops.iter().flat_map(list_op_items).filter_map(|i| if let ListItem::Member(m) = i { Some(m.clone()) } else { None }).collect();
+                let fresh: Vec<(String, discord::Presence)> = written.iter().map(|m| (m.user.id.clone(), m.presence.clone())).collect();
                 crate::members::Members::write(&self.members, cx, |store| {
                     if !groups.is_empty() {
                         store.groups.insert(guild_id.clone(), groups.into_iter().collect());
@@ -419,11 +375,9 @@ impl Waffle {
                     }
                     let roles = store.roles.entry(guild_id.clone()).or_default();
                     let known = store.by_guild.entry(guild_id.clone()).or_default();
-                    for item in list.iter() {
-                        if let ListItem::Member(m) = item {
-                            known.insert(m.user.id.clone(), m.user.clone());
-                            roles.insert(m.user.id.clone(), m.roles.clone());
-                        }
+                    for m in written {
+                        roles.insert(m.user.id.clone(), m.roles);
+                        known.insert(m.user.id.clone(), m.user);
                     }
                 });
                 if !fresh.is_empty() {
@@ -563,6 +517,7 @@ impl Waffle {
                 self.status = Status::Online;
                 self.connection_restored(cx);
                 self.command_picker.mark_indexes_stale();
+                self.resubscribe();
             }
             Event::AuthFailed => self.verify_rejected_token(cx),
             Event::InteractionCreate { nonce, id } => self.on_interaction_create(nonce, id, cx),
@@ -647,7 +602,9 @@ impl Waffle {
                 }
             }
         }
-        if let (Some(guild_id), Some(roles)) = (&message.guild_id, &message.roles) {
+        if let (Some(guild_id), Some(roles)) = (&message.guild_id, &message.roles)
+            && self.members.read(cx).roles.get(guild_id).and_then(|r| r.get(&message.author.id)) != Some(roles)
+        {
             crate::members::Members::write(&self.members, cx, |m| {
                 m.roles.entry(guild_id.clone()).or_default().insert(message.author.id.clone(), roles.clone());
             });

@@ -38,9 +38,17 @@ pub(super) async fn run_gateway(token: String, tx: mpsc::UnboundedSender<Event>,
         if fails > pacing::RESUME_FAILS {
             resume = None;
         }
-        tokio::time::sleep(pacing::reconnect_wait(fails, rand::random::<f64>())).await;
+        let mut watch = pacing::WakeWatch::default();
+        tokio::select! {
+            _ = tokio::time::sleep(pacing::reconnect_wait(fails, rand::random::<f64>())) => {}
+            _ = watch.woke() => {}
+        }
     }
 }
+
+// Discord's client gives a connect this long to say hello, and a beat after a wake this long to be answered.
+const HELLO_WAIT: Duration = Duration::from_secs(30);
+const WAKE_ACK_WAIT: Duration = Duration::from_secs(5);
 
 pub(super) struct Resume {
     pub(super) session_id: String,
@@ -112,7 +120,8 @@ pub(super) enum GatewayError {
 pub(super) async fn session(token: &str, tx: &mpsc::UnboundedSender<Event>, outbound: &mut Outbound, resume: &mut Option<Resume>, up: &mut bool) -> Result<(), GatewayError> {
     let dropped = |e: &dyn std::fmt::Display| GatewayError::Dropped(e.to_string());
     let url = resume.as_ref().map(|r| format!("{}/?v=10&encoding=json", r.url.trim_end_matches('/'))).unwrap_or_else(|| GATEWAY.to_owned());
-    let ws = transport::websocket(&url).await.map_err(|e| {
+    let hello_by = tokio::time::Instant::now() + HELLO_WAIT;
+    let ws = tokio::time::timeout_at(hello_by, transport::websocket(&url)).await.unwrap_or_else(|_| Err("No answer".into())).map_err(|e| {
         eprintln!("gateway: connect failed: {e}");
         dropped(&e)
     })?;
@@ -125,6 +134,7 @@ pub(super) async fn session(token: &str, tx: &mpsc::UnboundedSender<Event>, outb
     let mut acked = true;
     let mut greeted = false;
     let mut presence = pacing::Presence::default();
+    let mut watch = pacing::WakeWatch::default();
 
     loop {
         let presence_wake = presence.wake();
@@ -141,6 +151,12 @@ pub(super) async fn session(token: &str, tx: &mpsc::UnboundedSender<Event>, outb
                 acked = false;
                 let beat = json!({ "op": 1, "d": seq }).to_string();
                 sink.send(WsMessage::Text(beat)).await.map_err(|e| dropped(&e))?;
+            }
+            _ = tokio::time::sleep_until(hello_by), if !greeted => return Err(GatewayError::Dropped("No hello".into())),
+            _ = watch.woke(), if greeted => {
+                acked = false;
+                sink.send(WsMessage::Text(json!({ "op": 1, "d": seq }).to_string())).await.map_err(|e| dropped(&e))?;
+                heartbeat.reset_after(WAKE_ACK_WAIT);
             }
             // Held until IDENTIFY or RESUME is out: anything earlier is answered with a 4003 close.
             Some(command) = outbound.commands.next(), if greeted => {
@@ -226,6 +242,10 @@ pub(super) async fn session(token: &str, tx: &mpsc::UnboundedSender<Event>, outb
                             }
                             "RESUMED" => {
                                 *up = true;
+                                // One sent on the socket as it died never arrived: opening a channel asks again.
+                                if let Ok(mut subscriptions) = outbound.subscriptions.lock() {
+                                    subscriptions.clear();
+                                }
                                 _ = tx.unbounded_send(Event::Resumed);
                             }
                             _ => {}
@@ -261,11 +281,17 @@ pub(super) fn identify(token: &str) -> String {
             "token": token,
             "capabilities": 0,
             "properties": identity().properties(),
-            "presence": { "status": "online", "since": 0, "activities": [], "afk": false },
+            // Our real status goes out once READY says what it is: "online" here would show an invisible user.
+            "presence": { "status": "unknown", "since": 0, "activities": [], "afk": false },
             "compress": false,
         }
     })
     .to_string()
+}
+
+// Our own membership of a thread: we're in it, with these settings.
+fn thread_member(d: &Value) -> Option<Event> {
+    Some(Event::ThreadMember { id: d["id"].as_str()?.to_owned(), muted: d["muted"].as_bool(), flags: d["flags"].as_u64() })
 }
 
 pub(super) fn dispatch(kind: &str, d: &Value) -> Option<Event> {
@@ -279,6 +305,15 @@ pub(super) fn dispatch(kind: &str, d: &Value) -> Option<Event> {
             Some(Event::SettingsProto { proto: s(&d["settings"]["proto"]), partial: d["partial"].as_bool().unwrap_or(false) })
         }
         "GUILD_CREATE" => parse_guild(d).map(Event::GuildCreate),
+        // `unavailable`: an outage on Discord's side; the server comes back with a GUILD_CREATE.
+        "GUILD_DELETE" if d["unavailable"] == true => None,
+        "GUILD_DELETE" => Some(Event::GuildDelete(d["id"].as_str()?.to_owned())),
+        "GUILD_UPDATE" => Some(Event::GuildChange { guild_id: d["id"].as_str()?.to_owned(), change: GuildChange::Settings(d.clone()) }),
+        "GUILD_ROLE_CREATE" | "GUILD_ROLE_UPDATE" => Some(Event::GuildChange { guild_id: d["guild_id"].as_str()?.to_owned(), change: GuildChange::Role(parse_role(&d["role"])?) }),
+        "GUILD_ROLE_DELETE" => Some(Event::GuildChange { guild_id: d["guild_id"].as_str()?.to_owned(), change: GuildChange::RoleDelete(d["role_id"].as_str()?.to_owned()) }),
+        "GUILD_EMOJIS_UPDATE" => Some(Event::GuildChange { guild_id: d["guild_id"].as_str()?.to_owned(), change: GuildChange::Emojis { all: parse_emojis(&d["emojis"]), unavailable: unavailable_emojis(&d["emojis"]) } }),
+        "GUILD_STICKERS_UPDATE" => Some(Event::GuildChange { guild_id: d["guild_id"].as_str()?.to_owned(), change: GuildChange::Stickers(parse_stickers(&d["stickers"])) }),
+        "USER_UPDATE" => Some(Event::MeUpdate(parse_user(d))),
         "THREAD_CREATE" if d["newly_created"].as_bool() == Some(true) => {
             let guild_id = d["guild_id"].as_str()?.to_owned();
             let channel = parse_channel(d, &guild_id)?;
@@ -335,12 +370,12 @@ pub(super) fn dispatch(kind: &str, d: &Value) -> Option<Event> {
             Some(Event::RelationshipChange { user_id: d["id"].as_str()?.to_owned(), relationship: Some(Relationship { user, kind, since: d["since"].as_str().map(str::to_owned) }) })
         }
         "RELATIONSHIP_REMOVE" => Some(Event::RelationshipChange { user_id: d["id"].as_str()?.to_owned(), relationship: None }),
-        "THREAD_MEMBER_UPDATE" => Some(Event::ThreadJoined { id: d["id"].as_str()?.to_owned(), joined: true }),
+        "THREAD_MEMBER_UPDATE" => thread_member(d),
         "THREAD_LIST_SYNC" => {
             let guild_id = d["guild_id"].as_str()?.to_owned();
             // Sent with many threads at once; each becomes an upsert below via Batch.
-            let threads: Vec<Event> = d["threads"].as_array().into_iter().flatten().filter_map(|t| parse_channel(t, &guild_id)).map(|channel| Event::ChannelUpsert { guild_id: guild_id.clone(), channel }).collect();
-            Some(Event::Batch(threads))
+            let threads = d["threads"].as_array().into_iter().flatten().filter_map(|t| parse_channel(t, &guild_id)).map(|channel| Event::ChannelUpsert { guild_id: guild_id.clone(), channel });
+            Some(Event::Batch(threads.chain(d["members"].as_array().into_iter().flatten().filter_map(thread_member)).collect()))
         }
         "USER_GUILD_SETTINGS_UPDATE" => Some(Event::GuildSettings(parse_guild_settings(d))),
         "MESSAGE_CREATE" => parse_message(d).map(|m| Event::MessageCreate(Box::new(m))),
@@ -351,6 +386,16 @@ pub(super) fn dispatch(kind: &str, d: &Value) -> Option<Event> {
         "APPLICATION_COMMAND_AUTOCOMPLETE_RESPONSE" => Some(Event::Autocomplete { nonce: d["nonce"].as_str()?.to_owned(), choices: crate::app_commands::parse_choices(d) }),
         "MESSAGE_UPDATE" => Some(Event::MessageUpdate(d.clone())),
         "MESSAGE_DELETE" => Some(Event::MessageDelete { channel_id: s(&d["channel_id"]), id: s(&d["id"]) }),
+        "MESSAGE_DELETE_BULK" => Some(Event::Batch(strings(&d["ids"]).into_iter().map(|id| Event::MessageDelete { channel_id: s(&d["channel_id"]), id }).collect())),
+        "MESSAGE_REACTION_REMOVE_ALL" | "MESSAGE_REACTION_REMOVE_EMOJI" => Some(Event::ReactionsCleared {
+            channel_id: s(&d["channel_id"]),
+            message_id: s(&d["message_id"]),
+            emoji: (kind == "MESSAGE_REACTION_REMOVE_EMOJI").then(|| parse_emoji(&d["emoji"])),
+        }),
+        "MESSAGE_REACTION_ADD_MANY" => {
+            let of = |r: &Value| strings(&r["users"]).into_iter().map(|user_id| Event::Reaction { channel_id: s(&d["channel_id"]), message_id: s(&d["message_id"]), user_id, emoji: parse_emoji(&r["emoji"]), added: true }).collect::<Vec<_>>();
+            Some(Event::Batch(d["reactions"].as_array().into_iter().flatten().flat_map(of).collect()))
+        }
         "MESSAGE_REACTION_ADD" | "MESSAGE_REACTION_REMOVE" => Some(Event::Reaction {
             channel_id: s(&d["channel_id"]),
             message_id: s(&d["message_id"]),

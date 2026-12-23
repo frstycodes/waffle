@@ -95,6 +95,11 @@ pub(crate) fn snowflake_ms(id: &str) -> u64 {
     id.parse::<u64>().map_or(0, |id| (id >> 22) + DISCORD_EPOCH)
 }
 
+// The lowest snowflake made at `ms`, a Unix time in milliseconds.
+pub(crate) fn snowflake_at(ms: i64) -> u64 {
+    (u64::try_from(ms).unwrap_or(0).saturating_sub(DISCORD_EPOCH)) << 22
+}
+
 fn join_copy(message_id: &str) -> (&'static str, &'static str) {
     JOIN_LINES[(snowflake_ms(message_id) % JOIN_LINES.len() as u64) as usize]
 }

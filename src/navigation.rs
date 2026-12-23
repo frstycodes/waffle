@@ -229,10 +229,17 @@ impl Waffle {
         let newest = fetched.last().map(|m| order(&m.id)).unwrap_or(0);
         let kept: Vec<Message> = feed.messages.iter().filter(|m| m.state != SendState::Sent || order(&m.id) > newest).cloned().collect();
         let same_newest = feed.messages.last().map(|m| &m.id) == fetched.last().map(|m| &m.id);
-        let unchanged = kept.is_empty() && feed.loaded && feed.messages.len() == fetched.len() && same_newest;
-        let reached_start = feed.has_more && fetched.len() < 50;
-        feed.has_more = fetched.len() == 50;
-        feed.messages = Arc::new(fetched.into_iter().chain(kept).collect());
+        // After a drop, the pages scrolled back to stay when the new page reaches them.
+        let oldest = fetched.first().map(|m| order(&m.id)).unwrap_or(0);
+        let older: Vec<Message> = match feed.gap_after.take().is_some_and(|last| last >= oldest && oldest > 0) {
+            true => feed.messages.iter().filter(|m| m.state == SendState::Sent && order(&m.id) < oldest).cloned().collect(),
+            false => Vec::new(),
+        };
+        let unchanged = kept.is_empty() && feed.loaded && feed.messages.len() == older.len() + fetched.len() && same_newest;
+        let has_more = if older.is_empty() { fetched.len() == 50 } else { feed.has_more };
+        let reached_start = feed.has_more && !has_more;
+        feed.has_more = has_more;
+        feed.messages = Arc::new(older.into_iter().chain(fetched).chain(kept).collect());
         feed.loaded = true;
         feed.error = None;
         cache::save(&mut self.launch.messages, channel_id, &feed.messages);
@@ -393,6 +400,11 @@ impl Waffle {
         let (Some(client), Some(channel)) = (self.client.clone(), self.channel.as_ref()) else { return };
         if self.held_unread.as_ref() == Some(&channel.id) {
             return;
+        }
+        // Messages missed in a drop aren't on screen yet, so they aren't read.
+        if self.feeds.get(&channel.id).is_some_and(|f| f.gap_after.is_some()) {
+            let id = channel.id.clone();
+            return self.fetch_latest(&id, cx);
         }
         let Some(&last) = self.last_message.get(&channel.id) else { return };
         let read = self.read_states.entry(channel.id.clone()).or_default();
