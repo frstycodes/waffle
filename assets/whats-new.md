@@ -1,6 +1,7 @@
-# 0.43.1
+# 0.43.2
 
 ## Fixes
-- Measure ping over UDP like Discord
-- Keep Go Live running when quality or source changes
-- Smoother Go Live and more reliable voice calls
+- Catch up after sleep, resume stalled downloads and ask before disguised links
+
+## Improvements
+- Decode watched video in hardware on Windows
