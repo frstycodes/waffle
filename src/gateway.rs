@@ -678,8 +678,19 @@ impl Waffle {
 // channel grows by every message for the whole session; trimmed, scrolling back fetches the history again.
 const KEEP_UNSEEN: usize = 100;
 
+// The same for a channel being left, with where it was scrolled to and some above it kept.
+pub(crate) fn trim_left(feed: &mut Feed, anchor: Option<&str>) {
+    let at = anchor.and_then(|id| feed.messages.iter().position(|m| m.id == id));
+    let below = at.map_or(0, |at| feed.messages.len() - at + KEEP_UNSEEN / 2);
+    trim_to(feed, below.max(KEEP_UNSEEN));
+}
+
 fn trim_unseen(feed: &mut Feed) {
-    let excess = feed.messages.len().saturating_sub(KEEP_UNSEEN);
+    trim_to(feed, KEEP_UNSEEN);
+}
+
+fn trim_to(feed: &mut Feed, keep: usize) {
+    let excess = feed.messages.len().saturating_sub(keep);
     if excess == 0 {
         return;
     }
@@ -742,7 +753,7 @@ mod stream_tests {
 mod trim_tests {
     use std::sync::Arc;
 
-    use super::{Feed, KEEP_UNSEEN, trim_unseen};
+    use super::{Feed, KEEP_UNSEEN, trim_left, trim_unseen};
     use crate::discord::Message;
 
     #[test]
@@ -753,6 +764,11 @@ mod trim_tests {
         assert_eq!(feed.messages.len(), KEEP_UNSEEN);
         assert_eq!(feed.messages[0].id, "7", "the oldest go");
         assert!(feed.has_more, "scrolling back fetches them again");
+        let mut left = Feed { messages: Arc::new((0..500).map(message).collect()), loaded: true, ..Default::default() };
+        trim_left(&mut left, Some("300"));
+        assert_eq!(left.messages[0].id, "250", "what was on screen stays");
+        trim_left(&mut left, None);
+        assert_eq!(left.messages.len(), KEEP_UNSEEN);
         let mut short = Feed { messages: Arc::new((0..3).map(message).collect()), ..Default::default() };
         trim_unseen(&mut short);
         assert!(short.messages.len() == 3 && !short.has_more, "a short feed is left alone");

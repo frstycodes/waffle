@@ -106,14 +106,21 @@ impl Waffle {
         self.stash_draft(cx);
         self.command_picker.reset();
         self.clear_failed_interactions();
+        let mut left = None;
         if let Some(previous) = self.channel.as_ref().map(|c| c.id.clone()).filter(|p| *p != id) {
             match self.scroll_anchor() {
-                Some(anchor) => self.scroll_anchors.insert(previous, anchor),
+                Some(anchor) => self.scroll_anchors.insert(previous.clone(), anchor),
                 None => self.scroll_anchors.remove(&previous),
             };
+            left = Some(previous);
         }
         let is_forum = channel.kind == ChannelKind::Forum;
         self.channel = Some(channel);
+        if let Some(left) = left.filter(|id| !self.feed_on_screen(id))
+            && let Some(feed) = self.feeds.get_mut(&left)
+        {
+            crate::gateway::trim_left(feed, self.scroll_anchors.get(&left).map(|(message, _)| message.as_str()));
+        }
         self.editing = None;
         self.restore_draft(window, cx);
         // Opening a channel or DM puts the cursor in its composer, as Discord's.

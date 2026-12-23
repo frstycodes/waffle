@@ -33,8 +33,16 @@ impl Presences {
 
     // Many at once (READY, a member list page): one redraw for all of them.
     pub fn extend(&mut self, presences: impl IntoIterator<Item = (String, Presence)>, cx: &mut Context<Self>) {
-        self.by_user.extend(presences);
-        cx.notify();
+        let mut changed = false;
+        for (user_id, presence) in presences {
+            if self.by_user.get(&user_id) != Some(&presence) {
+                self.by_user.insert(user_id, presence);
+                changed = true;
+            }
+        }
+        if changed {
+            cx.notify();
+        }
     }
 
     pub fn reset(&mut self, presences: impl IntoIterator<Item = (String, Presence)>, cx: &mut Context<Self>) {

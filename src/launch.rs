@@ -26,8 +26,8 @@ pub struct Launch {
     // READY has arrived this session: presence and status may be drawn, and sends go out.
     pub live: bool,
     waiters: Vec<oneshot::Sender<()>>,
-    // The bytes last written, so an unchanged shell isn't written again.
-    written: Option<Vec<u8>>,
+    // The bytes last written, so an unchanged shell isn't written again; the IO thread compares.
+    written: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
     // The open channel's newest message when its feed was last cached.
     cached_feed: Option<(String, String)>,
     pub messages: cache::Messages,
@@ -36,7 +36,7 @@ pub struct Launch {
 
 impl Launch {
     pub fn new() -> Self {
-        Self { live: false, waiters: Vec::new(), written: None, cached_feed: None, messages: cache::tiers(), _saver: None }
+        Self { live: false, waiters: Vec::new(), written: Default::default(), cached_feed: None, messages: cache::tiers(), _saver: None }
     }
 }
 
@@ -252,14 +252,16 @@ impl Waffle {
             cache::save(&mut self.launch.messages, &open, &feed.messages);
             self.launch.cached_feed = Some((open, newest));
         }
-        let (Some(bytes), Some(path)) = (snapshot.to_bytes(), snapshot::path(&snapshot.account)) else { return };
-        if self.launch.written.as_ref() == Some(&bytes) {
-            return;
-        }
-        self.launch.written = Some(bytes.clone());
+        let written = self.launch.written.clone();
         store::io(move || {
-            if let Err(e) = store::write_atomic(&path, &bytes) {
-                eprintln!("snapshot: {e}");
+            let (Some(bytes), Some(path)) = (snapshot.to_bytes(), snapshot::path(&snapshot.account)) else { return };
+            let Ok(mut written) = written.lock() else { return };
+            if *written == bytes {
+                return;
+            }
+            match store::write_atomic(&path, &bytes) {
+                Ok(()) => *written = bytes,
+                Err(e) => eprintln!("snapshot: {e}"),
             }
         });
     }
