@@ -24,6 +24,7 @@ impl Waffle {
                 true => None,
                 false => this.window_hidden_since.or(Some(Instant::now())),
             };
+            this.sync_unseen_streams();
         })
         // lint-allow(detached-task): the visibility observer ends with the window
         .detach();

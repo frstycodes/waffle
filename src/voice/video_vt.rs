@@ -256,7 +256,7 @@ mod tests {
             encoder.force_keyframe();
             let frame = VideoFrame { width: 640, height: 480, bgra: colour.repeat(640 * 480) };
             let unit = encoder.encode(&frame).unwrap().expect("a unit");
-            let back = super::super::video::VideoDecoder::new().unwrap().decode(&unit).expect("a picture");
+            let back = super::super::video::VideoDecoder::new().unwrap().show(&unit).expect("a picture");
             let middle = (240 * 640 + 320) * 4;
             let off = back.bgra[middle..middle + 3].iter().zip(&colour).map(|(a, b)| a.abs_diff(*b)).max();
             assert!(off <= Some(6), "{colour:?} came back as {:?}", &back.bgra[middle..middle + 3]);

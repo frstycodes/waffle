@@ -2,12 +2,12 @@
 // trails the pointer on a spring, the cards behind trailing a step later each; thrown, it glides into the corner
 // the throw points at without overshooting. Hovered, the cards behind fan out into tabs;
 // click one to bring it to the front. Its own view, so its animation redraws it alone, not the columns.
-use std::{cell::Cell, collections::HashSet, rc::Rc, time::Duration};
+use std::{cell::Cell, collections::HashSet, rc::Rc, sync::Arc, time::Duration};
 
-use gpui_kit::{AnyElement, App, Context, DispatchPhase, ElementId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, SharedString, SizeRefinement, Window, canvas, div, point, prelude::*, px, relative};
+use gpui_kit::{AnyElement, App, Context, DispatchPhase, ElementId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, RenderImage, SharedString, SizeRefinement, Window, canvas, div, point, prelude::*, px, relative};
 use gpui_motion_kit::core::{MotionValue, Spring, Transition};
 
-use super::card::{Act, Card, OnAct, card};
+use super::card::{Act, Card, Feed, OnAct, card};
 use crate::{drag::Carry, motion, ui};
 
 // How far each card behind shows past the one in front: a sliver at rest, a tab with its label when fanned.
@@ -138,9 +138,11 @@ impl PipStack {
         self._watch = Some(cx.observe(entity, |this, _, _| this.stale = true));
     }
 
-    // Draws the cards again from the app's state, which changed without an app-wide redraw (a video frame).
-    pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.stale = true;
+    // Someone's next video frame, on their card alone: reading the source again gathers everyone we know. A
+    // picture's first frame, whose card may not be there yet, comes with an app-wide redraw (see `watch`).
+    pub(crate) fn show_frame(&mut self, feeds: [Feed; 2], who: &str, frame: Arc<RenderImage>, cx: &mut Context<Self>) {
+        let Some(player) = self.players.iter_mut().find(|p| feeds.contains(&p.card.feed) && p.card.who == who) else { return };
+        player.card.frame = Some(frame);
         cx.notify();
     }
 

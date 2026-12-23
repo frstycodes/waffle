@@ -67,9 +67,9 @@ const MAX_RESEND_WAIT: Duration = Duration::from_secs(1);
 // The fewest keyframes we send while streaming, however many viewers ask.
 const KEYFRAME_MIN_GAP: Duration = Duration::from_millis(500);
 const RECV_BUFFER: usize = 4 << 20;
-// Frames waiting for a picture's decoder, a second at 30 fps: a dropped frame costs a keyframe, so
-// a slow moment is waited out, not dropped.
-const DECODE_QUEUE: usize = 30;
+// Frames waiting for a picture's decoder, two seconds at 60 fps: a dropped frame costs a keyframe, so
+// a slow moment is waited out, not dropped. They're still encoded, so small.
+const DECODE_QUEUE: usize = 120;
 // The access unit delimiter and filler NAL types. The H.264 payloader drops them, so they are taken
 // out before DAVE encrypts the frame: a viewer must reassemble exactly the bytes that were sealed.
 const UNSENT_NAL_TYPES: [u8; 2] = [9, 12];

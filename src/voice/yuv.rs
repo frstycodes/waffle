@@ -13,6 +13,29 @@ const BU: i32 = 8261;
 const SPLIT_ABOVE: usize = 1920 * 1088;
 const STRIPS: usize = 4;
 
+// A decoded picture's planes, copied out of the decoder.
+#[derive(Default)]
+pub struct Planes {
+    planes: [Vec<u8>; 3],
+    strides: (usize, usize, usize),
+    size: (usize, usize),
+}
+
+impl Planes {
+    pub fn set(&mut self, planes: [&[u8]; 3], strides: (usize, usize, usize), size: (usize, usize)) {
+        for (held, plane) in self.planes.iter_mut().zip(planes) {
+            held.clear();
+            held.extend_from_slice(plane);
+        }
+        (self.strides, self.size) = (strides, size);
+    }
+
+    pub fn to_frame(&self) -> super::video::VideoFrame {
+        let [y, u, v] = &self.planes;
+        super::video::VideoFrame { width: self.size.0 as u32, height: self.size.1 as u32, bgra: to_bgra([y, u, v], self.strides, self.size) }
+    }
+}
+
 pub fn to_bgra(planes: [&[u8]; 3], strides: (usize, usize, usize), (width, height): (usize, usize)) -> Vec<u8> {
     let [y_plane, u_plane, v_plane] = planes;
     let chroma_width = width.div_ceil(2);

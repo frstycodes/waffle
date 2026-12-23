@@ -97,8 +97,22 @@ struct Face {
 // What fills the window between its head and its controls.
 enum Body {
     Faces(Vec<Face>),
-    Camera { frame: Arc<RenderImage>, mine: Option<Arc<RenderImage>> },
-    Stream { name: String, frame: Option<Arc<RenderImage>>, camera: Option<Arc<RenderImage>> },
+    Camera,
+    Stream,
+}
+
+// The window's video, its own view: a new frame redraws it, not the app's root that draws the window.
+pub(crate) struct CallPicture {
+    waffle: gpui_kit::WeakEntity<Waffle>,
+    channel_id: String,
+}
+
+impl Render for CallPicture {
+    fn render(&mut self, _: &mut gpui_kit::Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::perf::probe("CallPicture");
+        let picture = self.waffle.upgrade().and_then(|w| w.read(cx).window_picture(&self.channel_id, cx));
+        div().relative().size_full().children(picture)
+    }
 }
 
 // Under the faces: one action that belongs to this moment of the call.
@@ -366,8 +380,8 @@ impl Waffle {
         };
         let (body, note) = self.window_body(channel, state, &others, cx);
         let (width, middle) = match &body {
-            Body::Stream { .. } => (LANDSCAPE, (LANDSCAPE - 2. * INSET) * 9. / 16.),
-            Body::Camera { .. } => (PORTRAIT, (PORTRAIT - 2. * INSET) * 4. / 3.),
+            Body::Stream => (LANDSCAPE, (LANDSCAPE - 2. * INSET) * 9. / 16.),
+            Body::Camera => (PORTRAIT, (PORTRAIT - 2. * INSET) * 4. / 3.),
             Body::Faces(faces) => (PORTRAIT, faces_height(faces.len(), !group)),
         };
         let size = (width, HEAD + middle + if note.is_some() { NOTE } else { 0. } + BAR);
@@ -378,18 +392,7 @@ impl Waffle {
         );
         let middle = div().h(px(middle)).flex_none().child(match body {
             Body::Faces(faces) => faces_grid(faces, !group),
-            Body::Camera { frame, mine } => framed(div().size_full().child(video(frame, RADIUS_MD)).children(mine.map(|f| inset(video(f, 9.), 0.32, 3. / 4.)))).into_any_element(),
-            Body::Stream { name, frame, camera } => framed(
-                div()
-                    .size_full()
-                    .bg(gpui_kit::black())
-                    .child(match frame {
-                        Some(frame) => ui::media(ImageSource::Render(frame), ui::all(RADIUS_MD)).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Contain).into_any_element(),
-                        None => crate::call::stream_fill(RADIUS_MD).absolute().inset_0().flex().items_center().justify_center().text_size(ui::TEXT_XS).text_color(gpui_kit::white().opacity(0.7)).child(format!("Joining {name}'s stream…")).into_any_element(),
-                    })
-                    .children(camera.map(|f| inset(video(f, 9.), 0.28, 9. / 16.))),
-            )
-            .into_any_element(),
+            Body::Camera | Body::Stream => framed(div().size_full().child(self.picture_view(channel, cx))).into_any_element(),
         });
         let note = note.map(|note| {
             let row = ui::row().h(px(NOTE)).flex_none().justify_center();
@@ -407,17 +410,44 @@ impl Waffle {
         self.place_floating(frame, size)
     }
 
+    fn picture_view(&self, channel: &Channel, cx: &mut Context<Self>) -> gpui_kit::Entity<CallPicture> {
+        let waffle = cx.weak_entity();
+        // lint-allow(render-work): made once, on the first draw (get_or_init), then kept.
+        let view = self.pip.dm_picture.get_or_init(|| cx.new(|_| CallPicture { waffle, channel_id: channel.id.clone() })).clone();
+        view.update(cx, |view, _| view.channel_id.clone_from(&channel.id));
+        view
+    }
+
+    // The stream we watch with its sharer's camera over it, or else their camera with ours over it.
+    fn window_picture(&self, channel_id: &str, cx: &App) -> Option<AnyElement> {
+        let call = self.call.as_ref()?;
+        let layers = div().absolute().inset_0();
+        if let Some(watching) = call.focused() {
+            let camera = call.cameras.get(&watching.streamer_id).cloned();
+            let screen = match watching.frame.clone() {
+                Some(frame) => ui::media(ImageSource::Render(frame), ui::all(RADIUS_MD)).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Contain).into_any_element(),
+                None => {
+                    let line = format!("Joining {}'s stream…", self.user_name(&watching.streamer_id, cx));
+                    crate::call::stream_fill(RADIUS_MD).absolute().inset_0().flex().items_center().justify_center().text_size(ui::TEXT_XS).text_color(gpui_kit::white().opacity(0.7)).child(line).into_any_element()
+                }
+            };
+            return Some(layers.squircle(RADIUS_MD).bg(gpui_kit::black()).child(screen).children(camera.map(|f| inset(video(f, 9.), 0.28, 9. / 16.))).into_any_element());
+        }
+        let theirs = self.dm_others(channel_id).iter().find_map(|v| call.cameras.get(&v.user_id)).cloned()?;
+        let mine = call.cameras.get(self.my_id()).cloned();
+        Some(layers.child(video(theirs, RADIUS_MD)).children(mine.map(|f| inset(video(f, 9.), 0.32, 3. / 4.))).into_any_element())
+    }
+
     // A watched stream outranks a camera; with neither, the faces. Someone sharing that we aren't watching
     // gets a Watch under the faces.
     fn window_body(&self, channel: &Channel, state: DmCallState, others: &[&VoiceState], cx: &gpui_kit::App) -> (Body, Option<Note>) {
         let call = self.call.as_ref().expect("in a DM call");
         let me = self.my_id();
-        if let Some(watching) = call.focused() {
-            let body = Body::Stream { name: self.user_name(&watching.streamer_id, cx), frame: watching.frame.clone(), camera: call.cameras.get(&watching.streamer_id).cloned() };
-            return (body, None);
+        if call.focused().is_some() {
+            return (Body::Stream, None);
         }
-        if let Some(frame) = others.iter().find_map(|v| call.cameras.get(&v.user_id)) {
-            return (Body::Camera { frame: frame.clone(), mine: call.cameras.get(me).cloned() }, None);
+        if others.iter().any(|v| call.cameras.contains_key(&v.user_id)) {
+            return (Body::Camera, None);
         }
         let first = |name: String| name.split_whitespace().next().map(str::to_owned).unwrap_or(name);
         let mut faces: Vec<Face> = others
