@@ -6,11 +6,8 @@ impl Waffle {
     // The threads you've joined (and the one you have open), hung under their channel on a hairline
     // tree: each draws its branch from the row above, and all but the last carry the trunk on.
     pub(super) fn thread_rows(&self, channel: &Channel, guild: &Guild, cx: &mut Context<Self>) -> Vec<ChannelRow> {
-        if self.prefs.folded_threads.contains(&channel.id) {
-            return Vec::new();
-        }
         let open = self.channel.as_ref().map(|c| c.id.clone());
-        let threads = self.listed_threads(channel, guild);
+        let threads = self.shown_threads(channel, guild);
         let count = threads.len();
         let line = match crate::material::active() {
             true => palette::faint(cx).opacity(0.5),
@@ -42,6 +39,14 @@ impl Waffle {
                 ChannelRow { keep: selected || unread, element: row.into_any_element() }
             })
             .collect()
+    }
+
+    // The threads listed under a channel, none while they're folded away.
+    pub(super) fn shown_threads<'a>(&self, channel: &Channel, guild: &'a Guild) -> Vec<&'a Channel> {
+        match self.prefs.folded_threads.contains(&channel.id) {
+            true => Vec::new(),
+            false => self.listed_threads(channel, guild),
+        }
     }
 
     // The threads you've joined, and the one you have open.
