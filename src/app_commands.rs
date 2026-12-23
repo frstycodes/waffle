@@ -576,6 +576,14 @@ pub fn parse_components(v: &Value) -> Vec<Component> {
     v.as_array().into_iter().flatten().filter_map(parse_component).collect()
 }
 
+// A bot can point media at its own server, which would see the address of everyone the message is drawn
+// for: anything not on Discord's hosts loads through Discord's proxy, or not at all (an empty address).
+fn media_url(media: &Value) -> Option<String> {
+    let url = media["url"].as_str()?;
+    let ours = crate::link_preview::is_discord_cdn(url) || url.starts_with("attachment://");
+    Some(if ours { url } else { media["proxy_url"].as_str().unwrap_or_default() }.to_owned())
+}
+
 fn parse_component(c: &Value) -> Option<Component> {
     let text = |key: &str| c[key].as_str().map(str::to_owned);
     let size = |media: &Value, key: &str| media[key].as_u64().map(|v| v as u32);
@@ -644,7 +652,7 @@ fn parse_component(c: &Value) -> Option<Component> {
         }
         10 => Component::Text(text("content").unwrap_or_default()),
         11 => Component::Thumbnail {
-            url: c["media"]["url"].as_str()?.to_owned(),
+            url: media_url(&c["media"])?,
             description: text("description"),
             spoiler: c["spoiler"].as_bool().unwrap_or(false),
             width: size(&c["media"], "width"),
@@ -657,7 +665,7 @@ fn parse_component(c: &Value) -> Option<Component> {
                 .flatten()
                 .filter_map(|i| {
                     Some(GalleryItem {
-                        url: i["media"]["url"].as_str()?.to_owned(),
+                        url: media_url(&i["media"])?,
                         description: i["description"].as_str().map(str::to_owned),
                         spoiler: i["spoiler"].as_bool().unwrap_or(false),
                         width: size(&i["media"], "width"),
@@ -1039,10 +1047,10 @@ mod tests {
                 { "type": 2, "style": 6, "sku_id": "77" },
                 { "type": 2, "style": 5, "label": "Rules", "url": "https://x.test" }] },
             { "type": 17, "accent_color": 15706673, "components": [
-                { "type": 9, "components": [{ "type": 10, "content": "**Now playing**" }], "accessory": { "type": 11, "spoiler": true, "media": { "url": "https://img.test/a.png", "width": 300, "height": 200 } } },
+                { "type": 9, "components": [{ "type": 10, "content": "**Now playing**" }], "accessory": { "type": 11, "spoiler": true, "media": { "url": "https://img.test/a.png", "proxy_url": "https://proxy.test/a.png", "width": 300, "height": 200 } } },
                 { "type": 9, "components": [{ "type": 10, "content": "no accessory" }] },
                 { "type": 14, "spacing": 2 },
-                { "type": 12, "items": [{ "media": { "url": "https://img.test/b.png", "width": 640, "height": 480 } }] },
+                { "type": 12, "items": [{ "media": { "url": "https://img.test/b.png", "proxy_url": "https://proxy.test/b.png", "width": 640, "height": 480 } }] },
                 { "type": 13, "file": { "url": "attachment://a.txt" }, "size": 12, "spoiler": true }] },
             { "type": 6, "custom_id": "r", "required": true, "default_values": [{ "id": "1", "type": "role" }] },
             { "type": 99 }

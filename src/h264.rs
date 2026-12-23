@@ -52,9 +52,15 @@ fn boxes(bytes: &[u8], from: usize, to: usize) -> Vec<(usize, usize, [u8; 4])> {
 
 // Every sample entry of every track's `stsd`, as (start, end, type).
 fn stsd_entries(bytes: &[u8], from: usize, to: usize, found: &mut Vec<(usize, usize, [u8; 4])>) {
+    nested_entries(bytes, from, to, CONTAINERS.len(), found);
+}
+
+fn nested_entries(bytes: &[u8], from: usize, to: usize, levels: usize, found: &mut Vec<(usize, usize, [u8; 4])>) {
     for (start, end, kind) in boxes(bytes, from, to) {
         if CONTAINERS.contains(&&kind) {
-            stsd_entries(bytes, start + 8, end, found);
+            if levels > 0 {
+                nested_entries(bytes, start + 8, end, levels - 1, found);
+            }
         } else if &kind == b"stsd" && start + 16 <= end {
             // Full box (4 bytes version and flags) plus an entry count before the entries.
             found.extend(boxes(bytes, start + 16, end));
@@ -204,6 +210,8 @@ impl<B: AsRef<[u8]>> Track<B> {
             stbl.stts.entries.iter().map(|e| (e.sample_count, e.sample_delta)),
             stbl.ctts.iter().flat_map(|c| &c.entries).map(|e| (e.sample_count, e.sample_offset)),
             stbl.stss.as_ref().map(|s| s.entries.as_slice()),
+            // No sample is smaller than a byte, so a table claiming more than the file holds is made up.
+            (stbl.stsz.sample_count as usize).min(size as usize),
         );
         let (id, timescale) = (track.track_id(), u64::from(track.timescale().max(1)));
         Ok(Self { reader, id, timescale, header, samples, end })
@@ -268,23 +276,21 @@ fn take_earliest(waiting: &mut Vec<u64>) -> Option<u64> {
 // Builds each sample's display time and keyframe flag from the track's time-to-sample (stts),
 // composition offset (ctts) and sync sample (stss) tables, plus where the clip ends. Times start at the
 // first shown picture, as the edit list encoders write for B-frame offsets would have them.
-fn sample_table(deltas: impl Iterator<Item = (u32, u32)>, offsets: impl Iterator<Item = (u32, i32)>, sync: Option<&[u32]>) -> (Vec<Sample>, u64) {
+fn sample_table(deltas: impl Iterator<Item = (u32, u32)>, offsets: impl Iterator<Item = (u32, i32)>, sync: Option<&[u32]>, most: usize) -> (Vec<Sample>, u64) {
     let mut times: Vec<(i64, u32)> = Vec::new();
     let mut dts = 0i64;
     for (count, delta) in deltas {
-        for _ in 0..count {
+        for _ in 0..(count as usize).min(most - times.len()) {
             times.push((dts, delta));
             dts += i64::from(delta);
         }
     }
     let mut index = 0;
     for (count, offset) in offsets {
-        for _ in 0..count {
-            if let Some((t, _)) = times.get_mut(index) {
-                *t += i64::from(offset);
-            }
-            index += 1;
+        for (t, _) in times.iter_mut().skip(index).take(count as usize) {
+            *t += i64::from(offset);
         }
+        index = index.saturating_add(count as usize);
     }
     let first = times.iter().map(|(t, _)| *t).min().unwrap_or(0);
     let end = times.iter().map(|(t, d)| t - first + i64::from(*d)).max().unwrap_or(0) as u64;
@@ -365,13 +371,14 @@ mod tests {
     #[test]
     fn sample_table_applies_offsets_and_keyframes() {
         // I P B B as stored (decode order), shown I B B P: offsets push the P past both Bs.
-        let (samples, end) = sample_table([(4, 10)].into_iter(), [(1, 10), (1, 30), (2, 0)].into_iter(), Some(&[1]));
+        let (samples, end) = sample_table([(4, 10)].into_iter(), [(1, 10), (1, 30), (2, 0)].into_iter(), Some(&[1]), 4);
         let pts: Vec<u64> = samples.iter().map(|s| s.pts).collect();
         assert_eq!(pts, [0, 30, 10, 20]);
         assert_eq!(end, 40);
         assert_eq!(samples.iter().map(|s| s.sync).collect::<Vec<_>>(), [true, false, false, false]);
         // No sync table means every sample is a keyframe.
-        let (samples, _) = sample_table([(2, 5)].into_iter(), std::iter::empty(), None);
+        let (samples, _) = sample_table([(2, 5)].into_iter(), std::iter::empty(), None, 2);
+        assert_eq!(sample_table([(u32::MAX, 5)].into_iter(), [(u32::MAX, 0)].into_iter(), None, 3).0.len(), 3);
         assert!(samples.iter().all(|s| s.sync));
     }
 

@@ -439,7 +439,7 @@ pub(super) fn parse_embeds(list: &Value, media: &mut Vec<Media>) -> Vec<Embed> {
             // GIF pickers (Tenor, Giphy) send a looping mp4 with a still thumbnail.
             "gifv" => {
                 let poster = embed_media(&e["thumbnail"]);
-                let video = e["video"]["url"].as_str();
+                let video = e["video"]["proxy_url"].as_str().or(e["video"]["url"].as_str());
                 if let (Some(poster), Some(video)) = (poster, video) {
                     media.push(Media { url: video.to_owned(), width: poster.width, height: poster.height, kind: MediaKind::Gif { poster: poster.url }, ..Default::default() });
                 }

@@ -58,6 +58,8 @@ chacha20poly1305 = "0.10"
 openh264 = "0.9"
 openh264-sys2 = "0.9"
 mp4 = "0.14"
+# The parser gpui-base reads markdown with, to look at a message before it does (src/link_preview/guard.rs).
+markdown = "1"
 sonora = "0.3"
 # Its output limiter, for the mix we play.
 sonora-agc2 = "0.3"
