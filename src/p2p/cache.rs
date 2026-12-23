@@ -12,6 +12,11 @@ pub struct Entry {
     pub kept: bool,
 }
 
+/// How much more room the file `id` needs: its size less what an earlier try already put in the cache.
+pub fn still_to_come(entries: &[Entry], id: &str, size: u64) -> u64 {
+    size.saturating_sub(entries.iter().find(|e| e.id == id).map_or(0, |e| e.bytes))
+}
+
 /// The ids to evict, oldest first, so `incoming` bytes fit under `limit`; None when they can't.
 pub fn make_room(entries: &[Entry], incoming: u64, limit: u64) -> Option<Vec<String>> {
     if incoming > limit {
@@ -52,6 +57,15 @@ mod tests {
         let cache = [entry("a", 10, 1, true), entry("b", 8, 5, false)];
         assert_eq!(make_room(&cache, 4 << 30, 20 << 30), Some(vec!["b".into()]));
         assert_eq!(make_room(&cache, 12 << 30, 20 << 30), None);
+    }
+
+    #[test]
+    fn a_file_partly_here_only_needs_room_for_the_rest() {
+        let cache = [entry("a", 15, 1, true)];
+        let more = still_to_come(&cache, "a", 16 << 30);
+        assert_eq!(more, 1 << 30);
+        assert_eq!(make_room(&cache, more, 20 << 30), Some(vec![]));
+        assert_eq!(still_to_come(&cache, "b", 16 << 30), 16 << 30);
     }
 
     #[test]

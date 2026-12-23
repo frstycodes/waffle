@@ -33,6 +33,9 @@ impl Waffle {
         }
         // Waffle P2P files leave the tray here and post their own message once ready.
         if self.editing.is_none() && self.pending_files.iter().any(|f| f.fit == attachments::Fit::P2p) {
+            if self.p2p_explain_first(channel.id.clone(), confirmed, cx) {
+                return;
+            }
             let (p2p, rest) = std::mem::take(&mut self.pending_files).into_iter().partition(|f| f.fit == attachments::Fit::P2p);
             self.pending_files = rest;
             self.p2p_share(p2p, cx);

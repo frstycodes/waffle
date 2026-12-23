@@ -190,40 +190,30 @@ impl Transfer {
         self.own.set_keep(keep, disk::now());
         self.phase = Phase::Sharing;
         let node = node(self.node_key, self.manifest.sender_id.clone(), cx);
-        let cached = disk::store(&self.manifest.root).is_some_and(|p| p.exists());
+        // A copy being deleted still exists for a moment, so it doesn't count.
+        let clearing = self.clearing.take();
+        let cached = clearing.is_none() && disk::store(&self.manifest.root).is_some_and(|p| p.exists());
         if cached {
             self.attach(node, true, cx);
             self.record(cx);
             return cx.notify();
         }
         let (manifest, source) = (self.manifest.clone(), self.own.source.clone());
-        self.fetching = Some(cx.spawn(async move |this, cx| {
-            let sealed = async {
-                let source = source.ok_or_else(|| "The original file is gone. Share it again from a new message.".to_owned())?;
-                let node = node.await.map_err(|e| e.to_string())?;
-                let sender = (manifest.sender_id.clone(), node.id());
-                let (share, again) = cx.background_spawn(async move { seed(&source, manifest.key, sender) }).await.map_err(|_| "Couldn't read the original file. It may have moved.".to_owned())?;
-                match again.root == manifest.root {
-                    true => Ok((node, share)),
-                    false => Err("The original file changed. Share it again from a new message.".to_owned()),
-                }
-            };
-            let result = sealed.await;
-            this.update(cx, |this, cx| {
-                this.fetching = None;
-                match result {
-                    Ok((node, share)) => {
-                        node.add(share.clone());
-                        (this.share, this.node) = (Some(share), Some(node));
-                        this.start_ticking(cx);
-                    }
-                    Err(why) => this.phase = Phase::Failed(why),
-                }
-                this.record(cx);
-                cx.notify();
-            })
-            .ok();
-        }));
+        let opening = cx.background_spawn(async move {
+            if let Some(clearing) = clearing {
+                clearing.await;
+            }
+            let source = source.ok_or_else(|| "The original file is gone. Share it again from a new message.".to_owned())?;
+            let node = node.await?;
+            let sender = (manifest.sender_id.clone(), node.id());
+            let (share, _) = seed(&source, manifest.name, manifest.key, sender, Some(manifest.root)).map_err(|e| match e.downcast_ref::<std::io::Error>() {
+                Some(io) if disk::is_full(io) => "Your disk is full".to_owned(),
+                Some(_) => "Couldn't read the original file. It may have moved.".to_owned(),
+                None => e.to_string(),
+            })?;
+            Ok((node, share))
+        });
+        self.take_up(opening, true, cx);
         cx.notify();
     }
 

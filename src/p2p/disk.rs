@@ -138,6 +138,55 @@ pub fn drop_copy(id: &str) {
     }
 }
 
+const SEALING: &str = "sealing-";
+
+/// Where a file is sealed before its id is known. Both halves are deleted when this drops unless they've been
+/// renamed into place, so a share that fails leaves nothing behind.
+pub struct Sealing(pub PathBuf);
+
+impl Sealing {
+    pub fn new(dir: &Path) -> Self {
+        // What an earlier run left goes first. Every caller waits for that, so it never meets a file being sealed.
+        sweep_once(dir);
+        Self(dir.join(format!("{SEALING}{:x}.bin", rand::random::<u64>())))
+    }
+}
+
+impl Drop for Sealing {
+    fn drop(&mut self) {
+        for ext in ["bin", "hashes"] {
+            let _ = std::fs::remove_file(self.0.with_extension(ext));
+        }
+    }
+}
+
+/// Deletes the half-sealed files a quit mid-share left in the cache folder, once per run.
+pub fn sweep_once(dir: &Path) {
+    static SWEPT: std::sync::Once = std::sync::Once::new();
+    SWEPT.call_once(|| sweep(dir));
+}
+
+fn sweep(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        if entry.file_name().to_str().is_some_and(|n| n.starts_with(SEALING)) && entry.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+pub fn is_full(e: &std::io::Error) -> bool {
+    matches!(e.kind(), std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded)
+}
+
+/// `e` for the end of a sentence: "Couldn't save it: your disk is full".
+pub fn why(e: &anyhow::Error) -> String {
+    match e.downcast_ref::<std::io::Error>() {
+        Some(io) if is_full(io) => "your disk is full".into(),
+        _ => e.to_string(),
+    }
+}
+
 /// Everything but this install's key.
 pub fn clear() {
     let Some(Ok(entries)) = dir().map(std::fs::read_dir) else { return };
@@ -179,12 +228,31 @@ pub fn part_path(to: &Path) -> PathBuf {
     to.with_file_name(name)
 }
 
-// The sender's file name made safe to save under: one path component, no characters Windows refuses, no bidi
-// controls that make "exe.mp4" read as an mp4, no reserved device name.
+// File systems stop at 255 bytes; this leaves room for " (9999)" and ".part".
+const NAME_MAX: usize = 240;
+// Anything longer after the last dot is part of the name, not its type.
+const EXT_MAX: usize = 32;
+
+// Cuts `name` to NAME_MAX bytes from the end of its stem, so the file keeps its type.
+fn shortened(name: &str) -> String {
+    if name.len() <= NAME_MAX {
+        return name.into();
+    }
+    let ext = name.rfind('.').map(|at| &name[at..]).filter(|ext| ext.len() <= EXT_MAX).unwrap_or_default();
+    let mut end = NAME_MAX - ext.len();
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{ext}", name[..end].trim_end())
+}
+
+// The sender's file name made safe to save under: one path component short enough to save, no characters Windows
+// refuses, no bidi controls that make "exe.mp4" read as an mp4, no reserved device name.
 fn safe_name(name: &str) -> String {
     let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
     let cleaned: String = last.chars().map(|c| if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}') { '_' } else { c }).collect();
-    let trimmed = cleaned.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    let short = shortened(cleaned.trim_matches(|c: char| c == '.' || c.is_whitespace()));
+    let trimmed = short.trim_end_matches('.');
     let stem = trimmed.split('.').next().unwrap_or_default().to_ascii_uppercase();
     let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.ends_with(|c: char| c.is_ascii_digit()));
     match (trimmed.is_empty(), reserved) {
@@ -238,6 +306,50 @@ mod tests {
         std::fs::write(dir.join("clip (1).mp4"), b"").unwrap();
         assert_eq!(reserve(&dir, "clip.mp4").unwrap(), dir.join("clip (2).mp4"));
         assert_eq!(reserve(&dir, "README").unwrap(), dir.join("README"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_long_name_keeps_its_type_and_leaves_room_to_save() {
+        let long = safe_name(&format!("{}.tar.zip", "é".repeat(200)));
+        assert!(long.len() <= NAME_MAX && long.ends_with("é.zip"), "{long}");
+        let no_ext = safe_name(&format!("a.{}", "b".repeat(400)));
+        assert_eq!(no_ext.len(), NAME_MAX);
+        assert!(is_executable(&format!("{}.exe", "x".repeat(400))));
+        let dir = std::env::temp_dir().join(format!("waffle-p2p-long-{:x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for _ in 0..2 {
+            let to = reserve(&dir, &long).unwrap();
+            std::fs::write(part_path(&to), b"").unwrap();
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_half_sealed_files_are_swept() {
+        let dir = std::env::temp_dir().join(format!("waffle-p2p-sweep-{:x}", rand::random::<u64>()));
+        std::fs::create_dir_all(dir.join("sealing-folder")).unwrap();
+        for name in ["sealing-1f.bin", "sealing-1f.hashes", "identity", "abc.bin", "my-sealing-2.bin"] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        sweep(&dir);
+        let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["abc.bin", "identity", "my-sealing-2.bin", "sealing-folder"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_seal_that_fails_leaves_nothing_and_a_finished_one_stays() {
+        let dir = std::env::temp_dir().join(format!("waffle-p2p-seal-{:x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let temp = Sealing(dir.join("sealing-1.bin"));
+        std::fs::write(&temp.0, b"x").unwrap();
+        std::fs::write(temp.0.with_extension("hashes"), b"x").unwrap();
+        std::fs::rename(&temp.0, dir.join("done.bin")).unwrap();
+        drop(temp);
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(left, ["done.bin"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 

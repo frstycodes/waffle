@@ -1,6 +1,6 @@
 // Waffle P2P's place in the app: what it remembers, the consent before anything joins a swarm, and what the
 // composer, the card and the chat call.
-use gpui_kit::{AnyElement, App, Context, Entity, WeakEntity};
+use gpui_kit::{AnyElement, App, Context, Entity, WeakEntity, Window};
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -122,23 +122,46 @@ const CONSENT_BODY: &str = "Files too big to upload go straight from your comput
 impl Waffle {
     // Runs `then` once the user has accepted the explainer: at once if they already have.
     fn p2p_consent(&mut self, then: impl Fn(&mut Waffle, &mut Context<Waffle>) + 'static, cx: &mut Context<Self>) {
-        if self.prefs.p2p.consented {
-            return then(self, cx);
+        match self.prefs.p2p.consented {
+            true => then(self, cx),
+            false => self.p2p_explain(move |this, _, cx| then(this, cx), cx),
         }
+    }
+
+    // The explainer; `then` runs once it's accepted.
+    fn p2p_explain(&mut self, then: impl Fn(&mut Waffle, &mut Window, &mut Context<Waffle>) + 'static, cx: &mut Context<Self>) {
         self.confirm(
             CONSENT_TITLE,
             CONSENT_BODY,
             "Continue",
-            move |this, _, cx| {
+            move |this, window, cx| {
                 this.prefs.p2p.consented = true;
                 this.prefs.save();
-                then(this, cx);
+                then(this, window, cx);
             },
             cx,
         );
         if let Some(dialog) = &mut self.dialog {
             dialog.danger = false;
         }
+    }
+
+    /// Before the first Waffle P2P file is sent: shows the explainer and returns true, leaving the message and its
+    /// files in the composer. Accepting it submits the message again, now whole.
+    pub(crate) fn p2p_explain_first(&mut self, channel: String, confirmed: bool, cx: &mut Context<Self>) -> bool {
+        if self.prefs.p2p.consented {
+            return false;
+        }
+        self.p2p_explain(
+            move |this, window, cx| {
+                // The composer in use may be another channel's by now; that one's message isn't what was sent.
+                if this.compose_channel().is_some_and(|c| c.id == channel) {
+                    this.submit(confirmed, window, cx);
+                }
+            },
+            cx,
+        );
+        true
     }
 
     pub(crate) fn p2p_download(&mut self, transfer: Entity<Transfer>, cx: &mut Context<Self>) {
@@ -246,7 +269,7 @@ impl Waffle {
                 for file in &files {
                     let (waffle, channel, me) = (cx.entity().downgrade(), channel.clone(), me.clone());
                     let post = waffle.clone();
-                    transfer::send(file.path.clone(), me.id.clone(), channel.id.clone(), waffle, move |manifest, cx| {
+                    transfer::send(file.path.clone(), file.name.clone(), me.id.clone(), channel.id.clone(), waffle, move |manifest, cx| {
                         post.update(cx, |this, cx| this.send_text(channel, me, share_text(&manifest), None, false, Default::default(), cx)).ok();
                     }, cx);
                 }

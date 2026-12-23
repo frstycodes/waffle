@@ -3,6 +3,7 @@
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, Weak},
+    time::Duration,
 };
 
 use iroh::{
@@ -14,7 +15,7 @@ use iroh::{
 use iroh::{EndpointAddr, RelayMode, address_lookup::MemoryLookup};
 
 use super::{
-    swarm::{PeerKey, Share},
+    swarm::{PeerKey, Refused, Share},
     wire::{self, ALPN, Hello, Request, Side},
 };
 
@@ -23,11 +24,16 @@ const PIPELINE: usize = 16;
 // The piece list is 32 bytes a piece; this caps it at a 140 GB file.
 const MAX_HASHES: usize = 64 << 20;
 // A peer gets this long to dial in and prove the key before it's dropped.
-const HANDSHAKE: std::time::Duration = std::time::Duration::from_secs(10);
+const HANDSHAKE: Duration = Duration::from_secs(10);
 // Handshakes in progress at once; more wait their turn, so a flood of dialers can't pile up.
 const HANDSHAKES: usize = 32;
 // Peers per file. Past this, a peer naming more isn't dialed and a newcomer is turned away.
 const MAX_PEERS: usize = 48;
+// A download not connected to its sender dials them again after this, doubling up to REDIAL_MAX.
+pub const REDIAL: Duration = Duration::from_secs(15);
+const REDIAL_MAX: Duration = Duration::from_secs(120);
+// A peer still waiting for the piece list itself is asked for it again after this.
+const HASHES_RETRY: Duration = Duration::from_secs(2);
 
 /// Where the endpoint looks for and is found by peers.
 pub enum Reach {
@@ -81,6 +87,11 @@ impl Node {
 
     fn share(&self, root: &[u8; 32]) -> Option<Arc<Share>> {
         self.shares.lock().unwrap_or_else(|p| p.into_inner()).get(root).cloned()
+    }
+
+    #[cfg(test)]
+    pub fn shares(&self, root: &[u8; 32]) -> bool {
+        self.share(root).is_some()
     }
 
     /// Unbinds the endpoint: no one reaches this node again, and its accept loop ends.
@@ -146,6 +157,28 @@ impl Node {
     }
 }
 
+/// Keeps a download reachable: while it's incomplete and the sender isn't connected, dials them (and through them
+/// the rest of the swarm) after `first`, backing off. Other downloaders don't count: they may all be missing the
+/// same pieces. Ends once it's complete or this side stops sharing it.
+pub async fn seek(node: Arc<Node>, share: Arc<Share>, first: Duration) {
+    let sender = share.sender.1;
+    let mut wait = first;
+    loop {
+        if share.complete() {
+            return;
+        }
+        match share.connected_to(sender) {
+            true => wait = first,
+            false => _ = node.join(&share, sender).await,
+        }
+        tokio::select! {
+            _ = share.stopped() => return,
+            _ = tokio::time::sleep(wait) => {}
+        }
+        wait = (wait * 2).min(REDIAL_MAX);
+    }
+}
+
 async fn accept_loop(node: Weak<Node>, endpoint: Endpoint) {
     let handshakes = Arc::new(tokio::sync::Semaphore::new(HANDSHAKES));
     while let Some(incoming) = endpoint.accept().await {
@@ -166,9 +199,8 @@ async fn accept_loop(node: Weak<Node>, endpoint: Endpoint) {
 async fn session(share: Arc<Share>, conn: Connection, send: SendStream, recv: RecvStream, theirs: Hello) {
     let peer = share.add_peer(conn.remote_id(), theirs.user_id, theirs.have);
     let haves = share.haves.subscribe();
-    let need_hashes = share.hashes().is_none();
     let fetch = async {
-        if need_hashes && !fetch_hashes(&share, &conn).await {
+        if !fetch_hashes(&share, &conn).await {
             return;
         }
         futures::future::join_all((0..PIPELINE).map(|_| fetch_pieces(&share, &conn, peer))).await;
@@ -238,48 +270,66 @@ async fn ask(conn: &Connection, request: Request, limit: usize) -> anyhow::Resul
     Ok(recv.read_to_end(limit).await?)
 }
 
+// Waits for the piece list, from this peer or any other. A peer that joined just as this side did has none yet and
+// answers with nothing, so it's asked again.
 async fn fetch_hashes(share: &Share, conn: &Connection) -> bool {
-    match ask(conn, Request::Hashes, MAX_HASHES).await {
-        Ok(bytes) => share.hashes().is_some() || share.accept_hashes(&bytes),
-        Err(_) => false,
+    loop {
+        if share.hashes().is_some() {
+            return true;
+        }
+        tokio::select! {
+            _ = share.hashes_known() => return true,
+            got = ask(conn, Request::Hashes, MAX_HASHES) => match got {
+                Ok(bytes) if bytes.is_empty() => {}
+                Ok(bytes) if share.accept_hashes(&bytes) => return true,
+                Ok(_) => {
+                    conn.close(3u32.into(), b"bad piece list");
+                    return false;
+                }
+                Err(_) => return false,
+            }
+        }
+        tokio::select! {
+            _ = share.hashes_known() => return true,
+            _ = tokio::time::sleep(HASHES_RETRY) => {}
+        }
     }
 }
 
 async fn fetch_pieces(share: &Share, conn: &Connection, peer: PeerKey) {
     loop {
-        let index = loop {
+        let asked = loop {
             let changed = share.changed.notified();
             tokio::pin!(changed);
             changed.as_mut().enable();
             if share.complete() {
                 return;
             }
-            if let Some(i) = share.pick(peer) {
-                break i;
+            if let Some(asked) = share.ask(peer) {
+                break asked;
             }
             changed.await;
         };
-        let got = ask(conn, Request::Piece(index), super::crypt::CHUNK + super::crypt::TAG).await;
+        let got = ask(conn, Request::Piece(asked.index), super::crypt::CHUNK + super::crypt::TAG).await;
         match got {
-            Ok(sealed) if !sealed.is_empty() => {
-                if share.store(peer, index, &sealed).is_err() {
-                    // A wrong piece: this peer is broken or lying, so the whole connection goes.
+            Ok(sealed) if !sealed.is_empty() => match share.store(peer, asked.index, &sealed) {
+                // After a failed write `ask` gives nothing until the download resumes, so this waits above.
+                Ok(()) | Err(Refused::Disk) => {}
+                Err(Refused::WrongPiece) => {
+                    // This peer is broken or lying, so the whole connection goes.
                     conn.close(3u32.into(), b"bad piece");
                     return;
                 }
-            }
-            Ok(_) => share.abandon(index),
-            Err(_) => {
-                share.abandon(index);
-                return;
-            }
+            },
+            Ok(_) => {}
+            Err(_) => return,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{path::PathBuf, time::Duration};
+    use std::path::PathBuf;
 
     use rand::RngCore;
 
@@ -485,18 +535,84 @@ mod tests {
         let get = fetcher(&wren, &seed, KEY, &dir, "wren");
         within(wren.join(&get, kiwi.id())).await.unwrap();
         within(get.read_plain(3)).await.unwrap();
+        // A session writes until it ends, so the count waits for the last one to go.
+        wren.remove(&get.root);
+        no_peers(&get).await;
         wren.close().await;
-        let had = get.have().iter().filter(|h| **h).count();
-        assert!(had > 0);
+        let had = get.have();
+        assert!(had.contains(&true));
 
         // The app restarts: a new share over the same file.
         let again = Share::join(seed.root, KEY, seed.size, seed.sender.clone(), &dir.0.join("wren.bin"), false).unwrap();
-        assert_eq!(again.have().iter().filter(|h| **h).count(), had);
+        assert_eq!(again.have(), had);
         assert!(again.hashes().is_some());
         let wren = node("wren", &lookup).await;
         wren.add(again.clone());
         within(wren.join(&again, kiwi.id())).await.unwrap();
         within(again.wait_complete()).await;
         assert!(read_all(&again) == plain);
+    }
+
+    async fn no_peers(share: &Share) {
+        within(async {
+            while share.peer_count() > 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await;
+    }
+
+    // moss and wren are connected to each other throughout, neither with the whole file.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_returning_sender_is_dialed_while_other_downloaders_are_connected() {
+        let (dir, plain, lookup, kiwi, seed) = sender(1).await;
+        let (wren, moss) = (node("wren", &lookup).await, node("moss", &lookup).await);
+        let (first, second) = (fetcher(&wren, &seed, KEY, &dir, "wren"), fetcher(&moss, &seed, KEY, &dir, "moss"));
+        kiwi.remove(&seed.root);
+        within(moss.connect(&second, wren.id())).await.unwrap();
+        let quick = Duration::from_millis(50);
+        tokio::spawn(seek(wren.clone(), first.clone(), quick));
+        tokio::spawn(seek(moss.clone(), second.clone(), quick));
+        tokio::time::sleep(quick * 4).await;
+        assert!(first.peer_count() > 0 && first.have_count() == 0);
+
+        // Sharing again under the same key, as when the sender comes back online.
+        kiwi.add(Share::join(seed.root, KEY, seed.size, seed.sender.clone(), &dir.0.join("kiwi.bin"), true).unwrap());
+        for share in [&first, &second] {
+            within(share.wait_complete()).await;
+            assert!(read_all(share) == plain);
+        }
+    }
+
+    // They connect before either has the piece list; only wren ever meets the sender.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_peer_with_no_piece_list_yet_is_asked_again() {
+        let (dir, plain, lookup, kiwi, seed) = sender(1).await;
+        let (wren, moss) = (node("wren", &lookup).await, node("moss", &lookup).await);
+        let (first, second) = (fetcher(&wren, &seed, KEY, &dir, "wren"), fetcher(&moss, &seed, KEY, &dir, "moss"));
+        within(moss.connect(&second, wren.id())).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(second.hashes().is_none());
+        within(wren.connect(&first, kiwi.id())).await.unwrap();
+        within(second.wait_complete()).await;
+        assert!(read_all(&second) == plain);
+    }
+
+    // Whichever branch of the session notices the end first, no piece stays marked as on its way.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_cut_connection_leaves_every_missing_piece_wanted() {
+        let (dir, _, lookup, kiwi, seed) = sender(4).await;
+        for round in 0..6 {
+            let wren = node("wren", &lookup).await;
+            let get = fetcher(&wren, &seed, KEY, &dir, &format!("wren-{round}"));
+            within(wren.connect(&get, kiwi.id())).await.unwrap();
+            within(get.read_plain(3)).await.unwrap();
+            wren.close().await;
+            no_peers(&get).await;
+            let peer = get.add_peer(kiwi.id(), "kiwi".into(), vec![true; get.count as usize]);
+            let missing = (get.count - get.have_count()) as usize;
+            let asked: Vec<_> = std::iter::from_fn(|| get.ask(peer)).collect();
+            assert_eq!(asked.len(), missing);
+        }
     }
 }

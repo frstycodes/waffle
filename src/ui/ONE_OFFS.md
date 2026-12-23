@@ -1008,7 +1008,6 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/p2p/transfer.rs` — deletes three files, then it ends
 - `src/p2p/transfer.rs` — empties one folder, then it ends
 - `src/p2p/transfer.rs` — one encryption and one post, then it ends
-- `src/p2p/transfer.rs` — one join, then it ends; the entity it updates may be gone
 - `src/p2p/transfer.rs` — one pass over the cache folder, then it ends
 - `src/p2p/transfer.rs` — one pass over the cache folder, then it ends
 - `src/p2p/transfer.rs` — one read of the cache folder, then it ends
