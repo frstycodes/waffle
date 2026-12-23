@@ -28,7 +28,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.tag, 'v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.tag || github.ref }}
       - name: Tag matches Cargo.toml
@@ -62,7 +62,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.tag || github.ref }}
       # The macOS image is nearly full: two release builds plus their .dmgs ran out of space. Waffle needs
@@ -81,7 +81,7 @@ jobs:
       # One cache per target for all of CI: a run can restore caches saved on its own ref or on main,
       # never another tag's, so only main saves and every other ref (tags, branches) reads it.
       # Any new workflow should use the same shared-key and save-if, and build the release profile.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: waffle-${{ matrix.cache }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -90,7 +90,7 @@ jobs:
       # Binaries and proc-macros still compile every time: sccache only caches libraries.
       # v0.21.0 is the first release that spawns rustc through a response file on Windows (mozilla/sccache#3026);
       # older ones pass gpui-base's ~36k-character command line to Windows' 32,767 limit (os error 206).
-      - uses: mozilla-actions/sccache-action@v0.0.11
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
         with:
           version: v0.21.0
       - run: echo "VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_ENV"
