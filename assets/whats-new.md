@@ -1,7 +1,4 @@
-# 0.43.2
+# 0.43.3
 
 ## Fixes
-- Catch up after sleep, resume stalled downloads and ask before disguised links
-
-## Improvements
-- Decode watched video in hardware on Windows
+- Stop sending a message from crashing the app
