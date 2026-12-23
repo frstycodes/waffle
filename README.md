@@ -130,7 +130,18 @@ Release builds update themselves at launch from this repository's GitHub Release
 a `.sha256`:
 
 - installers: `waffle-macos-aarch64.dmg`, `waffle-macos-x86_64.dmg`, `waffle-windows-x86_64-setup.exe` (per-user, no admin)
-- what the updater downloads: `waffle-macos-*.zip` (zipped `Waffle.app`) and `waffle-windows-x86_64.exe`
+- what the updater downloads: `waffle-macos-*.zip` (zipped `Waffle.app`) and `waffle-windows-x86_64.zip`
+
+Updates are signed once `packaging/update-key.pub` holds a key; until then the app checks only the checksum. To turn
+it on, make the pair with [minisign](https://jedisct1.github.io/minisign/) and commit the public half:
+
+```sh
+minisign -G -W -p packaging/update-key.pub -s ~/waffle-update.key
+gh secret set UPDATE_SIGNING_KEY < ~/waffle-update.key
+```
+
+Keep `~/waffle-update.key` somewhere safe, such as a password manager, and never commit it. Installed apps accept no
+other key: without it they can't update themselves again.
 
 Running copies older than the tag download theirs on next launch and restart into it.
 

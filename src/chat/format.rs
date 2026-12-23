@@ -7,7 +7,12 @@ pub(super) fn readable(content: &str, ctx: &RowContext) -> String {
 }
 
 // `inline_emoji` false keeps custom emoji as `:name:`, for one-line plain text such as reply quotes.
+// Code keeps what was typed.
 pub(super) fn readable_with(content: &str, ctx: &RowContext, inline_emoji: bool) -> String {
+    outside_code(content, |text| readable_prose(text, ctx, inline_emoji))
+}
+
+fn readable_prose(content: &str, ctx: &RowContext, inline_emoji: bool) -> String {
     let mut out = String::with_capacity(content.len());
     let mut rest = content;
     while let Some(start) = rest.find('<') {
@@ -42,8 +47,21 @@ pub(super) fn readable_with(content: &str, ctx: &RowContext, inline_emoji: bool)
     }
     out.push_str(rest);
     let out = crate::link_preview::channel_chips(&out, &ctx.channel_names);
-    // ponytail: plain word match, like the tokens above it also matches inside code spans.
-    out.replace("@everyone", "[@everyone](waffle://everyone)").replace("@here", "[@here](waffle://here)")
+    link_everyone(&out)
+}
+
+// `@everyone` and `@here` as links, but not the one in an address like `me@here.com`.
+pub(super) fn link_everyone(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for (i, part) in text.split('@').enumerate() {
+        let word = ["everyone", "here"].into_iter().find(|w| part.starts_with(w)).filter(|_| i > 0 && !out.ends_with(char::is_alphanumeric));
+        match word {
+            Some(word) => out.push_str(&format!("[@{word}](waffle://{word}){}", &part[word.len()..])),
+            None if i > 0 => out.extend(["@", part]),
+            None => out.push_str(part),
+        }
+    }
+    out
 }
 
 // A message's text without markdown, mentions named: for surfaces that set their own ink.
@@ -73,14 +91,16 @@ pub(super) fn plain(markdown: &str) -> String {
 pub(super) fn discord_timestamp(stamp: &str) -> Option<String> {
     let (secs, style) = stamp.split_once(':').unwrap_or((stamp, "f"));
     let time = DateTime::from_timestamp(secs.parse().ok()?, 0)?.with_timezone(&Local);
+    let (clock, date) = (time.format(time_format(false)), time.format("%B %-d, %Y"));
     Some(format!("`{}`", match style {
-        "t" => time.format("%H:%M").to_string(),
-        "T" => time.format("%H:%M:%S").to_string(),
-        "d" => time.format("%d/%m/%Y").to_string(),
-        "D" => time.format("%-d %B %Y").to_string(),
-        "F" => time.format("%A, %-d %B %Y %H:%M").to_string(),
+        "t" => clock.to_string(),
+        "T" if CLOCK_24.load(std::sync::atomic::Ordering::Relaxed) => time.format("%H:%M:%S").to_string(),
+        "T" => time.format("%-I:%M:%S %p").to_string(),
+        "d" => time.format("%-m/%-d/%Y").to_string(),
+        "D" => date.to_string(),
+        "F" => format!("{}, {date} {clock}", time.format("%A")),
         "R" => relative(Local::now().signed_duration_since(time)),
-        _ => time.format("%-d %B %Y %H:%M").to_string(),
+        _ => format!("{date} {clock}"),
     }))
 }
 

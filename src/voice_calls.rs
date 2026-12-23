@@ -197,6 +197,7 @@ impl Waffle {
         // within a frame or two without hooking every place that changes them.
         if matches!(event, voice::VoiceEvent::InputLevel { .. }) {
             self.sync_video_wants();
+            self.sync_unseen_streams();
         }
         // A stream picked from the hover card before we'd joined: watch it once connected.
         let mut start_watch: Option<String> = None;
@@ -313,7 +314,7 @@ impl Waffle {
                     // lint-allow(global-notify): the first frame changes the tile's layout and the camera marks around it
                     let Some((old, _)) = call.self_view.replace((image, Instant::now())) else { return cx.notify() };
                     cx.drop_image(old, None);
-                    return self.redraw_video(cx);
+                    return self.redraw_video(voice::VideoSource::GoLive, &user_id, cx);
                 }
                 call.issues.remove(&(format!("stream:{user_id}"), voice::issues::RECEIVER_READY_TIMEOUT));
                 let Some(watching) = call.watching.iter_mut().find(|w| w.streamer_id == user_id) else { return };
@@ -327,15 +328,15 @@ impl Waffle {
                 // Each frame is a new GPU texture; the old one must be freed or the atlas grows forever.
                 let Some(old) = watching.frame.replace(image) else { return cx.notify() }; // lint-allow(global-notify): the first frame changes the stage's layout and the watch state shown around it
                 cx.drop_image(old, None);
-                return self.redraw_video(cx);
+                return self.redraw_video(voice::VideoSource::GoLive, &user_id, cx);
             }
             voice::VoiceEvent::StreamFrame { user_id, source: voice::VideoSource::Camera } => {
                 let Some(frame) = call.session.take_frame(&user_id, voice::VideoSource::Camera) else { return };
                 call.issues.remove(&(format!("camera:{user_id}"), voice::issues::RECEIVER_READY_TIMEOUT));
                 let Some(image) = render_image(frame) else { return };
-                let Some(old) = call.cameras.insert(user_id, image) else { return cx.notify() }; // lint-allow(global-notify): a first camera frame changes the stage's layout and the participant list's camera marks
+                let Some(old) = call.cameras.insert(user_id.clone(), image) else { return cx.notify() }; // lint-allow(global-notify): a first camera frame changes the stage's layout and the participant list's camera marks
                 cx.drop_image(old, None);
-                return self.redraw_video(cx);
+                return self.redraw_video(voice::VideoSource::Camera, &user_id, cx);
             }
             voice::VoiceEvent::Issue { user_id, code, active } => {
                 match active {
@@ -431,6 +432,7 @@ impl Waffle {
         if let Some(channel) = self.live_call_channel() {
             call.session.set_voice_bitrate(channel.props.bitrate);
         }
+        self.sync_unseen_streams();
         call.session.keep_display_awake(call.camera_on || !call.cameras.is_empty() || !call.watching.is_empty() || call.sharing.is_some());
     }
     // Our Go Live's key, as Discord builds it.
@@ -491,14 +493,15 @@ impl Waffle {
     // Discord's media sink wants: other people's cameras that are on and not disabled set the quality,
     // the focused one gets full quality, a disabled one none.
     // Discord also stops a camera that has been off screen a while (the three seen last excepted), and every
-    // camera once the window has been hidden a while.
+    // camera once the window has been hidden a while; not one that a popped-out window still shows.
     fn sync_video_wants(&mut self) {
         let Some(call) = &self.call else { return };
         let me = self.me.as_ref().map(|m| m.id.clone());
         let on: Vec<String> = self.participants().into_iter().filter(|p| p.camera && Some(&p.user_id) != me.as_ref() && !self.prefs.hidden_video.contains(&p.user_id)).map(|p| p.user_id).collect();
         let focused = self.call_focus.as_deref().and_then(|key| key.strip_prefix("user:")).map(str::to_owned);
         // The call view shows every camera; elsewhere only the PiP's, which is the focused one or the first.
-        let on_screen = |id: &String| self.call_view || focused.as_ref().or(on.first()) == Some(id);
+        let popped_out: Vec<String> = on.iter().filter(|id| self.popped_out(&format!("user:{id}"))).cloned().collect();
+        let on_screen = |id: &String| self.call_view || popped_out.contains(id) || focused.as_ref().or(on.first()) == Some(id);
         let now = Instant::now();
         self.camera_seen.retain(|id, _| on.contains(id));
         for id in on.iter().filter(|id| on_screen(id)) {
@@ -511,9 +514,22 @@ impl Waffle {
         let mut disabled = self.prefs.hidden_video.clone();
         disabled.extend(off.into_iter().skip(KEEP_OFFSCREEN).filter(|(_, seen)| seen.elapsed() >= cut_off).map(|(id, _)| id.clone()));
         if hidden {
-            disabled.extend(on.iter().cloned());
+            disabled.extend(on.iter().filter(|id| !popped_out.contains(id)).cloned());
         }
         call.session.set_video_wants(voice::VideoWants { cameras: on.len(), focused, disabled });
+    }
+    // Whether a window of its own shows a tile: the popped-out stage, or that picture popped out alone.
+    fn popped_out(&self, tile: &str) -> bool {
+        self.stage_ui.popout.is_some() || self.stage_ui.feed_popouts.iter().any(|(key, _)| key == tile)
+    }
+    // While the window is hidden, streams with no popped-out window are decoded but not drawn. One still waiting
+    // for its first picture isn't among them: that picture is what says it works.
+    pub(crate) fn sync_unseen_streams(&self) {
+        let Some(call) = &self.call else { return };
+        let hidden = self.window_hidden_since.is_some();
+        let playing = call.watching.iter().filter(|w| hidden && w.state == WatchState::Active && w.frame.is_some());
+        let unseen = playing.filter(|w| !self.popped_out(&format!("stream:{}", w.streamer_id)));
+        call.session.set_unseen_streams(unseen.map(|w| w.streamer_id.clone()).collect());
     }
     pub(crate) fn watch_stream(&mut self, streamer_id: String, cx: &mut Context<Self>) {
         let mine = self.me.as_ref().is_some_and(|m| m.id == streamer_id);

@@ -15,7 +15,7 @@ use interceptor::{Attributes, RTPWriter};
 use rtp::packet::Packet;
 
 // libwebrtc's kDefaultPaceMultiplier and kMaxExpectedQueueLength.
-const PACING_FACTOR: f64 = 2.5;
+pub(super) const PACING_FACTOR: f64 = 2.5;
 const LONGEST_QUEUE: Duration = Duration::from_secs(2);
 // Bursts shorter than this go out unpaced.
 const PACING_SLACK: Duration = Duration::from_millis(5);
@@ -60,6 +60,11 @@ impl Pacer {
     // How far behind real time the queued packets are.
     pub(super) fn backlog(&self) -> Duration {
         self.queue.time(self.queue.bytes.load(Ordering::Relaxed))
+    }
+
+    // How long `bytes` more take to go out.
+    pub(super) fn takes(&self, bytes: usize) -> Duration {
+        self.queue.time(bytes)
     }
 
     // `bytes` is the packet's size on the wire.

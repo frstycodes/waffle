@@ -31,6 +31,8 @@ pub(crate) struct ModifyAttachment {
     target: Target,
     kind: FileKind,
     spoiler: bool,
+    // A Waffle P2P file, which carries neither alt text nor a spoiler.
+    name_only: bool,
 }
 
 enum Target {
@@ -44,7 +46,7 @@ impl Waffle {
     pub(crate) fn open_modify_pending(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(file) = self.pending_files.get(index).cloned() else { return };
         self.fill_modify_inputs(&file.name, file.description.as_deref(), false, window, cx);
-        self.modify_attachment = Some(ModifyAttachment { target: Target::Pending(file.path.clone()), kind: file.kind(), spoiler: file.spoiler });
+        self.modify_attachment = Some(ModifyAttachment { target: Target::Pending(file.path.clone()), kind: file.kind(), spoiler: file.spoiler, name_only: file.fit == crate::attachments::Fit::P2p });
         cx.notify(); // lint-allow(global-notify): the attachment dialog is drawn by the root's overlays, over every column
     }
 
@@ -56,7 +58,7 @@ impl Waffle {
         };
         let spoiler = item.spoiler;
         self.fill_modify_inputs(&file_name(&item.url), item.description.as_deref(), true, window, cx);
-        self.modify_attachment = Some(ModifyAttachment { target: Target::Sent { message: Box::new(message), index }, kind, spoiler });
+        self.modify_attachment = Some(ModifyAttachment { target: Target::Sent { message: Box::new(message), index }, kind, spoiler, name_only: false });
         cx.notify(); // lint-allow(global-notify): the attachment dialog is drawn by the root's overlays, over every column
     }
 
@@ -153,7 +155,7 @@ impl Waffle {
             .child(ui::Button::close("modify-attachment-close").on_click(cx.listener(|this, _, _, cx| this.close_modify_attachment(cx))));
         let name_focus = gpui_kit::Focusable::focus_handle(self.dialog_input.read(cx), cx);
         let name = ui::Input::new("modify-attachment-name", Input::new(&self.dialog_input).appearance(false).disabled(sent), &name_focus).disabled(sent);
-        let description = form.kind.describable().then(|| {
+        let description = (form.kind.describable() && !form.name_only).then(|| {
             let focus = gpui_kit::Focusable::focus_handle(self.alt_input.read(cx), cx);
             ui::Field::new("Description (Alt Text)", cx).child(ui::Textarea::new("modify-attachment-alt", Textarea::new(&self.alt_input).appearance(false).px_0().text_size(ui::TEXT_SM), &focus))
         });
@@ -188,7 +190,7 @@ impl Waffle {
             .child(self.modify_preview(form, cx))
             .child(ui::Field::new("Filename", cx).child(name))
             .children(description)
-            .child(spoiler)
+            .when(!form.name_only, |body| body.child(spoiler))
             .child(actions);
         let backdrop = div().id("modify-attachment-backdrop").absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.close_modify_attachment(cx)));
         Some(ui::Dialog::modal(backdrop, ui::Dialog::new("modify-attachment", ui::DIALOG_SM, body, window, cx), cx))

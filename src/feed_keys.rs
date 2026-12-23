@@ -223,7 +223,10 @@ mod tests {
         assert!(MessageAction::Thread.allowed(&sent, &moderator));
         assert!(!MessageAction::CopyId.allowed(&sent, &theirs_in_server));
         assert!(MessageAction::CopyId.allowed(&sent, &Facts { developer: true, ..Default::default() }));
-        assert!(MessageAction::Reply.allowed(&sent, &theirs_in_server));
+        assert!(!MessageAction::Reply.allowed(&sent, &theirs_in_server), "a channel you can't write in");
+        assert!(MessageAction::Reply.allowed(&sent, &Facts { send: true, ..Default::default() }));
+        assert!(!MessageAction::React.allowed(&sent, &theirs_in_server));
+        assert!(MessageAction::React.allowed(&sent, &Facts { react: true, ..Default::default() }));
         assert!(MessageAction::Forward.allowed(&sent, &theirs_in_server));
 
         let empty = Message { state: SendState::Sent, ..Default::default() };

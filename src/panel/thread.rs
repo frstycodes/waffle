@@ -28,7 +28,7 @@ pub(crate) struct ThreadPane {
 impl Waffle {
     // A thread's card, its row in the threads list or its name in a notice: the thread beside its channel.
     pub(crate) fn open_thread_panel(&mut self, thread: Channel, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.feeds.get(&thread.id).is_some_and(|f| f.loaded) {
+        if !self.feeds.get(&thread.id).is_some_and(|f| f.loaded && f.gap_after.is_none()) {
             self.fetch_latest(&thread.id, cx);
         }
         let list = ListState::new(0, ListAlignment::Bottom, px(OVERDRAW));

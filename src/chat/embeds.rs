@@ -61,9 +61,10 @@ pub(super) fn embed_card(embed: &Embed, row: Option<&Message>, poll_message: Opt
     // A link preview's address is in its message; a bot's or webhook's embed names one the reader never saw.
     let open = |url: String| {
         let this = ctx.this.clone();
-        let shown = row.is_some_and(|m| crate::link_preview::shows_destination(&m.content, &url));
+        let written = row.map(|m| m.content.clone()).unwrap_or_default();
         move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
             cx.stop_propagation();
+            let shown = crate::link_preview::shows_destination(&written, &url);
             this.update(cx, |this, cx| this.follow_link(url.clone(), shown, window, cx)).ok();
         }
     };

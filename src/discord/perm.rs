@@ -10,6 +10,7 @@ pub const MOVE_MEMBERS: u64 = 1 << 24;
 pub const REQUEST_TO_SPEAK: u64 = 1 << 32;
 // Discord's client calls you a stage moderator only with all three.
 pub const STAGE_MODERATOR: u64 = MANAGE_CHANNELS | MUTE_MEMBERS | MOVE_MEMBERS;
+pub const ADD_REACTIONS: u64 = 1 << 6;
 pub const SEND_MESSAGES: u64 = 1 << 11;
 pub const SEND_MESSAGES_IN_THREADS: u64 = 1 << 38;
 pub const BYPASS_SLOWMODE: u64 = 1 << 52;

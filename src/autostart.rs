@@ -44,6 +44,12 @@ pub fn apply(open_at_login: bool, start_minimized: bool) {
     });
 }
 
+/// Removes every trace of the login item, on uninstall.
+#[cfg(target_os = "windows")]
+pub fn forget() {
+    platform::forget();
+}
+
 #[cfg(any(target_os = "macos", test))]
 fn plist(exe: &str, start_minimized: bool) -> String {
     let escaped = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
@@ -109,6 +115,8 @@ mod platform {
 
 #[cfg(target_os = "windows")]
 mod platform {
+    use std::os::windows::process::CommandExt;
+
     use windows::{
         Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_ANY, RegGetValueW},
         core::{PCWSTR, w},
@@ -118,13 +126,29 @@ mod platform {
     // Task Manager › Startup's switch for each Run value.
     const APPROVED: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
-    pub(super) fn apply(open_at_login: bool, exe: &str, start_minimized: bool) {
+    // Keeps reg's console from flashing up.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    fn reg() -> std::process::Command {
         let mut reg = std::process::Command::new("reg");
+        reg.creation_flags(CREATE_NO_WINDOW);
+        reg
+    }
+
+    // On uninstall: the Run value and Task Manager's switch for it.
+    pub(super) fn forget() {
+        for key in [KEY, APPROVED] {
+            let _ = reg().args(["delete", key, "/v", "Waffle", "/f"]).output();
+        }
+    }
+
+    pub(super) fn apply(open_at_login: bool, exe: &str, start_minimized: bool) {
+        let mut reg = reg();
         if open_at_login {
             let command = if start_minimized { format!("\"{exe}\" {}", super::MINIMIZED_ARG) } else { format!("\"{exe}\"") };
             reg.args(["add", KEY, "/v", "Waffle", "/t", "REG_SZ", "/d", &command, "/f"]);
             // Turned on here after Task Manager turned it off: clear that, or the Run value stays skipped.
-            let _ = std::process::Command::new("reg").args(["delete", APPROVED, "/v", "Waffle", "/f"]).output();
+            let _ = self::reg().args(["delete", APPROVED, "/v", "Waffle", "/f"]).output();
         } else {
             reg.args(["delete", KEY, "/v", "Waffle", "/f"]);
         }

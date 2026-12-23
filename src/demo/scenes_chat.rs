@@ -8,7 +8,9 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
             waffle.open_join_runs.extend(first);
         }
         // An account big enough that the rail, the channel list and the member list all scroll.
-        "busy" => {
+        // `-scrolled`: partway down the channel list, `-end` at its foot.
+        "busy" | "busy-scrolled" | "busy-end" => {
+            let scrolled = scene != "busy";
             let servers: Vec<Guild> = (1..=24u8).map(|n| {
                 let mut guild = waffle.guilds[0].clone();
                 guild.id = format!("busy-{n}");
@@ -18,7 +20,25 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
             waffle.guilds.extend(servers);
             if let Some(guild) = waffle.guilds.iter_mut().find(|g| g.id == "1") {
                 guild.channels.extend((1..=30).map(|n| channel(&format!("busy-{n}"), &format!("channel-{n}"), ChannelKind::Text, Some("c0"))));
+                for c in 1..=12 {
+                    let category = format!("busy-c{c}");
+                    guild.channels.push(channel(&category, &format!("Category {c}"), ChannelKind::Category, None));
+                    guild.channels.extend((1..=30).map(|n| {
+                        let kind = if n > 25 { ChannelKind::Voice } else { ChannelKind::Text };
+                        channel(&format!("{category}-{n}"), &format!("room-{c}-{n}"), kind, Some(category.as_str()))
+                    }));
+                }
             }
+            // After the first layout: before it there is nothing to scroll, and the offset clamps to 0.
+            let down = if scene == "busy-end" { 99_999. } else { 4_000. };
+            let list = waffle.channels_scroll.clone();
+            let app = cx.weak_entity();
+            window.on_next_frame(move |_, cx| {
+                if scrolled {
+                    list.set_offset(demo_at(0., -down));
+                    app.update(cx, |waffle, cx| waffle.redraw(crate::part::Column::Nav, cx)).ok();
+                }
+            });
             let mut items = members();
             items.extend((0..80).map(|n| {
                 let user = user(&(30_000_000 + n).to_string(), &format!("member {n}"));

@@ -57,6 +57,8 @@ mod yuv;
 mod video_mf;
 #[cfg(target_os = "macos")]
 mod video_vt;
+#[cfg(target_os = "macos")]
+mod video_vtd;
 #[cfg(target_os = "windows")]
 mod gpu_frames;
 
@@ -517,6 +519,9 @@ struct Shared {
     // reorder buffer, the decode queue) would otherwise land after the UI dropped the tile's picture
     // and freeze it there; one per person who turned theirs off, removed when it comes back on.
     cameras_off: Mutex<std::collections::HashSet<String>>,
+    // The streams we watch that no window shows right now: decoded, so they can be shown again at once, but
+    // not turned into pictures.
+    unseen_streams: Mutex<std::collections::HashSet<String>>,
 }
 
 // A volume slider's value (0..=2) as the gain it plays at, on Discord's loudness curve (see `audio`).
@@ -650,6 +655,10 @@ impl Shared {
         frames.remove(&(user_id.to_owned(), VideoSource::Camera));
     }
 
+    fn stream_unseen(&self, streamer_id: &str) -> bool {
+        self.unseen_streams.lock().is_ok_and(|unseen| unseen.contains(streamer_id))
+    }
+
     fn publish_frame(&self, user_id: &str, source: VideoSource, frame: Arc<VideoFrame>) {
         let Ok(mut frames) = self.frames.lock() else { return };
         if source == VideoSource::Camera && self.cameras_off.lock().is_ok_and(|off| off.contains(user_id)) {
@@ -708,6 +717,7 @@ pub fn join(
         taken_elsewhere: AtomicBool::new(false),
         frames: Mutex::default(),
         cameras_off: Mutex::default(),
+        unseen_streams: Mutex::default(),
     });
     if ATTENUATION_SUPPORTED {
         let weak = Arc::downgrade(&shared);
@@ -743,6 +753,13 @@ impl VoiceSession {
     pub fn set_stream_region(&self, region: Option<String>) {
         if let Ok(mut current) = self.shared.stream_region.lock() {
             *current = region;
+        }
+    }
+
+    // The streams no window shows now: decoded still, but not turned into pictures.
+    pub fn set_unseen_streams(&self, streamers: std::collections::HashSet<String>) {
+        if let Ok(mut unseen) = self.shared.unseen_streams.lock() {
+            *unseen = streamers;
         }
     }
 
@@ -1054,6 +1071,7 @@ mod tests {
             taken_elsewhere: AtomicBool::new(false),
             frames: Mutex::default(),
             cameras_off: Mutex::default(),
+            unseen_streams: Mutex::default(),
         };
         (shared, rx)
     }

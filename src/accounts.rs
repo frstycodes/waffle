@@ -108,6 +108,9 @@ impl Waffle {
         if self.demo_guard(cx) {
             return;
         }
+        if let Some(token) = auth::stored_token(&id) {
+            crate::discord::log_out(&token);
+        }
         auth::forget_token(&id);
         forget_caches(&id);
         let next = remove(&mut self.prefs.accounts, &id);

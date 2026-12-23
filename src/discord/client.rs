@@ -9,7 +9,11 @@ pub struct Client {
     // Read acks waiting on their channel's timer (pacing.rs), newest message per channel.
     pub(super) acks: std::sync::Arc<std::sync::Mutex<HashMap<String, String>>>,
     pub(super) subscriptions: pacing::SharedSubscriptions,
+    pub(super) turns: pacing::SendTurns,
 }
+
+// The most read states Discord takes in one ack-bulk (docs.discord.food, Bulk Acknowledge).
+const ACK_BULK_MAX: usize = 100;
 
 // One runtime for the gateway, REST and QR sign-in; GPUI awaits its results on its own executor.
 pub fn runtime() -> &'static Runtime {
@@ -21,10 +25,22 @@ pub fn connect(token: String) -> (Client, mpsc::UnboundedReceiver<Event>) {
     let (commands, command_rx) = mpsc::unbounded();
     let (voice, voice_out) = crate::voice::GatewayHandle::new();
     let subscriptions = pacing::SharedSubscriptions::default();
-    let client = Client { token: token.clone(), commands, voice: voice.clone(), acks: Default::default(), subscriptions: subscriptions.clone() };
+    let client = Client { token: token.clone(), commands, voice: voice.clone(), acks: Default::default(), subscriptions: subscriptions.clone(), turns: Default::default() };
     let (tx, rx) = mpsc::unbounded();
     runtime().spawn(run_gateway(token, tx, Outbound { commands: command_rx, voice, voice_out, subscriptions }));
     (client, rx)
+}
+
+// Ends the sign-in on Discord's side, so its token stops working wherever a copy is left. Runs on its own:
+// signing out doesn't wait for it, or fail with it.
+pub fn log_out(token: &str) {
+    let body = json!({ "provider": null, "token": null, "voip_provider": null, "voip_token": null });
+    let request = transport::request(crate::discord::Method::POST, format!("{API}/auth/logout")).header("Authorization", token).header(transport::header::REFERER, "https://discord.com/channels/@me").json(&body);
+    runtime().spawn(async move {
+        if let Err(error) = send(request).await {
+            eprintln!("sign out: Discord kept the session: {error}");
+        }
+    });
 }
 
 impl Client {
@@ -125,6 +141,7 @@ impl Client {
 
     /// `ping_author`: whether a reply mentions the person replied to (Discord's "@ ON / OFF").
     pub async fn send_message(&self, channel_id: &str, content: &str, nonce: &str, reply_to: Option<&str>, ping_author: bool, options: SendOptions) -> Result<Message, String> {
+        let _turn = self.turns.take(channel_id).await;
         let mut body = message_body(content, nonce, reply_to, ping_author, &[]);
         options.apply(&mut body);
         let req = self.request(crate::discord::Method::POST, &format!("/channels/{channel_id}/messages")).json(&body);
@@ -387,14 +404,18 @@ impl Client {
         let _ = self.run(self.request(crate::discord::Method::POST, &format!("/channels/{channel_id}/typing"))).await;
     }
 
-    pub async fn ack(&self, channel_id: &str, message_id: &str) {
+    pub async fn ack(&self, channel_id: &str, message_id: &str) -> Result<(), String> {
         let req = self.request(crate::discord::Method::POST, &format!("/channels/{channel_id}/messages/{message_id}/ack")).json(&json!({ "token": null }));
-        let _ = self.run(req).await;
+        self.run(req).await.map(|_| ())
     }
 
     /// Discord's Mark Unread: acks `ack_id`, just before the message marked, with the mentions after it.
     /// The gateway echoes it to every device as a manual MESSAGE_ACK.
     pub async fn ack_manual(&self, channel_id: &str, ack_id: u64, mention_count: u32) {
+        // A read ack still waiting to go would undo it.
+        if let Ok(mut acks) = self.acks.lock() {
+            acks.remove(channel_id);
+        }
         let req = self.request(crate::discord::Method::POST, &format!("/channels/{channel_id}/messages/{ack_id}/ack")).json(&json!({ "manual": true, "mention_count": mention_count }));
         let _ = self.run(req).await;
     }
@@ -680,9 +701,11 @@ impl Client {
     }
 
     pub async fn ack_bulk(&self, reads: Vec<(String, u64)>) {
-        let read_states: Vec<Value> = reads.into_iter().map(|(channel, message)| json!({ "channel_id": channel, "message_id": message.to_string(), "read_state_type": 0 })).collect();
-        let req = self.request(crate::discord::Method::POST, "/read-states/ack-bulk").json(&json!({ "read_states": read_states }));
-        let _ = self.run(req).await;
+        for reads in reads.chunks(ACK_BULK_MAX) {
+            let read_states: Vec<Value> = reads.iter().map(|(channel, message)| json!({ "channel_id": channel, "message_id": message.to_string(), "read_state_type": 0 })).collect();
+            let req = self.request(crate::discord::Method::POST, "/read-states/ack-bulk").json(&json!({ "read_states": read_states }));
+            let _ = self.run(req).await;
+        }
     }
 
     /// `scope` is `guilds/{id}` or, for a DM, `channels/{id}`. `params` are Discord's search filters, the

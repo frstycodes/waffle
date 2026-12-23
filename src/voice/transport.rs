@@ -573,6 +573,7 @@ async fn connection(
                     }
                 };
                 acked = true;
+                expedited = None;
                 continue;
             }
         };

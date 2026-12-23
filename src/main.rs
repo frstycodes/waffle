@@ -287,6 +287,8 @@ struct Feed {
     has_more: bool,
     loading_older: bool,
     error: Option<SharedString>,
+    // The newest message before a drop nothing was replayed after: whatever followed isn't in `messages`.
+    gap_after: Option<u64>,
 }
 
 enum RightPanel {

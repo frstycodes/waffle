@@ -1,6 +1,7 @@
 # Push a `v*` tag matching Cargo.toml's version (or let nightly-release.yml call this with `tag`) to build and publish a release: installers (.dmg,
 # setup .exe) for people, plus the zipped .app and zipped Waffle.exe the updater swaps in. Asset names
-# must match `asset_name` in src/updater.rs; each asset gets a `<name>.sha256` the updater verifies.
+# must match `asset_name` in src/updater.rs; each asset gets a `<name>.sha256` the updater verifies, and each zip a
+# `<name>.minisig` once packaging/update-key.pub holds a key.
 # Pushes to main run the same builds and packaging without publishing, which keeps every target
 # building and fills the shared cache.
 name: Build and release
@@ -14,6 +15,9 @@ on:
       tag:
         required: true
         type: string
+    secrets:
+      UPDATE_SIGNING_KEY:
+        required: false
 
 permissions:
   contents: write
@@ -28,7 +32,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.tag, 'v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.tag || github.ref }}
       - name: Tag matches Cargo.toml
@@ -62,7 +66,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.tag || github.ref }}
       # The macOS image is nearly full: two release builds plus their .dmgs ran out of space. Waffle needs
@@ -81,7 +85,7 @@ jobs:
       # One cache per target for all of CI: a run can restore caches saved on its own ref or on main,
       # never another tag's, so only main saves and every other ref (tags, branches) reads it.
       # Any new workflow should use the same shared-key and save-if, and build the release profile.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: waffle-${{ matrix.cache }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -90,7 +94,7 @@ jobs:
       # Binaries and proc-macros still compile every time: sccache only caches libraries.
       # v0.21.0 is the first release that spawns rustc through a response file on Windows (mozilla/sccache#3026);
       # older ones pass gpui-base's ~36k-character command line to Windows' 32,767 limit (os error 206).
-      - uses: mozilla-actions/sccache-action@v0.0.11
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
         with:
           version: v0.21.0
       - run: echo "VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_ENV"
@@ -172,9 +176,44 @@ jobs:
             gh release upload "$TAG" "$file" "$file.sha256" --clobber
           done
 
-  # Only once every target uploaded; a failed build leaves the release a draft and `latest` where it was.
-  publish:
+  # Signs what the updater downloads, in a job of its own so no build step or third-party action sees the key. Once
+  # the app carries the public key it refuses an unsigned update, so a release that can't be signed stays a draft.
+  sign:
     needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.tag, 'v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Sign the updater's zips
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if ! grep -q '[^[:space:]]' packaging/update-key.pub; then
+            echo "::notice::packaging/update-key.pub is blank, so updates go out unsigned (README, How to release)"
+            exit 0
+          fi
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::error::packaging/update-key.pub holds a key but the UPDATE_SIGNING_KEY secret is missing"
+            exit 1
+          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq minisign
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key"
+          for name in waffle-macos-aarch64.zip waffle-macos-x86_64.zip waffle-windows-x86_64.zip; do
+            gh release download "$TAG" --pattern "$name" --pattern "$name.sha256"
+            sha256sum --check "$name.sha256"
+            # The app checks this comment word for word (src/updater/signature.rs).
+            minisign -S -s "$key" -m "$name" -t "waffle ${TAG#v} $name"
+            minisign -V -p packaging/update-key.pub -m "$name"
+            gh release upload "$TAG" "$name.minisig" --clobber
+          done
+
+  # Only once every target uploaded and signed; a failed build leaves the release a draft and `latest` where it was.
+  publish:
+    needs: sign
     if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.tag, 'v')
     runs-on: ubuntu-latest
     steps:

@@ -290,12 +290,12 @@ impl Waffle {
         let key = format!("folder-{}", folder.id);
         let motion = FolderMotion::frame(&key, open, window, cx);
         let tint: Hsla = folder.color.map(palette::data_color).unwrap_or(palette::faint(cx));
-        let (unread, mentions) = guilds.iter().map(|g| self.guild_badge(g)).fold((false, 0), |(u, m), (gu, gm)| (u || gu, m + gm));
+        let marks: Vec<(bool, u32)> = guilds.iter().map(|g| self.guild_badge(g)).collect();
+        let (unread, mentions) = marks.iter().fold((false, 0), |(u, m), &(gu, gm)| (u || gu, m + gm));
         let has_selected = guilds.iter().any(|g| self.rail_selected(Some(&g.id)));
         let name: SharedString = folder.name.clone().unwrap_or_else(|| guilds.iter().map(|g| g.name.as_str()).take(3).collect::<Vec<_>>().join(", ")).into();
         let minis: Vec<Mini> = guilds.iter().map(|g| mini(g)).collect();
-        let badges: Vec<Badge> = guilds.iter().map(|g| {
-            let (unread, mentions) = self.guild_badge(g);
+        let badges: Vec<Badge> = guilds.iter().zip(marks).map(|(g, (unread, mentions))| {
             Badge { pill: pill_height(self.rail_selected(Some(&g.id)), false, unread), mentions }
         }).collect();
         // The height the servers' pills split from and merge back into: the head's own, hover included.

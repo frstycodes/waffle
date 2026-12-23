@@ -13,10 +13,10 @@ jobs:
   live-table:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # Debug profile: `cargo test --release` doesn't compile (updater.rs's tests use a debug-only helper), so
       # the release builds' cache doesn't apply; sccache still carries compiles from week to week.
-      - uses: mozilla-actions/sccache-action@v0.0.11
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - run: cargo test --locked --bin waffle name_fonts::tests::live_build_yields_the_font_table -- --ignored --nocapture
         env:
           SCCACHE_GHA_ENABLED: "true"

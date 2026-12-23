@@ -83,6 +83,10 @@ impl Waffle {
         let Some(me) = &self.me else { return Notify::None };
         // @silent: no sound and no desktop notification; it still counts as a mention.
         let quiet = self.my_status == Status::Dnd || self.account_settings.quiet_mode;
+        // A stranger's message request waits in Message Requests without a sound, as in Discord.
+        if self.dm_requests.iter().any(|d| d.id == message.channel_id) {
+            return Notify::None;
+        }
         if message.author.id == me.id || focused_here || quiet || message.silent() || self.hidden_author(&message.author.id).is_some() {
             return Notify::None;
         }
@@ -171,6 +175,12 @@ impl Waffle {
         platform::install();
         cx.spawn_in(window, async move |this, cx| {
             while let Some(link) = clicks.next().await {
+                // Activating doesn't show a window that was closed to the tray. Outside the update below, since
+                // showing it sends the window messages that gpui handles at once.
+                #[cfg(target_os = "windows")]
+                if let Ok(Some(hwnd)) = cx.update(|window, _| crate::tray::hwnd(window)) {
+                    crate::tray::show(hwnd);
+                }
                 let opened = this.update_in(cx, |this, window, cx| {
                     cx.activate(true);
                     window.activate_window();

@@ -1,7 +1,12 @@
 // Windows: closing the window keeps Waffle running in the notification area, like Discord. The
 // tray icon brings the window back (click or double-click); its menu offers Discord's items: Open, Mute,
 // Deafen, Open Voice & Video Settings and Quit. Calls, Go Live and notifications carry on while the window is hidden.
-use std::{cell::RefCell, sync::OnceLock, time::Duration};
+use std::{
+    cell::RefCell,
+    path::Path,
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
 
 use gpui_kit::{App, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -11,8 +16,8 @@ use tray_icon::{
 };
 use windows::{
     Win32::{
-        Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, WAIT_OBJECT_0},
-        System::Threading::{CreateEventW, SetEvent, WaitForSingleObject},
+        Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, WAIT_OBJECT_0},
+        System::Threading::{CreateEventW, EVENT_MODIFY_STATE, OpenEventW, SetEvent, WaitForSingleObject},
         UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow, IsIconic, IsWindowVisible, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow},
     },
     core::HSTRING,
@@ -24,6 +29,10 @@ const POLL: Duration = Duration::from_millis(120);
 
 // The running Waffle's activation event, as a raw handle (HANDLE isn't Sync).
 static ACTIVATE: OnceLock<usize> = OnceLock::new();
+// Set by Setup, before it replaces or removes this copy.
+static QUIT: OnceLock<usize> = OnceLock::new();
+// How long Setup waits for the running Waffle to quit.
+const QUIT_WAIT: Duration = Duration::from_secs(5);
 
 thread_local! {
     // The tray icon lives as long as the app; it must stay on the UI thread that created it.
@@ -120,13 +129,15 @@ pub fn install(window: &mut Window, cx: &mut App) {
 // the installed one. Returns false when another Waffle took the hand-off. The event dies with the
 // process, and gpui's restart relaunches only after exit, so a restart is never turned away.
 pub fn claim_single_instance() -> bool {
-    let exe = std::env::current_exe().map(|p| p.to_string_lossy().to_lowercase().replace('\\', "/")).unwrap_or_default();
-    let name = HSTRING::from(format!("Local\\Waffle.Activate.{exe}"));
+    let exe = std::env::current_exe().unwrap_or_default();
     // SAFETY: plain Win32 calls; the handle is kept for the life of the process.
     unsafe {
-        let Ok(event) = CreateEventW(None, false, false, &name) else { return true };
+        let Ok(event) = CreateEventW(None, false, false, &event_name("Activate", &exe)) else { return true };
         if GetLastError() != ERROR_ALREADY_EXISTS {
             ACTIVATE.get_or_init(|| event.0 as usize);
+            if let Ok(quit) = CreateEventW(None, false, false, &event_name("Quit", &exe)) {
+                QUIT.get_or_init(|| quit.0 as usize);
+            }
             return true;
         }
         // The running Waffle may only take the foreground if the launching process allows it.
@@ -134,6 +145,37 @@ pub fn claim_single_instance() -> bool {
         let _ = SetEvent(event);
     }
     false
+}
+
+fn event_name(what: &str, exe: &Path) -> HSTRING {
+    HSTRING::from(format!("Local\\Waffle.{what}.{}", exe.to_string_lossy().to_lowercase().replace('\\', "/")))
+}
+
+// Asks the Waffle running from `exe` to quit and waits for it. False if it is still running, as a version
+// from before it could be asked always is.
+pub(crate) fn quit_running(exe: &Path) -> bool {
+    let open = |what| {
+        // SAFETY: opens an existing event by name; each handle is closed below, or it would keep the event alive.
+        unsafe { OpenEventW(EVENT_MODIFY_STATE, false, &event_name(what, exe)) }.ok()
+    };
+    let running = || open("Activate").is_some_and(|event| unsafe { CloseHandle(event) }.is_ok());
+    if !running() {
+        return true;
+    }
+    let Some(quit) = open("Quit") else { return false };
+    // SAFETY: the handle opened above, closed once.
+    unsafe {
+        let _ = SetEvent(quit);
+        let _ = CloseHandle(quit);
+    }
+    let asked = Instant::now();
+    while running() {
+        if asked.elapsed() > QUIT_WAIT {
+            return false;
+        }
+        std::thread::sleep(POLL);
+    }
+    true
 }
 
 fn watch_activation(hwnd: HWND, cx: &mut App) {
@@ -144,6 +186,11 @@ fn watch_activation(hwnd: HWND, cx: &mut App) {
         let mut loaded = false;
         loop {
             cx.background_executor().timer(POLL).await;
+            // SAFETY: the event handle stays open for the life of the process.
+            if QUIT.get().is_some_and(|&quit| unsafe { WaitForSingleObject(HANDLE(quit as *mut _), 0) } == WAIT_OBJECT_0) {
+                cx.update(|cx| cx.quit());
+                return;
+            }
             // SAFETY: our own window, and the event handle stays open for the life of the process.
             unsafe {
                 loaded |= IsWindowVisible(hwnd).as_bool();
@@ -177,7 +224,7 @@ fn open_voice_settings(handle: gpui_kit::AnyWindowHandle, cx: &mut App) {
         .ok();
 }
 
-fn show(hwnd: HWND) {
+pub(crate) fn show(hwnd: HWND) {
     // SAFETY: plain Win32 calls on our own top-level window.
     unsafe {
         let _ = ShowWindow(hwnd, if IsIconic(hwnd).as_bool() { SW_RESTORE } else { SW_SHOW });
@@ -185,7 +232,7 @@ fn show(hwnd: HWND) {
     }
 }
 
-fn hwnd(window: &Window) -> Option<HWND> {
+pub(crate) fn hwnd(window: &Window) -> Option<HWND> {
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Win32(handle) => Some(HWND(handle.hwnd.get() as *mut std::ffi::c_void)),
         _ => None,

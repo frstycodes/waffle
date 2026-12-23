@@ -98,7 +98,7 @@ impl Waffle {
             colors: Rc::new(messages.iter().filter_map(|m| Some((m.author.id.clone(), self.role_color(m.guild_id.as_ref().or(self.guild_id.as_ref()), &m.author.id, m.roles.as_ref(), dark, cx)?))).collect()),
             mentions_me: Rc::new(messages.iter().filter(|m| self.mentions_me(m, cx)).map(|m| m.id.clone()).collect()),
             hidden_replies: Rc::new(messages.iter().filter_map(|m| m.reply.as_deref()).filter_map(|r| Some((r.id.clone(), self.hidden_author(&r.author.id)?))).collect()),
-            channel_names: Rc::new(guild.into_iter().flat_map(|g| &g.channels).map(|c| (c.id.clone(), c.name.clone())).chain(self.forward_sources(messages)).collect()),
+            channel_names: Rc::new(guild.into_iter().flat_map(|g| g.channels.iter().chain(&g.threads)).map(|c| (c.id.clone(), c.name.clone())).chain(self.forward_sources(messages)).collect()),
             role_names: Rc::new(guild.map(|g| g.roles.iter().map(|r| (r.id.clone(), r.name.clone())).collect()).unwrap_or_default()),
             role_inks: Arc::new(guild.map(|g| g.roles.iter().filter(|r| r.color != 0).map(|r| (r.id.clone(), palette::role_ink(r.color, dark))).collect()).unwrap_or_default()),
             joined: Rc::new(self.guilds.iter().map(|g| g.id.clone()).collect()),

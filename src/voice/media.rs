@@ -67,9 +67,9 @@ const MAX_RESEND_WAIT: Duration = Duration::from_secs(1);
 // The fewest keyframes we send while streaming, however many viewers ask.
 const KEYFRAME_MIN_GAP: Duration = Duration::from_millis(500);
 const RECV_BUFFER: usize = 4 << 20;
-// Frames waiting for a picture's decoder, a second at 30 fps: a dropped frame costs a keyframe, so
-// a slow moment is waited out, not dropped.
-const DECODE_QUEUE: usize = 30;
+// Frames waiting for a picture's decoder, two seconds at 60 fps: a dropped frame costs a keyframe, so
+// a slow moment is waited out, not dropped. They're still encoded, so small.
+const DECODE_QUEUE: usize = 120;
 // The access unit delimiter and filler NAL types. The H.264 payloader drops them, so they are taken
 // out before DAVE encrypts the frame: a viewer must reassemble exactly the bytes that were sealed.
 const UNSENT_NAL_TYPES: [u8; 2] = [9, 12];
@@ -805,12 +805,15 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
         let timestamp = (taken.duration_since(started).as_micros() * VIDEO_CLOCK_HZ / 1_000_000) as u32;
         let Ok(payloads) = payloader.payload(VIDEO_MTU, &Bytes::from(sealed)) else { continue };
         let last_index = payloads.len().saturating_sub(1);
+        let mut frame_bytes = 0;
         for (i, payload) in payloads.into_iter().enumerate() {
             let header = Header { version: 2, marker: i == last_index, payload_type: rtp::H264_PAYLOAD_TYPE, sequence_number: sequence, timestamp, ssrc: link.video_ssrc, ..Default::default() };
             sequence = sequence.wrapping_add(1);
             let bytes = rtp::HEADER_LEN + payload.len();
+            frame_bytes += bytes;
             pacer.send(Packet { header, payload }, bytes);
         }
+        adapt.queued(Instant::now(), pacer.takes(frame_bytes), pacer.backlog());
     }
     clear_send_issues(link, &who, low_code);
 }

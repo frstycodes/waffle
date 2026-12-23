@@ -188,9 +188,11 @@ impl Waffle {
             return self.open_role_popout(None, beside, cx);
         }
         let Some(id) = url.strip_prefix("waffle://channel/") else { return };
-        let channel = self.guild().and_then(|g| g.channels.iter().find(|c| c.id == id).cloned());
-        if let Some(channel) = channel {
+        let Some(guild) = self.guild() else { return };
+        if let Some(channel) = guild.channels.iter().find(|c| c.id == id).cloned() {
             self.open_channel(channel, window, cx);
+        } else if let Some(thread) = guild.threads.iter().find(|t| t.id == id).cloned() {
+            self.open_thread_panel(thread, window, cx);
         }
     }
 
@@ -311,15 +313,18 @@ impl Waffle {
         let hovered = self.hovered_tile.as_deref() == Some(key.as_str());
         let track = track_tile_hover(cx.weak_entity(), key);
         let picture = self.file_previews.get(&file.path).cloned().flatten();
-        let veiled = file.spoiler && file.kind() != crate::attachments::FileKind::Other;
-        let has_alt = file.description.as_deref().is_some_and(|d| !d.is_empty());
+        // Waffle P2P carries neither alt text nor a spoiler, and its card shows no picture to veil.
+        let p2p = file.fit == crate::attachments::Fit::P2p;
+        let spoiler = file.spoiler && !p2p;
+        let veiled = spoiler && file.kind() != crate::attachments::FileKind::Other;
+        let has_alt = !p2p && file.description.as_deref().is_some_and(|d| !d.is_empty());
         let tags = ui::row().items_stretch()
             .absolute()
             .left_1p5()
             .bottom_1p5()
             .gap(px(TAG_GAP))
             .when(has_alt, |t| t.child(media_label("Alt")))
-            .when(file.spoiler, |t| t.child(media_label("Spoiler")));
+            .when(spoiler, |t| t.child(media_label("Spoiler")));
         let well = ui::row()
             .relative()
             .h(px(WELL_HEIGHT))
@@ -353,7 +358,7 @@ impl Waffle {
                 .top_3()
                 .right_3()
                 .on_hover(track_tile_hover(cx.weak_entity(), format!("tray-{i}")))
-                .child(ui::Button::new(SharedString::from(format!("spoiler-file-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(spoiler_glyph).tooltip_text(spoiler_tip).on_click(cx.listener(move |this, _, _, cx| this.toggle_spoiler(i, cx))))
+                .when(!p2p, |bar| bar.child(ui::Button::new(SharedString::from(format!("spoiler-file-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(spoiler_glyph).tooltip_text(spoiler_tip).on_click(cx.listener(move |this, _, _, cx| this.toggle_spoiler(i, cx)))))
                 .children(switch)
                 .when(clippable, |bar| bar.child(ui::Button::new(SharedString::from(format!("clip-file-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Scissors).tooltip_text("Clip Video").on_click(cx.listener(move |this, _, window, cx| this.open_clip(i, window, cx)))))
                 .child(ui::Button::new(SharedString::from(format!("modify-file-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Pen).tooltip_text("Modify Attachment").on_click(cx.listener(move |this, _, window, cx| this.open_modify_pending(i, window, cx))))

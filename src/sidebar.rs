@@ -30,6 +30,7 @@ mod rail;
 mod threads;
 mod tiles;
 mod voice;
+mod windowed;
 pub(crate) use voice::{VoiceMark, voice_mark_for, voice_marks};
 use preview::ServerPreview;
 // What the rest of the app reaches through `crate::sidebar`, and what the parts below share.

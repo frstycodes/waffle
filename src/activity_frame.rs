@@ -40,6 +40,8 @@ pub struct ActivityFrame {
     placed: Option<Bounds<Pixels>>,
     // The app's SDK has shaken hands: it loaded.
     pub connected: bool,
+    // What you've let the app do, from the sign-in it last proved; empty until it has.
+    pub scopes: HashSet<String>,
     // Events the app subscribed to; only those are dispatched to it.
     subscriptions: HashSet<String>,
     #[cfg(target_os = "macos")]
@@ -93,6 +95,7 @@ impl ActivityFrame {
             webview,
             frame_id,
             connected: false,
+            scopes: HashSet::new(),
             shown: false,
             placed: None,
             subscriptions: HashSet::new(),
@@ -159,6 +162,9 @@ impl ActivityFrame {
     }
 
     fn command(&mut self, payload: &Value, cx: &mut Context<Self>) {
+        if !self.connected {
+            return;
+        }
         let cmd = payload["cmd"].as_str().unwrap_or_default().to_owned();
         let nonce = payload["nonce"].clone();
         let evt = payload["evt"].as_str().map(str::to_owned);

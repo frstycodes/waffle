@@ -2,16 +2,15 @@ use crate::{
     AnyElement, AnyImageCache, App, Asset, AssetLogger, Bounds, DefiniteLength, Element, ElementId,
     Entity, GlobalElementId, Hitbox, Image, ImageCache, InspectorElementId, InteractiveElement,
     Interactivity, LayoutId, Length, ObjectFit, Pixels, RenderImage, Resource, SharedString,
-    SharedUri, StyleRefinement, Styled, Task, Window, decode_gif_image, decode_static_image,
-    decode_webp_image, px,
+    SharedUri, StyleRefinement, Styled, Task, Window, decode_animated_frames, decode_gif_image,
+    decode_static_image, decode_webp_image, px,
 };
 use anyhow::Result;
 
 use futures::Future;
 use gpui_util::ResultExt;
-use image::{AnimationDecoder, ImageError, ImageFormat, codecs::png::PngDecoder};
+use image::{ImageError, ImageFormat, codecs::png::PngDecoder};
 use scheduler::Instant;
-use smallvec::SmallVec;
 use std::{
     fs,
     io::{self, Cursor},
@@ -712,23 +711,11 @@ impl Asset for ImageAssetLoader {
                     ImageFormat::WebP => decode_webp_image(&bytes)?,
                     // Waffle: APNG plays like GIF and WebP (Discord's animated avatar decorations are APNG).
                     ImageFormat::Png if PngDecoder::new(Cursor::new(&bytes)).and_then(|d| d.is_apng()).unwrap_or(false) => {
-                        let decoder = PngDecoder::new(Cursor::new(&bytes))?.apng()?;
-                        let mut frames = SmallVec::new();
-                        for frame in decoder.into_frames() {
-                            match frame {
-                                Ok(mut frame) => {
-                                    for pixel in frame.buffer_mut().chunks_exact_mut(4) {
-                                        pixel.swap(0, 2);
-                                    }
-                                    frames.push(frame);
-                                }
-                                Err(err) => log::debug!("Skipping APNG frame in {source:?} due to decode error: {err}"),
-                            }
-                        }
-                        if frames.is_empty() {
-                            decode_static_image(&bytes, format)?
-                        } else {
-                            frames
+                        // Waffle patch: decoded under the same memory cap as GIF and WebP, and image's own limit on one frame.
+                        let decoder = PngDecoder::with_limits(Cursor::new(&bytes), image::Limits::default())?.apng()?;
+                        match decode_animated_frames(decoder, "APNG") {
+                            Ok(frames) => frames,
+                            Err(_) => decode_static_image(&bytes, format)?,
                         }
                     }
                     _ => decode_static_image(&bytes, format)?,

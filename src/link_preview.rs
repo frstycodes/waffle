@@ -2,6 +2,8 @@
 // points at, an invite shows its server's card, and a channel link reads as the channel's chip (in
 // `chat::readable`). A card fetches when its row first renders, which the chat list does only for rows in
 // view, and the last fetch shows at once afterwards (`query.rs`).
+mod guard;
+
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
@@ -60,6 +62,7 @@ pub fn previews() -> Previews {
 pub(crate) fn markdown(id: impl Into<gpui_kit::ElementId>, text: impl Into<SharedString>) -> gpui_kit::component::text::TextView {
     let text: SharedString = text.into();
     let written = text.clone();
+    let text = guard::shallow(&text).map_or(text, SharedString::from);
     gpui_kit::component::text::TextView::markdown(id, text).image_source(discord_image).on_link_click(move |url, _, window, cx| follow(&written, url, window, cx))
 }
 
@@ -90,9 +93,9 @@ pub(crate) fn open_web(url: &str, cx: &mut App) {
 }
 
 // Whether `text` shows the reader where `url` goes: written bare, or as its own label. A link behind
-// other words doesn't, and neither does one the parser rewrote, so both ask before opening.
+// other words doesn't, however it's written, and neither does one the parser rewrote: those ask first.
 pub(crate) fn shows_destination(text: &str, url: &str) -> bool {
-    !url.is_empty() && text.match_indices(url).any(|(at, _)| !(text[..at].ends_with("](") || text[..at].ends_with("](<")))
+    !url.is_empty() && guard::shows(text, url)
 }
 
 pub(crate) fn is_web(url: &str) -> bool {
@@ -108,7 +111,7 @@ fn discord_image(url: &gpui_kit::SharedUri) -> gpui_kit::ImageSource {
     gpui_kit::ImageSource::Custom(std::sync::Arc::new(|_, _| None))
 }
 
-fn is_discord_cdn(url: &str) -> bool {
+pub(crate) fn is_discord_cdn(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("https://") else { return false };
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
     // A host with `@` or `:` in it is userinfo or a port: not one the CDN hands out.
@@ -543,10 +546,16 @@ mod tests {
         assert_eq!(web_host("https://good.example@evil.example/").as_deref(), Some("evil.example"), "the part before @ is not the site");
         assert_eq!(web_host("file:///etc/passwd"), None);
         let evil = "https://evil.example";
-        for text in ["see https://evil.example", "<https://evil.example>", "[https://evil.example](https://evil.example)"] {
+        for text in ["see https://evil.example", "<https://evil.example>", "[https://evil.example](https://evil.example)", "<u><https://evil.example></u>", "it cost $5, https://evil.example $"] {
             assert!(shows_destination(text, evil), "{text}");
         }
-        for text in ["[cute cat](https://evil.example)", "[https://good.example](<https://evil.example>)", "[x](https://evil.example/%41)", ""] {
+        for text in ["[cute cat](https://evil.example)", "[https://good.example](<https://evil.example>)", "[x](https://evil.example/%41)",
+            "[cute cat]( https://evil.example)",
+            "[cute cat][1]\n\n[1]: https://evil.example",
+            "<a href='https://evil.example'>cute cat</a>",
+            "https://evil.example and [cute cat](https://evil.example)",
+            "",
+        ] {
             assert!(!shows_destination(text, evil), "{text}");
         }
         assert!(is_discord_cdn("https://cdn.discordapp.com/emojis/1.webp?size=48"));

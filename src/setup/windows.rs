@@ -14,8 +14,9 @@ use windows::{
             Registry::{HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW},
         },
         UI::Shell::{FOLDERID_Desktop, FOLDERID_Programs, FOLDERID_RoamingAppData, FOLDERID_UserProgramFiles, IShellLinkW, KNOWN_FOLDER_FLAG, SHGetKnownFolderPath, ShellLink},
+        UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MessageBoxW},
     },
-    core::{GUID, HSTRING, Interface, PCWSTR},
+    core::{GUID, HSTRING, Interface, PCWSTR, w},
 };
 
 use super::Progress;
@@ -26,6 +27,8 @@ const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstal
 const COPY_CHUNK: usize = 1 << 20;
 // Keeps cmd's window from flashing up during uninstall.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+const STILL_RUNNING: &str = "Waffle is still running. Quit it from its icon near the clock, then try again.";
 
 // Copies this exe to %LOCALAPPDATA%\Programs\Waffle\Waffle.exe, adds the Start menu entry and the Apps
 // entry, and returns the installed exe. The message on failure is shown to the user as is.
@@ -40,14 +43,24 @@ pub fn install(progress: &Progress) -> Result<PathBuf, String> {
         _ => e.to_string(),
     };
     std::fs::create_dir_all(&dir).map_err(explain)?;
-    // A running Waffle keeps its exe open, but Windows still lets it be renamed; the updater clears the
-    // `.old` copy on Waffle's next start.
-    if target.exists() {
-        let aside = dir.join("Waffle.exe.old");
+    // Left running, the old version would take the launch below for a second start and stay the one in use.
+    if !crate::tray::quit_running(&target) {
+        return Err(STILL_RUNNING.into());
+    }
+    // The updater clears the `.old` copy on Waffle's next start.
+    let aside = dir.join("Waffle.exe.old");
+    let replaces = target.exists();
+    if replaces {
         let _ = std::fs::remove_file(&aside);
         std::fs::rename(&target, &aside).map_err(explain)?;
     }
-    copy(&source, &target, progress).map_err(explain)?;
+    if let Err(e) = copy(&source, &target, progress) {
+        let _ = std::fs::remove_file(&target);
+        if replaces {
+            let _ = std::fs::rename(&aside, &target);
+        }
+        return Err(explain(e));
+    }
     // What Inno Setup left behind; its uninstaller would no longer match this install.
     for leftover in ["unins000.exe", "unins000.dat"] {
         let _ = std::fs::remove_file(dir.join(leftover));
@@ -68,7 +81,7 @@ pub fn launch(exe: &Path) {
     }
 }
 
-// Windows' Apps list runs this (UninstallString). It removes the shortcuts and the Apps entry, then the
+// Windows' Apps list runs this (UninstallString). It removes the shortcuts and registry entries, then the
 // install folder once this process has exited. Your data in %APPDATA% stays, as it did with Inno Setup.
 pub fn uninstall() {
     let Some(dir) = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.to_path_buf())) else { return };
@@ -77,14 +90,23 @@ pub fn uninstall() {
     if !same_path(&dir, &installed) {
         return;
     }
+    // While it runs its folder can't be deleted.
+    if !crate::tray::quit_running(&installed.join("Waffle.exe")) {
+        // SAFETY: a message box with static text and no owner.
+        unsafe { MessageBoxW(None, &HSTRING::from(STILL_RUNNING), w!("Uninstall Waffle"), MB_OK | MB_ICONINFORMATION) };
+        return;
+    }
     let pinned = known_folder(&FOLDERID_RoamingAppData).map(|data| data.join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"));
     for folder in [known_folder(&FOLDERID_Programs), known_folder(&FOLDERID_Desktop), pinned].into_iter().flatten() {
         let _ = std::fs::remove_file(folder.join("Waffle.lnk"));
     }
-    // SAFETY: a plain registry call on our own key.
+    // SAFETY: plain registry calls on our own keys.
     unsafe {
         let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(UNINSTALL_KEY));
+        // The name and icon its notifications showed under.
+        let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(format!(r"Software\Classes\AppUserModelId\{}", crate::notify::APP_ID)));
     }
+    crate::autostart::forget();
     // The running exe can't delete its own folder: cmd waits a moment for this process to exit, then does.
     let removal = format!("/c ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"", dir.display());
     let _ = Command::new("cmd").raw_arg(removal).creation_flags(CREATE_NO_WINDOW).spawn();

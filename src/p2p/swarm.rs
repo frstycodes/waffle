@@ -15,7 +15,10 @@ use tokio::sync::{Notify, broadcast};
 
 use iroh::EndpointId;
 
-use super::crypt::{self, CHUNK, TAG, root_of};
+use super::{
+    crypt::{self, CHUNK, TAG, root_of},
+    disk,
+};
 
 pub const SEALED: u64 = (CHUNK + TAG) as u64;
 // How far past the playhead pieces are fetched in order, before rarest-first takes over: 4 MiB of video.
@@ -57,9 +60,33 @@ struct State {
     playhead: Option<u32>,
     peers: HashMap<PeerKey, Peer>,
     next_peer: PeerKey,
+    // Why pieces can't be written here, in the card's words: nothing more is asked for until `resume`.
+    trouble: Option<String>,
     // Everyone but the sender seen with the whole file, kept after they leave: the sender's "they have it".
     // lint-allow(unbounded-growth): one user id per person who finished this one file, a few dozen at most
     finished: BTreeSet<String>,
+}
+
+/// A piece asked of a peer. Unless it's been stored by the time this drops, it's wanted again: a connection can
+/// end with its requests cut short at any await.
+pub struct Asked<'a> {
+    share: &'a Share,
+    pub index: u32,
+}
+
+impl Drop for Asked<'_> {
+    fn drop(&mut self) {
+        self.share.abandon(self.index);
+    }
+}
+
+/// Why `store` didn't take a piece.
+#[derive(Debug, PartialEq)]
+pub enum Refused {
+    // Not what the piece list says: the peer is broken or lying.
+    WrongPiece,
+    // This side couldn't write it, which is no fault of the peer's.
+    Disk,
 }
 
 pub struct Peer {
@@ -193,7 +220,32 @@ impl Share {
             let _ = std::fs::write(path, bytes);
         }
         self.state().hashes = Some(Arc::new(hashes));
+        self.changed.notify_waiters();
         true
+    }
+
+    /// Resolves once the piece list is known, whoever it came from.
+    pub async fn hashes_known(&self) {
+        loop {
+            let changed = self.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if self.hashes().is_some() {
+                return;
+            }
+            changed.await;
+        }
+    }
+
+    /// Why fetching paused, if it has.
+    pub fn trouble(&self) -> Option<String> {
+        self.state().trouble.clone()
+    }
+
+    /// Fetches again after `trouble`.
+    pub fn resume(&self) {
+        self.state().trouble = None;
+        self.changed.notify_waiters();
     }
 
     pub fn add_peer(&self, id: EndpointId, user_id: String, have: Vec<bool>) -> PeerKey {
@@ -264,9 +316,18 @@ impl Share {
         self.state().peers.values().map(|p| PeerSummary { user_id: p.user_id.clone(), is_sender: p.is_sender, pieces_from: p.pieces_from, pieces: p.have.iter().filter(|h| **h).count() as u32, relayed: p.relayed }).collect()
     }
 
-    /// The next piece to ask `peer` for, marked in flight. None when it has nothing this side still needs.
-    pub fn pick(&self, peer: PeerKey) -> Option<u32> {
+    /// The next piece to ask `peer` for, in flight until the answer drops. None when it has nothing this side
+    /// still needs, or this side can't write it down.
+    pub fn ask(&self, peer: PeerKey) -> Option<Asked<'_>> {
+        let index = self.pick(peer)?;
+        Some(Asked { share: self, index })
+    }
+
+    fn pick(&self, peer: PeerKey) -> Option<u32> {
         let mut state = self.state();
+        if state.trouble.is_some() {
+            return None;
+        }
         let pick = {
             let state = &*state;
             let theirs = &state.peers.get(&peer)?.have;
@@ -279,25 +340,28 @@ impl Share {
         Some(pick as u32)
     }
 
-    pub fn abandon(&self, index: u32) {
+    fn abandon(&self, index: u32) {
         let mut state = self.state();
-        if state.inflight.remove(&index) && !state.have[index as usize] {
-            let at = state.available[index as usize];
-            state.wanted.insert((at, index));
+        if !state.inflight.remove(&index) || state.have[index as usize] {
+            return;
         }
+        let at = state.available[index as usize];
+        state.wanted.insert((at, index));
         drop(state);
         self.changed.notify_waiters();
     }
 
     /// Stores a piece from `peer` if it hashes to what the piece list says.
-    pub fn store(&self, peer: PeerKey, index: u32, sealed: &[u8]) -> anyhow::Result<()> {
-        let hashes = self.hashes().ok_or_else(|| anyhow::anyhow!("no piece list yet"))?;
+    pub fn store(&self, peer: PeerKey, index: u32, sealed: &[u8]) -> Result<(), Refused> {
+        let hashes = self.hashes().ok_or(Refused::WrongPiece)?;
         let fits = hashes.get(index as usize).is_some_and(|h| h[..] == Sha256::digest(sealed)[..]);
         if !fits {
-            self.abandon(index);
-            anyhow::bail!("piece {index} doesn't match the piece list");
+            return Err(Refused::WrongPiece);
         }
-        write_at(&self.file, sealed, index as u64 * SEALED)?;
+        if let Err(e) = write_at(&self.file, sealed, index as u64 * SEALED) {
+            self.state().trouble = Some(if disk::is_full(&e) { "Your disk is full".into() } else { format!("Couldn't write to your disk: {e}") });
+            return Err(Refused::Disk);
+        }
         let mut state = self.state();
         state.inflight.remove(&index);
         let at = state.available[index as usize];
@@ -465,6 +529,56 @@ mod tests {
         share.remove_peer(all);
         assert_eq!(share.peer_count(), 1);
         assert!(!share.complete() && share.have_count() == 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // A share of two sealed pieces with none of them here yet, and those pieces.
+    fn two_pieces(dir: &Path) -> (Arc<Share>, Vec<Vec<u8>>) {
+        std::fs::create_dir_all(dir).unwrap();
+        let sender = SecretKey::generate().public();
+        let plain = vec![7u8; CHUNK + 10];
+        let pieces = crypt::seal_all(&[1; 32], &plain);
+        let share = Share::join(crypt::root(&pieces), [1; 32], plain.len() as u64, ("kiwi".into(), sender), &dir.join("f.bin"), false).unwrap();
+        let list: Vec<u8> = pieces.iter().flat_map(|p| Sha256::digest(p).to_vec()).collect();
+        assert!(share.accept_hashes(&list));
+        (share, pieces)
+    }
+
+    #[test]
+    fn a_request_cut_short_is_wanted_again_and_a_stored_one_isnt() {
+        let dir = std::env::temp_dir().join(format!("waffle-p2p-asked-{:x}", rand::random::<u64>()));
+        let (share, pieces) = two_pieces(&dir);
+        let peer = share.add_peer(SecretKey::generate().public(), "wren".into(), vec![true, true]);
+        let first = share.ask(peer).unwrap();
+        let second = share.ask(peer).unwrap();
+        assert!(share.ask(peer).is_none(), "both are in flight");
+        assert_eq!(share.store(peer, first.index, &pieces[first.index as usize]), Ok(()));
+        assert_eq!(share.store(peer, second.index, b"junk"), Err(Refused::WrongPiece));
+        let left = second.index;
+        drop((first, second));
+        assert_eq!(share.ask(peer).map(|a| a.index), Some(left));
+        assert_eq!(share.have_count(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_failed_write_pauses_fetching_and_blames_no_one() {
+        let dir = std::env::temp_dir().join(format!("waffle-p2p-disk-{:x}", rand::random::<u64>()));
+        let (mut share, pieces) = two_pieces(&dir);
+        // Opened for reading only, so every write is refused.
+        Arc::get_mut(&mut share).unwrap().file = File::open(dir.join("f.bin")).unwrap();
+        let peer = share.add_peer(SecretKey::generate().public(), "wren".into(), vec![true, true]);
+        let asked = share.ask(peer).unwrap();
+        assert_eq!(share.store(peer, asked.index, &pieces[asked.index as usize]), Err(Refused::Disk));
+        drop(asked);
+        assert!(share.trouble().is_some() && share.ask(peer).is_none() && share.have_count() == 0);
+        Arc::get_mut(&mut share).unwrap().file = File::options().write(true).read(true).open(dir.join("f.bin")).unwrap();
+        share.resume();
+        for _ in 0..2 {
+            let asked = share.ask(peer).unwrap();
+            assert_eq!(share.store(peer, asked.index, &pieces[asked.index as usize]), Ok(()));
+        }
+        assert!(share.complete() && share.trouble().is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

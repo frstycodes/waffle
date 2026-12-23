@@ -106,14 +106,21 @@ impl Waffle {
         self.stash_draft(cx);
         self.command_picker.reset();
         self.clear_failed_interactions();
+        let mut left = None;
         if let Some(previous) = self.channel.as_ref().map(|c| c.id.clone()).filter(|p| *p != id) {
             match self.scroll_anchor() {
-                Some(anchor) => self.scroll_anchors.insert(previous, anchor),
+                Some(anchor) => self.scroll_anchors.insert(previous.clone(), anchor),
                 None => self.scroll_anchors.remove(&previous),
             };
+            left = Some(previous);
         }
         let is_forum = channel.kind == ChannelKind::Forum;
         self.channel = Some(channel);
+        if let Some(left) = left.filter(|id| !self.feed_on_screen(id))
+            && let Some(feed) = self.feeds.get_mut(&left)
+        {
+            crate::gateway::trim_left(feed, self.scroll_anchors.get(&left).map(|(message, _)| message.as_str()));
+        }
         self.editing = None;
         self.restore_draft(window, cx);
         // Opening a channel or DM puts the cursor in its composer, as Discord's.
@@ -229,10 +236,17 @@ impl Waffle {
         let newest = fetched.last().map(|m| order(&m.id)).unwrap_or(0);
         let kept: Vec<Message> = feed.messages.iter().filter(|m| m.state != SendState::Sent || order(&m.id) > newest).cloned().collect();
         let same_newest = feed.messages.last().map(|m| &m.id) == fetched.last().map(|m| &m.id);
-        let unchanged = kept.is_empty() && feed.loaded && feed.messages.len() == fetched.len() && same_newest;
-        let reached_start = feed.has_more && fetched.len() < 50;
-        feed.has_more = fetched.len() == 50;
-        feed.messages = Arc::new(fetched.into_iter().chain(kept).collect());
+        // After a drop, the pages scrolled back to stay when the new page reaches them.
+        let oldest = fetched.first().map(|m| order(&m.id)).unwrap_or(0);
+        let older: Vec<Message> = match feed.gap_after.take().is_some_and(|last| last >= oldest && oldest > 0) {
+            true => feed.messages.iter().filter(|m| m.state == SendState::Sent && order(&m.id) < oldest).cloned().collect(),
+            false => Vec::new(),
+        };
+        let unchanged = kept.is_empty() && feed.loaded && feed.messages.len() == older.len() + fetched.len() && same_newest;
+        let has_more = if older.is_empty() { fetched.len() == 50 } else { feed.has_more };
+        let reached_start = feed.has_more && !has_more;
+        feed.has_more = has_more;
+        feed.messages = Arc::new(older.into_iter().chain(fetched).chain(kept).collect());
         feed.loaded = true;
         feed.error = None;
         cache::save(&mut self.launch.messages, channel_id, &feed.messages);
@@ -393,6 +407,11 @@ impl Waffle {
         let (Some(client), Some(channel)) = (self.client.clone(), self.channel.as_ref()) else { return };
         if self.held_unread.as_ref() == Some(&channel.id) {
             return;
+        }
+        // Messages missed in a drop aren't on screen yet, so they aren't read.
+        if self.feeds.get(&channel.id).is_some_and(|f| f.gap_after.is_some()) {
+            let id = channel.id.clone();
+            return self.fetch_latest(&id, cx);
         }
         let Some(&last) = self.last_message.get(&channel.id) else { return };
         let read = self.read_states.entry(channel.id.clone()).or_default();

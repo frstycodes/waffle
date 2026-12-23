@@ -326,6 +326,9 @@ pub struct Message {
     pub reactions: Vec<Reaction>,
     pub reply_to: Option<String>,
     pub reply: Option<Box<Message>>,
+    // Our reply still on its way, sent without pinging its author: a retry keeps it quiet.
+    #[serde(default)]
+    pub quiet_reply: bool,
     // A reply whose original was deleted: Discord's "Original message was deleted".
     #[serde(default)]
     pub reply_deleted: bool,

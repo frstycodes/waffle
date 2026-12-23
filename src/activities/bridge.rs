@@ -1,12 +1,17 @@
 // What an activity's SDK asks the client, answered: who's here, which channel, sign-in through Discord (behind
 // Waffle's consent dialog), and the asks that need your say first (links, sharing, buying).
+use std::collections::HashSet;
+
 use super::*;
 
 pub(super) const CONSENT_WIDTH: f32 = ui::DIALOG_SM;
 pub(super) const SHARE_PREVIEW: f32 = 200.;
-// SDK RPC error codes: an unknown command, and a sign-in the user turned down.
+// SDK RPC error codes: an unknown command, a sign-in the user turned down, and a command they haven't allowed.
 pub(super) const RPC_UNKNOWN: u32 = 1000;
 pub(super) const RPC_OAUTH_DENIED: u32 = 5000;
+pub(super) const RPC_INVALID_PERMISSIONS: u32 = 4006;
+
+const FRIENDS_SCOPE: &str = "relationships.read";
 
 // What an app asked Waffle to do for it, waiting on you. Each is Waffle's own dialog, never the app's.
 pub(super) enum Ask {
@@ -55,6 +60,12 @@ pub(super) fn sdk_user(user: &User) -> Value {
     })
 }
 
+// What a sign-in lets `app_id` do; nothing when the token belongs to another app.
+fn granted_scopes(app_id: &str, me: &Value) -> HashSet<String> {
+    let scopes = me["scopes"].as_array().filter(|_| me["application"]["id"].as_str() == Some(app_id));
+    scopes.into_iter().flatten().filter_map(|s| s.as_str().map(str::to_owned)).collect()
+}
+
 // The hash in a CDN avatar URL (…/avatars/<id>/<hash>.png); None for a default avatar.
 pub(super) fn avatar_hash(url: &str) -> Option<&str> {
     let (_, rest) = url.split_once("/avatars/")?;
@@ -71,7 +82,7 @@ pub(super) fn scope_text(scope: &str) -> String {
         "rpc.activities.write" => "Show what you're doing in it on your profile".into(),
         "applications.commands" => "Add commands to use in your chats".into(),
         "email" => "Know your email address".into(),
-        "relationships.read" => "Know who your friends are".into(),
+        FRIENDS_SCOPE => "Know who your friends are".into(),
         other => format!("Use {other}"),
     }
 }
@@ -111,9 +122,9 @@ impl Waffle {
                 }
                 None => Err((RPC_UNKNOWN, "Only web links open".to_owned())),
             },
-            "OPEN_SHARE_MOMENT_DIALOG" => match args["mediaUrl"].as_str().filter(|u| u.starts_with("https://")) {
+            "OPEN_SHARE_MOMENT_DIALOG" => match args["mediaUrl"].as_str().filter(|u| crate::link_preview::is_discord_cdn(u)) {
                 Some(url) => return self.ask_activity(Ask::Share { url: url.to_owned() }, nonce, cmd, cx),
-                None => Err((RPC_UNKNOWN, "Nothing to share".to_owned())),
+                None => Err((RPC_UNKNOWN, "Only pictures on Discord's CDN can be shared".to_owned())),
             },
             "START_PURCHASE" => return self.ask_activity(Ask::Purchase, nonce, cmd, cx),
             "OPEN_INVITE_DIALOG" => match self.game_place().and_then(|p| Some((p.guild_id.clone()?, p.channel.id.clone()))) {
@@ -124,6 +135,7 @@ impl Waffle {
                 }
                 None => Err((RPC_UNKNOWN, "Invites open from server voice channels".to_owned())),
             },
+            "GET_RELATIONSHIPS" if !frame.read(cx).scopes.contains(FRIENDS_SCOPE) => Err((RPC_INVALID_PERMISSIONS, "Missing Permissions".to_owned())),
             "GET_RELATIONSHIPS" => reply(json!({ "relationships": self.sdk_relationships() })),
             "INITIATE_IMAGE_UPLOAD" => return self.upload_for_activity(frame, nonce, cx),
             "SET_ORIENTATION_LOCK_STATE" | "ENCOURAGE_HW_ACCELERATION" | "CAPTURE_LOG" | "SEND_ANALYTICS_EVENT" => reply(Value::Null),
@@ -140,7 +152,11 @@ impl Waffle {
             Value::String(s) => s.split_whitespace().map(str::to_owned).collect(),
             other => other.as_array().into_iter().flatten().filter_map(|s| s.as_str().map(str::to_owned)).collect(),
         };
-        let client_id = args["client_id"].as_str().unwrap_or(&frame.read(cx).app_id).to_owned();
+        let client_id = frame.read(cx).app_id.clone();
+        // An activity signs you in to itself, never to another app under its own name.
+        if args["client_id"].as_str().is_some_and(|asked| asked != client_id) {
+            return frame.read(cx).reply(nonce, "AUTHORIZE", Err((RPC_OAUTH_DENIED, "That isn't this app's client_id".into())));
+        }
         let state = args["state"].as_str().unwrap_or_default().to_owned();
         let silent = args["prompt"].as_str() == Some("none");
         cx.spawn(async move |this, cx| {
@@ -351,7 +367,10 @@ impl Waffle {
                 me["access_token"] = Value::String(token);
                 me
             });
-            _ = this.update(cx, |_, cx| frame.read(cx).reply(nonce, "AUTHENTICATE", me.map_err(|e| (RPC_OAUTH_DENIED, e))));
+            _ = this.update(cx, |_, cx| {
+                frame.update(cx, |frame, _| frame.scopes = me.as_ref().map(|me| granted_scopes(&frame.app_id, me)).unwrap_or_default());
+                frame.read(cx).reply(nonce, "AUTHENTICATE", me.map_err(|e| (RPC_OAUTH_DENIED, e)));
+            });
         })
         .detach(); // lint-allow(detached-task): a one-shot request that ends when it returns, holding a WeakEntity
     }
@@ -410,6 +429,15 @@ impl Waffle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn friends_need_their_own_grant() {
+        let me = |app: &str, scopes: &[&str]| json!({ "application": { "id": app }, "scopes": scopes });
+        assert!(granted_scopes("7", &me("7", &["identify", "relationships.read"])).contains(FRIENDS_SCOPE));
+        assert!(!granted_scopes("7", &me("7", &["identify"])).contains(FRIENDS_SCOPE));
+        assert!(granted_scopes("7", &me("8", &["relationships.read"])).is_empty(), "another app's token");
+        assert!(granted_scopes("7", &json!({})).is_empty());
+    }
 
     #[test]
     fn avatar_hash_from_cdn_urls() {

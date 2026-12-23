@@ -1,6 +1,6 @@
 // H.264 video: frames reassembled from RTP (the rtp crate's RFC 6184 depacketizer, in our own
-// reorder buffer), OpenH264 decode to BGRA, and BGRA encode (the hardware's encoder on
-// Windows and macOS, else OpenH264). Sending packetizes with the rtp crate's payloader (media.rs).
+// reorder buffer), decode to BGRA (the hardware's decoder on macOS, else OpenH264), and BGRA encode
+// (the hardware's encoder on Windows and macOS, else OpenH264). Sending packetizes with the rtp crate's payloader (media.rs).
 // ponytail: H.264 only, and it is the only video codec we advertise, so Discord should not send
 // VP8/VP9/AV1 to us. Add those decoders (libvpx, dav1d) if streams arrive in another codec.
 
@@ -117,6 +117,8 @@ pub struct FrameAssembler {
     highest: Option<u64>,
     // The first sequence of the next frame.
     next: Option<u64>,
+    // Started over, dropping whatever was between: the next `pop` says so.
+    restarted: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -129,7 +131,7 @@ impl FrameAssembler {
             && seq < next
         {
             if seq + RESTART_GAP < next {
-                *self = Self::default();
+                *self = Self { restarted: true, ..Self::default() };
                 self.push(packet, now);
             }
             return;
@@ -138,13 +140,16 @@ impl FrameAssembler {
         self.next.get_or_insert(seq);
         self.packets.entry(seq).or_insert((packet, now));
         if self.packets.len() > MAX_PACKETS {
-            *self = Self::default();
+            *self = Self { restarted: true, ..Self::default() };
         }
     }
 
     // The next frame in order, as Annex-B with its RTP timestamp: Some(Ok) when whole, Some(Err) once
     // given up on, None while waiting.
     pub fn pop(&mut self, now: Instant, wait: Duration) -> Option<Result<(Vec<u8>, u32), Lost>> {
+        if std::mem::take(&mut self.restarted) {
+            return Some(Err(Lost));
+        }
         let next = self.next?;
         let end = self.packets.range(next..).find(|(_, (p, _))| p.header.marker).map(|(&seq, _)| seq)?;
         let frame = self.packets.range(next..=end);
@@ -183,14 +188,59 @@ fn assemble<'a>(mut payloads: impl Iterator<Item = &'a Bytes>) -> Option<Vec<u8>
     (!unit.is_empty()).then_some(unit)
 }
 
+// On macOS the first keyframe opens the hardware's decoder (video_vtd.rs); OpenH264 takes over if there is none,
+// it fails, or WAFFLE_VIDEO_DECODER=software.
+enum DecoderBackend {
+    #[cfg(target_os = "macos")]
+    Undecided,
+    #[cfg(target_os = "macos")]
+    Hardware(VtDecoder),
+    Software(Box<Decoder>),
+}
+
+// A picture nobody has seen, as the decoder left it.
+enum Held {
+    #[cfg(target_os = "macos")]
+    Buffer(super::video_vtd::Picture),
+    Planes(super::yuv::Planes),
+}
+
+// What a unit came to: a picture, one held back because it wasn't to be shown (`VideoDecoder::held`), or none.
+pub enum Decoded {
+    Frame(VideoFrame),
+    Held,
+    Nothing,
+}
+
+// The unit couldn't be decoded: nothing can until a keyframe.
+struct Broken;
+
 pub struct VideoDecoder {
-    decoder: Decoder,
+    backend: DecoderBackend,
     awaiting_keyframe: bool,
+    held: Option<Held>,
+    // The hardware session was lost, and no picture has come from the one after it yet.
+    #[cfg(target_os = "macos")]
+    session_lost: bool,
 }
 
 impl VideoDecoder {
     pub fn new() -> Result<Self, String> {
-        Ok(Self { decoder: Decoder::new().map_err(|e| e.to_string())?, awaiting_keyframe: true })
+        #[cfg(target_os = "macos")]
+        if std::env::var("WAFFLE_VIDEO_DECODER").as_deref() != Ok("software") {
+            return Ok(Self::with(DecoderBackend::Undecided));
+        }
+        Ok(Self::with(DecoderBackend::Software(software_decoder()?)))
+    }
+
+    fn with(backend: DecoderBackend) -> Self {
+        Self {
+            backend,
+            awaiting_keyframe: true,
+            held: None,
+            #[cfg(target_os = "macos")]
+            session_lost: false,
+        }
     }
 
     // A dropped frame breaks the reference chain, so frames are skipped until the next IDR.
@@ -202,24 +252,144 @@ impl VideoDecoder {
         self.awaiting_keyframe
     }
 
-    pub fn decode(&mut self, unit: &[u8]) -> Option<VideoFrame> {
+    // Every unit is decoded, since later ones refer to it, but turned into pixels only when `shown`: that's
+    // most of the work for OpenH264.
+    pub fn decode(&mut self, unit: &[u8], shown: bool) -> Decoded {
         if self.awaiting_keyframe && !has_idr(unit) {
-            return None;
+            return Decoded::Nothing;
         }
-        self.awaiting_keyframe = false;
-        let yuv = match self.decoder.decode(unit) {
-            Ok(yuv) => yuv?,
-            Err(_) => {
-                self.awaiting_keyframe = true;
-                return None;
+        let decoded = self.decode_unit(unit, shown);
+        self.awaiting_keyframe = decoded.is_err();
+        decoded.unwrap_or(Decoded::Nothing)
+    }
+
+    #[cfg(all(test, target_os = "macos"))]
+    pub fn software() -> Self {
+        Self::with(DecoderBackend::Software(software_decoder().unwrap()))
+    }
+
+    #[cfg(all(test, target_os = "macos"))]
+    pub fn is_hardware(&self) -> bool {
+        matches!(self.backend, DecoderBackend::Hardware(_))
+    }
+
+    // Ends the hardware session under the decoder, as sleep does.
+    #[cfg(all(test, target_os = "macos"))]
+    pub fn end_session(&mut self) {
+        let DecoderBackend::Hardware(decoder) = &self.backend else { panic!("no session") };
+        decoder.end();
+    }
+
+    #[cfg(all(test, target_os = "macos"))]
+    pub fn open_ended_session(&mut self, keyframe: &[u8]) {
+        self.backend = DecoderBackend::Hardware(VtDecoder::new(keyframe).unwrap());
+        self.end_session();
+    }
+
+    #[cfg(test)]
+    pub fn show(&mut self, unit: &[u8]) -> Option<VideoFrame> {
+        match self.decode(unit, true) {
+            Decoded::Frame(frame) => Some(frame),
+            Decoded::Held | Decoded::Nothing => None,
+        }
+    }
+
+    // The last picture that was decoded without being shown, once.
+    pub fn held(&mut self) -> Option<VideoFrame> {
+        match self.held.take()? {
+            #[cfg(target_os = "macos")]
+            Held::Buffer(picture) => picture.to_frame(),
+            Held::Planes(planes) => Some(planes.to_frame()),
+        }
+    }
+
+    fn decode_unit(&mut self, unit: &[u8], shown: bool) -> Result<Decoded, Broken> {
+        #[cfg(target_os = "macos")]
+        if let Some(picture) = self.decode_hardware(unit) {
+            let Some(picture) = picture? else { return Ok(Decoded::Nothing) };
+            if shown {
+                self.held = None;
+                return Ok(picture.to_frame().map_or(Decoded::Nothing, Decoded::Frame));
             }
+            self.held = Some(Held::Buffer(picture));
+            return Ok(Decoded::Held);
+        }
+        #[cfg_attr(not(target_os = "macos"), allow(irrefutable_let_patterns))]
+        let DecoderBackend::Software(decoder) = &mut self.backend else { return Err(Broken) };
+        let Some(yuv) = decoder.decode(unit).map_err(|_| Broken)? else { return Ok(Decoded::Nothing) };
+        let (planes, strides, size) = ([yuv.y(), yuv.u(), yuv.v()], yuv.strides(), yuv.dimensions());
+        if shown {
+            self.held = None;
+            return Ok(Decoded::Frame(VideoFrame { width: size.0 as u32, height: size.1 as u32, bgra: super::yuv::to_bgra(planes, strides, size) }));
+        }
+        // The planes are the decoder's until its next unit, so they're copied, into the last ones' memory.
+        let mut held = match self.held.take() {
+            Some(Held::Planes(held)) => held,
+            _ => Default::default(),
         };
-        let (width, height) = yuv.dimensions();
-        let bgra = super::yuv::to_bgra([yuv.y(), yuv.u(), yuv.v()], yuv.strides(), (width, height));
-        Some(VideoFrame { width: width as u32, height: height as u32, bgra })
+        held.set(planes, strides, size);
+        self.held = Some(Held::Planes(held));
+        Ok(Decoded::Held)
+    }
+
+    // The hardware's picture (None when it skipped the unit), or None once OpenH264 has taken over.
+    #[cfg(target_os = "macos")]
+    fn decode_hardware(&mut self, unit: &[u8]) -> Option<Result<Option<super::video_vtd::Picture>, Broken>> {
+        let keyframe = has_idr(unit);
+        loop {
+            let fits = match &mut self.backend {
+                DecoderBackend::Software(_) => return None,
+                DecoderBackend::Undecided => false,
+                DecoderBackend::Hardware(decoder) => !keyframe || decoder.follows(unit),
+            };
+            if !fits {
+                match VtDecoder::new(unit) {
+                    Ok(decoder) => self.backend = DecoderBackend::Hardware(decoder),
+                    Err(e) => return self.give_up_hardware(&e),
+                }
+            }
+            let DecoderBackend::Hardware(decoder) = &mut self.backend else { return Some(Err(Broken)) };
+            match decoder.decode(unit) {
+                Ok(picture) => {
+                    self.session_lost &= picture.is_none();
+                    return Some(Ok(picture));
+                }
+                Err(Failure::Session(status)) => {
+                    self.backend = DecoderBackend::Undecided;
+                    if std::mem::replace(&mut self.session_lost, true) {
+                        return self.give_up_hardware(&format!("session lost twice: {status}"));
+                    }
+                    // A new session starts at a keyframe: this one, or the next.
+                    if !keyframe {
+                        return Some(Err(Broken));
+                    }
+                }
+                Err(Failure::Unit(status)) if keyframe => return self.give_up_hardware(&format!("keyframe refused: {status}")),
+                Err(Failure::Unit(_)) => return Some(Err(Broken)),
+            }
+        }
+    }
+
+    // OpenH264 from here on, starting with the unit at hand.
+    #[cfg(target_os = "macos")]
+    fn give_up_hardware<T>(&mut self, why: &str) -> Option<Result<T, Broken>> {
+        eprintln!("voice: no hardware decoding ({why}); using OpenH264");
+        match software_decoder() {
+            Ok(decoder) => {
+                self.backend = DecoderBackend::Software(decoder);
+                None
+            }
+            Err(_) => Some(Err(Broken)),
+        }
     }
 }
 
+fn software_decoder() -> Result<Box<Decoder>, String> {
+    Decoder::new().map(Box::new).map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "macos")]
+use super::video_vtd::{Failure, VtDecoder};
 #[cfg(target_os = "windows")]
 use super::video_mf::MfEncoder as HardwareEncoder;
 #[cfg(target_os = "macos")]
@@ -514,7 +684,7 @@ fn has_idr(unit: &[u8]) -> bool {
 
 // NAL units of an Annex-B stream, without start codes. A zero before `00 00 01` belongs to a
 // 4-byte start code, not the previous NAL — the same split DAVE uses, so bytes stay identical.
-fn nal_units(unit: &[u8]) -> Vec<&[u8]> {
+pub(super) fn nal_units(unit: &[u8]) -> Vec<&[u8]> {
     let starts: Vec<usize> = unit.windows(3).enumerate().filter(|(_, w)| *w == [0, 0, 1]).map(|(i, _)| i).collect();
     starts
         .iter()
@@ -607,7 +777,7 @@ mod tests {
     fn joining_mid_nal_or_a_restarted_sender_recovers() {
         let now = Instant::now();
         let got = receive([single(5, true, &[0x7c, 0x45, 9]), single(60_000, true, &[0x41, 1, 1])], now);
-        assert_eq!(got, [Err(Lost), Ok(vec![0, 0, 0, 1, 0x41, 1, 1])], "a fragment without its start, then a sequence restarted far behind");
+        assert_eq!(got, [Err(Lost), Err(Lost), Ok(vec![0, 0, 0, 1, 0x41, 1, 1])], "a fragment without its start, then a sequence restarted far behind, which is a break of its own");
     }
 
     // A moving gradient so every frame differs, like scrolling content.
@@ -665,7 +835,7 @@ mod tests {
             let Some(unit) = encoder.encode(&moving_frame(w, h, i)) else { continue };
             let [Ok(rebuilt)] = &receive(send(&unit, 1200, i as u16 * 100, i * 3000), Instant::now())[..] else { panic!("unit {i} didn't survive RTP") };
             assert_eq!(rebuilt, &without_nal_types(&unit, &[9, 12]), "byte for byte, as DAVE needs");
-            if decoder.decode(rebuilt).is_some_and(|f| (f.width, f.height) == (w, h)) {
+            if decoder.show(rebuilt).is_some_and(|f| (f.width, f.height) == (w, h)) {
                 decoded += 1;
             }
             units.push(nal_types(&unit));
@@ -700,7 +870,7 @@ mod tests {
         let mut encoder = VideoEncoder::new(30, 1_000_000, Content::Screen).unwrap();
         for (w, h) in [(320, 240), (640, 360)] {
             let unit = encoder.encode(&moving_frame(w, h, 0)).expect("a unit");
-            let picture = VideoDecoder::new().unwrap().decode(&unit).expect("a picture without earlier frames");
+            let picture = VideoDecoder::new().unwrap().show(&unit).expect("a picture without earlier frames");
             assert_eq!((picture.width, picture.height), (w, h));
         }
     }
@@ -730,7 +900,7 @@ mod tests {
         let [Ok(rebuilt)] = &receive(packets, Instant::now())[..] else { panic!("frame didn't survive RTP") };
         assert_eq!(rebuilt, &unit, "Annex-B survives the RTP round trip byte for byte");
 
-        let decoded = VideoDecoder::new().unwrap().decode(rebuilt).unwrap();
+        let decoded = VideoDecoder::new().unwrap().show(rebuilt).unwrap();
         assert_eq!((decoded.width, decoded.height), (width, height));
     }
 
@@ -743,8 +913,8 @@ mod tests {
         let unit = encoder.encode(&yuv).unwrap().to_vec();
 
         let mut decoder = VideoDecoder::new().unwrap();
-        assert!(decoder.decode(&[0, 0, 0, 1, 0x41, 0]).is_none(), "non-IDR before a keyframe is skipped");
-        let frame = decoder.decode(&unit).unwrap();
+        assert!(decoder.show(&[0, 0, 0, 1, 0x41, 0]).is_none(), "non-IDR before a keyframe is skipped");
+        let frame = decoder.show(&unit).unwrap();
         assert_eq!((frame.width, frame.height, frame.bgra.len()), (64, 48, 64 * 48 * 4));
         let px = &frame.bgra[..4];
         assert!(px[2] > 200 && px[0] < 60, "red lands in the R slot of BGRA: {px:?}");

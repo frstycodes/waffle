@@ -23,6 +23,8 @@ const ASLEEP: usize = 5;
 
 const RUN_ABOVE: f32 = 75.;
 const TOP_SPEED: f32 = 115.;
+// The longest stretch one step moves it: a step that comes late, or the first after a rest, doesn't throw it forward.
+const MAX_STRIDE: f32 = 0.05;
 // It sets off only once the pointer is this far away, so a twitch of the mouse doesn't start it.
 const SET_OFF: f32 = 28.;
 const LIE_AFTER: f32 = 12.;
@@ -50,6 +52,7 @@ pub struct Deer {
     still: f32,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Pose {
     pub sheet: Sheet,
     pub cell: usize,
@@ -69,14 +72,15 @@ impl Deer {
         let pointer = mouse.0.clamp(span.0, span.1.max(span.0));
         self.chasing |= (pointer - self.x).abs() > SET_OFF;
         let target = if self.chasing { pointer } else { self.x };
+        let stride = dt.min(MAX_STRIDE);
         let ax = (target - self.x) * 3. - self.vx * 3.5;
-        self.vx = (self.vx + ax * dt).clamp(-TOP_SPEED, TOP_SPEED);
+        self.vx = (self.vx + ax * stride).clamp(-TOP_SPEED, TOP_SPEED);
         if (target - self.x).abs() < 3. && self.vx.abs() < 12. {
             self.vx = 0.;
             self.chasing = false;
         }
-        self.x = (self.x + self.vx * dt).clamp(span.0, span.1.max(span.0));
-        self.dist += (self.vx * dt).abs();
+        self.x = (self.x + self.vx * stride).clamp(span.0, span.1.max(span.0));
+        self.dist += (self.vx * stride).abs();
         if self.vx.abs() > 8. {
             self.face = self.vx.signum();
             self.act = None;
@@ -93,6 +97,11 @@ impl Deer {
         if self.clock > self.blink_at + 0.14 {
             self.blink_at = self.clock + rng.range(2.5, 5.);
         }
+    }
+
+    // Whether what it shows changes from frame to frame: standing, lying and sleeping it mostly doesn't.
+    pub fn moving(&self) -> bool {
+        self.vx != 0. || self.chasing || matches!(self.act, Some((Act::Shake, _)))
     }
 
     // What it shows this frame; `feet_y` is where it stands, to tell a pointer well above it.
@@ -170,5 +179,9 @@ mod tests {
         assert!((deer.x - 900.).abs() < 4., "it arrives");
         let rest = deer.pose(500.);
         assert_eq!((rest.sheet, rest.cell), (Sheet::Play, ASLEEP), "a still pointer puts it to sleep");
+        assert!(!deer.moving(), "asleep, it needs no frames");
+        let at = deer.x;
+        deer.step(0.1, (300., 500.), (0., 1000.), &mut rng);
+        assert!(deer.moving() && (deer.x - at).abs() < 6., "woken by a late step, it sets off without a jump: {at} to {}", deer.x);
     }
 }

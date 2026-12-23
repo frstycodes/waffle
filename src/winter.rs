@@ -1,8 +1,8 @@
 // Waffle's winter edition: everyone wears a hat (`hatted`), and a small cast stands on the composer's top edge: a
 // tree, a gingerbread man, a candy cane and a snowman, with a reindeer that walks after the pointer along it. The
 // Christmas chat wallpaper comes on with it (wallpaper.rs). The cast is one layer over the columns (`Winter`,
-// view.rs), a cached view of its own, so a reindeer frame redraws that layer alone; it asks for frames only while
-// the window is focused and motion isn't reduced, so an unfocused window draws nothing for it at all.
+// view.rs), a cached view of its own, so a reindeer frame redraws that layer alone, and only while it
+// moves; an unfocused window, or reduced motion, draws nothing for it at all.
 //
 // The composer marks where it was laid out with `anchor`; the layer reads that, so the columns never redraw for it.
 use std::{

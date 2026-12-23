@@ -98,29 +98,14 @@ pub(super) fn parse_guild(g: &Value) -> Option<Guild> {
         name: props["name"].as_str()?.to_owned(),
         icon: props["icon"].as_str().map(|hash| format!("{CDN}/icons/{id}/{hash}.png?size=96")),
         channels,
-        roles: g["roles"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|r| {
-                Some(Role {
-                    id: r["id"].as_str()?.to_owned(),
-                    name: r["name"].as_str().unwrap_or_default().to_owned(),
-                    color: r["color"].as_u64().unwrap_or(0) as u32,
-                    position: r["position"].as_i64().unwrap_or(0),
-                    permissions: permission(&r["permissions"]),
-                    managed: r["managed"].as_bool().unwrap_or(false),
-                    icon: role_icon(r),
-                })
-            })
-            .collect(),
+        roles: g["roles"].as_array().into_iter().flatten().filter_map(parse_role).collect(),
         // Guild payloads leave out each voice state's guild_id.
         voice_states: g["voice_states"].as_array().into_iter().flatten().map(|v| VoiceState { guild_id: Some(id.to_owned()), ..parse_voice_state(v) }).collect(),
         stage_instances: g["stage_instances"].as_array().into_iter().flatten().filter_map(parse_stage_instance).collect(),
-        emojis: g["emojis"].as_array().into_iter().flatten().map(parse_emoji).collect(),
-        unavailable_emojis: g["emojis"].as_array().into_iter().flatten().filter(|e| e["available"] == false).filter_map(|e| e["id"].as_str().map(str::to_owned)).collect(),
+        emojis: parse_emojis(&g["emojis"]),
+        unavailable_emojis: unavailable_emojis(&g["emojis"]),
         // Not verified: READY's user-account guild objects carrying `stickers` the way bot GUILD_CREATE does.
-        stickers: g["stickers"].as_array().into_iter().flatten().filter_map(Sticker::parse).collect(),
+        stickers: parse_stickers(&g["stickers"]),
         owner_id: props["owner_id"].as_str().or(g["owner_id"].as_str()).map(str::to_owned),
         default_notifications: props["default_message_notifications"].as_u64().or(g["default_message_notifications"].as_u64()).unwrap_or(0) as u8,
         threads: g["threads"].as_array().into_iter().flatten().filter_map(|t| parse_channel(t, id)).collect(),
@@ -141,6 +126,57 @@ pub(super) fn parse_guild(g: &Value) -> Option<Guild> {
         public_updates_channel_id: props["public_updates_channel_id"].as_str().or(g["public_updates_channel_id"].as_str()).map(str::to_owned),
         vanity_url_code: props["vanity_url_code"].as_str().or(g["vanity_url_code"].as_str()).map(str::to_owned),
     })
+}
+
+pub(super) fn parse_role(r: &Value) -> Option<Role> {
+    Some(Role {
+        id: r["id"].as_str()?.to_owned(),
+        name: r["name"].as_str().unwrap_or_default().to_owned(),
+        color: r["color"].as_u64().unwrap_or(0) as u32,
+        position: r["position"].as_i64().unwrap_or(0),
+        permissions: permission(&r["permissions"]),
+        managed: r["managed"].as_bool().unwrap_or(false),
+        icon: role_icon(r),
+    })
+}
+
+pub(super) fn parse_emojis(list: &Value) -> Vec<Emoji> {
+    list.as_array().into_iter().flatten().map(parse_emoji).collect()
+}
+
+pub(super) fn unavailable_emojis(list: &Value) -> Vec<String> {
+    list.as_array().into_iter().flatten().filter(|e| e["available"] == false).filter_map(|e| e["id"].as_str().map(str::to_owned)).collect()
+}
+
+pub(super) fn parse_stickers(list: &Value) -> Vec<Sticker> {
+    list.as_array().into_iter().flatten().filter_map(Sticker::parse).collect()
+}
+
+impl Guild {
+    /// GUILD_UPDATE: the server's own fields. It carries no channels, voice, threads or membership.
+    pub fn apply_settings(&mut self, update: &Value) {
+        let Some(new) = parse_guild(update) else { return };
+        let old = std::mem::replace(self, new);
+        self.channels = old.channels;
+        self.threads = old.threads;
+        self.voice_states = old.voice_states;
+        self.stage_instances = old.stage_instances;
+        self.events = old.events;
+        self.my_roles = old.my_roles;
+        self.viewing_as = old.viewing_as;
+        self.timed_out_until = old.timed_out_until;
+        self.me = old.me;
+        self.member_count = if self.member_count == 0 { old.member_count } else { self.member_count };
+        if !update["roles"].is_array() {
+            self.roles = old.roles;
+        }
+        if !update["emojis"].is_array() {
+            (self.emojis, self.unavailable_emojis) = (old.emojis, old.unavailable_emojis);
+        }
+        if !update["stickers"].is_array() {
+            self.stickers = old.stickers;
+        }
+    }
 }
 
 // READY lists our own member entry per server, either inside each guild or in `merged_members`.
@@ -357,6 +393,7 @@ pub fn parse_message(m: &Value) -> Option<Message> {
             .flatten()
             .map(|r| Reaction { emoji: parse_emoji(&r["emoji"]), count: r["count"].as_u64().unwrap_or(1) as u32, me: r["me"].as_bool().unwrap_or(false) })
             .collect(),
+        quiet_reply: false,
         reply_deleted,
         reply_to: m["message_reference"]["message_id"].as_str().filter(|_| is_reply).map(str::to_owned),
         reply,
@@ -402,7 +439,7 @@ pub(super) fn parse_embeds(list: &Value, media: &mut Vec<Media>) -> Vec<Embed> {
             // GIF pickers (Tenor, Giphy) send a looping mp4 with a still thumbnail.
             "gifv" => {
                 let poster = embed_media(&e["thumbnail"]);
-                let video = e["video"]["url"].as_str();
+                let video = e["video"]["proxy_url"].as_str().or(e["video"]["url"].as_str());
                 if let (Some(poster), Some(video)) = (poster, video) {
                     media.push(Media { url: video.to_owned(), width: poster.width, height: poster.height, kind: MediaKind::Gif { poster: poster.url }, ..Default::default() });
                 }

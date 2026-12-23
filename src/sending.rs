@@ -33,6 +33,9 @@ impl Waffle {
         }
         // Waffle P2P files leave the tray here and post their own message once ready.
         if self.editing.is_none() && self.pending_files.iter().any(|f| f.fit == attachments::Fit::P2p) {
+            if self.p2p_explain_first(channel.id.clone(), confirmed, cx) {
+                return;
+            }
             let (p2p, rest) = std::mem::take(&mut self.pending_files).into_iter().partition(|f| f.fit == attachments::Fit::P2p);
             self.pending_files = rest;
             self.p2p_share(p2p, cx);
@@ -99,6 +102,7 @@ impl Waffle {
             timestamp: chrono::Utc::now().to_rfc3339(),
             reply_to: reply.as_ref().map(|r| r.id.clone()),
             reply: reply.clone().map(Box::new),
+            quiet_reply: !ping,
             nonce: Some(nonce.clone()),
             state: SendState::Sending,
             flags: options.flags(),
@@ -167,9 +171,9 @@ impl Waffle {
         }
         cx.spawn(async move |this, cx| {
             let result = match (message.stickers.first(), poll::draft_of(&message)) {
-                (Some(sticker), _) => client.send_sticker(&message.channel_id, &sticker.id, &nonce, message.reply_to.as_deref(), true).await,
+                (Some(sticker), _) => client.send_sticker(&message.channel_id, &sticker.id, &nonce, message.reply_to.as_deref(), !message.quiet_reply).await,
                 (None, Some(draft)) => client.send_poll(&message.channel_id, &draft, &nonce).await,
-                (None, None) => client.send_message(&message.channel_id, &message.content, &nonce, message.reply_to.as_deref(), true, message.send_options()).await,
+                (None, None) => client.send_message(&message.channel_id, &message.content, &nonce, message.reply_to.as_deref(), !message.quiet_reply, message.send_options()).await,
             };
             this.update(cx, |this, cx| this.settle(&message.channel_id, &nonce, result, cx)).ok();
         })

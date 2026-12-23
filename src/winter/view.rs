@@ -1,19 +1,20 @@
 // The winter layer: one cached view over the columns that draws the composer's cast and steps the reindeer. Each
-// frame notifies this view alone; it stops asking for frames the moment the window loses focus (gpui redraws every
-// view on a focus change, so this render sees it) or motion is reduced, and then draws the reindeer still.
+// step that changes what's drawn notifies this view alone, so a resting reindeer costs nothing. It stops stepping the
+// moment the window loses focus (gpui redraws every view on a focus change, so this render sees it) or motion is
+// reduced, and the reindeer then stands still.
 use std::time::{Duration, Instant};
 
 use gpui_kit::{AnyElement, Context, IntoElement, Render, Task, Window, div, img, prelude::*, px};
 
 use super::{
-    deer::{Deer, Rng, Sheet},
+    deer::{Deer, Pose, Rng, Sheet},
     sprite,
 };
 
-// The longest step: a frame that comes late doesn't throw the reindeer forward.
-const MAX_DT: f32 = 0.05;
-// The reindeer needs no more than 60 frames a second; asking gpui for every display frame drew it twice a frame.
-const FRAME: Duration = Duration::from_micros(16_667);
+// How often the reindeer steps on the move: enough for a small figure whose legs change every 7px or so.
+const FRAME: Duration = Duration::from_millis(33);
+// How often it looks round while it rests, to blink, fidget or see the pointer leave. Nothing redraws unless it does.
+const REST: Duration = Duration::from_millis(100);
 
 // The cast's sizes, px, each no taller than super::SHELF.
 const DEER: f32 = 48.;
@@ -30,15 +31,51 @@ const SINK: f32 = 3.;
 pub struct Winter {
     deer: Option<Deer>,
     rng: Rng,
-    last: Option<Instant>,
-    // The next frame; dropping it (on blur, or with the view) cancels it.
+    // Where the cast stands: the composer's left, top and right.
+    ground: (f32, f32, f32),
+    // Steps the reindeer; dropping it (on blur, or with the view) cancels it.
     tick: Option<Task<()>>,
 }
 
 impl Winter {
     pub fn new(cx: &mut Context<Self>) -> Self {
         super::LAYER.with(|l| *l.borrow_mut() = Some(cx.entity().downgrade()));
-        Self { deer: None, rng: Rng::new(0x5EED), last: None, tick: None }
+        Self { deer: None, rng: Rng::new(0x5EED), ground: (0., 0., 0.), tick: None }
+    }
+
+    // The reindeer as drawn, its place to the half pixel.
+    fn shown(&self) -> Option<(Pose, bool, i32)> {
+        self.deer.as_ref().map(|deer| (deer.pose(self.ground.1), deer.face < 0., (deer.x * 2.).round() as i32))
+    }
+
+    // Steps the reindeer `dt` seconds on, and says how long until the next step.
+    fn step(&mut self, dt: f32, pointer: (f32, f32), cx: &mut Context<Self>) -> Duration {
+        let before = self.shown();
+        let (left, _, right) = self.ground;
+        let Some(deer) = &mut self.deer else { return REST };
+        deer.step(dt, pointer, (left + DEER / 2., right - DEER / 2.), &mut self.rng);
+        let wait = if deer.moving() { FRAME } else { REST };
+        if self.shown() != before {
+            cx.notify();
+        }
+        wait
+    }
+
+    fn walk(window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn_in(window, async move |this, cx| {
+            let (mut wait, mut last) = (FRAME, Instant::now());
+            loop {
+                cx.background_executor().timer(wait).await;
+                let dt = last.elapsed().as_secs_f32();
+                last = Instant::now();
+                let stepped = this.update_in(cx, |this, window, cx| {
+                    let pointer = window.mouse_position();
+                    this.step(dt, (f32::from(pointer.x), f32::from(pointer.y)), cx)
+                });
+                let Ok(next) = stepped else { return };
+                wait = next;
+            }
+        })
     }
 
     // The tree, the gingerbread, the cane, the snowman and the reindeer, standing on the composer's top edge `top`
@@ -85,25 +122,16 @@ impl Render for Winter {
         crate::perf::probe("Winter");
         let composer = super::composer();
         let Some(bounds) = composer.filter(|_| super::active()) else {
-            self.last = None;
             self.tick = None;
             return div().into_any_element();
         };
         let (left, top, right) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.right()));
-        let deer = self.deer.get_or_insert_with(|| Deer::new(left + (right - left) * 0.5));
-        if window.is_window_active() && !cx.reduce_motion() {
-            let now = Instant::now();
-            let dt = self.last.map_or(0., |t| (now - t).as_secs_f32()).min(MAX_DT);
-            self.last = Some(now);
-            let pointer = window.mouse_position();
-            deer.step(dt, (f32::from(pointer.x), f32::from(pointer.y)), (left + DEER / 2., right - DEER / 2.), &mut self.rng);
-            self.tick = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(FRAME).await;
-                this.update(cx, |_, cx| cx.notify()).ok();
-            }));
-        } else {
-            self.last = None;
-            self.tick = None;
+        self.ground = (left, top, right);
+        self.deer.get_or_insert_with(|| Deer::new(left + (right - left) * 0.5));
+        match window.is_window_active() && !cx.reduce_motion() {
+            true if self.tick.is_none() => self.tick = Some(Self::walk(window, cx)),
+            true => {}
+            false => self.tick = None,
         }
         div().absolute().inset_0().children(self.cast((left, top, right))).into_any_element()
     }

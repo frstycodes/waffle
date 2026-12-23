@@ -166,6 +166,8 @@ pub(crate) struct Facts {
     pub pin: bool,
     pub in_dm: bool,
     pub threads: bool,
+    pub send: bool,
+    pub react: bool,
     pub developer: bool,
     // In your saved-for-later messages.
     pub saved: bool,
@@ -181,8 +183,13 @@ impl MessageAction {
             SendState::Sent => {}
         }
         match self {
-            Self::Edit => facts.mine && !message.is_voice() && crate::p2p::app::summary(message).is_none(),
-            Self::Reply | Self::React | Self::MarkUnread | Self::Save => true,
+            Self::Edit => {
+                let written = !crate::system_message::is_notice(message) && message.poll.is_none() && message.forward.is_none();
+                facts.mine && written && !message.is_voice() && crate::p2p::app::summary(message).is_none()
+            }
+            Self::Reply => facts.send,
+            Self::React => facts.react,
+            Self::MarkUnread | Self::Save => true,
             Self::Forward => message.call.is_none(),
             Self::Thread => facts.threads && message.thread.is_none(),
             Self::CopyText => !message.content.is_empty(),
@@ -237,11 +244,14 @@ impl Waffle {
     pub(crate) fn message_facts(&self, message: &Message) -> Facts {
         let in_text = self.guilds.iter().flat_map(|g| g.channels.iter()).any(|c| c.id == message.channel_id && c.kind == crate::discord::ChannelKind::Text);
         let can = |bit| self.can_in(&message.channel_id, bit);
+        let in_dm = self.dms.iter().any(|c| c.id == message.channel_id);
         Facts {
             mine: self.me.as_ref().is_some_and(|me| me.id == message.author.id),
             manage: can(perm::MANAGE_MESSAGES),
             pin: can(perm::PIN_MESSAGES),
-            in_dm: self.dms.iter().any(|c| c.id == message.channel_id),
+            in_dm,
+            send: self.place_of(None, &message.channel_id).is_some_and(|(_, c)| self.can_write_in(&c)),
+            react: in_dm || can(perm::ADD_REACTIONS),
             threads: in_text && can(perm::CREATE_PUBLIC_THREADS),
             developer: self.developer_mode,
             saved: self.saved_ids.contains(&message.id),

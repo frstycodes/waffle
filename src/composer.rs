@@ -101,8 +101,8 @@ impl Waffle {
     }
     /// Up arrow in an empty composer edits your last message, like Discord.
     pub(crate) fn edit_last(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let (Some(me), Some(channel)) = (&self.me, self.compose_channel()) else { return false };
-        let last = self.feeds.get(&channel.id).and_then(|f| f.messages.iter().rev().find(|m| m.author.id == me.id && m.state == SendState::Sent)).cloned();
+        let Some(channel) = self.compose_channel() else { return false };
+        let last = self.feeds.get(&channel.id).and_then(|f| f.messages.iter().rev().find(|m| m.author.id == self.my_id() && crate::message_menu::MessageAction::Edit.allowed(m, &crate::message_menu::Facts { mine: true, ..Default::default() }))).cloned();
         let Some(last) = last else { return false };
         self.start_edit(last, window, cx);
         true
@@ -134,7 +134,8 @@ impl Waffle {
         let query = token[1..].to_lowercase();
         let mut items: Vec<Suggestion> = Vec::new();
         if token.starts_with('#') {
-            for c in self.guild().map(|g| g.channels.as_slice()).unwrap_or_default() {
+            // Only channels you can see: the names of the others are private.
+            for c in self.guild().into_iter().flat_map(|g| g.viewable(self.my_id(), g.channels.iter())) {
                 if c.kind == ChannelKind::Text && c.name.to_lowercase().contains(&query) {
                     items.push(Suggestion { label: c.name.clone(), insert: format!("#{}", c.name), wire: format!("<#{}>", c.id), lead: SuggestLead::Channel, detail: None });
                 }

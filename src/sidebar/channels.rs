@@ -1,9 +1,13 @@
 // The channel list: categories, channel rows, threads and the drag between them.
+use std::collections::HashMap;
+
 use super::*;
 
 // CHANNEL LIST
 
 pub(super) const THREAD_HEIGHT: f32 = 28.;
+// A category's label.
+pub(super) const HEAD_HEIGHT: f32 = 28.;
 
 // A row and whether it stays in view while its category is folded.
 pub(super) struct ChannelRow {
@@ -11,9 +15,18 @@ pub(super) struct ChannelRow {
     pub(super) element: AnyElement,
 }
 
-enum GuildRow {
-    Built(AnyElement),
-    Category { category: Box<Channel>, rows: Vec<ChannelRow>, spaced: bool },
+// A category's fold as it moves: how opaque its rows are, and its chevron's angle in degrees.
+pub(super) struct Fold {
+    folded: bool,
+    alpha: f32,
+    chevron: f32,
+}
+
+impl Fold {
+    // Folded all the way: only the rows that stay in view are left.
+    pub(super) fn gone(&self) -> bool {
+        self.folded && self.alpha <= 0.05
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -63,7 +76,7 @@ pub(crate) fn category_head(group: SharedString, label: Stateful<Div>, static_: 
         label
             .flex_1()
             .min_w_0()
-            .h_7()
+            .h(px(HEAD_HEIGHT))
             .px_1p5()
             .squircle(ui::RADIUS_SM)
             .flex()
@@ -144,15 +157,19 @@ pub(super) fn dm_find(cx: &App) -> Stateful<Div> {
     ui::InputGroup::search_button("dm-find", "Find or start a conversation", cx).occlude()
 }
 
+// The channels a list shows that we may open, worked out once: asking per category rescans every role each time.
+fn visible_channels<'a>(guild: &'a Guild, me: &'a str) -> Vec<&'a Channel> {
+    guild.viewable(me, guild.channels.iter().filter(|c| matches!(c.kind, ChannelKind::Text | ChannelKind::Voice | ChannelKind::Forum))).collect()
+}
+
 // Every channel we can see, by category (uncategorised first), with no pins, opt-in or Active Now: what
 // the server guide, Browse Channels and the shortcuts list from.
 pub(crate) fn channel_groups(guild: &Guild, me: &str) -> Vec<(Option<Channel>, Vec<Channel>)> {
-    let visible = |c: &&Channel| matches!(c.kind, ChannelKind::Text | ChannelKind::Voice | ChannelKind::Forum) && guild.can_view(me, c);
-    let uncategorised: Vec<Channel> = guild.channels.iter().filter(visible).filter(|c| c.parent_id.is_none()).cloned().collect();
-    let mut groups = vec![(None, uncategorised)];
+    let visible = visible_channels(guild, me);
+    let under = |parent: Option<&String>| -> Vec<Channel> { visible.iter().filter(|c| c.parent_id.as_ref() == parent).map(|c| (*c).clone()).collect() };
+    let mut groups = vec![(None, under(None))];
     for category in guild.channels.iter().filter(|c| c.kind == ChannelKind::Category) {
-        let children = guild.channels.iter().filter(visible).filter(|c| c.parent_id.as_ref() == Some(&category.id)).cloned().collect();
-        groups.push((Some(category.clone()), children));
+        groups.push((Some(category.clone()), under(Some(&category.id))));
     }
     groups.retain(|(_, channels)| !channels.is_empty());
     groups
@@ -171,22 +188,21 @@ pub(crate) enum Section {
 // or a joined active thread under them is `noticed`. Voice channels we haven't added that have
 // people in them leave their category for Active Now (Discord's `voiceChannelsCategory`, #791513).
 pub(crate) fn channel_sections(guild: &Guild, me: &str, settings: Option<&GuildSettings>, keep: impl Fn(&Channel) -> bool, noticed: impl Fn(&Channel) -> bool) -> Vec<(Section, Vec<Channel>)> {
-    let visible = |c: &&Channel| matches!(c.kind, ChannelKind::Text | ChannelKind::Voice | ChannelKind::Forum) && guild.can_view(me, c);
+    let visible = visible_channels(guild, me);
     let pinned = |c: &Channel| settings.is_some_and(|s| s.pinned(&c.id));
     let opt_in = settings.filter(|s| s.opt_in());
     let added = |c: &Channel| opt_in.is_none_or(|s| s.opted_in(&c.id) || c.parent_id.as_ref().is_some_and(|p| s.opted_in(p)));
     let active_now = |c: &Channel| opt_in.is_some() && c.kind == ChannelKind::Voice && !added(c) && guild.voice_states.iter().any(|v| v.channel_id.as_ref() == Some(&c.id));
     let listed = |c: &Channel| added(c) || keep(c) || has_noticed_thread(guild, c, &noticed);
-    let shown = |c: &&Channel| visible(c) && !pinned(c) && !active_now(c) && listed(c);
-    let mut pins: Vec<Channel> = guild.channels.iter().filter(visible).filter(|c| pinned(c)).cloned().collect();
+    let shown: Vec<&Channel> = visible.iter().copied().filter(|c| !pinned(c) && !active_now(c) && listed(c)).collect();
+    let under = |parent: Option<&String>| -> Vec<Channel> { shown.iter().filter(|c| c.parent_id.as_ref() == parent).map(|c| (*c).clone()).collect() };
+    let mut pins: Vec<Channel> = visible.iter().filter(|c| pinned(c)).map(|c| (*c).clone()).collect();
     pins.sort_by_key(|c| (c.kind == ChannelKind::Voice, c.position));
-    let uncategorised = guild.channels.iter().filter(shown).filter(|c| c.parent_id.is_none()).cloned().collect();
-    let mut sections = vec![(Section::Pinned, pins), (Section::Uncategorised, uncategorised)];
+    let mut sections = vec![(Section::Pinned, pins), (Section::Uncategorised, under(None))];
     for category in guild.channels.iter().filter(|c| c.kind == ChannelKind::Category) {
-        let children = guild.channels.iter().filter(shown).filter(|c| c.parent_id.as_ref() == Some(&category.id)).cloned().collect();
-        sections.push((Section::Category(Box::new(category.clone())), children));
+        sections.push((Section::Category(Box::new(category.clone())), under(Some(&category.id))));
     }
-    let mut voice: Vec<Channel> = guild.channels.iter().filter(visible).filter(|c| !pinned(c) && active_now(c)).cloned().collect();
+    let mut voice: Vec<Channel> = visible.iter().filter(|c| !pinned(c) && active_now(c)).map(|c| (*c).clone()).collect();
     let category_position = |c: &Channel| c.parent_id.as_ref().and_then(|p| guild.channels.iter().find(|x| &x.id == p)).map_or(-1, |p| p.position);
     voice.sort_by_key(|c| (category_position(c), c.position));
     sections.push((Section::ActiveNow, voice));
@@ -264,12 +280,8 @@ impl Waffle {
                     let tag = self.channel_board.hint().and_then(|hint| self.category_move(moved, hint.target.as_deref()?));
                     self.drag_motion.set_tag(tag, cx);
                 }
-                for row in self.guild_rows(window, cx) {
-                    rows.push(match row {
-                        GuildRow::Built(element) => element,
-                        GuildRow::Category { category, rows, spaced } => self.section(*category, rows, spaced, window, cx),
-                    });
-                }
+                let folds = self.category_folds(window, cx);
+                rows.extend(self.guild_rows(&folds, window, cx));
             }
             false => {
                 rows.push(div().pb_2().child(dm_find(cx).on_click(cx.listener(|this, _, window, cx| this.open_switcher(window, cx)))).into_any_element());
@@ -348,46 +360,54 @@ impl Waffle {
         }
     }
 
-    // The open server's rows, borrowing the server rather than copying it each render. A category's head animates
-    // its fold, which needs the app mutably, so it is left for the caller to build once the borrow ends.
-    fn guild_rows(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<GuildRow> {
+    // Every category's fold this frame. Stepping them needs the app mutably, so it comes before the rows, which
+    // borrow the server rather than copying it each render.
+    fn category_folds(&mut self, window: &mut Window, cx: &mut Context<Self>) -> HashMap<String, Fold> {
+        let ids: Vec<String> = self.guild().map(|g| g.channels.iter().filter(|c| c.kind == ChannelKind::Category).map(|c| c.id.clone()).collect()).unwrap_or_default();
+        let fold = |id: String| {
+            let folded = self.folded.contains(&id);
+            let [fold, chevron] = self.motions.frame(
+                [
+                    (Part::Fold(id.clone()), Motion::new(Target::default().opacity(if folded { 0. } else { 1. })).transition(motion::fold())),
+                    // The chevron's angle in degrees rides the x channel; it is read back, never applied as an offset.
+                    (Part::Chevron(id.clone()), Motion::new(Target::default().x(if folded { -90. } else { 0. })).transition(hover_ease())),
+                ],
+                window,
+                cx,
+            );
+            (id, Fold { folded, alpha: fold.target().alpha(), chevron: chevron.target().x_px() })
+        };
+        ids.into_iter().map(fold).collect()
+    }
+
+    fn guild_rows(&self, folds: &HashMap<String, Fold>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(guild) = self.guild() else { return Vec::new() };
-        let mut rows: Vec<GuildRow> = self.event_rows(guild, cx).into_iter().chain(self.guild_entry_rows(guild, window, cx)).map(GuildRow::Built).collect();
-        for (i, (section, channels)) in self.sidebar_sections(guild).into_iter().enumerate() {
-            let category = match section {
+        let mut rows: Vec<AnyElement> = self.event_rows(guild, cx).into_iter().chain(self.guild_entry_rows(guild, window, cx)).collect();
+        let (plans, view) = self.channel_plan(guild, rows.len(), folds, window, cx);
+        for (i, plan) in plans.iter().enumerate() {
+            let category = match &plan.section {
                 Section::Pinned => {
-                    rows.push(GuildRow::Built(self.static_section("pinned-head", "Pinned channels", &channels, guild, window, cx).into_any_element()));
+                    rows.push(self.static_section("pinned-head", "Pinned channels", &plan.channels, guild, window, cx).into_any_element());
                     continue;
                 }
                 Section::ActiveNow => {
-                    rows.push(GuildRow::Built(self.static_section("active-now-head", "Active now", &channels, guild, window, cx).when(i > 0, |s| s.pt_4()).into_any_element()));
+                    rows.push(self.static_section("active-now-head", "Active now", &plan.channels, guild, window, cx).when(i > 0, |s| s.pt_4()).into_any_element());
                     continue;
                 }
                 Section::Uncategorised => None,
-                Section::Category(category) => Some(*category),
+                Section::Category(category) => Some(&**category),
             };
-            let order: Vec<String> = channels.iter().map(|c| c.id.clone()).collect();
-            let list = self.channel_board.list(channel_list(category.as_ref()), order, window, cx);
-            // A channel's first row is the item; its people and threads move with it.
-            let channel_rows = channels
-                .iter()
-                .flat_map(|c| {
-                    let rows = self.channel_rows(c, guild, window, cx);
-                    let list = &list;
-                    rows.into_iter().enumerate().map(move |(i, row)| ChannelRow {
-                        keep: row.keep,
-                        element: if i == 0 { list.item(&c.id, row.element) } else { list.follow(&c.id, row.element) },
-                    })
-                })
-                .collect::<Vec<_>>();
-            match category {
-                Some(category) => rows.push(GuildRow::Category { category: Box::new(category), rows: channel_rows, spaced: i > 0 }),
+            let order: Vec<String> = plan.channels.iter().map(|c| c.id.clone()).collect();
+            let list = self.channel_board.list(channel_list(category), order, window, cx);
+            let channel_rows = self.plan_rows(plan, &list, view, guild, window, cx);
+            match category.and_then(|c| Some((c, folds.get(&c.id)?))) {
+                Some((category, fold)) => rows.push(self.section(category, fold, channel_rows, i > 0, cx)),
                 None => {
                     // Below Pinned channels, spaced like a category.
                     if i > 0 {
-                        rows.push(GuildRow::Built(div().h(px(SECTION_GAP - row_gap())).into_any_element()));
+                        rows.push(div().h(px(SECTION_GAP - row_gap())).into_any_element());
                     }
-                    rows.extend(channel_rows.into_iter().map(|row| GuildRow::Built(row.element)));
+                    rows.extend(channel_rows.into_iter().map(|row| row.element));
                 }
             }
         }
@@ -396,18 +416,8 @@ impl Waffle {
 
     // A category folds from its label: height and fade together on the fold curve, the chevron turns.
     // Folded, its unread and selected channels stay in view.
-    pub(super) fn section(&mut self, category: Channel, rows: Vec<ChannelRow>, spaced: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let folded = self.folded.contains(&category.id);
-        let [fold, chevron] = self.motions.frame(
-            [
-                (Part::Fold(category.id.clone()), Motion::new(Target::default().opacity(if folded { 0. } else { 1. })).transition(motion::fold())),
-                // The chevron's angle in degrees rides the x channel; it is read back, never applied as an offset.
-                (Part::Chevron(category.id.clone()), Motion::new(Target::default().x(if folded { -90. } else { 0. })).transition(hover_ease())),
-            ],
-            window,
-            cx,
-        );
-        let degrees = chevron.target().x_px();
+    fn section(&self, category: &Channel, fold: &Fold, rows: Vec<ChannelRow>, spaced: bool, cx: &mut Context<Self>) -> AnyElement {
+        let degrees = fold.chevron;
         let target_ink = palette::accent_ink(cx);
         let id = category.id.clone();
         let label = div()
@@ -428,7 +438,7 @@ impl Waffle {
                     this.open_channel_menu(category.clone(), guild_id, e.position, cx);
                 })
             });
-        let label = Board::head::<_, crate::drag::ChannelDrag, _>(label, channel_board, channel_list(Some(&category)), cx);
+        let label = Board::head::<_, crate::drag::ChannelDrag, _>(label, channel_board, channel_list(Some(category)), cx);
         let can_add = self.guild_id.as_ref().is_some_and(|g| self.can_arrange_channels(g));
         let group: SharedString = format!("cathead-{}", category.id).into();
         let head = category_head(group.clone(), label, false, cx).when(can_add, |head| {
@@ -442,8 +452,7 @@ impl Waffle {
                 }),
             ))
         });
-        let alpha = fold.target().alpha();
-        let gone = folded && alpha <= 0.05;
+        let (alpha, gone) = (fold.alpha, fold.gone());
         let rows = rows.into_iter().filter(|row| !gone || row.keep).map(|row| match row.keep {
             true => row.element,
             false => div().opacity(alpha).child(row.element).into_any_element(),
@@ -451,14 +460,22 @@ impl Waffle {
         ui::col().when(spaced, |g| g.pt(px(ui::density_pad(SECTION_GAP)))).gap(px(row_gap())).child(head).children(rows).into_any_element()
     }
 
+    fn row_muted(&self, channel: &Channel, guild: &Guild) -> bool {
+        self.guild_settings.get(&guild.id).is_some_and(|s| s.channel_muted(&channel.id) || channel.parent_id.as_ref().is_some_and(|p| s.channel_muted(p)))
+    }
+
+    // Discord's "Hide Muted Channels" keeps the open channel and pinned channels visible.
+    pub(super) fn muted_away(&self, channel: &Channel, guild: &Guild) -> bool {
+        let selected = self.channel.as_ref().is_some_and(|c| c.id == channel.id);
+        !selected && self.guild_settings.get(&guild.id).is_some_and(|s| s.hide_muted && !s.pinned(&channel.id)) && self.row_muted(channel, guild)
+    }
+
     pub(super) fn channel_rows(&self, channel: &Channel, guild: &Guild, window: &mut Window, cx: &mut Context<Self>) -> Vec<ChannelRow> {
         let selected = self.channel.as_ref().is_some_and(|c| c.id == channel.id);
-        let settings = self.guild_settings.get(&guild.id);
-        let muted = settings.is_some_and(|s| s.channel_muted(&channel.id) || channel.parent_id.as_ref().is_some_and(|p| s.channel_muted(p)));
-        // Discord's "Hide Muted Channels" keeps the open channel and pinned channels visible.
-        if muted && !selected && settings.is_some_and(|s| s.hide_muted && !s.pinned(&channel.id)) {
+        if self.muted_away(channel, guild) {
             return Vec::new();
         }
+        let muted = self.row_muted(channel, guild);
         let is_voice = channel.kind == ChannelKind::Voice;
         let in_call = self.call.as_ref().is_some_and(|c| c.channel.id == channel.id);
         // A voice channel's chat marks it unread only while you're in it; mentions show always, as Discord's.

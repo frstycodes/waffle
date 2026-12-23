@@ -270,8 +270,10 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/part.rs` — notifies the rail part alone
 - `src/part.rs` — subscribed once with the part, which notifies itself, following the app.
 - `src/part.rs` — the part doesn't exist yet
+- `src/pip.rs` — notifies the picture's own view alone
 - `src/pip.rs` — the PiP floats over every column
 - `src/pip.rs` — the PiP floats over every column
+- `src/pip.rs` — the fullscreen call lays out its tiles outside the columns, which aren't drawn then
 - `src/poll.rs` — message components, polls and pending commands draw in the feed and the thread panel
 - `src/poll.rs` — message components, polls and pending commands draw in the feed and the thread panel
 - `src/poll.rs` — the poll creator is drawn by the root's overlays, over every column
@@ -737,6 +739,7 @@ _Work on the render path runs on every redraw: sort, parse, read files or build 
 
 - `src/audio_player.rs` — built once per attachment, then every later render takes it from the map above
 - `src/design_system.rs` — sorts the current page's handful of frames (a dozen at most)
+- `src/dm_call.rs` — made once, on the first draw (get_or_init), then kept.
 - `src/gif.rs` — made once per place a GIF is drawn, then taken from TILES
 - `src/joining/browse.rs` — sorts one server's onboarding questions, a dozen at most
 - `src/p2p/app.rs` — a few hundred bytes of base64 per link, only in messages that carry one
@@ -1008,7 +1011,6 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/p2p/transfer.rs` — deletes three files, then it ends
 - `src/p2p/transfer.rs` — empties one folder, then it ends
 - `src/p2p/transfer.rs` — one encryption and one post, then it ends
-- `src/p2p/transfer.rs` — one join, then it ends; the entity it updates may be gone
 - `src/p2p/transfer.rs` — one pass over the cache folder, then it ends
 - `src/p2p/transfer.rs` — one pass over the cache folder, then it ends
 - `src/p2p/transfer.rs` — one read of the cache folder, then it ends
@@ -1160,6 +1162,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/components.rs` — one entry per select the user changed, a few dozen at most
 - `src/discord/message.rs` — capped at four pictures per embed, as the comment above says.
 - `src/discord/pacing.rs` — one entry per server opened, cleared on every READY
+- `src/discord/pacing.rs` — one small lock per channel written in this run
 - `src/drafts.rs` — one pick per option of one typed command, 25 at most (Discord's cap)
 - `src/forum.rs` — bounded by the posts loaded from one forum, 25 per page of scrolling
 - `src/forum.rs` — bounded by the posts loaded from one forum, 25 per page of scrolling

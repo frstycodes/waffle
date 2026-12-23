@@ -6,7 +6,7 @@ use std::{cell::Cell, time::Duration};
 
 use gpui_kit::{Animation, AnimationExt, AnyElement, Context, MouseButton, Pixels, Point, SharedString, Window, div, prelude::*, px};
 
-use crate::{Waffle, ui};
+use crate::{Waffle, ui, voice::VideoSource};
 
 pub(crate) mod card;
 pub(crate) mod stack;
@@ -40,6 +40,8 @@ pub(crate) struct Pip {
     size: Cell<Size>,
     // The call's stack of streams and cameras, made on first draw.
     stack: Option<gpui_kit::Entity<stack::PipStack>>,
+    // The picture in the DM call's window, made on first draw.
+    pub(crate) dm_picture: std::cell::OnceCell<gpui_kit::Entity<crate::dm_call::CallPicture>>,
 }
 
 // The player being carried; the real one follows the pointer, so this draws nothing.
@@ -119,13 +121,38 @@ impl Waffle {
         Some(view.clone().into_any_element())
     }
 
-    // A new frame of video that's already on screen: only the call stage (the main column, or its
-    // popped-out window) and the PiP draw it, so nothing else redraws, 30 times a second per camera.
-    pub(crate) fn redraw_video(&mut self, cx: &mut Context<Self>) {
-        self.redraw_hover(crate::part::Column::Main, cx);
+    // A new frame of `who`'s video that's already on screen: only what draws it redraws, up to 60 times a
+    // second per picture. That's the call stage (the main column, its popped-out window, or the whole window in
+    // fullscreen), pictures popped out on their own and, away from the call, the PiP or the DM call's window.
+    pub(crate) fn redraw_video(&mut self, source: VideoSource, who: &str, cx: &mut Context<Self>) {
+        match (self.call_view, self.stage_ui.popout.is_some()) {
+            // lint-allow(global-notify): the fullscreen call lays out its tiles outside the columns, which aren't drawn then
+            (true, false) if self.call_fullscreen => return cx.notify(),
+            (true, false) => self.redraw_hover(crate::part::Column::Main, cx),
+            (_, true) => self.redraw_call_popout(cx),
+            (false, false) => {}
+        }
         self.redraw_feed_popouts(cx);
-        if let Some(stack) = &self.pip.stack {
-            stack.update(cx, |stack, cx| stack.refresh(cx));
+        if self.call_view {
+            return;
+        }
+        if let Some(picture) = self.pip.dm_picture.get() {
+            picture.update(cx, |_, cx| cx.notify()); // lint-allow(global-notify): notifies the picture's own view alone
+        }
+        if let (Some(stack), Some((feeds, frame))) = (&self.pip.stack, self.pip_frame(source, who)) {
+            stack.update(cx, |stack, cx| stack.show_frame(feeds, who, frame, cx));
+        }
+    }
+
+    // The latest frame of a picture the PiP shows, and the kinds of card that show it.
+    fn pip_frame(&self, source: VideoSource, who: &str) -> Option<([card::Feed; 2], std::sync::Arc<gpui_kit::RenderImage>)> {
+        use card::Feed;
+        let call = self.call.as_ref()?;
+        let mine = self.me.as_ref().is_some_and(|m| m.id == who);
+        match source {
+            VideoSource::Camera => Some(([Feed::Camera, Feed::OwnCamera], call.cameras.get(who)?.clone())),
+            VideoSource::GoLive if mine => Some(([Feed::OwnStream; 2], call.self_view.as_ref()?.0.clone())),
+            VideoSource::GoLive => Some(([Feed::Stream; 2], call.watched(who)?.frame.clone()?)),
         }
     }
 

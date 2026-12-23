@@ -10,6 +10,9 @@ use super::*;
 
 // Discord's auto-read timer, and the most member lists it keeps subscribed per server.
 const ACK_DELAY: Duration = Duration::from_secs(3);
+const ACK_RETRIES: [Duration; 5] = [Duration::from_secs(5), Duration::from_secs(20), Duration::from_secs(60), Duration::from_secs(120), Duration::from_secs(300)];
+// How long a message waits for the one before it to be answered.
+const TURN_WAIT: Duration = Duration::from_secs(30);
 const CHANNELS_PER_GUILD: usize = 5;
 // Discord's presence commit: at most this many updates in this long.
 const PRESENCE_LIMIT: usize = 5;
@@ -33,8 +36,19 @@ impl Client {
             if !immediate {
                 tokio::time::sleep(ACK_DELAY).await;
             }
-            let Some(message) = client.acks.lock().ok().and_then(|mut acks| acks.remove(&channel)) else { return };
-            client.ack(&channel, &message).await;
+            // A failed ack is tried again, with the newest message by then: lost, the channel would turn
+            // unread once more at the next READY and stay unread on every other device.
+            for wait in ACK_RETRIES {
+                let Some(message) = client.acks.lock().ok().and_then(|acks| acks.get(&channel).cloned()) else { return };
+                let sent = client.ack(&channel, &message).await.is_ok();
+                if sent && client.acks.lock().is_ok_and(|mut acks| acks.get(&channel).is_none_or(|newest| *newest == message) && (acks.remove(&channel), true).1) {
+                    return;
+                }
+                tokio::time::sleep(if sent { ACK_DELAY } else { wait }).await;
+            }
+            if let Ok(mut acks) = client.acks.lock() {
+                acks.remove(&channel);
+            }
         });
     }
 
@@ -42,6 +56,58 @@ impl Client {
     pub fn request_member_list(&self, guild_id: &str, channel_id: &str) {
         let Some(op) = self.subscriptions.lock().ok().and_then(|mut subs| subs.open(guild_id, channel_id)) else { return };
         self.gateway(op);
+    }
+}
+
+// Messages to one channel go out one at a time, in the order they were sent: when the first is rate limited,
+// the second would otherwise land before it.
+#[derive(Clone, Default)]
+pub(super) struct SendTurns(Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>); // lint-allow(unbounded-growth): one small lock per channel written in this run
+
+impl SendTurns {
+    // Held until the answer. None once the wait is up: one stuck request mustn't stop the channel.
+    pub(super) async fn take(&self, channel_id: &str) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+        let lock = self.0.lock().ok()?.entry(channel_id.to_owned()).or_default().clone();
+        // On the runtime, since the caller may be on gpui's executor, where tokio's timers don't run.
+        let timer = runtime().spawn(tokio::time::sleep(TURN_WAIT));
+        let stop = timer.abort_handle();
+        let turn = match futures::future::select(Box::pin(lock.lock_owned()), timer).await {
+            futures::future::Either::Left((turn, _)) => Some(turn),
+            futures::future::Either::Right(_) => None,
+        };
+        stop.abort();
+        turn
+    }
+}
+
+// Notices the computer waking: the clock jumped between two looks. A socket that died in the sleep would
+// otherwise pass for alive until the second heartbeat after it, over a minute of missed messages.
+pub(super) struct WakeWatch {
+    ticks: tokio::time::Interval,
+    seen: std::time::SystemTime,
+}
+
+const WAKE_LOOK: Duration = Duration::from_secs(5);
+const WAKE_JUMP: Duration = Duration::from_secs(20);
+
+impl Default for WakeWatch {
+    fn default() -> Self {
+        let mut ticks = tokio::time::interval(WAKE_LOOK);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        Self { ticks, seen: std::time::SystemTime::now() }
+    }
+}
+
+impl WakeWatch {
+    // Cancel-safe, for a `select!`.
+    pub(super) async fn woke(&mut self) {
+        loop {
+            self.ticks.tick().await;
+            let now = std::time::SystemTime::now();
+            if now.duration_since(std::mem::replace(&mut self.seen, now)).is_ok_and(|gap| gap > WAKE_JUMP) {
+                return;
+            }
+        }
     }
 }
 

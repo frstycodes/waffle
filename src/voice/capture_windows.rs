@@ -24,7 +24,10 @@ use std::{
 
 use windows::Win32::{
     Foundation::HWND,
-    Graphics::Direct3D11::{ID3D11Device, ID3D11DeviceContext},
+    Graphics::{
+        Direct3D11::{ID3D11Device, ID3D11DeviceContext},
+        Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute},
+    },
     UI::WindowsAndMessaging::IsIconic,
 };
 use windows_capture::{
@@ -230,12 +233,21 @@ fn app_window(pid: i32) -> Result<Window, String> {
         .ok_or_else(|| "That app has no window to share".to_owned())
 }
 
+// Whether Windows keeps the window off the screen though it counts as visible, as it does a suspended Store app's
+// or one on another desktop.
+fn cloaked(window: &Window) -> bool {
+    let mut cloaked = 0u32;
+    // SAFETY: writes one u32 about a window handle, which may be gone by now.
+    let read = unsafe { DwmGetWindowAttribute(HWND(window.as_raw_hwnd()), DWMWA_CLOAKED, (&raw mut cloaked).cast(), size_of::<u32>() as u32) };
+    read.is_ok() && cloaked != 0
+}
+
 pub fn shareable_windows() -> Result<Vec<ShareableWindow>, String> {
     let own_pid = std::process::id();
     let windows = Window::enumerate().map_err(|e| e.to_string())?.into_iter().filter_map(|w| {
         let pid = w.process_id().ok()?;
         let title = w.title().ok().filter(|t| !t.trim().is_empty())?;
-        if pid == own_pid {
+        if pid == own_pid || cloaked(&w) {
             return None;
         }
         let app_name = w.process_name().map(|n| n.trim_end_matches(".exe").to_owned()).unwrap_or_default();

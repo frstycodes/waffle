@@ -56,6 +56,11 @@ const RENDER_QUEUE_BLOCKS: usize = 50;
 // more than 50 frames; past that we fall back to RNNoise, as Discord falls back to Standard.
 const OVERRUN_PER_BLOCK: Duration = Duration::from_millis(8);
 const OVERRUN_WINDOW: u32 = 100;
+// Slow windows in a row before giving up: one alone is another app's burst of work.
+const OVERRUN_WINDOWS: u32 = 3;
+// How long RNNoise stands in before DeepFilterNet gets another try, doubling each time it falls behind.
+const RETRY_AFTER: Duration = Duration::from_secs(60);
+const LONGEST_RETRY: Duration = Duration::from_secs(16 * 60);
 
 // Measured from microphone to output: 8 ms, and 38 ms with DeepFilterNet.
 const CHAIN_LATENCY: Duration = Duration::from_millis(10);
@@ -152,6 +157,9 @@ impl Processor {
             self.noise.store(noise as u8, Ordering::Relaxed);
         }
         if let Ok(mut state) = self.state.lock() {
+            if noise == Some(NoiseSuppression::Advanced) {
+                state.neural.try_again();
+            }
             state.front.apply_config(front_config(self.echo(), self.noise()));
             state.back.apply_config(back_config(self.gain()));
         }
@@ -174,7 +182,7 @@ impl Processor {
         self.gain.load(Ordering::Relaxed)
     }
 
-    // True once DeepFilterNet fell behind real time and RNNoise took over for this session.
+    // True while RNNoise stands in for a DeepFilterNet that fell behind real time.
     pub fn degraded(&self) -> bool {
         self.degraded.load(Ordering::Relaxed)
     }
@@ -283,12 +291,14 @@ fn tap(taps: &mut Option<Taps>, stage: &'static str, block: &[f32; BLOCK]) {
 
 // The Krisp-tier suppressor. DeepFilterNet's tract graph is not `Send`, so it lives on a worker
 // thread of its own, which loads the model (it takes a moment to optimise) and then cleans one block
-// per request. RNNoise covers until it is ready, and for good once it falls behind real time.
+// per request. RNNoise covers until it is ready, and for a while once it falls behind real time.
 struct Neural {
     rnnoise: Box<DenoiseState<'static>>,
     dfn: Option<Worker>,
     overrun: Overrun,
     degraded: Arc<AtomicBool>,
+    retry_at: Option<Instant>,
+    retry_after: Duration,
 }
 
 struct Worker {
@@ -299,11 +309,24 @@ struct Worker {
 
 impl Neural {
     fn new(degraded: Arc<AtomicBool>) -> Self {
-        Self { rnnoise: DenoiseState::new(), dfn: None, overrun: Overrun::default(), degraded }
+        Self { rnnoise: DenoiseState::new(), dfn: None, overrun: Overrun::default(), degraded, retry_at: None, retry_after: RETRY_AFTER }
+    }
+
+    fn try_again(&mut self) {
+        (self.retry_at, self.retry_after) = (None, RETRY_AFTER);
+        self.degraded.store(false, Ordering::Relaxed);
+    }
+
+    fn give_up(&mut self) {
+        self.dfn = None;
+        self.overrun = Overrun::default();
+        self.degraded.store(true, Ordering::Relaxed);
+        self.retry_at = Some(Instant::now() + self.retry_after);
+        self.retry_after = (self.retry_after * 2).min(LONGEST_RETRY);
     }
 
     fn load(&mut self) {
-        if self.dfn.is_some() || self.degraded.load(Ordering::Relaxed) {
+        if self.dfn.is_some() || self.retry_at.is_some_and(|at| Instant::now() < at) {
             return;
         }
         let ready = Arc::new(AtomicBool::new(false));
@@ -343,16 +366,16 @@ impl Neural {
         let started = Instant::now();
         let enhanced = worker.requests.send(*mono).ok().and_then(|()| worker.replies.recv().ok().flatten());
         let Some(enhanced) = enhanced else {
-            self.dfn = None;
-            self.degraded.store(true, Ordering::Relaxed);
+            self.give_up();
             return false;
         };
         // Tests measure DeepFilterNet itself; on a loaded test machine the switch would make them
         // measure RNNoise instead. `overrun_trips_only_on_a_slow_average` covers the check.
         if !cfg!(test) && self.overrun.record(started.elapsed()) {
             eprintln!("voice: DeepFilterNet can't keep up on this CPU; switching to RNNoise");
-            self.dfn = None;
-            self.degraded.store(true, Ordering::Relaxed);
+            self.give_up();
+        } else {
+            self.degraded.store(false, Ordering::Relaxed);
         }
         *out = enhanced;
         true
@@ -405,6 +428,7 @@ fn dfn_params() -> RuntimeParams {
 struct Overrun {
     spent: Duration,
     blocks: u32,
+    slow: u32,
 }
 
 impl Overrun {
@@ -415,8 +439,8 @@ impl Overrun {
             return false;
         }
         let over = self.spent / self.blocks > OVERRUN_PER_BLOCK;
-        *self = Self::default();
-        over
+        *self = Self { slow: if over { self.slow + 1 } else { 0 }, ..Self::default() };
+        self.slow >= OVERRUN_WINDOWS
     }
 }
 
@@ -579,8 +603,8 @@ mod tests {
     fn overrun_trips_only_on_a_slow_average() {
         let mut meter = Overrun::default();
         assert!(!(0..OVERRUN_WINDOW).any(|_| meter.record(Duration::from_millis(3))));
-        let tripped = (0..OVERRUN_WINDOW).map(|_| meter.record(Duration::from_millis(9))).last();
-        assert_eq!(tripped, Some(true));
+        let mut window = |ms| (0..OVERRUN_WINDOW).map(|_| meter.record(Duration::from_millis(ms))).last();
+        assert_eq!([9, 9, 3, 9, 9, 9].map(&mut window), [false, false, false, false, false, true].map(Some));
     }
 
     // Per-frame cost of the full chain; run with `--ignored --nocapture` to see the numbers.

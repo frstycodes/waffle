@@ -95,7 +95,6 @@ src/settings/profiles.rs	unreachable-click	2
 src/settings/profiles.rs	waffle-notify	2
 src/settings/voice_pages.rs	full-refresh	1
 src/settings/voice_pages.rs	unreachable-click	1
-src/sidebar/channels.rs	per-item-permission	2
 src/sidebar/channels.rs	unreachable-click	1
 src/sidebar/rail.rs	render-scan	1
 src/sidebar/rail.rs	unreachable-click	3

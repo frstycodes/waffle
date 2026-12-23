@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use super::{
     disk::{self, Record, Role},
     manifest::{Manifest, VideoShape},
-    node::{Node, Reach},
+    node::{self, Node, Reach},
     swarm::{PeerSummary, Share},
 };
 use crate::Waffle;
@@ -28,11 +28,10 @@ pub use keep::{Own, Place};
 const TICK: Duration = Duration::from_millis(300);
 // A finished file with no one on it rarely changes: its card checks in less often.
 const IDLE_TICK: Duration = Duration::from_secs(2);
-// A download with no one to fetch from dials the sender again after this, doubling up to REDIAL_MAX.
-const REDIAL: Duration = Duration::from_secs(15);
-const REDIAL_MAX: Duration = Duration::from_secs(120);
 
 type NodeTask = Shared<Task<Result<Arc<Node>, String>>>;
+// A share being opened over its cache file, or sealed into it, on the endpoint it'll go through.
+type Opened = Result<(Arc<Node>, Arc<Share>), String>;
 
 /// Which endpoint a file goes through.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -109,6 +108,11 @@ pub struct Transfer {
     saving: Option<Task<()>>,
     // The cache making room before a fetch.
     fetching: Option<Task<()>>,
+    // The share being opened, and what takes it up once it is: dropping `attaching` cancels that.
+    opening: Option<Shared<Task<Opened>>>,
+    attaching: Option<Task<()>>,
+    // The cached copy being deleted after a stop: starting again waits for it, or it'd delete the new one.
+    clearing: Option<Shared<Task<()>>>,
     pub down: super::rate::Rate,
     pub up: super::rate::Rate,
     // How fast each person is sending to this side, by user id; only the people connected now.
@@ -183,7 +187,12 @@ pub fn restore(user_id: String, waffle: WeakEntity<Waffle>, cx: &mut App) {
     if std::mem::replace(&mut cx.default_global::<P2p>().restored, true) {
         return;
     }
-    let records = cx.background_spawn(async { disk::records_cached() });
+    let records = cx.background_spawn(async {
+        if let Some(dir) = disk::dir() {
+            disk::sweep_once(&dir);
+        }
+        disk::records_cached()
+    });
     cx.spawn(async move |cx| {
         let records = records.await;
         cx.update(|cx| {
@@ -224,20 +233,19 @@ pub fn restore(user_id: String, waffle: WeakEntity<Waffle>, cx: &mut App) {
     .detach();
 }
 
-/// Starts sharing `path` from this computer under a key of its own; `posted` gets the link once the encrypted
-/// copy is ready.
-pub fn send(path: PathBuf, me: String, channel: String, waffle: WeakEntity<Waffle>, posted: impl FnOnce(Manifest, &mut App) + 'static, cx: &mut App) {
+/// Starts sharing `path` from this computer as `name`, under a key of its own; `posted` gets the link once the
+/// encrypted copy is ready.
+pub fn send(path: PathBuf, name: String, me: String, channel: String, waffle: WeakEntity<Waffle>, posted: impl FnOnce(Manifest, &mut App) + 'static, cx: &mut App) {
     let secret = SecretKey::generate().to_bytes();
     let key_of_node = NodeKey::Sending(secret);
     let node = node(key_of_node, me.clone(), cx);
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_owned();
-    let source = path.clone();
+    let (source, shown) = (path.clone(), name.clone());
     cx.spawn(async move |cx| {
         let made = async {
             let node = node.await?;
             let key: [u8; 32] = rand::random();
             let sender = (me.clone(), node.id());
-            let seeded = cx.background_spawn(async move { seed(&path, key, sender) }).await.map_err(|e| e.to_string())?;
+            let seeded = cx.background_spawn(async move { seed(&path, name, key, sender, None) }).await.map_err(|e| disk::why(&e))?;
             Ok::<_, String>((node, seeded))
         };
         let result = made.await;
@@ -257,7 +265,7 @@ pub fn send(path: PathBuf, me: String, channel: String, waffle: WeakEntity<Waffl
             }
             Err(error) => {
                 close_node(key_of_node, None, cx);
-                waffle.update(cx, |this, cx| this.show_toast(format!("Couldn't share {name}: {error}"), cx)).ok();
+                waffle.update(cx, |this, cx| this.show_toast(format!("Couldn't share {shown}: {error}"), cx)).ok();
             }
         });
     })
@@ -284,16 +292,18 @@ fn close_node(key: NodeKey, node: Option<Arc<Node>>, cx: &mut App) {
     });
 }
 
-fn seed(path: &Path, key: [u8; 32], sender: (String, EndpointId)) -> anyhow::Result<(Arc<Share>, Manifest)> {
+// Seals `path` into the cache. `expected` is the root an earlier link names: a file that no longer seals to it is
+// refused, since that link couldn't open it.
+fn seed(path: &Path, name: String, key: [u8; 32], sender: (String, EndpointId), expected: Option<[u8; 32]>) -> anyhow::Result<(Arc<Share>, Manifest)> {
     let dir = disk::dir().ok_or_else(|| anyhow::anyhow!("no data folder"))?;
     std::fs::create_dir_all(&dir)?;
     // Sealed under a temporary name, then renamed to its id once the root is known.
-    let temp = dir.join(format!("sealing-{:x}.bin", rand::random::<u64>()));
-    let share = Share::seed(path, &temp, key, sender.clone())?;
+    let temp = disk::Sealing::new(&dir);
+    let share = Share::seed(path, &temp.0, key, sender.clone())?;
+    anyhow::ensure!(expected.is_none_or(|root| root == share.root), "The original file changed. Share it again from a new message.");
     let store = disk::store(&share.root).ok_or_else(|| anyhow::anyhow!("no data folder"))?;
-    std::fs::rename(&temp, &store)?;
-    std::fs::rename(temp.with_extension("hashes"), store.with_extension("hashes"))?;
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_owned();
+    std::fs::rename(temp.0.with_extension("hashes"), store.with_extension("hashes"))?;
+    std::fs::rename(&temp.0, &store)?;
     let manifest = Manifest {
         mime: mime_of(&name).into(),
         name,
@@ -344,31 +354,13 @@ fn mime_of(name: &str) -> &'static str {
     }
 }
 
-// Keeps a download reachable: while it's incomplete and no one is connected, dials the sender again (and through
-// them the rest of the swarm), backing off. Ends once it's complete or this side stops sharing it.
-async fn seek(node: Arc<Node>, share: Arc<Share>, sender: EndpointId) {
-    let mut wait = REDIAL;
-    loop {
-        if share.complete() {
-            return;
-        }
-        match share.peer_count() {
-            0 => _ = node.join(&share, sender).await,
-            _ => wait = REDIAL,
-        }
-        tokio::select! {
-            _ = share.stopped() => return,
-            _ = tokio::time::sleep(wait) => {}
-        }
-        wait = (wait * 2).min(REDIAL_MAX);
-    }
-}
-
-// The cache's files to drop so `incoming` more bytes fit under `limit`, already deleted from disk; None when they
+// The cache's files to drop so `arriving` (a file's root and size) fits under `limit`, already deleted from disk; None when they
 // can't fit. Files being downloaded, the ones in `keep` and your own shares stay.
-fn evict(keep: Vec<[u8; 32]>, incoming: u64, limit: u64, cx: &mut App) -> Task<Option<Vec<String>>> {
+fn evict(keep: Vec<[u8; 32]>, arriving: Option<([u8; 32], u64)>, limit: u64, cx: &mut App) -> Task<Option<Vec<String>>> {
     cx.background_spawn(async move {
-        let evict = super::cache::make_room(&disk::usage(&keep), incoming, limit)?;
+        let held = disk::usage(&keep);
+        let incoming = arriving.map_or(0, |(root, size)| super::cache::still_to_come(&held, &disk::id(&root), size));
+        let evict = super::cache::make_room(&held, incoming, limit)?;
         let own: Vec<String> = disk::records().into_iter().filter(|r| r.role == Role::Sending).map(|r| disk::id(&r.manifest.root)).collect();
         for id in &evict {
             match own.contains(id) {
@@ -424,7 +416,7 @@ fn forget_usage(cx: &mut App) {
 
 /// Shrinks the cache to `limit` now, as when its size setting is lowered.
 pub fn trim(limit: u64, cx: &mut App) {
-    let task = evict(downloading(cx), 0, limit, cx);
+    let task = evict(downloading(cx), None, limit, cx);
     cx.spawn(async move |cx| {
         if let Some(ids) = task.await {
             cx.update(|cx| {
@@ -459,6 +451,9 @@ impl Transfer {
             ticker: None,
             saving: None,
             fetching: None,
+            opening: None,
+            attaching: None,
+            clearing: None,
             down: Default::default(),
             up: Default::default(),
             from: HashMap::new(),
@@ -475,6 +470,13 @@ impl Transfer {
 
     /// Saves it to Downloads: fetching it first, or straight away when it's already here to share on.
     pub fn download(&mut self, user_id: String, cache_limit: u64, cx: &mut Context<Self>) {
+        // Try again: picks up what's open, or starts over.
+        if matches!(self.phase, Phase::Failed(_)) {
+            return match self.share.clone() {
+                Some(share) => self.resume(&share, cx),
+                None => self.fetch(user_id, cache_limit, self.share_only, cx),
+            };
+        }
         if self.share_only {
             self.share_only = false;
             self.record(cx);
@@ -484,6 +486,20 @@ impl Transfer {
             return cx.notify();
         }
         self.fetch(user_id, cache_limit, false, cx);
+    }
+
+    // Carries on after a failed write or a failed save, with every piece already here.
+    fn resume(&mut self, share: &Share, cx: &mut Context<Self>) {
+        share.resume();
+        self.have = share.have_count();
+        if self.complete() && !self.share_only {
+            self.save(cx);
+        } else {
+            self.phase = Phase::Fetching;
+            self.record(cx);
+        }
+        self.start_ticking(cx);
+        cx.notify();
     }
 
     /// Fetches it into the cache to share on, without saving it anywhere.
@@ -506,9 +522,24 @@ impl Transfer {
             close_node(self.node_key, self.node.clone(), cx);
         }
         (self.share, self.node, self.ticker, self.saving, self.fetching, self.share_only) = (None, None, None, None, None, false);
+        self.attaching = None;
         let id = disk::id(&self.manifest.root);
+        let (opening, before) = (self.opening.take(), self.clearing.take());
+        let clearing = cx
+            .background_spawn(async move {
+                // Opening creates the file, so what's still being opened is deleted only after.
+                if let Some(opening) = opening {
+                    drop(opening.await);
+                }
+                if let Some(before) = before {
+                    before.await;
+                }
+                disk::remove(&id);
+            })
+            .shared();
+        self.clearing = Some(clearing.clone());
         // lint-allow(detached-task): deletes three files, then it ends
-        cx.background_spawn(async move { disk::remove(&id) }).detach();
+        cx.background_spawn(clearing).detach();
         forget_usage(cx);
         (self.have, self.peers, self.faces) = (0, Vec::new(), Vec::new());
         self.phase = match &self.phase {
@@ -554,11 +585,15 @@ impl Transfer {
         cx.notify();
         let root = self.manifest.root;
         let size = self.manifest.size;
+        let clearing = self.clearing.clone();
         self.fetching = Some(cx.spawn(async move |this, cx| {
+            if let Some(clearing) = clearing {
+                clearing.await;
+            }
             let room = cx.update(|cx| {
                 let mut keep = downloading(cx);
                 keep.push(root);
-                evict(keep, size, cache_limit, cx)
+                evict(keep, Some((root, size)), cache_limit, cx)
             });
             let room = room.await;
             if let Some(ids) = &room {
@@ -584,33 +619,42 @@ impl Transfer {
     fn attach(&mut self, node: NodeTask, was_complete: bool, cx: &mut Context<Self>) {
         let manifest = self.manifest.clone();
         let Some(store) = disk::store(&manifest.root) else { return };
-        let joined = cx.background_spawn(async move {
+        let opening = cx.background_spawn(async move {
             let node = node.await?;
             let sender_node = EndpointId::from_bytes(&manifest.sender_node).map_err(|e| e.to_string())?;
-            let share = Share::join(manifest.root, manifest.key, manifest.size, (manifest.sender_id.clone(), sender_node), &store, was_complete).map_err(|e| e.to_string())?;
-            node.add(share.clone());
-            if !share.complete() {
-                // A sender who's away isn't fatal: it keeps trying, and peers who know this side can still come.
-                crate::discord::runtime().spawn(seek(node.clone(), share.clone(), sender_node));
-            }
-            Ok::<_, String>((node, share))
+            let share = Share::join(manifest.root, manifest.key, manifest.size, (manifest.sender_id.clone(), sender_node), &store, was_complete).map_err(|e| disk::why(&e))?;
+            Ok((node, share))
         });
-        cx.spawn(async move |this, cx| {
-            let result = joined.await;
+        self.take_up(opening, false, cx);
+    }
+
+    // Shares what `opening` opens once it has, unless this side stops first. `record` saves the outcome.
+    fn take_up(&mut self, opening: Task<Opened>, record: bool, cx: &mut Context<Self>) {
+        let opening = opening.shared();
+        self.opening = Some(opening.clone());
+        self.attaching = Some(cx.spawn(async move |this, cx| {
+            let result = opening.await;
             this.update(cx, |this, cx| {
+                (this.opening, this.attaching) = (None, None);
                 match result {
                     Ok((node, share)) => {
+                        node.add(share.clone());
+                        if !share.complete() {
+                            // A sender who's away isn't fatal: it keeps trying, and peers who know this side can still come.
+                            crate::discord::runtime().spawn(node::seek(node.clone(), share.clone(), node::REDIAL));
+                        }
                         (this.share, this.node) = (Some(share), Some(node));
                         this.start_ticking(cx);
                     }
                     Err(error) => this.phase = Phase::Failed(error),
                 }
+                if record {
+                    this.record(cx);
+                }
                 cx.notify();
             })
             .ok();
-        })
-        // lint-allow(detached-task): one join, then it ends; the entity it updates may be gone
-        .detach();
+        }));
     }
 
     fn start_ticking(&mut self, cx: &mut Context<Self>) {
@@ -630,6 +674,21 @@ impl Transfer {
             return true;
         }
         let Some(share) = &self.share else { return true };
+        if let Some(why) = share.trouble() {
+            match &self.phase {
+                Phase::Fetching => {
+                    self.phase = Phase::Failed(why);
+                    cx.notify();
+                    return true;
+                }
+                // Already in Downloads: the copy being fetched only to share on isn't worth a full disk.
+                Phase::Saved(_) => {
+                    self.stop_contributing(cx);
+                    return true;
+                }
+                _ => {}
+            }
+        }
         let have = share.have_count();
         let peers = share.peers();
         let idle = have == self.count() && peers.is_empty();
@@ -640,7 +699,8 @@ impl Transfer {
         // Every rate samples, so not `any`, which stops at the first change.
         let from = peers.iter().filter(|p| self.from.entry(p.user_id.clone()).or_default().sample(p.pieces_from as u64 * super::swarm::SEALED, now)).count() > 0;
         let (down, up) = (down || from, up);
-        if have == self.have && peers == self.peers {
+        let finished = self.phase == Phase::Fetching && have == self.count();
+        if have == self.have && peers == self.peers && !finished {
             if down || up {
                 cx.notify();
             }
@@ -651,7 +711,7 @@ impl Transfer {
             peers.iter().map(|p| Face { name: waffle.user_name(&p.user_id, cx), avatar: waffle.user_avatar(&p.user_id, cx), proven: p.is_sender }).collect()
         });
         (self.have, self.peers) = (have, peers);
-        if self.phase == Phase::Fetching && have == self.count() {
+        if finished {
             match self.share_only {
                 true => {
                     self.phase = Phase::Sharing;
@@ -688,7 +748,7 @@ impl Transfer {
                 this.saving = None;
                 this.phase = match result {
                     Ok(to) => Phase::Saved(to),
-                    Err(e) => Phase::Failed(format!("Couldn't save it: {e}")),
+                    Err(e) => Phase::Failed(format!("Couldn't save it: {}", disk::why(&e))),
                 };
                 this.record(cx);
                 // In a DM nobody else needs it from you.
@@ -738,5 +798,29 @@ mod tests {
             // Cancelled: the rest of the fetch binds a node and writes to the cache.
             transfer.update(cx, |t, _| t.fetching = None);
         });
+    }
+
+    #[gpui_kit::test]
+    fn a_download_cancelled_while_it_opens_never_joins(cx: &mut gpui_kit::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("waffle-p2p-cancel-{:x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bound = Node::bind(SecretKey::generate(), "2".into(), Reach::Local(iroh::address_lookup::MemoryLookup::new()));
+        let node = crate::discord::runtime().block_on(bound).unwrap();
+        let share = Share::join([1; 32], [2; 32], 1 << 20, ("1".into(), node.id()), &dir.join("f.bin"), false).unwrap();
+        let transfer = cx.update(|cx| {
+            let manifest = Manifest { name: "clip.mp4".into(), size: 1 << 20, mime: "video/mp4".into(), root: [1; 32], key: [2; 32], sender_id: "1".into(), sender_node: [3; 32], video: None };
+            let transfer = transfer_for(&manifest, "channel", WeakEntity::new_invalid(), cx);
+            transfer.update(cx, |t, cx| {
+                let opening = cx.background_spawn(futures::future::ready(Ok((node.clone(), share))));
+                t.take_up(opening, false, cx);
+                // What Cancel does to it; the rest of stopping deletes from the real cache folder.
+                t.attaching = None;
+            });
+            transfer
+        });
+        cx.run_until_parked();
+        assert!(!node.shares(&[1; 32]));
+        transfer.read_with(cx, |t, _| assert!(!t.contributing() && t.phase == Phase::Offered));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

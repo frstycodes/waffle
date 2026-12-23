@@ -214,7 +214,7 @@ mod tests {
                 }
                 self.assembler.push(packet, Instant::now());
                 while let Some(Ok((unit, _))) = self.assembler.pop(Instant::now(), MIN_RESEND_WAIT) {
-                    if self.decoder.decode(&unit).is_some_and(|frame| frame.width == width) {
+                    if self.decoder.show(&unit).is_some_and(|frame| frame.width == width) {
                         return true;
                     }
                 }
