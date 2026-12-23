@@ -60,6 +60,8 @@ openh264-sys2 = "0.9"
 mp4 = "0.14"
 # The parser gpui-base reads markdown with, to look at a message before it does (src/link_preview/guard.rs).
 markdown = "1"
+# Update signatures (src/updater/signature.rs).
+minisign-verify = "0.2"
 sonora = "0.3"
 # Its output limiter, for the mix we play.
 sonora-agc2 = "0.3"
@@ -101,6 +103,8 @@ iroh = "1.7"
 [dev-dependencies]
 # Headless windows for the tests/gpui_*.rs checks of the vendored gpui patches.
 gpui-kit = { version = "=0.10.0", features = ["test-support"] }
+# Signs the updater tests' downloads.
+minisign = "0.7"
 # Makes the animated PNGs tests/gpui_apng_cap.rs loads.
 png = "0.18"
 

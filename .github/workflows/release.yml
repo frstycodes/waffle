@@ -1,6 +1,7 @@
 # Push a `v*` tag matching Cargo.toml's version (or let nightly-release.yml call this with `tag`) to build and publish a release: installers (.dmg,
 # setup .exe) for people, plus the zipped .app and zipped Waffle.exe the updater swaps in. Asset names
-# must match `asset_name` in src/updater.rs; each asset gets a `<name>.sha256` the updater verifies.
+# must match `asset_name` in src/updater.rs; each asset gets a `<name>.sha256` the updater verifies, and each zip a
+# `<name>.minisig` once packaging/update-key.pub holds a key.
 # Pushes to main run the same builds and packaging without publishing, which keeps every target
 # building and fills the shared cache.
 name: Build and release
@@ -14,6 +15,9 @@ on:
       tag:
         required: true
         type: string
+    secrets:
+      UPDATE_SIGNING_KEY:
+        required: false
 
 permissions:
   contents: write
@@ -172,9 +176,44 @@ jobs:
             gh release upload "$TAG" "$file" "$file.sha256" --clobber
           done
 
-  # Only once every target uploaded; a failed build leaves the release a draft and `latest` where it was.
-  publish:
+  # Signs what the updater downloads, in a job of its own so no build step or third-party action sees the key. Once
+  # the app carries the public key it refuses an unsigned update, so a release that can't be signed stays a draft.
+  sign:
     needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.tag, 'v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Sign the updater's zips
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if ! grep -q '[^[:space:]]' packaging/update-key.pub; then
+            echo "::notice::packaging/update-key.pub is blank, so updates go out unsigned (README, How to release)"
+            exit 0
+          fi
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::error::packaging/update-key.pub holds a key but the UPDATE_SIGNING_KEY secret is missing"
+            exit 1
+          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq minisign
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key"
+          for name in waffle-macos-aarch64.zip waffle-macos-x86_64.zip waffle-windows-x86_64.zip; do
+            gh release download "$TAG" --pattern "$name" --pattern "$name.sha256"
+            sha256sum --check "$name.sha256"
+            # The app checks this comment word for word (src/updater/signature.rs).
+            minisign -S -s "$key" -m "$name" -t "waffle ${TAG#v} $name"
+            minisign -V -p packaging/update-key.pub -m "$name"
+            gh release upload "$TAG" "$name.minisig" --clobber
+          done
+
+  # Only once every target uploaded and signed; a failed build leaves the release a draft and `latest` where it was.
+  publish:
+    needs: sign
     if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.tag, 'v')
     runs-on: ubuntu-latest
     steps:

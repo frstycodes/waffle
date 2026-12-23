@@ -1,5 +1,5 @@
 // Self-update from GitHub Releases, out of the user's way: shortly after launch and about hourly after,
-// a newer release's asset downloads into the data dir's `updates/` and is kept once its SHA-256 matches.
+// a newer release's asset downloads into the data dir's `updates/` and is kept once its SHA-256 and signature match.
 // The next launch, or Restart in the user panel, swaps it in without touching the network.
 //
 // `updates/` holds `<version>.zip` (verified) and `<version>.zip.part` (still downloading); the name is
@@ -23,6 +23,8 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
+mod signature;
+
 const LATEST: &str = "https://api.github.com/repos/frstycodes/waffle/releases/latest";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const RELEASES: &str = "https://github.com/frstycodes/waffle/releases/tag";
@@ -33,7 +35,7 @@ const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 const FIRST_CHECK: Duration = Duration::from_secs(30);
 const INTERVAL: Duration = Duration::from_secs(60 * 60);
 // Points the updater at another release JSON (same shape as GitHub's), e.g. a local server for testing.
-// It also stages under the temp dir, so a test never leaves a build for a real install to pick up.
+// Its builds needn't be signed, and it stages under the temp dir, so a test never leaves a build for a real install to pick up.
 const FEED_VAR: &str = "WAFFLE_UPDATE_FEED";
 
 pub fn enabled() -> bool {
@@ -56,8 +58,10 @@ impl Staged {
 
 struct Update {
     version: String,
+    asset: String,
     url: String,
     checksum_url: String,
+    signature_url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -74,6 +78,11 @@ struct Asset {
 
 fn feed() -> String {
     std::env::var(FEED_VAR).unwrap_or_else(|_| LATEST.into())
+}
+
+// The key updates must be signed with; blank asks for no signature.
+fn update_key() -> &'static str {
+    if std::env::var_os(FEED_VAR).is_some() { "" } else { signature::PUBLIC_KEY }
 }
 
 fn dir() -> Option<PathBuf> {
@@ -241,7 +250,7 @@ pub fn watch(auto: bool) -> (Updater, UnboundedReceiver<Status>) {
             let progress = |done, total| {
                 send(Status::Downloading { version: version.clone(), done, total });
             };
-            match stage(&dir, &update, &client, CURRENT, progress).await {
+            match stage(&dir, &update, &client, CURRENT, update_key(), progress).await {
                 Ok(staged) => {
                     send(Status::Ready(staged));
                 }
@@ -273,9 +282,9 @@ async fn check(client: &reqwest::Client) -> Result<Option<Update>, String> {
 }
 
 // Downloads `update` into `dir`, carrying on from a `.part` an earlier attempt left, and keeps it only
-// once its checksum matches. A mismatch drops the `.part`, so the next check starts over.
+// once its checksum matches and, with a `key`, its signature. A mismatch drops the `.part`, so the next check starts over.
 // `progress` hears (bytes so far, whole size when the server says), once per percent.
-async fn stage(dir: &Path, update: &Update, client: &reqwest::Client, current: &str, mut progress: impl FnMut(u64, Option<u64>)) -> Result<Staged, String> {
+async fn stage(dir: &Path, update: &Update, client: &reqwest::Client, current: &str, key: &str, mut progress: impl FnMut(u64, Option<u64>)) -> Result<Staged, String> {
     tokio::fs::create_dir_all(dir).await.map_err(|e| e.to_string())?;
     if let Some(staged) = tidy(dir, current).filter(|s| s.version == update.version) {
         return Ok(staged);
@@ -283,6 +292,11 @@ async fn stage(dir: &Path, update: &Update, client: &reqwest::Client, current: &
     let path = dir.join(staged_name(&update.version));
     let part = dir.join(format!("{}.part", staged_name(&update.version)));
     let checksum = client.get(&update.checksum_url).send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?.text().await.map_err(|e| e.to_string())?;
+    let signature = match (signature::required(key), &update.signature_url) {
+        (false, _) => None,
+        (true, Some(url)) => Some(client.get(url).send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?.text().await.map_err(|e| e.to_string())?),
+        (true, None) => return Err(format!("{} isn't signed", update.version)),
+    };
     let have = tokio::fs::metadata(&part).await.map_or(0, |m| m.len());
     let mut request = client.get(&update.url);
     if have > 0 {
@@ -310,9 +324,13 @@ async fn stage(dir: &Path, update: &Update, client: &reqwest::Client, current: &
         }
         file.flush().await.map_err(|e| e.to_string())?;
     }
-    let hashed = part.clone();
-    let digest = tokio::task::spawn_blocking(move || sha256_file(&hashed)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
-    if let Err(e) = verify(&digest, &checksum) {
+    let (file, key, version, asset) = (part.clone(), key.to_owned(), update.version.clone(), update.asset.clone());
+    let checked = tokio::task::spawn_blocking(move || {
+        verify(&sha256_file(&file).map_err(|e| e.to_string())?, &checksum)?;
+        let Some(signature) = signature else { return Ok(()) };
+        signature::check(&key, &std::fs::read(&file).map_err(|e| e.to_string())?, &signature, &version, &asset)
+    });
+    if let Err(e) = checked.await.map_err(|e| e.to_string())? {
         tokio::fs::remove_file(&part).await.ok();
         return Err(e);
     }
@@ -414,7 +432,7 @@ fn pick(release: &Release, os: &str, arch: &str) -> Option<Update> {
     let name = asset_name(os, arch)?;
     let url = |name: &str| release.assets.iter().find(|a| a.name == name).map(|a| a.browser_download_url.clone());
     let (a, b, c) = version(&release.tag_name)?;
-    Some(Update { version: format!("{a}.{b}.{c}"), url: url(&name)?, checksum_url: url(&format!("{name}.sha256"))? })
+    Some(Update { version: format!("{a}.{b}.{c}"), url: url(&name)?, checksum_url: url(&format!("{name}.sha256"))?, signature_url: url(&format!("{name}.minisig")), asset: name })
 }
 
 // `checksum` is a `shasum -a 256` line: the hex digest, then the file name.
@@ -465,9 +483,13 @@ fn run(command: &mut std::process::Command) -> Result<(), String> {
 #[cfg(target_os = "windows")]
 mod platform {
     use std::{
+        os::windows::process::CommandExt,
         path::{Path, PathBuf},
         process::Command,
     };
+
+    // Keeps tar's console from flashing up.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     pub fn target(exe: &Path) -> PathBuf {
         exe.to_path_buf()
@@ -477,7 +499,7 @@ mod platform {
     // full path because a GNU tar earlier on PATH (Git for Windows) can't.
     pub fn put_in_place(exe: &Path, zip: &Path) -> Result<(), String> {
         let tar = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("System32\\tar.exe");
-        super::unpacked(exe, zip, |zip, staging| super::run(Command::new(&tar).arg("-xf").arg(zip).arg("-C").arg(staging)), |staging| super::swap(exe, &staging.join("Waffle.exe")))
+        super::unpacked(exe, zip, |zip, staging| super::run(Command::new(&tar).creation_flags(CREATE_NO_WINDOW).arg("-xf").arg(zip).arg("-C").arg(staging)), |staging| super::swap(exe, &staging.join("Waffle.exe")))
     }
 }
 
@@ -713,30 +735,55 @@ mod tests {
         format!("http://{addr}")
     }
 
+    fn update(base: &str) -> Update {
+        Update { version: "0.4.0".into(), asset: "waffle-macos-aarch64.zip".into(), url: format!("{base}/zip"), checksum_url: format!("{base}/sum"), signature_url: None }
+    }
+
+    #[tokio::test]
+    async fn with_a_key_only_a_signed_build_is_kept() {
+        let dir = temp_dir("signed");
+        let body = b"the build".to_vec();
+        let sum: String = Sha256::digest(&body).iter().map(|b| format!("{b:02x}")).collect();
+        let (key, signature) = signature::tests::signed(&body, "waffle 0.4.0 waffle-macos-aarch64.zip");
+        let (_, forged) = signature::tests::signed(&body, "waffle 0.4.0 waffle-macos-aarch64.zip");
+        let client = reqwest::Client::new();
+        let base = serve(body.clone(), sum, body.len()).await;
+        let with = async |signature: String| Update { signature_url: Some(format!("{}/sum", serve(Vec::new(), signature, 0).await)), ..update(&base) };
+
+        let error = stage(&dir, &update(&base), &client, "0.3.0", &key, |_, _| {}).await.unwrap_err();
+        assert!(error.contains("isn't signed"), "{error}");
+        let error = stage(&dir, &with(forged).await, &client, "0.3.0", &key, |_, _| {}).await.unwrap_err();
+        assert!(error.contains("signature"), "{error}");
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "a forged build is dropped, whatever its checksum");
+        let staged = stage(&dir, &with(signature).await, &client, "0.3.0", &key, |_, _| {}).await.unwrap();
+        assert_eq!(std::fs::read(&staged.path).unwrap(), body);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[tokio::test]
     async fn an_interrupted_download_resumes_and_stages_once_verified() {
         let dir = temp_dir("stage");
         let body: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
         let sum: String = Sha256::digest(&body).iter().map(|b| format!("{b:02x}")).collect();
         let base = serve(body.clone(), format!("{sum}  waffle-macos-aarch64.zip\n"), 70_000).await;
-        let update = Update { version: "0.4.0".into(), url: format!("{base}/zip"), checksum_url: format!("{base}/sum") };
+        let update = update(&base);
         let client = reqwest::Client::new();
 
-        assert!(stage(&dir, &update, &client, "0.3.0", |_, _| {}).await.is_err(), "the cut-off download fails");
+        assert!(stage(&dir, &update, &client, "0.3.0", "", |_, _| {}).await.is_err(), "the cut-off download fails");
         // Not quite all 70,000: hyper drops what it buffered when the connection ends early.
         let kept = std::fs::metadata(dir.join("0.4.0.zip.part")).unwrap().len();
         assert!((1..=70_000).contains(&kept), "what arrived is kept: {kept}");
         assert!(tidy(&dir, "0.3.0").is_none(), "a .part is not an update");
 
         let mut seen = Vec::new();
-        let staged = stage(&dir, &update, &client, "0.3.0", |done, total| seen.push((done, total))).await.unwrap();
+        let staged = stage(&dir, &update, &client, "0.3.0", "", |done, total| seen.push((done, total))).await.unwrap();
         assert_eq!(staged.version, "0.4.0");
         let whole = body.len() as u64;
         assert_eq!(seen.last(), Some(&(whole, Some(whole))), "a resumed download counts from the .part");
         assert!(seen.first().is_some_and(|&(done, _)| done > kept), "starts past what was kept: {seen:?}");
         assert_eq!(std::fs::read(&staged.path).unwrap(), body, "resumed where the .part ended");
         assert!(!dir.join("0.4.0.zip.part").exists());
-        assert_eq!(stage(&dir, &update, &client, "0.3.0", |_, _| {}).await.unwrap(), staged, "already staged: nothing to fetch");
+        assert_eq!(stage(&dir, &update, &client, "0.3.0", "", |_, _| {}).await.unwrap(), staged, "already staged: nothing to fetch");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -744,8 +791,8 @@ mod tests {
     async fn a_corrupt_download_is_dropped_so_the_next_check_starts_over() {
         let dir = temp_dir("corrupt");
         let base = serve(b"not the build".to_vec(), format!("{}  x\n", "0".repeat(64)), 13).await;
-        let update = Update { version: "0.4.0".into(), url: format!("{base}/zip"), checksum_url: format!("{base}/sum") };
-        let error = stage(&dir, &update, &reqwest::Client::new(), "0.3.0", |_, _| {}).await.unwrap_err();
+        let update = update(&base);
+        let error = stage(&dir, &update, &reqwest::Client::new(), "0.3.0", "", |_, _| {}).await.unwrap_err();
         assert!(error.contains("checksum mismatch"), "{error}");
         assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "nothing left behind");
         std::fs::remove_dir_all(&dir).unwrap();
