@@ -1,4 +1,4 @@
-# 0.43.3
+# 0.44.0
 
-## Fixes
-- Stop sending a message from crashing the app
+## New Features
+- Give Waffle its own animated icon set
