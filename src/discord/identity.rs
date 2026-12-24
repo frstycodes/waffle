@@ -15,7 +15,7 @@ use super::*;
 // The language Waffle's interface is in, which is what Discord's X-Discord-Locale names.
 const UI_LOCALE: &str = "en-US";
 // Chrome's reduced user agent freezes the OS and the minor version digits, so only the major moves.
-// Bump with transport.rs's PROFILE, the newest Chrome it can imitate; Sec-Ch-Ua follows it.
+// Sec-Ch-Ua follows it.
 const CHROME_MAJOR: u32 = 149;
 // Used until the live build number is read at the first sign-in or connect, and when that read fails.
 const FALLBACK_BUILD_NUMBER: u64 = 679_544;
