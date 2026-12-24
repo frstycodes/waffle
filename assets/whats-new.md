@@ -1,4 +1,4 @@
-# 0.44.0
+# 0.44.1
 
-## New Features
-- Give Waffle its own animated icon set
+## Fixes
+- Use the default handshake so messages load and send
