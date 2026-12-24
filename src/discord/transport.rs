@@ -2,19 +2,16 @@
 // goes through `Client` (client.rs) or the functions here, so swapping the library is this file and
 // Cargo.toml, as long as the replacement keeps reqwest's builder shape.
 //
-// wreq makes the TLS and HTTP/2 handshakes Chrome's (BoringSSL), matching the Chrome identity.rs claims.
+// The handshake is wreq's own, not a browser profile's: since 2026-12-23 Discord answers wreq's Chrome
+// profiles over HTTP/2 with 403 "internal network error" (code 40333) on REST calls.
 // CDN images, fonts and the updater stay on reqwest: they carry no account.
 use std::sync::OnceLock;
 
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_tungstenite::{WebSocketStream, tungstenite::protocol::{Role, WebSocketConfig}};
 pub use wreq::{Body, Method, RequestBuilder as Request, StatusCode, header, multipart};
-use wreq_util::{Emulation, Platform, Profile};
 
 use super::identity;
-
-// Keep in step with identity.rs's CHROME_MAJOR, so the handshake and the user agent name the same Chrome.
-const PROFILE: Profile = Profile::Chrome149;
 
 const CONNECT_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 const UPGRADE_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
@@ -25,9 +22,7 @@ const MAX_MESSAGE: usize = 64 << 20;
 fn http() -> &'static wreq::Client {
     static HTTP: OnceLock<wreq::Client> = OnceLock::new();
     HTTP.get_or_init(|| {
-        // identity.rs sets every header itself, so the profile's own (a page load's, not a fetch's) stay off.
-        let emulation = Emulation::builder().profile(PROFILE).platform(Platform::Windows).headers(false).build();
-        wreq::Client::builder().emulation(emulation).cookie_store(true).connect_timeout(CONNECT_WAIT).build().expect("the Chrome profile builds a client")
+        wreq::Client::builder().cookie_store(true).connect_timeout(CONNECT_WAIT).build().expect("the default TLS setup builds a client")
     })
 }
 
