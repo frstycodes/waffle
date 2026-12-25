@@ -12,6 +12,6 @@ impl Waffle {
             state.focus(window, cx);
         });
         self.has_draft = !self.pending_files.is_empty();
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
     }
 }

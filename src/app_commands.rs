@@ -6,7 +6,12 @@
 
 use serde_json::{json, Value};
 
-use crate::discord::{parse_user, User};
+mod files;
+mod interaction;
+mod menus;
+pub use files::{CommandAttachment, attach_files};
+pub use interaction::{InteractionMeta, parse_interaction};
+pub use menus::{CommandKind, menu_body};
 
 pub const EPHEMERAL: u64 = 1 << 6;
 pub const LOADING: u64 = 1 << 7;
@@ -147,6 +152,8 @@ impl Choice {
 pub struct CommandIndex {
     pub apps: Vec<App>,
     pub commands: Vec<AppCommand>,
+    // What apps add to people's and messages' menus.
+    pub menus: Vec<(CommandKind, AppCommand)>,
 }
 
 impl CommandIndex {
@@ -158,7 +165,10 @@ impl CommandIndex {
         let mut commands = user.commands;
         let extra: Vec<AppCommand> = context.commands.into_iter().filter(|c| !commands.iter().any(|u| u.id == c.id && u.path == c.path)).collect();
         commands.extend(extra);
-        CommandIndex { apps, commands }
+        let mut menus = user.menus;
+        let extra: Vec<(CommandKind, AppCommand)> = context.menus.into_iter().filter(|(_, c)| !menus.iter().any(|(_, u)| u.id == c.id)).collect();
+        menus.extend(extra);
+        CommandIndex { apps, commands, menus }
     }
 }
 
@@ -180,9 +190,14 @@ pub fn parse_index(v: &Value) -> CommandIndex {
             Some(App { name: a["name"].as_str().unwrap_or("App").to_owned(), icon, id })
         })
         .collect();
-    let mut commands = Vec::new();
+    let (mut commands, mut menus) = (Vec::new(), Vec::new());
     // Type 1 is chat input; 2 and 3 are the user and message context menus.
-    for c in v["application_commands"].as_array().into_iter().flatten().filter(|c| c["type"].as_u64().unwrap_or(1) == 1) {
+    for c in v["application_commands"].as_array().into_iter().flatten() {
+        let kind = c["type"].as_u64().unwrap_or(1);
+        let menu = CommandKind::from_wire(kind);
+        if kind != 1 && menu.is_none() {
+            continue;
+        }
         let (Some(id), Some(app), Some((name, localized))) = (c["id"].as_str(), c["application_id"].as_str(), names(c)) else { continue };
         let base = AppCommand {
             id: id.to_owned(),
@@ -195,9 +210,12 @@ pub fn parse_index(v: &Value) -> CommandIndex {
             guild_id: c["guild_id"].as_str().map(str::to_owned),
             raw: normalized(c, &name, localized.as_deref()),
         };
-        flatten(base, &c["options"], &mut commands);
+        match menu {
+            Some(kind) => menus.push((kind, base)),
+            None => flatten(base, &c["options"], &mut commands),
+        }
     }
-    CommandIndex { apps, commands }
+    CommandIndex { apps, commands, menus }
 }
 
 // Discord's index normalizer maps `name_default` to `name` and keeps the localized one as `name_localized`.
@@ -323,32 +341,6 @@ pub fn command_body(command: &AppCommand, values: &[(String, Value)], focused: O
     body
 }
 
-/// A file for an ATTACHMENT option, already uploaded (`Client::stage_files`). The option's value is
-/// the file's index in the list given to `attach_files`, as a number.
-#[derive(Clone, Debug, PartialEq)]
-pub struct CommandAttachment {
-    pub filename: String,
-    pub uploaded_filename: String,
-    pub spoiler: bool,
-}
-
-/// Fills a type-2 or type-5 body's `data.attachments` as Discord's client does: `id` is the index as a
-/// string. Not verified: that a modal's uploads (`O.OW`) take the same shape as a command's.
-pub fn attach_files(body: &mut Value, files: &[CommandAttachment]) {
-    let files: Vec<Value> = files
-        .iter()
-        .enumerate()
-        .map(|(i, f)| {
-            let mut a = json!({ "id": i.to_string(), "filename": f.filename, "uploaded_filename": f.uploaded_filename });
-            if f.spoiler {
-                a["is_spoiler"] = json!(true);
-            }
-            a
-        })
-        .collect();
-    body["data"]["attachments"] = json!(files);
-}
-
 /// Type 3: a button press (`values` empty) or a select's picks. A select names its type twice, in
 /// `component_type` and `type`, as Discord's client sends it.
 pub fn component_body(application_id: &str, message_id: &str, message_flags: u64, component: &Component, values: &[String], origin: &Origin) -> Value {
@@ -408,34 +400,6 @@ fn submitted<'a>(components: &[ModalComponent], values: &mut impl Iterator<Item 
             ModalComponent::Checkbox { custom_id, .. } => json!({ "type": 23, "custom_id": custom_id, "value": values.next() == Some(&FieldValue::Checked(true)) }),
         })
         .collect()
-}
-
-/// Who ran the command a message answers.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct InteractionMeta {
-    // Discord's interaction id: `Event::InteractionCreate` pairs it with the nonce we sent.
-    pub id: String,
-    pub user: User,
-    // Only for slash commands: a component or modal reply has none.
-    pub command: Option<String>,
-    // `interaction_metadata.ephemerality_reason`: why an ephemeral reply is only yours (Discord's enum).
-    #[serde(default)]
-    pub ephemerality_reason: Option<u64>,
-}
-
-pub fn parse_interaction(m: &Value) -> Option<InteractionMeta> {
-    let meta = if m["interaction_metadata"].is_object() { &m["interaction_metadata"] } else { &m["interaction"] };
-    if !meta["user"].is_object() {
-        return None;
-    }
-    // Discord's "used" header reads the legacy `interaction.name`; `interaction_metadata.name` is the fallback.
-    let command = m["interaction"]["name"].as_str().or(meta["name"].as_str()).filter(|_| meta["type"].as_u64().unwrap_or(2) == 2).map(str::to_owned);
-    Some(InteractionMeta {
-        id: meta["id"].as_str().unwrap_or_default().to_owned(),
-        user: parse_user(&meta["user"]),
-        command,
-        ephemerality_reason: m["interaction_metadata"]["ephemerality_reason"].as_u64(),
-    })
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -991,8 +955,8 @@ mod tests {
     fn merge_keeps_the_user_index_on_overlap() {
         let app = |id: &str| App { id: id.into(), name: id.into(), icon: None };
         let command = |id: &str, app: &str| AppCommand { id: id.into(), application_id: app.into(), path: vec![id.into()], ..Default::default() };
-        let context = CommandIndex { apps: vec![app("a"), app("b")], commands: vec![command("1", "a"), command("2", "b"), command("3", "a")] };
-        let user = CommandIndex { apps: vec![app("a")], commands: vec![AppCommand { version: "user".into(), ..command("1", "a") }] };
+        let context = CommandIndex { apps: vec![app("a"), app("b")], commands: vec![command("1", "a"), command("2", "b"), command("3", "a")], ..Default::default() };
+        let user = CommandIndex { apps: vec![app("a")], commands: vec![AppCommand { version: "user".into(), ..command("1", "a") }], ..Default::default() };
         let merged = CommandIndex::merge(context, user);
         assert_eq!(merged.apps.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
         assert_eq!(merged.commands.iter().map(|c| (c.id.as_str(), c.version.as_str())).collect::<Vec<_>>(), [("1", "user"), ("2", ""), ("3", "")]);

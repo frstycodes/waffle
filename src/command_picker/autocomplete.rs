@@ -137,7 +137,7 @@ impl Waffle {
             }
         })
         .detach(); // lint-allow(detached-task): a one-shot interact call holding a WeakEntity; it ends when the request returns
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
     }
 
     pub(crate) fn on_autocomplete(&mut self, nonce: String, choices: Vec<Choice>, cx: &mut Context<Self>) {
@@ -147,7 +147,7 @@ impl Waffle {
             ac.answers.insert(query, choices);
             self.command_picker.highlighted = 0;
         }
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
     }
 
     /// INTERACTION_FAILURE (or a refused POST) for an autocomplete request: "Loading options failed".
@@ -157,7 +157,7 @@ impl Waffle {
         if context == ac.context {
             ac.failed.insert(query);
         }
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
     }
 
     // Demo scenes stand in for an app's autocomplete answer for the caret's option: `None` fails it.
@@ -175,7 +175,7 @@ impl Waffle {
                 ac.failed.insert(target.query);
             }
         }
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
     }
 }
 

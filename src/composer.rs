@@ -1,37 +1,67 @@
-//! The composer: typing, drafts, replies, edits and mention suggestions.
+//! The composer: typing, drafts and replies. What it suggests is in suggest.rs, editing a sent message in
+//! edit_box.rs.
 
 use crate::*;
 
-// How many of the locked emoji the Nitro row shows.
-const UPSELL_FACES: usize = 3;
+pub(crate) mod desk;
+pub(crate) mod edit_box;
+pub(crate) mod lines;
+mod reply_ping;
+pub(crate) mod shorthand;
+pub(crate) mod suggest;
+mod times;
+mod typed_emoji;
+mod sticker_words;
+pub(crate) mod wire;
 
 impl Waffle {
     pub(crate) fn on_composer(&mut self, _: &Entity<ComposerState>, event: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             InputEvent::Change => self.on_composer_change(window, cx),
             InputEvent::PressEnter { shift: false, .. } if self.on_command_enter(window, cx) => {}
-            InputEvent::PressEnter { shift: false, .. } if self.autocomplete.is_some() => self.accept_suggestion(window, cx),
+            InputEvent::PressEnter { shift: false, .. } if self.autocomplete.as_ref().is_some_and(|a| !a.optional) => self.accept_completion(window, cx),
+            InputEvent::PressEnter { shift: false, secondary } if self.composing_post() => match secondary {
+                true => self.submit(self.hold_up.is_some(), window, cx),
+                false => self.composer.update(cx, |state, cx| state.insert("\n", window, cx)),
+            },
+            InputEvent::PressEnter { shift: true, .. } => lines::after_break(&self.composer.clone(), window, cx),
+            InputEvent::PressEnter { shift: false, secondary: false } if lines::leaves_quote(&self.composer, cx) => lines::break_line(&self.composer.clone(), window, cx),
+            InputEvent::PressEnter { shift: false, .. } if shorthand::wants_line(&self.composer, cx) => self.composer.update(cx, |state, cx| state.insert("\n", window, cx)),
+            InputEvent::PressEnter { shift: false, .. } if self.run_shorthand(window, cx) => {}
             InputEvent::PressEnter { shift: false, .. } => self.submit(self.hold_up.is_some(), window, cx),
             _ => {}
         }
     }
     // A slash command typed out gets the hint bar instead of mention suggestions, and sends no typing.
     pub(crate) fn on_composer_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.command_typed(cx) && self.picture_typed_emoji(&self.composer.clone(), window, cx) {
+            // The box says it changed again, now with the picture.
+            return;
+        }
         let text = self.composer.read(cx).value();
         self.has_draft = !text.trim().is_empty() || !self.pending_files.is_empty();
         self.stash_draft(cx);
-        self.update_command_picker(&text, cx);
-        let command = self.on_command_text(window, cx);
-        self.autocomplete = (!command && !self.command_picker.is_open()).then(|| self.suggest(&text, cx)).flatten();
+        // A post is only words: no commands run in it, and nobody sees it typed.
+        let post = self.composing_post();
+        if !post {
+            self.update_command_picker(&text, cx);
+        }
+        let command = !post && self.on_command_text(window, cx);
+        self.autocomplete = None;
+        if !command && !self.command_picker.is_open() {
+            self.autocomplete = self.suggest_in(&self.composer, cx).or_else(|| self.suggest_bot_commands(cx)).or_else(|| self.suggest_stickers_for(&text));
+            self.ask_members(cx);
+        }
         self.hold_up = None;
+        self.extras.format_bar = false;
         self.chip_silent(window, cx);
-        if !command {
+        if !command && !post {
             self.send_typing();
         }
         self.redraw(part::Column::Nav, cx); self.redraw_main(cx);
     }
     pub(crate) fn send_typing(&mut self) {
-        let (Some(client), Some(channel)) = (self.client.clone(), self.compose_channel().cloned()) else { return };
+        let (Some(client), Some(channel)) = (self.client.clone(), self.compose_channel().filter(|c| !crate::discord::is_unmade(&c.id)).cloned()) else { return };
         if !self.has_draft || self.last_typing_sent.is_some_and(|t| t.elapsed() < TYPING_SEND_EVERY) {
             return;
         }
@@ -39,41 +69,22 @@ impl Waffle {
         let id = channel.id.clone();
         discord::runtime().spawn(async move { client.typing(&id).await });
     }
+    // A reply to yourself pings nobody, so its mention starts off.
     pub(crate) fn start_reply(&mut self, message: Message, window: &mut Window, cx: &mut Context<Self>) {
         self.compose_for(&message.channel_id, cx);
-        self.editing = None;
-        self.reply_ping = true;
+        self.reply_ping = self.ping_by_default(&message);
         self.replying = Some(message);
         self.composer.update(cx, |state, cx| state.focus(window, cx));
         self.redraw_main(cx);
     }
-    pub(crate) fn start_edit(&mut self, message: Message, window: &mut Window, cx: &mut Context<Self>) {
-        self.compose_for(&message.channel_id, cx);
-        self.replying = None;
-        let text = self.shown_text(&message.content);
-        self.editing = Some(message);
-        self.composer.update(cx, |state, cx| {
-            state.set_value(text, window, cx);
-            state.focus(window, cx);
-        });
-        self.has_draft = true;
-        self.redraw_main(cx);
-    }
-    pub(crate) fn cancel_compose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn cancel_reply(&mut self, cx: &mut Context<Self>) {
         self.autocomplete = None;
-        if self.editing.take().is_some() {
-            self.restore_draft(window, cx);
-            return self.redraw_main(cx);
-        }
         self.replying = None;
         self.redraw_main(cx);
     }
-    // Keeps the open channel's composer as its draft; an edit in progress is not one.
+    // Keeps the open channel's composer as its draft.
     pub(crate) fn stash_draft(&mut self, cx: &mut Context<Self>) {
         let Some(channel_id) = self.compose_channel().map(|c| c.id.clone()) else { return };
-        if self.editing.is_some() {
-            return;
-        }
         let (command, picks) = self.command_draft(cx);
         let draft = drafts::Draft::new(&self.composer.read(cx).content(), self.replying.clone()).with_command(command, picks);
         self.drafts.set(&channel_id, draft);
@@ -91,6 +102,7 @@ impl Waffle {
         });
         self.restore_command(draft.command, draft.picks, cx);
         self.replying = draft.reply;
+        self.release_queued(cx);
     }
     // Typing rewrites the drafts file at most once per pause.
     pub(crate) fn save_drafts_soon(&mut self, cx: &mut Context<Self>) {
@@ -99,74 +111,10 @@ impl Waffle {
             this.update(cx, |this, _| this.drafts.save()).ok();
         }));
     }
-    /// Up arrow in an empty composer edits your last message, like Discord.
-    pub(crate) fn edit_last(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(channel) = self.compose_channel() else { return false };
-        let last = self.feeds.get(&channel.id).and_then(|f| f.messages.iter().rev().find(|m| m.author.id == self.my_id() && crate::message_menu::MessageAction::Edit.allowed(m, &crate::message_menu::Facts { mine: true, ..Default::default() }))).cloned();
-        let Some(last) = last else { return false };
-        self.start_edit(last, window, cx);
-        true
-    }
-    pub(crate) fn suggest(&self, text: &str, cx: &gpui_kit::App) -> Option<Autocomplete> {
-        let last = text.rsplit(char::is_whitespace).next()?;
-        if let Some(query) = composer_emoji::emoji_query(last) {
-            let mut items: Vec<Suggestion> = self
-                .emoji_suggestions(query)
-                .into_iter()
-                .map(|m| {
-                    let shown = format!(":{}:", m.name);
-                    let wire = match &m.emoji.id {
-                        Some(id) => format!("<{}:{}:{id}>", if m.emoji.animated { "a" } else { "" }, m.emoji.name),
-                        None => m.emoji.name.clone(),
-                    };
-                    Suggestion { label: shown, insert: wire.clone(), wire, lead: SuggestLead::Emoji(m.emoji), detail: m.server }
-                })
-                .collect();
-            let locked = self.locked_emoji(query);
-            // The Nitro row only follows emoji you can pick: Enter would otherwise have nothing to take.
-            if !items.is_empty() && !locked.is_empty() {
-                items.push(Suggestion { label: format!("Get {} more matching emoji with Nitro", locked.len()), insert: String::new(), wire: String::new(), lead: SuggestLead::Upsell(locked.into_iter().take(UPSELL_FACES).collect()), detail: None });
-            }
-            return (!items.is_empty()).then(|| Autocomplete { token: last.to_owned(), items, selected: 0 });
-        }
-        // A bare `@` or `#` already lists everyone or every channel, as Discord does.
-        let token = Some(last).filter(|t| t.starts_with('@') || t.starts_with('#'))?;
-        let query = token[1..].to_lowercase();
-        let mut items: Vec<Suggestion> = Vec::new();
-        if token.starts_with('#') {
-            // Only channels you can see: the names of the others are private.
-            for c in self.guild().into_iter().flat_map(|g| g.viewable(self.my_id(), g.channels.iter())) {
-                if c.kind == ChannelKind::Text && c.name.to_lowercase().contains(&query) {
-                    items.push(Suggestion { label: c.name.clone(), insert: format!("#{}", c.name), wire: format!("<#{}>", c.id), lead: SuggestLead::Channel, detail: None });
-                }
-            }
-        } else {
-            for user in self.mention_candidates(cx) {
-                if user.name.to_lowercase().contains(&query) && !items.iter().any(|s| s.wire == format!("<@{}>", user.id)) {
-                    items.push(Suggestion { label: user.name.clone(), insert: format!("@{}", user.name), wire: format!("<@{}>", user.id), lead: SuggestLead::Avatar(user.avatar), detail: None });
-                }
-            }
-        }
-        items.truncate(8);
-        (!items.is_empty()).then(|| Autocomplete { token: token.to_owned(), items, selected: 0 })
-    }
-    pub(crate) fn accept_suggestion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn accept_completion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(auto) = self.autocomplete.take() else { return };
-        let Some(pick) = auto.items.get(auto.selected) else { return };
-        // An emoji goes in as itself: the character, or a custom one's `:name:` sent as its `<:name:id>`.
-        if let SuggestLead::Emoji(emoji) = &pick.lead {
-            let shown = if emoji.id.is_some() { pick.label.clone() } else { pick.wire.clone() };
-            if emoji.id.is_some() {
-                self.mention_wire.insert(shown.clone(), pick.wire.clone());
-            }
-            let emoji = emoji.clone();
-            self.update_prefs(cx, |p| p.record_emoji(&emoji));
-            self.composer.update(cx, |state, cx| complete_text(state, &auto.token, &shown, window, cx));
-            self.has_draft = true;
-            return self.redraw_main(cx);
-        }
-        let chip = InlineToken::new(pick.wire.clone(), pick.insert.clone());
-        self.composer.update(cx, |state, cx| complete_mention(state, &auto.token, chip, window, cx));
+        let input = self.composer.clone();
+        self.take_completion(&input, &auto, auto.selected, window, cx);
         self.redraw_main(cx);
     }
     // "@silent " typed at the start becomes a chip, as Discord styles the prefix; its wire form is the text itself.
@@ -175,62 +123,61 @@ impl Waffle {
         if content.text().as_ref() != "@silent " || !content.tokens().is_empty() {
             return;
         }
-        self.composer.update(cx, |state, cx| complete_mention(state, "@silent ", InlineToken::new("@silent", "@silent"), window, cx));
+        self.composer.update(cx, |state, cx| complete_mention(state, 0..8, InlineToken::new("@silent", "@silent"), window, cx));
     }
     pub(crate) fn move_suggestion(&mut self, delta: isize, cx: &mut Context<Self>) {
         let Some(auto) = &mut self.autocomplete else { return };
-        auto.selected = (auto.selected as isize + delta).rem_euclid(auto.chooseable() as isize) as usize;
-        self.autocomplete_scroll.scroll_to_item(auto.selected);
+        auto.step(delta);
+        self.autocomplete_scroll.scroll_to_item(auto.scroll_row());
         self.redraw_main(cx);
     }
-    // "@Ferris" → "<@id>": longest first, so "@Ann Marie" wins over "@Ann".
+    /// A picked emoji goes in at the caret, a space after it. The picker keeps the keyboard while it stays open.
+    pub(crate) fn compose_emoji(&mut self, emoji: &Emoji, window: &mut Window, cx: &mut Context<Self>) {
+        let picking = self.emoji_picker.is_some();
+        self.composer.update(cx, |state, cx| {
+            let at = state.selected_range();
+            suggest::insert_emoji(state, at, emoji, window, cx);
+            if !picking {
+                state.focus(window, cx);
+            }
+        });
+        self.has_draft = true;
+        self.redraw_main(cx);
+    }
+    // What a field shows, as Discord takes it: names picked elsewhere back to their marks (longest first, so
+    // "@Ann Marie" wins over "@Ann"), then `:name:` typed out in full.
     pub(crate) fn to_wire(&self, text: &str) -> String {
         let mut pairs: Vec<_> = self.mention_wire.iter().collect();
         pairs.sort_by_key(|(k, _)| std::cmp::Reverse(k.len()));
-        pairs.into_iter().fold(text.to_owned(), |text, (shown, wire)| text.replace(shown.as_str(), wire))
-    }
-    pub(crate) fn shown_text(&self, text: &str) -> String {
-        self.mention_wire.iter().fold(text.to_owned(), |text, (shown, wire)| text.replace(wire.as_str(), shown))
-    }
-    // Who `@` offers: in a DM or group DM only its own people, in a server everyone known there; you last.
-    pub(crate) fn mention_candidates(&self, cx: &gpui_kit::App) -> Vec<User> {
-        let me = self.me.as_ref().map(|m| m.id.as_str());
-        match self.compose_channel().filter(|_| self.guild_id.is_none()) {
-            Some(dm) => mention_order(dm.recipients.iter().cloned().chain(dm.recipient.clone()).chain(self.me.clone()), me),
-            None => {
-                let members = self.guild_id.as_ref().and_then(|g| self.members.read(cx).lists.get(g)).into_iter().flatten().filter_map(|i| match i {
-                    ListItem::Member(m) => Some(m.user.clone()),
-                    ListItem::Group { .. } => None,
-                });
-                let authors = self.compose_channel().and_then(|c| self.feeds.get(&c.id)).into_iter().flat_map(|f| f.messages.iter().rev().map(|m| m.author.clone()));
-                mention_order(members.chain(authors), me)
-            }
-        }
-    }
-    // Wraps the selection in `mark`, or lifts it off; with no selection it opens a pair around the caret.
-    // Like Discord, it does nothing in an empty box.
-    pub(crate) fn format_composer(&mut self, mark: &'static str, window: &mut Window, cx: &mut Context<Self>) {
-        self.composer.update(cx, |state, cx| {
-            let text = state.value();
-            if text.is_empty() {
-                return;
-            }
-            let MarkEdits { edits, selection } = toggle_mark(&text, state.selected_range(), mark);
-            for (range, with) in edits {
-                state.set_selected_range(range, cx);
-                state.replace(with, window, cx);
-            }
-            state.set_selected_range(selection, cx);
-        });
+        let text = wire::expand_codes(text, |name| pairs.iter().find(|(shown, _)| shown.strip_prefix(':').and_then(|s| s.strip_suffix(':')) == Some(name)).map(|(_, wire)| (*wire).clone()).or_else(|| self.emoji_named(name)));
+        pairs.iter().filter(|(shown, _)| !shown.starts_with(':')).fold(text, |text, (shown, wire)| text.replace(shown.as_str(), wire))
     }
 }
 
-// Discord's ⌘/Ctrl+B, I and U toggle these marks around the selection.
-pub(crate) fn format_mark(key: &str) -> Option<&'static str> {
-    match key {
-        "b" => Some("**"),
-        "i" => Some("*"),
-        "u" => Some("__"),
+/// Wraps the selection in `mark`, or lifts it off; with no selection it opens a pair around the caret. Like
+/// Discord, it does nothing in an empty box.
+pub(crate) fn toggle_format(input: &Entity<ComposerState>, mark: &'static str, window: &mut Window, cx: &mut gpui_kit::App) {
+    input.update(cx, |state, cx| {
+        let text = state.value();
+        if text.is_empty() {
+            return;
+        }
+        let MarkEdits { edits, selection } = toggle_mark(&text, state.selected_range(), mark);
+        for (range, with) in edits {
+            state.set_selected_range(range, cx);
+            state.replace(with, window, cx);
+        }
+        state.set_selected_range(selection, cx);
+    });
+}
+
+// Discord's ⌘/Ctrl+B, I and U toggle these marks around the selection; with Shift, S strikes it.
+pub(crate) fn format_mark(key: &str, shift: bool) -> Option<&'static str> {
+    match (key, shift) {
+        ("b", false) => Some("**"),
+        ("i", false) => Some("*"),
+        ("u", false) => Some("__"),
+        ("s", true) => Some("~~"),
         _ => None,
     }
 }
@@ -257,9 +204,62 @@ fn toggle_mark(text: &str, selection: std::ops::Range<usize>, mark: &'static str
     MarkEdits { edits: vec![(end..end, mark), (start..start, mark)], selection: start + width..end + width }
 }
 
+/// Whether `selection` already wears `mark`, so toggling takes it off.
+pub(crate) fn mark_on(text: &str, selection: std::ops::Range<usize>, mark: &'static str) -> bool {
+    toggle_mark(text, selection, mark).edits.iter().all(|(_, with)| with.is_empty())
+}
+
+// The start of every line `selection` touches.
+fn line_starts(text: &str, selection: &std::ops::Range<usize>) -> Vec<usize> {
+    let first = text[..selection.start].rfind('\n').map_or(0, |at| at + 1);
+    let last = text[..selection.end].strip_suffix('\n').filter(|_| !selection.is_empty()).map_or(selection.end, str::len);
+    std::iter::once(first).chain(text[first..last.max(first)].match_indices('\n').map(|(at, _)| first + at + 1)).collect()
+}
+
+pub(crate) fn quoted(text: &str, selection: &std::ops::Range<usize>) -> bool {
+    line_starts(text, selection).iter().all(|at| text[*at..].starts_with("> "))
+}
+
+/// Quotes every line the selection touches, or takes the quote marks off when they all have one.
+pub(crate) fn toggle_quote(input: &Entity<ComposerState>, window: &mut Window, cx: &mut gpui_kit::App) {
+    input.update(cx, |state, cx| {
+        let (text, selection) = (state.value(), state.selected_range());
+        let off = quoted(&text, &selection);
+        let starts = line_starts(&text, &selection);
+        for at in starts.iter().rev() {
+            let range = if off { *at..at + 2 } else { *at..*at };
+            state.set_selected_range(range, cx);
+            state.replace(if off { "" } else { "> " }, window, cx);
+        }
+        let grown = starts.len() * 2;
+        let after = match off {
+            true => selection.start.saturating_sub(2).max(starts[0])..selection.end.saturating_sub(grown),
+            false => selection.start + 2..selection.end + grown,
+        };
+        state.set_selected_range(after, cx);
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quoting_takes_every_line_touched() {
+        let text = "one\ntwo\nthree";
+        assert_eq!(line_starts(text, &(5..6)), [4]);
+        assert_eq!(line_starts(text, &(1..9)), [0, 4, 8]);
+        assert_eq!(line_starts(text, &(0..4)), [0], "ending at a line's start doesn't touch it");
+        assert!(quoted("> one\n> two", &(3..9)));
+        assert!(!quoted("> one\ntwo", &(3..8)));
+    }
+
+    #[test]
+    fn a_worn_mark_shows_as_on() {
+        assert!(mark_on("say **hi** now", 6..8, "**"));
+        assert!(!mark_on("say **hi** now", 6..8, "*"));
+        assert!(!mark_on("say hi now", 4..6, "**"));
+    }
 
     fn apply(text: &str, selection: std::ops::Range<usize>, mark: &'static str) -> (String, String) {
         let MarkEdits { edits, selection } = toggle_mark(text, selection, mark);

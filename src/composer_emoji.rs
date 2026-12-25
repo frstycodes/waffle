@@ -2,7 +2,7 @@
 // first. Separators don't count, so `:thisis` finds `:this_is_the_way:` (Discord's substring match doesn't).
 use crate::{
     Waffle,
-    discord::{Emoji, Guild},
+    discord::{Emoji, Guild, perm},
 };
 
 const MAX: usize = 10;
@@ -50,12 +50,17 @@ impl Waffle {
     // This server's emoji (every server's with Nitro, as Discord allows), then Unicode by each shortcode.
     pub(crate) fn emoji_suggestions(&self, query: &str) -> Vec<EmojiMatch> {
         let here = self.guild_id.as_deref();
-        let servers = self.guilds.iter().filter(|g| Some(g.id.as_str()) == here || self.my_account.premium).flat_map(|g| {
+        let away = self.my_account.premium && self.external_allowed(perm::USE_EXTERNAL_EMOJIS);
+        let servers = self.guilds.iter().filter(|g| Some(g.id.as_str()) == here || away).flat_map(|g| {
             g.emojis.iter().map(move |e| EmojiMatch { emoji: e.clone(), name: e.name.clone(), server: Some(g.name.clone()) })
         });
         let unicode = emojis::iter().flat_map(|e| e.shortcodes().map(move |code| EmojiMatch { emoji: Emoji::unicode(e.as_str()), name: code.to_owned(), server: None }));
-        let uses = &self.prefs.emoji_uses;
-        emoji_matches(query, servers.chain(unicode), |e| uses.iter().find(|(u, _)| u == e).map_or(0, |(_, n)| *n))
+        let (reacted, sent) = (&self.prefs.emoji_uses, &self.prefs.extras.message_emojis);
+        let uses = |e: &Emoji| reacted.iter().find(|(u, _)| u == e).map_or(0, |(_, n)| *n).saturating_add(sent.total(e));
+        // Favorites lead, most used first among them.
+        let favorites = self.favorite_emojis();
+        let lead = |e: &Emoji| if favorites.contains(e) { u32::MAX / 2 } else { 0 };
+        emoji_matches(query, servers.chain(unicode), |e| lead(e).saturating_add(uses(e)))
     }
 
     // Matching emoji from your other servers, which only Nitro sends: Discord counts them in one row.
@@ -68,7 +73,25 @@ impl Waffle {
     // Whether you can react or send with an emoji in the open server (or DM), the server looked up once.
     pub(crate) fn emoji_usable_here(&self) -> impl Fn(&Emoji) -> bool + '_ {
         let here = self.guild();
-        move |emoji| emoji_usable(emoji, here, self.my_account.premium)
+        // A status or a server's own picker isn't held to the open channel.
+        let elsewhere = self.emoji_picker.as_ref().is_some_and(|t| !matches!(t, crate::EmojiTarget::Composer | crate::EmojiTarget::Edit | crate::EmojiTarget::Reaction(_)));
+        let away = self.my_account.premium && (elsewhere || self.external_allowed(perm::USE_EXTERNAL_EMOJIS));
+        move |emoji| emoji_usable(emoji, here, away)
+    }
+
+    /// Whether the open chat takes other servers' emoji or stickers, by the permission `bit`. A DM always does.
+    pub(crate) fn external_allowed(&self, bit: u64) -> bool {
+        let Some(channel) = self.compose_channel().filter(|_| self.guild_id.is_some()) else { return true };
+        let id = channel.parent_id.as_deref().filter(|_| crate::discord::is_unmade(&channel.id)).unwrap_or(&channel.id);
+        self.can_in(id, bit)
+    }
+
+    /// Why an emoji from elsewhere can't be used here.
+    pub(crate) fn locked_emoji_reason(&self) -> &'static str {
+        match self.my_account.premium {
+            true => "This emoji is not available because this server doesn't allow external emojis.",
+            false => "This emoji is from one of your servers. Get Nitro to use it everywhere.",
+        }
     }
 }
 

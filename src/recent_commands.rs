@@ -91,6 +91,16 @@ impl RecentCommands {
     }
 
     /// How each command and app in `index` ranks here, and the browser's top commands.
+    // Which of a menu's commands you run often, best first.
+    pub(crate) fn frequent(&self, commands: &[&AppCommand], guild: Option<&str>, now: u64) -> Vec<usize> {
+        let often = here(frequently(&self.history.commands, COMMAND_BONUS, now), guild);
+        let rank = |i: usize| score(&self.history.commands, &key(commands[i], guild), COMMAND_BONUS, now);
+        let mut top: Vec<usize> = (0..commands.len()).filter(|&i| often.contains(&command_id(commands[i]))).collect();
+        top.sort_by(|&a, &b| rank(b).total_cmp(&rank(a)));
+        top.truncate(TOP);
+        top
+    }
+
     pub(crate) fn ranks(&self, index: &CommandIndex, guild: Option<&str>, now: u64) -> Ranks {
         let command: Vec<f64> = index.commands.iter().map(|c| score(&self.history.commands, &key(c, guild), COMMAND_BONUS, now)).collect();
         let app = index.apps.iter().map(|a| score(&self.history.apps, &a.id, APP_BONUS, now)).collect();
@@ -358,6 +368,7 @@ mod tests {
         let index = CommandIndex {
             apps: vec![crate::app_commands::App { id: "w".into(), name: "Wavebot".into(), icon: None }],
             commands: (0..7).map(|i| command(&i.to_string(), "w", &format!("c{i}"), None)).collect(),
+            ..Default::default()
         };
         let mut recent = RecentCommands::default();
         recent.record(&index.commands[6], None, NOW);
