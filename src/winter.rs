@@ -8,6 +8,7 @@
 use std::{
     cell::{Cell, RefCell},
     sync::atomic::{AtomicBool, Ordering},
+    thread::LocalKey,
 };
 
 use chrono::Datelike;
@@ -34,6 +35,8 @@ struct Mark {
 
 thread_local! {
     static COMPOSER: Cell<Option<Mark>> = const { Cell::new(None) };
+    // The side panel while it floats over the chat, and so over the cast.
+    static COVER: Cell<Option<Mark>> = const { Cell::new(None) };
     static LAYER: RefCell<Option<WeakEntity<Winter>>> = const { RefCell::new(None) };
 }
 
@@ -65,16 +68,26 @@ pub(crate) fn in_season(day: chrono::NaiveDate) -> bool {
 
 // Marks the composer (the positioned element it's a child of) as where the cast stands.
 pub fn anchor() -> AnyElement {
+    mark(&COMPOSER)
+}
+
+// Marks a panel floating over the chat (the positioned element it's a child of): the cast, drawn over the columns,
+// stops at its left edge.
+pub fn cover() -> AnyElement {
+    mark(&COVER)
+}
+
+fn mark(slot: &'static LocalKey<Cell<Option<Mark>>>) -> AnyElement {
     if !active() {
         return div().into_any_element();
     }
-    canvas(move |bounds, _, cx| record(bounds, cx), |_, _, _, _| {}).absolute().inset_0().into_any_element()
+    canvas(move |bounds, _, cx| record(slot, bounds, cx), |_, _, _, _| {}).absolute().inset_0().into_any_element()
 }
 
-// Keeps where the composer was laid out; a move tells the layer, which may not be drawing frames (an unfocused
+// Keeps where the marked element was laid out; a move tells the layer, which may not be drawing frames (an unfocused
 // window).
-fn record(bounds: Bounds<Pixels>, cx: &mut App) {
-    let old = COMPOSER.replace(Some(Mark { bounds, doubted: false }));
+fn record(slot: &'static LocalKey<Cell<Option<Mark>>>, bounds: Bounds<Pixels>, cx: &mut App) {
+    let old = slot.replace(Some(Mark { bounds, doubted: false }));
     if old.is_none_or(|old| old.bounds != bounds) {
         poke(cx);
     }
@@ -88,22 +101,33 @@ fn poke(cx: &mut App) {
     }
 }
 
-// Called as `column` renders: if it no longer lays out the composer, the cast is gone after this frame.
+// Called as `column` renders: if it no longer lays out the composer, the cast is gone after this frame, and so is what
+// covered it.
 pub fn forget(column: &str, cx: &mut App) {
     if !active() || column != COMPOSER_COLUMN {
         return;
     }
-    if let Some(mark) = COMPOSER.get() {
-        COMPOSER.set(Some(Mark { doubted: true, ..mark }));
-        poke(cx);
+    for slot in [&COMPOSER, &COVER] {
+        if let Some(mark) = slot.get() {
+            slot.set(Some(Mark { doubted: true, ..mark }));
+            poke(cx);
+        }
     }
 }
 
-// The composer as the layer sees it this frame; a doubted mark seen twice is dropped.
 fn composer() -> Option<Bounds<Pixels>> {
-    let mark = COMPOSER.get()?;
+    seen(&COMPOSER)
+}
+
+fn covered() -> Option<Bounds<Pixels>> {
+    seen(&COVER)
+}
+
+// A marked element as the layer sees it this frame; a doubted mark seen twice is dropped.
+fn seen(slot: &'static LocalKey<Cell<Option<Mark>>>) -> Option<Bounds<Pixels>> {
+    let mark = slot.get()?;
     if mark.doubted {
-        COMPOSER.set(None);
+        slot.set(None);
     }
     Some(mark.bounds)
 }

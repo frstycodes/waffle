@@ -800,7 +800,7 @@ fn member_face(member: &Member, mark: Option<Mark>, animate: bool, surface: gpui
 
 // The panel as a sheet over the chat's right edge, in a slot of no width at the chat's right so the chat keeps its own.
 fn floating_panel(part: AnyElement, width: f32, reveal: f32, cx: &App) -> AnyElement {
-    div().relative().w_0().h_full().flex_none().child(ui::Sheet::new("panel-float", part, width, reveal, cx)).into_any_element()
+    div().relative().w_0().h_full().flex_none().child(ui::Sheet::new("panel-float", part, width, reveal, cx).child(crate::winter::cover())).into_any_element()
 }
 
 #[cfg(test)]

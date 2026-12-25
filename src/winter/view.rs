@@ -120,7 +120,7 @@ const SNOWMAN_ART: &str = "illustrations/winter/snowman.png";
 impl Render for Winter {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::perf::probe("Winter");
-        let composer = super::composer();
+        let (composer, cover) = (super::composer(), super::covered());
         let Some(bounds) = composer.filter(|_| super::active()) else {
             self.tick = None;
             return div().into_any_element();
@@ -133,6 +133,12 @@ impl Render for Winter {
             true => {}
             false => self.tick = None,
         }
-        div().absolute().inset_0().children(self.cast((left, top, right))).into_any_element()
+        // A side panel floating over the chat hides what stands behind it.
+        let clip = div().absolute().top_0().bottom_0().left_0().overflow_hidden();
+        let clip = match cover {
+            Some(cover) => clip.w(cover.origin.x),
+            None => clip.right_0(),
+        };
+        clip.children(self.cast((left, top, right))).into_any_element()
     }
 }
