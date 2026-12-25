@@ -14,8 +14,6 @@ use crate::{
 };
 
 const SPAM_QUESTION: &str = "Was this message spam? Let us know and help improve Discord\u{2019}s spam filtering.";
-const NOT_SPAM_TITLE: &str = "Confirm this isn't spam";
-const NOT_SPAM_BODY: &str = "Are you sure this message isn't spam?";
 
 impl Waffle {
     // A request's row: its conversation opens in the panel, the page staying where it is.
@@ -85,15 +83,5 @@ impl Waffle {
             .text_color(palette::muted(cx))
             .child(ui::col().flex_1().gap_1().child(SPAM_QUESTION))
             .child(ui::Button::new("mark-not-spam").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Mark as Not Spam").on_click(cx.listener(move |this, _, _, cx| this.mark_not_spam(&id, cx))))
-    }
-
-    // Discord asks before it takes a request out of spam.
-    // GAP: Discord's dialog also offers to forward the message to its spam team; that report isn't traced, so only the accept runs.
-    pub(crate) fn mark_not_spam(&mut self, id: &str, cx: &mut Context<Self>) {
-        let id = id.to_owned();
-        self.confirm(NOT_SPAM_TITLE, NOT_SPAM_BODY, "Confirm", move |this, _, cx| this.accept_request(&id, cx), cx);
-        if let Some(dialog) = &mut self.dialog {
-            dialog.danger = false;
-        }
     }
 }

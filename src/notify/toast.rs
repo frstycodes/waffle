@@ -1,70 +1,61 @@
-// Notifications through notify-rust: Windows toasts under Waffle's own AppUserModelID, and the freedesktop
-// notification service elsewhere.
+// Notifications through the freedesktop service.
+
+use std::{path::PathBuf, process::Command, sync::Mutex};
+
+use super::{Click, Note, clicked};
+
+// The notifications posted this run, by their link, with the service's id for each, oldest first.
+static POSTED: Mutex<Vec<(String, u32)>> = Mutex::new(Vec::new());
+const POSTED_KEPT: usize = 100;
 
 // Nothing to set up: each notification listens for its own click.
 pub fn install() {}
 
-pub fn post(title: &str, body: &str, link: String) {
-    let (title, body) = (title.to_owned(), body.to_owned());
-    // Each notification waits for its click on its own thread, which ends once it's clicked or dismissed.
+// The sender's picture is the notification's icon.
+pub fn picture_of(note: &Note) -> Option<&str> {
+    note.avatar.as_deref()
+}
+
+pub fn image_of(_: &Note) -> Option<&str> {
+    None
+}
+
+// notify-rust closes only through the handle, which its click thread holds, so the service is asked directly.
+pub fn forget(gone: impl Fn(&str) -> bool) {
+    let Ok(mut posted) = POSTED.lock() else { return };
+    let gone: Vec<u32> = posted.extract_if(.., |(link, _)| gone(link)).map(|(_, id)| id).collect();
+    drop(posted);
+    if gone.is_empty() {
+        return;
+    }
     std::thread::spawn(move || {
-        let mut notification = notify_rust::Notification::new();
-        notification.summary(&title).body(&body);
-        #[cfg(target_os = "windows")]
-        {
-            aumid::register();
-            notification.app_id(super::APP_ID);
+        for id in gone {
+            let bus = ["call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.CloseNotification"];
+            _ = Command::new("gdbus").args(bus).arg(id.to_string()).output();
         }
-        #[cfg(not(target_os = "windows"))]
-        notification.action("default", "Open");
-        let Ok(handle) = notification.show() else { return };
-        // A body click is `Default` on Windows; freedesktop servers report it as the "default" action.
-        #[cfg(target_os = "windows")]
-        let _ = handle.wait_for_response(|response: &notify_rust::NotificationResponse| {
-            if *response == notify_rust::NotificationResponse::Default {
-                super::clicked(link);
-            }
-        });
-        #[cfg(not(target_os = "windows"))]
-        handle.wait_for_action(|action| {
-            if action == "default" {
-                super::clicked(link);
-            }
-        });
     });
 }
 
-#[cfg(target_os = "windows")]
-mod aumid {
-    use std::sync::Once;
-
-    use ::windows::{
-        Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey, RegCreateKeyExW, RegSetValueExW},
-        core::{HSTRING, PCWSTR},
-    };
-
-    // Toasts from an unpackaged app show the name and icon registered under its AppUserModelID; without
-    // one, Windows drops them, which is why notify-rust's default borrows PowerShell's.
-    pub fn register() {
-        static ONCE: Once = Once::new();
-        ONCE.call_once(|| {
-            let icon = crate::store::data_dir().map(|dir| dir.join("notification-icon.png"));
-            let icon = icon.filter(|path| std::fs::create_dir_all(path.parent().unwrap_or(path)).is_ok() && std::fs::write(path, crate::settings::Prefs::load().app_icon.bytes()).is_ok());
-            let key = format!(r"Software\Classes\AppUserModelId\{}", super::super::APP_ID);
-            let mut values = vec![("DisplayName", "Waffle".to_owned())];
-            values.extend(icon.map(|path| ("IconUri", path.to_string_lossy().into_owned())));
-            // SAFETY: plain registry calls on our own key, closed below.
-            unsafe {
-                let mut handle = HKEY::default();
-                if RegCreateKeyExW(HKEY_CURRENT_USER, &HSTRING::from(key), None, PCWSTR::null(), REG_OPTION_NON_VOLATILE, KEY_WRITE, None, &mut handle, None).is_err() {
-                    return;
-                }
-                for (name, value) in values {
-                    let wide: Vec<u8> = value.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
-                    let _ = RegSetValueExW(handle, &HSTRING::from(name), None, REG_SZ, Some(&wide));
-                }
-                let _ = RegCloseKey(handle);
+pub fn post(note: &Note, picture: Option<PathBuf>, _: Option<PathBuf>) {
+    let (title, body, link) = (note.title.clone(), note.body.clone(), note.link.clone());
+    // Each notification waits for its click on its own thread, which ends once it's clicked or dismissed.
+    std::thread::spawn(move || {
+        let mut notification = notify_rust::Notification::new();
+        notification.summary(&title).body(&body).action("default", "Open");
+        if let Some(path) = picture.as_deref().and_then(|p| p.to_str()) {
+            notification.icon(path);
+        }
+        let Ok(handle) = notification.show() else { return };
+        if let Ok(mut posted) = POSTED.lock() {
+            if posted.len() >= POSTED_KEPT {
+                posted.remove(0);
+            }
+            posted.push((link.clone(), handle.id()));
+        }
+        handle.wait_for_action(|action| {
+            if action == "default" {
+                clicked(Click::Open(link));
             }
         });
-    }
+    });
 }

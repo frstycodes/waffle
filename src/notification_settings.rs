@@ -36,6 +36,10 @@ pub(crate) const HIGHLIGHTS_ENABLED: u8 = 2;
 const SELECT_HEIGHT: f32 = 40.;
 // A select's width, the least height of a settings row and of an override row, and the channel list's cap.
 const SELECT_WIDTH: f32 = 220.;
+// A server this big sends no phone push for messages that don't mention you.
+pub(crate) const NO_PUSH_FROM: u32 = 2500;
+const NO_PUSH: &str = "Due to this server's size, you won't get mobile push notifications for non-@mention messages.";
+const HIGHLIGHTS_HELP: &str = "https://support.discord.com/hc/en-us/articles/5304469213079";
 const ROW_MIN: f32 = 52.;
 const OVERRIDE_ROW_MIN: f32 = 56.;
 const PICK_LIST_MAX: f32 = 260.;
@@ -130,7 +134,8 @@ impl Waffle {
             .pb_4()
             .gap_5()
             .child(self.ns_mute_card(view, guild, &settings, window, cx))
-            .child(ns_levels(&settings, window, cx))
+            .child(ns_levels(&settings, guild.member_count >= NO_PUSH_FROM, cx))
+            .children(self.ns_alerts(guild, window, cx))
             .child(ns_switches(&settings, window, cx))
             .child(ns_push_card(&settings, window, cx))
             .child(self.ns_overrides(view, guild, &settings, window, cx));
@@ -181,6 +186,34 @@ impl Waffle {
             .child(ui::Select::new("ns-mute-for", Some(Glyph::Clock), picked, open, cx).on_click(cx.listener(|this, _, window, cx| this.toggle_popover(Popover::MuteFor, window, cx))))
             .when(open, |d| d.child(ui::Select::options("ns-mute-for-options", &options, &window_seconds.to_string(), SELECT_HEIGHT, on_choose, dismiss, cx)));
         ui::Item::setting("ns-mute-duration", true, cx).child(ui::settings_text("Mute duration", Some(muted_until(settings)), cx)).child(select)
+    }
+
+    // For whoever moderates it: where this server's unusual activity is told.
+    fn ns_alerts(&self, guild: &Guild, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+        if !crate::security_actions::can_secure(guild, self.my_id()) {
+            return None;
+        }
+        let account = &self.account_settings;
+        let (bar, push) = (!account.alert_bars_off.contains(&guild.id), !account.alert_pushes_off.contains(&guild.id));
+        let (bar_guild, push_guild) = (guild.id.clone(), guild.id.clone());
+        let card = ui::Card::new(cx)
+            .child(switch_row("ns-alert-bar", "In-app alerts", Some("A global bar that appears across the top of Waffle when you are using it, regardless of what channel or server you're in at the time."), bar, true, false, window, cx).on_click(cx.listener(move |this, _, _, cx| this.set_alerts(&bar_guild, true, !bar, cx))))
+            .child(switch_row("ns-alert-push", "Push notifications", Some("Sends to mobile or desktop devices when you are not using Discord."), push, true, true, window, cx).on_click(cx.listener(move |this, _, _, cx| this.set_alerts(&push_guild, false, !push, cx))));
+        Some(ui::settings_group("Community Activity Alerts", cx).child(ui::settings_caption("Receive notifications for DM or join activity that exceeds usual numbers for your server.", cx)).child(card))
+    }
+
+    // The bar over the page (`bar`) or the push, on or off for one server's unusual activity.
+    fn set_alerts(&mut self, guild: &str, bar: bool, on: bool, cx: &mut Context<Self>) {
+        use crate::settings::proto::{DISABLE_RAID_ALERT_NAG, DISABLE_RAID_ALERT_PUSH, guild_flag};
+        let before = self.account_settings.clone();
+        let account = &mut self.account_settings;
+        let (off, field) = if bar { (&mut account.alert_bars_off, DISABLE_RAID_ALERT_NAG) } else { (&mut account.alert_pushes_off, DISABLE_RAID_ALERT_PUSH) };
+        if on {
+            off.remove(guild);
+        } else {
+            off.insert(guild.to_owned());
+        }
+        self.save_settings_proto(before, guild_flag(guild, field, !on), cx);
     }
 
     fn ns_overrides(&self, view: &NotificationSettings, guild: &Guild, settings: &GuildSettings, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -261,11 +294,11 @@ fn ns_head(guild: &Guild, cx: &mut Context<Waffle>) -> Div {
         .child(ui::Button::close("ns-close").on_click(cx.listener(|this, _, _, cx| this.close_notification_settings(cx))))
 }
 
-fn ns_levels(settings: &GuildSettings, _window: &mut Window, cx: &mut Context<Waffle>) -> Div {
+fn ns_levels(settings: &GuildSettings, large: bool, cx: &mut Context<Waffle>) -> Div {
     let locked = settings.is_muted();
     let rows = LEVELS.iter().enumerate().map(|(i, &(title, level))| {
         let on = settings.notifications == level;
-        let row = ui::Item::setting(SharedString::from(format!("ns-level-{level}")), i > 0, cx).min_h_12().child(ui::RadioGroupItem::new(SharedString::from(format!("ns-level-radio-{level}"))).checked(on)).child(ui::settings_text(title, None::<&str>, cx));
+        let row = ui::Item::setting(SharedString::from(format!("ns-level-{level}")), i > 0, cx).min_h_12().child(ui::RadioGroupItem::new(SharedString::from(format!("ns-level-radio-{level}"))).checked(on)).child(ui::settings_text(title, (large && level == 0).then_some(NO_PUSH), cx));
         if locked {
             return row.opacity(0.45);
         }
@@ -290,7 +323,8 @@ fn ns_switches(settings: &GuildSettings, window: &mut Window, cx: &mut Context<W
             this.patch_open_guild(json!({ "notify_highlights": value }), cx);
         }));
     let events = switch_row("ns-mute-events", "Mute New Events", None, settings.mute_scheduled_events, true, true, window, cx).on_click(cx.listener(simple("mute_scheduled_events", settings.mute_scheduled_events)));
-    ui::Card::new(cx).child(everyone).child(roles).child(highlights).child(events)
+    let help = ui::Button::new("ns-highlights-help").variant(ui::ButtonVariant::Link).size(ui::ButtonSize::Sm).child("Learn more about Highlights").on_click(|_, _, cx| cx.open_url(HIGHLIGHTS_HELP));
+    ui::Card::new(cx).child(everyone).child(roles).child(highlights).child(ui::row().px_3().pb_2().child(help)).child(events)
 }
 
 fn ns_push_card(settings: &GuildSettings, window: &mut Window, cx: &mut Context<Waffle>) -> Div {
@@ -454,8 +488,8 @@ mod tests {
     fn overrides_list_held_then_added_without_defaults() {
         let mut settings = GuildSettings { notifications: 1, ..Default::default() };
         settings.channels.insert("a".into(), ChannelSettings { notifications: 2, ..Default::default() });
-        settings.channels.insert("b".into(), ChannelSettings { notifications: 3, muted: false, mute_end: None, flags: 0 });
-        settings.channels.insert("cat".into(), ChannelSettings { notifications: 3, muted: true, mute_end: None, flags: 0 });
+        settings.channels.insert("b".into(), ChannelSettings { notifications: 3, muted: false, mute_end: None, flags: 0, collapsed: false });
+        settings.channels.insert("cat".into(), ChannelSettings { notifications: 3, muted: true, mute_end: None, flags: 0, collapsed: false });
         let rows = override_rows(&guild(), &settings, &["loose".into(), "a".into()]);
         let ids: Vec<&str> = rows.iter().map(|r| r.channel.id.as_str()).collect();
         assert_eq!(ids, ["cat", "a", "loose"]);

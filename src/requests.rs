@@ -17,12 +17,13 @@ use crate::{
     icons::Glyph,
     mascot::Mood,
     palette,
-    profile::profile_key,
     sidebar::{RowState, channel_row},
     ui::{self},
 };
 
 mod pane;
+pub(crate) mod preview;
+mod spam;
 
 const REQUEST_ERROR: &str = "Uh oh! Something went wrong while updating this message request. Please wait a moment and try again.";
 const SPAM_ERROR: &str = "Uh oh! Something went wrong while updating this spam message. Please wait a moment and try again.";
@@ -78,6 +79,7 @@ impl Waffle {
         for person in people {
             self.fetch_profile(person, None, cx);
         }
+        self.fetch_request_previews(cx);
         cx.notify(); // lint-allow(global-notify): opening the page changes the rail, the channel list and the main column
     }
 
@@ -148,31 +150,32 @@ impl Waffle {
             .text_color(palette::text(cx))
             .text_size(ui::TEXT_SM)
             .child(ui::hard_edge(|| false, cx).child(header))
-            .children(self.voice_notice_bar(cx))
+            .children(self.notice_bar(cx))
             .child(ui::SidebarInset::beside_sliding(ui::SidebarInset::new(cx).child(div().id("requests-list").flex_1().min_h_0().overflow_y_scrollbar().pt_4().px_4().pb_6().child(body)), panel, reveal))
             .into_any_element()
     }
 
-    // GAP: Discord shows up to three mutual server icons and swaps the line for a message preview on hover
-    // (`/users/@me/message-requests/supplemental-data`); the profile gives us only the count.
     fn message_request_row(&self, dm: &Channel, tab: RequestsTab, cx: &mut Context<Self>) -> AnyElement {
         let page = palette::surface(palette::Level::Page, cx);
         let name = dm.recipient.as_ref().map_or(dm.name.clone(), |u| u.name.clone());
-        let profile = dm.recipient.as_ref().and_then(|u| self.profiles.peek(&profile_key(&u.id, None)));
-        let line: Vec<String> = [profile.as_ref().map(|p| p.username.clone()).filter(|u| !u.is_empty()), profile.as_ref().map(|p| mutual_servers(p.mutual_server_count))].into_iter().flatten().collect();
+        let group = SharedString::from(format!("request-row-{}", dm.id));
         let last = self.last_message_of(dm);
-        let when = (last > 0).then(|| crate::panel::ago(chrono::Utc::now().timestamp_millis() - snowflake_ms(last) as i64));
+        let when = (last > 0).then(|| ui::ago(chrono::Utc::now().timestamp_millis() - snowflake_ms(last) as i64));
         let id = dm.id.clone();
         ui::Item::new(SharedString::from(format!("request-{}", dm.id)), name, cx)
+            .group(group.clone())
             .height(ui::RowHeight::Fit)
             .min_h_16()
             .px_2()
             .py_2()
             .lead(ui::dm_face(&dm.face(), 40., page))
-            .subtitle(line.join(" · "))
+            .subtitle(self.request_line(dm, group, cx))
             .trailing(ui::row().items_stretch().gap_2().on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation()).children(self.request_actions(&dm.id, tab, cx)))
             .when_some(when, |row, when| row.stamp(when))
             .on_click(cx.listener(move |this, _, window, cx| this.open_request_panel(&id, window, cx)))
+            .when_some(dm.recipient.clone(), |row, user| {
+                row.on_mouse_down(gpui_kit::MouseButton::Right, cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| this.open_user_menu(user.clone(), None, crate::user_menu::Surface::Generic, e.position, cx)))
+            })
             .into_any_element()
     }
 
@@ -184,8 +187,8 @@ impl Waffle {
                 ui::Button::new(SharedString::from(format!("accept-{id}"))).child("Accept DM").on_click(cx.listener(move |this, _, _, cx| this.accept_request(&b, cx))),
             ],
             RequestsTab::Spam => [
-                ui::Button::new(SharedString::from(format!("not-spam-{id}"))).variant(ui::ButtonVariant::Secondary).child("Not spam").on_click(cx.listener(move |this, _, _, cx| this.accept_request(&a, cx))),
-                ui::Button::new(SharedString::from(format!("report-spam-{id}"))).variant(ui::ButtonVariant::Destructive).child("Report Spam").on_click(cx.listener(move |this, _, _, cx| this.report_spam(&b, cx))),
+                ui::Button::new(SharedString::from(format!("not-spam-{id}"))).variant(ui::ButtonVariant::Secondary).child("Not spam").on_click(cx.listener(move |this, _, _, cx| this.mark_not_spam(&a, cx))),
+                ui::Button::new(SharedString::from(format!("report-spam-{id}"))).variant(ui::ButtonVariant::Destructive).child("Report Spam").on_click(cx.listener(move |this, _, _, cx| this.report_spam(b.clone(), cx))),
             ],
         }
     }
@@ -238,13 +241,6 @@ impl Waffle {
     pub(crate) fn ignore_request(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(before) = self.drop_request(id, cx) else { return };
         self.request_call(Method::DELETE, format!("/channels/{id}/recipients/@me"), None, before, cx);
-    }
-
-    // Not verified: Discord first files a FIRST_DM report on the opening message through its reporting
-    // flow; that endpoint isn't traced, so only the close that follows it runs.
-    pub(crate) fn report_spam(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(before) = self.drop_request(id, cx) else { return };
-        self.request_call(Method::DELETE, format!("/channels/{id}"), None, before, cx);
     }
 
     // Off the list at once; an open request goes back to the page.

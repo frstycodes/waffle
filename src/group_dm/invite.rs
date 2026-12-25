@@ -91,7 +91,7 @@ impl Waffle {
         let (field, action, hint) = match &picker.invite {
             Link::Ready { code, max_age, copied } => {
                 let copy = ui::Button::new("group-invite-copy").child(if *copied { "Copied" } else { "Copy" }).on_click(cx.listener(|this, _, _, cx| this.copy_group_invite(cx)));
-                (link.child(ui::line(format!("discord.gg/{code}"))), copy, Some(format!("Your invite link expires in {}.", lifetime(*max_age))))
+                (link.child(ui::line(if crate::streamer_mode::hides(crate::streamer_mode::Hide::Invites) { crate::streamer_mode::INVITES_HIDDEN.to_owned() } else { format!("discord.gg/{code}") })), copy, Some(format!("Your invite link expires in {}.", lifetime(*max_age))))
             }
             Link::Making | Link::Unmade => (link.child(ui::line("Creating your invite link")), ui::Button::new("group-invite-copy").disabled(true).loading(Some("Creating")).child("Copy"), None),
             Link::Failed => (link.child(ui::line("Couldn't create an invite link")), ui::Button::new("group-invite-copy").child("Create").on_click(cx.listener(|this, _, _, cx| this.make_group_invite(cx))), None),

@@ -1,19 +1,20 @@
 // The Inbox (panels.html#inbox): Unreads, the server channels with messages you haven't read, each with
 // Mark read; and Mentions, filtered by visible chips. Shown in the rail's popover and on the Inbox page.
-use gpui_kit::{AnyElement, Context, Div, FontWeight, SharedString, Window, div, prelude::*};
+use gpui_kit::{AnyElement, ClickEvent, Context, Div, FontWeight, Window, div, prelude::*};
 
 use crate::ui::Icon;
 use crate::{
     Waffle,
-    discord::{Channel, ChannelKind, Message},
+    discord::Channel,
     icons::Glyph,
-    illustration::Illustration,
     palette,
     ui::{self},
 };
 
-// Cached messages shown under each unread channel; the channel opens on the rest.
-const UNREAD_PREVIEW: usize = 3;
+mod reminders;
+mod unreads;
+
+pub(crate) use unreads::UnreadState;
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(crate) enum InboxTab {
@@ -22,6 +23,25 @@ pub(crate) enum InboxTab {
     Mentions,
     // Discord's saved-for-later messages.
     Saved,
+    Scheduled,
+    Reminders,
+}
+
+// Discord answers with this many mentions at a time.
+pub(crate) const MENTIONS_PAGE: usize = 25;
+
+// Whether older mentions are left to load, and whether they're on their way.
+#[derive(Default)]
+pub(crate) struct MentionsPage {
+    pub more: bool,
+    pub busy: bool,
+}
+
+// The bookmarks after those loaded: asked for from `next` on, when there are any.
+#[derive(Default)]
+pub(crate) struct SavedPage {
+    pub next: Option<String>,
+    pub busy: bool,
 }
 
 /// What the Mentions tab includes, kept across restarts.
@@ -39,47 +59,14 @@ impl Default for MentionFilters {
     }
 }
 
-// One channel on the Unreads tab.
-struct Unread {
-    guild_icon: Option<String>,
-    guild_name: String,
-    guild_id: String,
-    channel: Channel,
-    mentions: u32,
-    // The newest cached messages past the read line; empty when the channel hasn't been loaded.
-    messages: Vec<Message>,
-}
-
 impl Waffle {
-    // Unmuted text channels you can see with messages past your read line, newest activity first.
-    fn unreads(&self) -> Vec<Unread> {
-        let me = self.my_id();
-        let mut list: Vec<(u64, Unread)> = Vec::new();
-        for guild in &self.guilds {
-            let settings = self.guild_settings.get(&guild.id);
-            if settings.is_some_and(|s| s.is_muted()) {
-                continue;
-            }
-            for channel in guild.channels.iter().filter(|c| c.kind == ChannelKind::Text && guild.can_view(me, c) && self.unread(&c.id)) {
-                let muted = settings.is_some_and(|s| s.channel_muted(&channel.id) || channel.parent_id.as_ref().is_some_and(|p| s.channel_muted(p)));
-                if muted {
-                    continue;
-                }
-                let last_read = self.read_states.get(&channel.id).map_or(0, |r| r.last_read);
-                let fresh: Vec<Message> = self.feeds.get(&channel.id).map(|f| f.messages.iter().filter(|m| m.id.parse::<u64>().is_ok_and(|id| id > last_read)).cloned().collect()).unwrap_or_default();
-                let messages = fresh[fresh.len().saturating_sub(UNREAD_PREVIEW)..].to_vec();
-                let last = self.last_message.get(&channel.id).copied().unwrap_or(0);
-                list.push((last, Unread { guild_icon: guild.icon.clone(), guild_name: guild.name.clone(), guild_id: guild.id.clone(), channel: channel.clone(), mentions: self.mention_count(&channel.id), messages }));
-            }
-        }
-        list.sort_by_key(|(last, _)| std::cmp::Reverse(*last));
-        list.into_iter().map(|(_, u)| u).collect()
-    }
-
     /// Closes the Inbox, opens the message's channel (a server's or a DM) and scrolls to it, flashed.
     pub(crate) fn open_message(&mut self, guild_id: Option<String>, channel_id: &str, message_id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.inbox_open = false;
-        let Some((guild_id, channel)) = self.place_of(guild_id.as_deref(), channel_id) else { return };
+        let Some((guild_id, channel)) = self.place_of(guild_id.as_deref(), channel_id) else {
+            self.redraw_overlays(cx);
+            return self.open_unloaded(channel_id.to_owned(), Some(message_id), window, cx);
+        };
         if self.channel.as_ref().is_none_or(|c| c.id != channel.id) {
             self.guild_id = guild_id;
             self.open_channel(channel, window, cx);
@@ -99,10 +86,23 @@ impl Waffle {
         }
     }
 
+    // A mention cleared on another device leaves the list here too.
+    pub(crate) fn mention_gone(&mut self, message_id: &str) {
+        if let Some(Some(Ok(list))) = &mut self.inbox {
+            list.retain(|m| m.id != message_id);
+        }
+    }
+
     pub(crate) fn set_inbox_tab(&mut self, tab: InboxTab, cx: &mut Context<Self>) {
         self.inbox_tab = tab;
         if tab == InboxTab::Mentions && self.inbox.is_none() {
             self.fetch_mentions(cx);
+        }
+        if tab == InboxTab::Scheduled {
+            self.fetch_later(cx);
+        }
+        if tab == InboxTab::Unreads {
+            self.refresh_unreads(cx);
         }
         if tab == InboxTab::Saved && self.saved.is_none() {
             self.fetch_saved(cx);
@@ -128,34 +128,59 @@ impl Waffle {
     /// ⌘⇧E / Ctrl+Shift+E: reads the channel at the top of Unreads, as its own Mark read does.
     pub(crate) fn mark_top_unread_read(&mut self, cx: &mut Context<Self>) {
         let Some(top) = self.unreads().into_iter().next() else { return };
-        self.mark_channel_read(&top.channel.id, cx);
+        self.read_from_inbox(&top.channel.id, cx);
+    }
+
+    fn ask_mark_all_unreads(&mut self, cx: &mut Context<Self>) {
+        self.confirm("Mark all as read?", "This will mark all your unmuted channels as read. Are you sure you want to continue?", "Mark As Read", |this, _, cx| this.mark_all_unreads(cx), cx);
+        self.set_dialog_plain();
     }
 
     fn mark_all_unreads(&mut self, cx: &mut Context<Self>) {
         let channels: Vec<String> = self.unreads().into_iter().map(|u| u.channel.id).collect();
         self.mark_channels_read(&channels, cx);
+        let servers: Vec<String> = self.guilds.iter().map(|g| g.id.clone()).collect();
+        for guild_id in servers {
+            self.ack_events(&guild_id, cx);
+        }
     }
 
     /// The Inbox's title row (Mark all read on Unreads) over its tabs, the Unreads tab counting channels. The
     /// page has its own header, so it takes the row without the title.
     pub(crate) fn inbox_head(&self, titled: bool, _window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let unread = self.unreads().len();
+        let unread = self.unread_total();
         let mark_all = (self.inbox_tab == InboxTab::Unreads).then(|| {
             ui::Button::new("inbox-mark-all").variant(ui::ButtonVariant::Ghost)
                 
                 .disabled(unread == 0)
                 .child(Icon::new(Glyph::Checks).size(ui::ICON_MD))
                 .child("Mark all read")
-                .on_click(cx.listener(|this, _, _, cx| this.mark_all_unreads(cx)))
+                .on_click(cx.listener(|this, e: &ClickEvent, _, cx| match e.modifiers().shift {
+                    true => this.mark_all_unreads(cx),
+                    false => this.ask_mark_all_unreads(cx),
+                }))
+        });
+        let requests = self.incoming_requests().count() as u32;
+        let requests = (requests > 0).then(|| {
+            ui::Button::new("inbox-friend-requests").variant(ui::ButtonVariant::Ghost).child(Icon::new(Glyph::GroupPlus).size(ui::ICON_MD)).child(ui::Badge::count(requests)).tooltip_text("View Friend Requests").on_click(cx.listener(|this, _, _, cx| {
+                this.inbox_open = false;
+                this.friends_tab = crate::home::FriendsTab::Pending;
+                this.open_home(cx);
+            }))
         });
         let title = ui::row()
             .h_8()
             .gap_2()
             .when(titled, |t| t.child(Icon::new(Glyph::Inbox).size(ui::ICON_XL).text_color(palette::faint(cx))).child(div().font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child("Inbox")))
             .child(div().flex_1())
+            .children(requests)
             .children(mark_all);
-        const TABS: [InboxTab; 3] = [InboxTab::Unreads, InboxTab::Mentions, InboxTab::Saved];
-        let items = [ui::Tab::new("Unreads").count((unread > 0).then_some(unread as u32)), ui::Tab::new("Mentions"), ui::Tab::new("Saved")];
+        const TABS: [InboxTab; 5] = [InboxTab::Unreads, InboxTab::Mentions, InboxTab::Saved, InboxTab::Reminders, InboxTab::Scheduled];
+        let reminders = match self.reminders.count() {
+            0 => "Reminders".to_owned(),
+            n => format!("Reminders ({n})"),
+        };
+        let items = [ui::Tab::new("Unreads").count((unread > 0).then_some(unread as u32)), ui::Tab::new("Mentions"), ui::Tab::new("Bookmarks"), ui::Tab::new(reminders), ui::Tab::new("Scheduled")];
         let selected = TABS.iter().position(|t| *t == self.inbox_tab).unwrap_or(1);
         let this = cx.entity().downgrade();
         let tabs = ui::Tabs::new("inbox-tabs").variant(ui::TabsVariant::Line).tabs(&items).value(selected).on_value_change(move |i, _, cx| {
@@ -167,10 +192,90 @@ impl Waffle {
     /// The open tab's list: Mentions under its filter chips (at most `limit`), or the unread channels.
     pub(crate) fn inbox_body(&self, limit: Option<usize>, cx: &mut Context<Self>) -> AnyElement {
         match self.inbox_tab {
-            InboxTab::Mentions => ui::col().gap_2().child(self.mention_filters(cx)).child(self.message_cards(&self.inbox, limit, ("You're all caught up!", "Mentions of you and your roles land here."), Self::fetch_mentions, cx)).into_any_element(),
-            InboxTab::Saved => self.message_cards(&self.saved, limit, ("No saved messages", "Save a message from its menu to find it here later."), Self::fetch_saved, cx),
+            InboxTab::Mentions => ui::col().gap_2().child(self.mention_filters(cx)).child(self.message_cards(&self.inbox, limit, ("You're all caught up!", "Mentions of you and your roles land here."), Self::fetch_mentions, cx)).children(self.more_mentions(limit, cx)).into_any_element(),
+            InboxTab::Saved => ui::col()
+                .gap_2()
+                .child(self.message_cards(&self.saved, None, ("Collect your favorite memories", "Right-click any message and pick Bookmark Message. Find it here, for your eyes only."), Self::fetch_saved, cx))
+                .children(self.more_saved(cx))
+                .into_any_element(),
+            InboxTab::Scheduled => self.later_list(cx),
+            InboxTab::Reminders => self.reminder_list(cx),
             InboxTab::Unreads => self.unread_list(cx),
         }
+    }
+
+    // Past the newest mentions, the page before them, asked for by a button at the end of the list.
+    fn more_mentions(&self, limit: Option<usize>, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let Some(Some(Ok(list))) = &self.inbox else { return None };
+        if limit.is_some() || !self.mentions_page.more || list.is_empty() {
+            return None;
+        }
+        let more = ui::Button::new("mentions-more").variant(ui::ButtonVariant::Secondary).loading(self.mentions_page.busy.then_some("Loading")).child("Load more messages").on_click(cx.listener(|this, _, _, cx| this.fetch_more_mentions(cx)));
+        Some(ui::row().justify_center().pt_1().child(more).into_any_element())
+    }
+
+    fn more_saved(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.saved_page.next.as_ref()?;
+        let more = ui::Button::new("saved-more").variant(ui::ButtonVariant::Secondary).loading(self.saved_page.busy.then_some("Loading")).child("Load more").on_click(cx.listener(|this, _, _, cx| this.fetch_more_saved(cx)));
+        Some(ui::row().justify_center().pt_1().child(more).into_any_element())
+    }
+
+    fn fetch_more_saved(&mut self, cx: &mut Context<Self>) {
+        let (Some(client), Some(before)) = (self.client.clone(), self.saved_page.next.clone()) else { return };
+        if std::mem::replace(&mut self.saved_page.busy, true) {
+            return;
+        }
+        self.redraw_overlays(cx);
+        cx.spawn(async move |this, cx| {
+            let older = client.saved_messages(Some(&before)).await;
+            this.update(cx, |this, cx| {
+                // The list was fetched afresh meanwhile.
+                if this.saved_page.next.as_ref() != Some(&before) {
+                    return;
+                }
+                this.saved_page.busy = false;
+                match (older, &mut this.saved) {
+                    (Ok((older, next)), Some(Some(Ok(list)))) => {
+                        std::rc::Rc::make_mut(&mut this.saved_ids).extend(older.iter().map(|m| m.id.clone()));
+                        list.extend(older);
+                        this.saved_page.next = next;
+                    }
+                    (Err(error), _) => this.show_failure(error, cx),
+                    _ => {}
+                }
+                this.redraw_overlays(cx);
+                this.redraw(crate::part::Column::Main, cx);
+            })
+            .ok();
+        })
+        .detach(); // lint-allow(detached-task): a one-shot fetch that ends when the request returns, holding a WeakEntity
+    }
+
+    fn fetch_more_mentions(&mut self, cx: &mut Context<Self>) {
+        let (Some(client), Some(Some(Ok(list)))) = (self.client.clone(), &self.inbox) else { return };
+        let Some(oldest) = list.last().map(|m| m.id.clone()).filter(|_| !self.mentions_page.busy) else { return };
+        self.mentions_page.busy = true;
+        self.redraw(crate::part::Column::Main, cx);
+        let filters = self.prefs.mention_filters;
+        let guild = self.guild_id.clone().filter(|_| filters.this_server);
+        cx.spawn(async move |this, cx| {
+            let older = client.mentions(filters.everyone, filters.roles, guild.as_deref(), Some(&oldest)).await;
+            this.update(cx, |this, cx| {
+                this.mentions_page.busy = false;
+                match (older, &mut this.inbox) {
+                    // A list fetched again meanwhile ends somewhere else.
+                    (Ok(older), Some(Some(Ok(list)))) if list.last().is_some_and(|m| m.id == oldest) => {
+                        this.mentions_page.more = older.len() >= MENTIONS_PAGE;
+                        list.extend(older);
+                    }
+                    (Err(error), _) => this.show_failure(error, cx),
+                    _ => {}
+                }
+                this.redraw(crate::part::Column::Main, cx);
+            })
+            .ok();
+        })
+        .detach(); // lint-allow(detached-task): a one-shot fetch that ends when the request returns, holding a WeakEntity
     }
 
     // Visible chips, as the design asks, instead of Discord's settings menu.
@@ -185,86 +290,4 @@ impl Waffle {
         ui::row().items_stretch().flex_wrap().gap_1().child(everyone).child(roles).children(here)
     }
 
-    fn unread_list(&self, cx: &mut Context<Self>) -> AnyElement {
-        let unreads = self.unreads();
-        if unreads.is_empty() {
-            return ui::Empty::new("unreads-empty", Illustration::InboxEmpty, "You're all caught up", "New messages in channels you follow will gather here.", cx).into_any_element();
-        }
-        let messages: Vec<Message> = unreads.iter().flat_map(|u| u.messages.iter().cloned()).collect();
-        let ctx = self.row_context_everywhere(&messages, 380., cx);
-        let mut groups = Vec::with_capacity(unreads.len());
-        for unread in unreads {
-            groups.push(self.unread_group(unread, &ctx, cx));
-        }
-        ui::col().gap_3().children(groups).into_any_element()
-    }
-
-    // The channel's row (server, name, what's new, Mark read), then its newest cached messages.
-    fn unread_group(&self, unread: Unread, ctx: &std::rc::Rc<crate::chat::RowContext>, cx: &mut Context<Self>) -> Div {
-        let new = whats_new(unread.messages.len(), unread.mentions);
-        let channel_id = unread.channel.id.clone();
-        let (open_guild, open_channel) = (unread.guild_id.clone(), unread.channel.clone());
-        let head = ui::Item::new(SharedString::from(format!("unread-{}", unread.channel.id)), format!("#{}", unread.channel.name), cx)
-            .lead(ui::server_tile(unread.guild_icon.as_deref(), &unread.guild_name, 24., cx))
-            .subtitle(format!("{} · {new}", unread.guild_name))
-            .trailing(ui::Button::new(SharedString::from(format!("unread-read-{}", unread.channel.id))).variant(ui::ButtonVariant::Ghost).child(Icon::new(Glyph::Checkmark).size(ui::ICON_MD)).child("Mark read").on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.mark_channel_read(&channel_id, cx);
-            })))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.inbox_open = false;
-                this.guild_id = Some(open_guild.clone());
-                this.open_channel(open_channel.clone(), window, cx);
-            }));
-        let mut rows = Vec::with_capacity(unread.messages.len());
-        for m in unread.messages {
-            rows.push(self.unread_message(m, &unread.guild_id, ctx, cx));
-        }
-        ui::col().gap_1().child(head).children(rows)
-    }
-
-    fn unread_message(&self, m: Message, guild_id: &str, ctx: &std::rc::Rc<crate::chat::RowContext>, cx: &mut Context<Self>) -> AnyElement {
-        let (guild_id, channel_id, message_id) = (guild_id.to_owned(), m.channel_id.clone(), m.id.clone());
-        let text = crate::chat::content(&m, ctx, cx).unwrap_or_else(|| div().text_color(palette::muted(cx)).child("Attachment").into_any_element());
-        let row = ui::Item::new(SharedString::from(format!("unread-msg-{}", m.id)), m.author.name.clone(), cx)
-            .height(ui::RowHeight::Fit)
-            .top()
-            .px_2()
-            .py_1()
-            .gap_2()
-            .lead(ui::Avatar::new(m.author.avatar.clone(), 24.))
-            .stamp(crate::chat::format_stamp(&m.timestamp))
-            .body(div().text_size(ui::TEXT_SM).line_clamp(2).text_ellipsis().text_color(palette::text(cx)).child(text))
-            .on_click(cx.listener(move |this, _, window, cx| this.open_message(Some(guild_id.clone()), &channel_id, message_id.clone(), window, cx)));
-        // Indented under its channel's head.
-        div().pl_8().child(row).into_any_element()
-    }
-}
-
-// What a channel on Unreads has: cached new messages (capped at the preview, so "3+") and mentions.
-fn whats_new(cached: usize, mentions: u32) -> String {
-    let mentions = match mentions {
-        0 => None,
-        1 => Some("1 mention".to_owned()),
-        m => Some(format!("{m} mentions")),
-    };
-    let messages = (cached > 0).then(|| format!("{cached}{} new", if cached == UNREAD_PREVIEW { "+" } else { "" }));
-    match (messages, mentions) {
-        (None, None) => "New messages".to_owned(),
-        (Some(m), None) | (None, Some(m)) => m,
-        (Some(m), Some(n)) => format!("{m} · {n}"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::whats_new;
-
-    #[test]
-    fn says_what_is_new() {
-        assert_eq!(whats_new(0, 0), "New messages");
-        assert_eq!(whats_new(0, 1), "1 mention");
-        assert_eq!(whats_new(2, 0), "2 new");
-        assert_eq!(whats_new(3, 4), "3+ new · 4 mentions");
-    }
 }
