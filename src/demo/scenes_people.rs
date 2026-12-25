@@ -18,6 +18,10 @@ pub(super) fn demo_active_now(waffle: &mut Waffle, empty: bool, cx: &mut Context
         state: Some("The Summit".into()),
         image: Some("brand/icons/riso.png".into()),
         started: Some(now - 72 * 60_000 - 4_000),
+        party_id: Some("celeste-party".into()),
+        party: Some((1, 4)),
+        session_id: Some("celeste-session".into()),
+        joinable: true,
         ..Default::default()
     };
     let track = crate::discord::RichPresence {
@@ -34,7 +38,7 @@ pub(super) fn demo_active_now(waffle: &mut Waffle, empty: bool, cx: &mut Context
     for (id, name, rich) in [("25165824", "rosa", celeste), ("29360128", "mikey", track)] {
         let activity = Activity { kind: rich.kind, text: rich.name.clone(), rest: Vec::new() };
         waffle.presences.update(cx, |p, cx| p.set(id.into(), Presence { status: Presence_::Online, activity: Some(activity), activities: vec![rich], ..Default::default() }, cx));
-        waffle.relationships.push(Relationship { user: user(id, name), kind: Relation::Friend, since: None });
+        waffle.relationships.push(Relationship { user: user(id, name), kind: Relation::Friend, since: None, ..Default::default() });
     }
 }
 
@@ -78,9 +82,9 @@ pub(super) fn demo_profile(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
         games: ["peek", "riso", "blueprint", "sticker", "paper"].iter().map(|n| format!("brand/icons/{n}.png")).collect(),
         joined: Some("2022-06-18T19:30:00+00:00".into()),
         connections: vec![
-            Connection { kind: "spotify".into(), id: "31wrenlark".into(), name: "wren.lark".into(), verified: true, twitter_verified: false },
-            Connection { kind: "twitch".into(), id: "88".into(), name: "wrenplays_after_dark".into(), verified: false, twitter_verified: false },
-            Connection { kind: "xbox".into(), id: "77".into(), name: "WrenLark".into(), verified: false, twitter_verified: false },
+            Connection { kind: "spotify".into(), id: "31wrenlark".into(), name: "wren.lark".into(), verified: true, twitter_verified: false, about: Vec::new() },
+            Connection { kind: "twitch".into(), id: "88".into(), name: "wrenplays_after_dark".into(), verified: false, twitter_verified: false, about: Vec::new() },
+            Connection { kind: "xbox".into(), id: "77".into(), name: "WrenLark".into(), verified: false, twitter_verified: false, about: Vec::new() },
         ],
         ..Default::default()
     };
@@ -182,6 +186,7 @@ pub(super) fn demo_dm_start(waffle: &mut Waffle, scene: &str, window: &mut Windo
     }
 }
 
+// `group-notices`: the group renamed, its name removed and its icon changed, each line ending in Edit Group.
 // A five-member group you own, its member list on; the picker (two friends picked), Edit Group and Leave
 // Group over it. The friends list runs long so the picker scrolls, one name long enough to truncate.
 pub(super) fn demo_group(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Context<Waffle>) {
@@ -189,17 +194,21 @@ pub(super) fn demo_group(waffle: &mut Waffle, scene: &str, window: &mut Window, 
     let members = [user("8388608", "Wren"), rosa.clone(), user("20971520", "ferris"), user("29360128", "Bartholomew Featherstonehaugh-Wright")];
     let friends = members.iter().cloned().chain([user("33554432", "saik"), user("37748736", "Laryke"), user("41943040", "h y p r"), user("46137344", "pouyas"), user("50331648", "valse")]);
     waffle.relationships.retain(|r| r.kind != Relation::Friend);
-    waffle.relationships.extend(friends.map(|user| Relationship { user, kind: Relation::Friend, since: None }));
+    waffle.relationships.extend(friends.map(|user| Relationship { user, kind: Relation::Friend, since: None, ..Default::default() }));
     let mut group = channel("road-trip", "road trip", ChannelKind::Dm, None);
     group.raw_type = 3;
     group.recipients = members.to_vec();
     group.props.owner_id = Some(me_user().id);
     waffle.dms.insert(0, group.clone());
     let ago = |mins: i64| (chrono::Utc::now() - chrono::Duration::minutes(mins)).to_rfc3339();
-    let messages = vec![
+    let mut messages = vec![
         Message { id: "501".into(), channel_id: group.id.clone(), author: rosa, timestamp: ago(40), content: "who's driving the first leg".into(), ..Default::default() },
         Message { id: "502".into(), channel_id: group.id.clone(), author: me_user(), timestamp: ago(3), content: "me, then Wren after lunch".into(), ..Default::default() },
     ];
+    if scene == "group-notices" {
+        let notice = |id: &str, kind: u8, content: &str| Message { id: id.into(), channel_id: group.id.clone(), author: members[0].clone(), timestamp: ago(2), kind, content: content.into(), ..Default::default() };
+        messages.extend([notice("503", 4, "road trip"), notice("504", 4, ""), notice("505", 5, ""), notice("506", 4, "the one where we finally drive all the way to the coast and back")]);
+    }
     waffle.feeds.insert(group.id.clone(), Feed { messages: std::sync::Arc::new(messages), loaded: true, ..Default::default() });
     waffle.restore = None;
     waffle.guild_id = None;
@@ -229,7 +238,7 @@ pub(super) fn demo_games(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
     for ((_, app_id), icon) in [(HADES, "e8aaa81a90f8c36e88014722906884b6"), (FACTORIO, "7624a1d91d9828ed2f2dc3510bbe09e6"), (APEX, "91fac0600c5b6527c1aea95a93c6a8e0")] {
         waffle.games.seed_icon(app_id, &crate::discord::app_icon_url(app_id, icon));
     }
-    waffle.games.mine = Some(crate::games::Game { pid: 501, app_id: HADES.1.into(), name: HADES.0.into(), icon: Some("e8aaa81a90f8c36e88014722906884b6".into()), started: chrono::Utc::now().timestamp_millis() });
+    waffle.games.mine = Some(crate::games::Game { pid: 0, app_id: HADES.1.into(), name: HADES.0.into(), icon: Some("e8aaa81a90f8c36e88014722906884b6".into()), started: chrono::Utc::now().timestamp_millis() });
     for (id, (name, app_id)) in [("12582912", APEX), ("8388608", FACTORIO)] {
         let started = Some(chrono::Utc::now().timestamp_millis() - 47 * 60_000);
         let rich = crate::discord::RichPresence { kind: ActivityKind::Playing, name: name.into(), app_id: Some(app_id.into()), started, ..Default::default() };
@@ -277,6 +286,7 @@ pub(super) fn demo_call_in(waffle: &mut Waffle, channel_id: &str) {
         share_source: None, live_since: None, self_view: None, issues: Default::default(), share_face: None,
         joined: std::time::Instant::now().checked_sub(std::time::Duration::from_secs(5047)).unwrap_or_else(std::time::Instant::now),
         _events: gpui_kit::Task::ready(()),
+        _clock: gpui_kit::Task::ready(()),
     });
     waffle.call_view = true;
     waffle.restore = None;
@@ -333,11 +343,12 @@ pub(super) fn demo_voice_chat(waffle: &mut Waffle, scene: &str, window: &mut Win
 pub(super) fn demo_stage(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Context<Waffle>) {
     use crate::discord::{Overwrite, StageInstance, perm};
     let live = !matches!(scene, "stage-waiting" | "stage-start" | "stage-start-dialog");
-    let moderator = !matches!(scene, "stage-audience" | "stage-invited" | "stage-waiting");
+    let moderator = !matches!(scene, "stage-audience" | "stage-invited" | "stage-invited-away" | "stage-waiting" | "stage-welcome" | "stage-preview");
     let ago = |secs: i64| (chrono::Utc::now() - chrono::Duration::seconds(secs)).to_rfc3339();
     let mine = match scene {
         "stage-audience" => (true, Some(ago(95))),
-        "stage-invited" => (false, Some(ago(30))),
+        "stage-welcome" | "stage-preview" => (true, None),
+        "stage-invited" | "stage-invited-away" => (false, Some(ago(30))),
         _ if live && moderator => (false, None),
         _ => (true, None),
     };
@@ -375,6 +386,8 @@ pub(super) fn demo_stage(waffle: &mut Waffle, scene: &str, window: &mut Window, 
     hall.raw_type = crate::stage::STAGE;
     hall.overwrites = vec![Overwrite { id: "1".into(), allow: perm::REQUEST_TO_SPEAK, deny: 0, member: false }];
     guild.channels.push(hall);
+    // Someone is in one voice channel at a time.
+    guild.voice_states.retain(|v| !states.iter().any(|s| s.user_id == v.user_id));
     guild.voice_states.extend(states);
     // Council moderates every stage; Wren holds it.
     if let Some(council) = guild.roles.iter_mut().find(|r| r.id == "r1") {
@@ -387,13 +400,22 @@ pub(super) fn demo_stage(waffle: &mut Waffle, scene: &str, window: &mut Window, 
         }
     }
     if live {
-        guild.stage_instances.push(StageInstance { channel_id: "town-hall".into(), topic: "Season 7 patch review: every change, ranked".into() });
+        guild.stage_instances.push(StageInstance { channel_id: "town-hall".into(), topic: "Season 7 patch review: every change, ranked".into(), ..Default::default() });
     }
     waffle.members.update(cx, |store, _| store.roles.entry("1".into()).or_default().insert("8388608".into(), vec!["r1".into()]));
+    if scene == "stage-preview" {
+        if let Some(hall) = waffle.guild().and_then(|g| g.channel("town-hall")).cloned() {
+            waffle.preview_stage(&hall, cx);
+        }
+        return;
+    }
+    waffle.prefs.stage_welcomed = scene != "stage-welcome";
     demo_call_in(waffle, "town-hall");
     waffle.call_pointer_inside = true;
     match scene {
-        "stage-requests" => cx.set_global(crate::stage_view::StageRequests(Some("town-hall".into()))),
+        // Asked up while reading a channel: the bar over it.
+        "stage-invited-away" => waffle.call_view = false,
+        "stage-requests" | "stage-people" => waffle.toggle_audience(window, cx),
         "stage-start-dialog" | "stage-edit" => waffle.open_stage_topic("1".into(), "town-hall".into(), window, cx),
         "stage-end" => waffle.open_end_stage("town-hall".into(), cx),
         "stage-full" => waffle.open_stage_full(cx),
@@ -435,7 +457,7 @@ pub(super) fn demo_dm_call(waffle: &mut Waffle, scene: &str, window: &mut Window
     let state = VoiceState { guild_id: None, channel_id: Some("dm".into()), user_id: zoe.id.clone(), user: Some(zoe), muted: false, deafened: false, server_muted: false, server_deafened: false, streaming: false, camera: false, suppress: false, requested_at: None };
     waffle.on_event(Event::VoiceState(state, None), cx);
     let ringing = if matches!(scene, "call-joinable" | "call-dm" | "call-dm-camera") { vec![] } else { vec![me.id.clone()] };
-    waffle.on_event(Event::Call { channel_id: "dm".into(), ringing }, cx);
+    waffle.on_event(Event::Call { channel_id: "dm".into(), ringing, region: None }, cx);
     if scene.starts_with("call-dm") {
         let dm = waffle.dms[0].clone();
         let (session, _) = crate::voice::join(me.id.clone(), None, dm.id.clone(), crate::voice::GatewayHandle::new().0, Default::default());
@@ -462,6 +484,7 @@ pub(super) fn demo_dm_call(waffle: &mut Waffle, scene: &str, window: &mut Window
             share_source: None, live_since: None, self_view: None, issues: Default::default(), share_face: None,
             joined: std::time::Instant::now().checked_sub(std::time::Duration::from_secs(724)).unwrap_or_else(std::time::Instant::now),
             _events: gpui_kit::Task::ready(()),
+        _clock: gpui_kit::Task::ready(()),
         });
     }
     if scene != "call-banner" {

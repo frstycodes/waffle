@@ -170,6 +170,7 @@ pub(super) fn system_messages() -> Vec<Message> {
             field("keyword_matched_content", "discord-gift"),
             field("flagged_message_id", &id(25)),
             field("timeout_duration", "600"),
+            field("decision_outcome", "blocked"),
         ],
         ..Default::default()
     }];
@@ -274,7 +275,7 @@ pub(super) fn messages() -> Vec<Message> {
     abyss.tag = Some(GuildTag { text: "FNC".into(), badge: None, guild_id: None });
     let zoe = user("8388608", "Wren");
     let mut first = message("101", abyss.clone(), &["r2"], "2026-11-13T17:18:00Z", "Morning! Anyone tried the new **gpui** list? It virtualises rows, so long channels stay cheap.");
-    first.reactions = vec![Reaction { emoji: Emoji::unicode("🔥"), count: 3, me: true }, Reaction { emoji: Emoji::unicode("👀"), count: 1, me: false }];
+    first.reactions = vec![Reaction { emoji: Emoji::unicode("🔥"), count: 3, me: true, burst_count: 0 }, Reaction { emoji: Emoji::unicode("👀"), count: 1, me: false, burst_count: 0 }];
     let mut image = message("102", zoe.clone(), &["r2"], "2026-11-13T17:20:00Z", "look at this");
     image.media = vec![
         Media { url: avatar_url("3", None), width: 256., height: 256., kind: MediaKind::Image, ..Default::default() },

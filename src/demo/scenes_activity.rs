@@ -163,7 +163,7 @@ fn demo_active_now_stack(waffle: &mut Waffle, worst_case: bool, cx: &mut Context
     for (id, name) in [("33554432", "pip"), ("37748736", "juniper")] {
         let activity = Activity { kind: ActivityKind::Playing, text: game().name, rest: Vec::new() };
         waffle.presences.update(cx, |p, cx| p.set(id.into(), Presence { status: Presence_::Online, activity: Some(activity), activities: vec![party()], ..Default::default() }, cx));
-        waffle.relationships.push(Relationship { user: user(id, name), kind: Relation::Friend, since: None });
+        waffle.relationships.push(Relationship { user: user(id, name), kind: Relation::Friend, since: None, ..Default::default() });
     }
     if !worst_case {
         return;
@@ -172,7 +172,7 @@ fn demo_active_now_stack(waffle: &mut Waffle, worst_case: bool, cx: &mut Context
     for n in 0..6 {
         let id = format!("{}", 50_000_000 + n);
         waffle.presences.update(cx, |p, cx| p.set(id.clone(), Presence { status: Presence_::Online, activities: vec![RichPresence { party_id: Some("pubg-party".into()), ..worst() }], ..Default::default() }, cx));
-        waffle.relationships.push(Relationship { user: user(&id, &format!("{long} {n}")), kind: Relation::Friend, since: None });
+        waffle.relationships.push(Relationship { user: user(&id, &format!("{long} {n}")), kind: Relation::Friend, since: None, ..Default::default() });
     }
     waffle.presences.update(cx, |p, cx| p.set("29360128".into(), Presence { status: Presence_::Online, activities: vec![RichPresence { details: Some(worst().details.unwrap_or_default()), state: Some("An Artist With A Very Long Name; Another One; And A Third".into()), ..spotify() }], ..Default::default() }, cx));
 }

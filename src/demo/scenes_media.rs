@@ -1,7 +1,41 @@
 use super::*;
 
-pub(super) fn demo_link_previews(waffle: &mut Waffle) {
-    use crate::{discord::Invite, link_preview::Preview};
+// `link-cards`: an event, one that's on, an invite to an event, a server template and an app, each linked.
+pub(super) fn demo_link_cards(waffle: &mut Waffle) {
+    use crate::discord::Invite;
+    use crate::link_preview::{AppPreview, EventPreview, Preview, TemplatePreview};
+    let start = |hours| (chrono::Utc::now() + chrono::Duration::hours(hours)).to_rfc3339();
+    let event = |id: &str, name: &str, hours, active, place: &str| EventPreview { guild: "1".into(), event: id.into(), name: name.into(), start: start(hours), active, over: false, venue: true, place: place.into(), interested: 37 };
+    let owls = Invite { guild_id: "78".into(), name: "Night Owls".into(), online: Some(42), members: Some(318), ..Default::default() };
+    {
+        let mut previews = waffle.link_previews.borrow_mut();
+        previews.seed("e-1-900", Preview::Event(event("900", "Season 7 placements, everyone welcome whatever your rank is right now", 26, false, "Ranked lobby")));
+        previews.seed("e-1-901", Preview::Event(event("901", "Friday stage", -1, true, "Friday stage")));
+        previews.seed("ie-night-owls-902", Preview::InviteEvent(owls, event("902", "Movie night", 50, false, "Cinema")));
+        previews.seed("t-game-night", Preview::Template(TemplatePreview { name: "Game night".into(), description: Some("Voice rooms, a clips channel and roles for every game.".into()), uses: 1_240 }));
+        previews.seed("a-555", Preview::App(AppPreview { name: "Scorekeeper".into(), icon: None, about: "Keeps score for your game nights.".into(), activity: false }));
+    }
+    let Some(feed) = waffle.feeds.get_mut("general") else { return };
+    let mut messages = feed.messages.as_ref().clone();
+    let before = messages.len();
+    let links = ["https://discord.com/events/1/900", "https://discord.com/events/1/901", "https://discord.gg/night-owls?event=902", "https://discord.new/game-night", "https://discord.com/application-directory/555"];
+    messages.extend(links.into_iter().enumerate().map(|(i, link)| Message {
+        id: format!("13{i}"),
+        channel_id: "general".into(),
+        guild_id: Some("1".into()),
+        author: user("8388608", "Wren"),
+        timestamp: (chrono::Utc::now() - chrono::Duration::minutes(10 - i as i64)).to_rfc3339(),
+        content: link.into(),
+        ..Default::default()
+    }));
+    feed.messages = std::sync::Arc::new(messages);
+    // Appended like arriving messages, so the feed stays pinned to the newest.
+    waffle.list.splice(before..before, feed.messages.len() - before);
+}
+
+// `link-invites` in place of the rest: a voice channel's, a paused server's, a group's, a friend's and a dead one.
+pub(super) fn demo_link_previews(waffle: &mut Waffle, invites: bool) {
+    use crate::{discord::{Invite, InviteTarget}, link_preview::Preview};
     let mut announcements = channel("1100", "📌-announcements", ChannelKind::Text, Some("c0"));
     announcements.position = 0;
     if let Some(guild) = waffle.guilds.iter_mut().find(|g| g.id == "1") {
@@ -25,12 +59,26 @@ pub(super) fn demo_link_previews(waffle: &mut Waffle) {
         let tea = Invite { guild_id: "77".into(), name: "Late Night Tea House, a server with a name long enough to truncate".into(), icon: None, online: Some(1_204), members: Some(8_311), ..Default::default() };
         previews.seed("i-tea-house", Preview::Invite(tea));
         previews.seed("i-expired-code", Preview::Unavailable);
+        previews.seed("i-lounge", Preview::Invite(Invite { guild_id: "81384788765712384".into(), name: "Late Night Tea House".into(), online: Some(1_204), members: Some(8_311), kind: InviteTarget::Voice, channel: Some("steeping room".into()), banner: Some("demo/banner.png".into()), description: Some("Teapots, small talk and the occasional tasting. Come as you are, bring a mug.".into()), ..Default::default() }));
+        previews.seed("i-paused", Preview::Invite(Invite { guild_id: "78".into(), name: "Pixel Kitchen".into(), members: Some(96), features: vec!["INVITES_DISABLED".into()], ..Default::default() }));
+        previews.seed("i-brunch", Preview::Invite(Invite { name: "Brunch crew".into(), members: Some(4), kind: InviteTarget::Group, ..Default::default() }));
+        previews.seed("i-wren", Preview::Invite(Invite { name: "Wren".into(), icon: Some(user("8388608", "Wren").avatar), kind: InviteTarget::Friend, ..Default::default() }));
     }
     let Some(feed) = waffle.feeds.get_mut("general") else { return };
     let mut messages = feed.messages.as_ref().clone();
     let before = messages.len();
     let ago = |mins: i64| (chrono::Utc::now() - chrono::Duration::minutes(mins)).to_rfc3339();
     let post = |id: &str, author: User, mins: i64, content: &str| Message { id: id.into(), channel_id: "general".into(), guild_id: Some("1".into()), author, timestamp: ago(mins), content: content.into(), ..Default::default() };
+    if invites {
+        messages.extend([
+            post("126", user("8388608", "Wren"), 5, "tea is on https://discord.gg/lounge and https://discord.gg/paused when it opens again"),
+            post("127", user("8388608", "Wren"), 4, "or just us https://discord.gg/brunch https://discord.gg/wren https://discord.gg/expired-code"),
+            post("128", me_user(), 2, "try mine https://discord.gg/night-owls https://discord.gg/expired-code"),
+        ]);
+        feed.messages = std::sync::Arc::new(messages);
+        waffle.list.splice(before..before, feed.messages.len() - before);
+        return;
+    }
     messages.extend([
         post("121", user("16777216", "toma reed"), 12, "still fetching https://discord.gg/still-loading https://ptb.discord.com/channels/1/1100/1150"),
         post("122", user("16777216", "toma reed"), 11, "this one's dead https://discord.gg/expired-code and I can't open https://canary.discord.com/channels/1/1100/1199"),
@@ -103,6 +151,9 @@ pub(super) fn demo_item(n: usize) -> Media {
 // Serves the viewer scene's media without the network: a clip from testdata, and for pictures and
 // posters a made-up gradient at whatever size the URL asks the proxy for.
 pub(super) fn demo_media(url: &str) -> Option<bytes::Bytes> {
+    if let Some(sticker) = url.strip_prefix("https://discord.com/stickers/") {
+        return if sticker.starts_with(DEMO_BROKEN_STICKER) { Some(bytes::Bytes::from_static(b"{}")) } else { std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/waving-waffle.json")).ok().map(Into::into) };
+    }
     let rest = url.split("/attachments/demo/").nth(1)?;
     let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
     if let Some(&(_, secs)) = DEMO_AUDIO.iter().find(|(name, _)| *name == path) {
@@ -210,11 +261,15 @@ pub(super) fn demo_polls(waffle: &mut Waffle) {
     waffle.list.reset(waffle.feeds.get("general").map_or(0, |f| f.messages.len()));
 }
 
-// Real ids from Discord's own packs (animated APNG), so the pictures load; Lottie ones stand in for the
-// format Waffle can't play.
+// A Lottie sticker whose file is damaged. Every other one is testdata/waving-waffle.json, drawn for Waffle.
+const DEMO_BROKEN_STICKER: &str = "900000000000000404";
+
+// Real ids from Discord's own packs (animated APNG), so the pictures load; the Lottie ones are made up.
 pub(super) fn demo_stickers(waffle: &mut Waffle) {
     use crate::discord::{Sticker, StickerFormat, StickerPack};
     let sticker = |id: &str, name: &str, format| Sticker { id: id.into(), name: name.into(), format, tags: String::new() };
+    let _ = crate::discord::DEMO_MEDIA.set(demo_media);
+    let waffles = vec![sticker("900000000000000001", "Hello", StickerFormat::Lottie), sticker("900000000000000002", "Fresh", StickerFormat::Lottie), sticker(DEMO_BROKEN_STICKER, "Burnt", StickerFormat::Lottie)];
     let choco = vec![
         sticker("781291131828699156", "Wave", StickerFormat::Apng),
         sticker("781291442961383434", "Sing", StickerFormat::Apng),
@@ -226,12 +281,13 @@ pub(super) fn demo_stickers(waffle: &mut Waffle) {
     if let Some(guild) = waffle.guilds.iter_mut().find(|g| g.id == "1") {
         guild.stickers = vec![sticker("818597707132043285", "Love", StickerFormat::Apng), sticker("818597355619483688", "OMG", StickerFormat::Apng), sticker("818597454483161098", "Money", StickerFormat::Apng)];
     }
-    waffle.sticker_packs = Some(Ok(vec![StickerPack { name: "Cheerful Choco".into(), stickers: choco.clone() }, StickerPack { name: "Hammy Ham".into(), stickers: hammy }]));
+    waffle.sticker_packs = Some(Ok(vec![StickerPack { name: "Waving Waffle".into(), stickers: waffles.clone() }, StickerPack { name: "Cheerful Choco".into(), stickers: choco.clone() }, StickerPack { name: "Hammy Ham".into(), stickers: hammy }]));
     let mut wave = Message { id: "190".into(), channel_id: "general".into(), guild_id: Some("1".into()), author: user("8388608", "Wren"), timestamp: "2026-11-14T14:10:00Z".into(), ..Default::default() };
     wave.stickers = vec![choco[0].clone()];
-    let lottie = Message { id: "191".into(), author: user("12582912", "moss lantern"), stickers: vec![sticker("749044136589393960", "Smile", StickerFormat::Lottie)], timestamp: "2026-11-14T14:11:00Z".into(), ..wave.clone() };
+    let lottie = Message { id: "191".into(), author: user("12582912", "moss lantern"), stickers: vec![waffles[0].clone()], timestamp: "2026-11-14T14:11:00Z".into(), ..wave.clone() };
+    let broken = Message { id: "192".into(), author: user("8388608", "Wren"), stickers: vec![waffles[2].clone()], timestamp: "2026-11-14T14:12:00Z".into(), ..wave.clone() };
     if let Some(feed) = waffle.feeds.get_mut("general") {
-        std::sync::Arc::make_mut(&mut feed.messages).extend([wave, lottie]);
+        std::sync::Arc::make_mut(&mut feed.messages).extend([wave, lottie, broken]);
     }
     waffle.list.reset(waffle.feeds.get("general").map_or(0, |f| f.messages.len()));
 }
@@ -240,7 +296,7 @@ pub(super) fn demo_stickers(waffle: &mut Waffle) {
 // holding "@everyone brackets are up". "tts": the composer holding "/tts", the command picker up with its Built-In /tts.
 pub(super) fn demo_send_options(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Context<Waffle>) {
     let groups = vec![("r1".into(), 20), ("online".into(), 150), ("offline".into(), 1100)];
-    waffle.on_event(Event::MemberList { guild_id: "1".into(), groups, ops: Vec::new() }, cx);
+    waffle.on_event(Event::MemberList { guild_id: "1".into(), id: String::new(), groups, ops: Vec::new() }, cx);
     if let Some(feed) = waffle.feeds.get_mut("general") {
         let mut messages = feed.messages.as_ref().clone();
         if let Some(last) = messages.last_mut() {

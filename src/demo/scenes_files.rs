@@ -11,10 +11,11 @@ pub(super) fn demo_search(waffle: &mut Waffle, scene: &str, window: &mut Window,
         Saved { text: "patch notes before:2026-11-01".into(), tokens: vec![token(12, 29, "Nov 1, 2026")] },
         Saved { text: "the absolutely final tournament bracket v12 FINAL really final".into(), tokens: Vec::new() },
     ];
-    waffle.prefs.search_history.insert(me_user().id, history);
+    waffle.prefs.search_history.insert(waffle.history_key(), history);
     let content = match scene {
         "search-from" => Saved { text: "in:general from:".into(), tokens: vec![token(0, 10, "👋-general")] }.to_content(),
         "search-date" => "dodge before:".into(),
+        "search-words" => "boss wren".into(),
         _ => "".into(),
     };
     cx.spawn_in(window, async move |this, cx| {
@@ -32,7 +33,7 @@ pub(super) fn demo_search(waffle: &mut Waffle, scene: &str, window: &mut Window,
 }
 
 // A page of results for `from:Wren has:image`: one with a picture, one with a gallery, one from another
-// channel; Filters open over them in "search-filters".
+// channel; the filters dialog over them in "search-filters".
 pub(super) fn demo_search_results(waffle: &mut Waffle, filters_open: bool, window: &mut Window, cx: &mut Context<Waffle>) {
     let mut hits: Vec<Message> = messages().into_iter().rev().take(3).collect();
     // Real shapes: the avatars are square, the banner is 600×240.
@@ -40,6 +41,9 @@ pub(super) fn demo_search_results(waffle: &mut Waffle, filters_open: bool, windo
     let banner = Media { url: "demo/banner.png".into(), width: 600., height: 240., kind: MediaKind::Image, ..Default::default() };
     for (i, hit) in hits.iter_mut().enumerate() {
         hit.author = user("8388608", "Wren");
+        if i == 0 {
+            hit.content = "one more photo of the **night** ridge, photos from yesterday are in the thread".into();
+        }
         hit.media = match i {
             0 => vec![banner.clone()],
             1 => vec![avatar("5"), avatar("2"), avatar("4")],
@@ -51,9 +55,12 @@ pub(super) fn demo_search_results(waffle: &mut Waffle, filters_open: bool, windo
         last.content = "the night sky from the ridge, more in the thread".into();
         last.media = vec![avatar("2")];
     }
-    waffle.right_panel = crate::RightPanel::Search(Box::new(crate::search_results::Results::demo(hits, 880, 2, filters_open)));
+    waffle.right_panel = crate::RightPanel::Search(Box::new(crate::search_results::Results::demo(hits, 880, 2)));
     let content = crate::search::Saved { text: "from:8388608 has:image".into(), tokens: vec![crate::search::SavedToken { start: 0, end: 12, label: "Wren".into() }, crate::search::SavedToken { start: 13, end: 22, label: "image".into() }] }.to_content();
     waffle.search_input.update(cx, |state, cx| state.set_value(content, window, cx));
+    if filters_open {
+        waffle.open_search_filters(window, cx);
+    }
 }
 
 // Search in the DM with Wren: the filters without `in:`, or a page of results from the DM.
@@ -65,7 +72,7 @@ pub(super) fn demo_search_dm(waffle: &mut Waffle, results: bool, window: &mut Wi
         let picture = Media { url: "demo/banner.png".into(), width: 600., height: 240., kind: MediaKind::Image, ..Default::default() };
         let hit = |id: &str, author: User, content: &str, media: Vec<Media>| Message { id: id.into(), channel_id: "dm".into(), author, timestamp: "2026-11-12T21:40:00+00:00".into(), content: content.into(), media, ..Default::default() };
         let hits = vec![hit("501", user("8388608", "Wren"), "here's the photo from the ridge", vec![picture]), hit("502", me_user(), "photo dump later tonight?", Vec::new())];
-        waffle.right_panel = crate::RightPanel::Search(Box::new(crate::search_results::Results::demo(hits, 2, 1, false)));
+        waffle.right_panel = crate::RightPanel::Search(Box::new(crate::search_results::Results::demo(hits, 2, 1)));
         let content = crate::search::Saved { text: "has:image photo".into(), tokens: vec![crate::search::SavedToken { start: 0, end: 9, label: "image".into() }] }.to_content();
         waffle.search_input.update(cx, |state, cx| state.set_value(content, window, cx));
         return;
@@ -88,7 +95,7 @@ pub(super) fn demo_channel_settings(waffle: &mut Waffle, scene: &str, window: &m
                 c.props.slowmode = 30;
                 c.props.archive_after = 4320;
                 c.overwrites = vec![ow("1", 0, ATTACH, false), ow("r2", ATTACH, MENTION_EVERYONE, false), ow("8388608", 1 << 13, 0, true)];
-                if scene == "channel-settings-forum" {
+                if scene.starts_with("channel-settings-forum") {
                     use crate::discord::{Emoji, ForumTag};
                     let tag = |id: &str, name: &str, emoji: Option<&str>, moderated: bool| ForumTag { id: id.into(), name: name.into(), emoji: emoji.map(Emoji::unicode), moderated };
                     c.raw_type = 15;
@@ -108,8 +115,9 @@ pub(super) fn demo_channel_settings(waffle: &mut Waffle, scene: &str, window: &m
     let Some(channel) = waffle.guild().and_then(|g| g.channels.iter().find(|c| c.id == id).cloned()) else { return };
     waffle.open_channel_settings(channel, "1".into(), window, cx);
     let page = match scene {
-        "channel-settings-perms" | "channel-settings-voice-perms" | "channel-settings-member-add" => Page::Permissions,
+        "channel-settings-perms" | "channel-settings-voice-perms" | "channel-settings-member-add" | "channel-settings-private" | "channel-settings-effective" => Page::Permissions,
         "channel-settings-invites" => Page::Invites,
+        "channel-settings-webhooks" => Page::Webhooks,
         _ => Page::Overview,
     };
     if let Some(view) = waffle.channel_settings.as_mut() {
@@ -117,6 +125,15 @@ pub(super) fn demo_channel_settings(waffle: &mut Waffle, scene: &str, window: &m
     }
     if scene == "channel-settings-member-add" {
         waffle.demo_channel_member_adder(window, cx);
+    }
+    if scene == "channel-settings-effective" {
+        waffle.show_channel_effective(cx);
+    }
+    if scene == "channel-settings-private" {
+        waffle.demo_channel_private(cx);
+    }
+    if let Some(dialog) = scene.strip_prefix("channel-settings-forum-") {
+        waffle.demo_tag_dialog(dialog == "tag-edit", window, cx);
     }
     if scene == "channel-settings-search" {
         waffle.demo_channel_search("slow", window, cx);
@@ -131,7 +148,7 @@ pub(super) fn me_user() -> User {
 }
 
 pub(super) fn account(user: &User, status: Presence_) -> crate::accounts::Account {
-    crate::accounts::Account { id: user.id.clone(), name: user.name.clone(), avatar: user.avatar.clone(), status }
+    crate::accounts::Account { id: user.id.clone(), name: user.name.clone(), avatar: user.avatar.clone(), status, signed_out: false }
 }
 
 pub(super) fn demo_attachments(waffle: &mut Waffle, window: &mut Window, cx: &mut Context<Waffle>) {
@@ -423,6 +440,7 @@ pub(super) fn demo_text_files(waffle: &mut Waffle, scene: &str) {
     messages.push(post("106", vec![long]));
     messages.push(post("107", vec![short, binary]));
     feed.messages = std::sync::Arc::new(messages);
+    waffle.list.reset(waffle.feeds.get("general").map_or(0, |f| f.messages.len()));
 }
 
 // Wren forwards a clip from #📷-media into #👋-general, with a note under it.
@@ -431,11 +449,16 @@ pub(super) fn demo_report(waffle: &mut Waffle, scene: &str, cx: &mut Context<Waf
     let Some(message) = waffle.feeds.get("general").and_then(|f| f.messages.iter().find(|m| m.id == "102").cloned()) else { return };
     let target = match scene {
         "report-user" => ReportTarget::User { user: Box::new(message.author.clone()), guild_id: Some("1".into()) },
+        "report-stage" => ReportTarget::Stage { stage: Box::new(crate::discord::StageInstance { id: "s".into(), channel_id: "town-hall".into(), topic: "Season 7 patch review: every change, ranked".into(), ..Default::default() }), guild_id: "1".into() },
         _ => ReportTarget::Message(Box::new(message)),
     };
     waffle.open_report(target, cx);
-    waffle.report_menu_loaded(ReportMenu::parse(&sample_report_menu()), cx);
-    if scene == "report" || scene == "report-user" {
+    let id = waffle.report_dialog.as_ref().map_or(0, |d| d.id);
+    if scene == "report-failed" {
+        return waffle.report_menu_loaded(id, None, cx);
+    }
+    waffle.report_menu_loaded(id, ReportMenu::parse(&sample_report_menu()), cx);
+    if matches!(scene, "report" | "report-user" | "report-stage") {
         return;
     }
     waffle.report_step("2".into(), Some("Spam".into()), cx);
@@ -444,7 +467,7 @@ pub(super) fn demo_report(waffle: &mut Waffle, scene: &str, cx: &mut Context<Waf
         dialog.also_block = true;
     }
     if scene == "report-sent" {
-        waffle.report_sent(true, cx);
+        waffle.demo_report_sent(cx);
     }
 }
 
@@ -454,7 +477,7 @@ pub(super) fn sample_report_menu() -> serde_json::Value {
     serde_json::json!({
         "version": "demo", "language": "en", "root_node_id": 1, "success_node_id": 90, "fail_node_id": 91,
         "nodes": {
-            "1": { "id": 1, "header": "What's wrong with this message?", "subheader": "Pick the closest match. Reports are anonymous.", "elements": [preview, { "type": "user_preview", "name": "user_preview" }],
+            "1": { "id": 1, "header": "What's wrong with this message?", "subheader": "Pick the closest match. Reports are anonymous.", "elements": [preview, { "type": "user_preview", "name": "user_preview" }, { "type": "channel_preview", "name": "channel_preview" }],
                    "children": [["Spam", 2], ["Abuse or harassment", 3], ["Harmful content", 4], ["Something else", 5]] },
             "2": { "id": 2, "header": "What kind of spam?", "elements": [], "children": [["Unsolicited ads or links", 10], ["Scam or phishing", 10], ["Flooding the chat", 10]] },
             "3": { "id": 3, "header": "Who is it aimed at?", "elements": [], "children": [["Me", 10], ["Someone else", 10], ["A group of people", 10]] },

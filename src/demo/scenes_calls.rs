@@ -3,10 +3,15 @@ use super::*;
 pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Context<Waffle>) {
     match scene {
         s if OVERLAY_SCENES.contains(&s) => demo_overlay_scene(waffle, s, window, cx),
+        s if SOCIAL_SCENES.contains(&s) => demo_social(waffle, s, window, cx),
+        s if super::scenes_parity::PARITY_SCENES.contains(&s) => super::scenes_parity::demo_parity(waffle, s, window, cx),
         "active-now" | "active-now-empty" => demo_active_now(waffle, scene == "active-now-empty", cx),
         // The illustrated empty states (docs/illustrations.md), one scene each.
         "friends-empty" | "friends-all-empty" | "friends-pending-empty" | "friends-blocked-empty" => {
-            waffle.relationships.clear();
+            match scene {
+                "friends-empty" => waffle.presences.update(cx, |p, cx| p.reset([], cx)),
+                _ => waffle.relationships.clear(),
+            }
             waffle.restore = None;
             waffle.open_home(cx);
             waffle.friends_tab = match scene {
@@ -17,7 +22,8 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
             };
         }
         "pins-empty" => waffle.pins = Some(Some(Ok(Vec::new()))),
-        "search-empty" => waffle.right_panel = crate::RightPanel::Search(Box::new(crate::search_results::Results::demo(Vec::new(), 0, 0, false))),
+        "search-indexing" | "search-failed" => waffle.right_panel = crate::RightPanel::Search(Box::new(crate::search_results::Results::demo_waiting(scene == "search-failed"))),
+        "search-empty" => waffle.right_panel = crate::RightPanel::Search(Box::new(crate::search_results::Results::demo(Vec::new(), 0, 0))),
         "inbox-empty" | "inbox-unreads-empty" => {
             waffle.inbox = Some(Some(Ok(Vec::new())));
             waffle.inbox_tab = if scene == "inbox-empty" { crate::inbox::InboxTab::Mentions } else { crate::inbox::InboxTab::Unreads };
@@ -217,7 +223,7 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         "dm-empty" | "group-empty" | "group-start" | "group-mention" => demo_dm_start(waffle, scene, window, cx),
         "guard-slowmode" | "guard-slowmode-counting" | "guard-slowmode-queued" | "guard-immune" | "guard-no-permission" | "guard-timeout" | "guard-blocked-dm" => demo_guard(waffle, scene, window, cx),
         "requests" | "requests-spam" | "requests-empty" | "request-open" | "request-panel" | "request-panel-spam" => demo_requests(waffle, scene, window, cx),
-        "group-dm" | "group-picker" | "group-edit" | "group-leave" => demo_group(waffle, scene, window, cx),
+        "group-dm" | "group-notices" | "group-picker" | "group-edit" | "group-leave" => demo_group(waffle, scene, window, cx),
         "stream-card" => {
             let key = "guild:1:lounge:12582912".to_owned();
             let blender = Activity { kind: ActivityKind::Playing, text: "Blender".into(), rest: Vec::new() };
@@ -242,13 +248,21 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
             waffle.open_server_menu("1".into(), demo_at(60., 130.), false, cx);
             waffle.open_submenus(vec![14, 0]);
         }
-        s if ["invite", "onboarding", "rules", "roles", "guide"].iter().any(|p| s.starts_with(p)) => crate::joining::demo(waffle, scene, window, cx),
-        "server-settings" | "server-settings-engagement" | "server-settings-roles" | "server-settings-role" | "server-settings-role-perms" | "server-settings-audit" | "server-settings-bans" | "server-settings-automod" | "server-settings-automod-edit" | "server-settings-welcome" | "server-settings-community" | "server-settings-invites" | "server-settings-dirty" => crate::server_settings::demo::open(waffle, scene, window, cx),
-        "server-settings-role-members" | "server-settings-expressions" | "server-settings-view-as" => crate::server_settings::roles::demo(waffle, scene, window, cx),
-        "server-settings-members" | "server-settings-members-bulk" | "server-settings-members-filter" => demo_server_settings_members(waffle, scene, window, cx),
-        "channel-settings" | "channel-settings-search" | "channel-settings-perms" | "channel-settings-voice" | "channel-settings-voice-perms" | "channel-settings-invites" | "channel-settings-dirty" | "channel-settings-forum" | "channel-settings-member-add" => demo_channel_settings(waffle, scene, window, cx),
+        s if ["invite-splash", "invite-plain", "invite-invalid", "invite-friend", "invite-group", "apply", "linked-role", "onboarding", "rules", "roles", "guide", "discovery"].iter().any(|p| s.starts_with(p)) => crate::joining::demo(waffle, scene, window, cx),
+        // A Lottie sticker's row, one whose file is damaged, and an APNG one.
+        "server-settings-stickers" => {
+            let _ = crate::discord::DEMO_MEDIA.set(demo_media);
+            crate::server_settings::demo::open(waffle, scene, window, cx);
+        }
+        "server-settings" | "server-settings-discovery" | "server-settings-audit-actions" | "server-settings-integration-bot" | "server-settings-public-profile" | "server-settings-transfer" | "server-settings-engagement" | "server-settings-roles" | "server-settings-role" | "server-settings-role-perms" | "server-settings-audit" | "server-settings-bans" | "server-settings-automod" | "server-settings-automod-edit" | "server-settings-welcome" | "server-settings-community" | "server-settings-community-setup" | "server-settings-invites" | "server-settings-dirty" | "server-settings-community-on" | "server-settings-template" | "server-settings-prune" | "server-settings-automod-words" | "server-settings-safety" | "server-settings-widget" | "server-settings-applications" | "server-settings-applications-new" | "server-settings-application" | "server-settings-integrations" | "server-settings-integration" | "server-settings-command-permissions" => crate::server_settings::demo::open(waffle, scene, window, cx),
+        "server-settings-refused" | "server-settings-role-templates" | "server-settings-role-open-to-all" | "server-settings-ban-card" | "server-settings-engagement-large" | "server-settings-emoji-name" | "server-settings-sticker-upload" | "server-settings-sound-trim" => crate::server_settings::demo_more::open(waffle, scene, window, cx),
+        "server-settings-role-members" | "server-settings-role-links" | "server-settings-role-link-add" | "server-settings-expressions" | "server-settings-view-as" => crate::server_settings::roles::demo(waffle, scene, window, cx),
+        "server-settings-members" | "server-settings-members-new" | "server-settings-members-bulk" | "server-settings-members-filter" => demo_server_settings_members(waffle, scene, window, cx),
+        "channel-settings" | "channel-settings-search" | "channel-settings-perms" | "channel-settings-voice" | "channel-settings-voice-perms" | "channel-settings-invites" | "channel-settings-dirty" | "channel-settings-forum" | "channel-settings-forum-tag" | "channel-settings-forum-tag-edit" | "channel-settings-member-add" | "channel-settings-private" | "channel-settings-effective" | "channel-settings-webhooks" => demo_channel_settings(waffle, scene, window, cx),
         "nav-pins" => demo_pins(waffle, window, cx),
-        "forum" | "forum-gallery" | "forum-search" | "forum-sort" | "forum-new-post" => crate::forum::demo::open(waffle, scene, window, cx),
+        "crop" => waffle.crop_picture("assets/demo/banner.png".into(), crate::ui::CropMask::Circle, (1024, 1024), |_, _, _| {}, cx),
+        "crop-banner" => waffle.crop_picture("assets/demo/banner.png".into(), crate::ui::CropMask::Ratio(16. / 9.), (960, 540), |_, _, _| {}, cx),
+        "forum" | "forum-gallery" | "forum-search" | "forum-sort" | "forum-new-post" | "forum-new-post-tags" | "forum-post" => crate::forum::demo::open(waffle, scene, window, cx),
         "channel-menu" => {
             let general = waffle.guild().and_then(|g| g.channels.iter().find(|c| c.id == "general").cloned());
             if let Some(channel) = general {
@@ -256,11 +270,17 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
             }
         }
         // Age-restricted #general: the gate, then the same for an account Discord marked under 18.
-        "age-gate" | "age-gate-underage" => {
+        // Asked once the last Security Actions pause is lifted.
+        "add-app" | "add-app-grant" => waffle.demo_add_app(scene == "add-app-grant", cx),
+        "security-resolve" => waffle.open_resolve("1".into(), cx),
+        "age-gate" | "age-gate-underage" | "age-gate-server" => {
             if let Some(channel) = waffle.guilds.iter_mut().find(|g| g.id == "1").and_then(|g| g.channels.iter_mut().find(|c| c.id == "general")) {
                 channel.props.nsfw = true;
                 let channel = channel.clone();
                 waffle.my_account.nsfw_allowed = (scene == "age-gate-underage").then_some(false);
+                if let Some(guild) = waffle.guilds.iter_mut().find(|g| g.id == "1" && scene == "age-gate-server") {
+                    guild.nsfw_level = 3;
+                }
                 waffle.open_channel(channel, window, cx);
             }
         }
@@ -356,7 +376,7 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         // Discord's camera preview before the camera turns on.
         "camera-preview" => {
             demo_call(waffle);
-            waffle.preview_camera(cx);
+            waffle.demo_preview_camera(cx);
         }
         // A game on the call's stage, for checking what draws over it and how it resizes: a WebGL scene that
         // answers every pointer move, as a game does.
@@ -367,7 +387,7 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         // Text chat in the voice channel we're in: the sidebar's rows, the stage's message previews (with a
         // mention, or unread only) and the chat open beside the call.
         "sidebar-voice-chat" | "call-previews" | "call-previews-unread" | "call-chat" => demo_voice_chat(waffle, scene, window, cx),
-        "call" | "call-info" | "call-noise" | "call-devices" | "call-watch" | "call-focus" | "call-popout" | "call-person" | "call-alone" | "call-join" | "call-muted" | "call-idle" | "pip" | "pip-own" | "pip-stack" => {
+        "call" | "call-info" | "call-noise" | "call-devices" | "call-watch" | "call-focus" | "call-popout" | "call-person" | "call-alone" | "call-join" | "call-muted" | "call-idle" | "call-silent" | "call-leave-menu" | "call-limit" | "call-stream-menu" | "pip" | "pip-own" | "pip-stack" => {
             demo_call(waffle);
             // As if the pointer just moved on the stage, so its chrome shows for the first half minute.
             waffle.call_pointer_inside = scene != "call-idle";
@@ -394,6 +414,23 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
                     waffle.end_call(cx);
                 }
                 "call-muted" => waffle.muted = true,
+                // The mic sends nothing and its warning was clicked: "We can't hear you!".
+                "call-silent" => waffle.press_voice_warning(crate::call::SILENT_MIC, window, cx),
+                // Disconnect right-clicked in the voice panel.
+                "call-leave-menu" => waffle.open_leave_menu(demo_at(260., 700.), cx),
+                // Lounge takes five: its row says how full it is.
+                "call-limit" => {
+                    for channel in waffle.guilds.iter_mut().flat_map(|g| &mut g.channels).filter(|c| c.id == "lounge") {
+                        channel.props.user_limit = 5;
+                    }
+                }
+                // The stream menu while watching moss lantern: mute, attenuation, pop out.
+                "call-stream-menu" => {
+                    if let Some(call) = waffle.call.as_mut() {
+                        call.watching.push(crate::Watching::new("12582912".into(), demo_stream_picture(), None));
+                    }
+                    waffle.open_stream_menu(demo_at(400., 500.), cx);
+                }
                 "call-info" => waffle.voice_popover = Some(crate::call::VoicePopover::Connection),
                 "call-noise" => waffle.voice_popover = Some(crate::call::VoicePopover::Noise),
                 // Watching moss lantern's Go Live: the stream over the filmstrip.
