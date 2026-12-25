@@ -43,6 +43,27 @@ pub fn log_out(token: &str) {
     });
 }
 
+// Which stretch of a channel's messages to ask for: the newest, or one beside a message.
+#[derive(Clone, Copy)]
+pub enum Page<'a> {
+    Latest,
+    Before(&'a str),
+    After(&'a str),
+    Around(&'a str),
+}
+
+impl Page<'_> {
+    pub(super) fn path(self, channel_id: &str) -> String {
+        let beside = match self {
+            Page::Latest => String::new(),
+            Page::Before(id) => format!("&before={id}"),
+            Page::After(id) => format!("&after={id}"),
+            Page::Around(id) => format!("&around={id}"),
+        };
+        format!("/channels/{channel_id}/messages?limit=50{beside}")
+    }
+}
+
 impl Client {
     // Every API request carries the token and the web client's headers (identity.rs).
     fn authorized(&self, req: transport::Request) -> transport::Request {
@@ -59,7 +80,9 @@ impl Client {
 
     /// Sends a raw gateway payload (lazy member list, member requests, voice state updates).
     pub fn gateway(&self, payload: Value) {
-        let _ = self.commands.unbounded_send(payload);
+        if !unmade::names_unmade(&payload.to_string()) {
+            let _ = self.commands.unbounded_send(payload);
+        }
     }
 
     // Discord's REQUEST_CHANNEL_INFO (op 43): voice channel statuses and start times, answered by CHANNEL_INFO.
@@ -90,7 +113,7 @@ impl Client {
         let get = transport::plain(crate::discord::Method::GET, soundboard_url(sound_id));
         let mut fetch = AbortOnDrop(runtime().spawn(async move {
             let res = get.send().await?.error_for_status()?;
-            res.bytes().await
+            Ok::<_, transport::Error>(res.bytes().await?)
         }));
         (&mut fetch.0).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
     }
@@ -125,14 +148,8 @@ impl Client {
     }
 
     /// Oldest first. `before` pages back through history; `around` loads the window a reply jumps to.
-    pub async fn messages(&self, channel_id: &str, before: Option<&str>, around: Option<&str>) -> Result<Vec<Message>, String> {
-        let mut path = format!("/channels/{channel_id}/messages?limit=50");
-        if let Some(id) = before {
-            path.push_str(&format!("&before={id}"));
-        }
-        if let Some(id) = around {
-            path.push_str(&format!("&around={id}"));
-        }
+    pub async fn messages(&self, channel_id: &str, page: Page<'_>) -> Result<Vec<Message>, String> {
+        let path = page.path(channel_id);
         let body = self.run(self.request(crate::discord::Method::GET, &path)).await?;
         let mut messages: Vec<Message> = body.as_array().into_iter().flatten().filter_map(parse_message).collect();
         messages.reverse();
@@ -150,8 +167,12 @@ impl Client {
 
     /// Forwards `original` into `channel_id`: a message that is only a type-1 reference to it. `guild_id` is
     /// the original's server, which history loaded over REST doesn't carry on the message.
-    pub async fn forward_message(&self, channel_id: &str, original: &Message, guild_id: Option<&str>, nonce: &str) -> Result<Message, String> {
-        let body = forward_body(original, guild_id, nonce);
+    /// `only` narrows it to some of its attachments and embeds (`forward_only`).
+    pub async fn forward_message(&self, channel_id: &str, original: &Message, guild_id: Option<&str>, only: Option<&Value>, nonce: &str) -> Result<Message, String> {
+        let mut body = forward_body(original, guild_id, nonce);
+        if let Some(only) = only {
+            body["message_reference"]["forward_only"] = only.clone();
+        }
         let req = self.request(crate::discord::Method::POST, &format!("/channels/{channel_id}/messages")).json(&body);
         self.run(req).await.and_then(|v| parse_message(&v).ok_or_else(|| "Unexpected response".into()))
     }
@@ -171,20 +192,10 @@ impl Client {
         self.run(req).await.and_then(|v| parse_message(&v).ok_or_else(|| "Unexpected response".into()))
     }
 
-    /// A message that is one poll; `layout_type` 1 is Discord's only layout.
+    /// A message that is one poll.
     pub async fn send_poll(&self, channel_id: &str, poll: &PollDraft, nonce: &str) -> Result<Message, String> {
         let mut body = message_body("", nonce, None, false, &[]);
-        let answers: Vec<Value> = poll
-            .answers
-            .iter()
-            .map(|(text, emoji)| match emoji {
-                // Only one field: the id for a server's emoji, the character for a Unicode one.
-                Some(Emoji { id: Some(id), .. }) => json!({ "poll_media": { "text": text, "emoji": { "id": id } } }),
-                Some(e) => json!({ "poll_media": { "text": text, "emoji": { "name": e.name } } }),
-                None => json!({ "poll_media": { "text": text } }),
-            })
-            .collect();
-        body["poll"] = json!({ "question": { "text": poll.question }, "answers": answers, "duration": poll.hours, "allow_multiselect": poll.multiselect, "layout_type": 1 });
+        body["poll"] = poll.body();
         let req = self.request(crate::discord::Method::POST, &format!("/channels/{channel_id}/messages")).json(&body);
         self.run(req).await.and_then(|v| parse_message(&v).ok_or_else(|| "Unexpected response".into()))
     }
@@ -267,25 +278,16 @@ impl Client {
             .collect())
     }
 
-    /// One message carrying all the files, as Discord's own client sends it (docs.discord.food, Cloud
-    /// Uploads): upload URLs for every file, a PUT of each to its URL, then the message naming them.
-    /// Each file's `sent` counts its bytes as they go out.
-    /// `reply`: the message replied to, and whether the reply pings its author.
-    pub async fn upload(&self, channel_id: &str, files: &[Upload], content: &str, nonce: &str, reply: Option<(&str, bool)>, options: SendOptions) -> Result<Message, String> {
-        let uploaded = self.put_uploads(channel_id, files).await?;
-        let mut body = message_body(content, nonce, reply.map(|(id, _)| id), reply.is_some_and(|(_, ping)| ping), &uploaded);
-        options.apply(&mut body);
-        let req = self.request(crate::discord::Method::POST, &format!("/channels/{channel_id}/messages")).json(&body);
-        self.run(req).await.and_then(|v| parse_message(&v).ok_or_else(|| "Unexpected response".into()))
-    }
-
     /// Recent messages that mention you, across servers (the title bar's Inbox).
     /// Recent mentions of you; `everyone` and `roles` include @everyone/@here and role mentions, `guild_id`
     /// keeps one server's.
-    pub async fn mentions(&self, everyone: bool, roles: bool, guild_id: Option<&str>) -> Result<Vec<Message>, String> {
+    pub async fn mentions(&self, everyone: bool, roles: bool, guild_id: Option<&str>, before: Option<&str>) -> Result<Vec<Message>, String> {
         let mut path = format!("/users/@me/mentions?limit=25&roles={roles}&everyone={everyone}");
         if let Some(guild) = guild_id {
             path.push_str(&format!("&guild_id={guild}"));
+        }
+        if let Some(before) = before {
+            path.push_str(&format!("&before={before}"));
         }
         let body = self.run(self.request(crate::discord::Method::GET, &path)).await?;
         Ok(body.as_array().into_iter().flatten().filter_map(parse_message).collect())
@@ -303,10 +305,11 @@ impl Client {
         self.run(req).await.map(drop)
     }
 
-    /// Your saved-for-later messages, newest saved first (Discord's bookmarks, 25 a page).
-    pub async fn saved_messages(&self) -> Result<Vec<Message>, String> {
-        let body = self.run(self.request(crate::discord::Method::GET, "/users/@me/saved-messages/bookmarks?limit=25")).await?;
-        Ok(body["results"].as_array().into_iter().flatten().filter_map(|r| parse_message(&r["message"])).collect())
+    /// Your bookmarked messages, newest first, 25 a page, and where the next page starts when there is one.
+    pub async fn saved_messages(&self, before: Option<&str>) -> Result<(Vec<Message>, Option<String>), String> {
+        let before = before.map(|b| format!("&before={}", percent_encoding::utf8_percent_encode(b, URI_COMPONENT))).unwrap_or_default();
+        let body = self.run(self.request(crate::discord::Method::GET, &format!("/users/@me/saved-messages/bookmarks?limit=25{before}"))).await?;
+        Ok(bookmarks(&body))
     }
 
     /// The ids of the messages you saved, as the client loads them on connect.
@@ -374,14 +377,6 @@ impl Client {
         self.run(self.request(crate::discord::Method::DELETE, &format!("/channels/{channel_id}/messages/{id}"))).await.map(|_| ())
     }
 
-    pub async fn react(&self, channel_id: &str, message_id: &str, emoji: &Emoji, add: bool) -> Result<(), String> {
-        let mut url = reqwest::Url::parse(&format!("{API}/channels/{channel_id}/messages/{message_id}/reactions")).map_err(|e| e.to_string())?;
-        // path_segments_mut percent-encodes the emoji, which unicode reactions need.
-        url.path_segments_mut().map_err(|_| "Bad URL")?.push(&emoji.key()).push("@me");
-        let method = if add { crate::discord::Method::PUT } else { crate::discord::Method::DELETE };
-        self.run(self.authorized(transport::request(method, url))).await.map(|_| ())
-    }
-
     /// One page of who reacted with `emoji`, in reaction order, starting after the user id `after`.
     pub async fn reactors(&self, channel_id: &str, message_id: &str, emoji: &Emoji, after: Option<&str>, limit: usize) -> Result<Vec<Reactor>, String> {
         let after = after.map(|id| format!("&after={id}")).unwrap_or_default();
@@ -411,13 +406,13 @@ impl Client {
 
     /// Discord's Mark Unread: acks `ack_id`, just before the message marked, with the mentions after it.
     /// The gateway echoes it to every device as a manual MESSAGE_ACK.
-    pub async fn ack_manual(&self, channel_id: &str, ack_id: u64, mention_count: u32) {
+    pub async fn ack_manual(&self, channel_id: &str, ack_id: u64, mention_count: u32) -> Result<(), String> {
         // A read ack still waiting to go would undo it.
         if let Ok(mut acks) = self.acks.lock() {
             acks.remove(channel_id);
         }
         let req = self.request(crate::discord::Method::POST, &format!("/channels/{channel_id}/messages/{ack_id}/ack")).json(&json!({ "manual": true, "mention_count": mention_count }));
-        let _ = self.run(req).await;
+        self.run(req).await.map(|_| ())
     }
 
     /// Clears one mention from Recent Mentions on every device; the channel's read state stays.
@@ -432,9 +427,10 @@ impl Client {
         }
         let body = self.run(self.request(crate::discord::Method::GET, &path)).await?;
         let mut profile = parse_profile(user_id, &body);
-        // No note answers 404, which reads as none.
-        let note = self.run(self.request(crate::discord::Method::GET, &format!("/users/@me/notes/{user_id}"))).await.ok();
-        profile.note = note.and_then(|n| n["note"].as_str().map(str::to_owned)).filter(|n| !n.is_empty());
+        // No note answers 404, which reads as none; anything else leaves it unknown.
+        let note = runtime().spawn(send_or_gone(self.request(crate::discord::Method::GET, &format!("/users/@me/notes/{user_id}")))).await.map_err(|e| e.to_string())?;
+        profile.note_failed = note.is_err();
+        profile.note = note.ok().flatten().and_then(|n| n["note"].as_str().map(str::to_owned)).filter(|n| !n.is_empty());
         Ok(profile)
     }
 
@@ -468,16 +464,10 @@ impl Client {
         parse_dm(&body, &Value::Null).ok_or_else(|| "Unexpected response".into())
     }
 
-    /// Changes your status everywhere: the gateway presence now, the saved setting for next time.
-    /// `activities` ride along so the presence update doesn't wipe your custom status or what you're doing.
-    pub async fn set_status(&self, status: Status, activities: Vec<Value>) {
-        self.send_presence(status, activities);
-        let req = self.request(crate::discord::Method::PATCH, "/users/@me/settings").json(&json!({ "status": status_wire(status) }));
-        let _ = self.run(req).await;
-    }
-
-    pub fn send_presence(&self, status: Status, activities: Vec<Value>) {
-        self.gateway(json!({ "op": 3, "d": { "status": status_wire(status), "since": 0, "activities": activities, "afk": false } }));
+    /// The status you show. `since` is when you went idle (Unix milliseconds, 0 while here); `afk` has Discord push
+    /// to your phone. `activities` ride along, or the update would wipe your custom status and what you're doing.
+    pub fn send_presence(&self, status: Status, since: u64, afk: bool, activities: Vec<Value>) {
+        self.gateway(json!({ "op": 3, "d": { "status": status_wire(status), "since": since, "activities": activities, "afk": afk } }));
     }
 
     /// A token for your linked Spotify account's player API, as Discord's client gets one; None while no Spotify
@@ -488,6 +478,12 @@ impl Client {
         let Some(id) = linked.and_then(|c| c["id"].as_str()) else { return Ok(None) };
         let body = self.run(self.request(crate::discord::Method::GET, &format!("/users/@me/connections/spotify/{id}/access-token"))).await?;
         Ok(body["access_token"].as_str().map(str::to_owned))
+    }
+
+    /// Plays on your active Spotify player: `{uris, position_ms}`.
+    pub async fn spotify_play(&self, body: Value, token: &str) -> Result<(), String> {
+        let req = transport::plain(crate::discord::Method::PUT, "https://api.spotify.com/v1/me/player/play").header(transport::header::AUTHORIZATION, format!("Bearer {token}")).json(&body);
+        self.run(req).await.map(|_| ())
     }
 
     /// Spotify's Web API with your linked account's token: `GET /me/player` (null when nothing plays: 204),
@@ -558,8 +554,13 @@ impl Client {
     }
 
     /// Joins a public server from its profile (PUT /guilds/{id}/members/@me).
-    pub async fn join_guild(&self, guild_id: &str) -> Result<Value, String> {
-        self.run(self.request(crate::discord::Method::PUT, &format!("/guilds/{guild_id}/members/@me")).json(&json!({}))).await
+    pub async fn join_guild(&self, guild_id: &str) -> Result<Value, ApiError> {
+        self.thread_call(crate::discord::Method::PUT, format!("/guilds/{guild_id}/members/@me"), Some(json!({}))).await
+    }
+
+    /// Looks around a public server without joining it, for as long as this gateway session lasts.
+    pub async fn preview_guild(&self, guild_id: &str, session: &str) -> Result<Value, ApiError> {
+        self.thread_call(crate::discord::Method::PUT, format!("/guilds/{guild_id}/members/@me?lurker=true&session_id={session}"), Some(json!({}))).await
     }
 
     /// Your last avatars: `{avatars: [{id, storage_hash, description}]}`.
@@ -569,18 +570,6 @@ impl Client {
 
     pub async fn delete_recent_avatar(&self, avatar_id: &str) -> Result<(), String> {
         self.run(self.request(crate::discord::Method::DELETE, &format!("/users/@me/avatars/{avatar_id}"))).await.map(|_| ())
-    }
-
-    /// Saves the rail's order and folders. Loose servers are folders without an id.
-    // Not verified: the legacy settings endpoint still accepting `guild_folders` (it accepts `status`).
-    pub async fn set_guild_folders(&self, folders: Vec<Folder>) {
-        let wire: Vec<Value> = folders
-            .iter()
-            .map(|f| json!({ "id": f.id.parse::<u64>().ok(), "name": f.name, "color": f.color, "guild_ids": f.guild_ids }))
-            .collect();
-        let positions: Vec<&String> = folders.iter().flat_map(|f| &f.guild_ids).collect();
-        let req = self.request(crate::discord::Method::PATCH, "/users/@me/settings").json(&json!({ "guild_folders": wire, "guild_positions": positions }));
-        let _ = self.run(req).await;
     }
 
     /// Any REST call the menus make: moderation, relationships, notes. `body` None sends no JSON.
@@ -631,14 +620,14 @@ impl Client {
     pub async fn invite(&self, code: &str) -> Result<Option<Invite>, String> {
         let req = self.request(crate::discord::Method::GET, &format!("/invites/{code}?with_counts=true"));
         let body = runtime().spawn(send_or_gone(req)).await.map_err(|e| e.to_string())??;
-        Ok(body.as_ref().and_then(parse_invite))
+        Ok(body.as_ref().and_then(parse_invite_card))
     }
 
-    /// Joins the invite's server (`POST /invites/{code}`) and returns its id; already a member succeeds too.
+    /// Accepts an invite (`POST /invites/{code}`): a server's, a group DM's or a friend's; already in succeeds too.
     /// Discord usually wants a captcha first (see `call_with_captcha`).
-    pub async fn join_invite(&self, code: &str, captcha_url: mpsc::UnboundedSender<String>) -> Result<String, String> {
+    pub async fn join_invite(&self, code: &str, captcha_url: mpsc::UnboundedSender<String>) -> Result<Accepted, ApiError> {
         let body = self.call_with_captcha(crate::discord::Method::POST, format!("/invites/{code}"), Some(json!({})), captcha_url).await?;
-        joined_guild(&body).ok_or_else(|| "That invite isn't to a server".into())
+        Accepted::parse(&body).ok_or_else(|| ApiError::from("Unexpected response".to_owned()))
     }
 
     /// A call Discord may answer with a captcha (joining a server, sending a friend request): its page goes
@@ -688,9 +677,13 @@ impl Client {
 
     // A JSON body with files, as `payload_json` and `files[n]` parts; the body names each by its index.
     pub async fn call_files(&self, path: String, payload: Value, files: Vec<Upload>) -> Result<Value, String> {
+        let payload = payload.to_string();
+        if unmade::names_unmade(&payload) {
+            return Err(unmade::REFUSED.to_owned());
+        }
         let req = self.request(crate::discord::Method::POST, &path);
         let sent = async move {
-            let mut form = transport::multipart::Form::new().text("payload_json", payload.to_string());
+            let mut form = transport::multipart::Form::new().text("payload_json", payload);
             for (i, file) in files.into_iter().enumerate() {
                 let bytes = std::fs::read(&file.path).map_err(|e| format!("{}: {e}", file.name))?;
                 form = form.part(format!("files[{i}]"), transport::multipart::Part::bytes(bytes).file_name(file.name));
@@ -700,39 +693,29 @@ impl Client {
         runtime().spawn(sent).await.map_err(|e| e.to_string())?
     }
 
-    pub async fn ack_bulk(&self, reads: Vec<(String, u64)>) {
+    pub async fn ack_bulk(&self, reads: Vec<(String, u64)>) -> Result<(), String> {
         for reads in reads.chunks(ACK_BULK_MAX) {
             let read_states: Vec<Value> = reads.iter().map(|(channel, message)| json!({ "channel_id": channel, "message_id": message.to_string(), "read_state_type": 0 })).collect();
             let req = self.request(crate::discord::Method::POST, "/read-states/ack-bulk").json(&json!({ "read_states": read_states }));
-            let _ = self.run(req).await;
+            self.run(req).await?;
         }
-    }
-
-    /// `scope` is `guilds/{id}` or, for a DM, `channels/{id}`. `params` are Discord's search filters, the
-    /// page and the sort (docs.discord.food, Search Guild Messages): 25 hits a page, `offset` in hits.
-    pub async fn search(&self, scope: &str, content: &str, params: &[(String, String)]) -> Result<SearchPage, String> {
-        let mut url = reqwest::Url::parse(&format!("{API}/{scope}/messages/search")).map_err(|e| e.to_string())?;
-        {
-            let mut pairs = url.query_pairs_mut();
-            if !content.is_empty() {
-                pairs.append_pair("content", content);
-            }
-            for (name, value) in params {
-                pairs.append_pair(name, value);
-            }
-        }
-        let body = self.run(self.authorized(transport::request(crate::discord::Method::GET, url))).await?;
-        // Each hit is a small array of messages around the match; the match is the one marked `hit`.
-        let messages = body["messages"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|around| around.as_array().and_then(|a| a.iter().find(|m| m["hit"].as_bool() == Some(true)).or_else(|| a.first())).and_then(parse_message))
-            .collect();
-        Ok(SearchPage { messages, total: body["total_results"].as_u64().unwrap_or(0) as u32 })
+        Ok(())
     }
 }
 
+// A page of bookmarks. One whose message is gone keeps its place, saying so, so it can still be removed.
+pub(super) fn bookmarks(body: &Value) -> (Vec<Message>, Option<String>) {
+    let results = || body["results"].as_array().into_iter().flatten();
+    let gone = |save: &Value| {
+        let mut message = Message { id: save["message_id"].as_str()?.to_owned(), channel_id: save["channel_id"].as_str()?.to_owned(), content: "A message you bookmarked could not be found.".into(), ..Default::default() };
+        message.author.name = save["author_summary"].as_str().unwrap_or_default().to_owned();
+        message.timestamp = save["saved_at"].as_str().unwrap_or_default().to_owned();
+        Some(message)
+    };
+    let list = results().filter_map(|r| parse_message(&r["message"]).or_else(|| gone(&r["save_data"]))).collect();
+    let next = results().last().filter(|_| body["has_more"] == true).and_then(|r| r["save_data"]["saved_at"].as_str()).map(str::to_owned);
+    (list, next)
+}
 
 // `bookmark_ids` from GET /users/@me/saved-messages. Not verified: each entry's shape; read as either a
 // message id or a save with `message_id`.

@@ -11,7 +11,7 @@ impl Waffle {
         self.dm_calls.clear();
         let ours = self.call.as_ref().map(|c| c.channel.id.clone());
         self.dm_voice.retain(|v| v.channel_id.is_some() && v.channel_id == ours);
-        for feed in self.feeds.values_mut().filter(|f| f.loaded) {
+        for feed in self.feeds.values_mut().filter(|f| f.loaded && !f.has_newer) {
             feed.gap_after = feed.messages.iter().rev().find(|m| m.state == SendState::Sent).map(|m| order(&m.id)).or(Some(0));
         }
         for feed in self.feeds.values_mut() {
@@ -32,8 +32,8 @@ impl Waffle {
     /// Asks again for what the open channel shows live; anything asked for as the old socket died is lost.
     pub(super) fn resubscribe(&mut self) {
         self.requested_members.clear();
-        if let (Some(client), Some(guild_id), Some(channel)) = (&self.client, &self.guild_id, &self.channel) {
-            client.request_member_list(guild_id, &channel.id);
+        if let Some(channel) = &self.channel {
+            self.follow_members(channel);
         }
     }
 }

@@ -20,6 +20,20 @@ pub struct User {
     // The account's username (`name` is the shown one); empty where Discord didn't send it.
     #[serde(default)]
     pub username: String,
+    // The account's own shown name, where a server nickname took its place in `name`.
+    #[serde(default)]
+    pub global_name: Option<String>,
+    // A bot Discord has verified, and Discord's own account.
+    #[serde(default)]
+    pub verified_bot: bool,
+    #[serde(default)]
+    pub official: bool,
+    // Marked by Discord as a likely spammer.
+    #[serde(default)]
+    pub spammer: bool,
+    // A webhook's name on a message: nobody's account, so it has no profile, DM or friendship.
+    #[serde(default)]
+    pub webhook: bool,
 }
 
 // Discord's display-name style: a font, an effect and the effect's colours (0xRRGGBB). Ids are its
@@ -108,7 +122,7 @@ pub enum Status {
 }
 
 impl Status {
-    pub(super) fn parse(s: &str) -> Self {
+    pub fn parse(s: &str) -> Self {
         match s {
             "online" => Status::Online,
             "idle" => Status::Idle,
@@ -132,12 +146,18 @@ pub struct Presence {
     pub status: Status,
     // The custom status ("🍡 brb"), apart from what they're doing.
     pub custom: Option<String>,
+    // A server's emoji on that status, which has no character of its own; it may be all there is.
+    pub custom_emoji: Option<Emoji>,
     // The first activity other than the custom status, with "+N" for the rest.
     pub activity: Option<Activity>,
     // Every activity but the custom status, in Discord's order, for the activity cards.
     pub activities: Vec<RichPresence>,
-    // Signed in on a phone and nowhere else.
+    // Online on a phone, and not on a computer or a headset.
     pub mobile_only: bool,
+    // Signed in on a headset.
+    pub vr: bool,
+    // Signed in on a game console, and nowhere else.
+    pub console: bool,
     // Any activity of the Streaming kind (a Twitch or YouTube link), not a Go Live screen share.
     pub streaming: bool,
 }
@@ -154,7 +174,9 @@ impl Presence {
         match self.status {
             Status::Offline => Mark::Status(Status::Offline),
             _ if self.streaming => Mark::Streaming,
+            Status::Online if self.vr => Mark::Vr,
             Status::Online if self.mobile_only => Mark::Mobile,
+            Status::Online if self.console => Mark::Console,
             status => Mark::Status(status),
         }
     }
@@ -164,6 +186,8 @@ impl Presence {
 pub enum Mark {
     Status(Status),
     Mobile,
+    Vr,
+    Console,
     Streaming,
     // Typing in a DM: the avatar's mark becomes the typing pill.
     Typing,
@@ -202,6 +226,9 @@ pub struct RichPresence {
     pub ends: Option<i64>,
     // Discord's party id: people sharing one play together (Active Now groups them).
     pub party_id: Option<String>,
+    // Where it runs, in Discord's words ("xbox", "ps5", "desktop"), and the session it came from.
+    pub platform: Option<String>,
+    pub session_id: Option<String>,
     pub joinable: bool,
 }
 
@@ -225,7 +252,7 @@ pub enum ActivityKind {
     Competing,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Role {
     pub id: String,
     pub name: String,
@@ -234,8 +261,19 @@ pub struct Role {
     pub permissions: u64,
     // Owned by an integration (a bot's role); nobody can hand these out.
     pub managed: bool,
-    // The role's own icon image. GAP: a `unicode_emoji` icon isn't read.
+    // Anyone may ping it, not only those who can mention everyone.
+    pub mentionable: bool,
+    // The role's own icon: an image, or a standard emoji.
     pub icon: Option<String>,
+    pub unicode_emoji: Option<String>,
+    // Earned by linking an account (`tags.guild_connections`), so its holder may give it up.
+    pub linked: bool,
+    // The second colour of a gradient role.
+    pub second_color: Option<u32>,
+    // The last of a holographic role's three.
+    pub third_color: Option<u32>,
+    // Sold as a server subscription, and whether anyone can still buy it.
+    pub subscription: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -261,6 +299,8 @@ pub struct Guild {
     pub my_roles: Vec<String>,
     // View Server As Role: while set, every permission check here answers as a member holding only these roles.
     pub viewing_as: Option<Vec<String>>,
+    // Only looking around: we may read its open channels, and nothing else, until we join.
+    pub previewing: bool,
     // Server boost level 0-3: sets the highest voice bitrate.
     pub premium_tier: u8,
     // How many people a voice channel (and a stage) may hold for cameras to stay available.
@@ -270,10 +310,14 @@ pub struct Guild {
     pub member_count: u32,
     // People idling here don't count as voice activity (Discord's server icon badge skips it).
     pub afk_channel_id: Option<String>,
+    // Seconds idle in voice before you're moved there.
+    pub afk_timeout: u32,
     // Our own timeout here (communication_disabled_until); it may already have passed.
     pub timed_out_until: Option<chrono::DateTime<chrono::Utc>>,
     // Scheduled events, from READY / GUILD_CREATE and the GUILD_SCHEDULED_EVENT_* events.
     pub events: Vec<ScheduledEvent>,
+    // The newest onboarding question; 0 when there are none.
+    pub latest_question: u64,
     // A Community server's community-updates channel, which can't be an announcement channel.
     pub public_updates_channel_id: Option<String>,
     // Which join, boost and reminder notices the server hides or keeps quiet (Discord's SystemChannelFlags).
@@ -283,7 +327,22 @@ pub struct Guild {
     pub vanity_url_code: Option<String>,
     // The invite splash: the image a server shows behind its invites and onboarding.
     pub splash: Option<String>,
+    pub banner: Option<String>,
+    // The most members the server may have; 0 when Discord sent none.
+    pub max_members: u32,
     pub rules_channel_id: Option<String>,
+    // What a member without a role must have done to write or speak here (0 nothing, 4 a verified phone).
+    pub verification_level: u8,
+    // What the server's official messages are coloured, unless it keeps Discord's blue.
+    pub official_color: Option<u32>,
+    // 1: moderating here takes two-factor authentication.
+    pub mfa_level: u8,
+    // Our account has no two-factor authentication, which a server above needs of its moderators.
+    pub no_two_factor: bool,
+    // 1 and 3: the whole server is for adults (Discord's EXPLICIT and AGE_RESTRICTED).
+    pub nsfw_level: u8,
+    pub incidents: crate::security_actions::Incidents,
+    pub safety_alerts_channel_id: Option<String>,
     // Our own membership here: pending rules, onboarding and to-do flags, join date.
     pub me: Membership,
 }
@@ -443,6 +502,8 @@ pub struct ChannelSettings {
     pub notifications: u8,
     // channel_flag bits.
     pub flags: u64,
+    // A category folded away in the channel list.
+    pub collapsed: bool,
 }
 
 // Bits of a channel override's `flags` (docs/discord-navigation-re.md §2, §3, §5).
@@ -451,6 +512,9 @@ pub mod channel_flag {
     pub const FAVORITED: u64 = 2048;
     // In our channel list while the server has opt-in on.
     pub const OPT_IN_ENABLED: u64 = 4096;
+    // A forum's own answer to telling us about new posts; neither follows its level.
+    pub const NEW_FORUM_THREADS_OFF: u64 = 8192;
+    pub const NEW_FORUM_THREADS_ON: u64 = 16384;
 }
 
 // Bits of a server's user-settings `flags`. Opt-in on is Show all channels unticked.
@@ -504,6 +568,7 @@ pub fn parse_guild_settings(g: &Value) -> (String, GuildSettings) {
                     mute_end: c["mute_config"]["end_time"].as_str().map(str::to_owned),
                     notifications: c["message_notifications"].as_u64().unwrap_or(3) as u8,
                     flags: c["flags"].as_u64().unwrap_or(0),
+                    collapsed: c["collapsed"].as_bool().unwrap_or(false),
                 },
             ))
         })

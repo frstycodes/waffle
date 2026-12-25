@@ -31,8 +31,13 @@ pub fn parse_auth_sessions(body: &Value) -> Vec<AuthSession> {
         .collect()
 }
 
+// Application flags.
+const SOCIAL_LAYER_LIMITED: u64 = 1 << 10;
+const SOCIAL_LAYER: u64 = 1 << 27;
+const PUBLISHER: u64 = 1 << 33;
+
 // An app the account authorised: the token's id is a snowflake, so it also says when.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct AuthorizedApp {
     pub token_id: String,
     pub app_id: String,
@@ -42,9 +47,24 @@ pub struct AuthorizedApp {
     pub terms_url: Option<String>,
     pub privacy_url: Option<String>,
     pub scopes: Vec<String>,
+    // What its developer said to tell people: 1 sees IP addresses, 2 shows ads.
+    // Not verified: that Discord's list of tokens carries these.
+    pub disclosures: Vec<u64>,
+    pub bot: Option<User>,
+    pub flags: u64,
 }
 
 impl AuthorizedApp {
+    // A game whose own accounts are tied to Discord ones (SOCIAL_LAYER_INTEGRATION, or its limited form).
+    pub fn links_accounts(&self) -> bool {
+        self.flags & (SOCIAL_LAYER | SOCIAL_LAYER_LIMITED) != 0 && self.scopes.iter().any(|s| s.starts_with("sdk.social_layer"))
+    }
+
+    // Makes several games that share one account.
+    pub fn is_publisher(&self) -> bool {
+        self.flags & PUBLISHER != 0
+    }
+
     pub fn authorized_at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
         const DISCORD_EPOCH: i64 = 1_420_070_400_000;
         let id: u64 = self.token_id.parse().ok()?;
@@ -68,6 +88,9 @@ pub fn parse_authorized_apps(body: &Value) -> Vec<AuthorizedApp> {
                 terms_url: text(&app["terms_of_service_url"]),
                 privacy_url: text(&app["privacy_policy_url"]),
                 scopes: strings(&t["scopes"]),
+                disclosures: t["disclosures"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect(),
+                bot: app["bot"].is_object().then(|| super::parse_user(&app["bot"])),
+                flags: app["flags"].as_u64().unwrap_or(0),
             })
         })
         .collect()
@@ -93,7 +116,9 @@ mod tests {
 
     #[test]
     fn reads_apps_and_dates_them_from_the_token_id() {
-        let body = json!([{ "id": "1305842396315832330", "scopes": ["identify", "guilds"], "application": { "id": "9", "name": "Rhythm", "icon": "abc", "description": "" } }]);
+        let body = json!([{ "id": "1305842396315832330", "scopes": ["identify", "guilds"], "application": { "id": "9", "name": "Rhythm", "icon": "abc", "description": "", "flags": 1u64 << 33 }, "disclosures": [1, 2] }]);
+        assert!(parse_authorized_apps(&body)[0].is_publisher() && !parse_authorized_apps(&body)[0].links_accounts());
+        assert_eq!(parse_authorized_apps(&body)[0].disclosures, [1, 2]);
         let apps = parse_authorized_apps(&body);
         assert_eq!((apps[0].name.as_str(), apps[0].scopes.len(), apps[0].description.clone()), ("Rhythm", 2, None));
         // (1305842396315832330 >> 22) + 1420070400000 = 1731407488660

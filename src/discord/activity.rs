@@ -213,6 +213,46 @@ pub struct MessageActivity {
     pub starter: Option<String>,
 }
 
+// What a message about a game's party asks (Discord's ActivityActionTypes, as its web client numbers them).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum InviteKind {
+    Join,
+    Listen,
+    Watch,
+    Request,
+    // To stream what you play, in a voice channel you're both in.
+    Stream,
+}
+
+impl InviteKind {
+    pub fn number(self) -> u8 {
+        match self {
+            InviteKind::Join => 1,
+            InviteKind::Listen => 3,
+            InviteKind::Watch => 4,
+            InviteKind::Request => 5,
+            InviteKind::Stream => 6,
+        }
+    }
+}
+
+// An invite to a game's party, or a request to join one, that a message carries.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct GameInvite {
+    pub kind: InviteKind,
+    pub app_id: Option<String>,
+    pub app_name: Option<String>,
+    pub app_icon: Option<String>,
+}
+
+pub(super) fn parse_game_invite(m: &Value) -> Option<GameInvite> {
+    let kind = [InviteKind::Join, InviteKind::Listen, InviteKind::Watch, InviteKind::Request, InviteKind::Stream].into_iter().find(|kind| m["activity"]["type"] == kind.number())?;
+    let app = &m["application"];
+    let app_id = app["id"].as_str().or(m["application_id"].as_str()).map(str::to_owned);
+    let app_icon = app_id.as_deref().zip(app["icon"].as_str()).map(|(id, icon)| app_icon_url(id, icon));
+    Some(GameInvite { kind, app_id, app_name: app["name"].as_str().map(str::to_owned), app_icon })
+}
+
 pub(super) fn parse_message_activity(m: &Value) -> Option<MessageActivity> {
     let instance_id = m["activity_instance"]["id"].as_str()?.to_owned();
     let app_id = m["application_id"].as_str().or(m["application"]["id"].as_str())?.to_owned();

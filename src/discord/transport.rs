@@ -9,9 +9,9 @@ use std::sync::OnceLock;
 
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_tungstenite::{WebSocketStream, tungstenite::protocol::{Role, WebSocketConfig}};
-pub use wreq::{Body, Method, RequestBuilder as Request, StatusCode, header, multipart};
+pub use wreq::{Body, Method, Response, StatusCode, header, multipart};
 
-use super::identity;
+use super::{identity, read_only, unmade};
 
 const CONNECT_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 const UPGRADE_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
@@ -26,14 +26,127 @@ fn http() -> &'static wreq::Client {
     })
 }
 
+/// Why a request never got an answer.
+#[derive(Debug)]
+pub enum Error {
+    // It names something Discord doesn't have yet (unmade.rs), so it wasn't sent.
+    Unmade,
+    // A read-only run (read_only.rs) sends only reads.
+    ReadOnly,
+    Header,
+    Wire(wreq::Error),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unmade => f.write_str(unmade::REFUSED),
+            Self::ReadOnly => f.write_str(read_only::REFUSED),
+            Self::Header => f.write_str("A header can't be sent as written"),
+            Self::Wire(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<wreq::Error> for Error {
+    fn from(error: wreq::Error) -> Self {
+        Self::Wire(error)
+    }
+}
+
+/// A request being built: the library's own builder, but one that names a stand-in id (unmade.rs) in its address or
+/// JSON is never sent. A multipart body can't be read back, so whoever writes one checks it (`Client::call_files`).
+pub struct Request {
+    method: Method,
+    inner: wreq::RequestBuilder,
+    stopped: Option<Stop>,
+}
+
+impl Request {
+    pub fn method(&self) -> &Method {
+        &self.method
+    }
+
+    pub fn header<K, V>(mut self, key: K, value: V) -> Self
+    where
+        header::HeaderName: TryFrom<K>,
+        header::HeaderValue: TryFrom<V>,
+    {
+        match (header::HeaderName::try_from(key), header::HeaderValue::try_from(value)) {
+            (Ok(key), Ok(value)) => self.inner = with_header(self.inner, key, value),
+            _ => self.stopped = self.stopped.or(Some(Stop::Header)),
+        }
+        self
+    }
+
+    pub fn bearer_auth(self, token: impl std::fmt::Display) -> Self {
+        Self { inner: self.inner.bearer_auth(token), ..self }
+    }
+
+    pub fn timeout(self, wait: std::time::Duration) -> Self {
+        Self { inner: self.inner.timeout(wait), ..self }
+    }
+
+    pub fn query<T: serde::Serialize + ?Sized>(self, query: &T) -> Self {
+        Self { inner: self.inner.query(query), ..self }
+    }
+
+    pub fn json<T: serde::Serialize + ?Sized>(self, body: &T) -> Self {
+        let unmade = serde_json::to_string(body).is_ok_and(|sent| unmade::names_unmade(&sent));
+        Self { inner: self.inner.json(body), stopped: self.stopped.or(unmade.then_some(Stop::Unmade)), ..self }
+    }
+
+    pub fn body(self, body: impl Into<Body>) -> Self {
+        Self { inner: self.inner.body(body), ..self }
+    }
+
+    pub fn multipart(self, form: multipart::Form) -> Self {
+        Self { inner: self.inner.multipart(form), ..self }
+    }
+
+    // None for a streamed body.
+    pub fn try_clone(&self) -> Option<Self> {
+        Some(Self { method: self.method.clone(), inner: self.inner.try_clone()?, stopped: self.stopped })
+    }
+
+    pub async fn send(self) -> Result<Response, Error> {
+        match self.stopped {
+            Some(Stop::Unmade) => return Err(Error::Unmade),
+            Some(Stop::Header) => return Err(Error::Header),
+            None => {}
+        }
+        let request = self.inner.build()?;
+        if unmade::names_unmade(&request.uri().to_string()) {
+            return Err(Error::Unmade);
+        }
+        if read_only::holds_request(&self.method, request.uri().path()) {
+            return Err(Error::ReadOnly);
+        }
+        Ok(http().execute(request).await?)
+    }
+}
+
+// Apart from `Request::header`, whose bounds would otherwise be the only conversions the compiler considers.
+fn with_header(request: wreq::RequestBuilder, key: header::HeaderName, value: header::HeaderValue) -> wreq::RequestBuilder {
+    request.header(key, value)
+}
+
+#[derive(Clone, Copy)]
+enum Stop {
+    Unmade,
+    Header,
+}
+
 // A request with the web client's headers; the caller adds Authorization where Discord wants it.
 pub fn request(method: Method, url: impl AsRef<str>) -> Request {
-    identity().headers(http().request(method, url.as_ref()))
+    identity().headers(plain(method, url))
 }
 
 // A request without Discord's headers, for URLs that aren't Discord's API (signed upload URLs, the login page).
 pub fn plain(method: Method, url: impl AsRef<str>) -> Request {
-    http().request(method, url.as_ref())
+    Request { method: method.clone(), inner: http().request(method, url.as_ref()), stopped: None }
 }
 
 // A websocket opened the way the web client opens one from discord.com: the gateway, voice servers and QR

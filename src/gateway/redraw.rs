@@ -33,16 +33,17 @@ impl Waffle {
     // The typing line under the open channel's feed, the dots on a DM's row, and the open channel's member rows.
     pub(super) fn typing_spots(&self, channel_id: &str) -> Spots {
         let main = self.channel.as_ref().is_some_and(|c| c.id == channel_id);
+        let card = self.has_card(channel_id);
         let nav = self.dms.iter().any(|d| d.id == channel_id);
         // The open channel's typers also mark its member rows.
-        Spots { main, nav, panel: main, ..Default::default() }
+        Spots { main: main || card, nav, panel: main, ..Default::default() }
     }
 
     // A change to one loaded message: the feed, the thread panel and the reaction pickers. Nothing shows a message
     // that isn't loaded. The call's chat also shows in the game overlay, which follows only the app's own redraw.
     fn feed_spots(&self, channel_id: &str, message_id: &str) -> Option<Spots> {
         let call_chat = self.call.as_ref().is_some_and(|c| c.channel.id == channel_id);
-        let loaded = self.feeds.get(channel_id).is_some_and(|f| f.messages.iter().any(|m| m.id == message_id));
+        let loaded = self.feeds.get(channel_id).is_some_and(|f| f.messages.iter().any(|m| m.id == message_id)) || self.on_a_card(channel_id, message_id);
         message_spots(call_chat, loaded)
     }
 

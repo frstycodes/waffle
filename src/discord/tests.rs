@@ -93,6 +93,7 @@ fn upload(name: &str, size: u64) -> Upload {
 fn http_failures_retry_only_where_discord_allows() {
     let limited = json!({ "message": "You are being rate limited.", "retry_after": 0.5, "global": false });
     assert_eq!(retry_wait(429, &limited, None, false, 0), Some(Duration::from_millis(500)), "429 retries even a POST");
+    assert_eq!(error_text(429, &json!({ "retry_after": 61.2 })), "You are being rate limited. Try again in 2 minutes");
     assert_eq!(retry_wait(429, &limited, None, false, 2), None, "two retries at most");
     assert_eq!(retry_wait(429, &json!({ "retry_after": 60.0 }), None, true, 0), None, "too long to wait");
     assert_eq!(retry_wait(429, &Value::Null, Some(2.), true, 0), Some(Duration::from_secs(2)), "Retry-After header");
@@ -342,7 +343,7 @@ fn joined_invite_names_its_server() {
 
 #[test]
 fn hides_channels_we_cannot_view() {
-    let role = |id: &str, permissions: u64| Role { id: id.into(), name: id.into(), color: 0, position: 0, permissions, managed: false, icon: None };
+    let role = |id: &str, permissions: u64| Role { id: id.into(), name: id.into(), color: 0, position: 0, permissions, managed: false, mentionable: false, icon: None, linked: false, second_color: None, third_color: None, unicode_emoji: None, subscription: None };
     let channel = |id: &str, overwrites: Value| parse_channel(&json!({ "id": id, "type": 0, "permission_overwrites": overwrites }), "g").unwrap();
     let deny_everyone = json!({ "id": "g", "type": 0, "deny": "1024", "allow": "0" });
     let guild = Guild {
@@ -364,6 +365,7 @@ fn hides_channels_we_cannot_view() {
         owner_id: Some("owner".into()),
         premium_tier: 0,
         afk_channel_id: None,
+        afk_timeout: 0,
         timed_out_until: None,
         system_channel_flags: 0,
         events: Vec::new(),
@@ -392,7 +394,7 @@ fn hides_channels_we_cannot_view() {
 
 #[test]
 fn manage_messages_follows_owner_admin_roles_and_overwrites() {
-    let role = |id: &str, permissions: u64| Role { id: id.into(), name: id.into(), color: 0, position: 0, permissions, managed: false, icon: None };
+    let role = |id: &str, permissions: u64| Role { id: id.into(), name: id.into(), color: 0, position: 0, permissions, managed: false, mentionable: false, icon: None, linked: false, second_color: None, third_color: None, unicode_emoji: None, subscription: None };
     let channel = |id: &str, overwrites: Value| parse_channel(&json!({ "id": id, "type": 0, "permission_overwrites": overwrites }), "g").unwrap();
     let thread = parse_channel(&json!({ "id": "t", "type": 11, "parent_id": "locked", "thread_metadata": {} }), "g").unwrap();
     let guild = Guild {
@@ -413,6 +415,7 @@ fn manage_messages_follows_owner_admin_roles_and_overwrites() {
         owner_id: Some("owner".into()),
         premium_tier: 0,
         afk_channel_id: None,
+        afk_timeout: 0,
         timed_out_until: None,
         system_channel_flags: 0,
         events: Vec::new(),
@@ -436,7 +439,7 @@ fn manage_messages_follows_owner_admin_roles_and_overwrites() {
 
 #[test]
 fn voice_moves_and_invites_follow_channel_permissions() {
-    let role = |id: &str, permissions: u64| Role { id: id.into(), name: id.into(), color: 0, position: 0, permissions, managed: false, icon: None };
+    let role = |id: &str, permissions: u64| Role { id: id.into(), name: id.into(), color: 0, position: 0, permissions, managed: false, mentionable: false, icon: None, linked: false, second_color: None, third_color: None, unicode_emoji: None, subscription: None };
     let channel = |id: &str, kind: u8, limit: u32, overwrites: Value| parse_channel(&json!({ "id": id, "type": kind, "user_limit": limit, "permission_overwrites": overwrites }), "g").unwrap();
     let in_voice = |user: &str, channel: &str| VoiceState { user_id: user.into(), channel_id: Some(channel.into()), ..Default::default() };
     let deny = |bits: u64| json!([{ "id": "mods", "type": 0, "allow": "0", "deny": bits.to_string() }]);
@@ -460,6 +463,7 @@ fn voice_moves_and_invites_follow_channel_permissions() {
         owner_id: Some("owner".into()),
         premium_tier: 0,
         afk_channel_id: None,
+        afk_timeout: 0,
         timed_out_until: None,
         system_channel_flags: 0,
         events: Vec::new(),
@@ -663,6 +667,8 @@ fn stickers_parse_from_messages_and_pick_their_format() {
     assert_eq!(urls[0].as_deref(), Some("https://media.discordapp.net/stickers/10.png?size=160"));
     assert_eq!(urls[1].as_deref(), Some("https://media.discordapp.net/stickers/11.gif?size=160"));
     assert_eq!(urls[2], None);
+    let lotties: Vec<_> = m.stickers.iter().filter_map(Sticker::lottie).collect();
+    assert_eq!(lotties, ["https://discord.com/stickers/12.json"]);
     assert_eq!(urls[3].as_deref(), Some("https://media.discordapp.net/stickers/13.webp?size=160&animated=true"));
     assert!(!m.stickers[0].animated() && m.stickers[1].animated());
     let tagged = Sticker { name: "Wumpus wave".into(), tags: "👋, hello".into(), ..Sticker::default() };
@@ -721,12 +727,27 @@ fn presence_keeps_custom_status_apart() {
 }
 
 #[test]
+fn a_custom_status_can_be_only_an_emoji() {
+    let of = |status: Value| parse_presence(&json!({ "status": "online", "activities": [status] }));
+    let p = of(json!({ "type": 4, "emoji": { "name": "🍡" } }));
+    assert_eq!((p.custom.as_deref(), p.custom_emoji), (Some("🍡"), None));
+    let p = of(json!({ "type": 4, "state": "baking", "emoji": { "id": "7", "name": "waffle", "animated": true } }));
+    assert_eq!((p.custom.as_deref(), p.custom_emoji), (Some("baking"), Some(Emoji { id: Some("7".into()), name: "waffle".into(), animated: true })));
+    let p = of(json!({ "type": 4, "emoji": { "id": "7", "name": "waffle" } }));
+    assert!(p.custom.is_none() && p.custom_emoji.is_some());
+}
+
+#[test]
 fn presence_mark_follows_device_and_stream() {
     let mark = |v: Value| parse_presence(&v).mark();
     assert_eq!(mark(json!({ "status": "online", "client_status": { "mobile": "online" } })), Mark::Mobile);
-    assert_eq!(mark(json!({ "status": "online", "client_status": { "mobile": "online", "desktop": "idle" } })), Mark::Status(Status::Online));
+    assert_eq!(mark(json!({ "status": "online", "client_status": { "mobile": "online", "desktop": "idle" } })), Mark::Mobile);
+    assert_eq!(mark(json!({ "status": "online", "client_status": { "mobile": "online", "desktop": "online" } })), Mark::Status(Status::Online));
+    assert_eq!(mark(json!({ "status": "online", "client_status": { "mobile": "online", "vr": "online" } })), Mark::Vr);
+    assert_eq!(mark(json!({ "status": "dnd", "client_status": { "vr": "dnd" } })), Mark::Status(Status::Dnd));
     assert_eq!(mark(json!({ "status": "idle", "client_status": { "mobile": "idle" } })), Mark::Status(Status::Idle));
     assert_eq!(mark(json!({ "status": "online" })), Mark::Status(Status::Online));
+    assert_eq!(mark(json!({ "status": "online", "client_status": { "embedded": "online" } })), Mark::Console);
     let stream = json!([{ "type": 0, "name": "Apex" }, { "type": 1, "name": "Twitch", "url": "https://twitch.tv/x" }]);
     assert_eq!(mark(json!({ "status": "dnd", "client_status": { "mobile": "dnd" }, "activities": stream })), Mark::Streaming);
     assert_eq!(mark(json!({ "status": "offline", "activities": stream })), Mark::Status(Status::Offline));
@@ -781,13 +802,23 @@ fn parses_outbox() {
         { "id": "2", "content_type": 2, "extra": { "media_title": "Frieren", "media_subtitle": "S1E3" }, "traits": [] },
         { "id": "3", "content_type": 5, "extra": { "entries": [{ "media": { "title": "Aqua Regia", "artists": [{ "name": "Sleep Token" }] } }] } },
         { "id": "4", "content_type": 7, "extra": {} },
+        { "id": "5", "content_type": 7, "extra": { "status": "brewing", "emoji_id": "0", "emoji_name": "🍵" } },
+        { "id": "6", "content_type": 8, "extra": { "activity_name": "Gartic Phone", "application_id": "7" } },
         { "content_type": 1, "extra": { "game_name": "no id" } },
     ] });
     let rows = parse_outbox(&body);
-    assert_eq!(rows.len(), 3);
+    assert_eq!(rows.len(), 5);
+    assert_eq!((rows[3].kind, rows[3].title.as_str(), rows[3].image.as_deref()), (RecentKind::Status, "🍵 brewing", None));
+    assert_eq!((rows[4].kind, rows[4].title.as_str(), rows[4].app_id.as_deref()), (RecentKind::Launched, "Gartic Phone", Some("7")));
     assert_eq!((rows[0].kind, rows[0].title.as_str(), rows[0].first_time, rows[0].marathon_hours, rows[0].streak_days), (RecentKind::Played, "Celeste", true, Some(3), Some(4)));
     assert_eq!((rows[1].kind, rows[1].subtitle.as_deref()), (RecentKind::Watched, Some("S1E3")));
     assert_eq!((rows[2].kind, rows[2].title.as_str(), rows[2].subtitle.as_deref()), (RecentKind::Listened, "Aqua Regia", Some("Sleep Token")));
+}
+
+#[test]
+fn a_deleted_account_reads_deleted_user() {
+    assert_eq!(parse_user(&json!({ "id": "1", "username": "deleted_user_0123456789ab" })).name, "Deleted User");
+    assert_eq!(parse_user(&json!({ "id": "1", "username": "deleted_user_wren" })).name, "deleted_user_wren");
 }
 
 #[test]
@@ -830,6 +861,7 @@ fn relationships_carry_since() {
     let since = "2023-08-09T12:00:00+00:00";
     let Some(Event::RelationshipChange { relationship: Some(r), .. }) = dispatch("RELATIONSHIP_ADD", &json!({ "id": "5", "type": 1, "since": since })) else { panic!("no relationship") };
     assert_eq!((r.kind, r.since.as_deref()), (Relation::Friend, Some(since)));
+    assert!(matches!(dispatch("RELATIONSHIP_ADD", &json!({ "id": "5", "type": 0, "user_ignored": true })), Some(Event::RelationshipPatch(_))));
     let ready = parse_ready(&json!({ "user": { "id": "1" }, "relationships": [{ "id": "5", "type": 1, "since": since, "user": { "id": "5" } }] }));
     assert_eq!(ready.relationships[0].since.as_deref(), Some(since));
 }
@@ -883,7 +915,7 @@ fn parses_member_list_ops() {
     ]}), Some("g"))
     .unwrap();
     let ListOp::Sync { items, .. } = op else { panic!("sync") };
-    assert!(matches!(&items[1], ListItem::Member(m) if m.roles == ["r"] && m.user.name == "Nick" && m.user.avatar.contains("/guilds/g/users/1/avatars/h.png")));
+    assert!(matches!(&items[1], ListItem::Member(m) if m.roles == ["r"] && m.user.name == "Nick" && m.user.global_name.as_deref() == Some("a") && m.user.avatar.contains("/guilds/g/users/1/avatars/h.png")));
 }
 
 #[test]
@@ -891,6 +923,12 @@ fn invites_read_their_server_and_counts() {
     let body = json!({ "code": "waffle", "guild": { "id": "9", "name": "Dumpling Hall", "icon": "ff" }, "approximate_member_count": 8311, "approximate_presence_count": 1204 });
     let invite = parse_invite(&body).unwrap();
     assert_eq!(invite, Invite { guild_id: "9".into(), name: "Dumpling Hall".into(), icon: Some("https://cdn.discordapp.com/icons/9/ff.png?size=96".into()), online: Some(1204), members: Some(8311), ..Default::default() });
+    let group = parse_invite_card(&json!({ "channel": { "id": "5", "type": 3, "name": "Brunch" }, "inviter": { "id": "7", "username": "wren" }, "approximate_member_count": 4 })).unwrap();
+    assert_eq!((group.kind, group.name.as_str(), group.members), (InviteTarget::Group, "Brunch", Some(4)));
+    let friend = parse_invite_card(&json!({ "inviter": { "id": "7", "username": "wren" } })).unwrap();
+    assert_eq!((friend.kind, friend.name.as_str()), (InviteTarget::Friend, "wren"));
+    let stream = json!({ "guild": { "id": "1", "name": "Den" }, "channel": { "name": "lounge", "type": 2 }, "target_type": 1 });
+    assert_eq!(parse_invite_card(&stream).map(|i| (i.kind, i.channel)), Some((InviteTarget::Stream, Some("lounge".into()))));
     assert_eq!(parse_invite(&json!({ "code": "gdm", "channel": { "id": "5", "type": 3 } })), None, "a group DM invite has no server card");
 }
 
@@ -954,6 +992,14 @@ mod saved_tests {
         let list = serde_json::json!(["1", { "channel_id": "9", "message_id": "2" }, 3]);
         assert_eq!(super::bookmark_ids(&list), ["1", "2"]);
     }
+
+    #[test]
+    fn a_lost_bookmark_keeps_its_place() {
+        let page = serde_json::json!({ "has_more": true, "results": [{ "message": null, "save_data": { "channel_id": "9", "message_id": "2", "saved_at": "2026-01-01T00:00:00+00:00", "author_summary": "Mina" } }] });
+        let (list, next) = super::super::client::bookmarks(&page);
+        assert_eq!((list[0].id.as_str(), list[0].author.name.as_str()), ("2", "Mina"));
+        assert_eq!(next.as_deref(), Some("2026-01-01T00:00:00+00:00"));
+    }
 }
 
 
@@ -978,4 +1024,32 @@ fn own_presence_is_the_merged_session() {
     let active = json!([{ "session_id": "a", "status": "dnd", "activities": [] }, { "session_id": "b", "status": "online", "active": true, "activities": [] }]);
     assert_eq!(parse_sessions(&active).map(|p| p.status), Some(Status::Online));
     assert!(parse_sessions(&json!([])).is_none());
+}
+
+#[test]
+fn a_video_discord_doesnt_measure_is_still_one() {
+    let attachment = |name: &str, kind: &str, size: u64| json!({ "id": "1", "filename": name, "url": name, "size": size, "content_type": kind });
+    let m = parse_message(&json!({ "id": "1", "channel_id": "c", "author": { "id": "u" },
+        "attachments": [attachment("a.mkv", "application/octet-stream", 9), attachment("b.ts", "video/mp2t", 9), attachment("c.mkv", "video/x-matroska", 9)] }))
+    .unwrap();
+    assert_eq!(m.media.iter().map(|media| (media.url.as_str(), media.kind.clone())).collect::<Vec<_>>(), [("a.mkv", MediaKind::Video { poster: String::new() }), ("c.mkv", MediaKind::Video { poster: String::new() })]);
+    assert_eq!(m.media_files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["a.mkv", "c.mkv"]);
+    assert_eq!(m.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["b.ts"]);
+}
+
+#[test]
+fn a_server_that_wants_two_factor_holds_moderation_back_until_you_have_it() {
+    let mut guild = Guild { id: "g".into(), owner_id: Some("them".into()), my_roles: vec!["r".into()], mfa_level: 1, no_two_factor: true, ..Default::default() };
+    guild.roles = vec![Role { id: "r".into(), permissions: perm::BAN_MEMBERS | perm::SEND_MESSAGES, ..Default::default() }];
+    assert!(!guild.can("me", perm::BAN_MEMBERS) && guild.can("me", perm::SEND_MESSAGES));
+    assert!(guild.granted("me") & perm::BAN_MEMBERS != 0, "the role still gives it");
+    guild.no_two_factor = false;
+    assert!(guild.can("me", perm::BAN_MEMBERS));
+}
+
+#[test]
+fn ready_marks_channels_counted_without_a_real_mention() {
+    let entries = json!([{ "id": "quiet", "mention_count": 3, "flags": 4 }, { "id": "real", "mention_count": 1, "flags": 1 }, { "id": "guild", "read_state_type": 1, "flags": 4 }]);
+    let ready = parse_ready(&json!({ "user": { "id": "1" }, "notification_settings": { "flags": 48 }, "read_state": { "entries": entries } }));
+    assert_eq!((ready.quiet_mentions, ready.notification_flags), (vec!["quiet".to_owned()], 48));
 }

@@ -4,18 +4,31 @@ pub mod message_flag {
     pub const SUPPRESS_EMBEDS: u64 = 1 << 2;
     pub const EPHEMERAL: u64 = 1 << 6;
     pub const IS_VOICE_MESSAGE: u64 = 1 << 13;
+    pub const IS_GUILD_OFFICIAL: u64 = 1 << 19;
 }
 
 impl Guild {
     // Server-wide permissions (no channel overwrites): owner and Administrator have everything.
     pub fn permissions(&self, me: &str) -> u64 {
+        self.withheld(self.granted(me))
+    }
+
+    // What our roles give us, before a server that asks for two-factor authentication holds any back.
+    pub fn granted(&self, me: &str) -> u64 {
         let (user, roles) = self.acting_as(me);
         self.permissions_with(user, roles)
     }
 
+    fn withheld(&self, bits: u64) -> u64 {
+        if self.previewing {
+            return bits & (VIEW_CHANNEL | perm::READ_MESSAGE_HISTORY);
+        }
+        if self.mfa_level == 1 && self.no_two_factor { bits & !perm::TWO_FACTOR } else { bits }
+    }
+
     // Who the permission checks speak for: us with our roles, or, in View Server As Role, a member who is
     // nobody in particular (no ownership, no personal overwrite) holding the picked roles.
-    fn acting_as<'a>(&'a self, me: &'a str) -> (&'a str, &'a [String]) {
+    pub(super) fn acting_as<'a>(&'a self, me: &'a str) -> (&'a str, &'a [String]) {
         match &self.viewing_as {
             Some(roles) => ("", roles),
             None => (me, &self.my_roles),
@@ -42,7 +55,7 @@ impl Guild {
         // Discord leaves a timed-out member only these; it can't time out an owner or an administrator.
         match self.timed_out_until.is_some_and(|until| until > chrono::Utc::now()) && bits != u64::MAX {
             true => bits & (VIEW_CHANNEL | perm::READ_MESSAGE_HISTORY),
-            false => bits,
+            false => self.withheld(bits),
         }
     }
 
@@ -83,7 +96,7 @@ impl Guild {
     }
 
     // Threads follow their parent channel's overwrites.
-    pub(super) fn overwrite_source<'a>(&'a self, channel: &'a Channel) -> &'a Channel {
+    pub fn overwrite_source<'a>(&'a self, channel: &'a Channel) -> &'a Channel {
         match (&channel.thread, &channel.parent_id) {
             (Some(_), Some(parent)) => self.channels.iter().find(|c| &c.id == parent).unwrap_or(channel),
             _ => channel,
@@ -223,14 +236,24 @@ impl VoiceState {
 }
 
 // A live stage: Discord's stage instance, keyed by its channel.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StageInstance {
+    pub id: String,
     pub channel_id: String,
     pub topic: String,
+    pub host_id: Option<String>,
+    // Its host asked for everyone to be notified (`send_start_notification`).
+    pub announce: bool,
 }
 
 pub fn parse_stage_instance(v: &Value) -> Option<StageInstance> {
-    Some(StageInstance { channel_id: v["channel_id"].as_str()?.to_owned(), topic: v["topic"].as_str().unwrap_or_default().to_owned() })
+    Some(StageInstance {
+        id: v["id"].as_str().unwrap_or_default().to_owned(),
+        channel_id: v["channel_id"].as_str()?.to_owned(),
+        topic: v["topic"].as_str().unwrap_or_default().to_owned(),
+        host_id: v["host_id"].as_str().map(str::to_owned),
+        announce: v["send_start_notification"].as_bool().unwrap_or(false),
+    })
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -300,6 +323,11 @@ pub struct ChannelProps {
     // default_tag_setting "match_all" instead of "match_some".
     pub match_all: bool,
     pub default_reaction: Option<Emoji>,
+    // The channel's own flags, sent back with one flipped, and the slowmode new posts start with.
+    #[serde(default)]
+    pub flags: u64,
+    #[serde(default)]
+    pub thread_slowmode: u32,
     // Forum only: what a new post's message starts as.
     #[serde(default)]
     pub template: String,
@@ -312,6 +340,17 @@ pub struct ChannelProps {
     // Filtered into Message Requests' Spam tab (is_spam).
     #[serde(default)]
     pub spam: bool,
+    // A DM's `safety_warnings`: what Discord has against the conversation.
+    #[serde(default)]
+    pub safety_warnings: Vec<SafetyWarning>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SafetyWarning {
+    pub id: String,
+    pub kind: u64,
+    pub expiry: Option<String>,
+    pub dismissed: bool,
 }
 
 impl Channel {
@@ -361,6 +400,9 @@ pub struct ThreadMeta {
     // We're a member: Discord lists joined threads under their channel.
     pub joined: bool,
     pub message_count: u32,
+    // How many joined it; Discord stops counting at 50.
+    #[serde(default)]
+    pub member_count: u32,
     pub owner_id: Option<String>,
     // Our thread-member settings: muted, and the notification flags (2 all, 4 mentions, 8 nothing).
     pub muted: bool,
@@ -376,4 +418,25 @@ pub struct ThreadMeta {
     // A private thread's members may invite others; moderators and the owner always can.
     #[serde(default)]
     pub invitable: bool,
+    // When our timed mute of it ends (ISO 8601).
+    #[serde(default)]
+    pub mute_end: Option<String>,
+    // When we joined it, and when its archived state last changed: Unix milliseconds.
+    #[serde(default)]
+    pub joined_at: Option<i64>,
+    #[serde(default)]
+    pub archived_at: Option<i64>,
+    // The channel's own `flags`, kept whole so a change to one bit sends the others back as they were.
+    #[serde(default)]
+    pub channel_flags: u64,
+    // A few of its members, for the faces beside it in a list.
+    #[serde(default)]
+    pub member_ids: Vec<String>,
+}
+
+impl ThreadMeta {
+    // A timed mute that has run out no longer counts, as in Discord.
+    pub fn is_muted(&self) -> bool {
+        self.muted && super::people::still_muted(self.mute_end.as_deref())
+    }
 }
