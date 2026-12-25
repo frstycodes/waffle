@@ -13,7 +13,6 @@ use crate::{
 
 // A server's first channels are made with it, so their ids are this close to its own.
 const MADE_TOGETHER_MS: u64 = 10_000;
-const CARD_WIDTH: f32 = 420.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
@@ -75,14 +74,14 @@ impl Waffle {
 }
 
 pub(super) fn server_start_header(start: &ServerStart, ctx: &RowContext, cx: &App) -> AnyElement {
-    let rows: Vec<_> = start.steps.iter().map(|step| {
+    let buttons: Vec<_> = start.steps.iter().map(|step| {
         let (id, glyph, title) = step.look();
         let (this, start, step) = (ctx.this(), start.clone(), *step);
-        ui::Item::new(id, title, cx).lead(Icon::new(glyph).size(ui::ICON_LG)).on_click(move |_, window, cx| {
+        ui::Button::new(id).variant(ui::ButtonVariant::Secondary).child(Icon::new(glyph).size(ui::ICON_MD)).child(title).on_click(move |_, window, cx| {
             this.update(cx, |this, cx| this.take_step(step, &start, window, cx)).ok();
         })
     }).collect();
-    let cards = (!rows.is_empty()).then(|| div().w_full().max_w(px(CARD_WIDTH)).pt_2().child(ui::Card::new(cx).children(rows)));
+    let actions = (!buttons.is_empty()).then(|| ui::row().w_full().pt_2().flex_wrap().gap_2().children(buttons));
     ui::col()
         .w_full()
         .px(px(crate::chat::GUTTER))
@@ -91,7 +90,7 @@ pub(super) fn server_start_header(start: &ServerStart, ctx: &RowContext, cx: &Ap
         .gap_2()
         .child(ui::line(SharedString::from(format!("Welcome to {}", start.name))).max_w_full().text_size(ui::TEXT_XL).font_weight(FontWeight::BOLD).text_color(palette::strong(cx)))
         .child(div().text_size(ui::TEXT_MD).text_color(palette::text(cx)).child("This is the beginning of this server."))
-        .children(cards)
+        .children(actions)
         .into_any_element()
 }
 
