@@ -1,15 +1,13 @@
 // What sits over a stage tile (design/voice-tiles.html): the name line bottom left, the tile's actions on its
-// corners, all bare on the picture. A tile with a picture lays them on fades, a foot that comes and goes with the
-// stage chrome and a head under the hover actions; a tile without one shows them on the person's colour.
+// corners. The name and the state marks sit on dark chips, readable over any picture, as Discord's; the actions are
+// bare, on fades at the head and foot that come with them under the pointer.
 use super::*;
 use super::tiles::{COMPACT, NO_FOOT};
 use crate::ui::Icon;
 use crate::{call_issues::issue_mark, sidebar::VoiceMark, ui};
 
-// The foot's fade holds 65% black from halfway down, so white 14px text stays near 5:1 even over a white picture
-// (a fade still ramping where the name sits gives ~4:1, under AA). A compact tile's is shorter.
+// The fades hold 65% black halfway in, so the white controls read even on a white picture.
 const FADE_FOOT: f32 = 56.;
-const FADE_FOOT_COMPACT: f32 = 40.;
 const FADE_HEAD: f32 = 44.;
 const FADE_INK: f32 = 0.65;
 const FADE_HOLD: f32 = 0.5;
@@ -49,23 +47,21 @@ impl Waffle {
     pub(super) fn tile_overlay(&self, o: &Overlay, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let compact = o.w <= COMPACT;
         let mut layers = Vec::new();
-        if o.picture {
-            let foot = if compact { FADE_FOOT_COMPACT } else { FADE_FOOT };
+        if o.picture && !compact {
             let ink = gpui_kit::black().opacity(FADE_INK);
-                        layers.push(ui::edge_fade(false, foot, ink, FADE_HOLD).squircle(o.radius).opacity(o.shown).into_any_element());
-            if !compact {
-                layers.push(ui::edge_fade(true, FADE_HEAD, ink, FADE_HOLD).squircle(o.radius).opacity(0.).group_hover(o.group.clone(), |s| s.opacity(1.)).into_any_element());
+            for (top, depth) in [(false, FADE_FOOT), (true, FADE_HEAD)] {
+                layers.push(ui::edge_fade(top, depth, ink, FADE_HOLD).squircle(o.radius).opacity(0.).group_hover(o.group.clone(), |s| s.opacity(1.)).into_any_element());
             }
         }
         if o.w <= NO_FOOT {
             layers.extend(self.status_marks(o).map(|marks| ui::row().absolute().left_1().bottom_1().child(marks).into_any_element()));
             return layers;
         }
-        let lead = ui::row().min_w_0().gap_1p5().children(self.status_marks(o)).child(self.name_line(o).opacity(o.shown));
+        let lead = ui::row().min_w_0().gap_1().children(self.status_marks(o)).child(self.name_line(o).opacity(o.shown));
         let foot = ui::row().absolute().justify_between().gap_1().child(lead);
         let foot = match compact {
-            true => foot.left_2().right_2().bottom_1().h_6(),
-            false => foot.left_3().right_1().bottom_1().h_8().child(self.foot_actions(o, cx)),
+            true => foot.left_1p5().right_1p5().bottom_1p5(),
+            false => foot.left_2().right_1p5().bottom_1p5().h_8().child(self.foot_actions(o, cx)),
         };
         layers.push(foot.into_any_element());
         if !compact {
@@ -94,7 +90,7 @@ impl Waffle {
         if mark.is_empty() && local.is_none() && issue.is_none() {
             return None;
         }
-        let marks = ui::row().flex_none().gap_1().children(mark).children(local).children(issue);
+        let marks = ui::media_chip(o.w <= COMPACT).flex_none().children(mark).children(local).children(issue);
         Some(marks)
     }
 
@@ -110,11 +106,7 @@ impl Waffle {
         let you = o.me && !o.is_stream && !o.connecting;
         let quality = roomy.then(|| self.stream_quality(o)).flatten().map(|quality| ui::Badge::new(quality).colors(gpui_kit::black().opacity(QUALITY_FILL), stage::text()));
         let moderator = o.moderator.then(|| ui::Badge::new("Mod").icon(Glyph::Shield).colors(palette::accent().opacity(0.2), palette::accent()));
-        ui::row()
-            .min_w_0()
-            .gap_1p5()
-            .text_size(if o.w <= COMPACT { ui::TEXT_XS } else { ui::TEXT_SM })
-            .text_color(gpui_kit::white())
+        ui::media_chip(o.w <= COMPACT)
             .when(o.is_stream, |d| d.child(ui::Badge::live()))
             .when(o.connecting, |d| d.child(ui::Spinner::new(SharedString::from(format!("connecting-{}", o.user_id)), gpui_kit::white(), CONNECTING_WAVE)))
             .child(ui::line(name))

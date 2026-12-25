@@ -194,7 +194,7 @@ pub use roll::{hover_roll};
 pub use rolling_number::RollingNumber;
 pub use notice::{StripFill, number_mark, panel, thought_bubble};
 use notice::{strip, surface_in, toast_text};
-pub use kit::{Heading, RowHeight, dialog_header, edge_fade, media_label, section_label, toolbar};
+pub use kit::{Heading, RowHeight, dialog_header, edge_fade, media_chip, media_label, section_label, toolbar};
 use kit::{list_row};
 pub use face::{Badged, MarkFill, Shape, Spot, app_tile, avatar_badge, badged, dm_face, gap, name_hue, server_tile};
 use face::{avatar, monogram};
