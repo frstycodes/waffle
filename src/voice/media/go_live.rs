@@ -232,7 +232,7 @@ mod tests {
     fn a_running_share_changes_quality_and_survives_a_missing_window() {
         use crate::voice::{GoLiveOptions, screens};
         let screen = ShareSource::Screen(screens().expect("screens")[0].id);
-        let share = |source, resolution| Share { source, options: GoLiveOptions { resolution, fps: 15, audio: false, ..Default::default() } };
+        let share = |source, resolution| Share { source, options: GoLiveOptions { resolution, fps: 15, audio: false } };
         let width = |resolution| start_capture(share(screen, resolution)).unwrap().video.frames.recv_timeout(Duration::from_secs(5)).unwrap().preview().unwrap().width;
         let (small, large) = (width(480), width(720));
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
