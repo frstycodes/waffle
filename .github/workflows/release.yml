@@ -135,6 +135,8 @@ jobs:
             <key>CFBundleVersion</key><string>$VERSION</string>
             <key>LSMinimumSystemVersion</key><string>14.0</string>
             <key>NSHighResolutionCapable</key><true/>
+            <!-- Only the packaged app opens discord:// links, never a development build. -->
+            <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>Discord link</string><key>CFBundleURLSchemes</key><array><string>discord</string></array></dict></array>
             <key>NSMicrophoneUsageDescription</key><string>Waffle uses the microphone for voice calls.</string>
             <key>NSCameraUsageDescription</key><string>Waffle uses the camera for video calls.</string>
             <!-- malloc keeps freed large blocks (decoded images, video frames) for reuse, about 200 MB after browsing media, and malloc_zone_pressure_relief does not empty it: hidden, that was most of the footprint. -->
