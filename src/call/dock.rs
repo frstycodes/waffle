@@ -144,7 +144,8 @@ impl Waffle {
         let channel = call.channel.clone();
         let menu_place = call.guild_id.clone().map(|guild| (channel.clone(), guild));
         // GAP: Discord's line is only ever the link; Waffle also says here when the mic sends nothing.
-        let second: AnyElement = match self.voice_warning().filter(|warning| !self.bar_says(warning)) {
+        let warning = self.voice_warning().filter(|warning| !self.bar_says(warning));
+        let second: AnyElement = match warning {
             Some(warning) => self.warning_line(warning, cx),
             _ => ui::line(place)
                 .id("voice-place")
@@ -180,8 +181,8 @@ impl Waffle {
         let (hovered, on_hover) = ui::hover_state("voice-status-hover", window, cx);
         let details = if video { "Video Details" } else { "Voice Details" };
         let word = ui::hover_roll("voice-status-roll", ui::line(word), ui::line(details), hovered, ui::LINE_SM, window, cx).flex_1();
-        // How long we've been in: a view of its own, so its tick redraws only itself.
-        let since = connected.then(|| {
+        // How long we've been in: a view of its own, so its tick redraws only itself. A warning takes its room.
+        let since = (connected && warning.is_none()).then(|| {
             let start = chrono::Utc::now().timestamp_millis() - call.joined.elapsed().as_millis() as i64;
             let clock = ui::Elapsed::keyed(SharedString::from(format!("call-time-{}", call.channel.id)), start, window, cx);
             div().flex_none().text_size(ui::TEXT_XS).font_weight(FontWeight::NORMAL).font_features(tabular()).text_color(palette::muted(cx)).child(clock)
@@ -192,8 +193,13 @@ impl Waffle {
             .min_w_0()
             .cursor_pointer()
             .on_hover(on_hover)
-            .child(ui::row().h_5().gap_1().text_size(ui::TEXT_SM).font_weight(FontWeight::MEDIUM).text_color(tone).children(mark).child(word).children(since))
-            .child(second)
+            .child(
+                // The clock is centred on both lines, level with the buttons beside it.
+                ui::row()
+                    .gap_2()
+                    .child(ui::col().flex_1().child(ui::row().h_5().gap_1().text_size(ui::TEXT_SM).font_weight(FontWeight::MEDIUM).text_color(tone).children(mark).child(word)).child(second))
+                    .children(since),
+            )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.toggle_voice_popover(VoicePopover::Connection);
                 cx.notify(); // lint-allow(global-notify): the info button highlight is in the nav dock and the connection popover is an overlay
