@@ -35,6 +35,12 @@ impl Clip {
     pub fn duration(&self) -> Duration {
         self.0.time(self.0.frames())
     }
+
+    // The samples as interleaved stereo with their rate; channels past the second are left out.
+    pub fn stereo(&self) -> (Vec<f32>, u32) {
+        let frames = self.0.samples.chunks_exact(usize::from(self.0.channels));
+        (frames.flat_map(|f| [f[0], *f.get(1).unwrap_or(&f[0])]).collect(), self.0.rate)
+    }
 }
 
 impl Pcm {

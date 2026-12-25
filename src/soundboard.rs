@@ -58,6 +58,8 @@ pub const NITRO_LOCKED: &str = "Use custom soundboard sounds across voice channe
 // What the soundboard knows for this session: every server's sounds and Discord's own, the files fetched so
 // far, what's playing, the effects on tiles, and the picker while it's open.
 pub struct Soundboard {
+    // The voice channel we're joining without our entrance sound.
+    pub(crate) quiet_join: Option<String>,
     pub(crate) picker: Option<Picker>,
     pub(crate) search: Entity<SearchState>,
     // lint-allow(unbounded-growth): one entry per joined server, a few dozen at most
@@ -130,6 +132,7 @@ impl Soundboard {
         let search = cx.new(|cx| SearchState::new(window, cx).placeholder("Find the perfect sound"));
         cx.subscribe_in(&search, window, |_, _, _: &InputEvent, _, cx| cx.notify()).detach(); // lint-allow(detached-task): the subscription ends when the search input or Waffle is dropped
         Soundboard {
+            quiet_join: None,
             picker: None,
             search,
             guild_sounds: HashMap::new(),
@@ -213,14 +216,15 @@ impl Soundboard {
     }
 }
 
-// Discord's soundboard volume: stored as amplitude, shown (and played at) its perceptual value, both 0..=100
-// for the slider's range (`M` and `w` in its client).
+// Discord's volumes (soundboard, people, streams): stored as amplitude, shown as their perceptual value, both
+// 100 at normal. 200 on the slider is about 199.5 stored (`M` and `w` in its client).
 pub fn perceptual(amplitude: f32) -> f32 {
     if amplitude < 100. { 100. * (amplitude.max(0.) / 100.).powf(1. / 2.8) } else { 100. * (20. * (amplitude / 100.).log10() / 6. + 1.) }
 }
 
 pub fn amplitude(perceptual: f32) -> f32 {
-    100. * (perceptual.clamp(0., 100.) / 100.).powf(2.8)
+    let slider = perceptual.max(0.) / 100.;
+    100. * if slider < 1. { slider.powf(2.8) } else { 10f32.powf((slider - 1.) * 6. / 20.) }
 }
 
 pub fn slider_fraction(amplitude: f32) -> f32 {
@@ -252,9 +256,10 @@ impl Waffle {
             if guild.voice_states.iter().any(|v| v.user_id == me && v.server_muted) {
                 return Access::Off("Soundboard disabled when server muted");
             }
+            if guild.voice_states.iter().any(|v| v.user_id == me && v.suppress) {
+                return Access::Off("Soundboard disabled when suppressed");
+            }
         }
-        // GAP: "Soundboard disabled when suppressed" needs the voice state's `suppress`, which VoiceState
-        // doesn't keep yet (it only matters on stage channels, which Waffle doesn't join).
         if self.deafened {
             return Access::Off("Soundboard disabled when deafened");
         }
@@ -363,10 +368,16 @@ impl Waffle {
         self.update_prefs(cx, |p| ranking::record_play(p, &id, ranking::now_ms()));
         let Some(client) = self.client.clone() else { return };
         let key = self.soundboard.next_id();
-        // A failed play is silent, as Discord's: it has no error UI for it.
         let send = cx.spawn(async move |this, cx| {
-            let _ = client.send_soundboard_sound(&channel_id, &sound).await;
-            this.update(cx, |this, _| this.soundboard.sending.remove(&key)).ok();
+            let sent = client.send_soundboard_sound(&channel_id, &sound).await;
+            this.update(cx, |this, cx| {
+                this.soundboard.sending.remove(&key);
+                if let Err(error) = sent {
+                    eprintln!("soundboard: {error}");
+                    this.show_failure(format!("Couldn't play {} for the call. Only you heard it.", sound.name), cx);
+                }
+            })
+            .ok();
         });
         self.soundboard.sending.insert(key, send);
     }
@@ -375,9 +386,13 @@ impl Waffle {
     // which looks the sound up from the account's settings. Not verified: Discord's entry conditions beyond
     // Nitro and being allowed to use the soundboard here.
     pub(crate) fn play_entrance_sound(&mut self, cx: &mut Context<Self>) {
-        let (Some((sound_id, _)), Some(call), Some(me)) = (self.account_settings.join_sound.clone(), &self.call, self.me.as_ref().map(|m| m.id.clone())) else { return };
+        let (Some(call), Some(me)) = (&self.call, self.me.as_ref().map(|m| m.id.clone())) else { return };
+        let Some((sound_id, _)) = self.account_settings.entrance_sound(call.guild_id.as_deref()).cloned() else { return };
         let fresh = call.joined.elapsed() < ENTRANCE_WINDOW;
         let (channel_id, stage) = (call.channel.id.clone(), call.channel.raw_type == 13);
+        if self.soundboard.quiet_join.take().is_some_and(|quiet| quiet == channel_id) {
+            return;
+        }
         if stage || !fresh || !self.has_nitro_soundboard() || self.soundboard_access() != Access::Ready {
             return;
         }
@@ -403,6 +418,12 @@ impl Waffle {
     // Preview: only you hear it, and Discord isn't told.
     pub(crate) fn preview_sound(&mut self, sound: &SoundboardSound, cx: &mut Context<Self>) {
         self.play_clip(format!("preview-{}", sound.id), sound.id.clone(), self.sound_gain(sound.volume), None, cx);
+    }
+
+    /// A sound in a message, for you alone, at the Soundmoji volume.
+    pub(crate) fn play_soundmoji(&mut self, sound: &SoundboardSound, cx: &mut Context<Self>) {
+        let gain = playback_volume(sound.volume, self.prefs.extras.soundmoji_volume, self.prefs.output_volume);
+        self.play_clip(format!("soundmoji-{}", sound.id), sound.id.clone(), gain, None, cx);
     }
 
     // Someone else's sound in our channel: heard unless we're deafened or muted their soundboard (self-mute
@@ -486,7 +507,7 @@ impl Waffle {
         cx.notify(); // lint-allow(global-notify): the soundboard's playing sounds and tile effects draw on the call tiles and in its picker
     }
 
-    fn toggle_favorite(&mut self, sound_id: String, cx: &mut Context<Self>) {
+    fn toggle_sound_favorite(&mut self, sound_id: String, cx: &mut Context<Self>) {
         let favorite = self.prefs.soundboard_favorites.contains(&sound_id);
         if !favorite && self.prefs.soundboard_favorites.len() >= FAVORITES_LIMIT {
             if let Some(picker) = &mut self.soundboard.picker {

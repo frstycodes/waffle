@@ -84,8 +84,13 @@ impl Waffle {
 
     // What everyone sees of our Go Live before watching, uploaded as Discord's own client does: a
     // 512px-wide JPEG half a second after going live, then every five minutes. A failure, or a paused
-    // stream, tries again a minute later.
+    // stream, tries again a minute later, as does one whose previews are off (Discord's "Show Stream Previews").
     pub(crate) fn upload_stream_previews(&mut self, source: voice::ShareSource, cx: &mut Context<Self>) {
+        // GAP: a capture device has no still to upload; a second opening of it could change the running one's format.
+        if matches!(source, voice::ShareSource::Device { .. }) {
+            self.preview_generation += 1;
+            return;
+        }
         let (Some(client), Some(key)) = (self.client.clone(), self.own_stream_key()) else { return };
         self.preview_generation += 1;
         let generation = self.preview_generation;
@@ -96,7 +101,7 @@ impl Waffle {
                 if !live.unwrap_or(false) {
                     return;
                 }
-                if this.update(cx, |this, _| this.stream_paused.contains(&key)).unwrap_or(false) {
+                if this.update(cx, |this, _| this.stream_paused.contains(&key) || !this.account_settings.stream_previews).unwrap_or(false) {
                     cx.background_executor().timer(Duration::from_secs(60)).await;
                     continue;
                 }

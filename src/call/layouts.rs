@@ -21,6 +21,10 @@ const SPOKE_RECENTLY: Duration = Duration::from_secs(10);
 // What only the stage draws about the call.
 #[derive(Default)]
 pub struct StageUi {
+    // Joined to stream a game: the Go Live picker opens once connected.
+    pub(crate) share_on_connect: bool,
+    // The privacy and verification codes a demo scene shows; a real call's come from its encryption.
+    pub(crate) demo_codes: Option<[String; 2]>,
     // Discord's "Hide Members": the strip under a focused tile folded away.
     pub(crate) strip_hidden: bool,
     // A voice channel we left while looking at it: its join screen shows until we look elsewhere.
@@ -34,6 +38,48 @@ pub struct StageUi {
     pub(crate) feed_popouts: Vec<(String, gpui_kit::AnyWindowHandle)>,
     // Our camera over the stage while the strip is folded: its corner, and whether it's folded to our face.
     pub(crate) self_preview: super::self_preview::SelfPreview,
+    // What joining and speaking were asked about (voice_gate.rs).
+    pub(crate) gate: crate::voice_gate::VoiceGate,
+    // The minute an unanswered call rings for.
+    pub(crate) ring_timer: Option<gpui_kit::Task<()>>,
+    // Live stages already announced, by instance id.
+    // lint-allow(unbounded-growth): one id per stage started with a notification this session, a few at most
+    pub(crate) announced: std::collections::HashSet<String>,
+    // When each hand on this stage went up, for the button that waits a second.
+    // lint-allow(unbounded-growth): one per raised hand; removed as it goes down and cleared as the call ends
+    pub(crate) hands: std::collections::HashMap<String, std::time::Instant>,
+    // The stage's audience beside it: kept while it slides out.
+    pub(crate) audience: Option<crate::stage_audience::AudiencePanel>,
+    // An invite to speak put away with Not Now; the next one shows again.
+    pub(crate) invite_dismissed: bool,
+    // The stage's sections folded away.
+    pub(crate) speakers_folded: bool,
+    pub(crate) audience_folded: bool,
+    // Discord's voice regions, and the one each DM call was set to (none: automatic).
+    pub(crate) regions: Vec<(String, String)>,
+    // lint-allow(unbounded-growth): one per DM call that said its region, removed as the call ends
+    pub(crate) call_regions: std::collections::HashMap<String, Option<String>>,
+    // The console accounts you've linked, read as the stage's menu opens.
+    pub(crate) consoles: Vec<super::ConsoleAccount>,
+    // DM calls a voice outage took: they can't be joined until Discord brings them back.
+    // lint-allow(unbounded-growth): one per DM call in an outage, removed as it returns or ends
+    pub(crate) calls_out: std::collections::HashSet<String>,
+    // Since when you've been alone in a DM call.
+    pub(crate) alone_since: Option<Instant>,
+    // The keys each person was marked verified with, yours and theirs, for this call.
+    // lint-allow(unbounded-growth): one per person you verified in this call; cleared as it ends
+    pub(crate) verified: std::collections::HashMap<String, Vec<u8>>,
+    // The popped-out stage stays above other apps.
+    pub(crate) popout_on_top: bool,
+    // The read mark of a voice channel's chat and how many messages came in after it, past the page the feed holds.
+    // lint-allow(unbounded-growth): one per voice channel joined this session, cleared as the call ends
+    pub(crate) unread_counted: std::collections::HashMap<String, (u64, u32)>,
+    // Esc closed the chat: its button takes the focus.
+    pub(crate) chat_left_by_key: bool,
+    // The sound devices seen during this call, to offer one plugged in.
+    pub(crate) devices: crate::device_prompt::DeviceWatch,
+    // The voice chat's pins, in its place.
+    pub(crate) chat_pins: bool,
 }
 
 impl Waffle {

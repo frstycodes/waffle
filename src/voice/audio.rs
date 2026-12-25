@@ -13,11 +13,14 @@ use std::{
 };
 
 use cpal::{
-    ErrorKind, SampleFormat, Stream, StreamConfig, SupportedStreamConfig,
+    ErrorKind, SampleFormat, StreamConfig, SupportedStreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 
 use sonora_agc2::limiter::Limiter;
+
+#[cfg(windows)]
+mod raw_mic;
 
 use super::{
     dsp::{BLOCKS_PER_FRAME, Block, I16_SCALE, MicUse, Processor},
@@ -56,6 +59,14 @@ pub fn user_volume_gain(volume: f32) -> f32 {
 
 fn slider_curve(volume: f32) -> f32 {
     if volume <= 1.0 { volume.powf(2.8) } else { 10f32.powf((volume - 1.0) * 6.0 / 20.0) }
+}
+
+// Windows only: the microphone as it comes, without the system's own effects.
+pub fn set_raw_input(on: bool) {
+    #[cfg(windows)]
+    raw_mic::set(on);
+    #[cfg(not(windows))]
+    let _ = on;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,6 +119,9 @@ pub struct AudioSettings {
     pub output_device: Mutex<Option<String>>,
     input_volume: AtomicU32,
     output_volume: AtomicU32,
+    // Why the microphone or the speaker isn't open, while it isn't, as a sentence to show.
+    input_failure: Mutex<Option<String>>,
+    output_failure: Mutex<Option<String>>,
     pub processor: Processor,
 }
 
@@ -118,7 +132,31 @@ impl AudioSettings {
             output_device: Mutex::new(output_device),
             input_volume: AtomicU32::new(volume_gain(input_volume).to_bits()),
             output_volume: AtomicU32::new(volume_gain(output_volume).to_bits()),
+            input_failure: Mutex::default(),
+            output_failure: Mutex::default(),
             processor,
+        }
+    }
+
+    fn failure_of(&self, input: bool) -> &Mutex<Option<String>> {
+        if input { &self.input_failure } else { &self.output_failure }
+    }
+
+    pub fn failure(&self, input: bool) -> Option<String> {
+        self.failure_of(input).lock().ok()?.clone()
+    }
+
+    fn note_line(&self, line: &Line) {
+        let failure = line.failing.then_some(match (line.missing, line.input) {
+            (true, true) => NO_MICROPHONE,
+            (true, false) => NO_SPEAKER,
+            (false, true) => "Your microphone couldn't be opened",
+            (false, false) => "Your speaker couldn't be opened",
+        });
+        if let Ok(mut current) = self.failure_of(line.input).lock()
+            && current.as_deref() != failure
+        {
+            *current = failure.map(str::to_owned);
         }
     }
 
@@ -269,15 +307,24 @@ impl Drop for Engine {
     }
 }
 
+// What a device that can't be opened at the start means.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FirstOpen {
+    // Nothing starts: the mic test is about these devices.
+    Required,
+    // It's tried again until it opens, as one lost later is. A call works without a microphone.
+    Retried,
+}
+
 // Starts playback of `mixer`, and capture when `capture` is set. Captured audio arrives raw
 // (before volume and processing) as interleaved 48 kHz stereo chunks.
-pub fn start(settings: Arc<AudioSettings>, mixer: Arc<Mixer>, capture: bool) -> Result<(Engine, mpsc::Receiver<Vec<f32>>), String> {
+pub fn start(settings: Arc<AudioSettings>, mixer: Arc<Mixer>, capture: bool, first: FirstOpen) -> Result<(Engine, mpsc::Receiver<Vec<f32>>), String> {
     let (pcm_tx, pcm_rx) = mpsc::channel();
     let (ready_tx, ready_rx) = mpsc::channel();
     let (stop, stop_rx) = mpsc::channel::<()>();
     thread::Builder::new()
         .name("waffle-audio".into())
-        .spawn(move || run_engine(&settings, &mixer, capture.then_some(pcm_tx), &ready_tx, &stop_rx))
+        .spawn(move || run_engine(&settings, &mixer, capture.then_some(pcm_tx), first, &ready_tx, &stop_rx))
         .map_err(|e| e.to_string())?;
     ready_rx.recv().map_err(|e| e.to_string())??;
     Ok((Engine { stop }, pcm_rx))
@@ -289,21 +336,43 @@ struct Line {
     want: Option<String>,
     // The device it was opened on, which is the default one when the chosen one is missing.
     on: Option<String>,
-    stream: Option<Stream>,
+    stream: Option<Held>,
     // Set by the stream's error callback once it can't go on.
     broken: Arc<AtomicBool>,
     checked: Instant,
-    // A failure is logged once, not on every retry.
+    // It couldn't be opened, which is logged once and not on every retry; `missing` when there is no such device.
     failing: bool,
+    missing: bool,
 }
 
-type Opened = Result<(Stream, Option<String>), String>;
+const NO_MICROPHONE: &str = "No microphone found";
+const NO_SPEAKER: &str = "No speaker found";
+
+// A running stream, which stops when it's dropped.
+pub type Held = Box<dyn std::any::Any>;
+type Opened = Result<(Held, Option<String>), String>;
 
 impl Line {
     fn open(input: bool, want: Option<String>, open: &impl Fn(Option<&str>, Arc<AtomicBool>) -> Opened) -> Result<Self, String> {
         let broken = Arc::new(AtomicBool::new(false));
         let (stream, on) = open(want.as_deref(), broken.clone())?;
-        Ok(Self { input, want, on, stream: Some(stream), broken, checked: Instant::now(), failing: false })
+        Ok(Self { input, want, on, stream: Some(stream), broken, checked: Instant::now(), failing: false, missing: false })
+    }
+
+    // As `open`, but a device that can't be opened leaves the line closed, for `keep` to try again.
+    fn open_or_wait(input: bool, want: Option<String>, open: &impl Fn(Option<&str>, Arc<AtomicBool>) -> Opened) -> Self {
+        Self::open(input, want.clone(), open).unwrap_or_else(|e| {
+            let mut line = Self { input, want, on: None, stream: None, broken: Arc::default(), checked: Instant::now(), failing: false, missing: false };
+            line.failed(&e, false);
+            line
+        })
+    }
+
+    fn failed(&mut self, error: &str, moved: bool) {
+        if !std::mem::replace(&mut self.failing, true) || moved {
+            eprintln!("voice: opening the {} failed: {error}", if self.input { "microphone" } else { "speaker" });
+        }
+        self.missing = error == if self.input { NO_MICROPHONE } else { NO_SPEAKER };
     }
 
     fn keep(&mut self, want: Option<String>, open: &impl Fn(Option<&str>, Arc<AtomicBool>) -> Opened) {
@@ -322,9 +391,7 @@ impl Line {
         match Self::open(self.input, want.clone(), open) {
             Ok(line) => *self = line,
             Err(e) => {
-                if !std::mem::replace(&mut self.failing, true) || self.want != want {
-                    eprintln!("voice: opening the {} failed: {e}", if self.input { "microphone" } else { "speaker" });
-                }
+                self.failed(&e, self.want != want);
                 (self.want, self.checked) = (want, Instant::now());
             }
         }
@@ -362,34 +429,51 @@ fn run_engine(
     settings: &Arc<AudioSettings>,
     mixer: &Arc<Mixer>,
     pcm_tx: Option<mpsc::Sender<Vec<f32>>>,
+    first: FirstOpen,
     ready: &mpsc::Sender<Result<(), String>>,
     stop: &mpsc::Receiver<()>,
 ) {
     let choice = |device: &Mutex<Option<String>>| device.lock().map(|d| d.clone()).unwrap_or_default();
     let speaker = |id: Option<&str>, broken| open_output(settings.clone(), mixer.clone(), id, broken);
     let microphone = pcm_tx.map(|tx| move |id: Option<&str>, broken| open_input(tx.clone(), id, broken));
-    // The first open reports failure to the caller; later ones only log, so a bad choice or a lost
-    // device doesn't end the call.
-    let opened = Line::open(false, choice(&settings.output_device), &speaker)
-        .and_then(|output| Ok((output, microphone.as_ref().map(|open| Line::open(true, choice(&settings.input_device), open)).transpose()?)));
-    let (mut output, mut input) = match opened {
-        Ok(lines) => lines,
-        Err(e) => {
-            let _ = ready.send(Err(e));
-            return;
+    let (mut output, mut input) = match first {
+        FirstOpen::Retried => (
+            Line::open_or_wait(false, choice(&settings.output_device), &speaker),
+            microphone.as_ref().map(|open| Line::open_or_wait(true, choice(&settings.input_device), open)),
+        ),
+        FirstOpen::Required => {
+            let opened = Line::open(false, choice(&settings.output_device), &speaker)
+                .and_then(|output| Ok((output, microphone.as_ref().map(|open| Line::open(true, choice(&settings.input_device), open)).transpose()?)));
+            match opened {
+                Ok(lines) => lines,
+                Err(e) => return drop(ready.send(Err(e))),
+            }
         }
     };
     let _ = ready.send(Ok(()));
-    while stop.recv_timeout(DEVICE_POLL) == Err(mpsc::RecvTimeoutError::Timeout) {
+    #[cfg(windows)]
+    let mut raw = raw_mic::wanted();
+    loop {
+        settings.note_line(&output);
+        if let Some(input) = &input {
+            settings.note_line(input);
+        }
+        if stop.recv_timeout(DEVICE_POLL) != Err(mpsc::RecvTimeoutError::Timeout) {
+            return;
+        }
         output.keep(choice(&settings.output_device), &speaker);
         if let (Some(input), Some(open)) = (&mut input, &microphone) {
+            #[cfg(windows)]
+            if std::mem::replace(&mut raw, raw_mic::wanted()) != raw {
+                input.broken.store(true, Ordering::Relaxed);
+            }
             input.keep(choice(&settings.input_device), open);
         }
     }
 }
 
 fn open_output(settings: Arc<AudioSettings>, mixer: Arc<Mixer>, id: Option<&str>, broken: Arc<AtomicBool>) -> Opened {
-    let output = find_device(false, id).ok_or("No speaker found")?;
+    let output = find_device(false, id).ok_or(NO_SPEAKER)?;
     let config = pick_config(output.supported_output_configs().map_err(|e| e.to_string())?, output.default_output_config().ok())?;
     let mut playback = Playback::new(config.sample_rate, config.channels as usize);
     let stream = output
@@ -401,7 +485,7 @@ fn open_output(settings: Arc<AudioSettings>, mixer: Arc<Mixer>, id: Option<&str>
         )
         .map_err(|e| e.to_string())?;
     stream.play().map_err(|e| e.to_string())?;
-    Ok((stream, device_id(Some(output))))
+    Ok((Box::new(stream), device_id(Some(output))))
 }
 
 // The speaker side of the output callback: mixes 10 ms blocks at output volume, hands each one to
@@ -457,7 +541,14 @@ fn limit(limiter: &mut Limiter, chunk: &mut [f32; FRAME_LEN / 2], volume: f32) {
 }
 
 fn open_input(pcm_tx: mpsc::Sender<Vec<f32>>, id: Option<&str>, broken: Arc<AtomicBool>) -> Opened {
-    let input = find_device(true, id).ok_or("No microphone found")?;
+    let input = find_device(true, id).ok_or(NO_MICROPHONE)?;
+    #[cfg(windows)]
+    if let Some(on) = device_id(Some(input.clone())).filter(|_| raw_mic::wanted()) {
+        match raw_mic::open(pcm_tx.clone(), &on, broken.clone()) {
+            Ok(mic) => return Ok((Box::new(mic), Some(on))),
+            Err(error) => eprintln!("voice: this microphone can't be read raw: {error}"),
+        }
+    }
     let config = pick_config(input.supported_input_configs().map_err(|e| e.to_string())?, input.default_input_config().ok())?;
     let channels = config.channels as usize;
     let mut from_device = Resampler::new(config.sample_rate, SAMPLE_RATE);
@@ -472,7 +563,16 @@ fn open_input(pcm_tx: mpsc::Sender<Vec<f32>>, id: Option<&str>, broken: Arc<Atom
         )
         .map_err(|e| e.to_string())?;
     stream.play().map_err(|e| e.to_string())?;
-    Ok((stream, device_id(Some(input))))
+    Ok((Box::new(stream), device_id(Some(input))))
+}
+
+// `id` itself, and nothing in its place when it's gone: what a shared capture device sounds like.
+pub fn open_exactly(pcm_tx: mpsc::Sender<Vec<f32>>, id: &str, broken: Arc<AtomicBool>) -> Result<Held, String> {
+    let (stream, on) = open_input(pcm_tx, Some(id), broken)?;
+    if on.as_deref() != Some(id) {
+        return Err("That audio device is no longer connected".into());
+    }
+    Ok(stream)
 }
 
 // 48 kHz when the device offers it; otherwise its default rate, resampled. Bluetooth headsets
@@ -507,6 +607,29 @@ mod tests {
     fn stereo_conversion() {
         assert_eq!(to_stereo(&[0.1, 0.2], 1), [0.1, 0.1, 0.2, 0.2]);
         assert_eq!(to_stereo(&[0.1, 0.2, 0.3, 0.4, 0.5, 0.6], 3), [0.1, 0.2, 0.4, 0.5]);
+    }
+
+    #[test]
+    fn a_call_starts_without_a_microphone_and_keeps_looking_for_one() {
+        let tries = std::cell::Cell::new(0);
+        let none = |_: Option<&str>, _: Arc<AtomicBool>| -> Opened {
+            tries.set(tries.get() + 1);
+            Err(NO_MICROPHONE.into())
+        };
+        let mut line = Line::open_or_wait(true, None, &none);
+        assert!(line.failing && line.stream.is_none());
+        let settings = AudioSettings::new(None, None, 1.0, 1.0, Processor::new(false, super::super::NoiseSuppression::Off, false));
+        settings.note_line(&line);
+        assert_eq!(settings.failure(true).as_deref(), Some("No microphone found"));
+        assert_eq!(settings.failure(false), None);
+        line.keep(None, &none);
+        assert_eq!(tries.get(), 1, "not on every poll");
+        line.checked = Instant::now().checked_sub(DEVICE_RETRY).unwrap();
+        line.keep(None, &none);
+        assert_eq!(tries.get(), 2);
+        line.failing = false;
+        settings.note_line(&line);
+        assert_eq!(settings.failure(true), None, "cleared once one opens");
     }
 
     #[test]

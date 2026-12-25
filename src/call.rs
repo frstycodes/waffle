@@ -7,7 +7,7 @@ use std::{
 };
 
 use gpui_kit::{
-    Animation, AnimationExt, AnyElement, App, Context, Div, ElementId, FontFeatures, FontWeight, Hsla, ImageSource, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Stateful, Window,
+    Animation, AnimationExt, AnyElement, App, Context, Div, ElementId, FontWeight, Hsla, ImageSource, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Stateful, Window,
     component::ActiveTheme,
     div, prelude::*, px, relative,
 };
@@ -18,7 +18,12 @@ mod fit;
 mod grid;
 mod previews;
 mod layouts;
+mod codes;
+mod live_rate;
+mod stream_info;
 mod dock;
+mod stream_menu;
+mod console;
 mod menus;
 pub(crate) mod tiles;
 mod overlay;
@@ -27,7 +32,12 @@ mod popout;
 mod feed_popout;
 mod header;
 use dock::*;
+pub(crate) use console::ConsoleAccount;
+pub(crate) use stream_menu::{CLEARER, SMOOTHER};
 pub(crate) use dock::VoicePopover;
+#[cfg(debug_assertions)]
+pub(crate) use dock::{DEGRADED, SILENT_MIC};
+mod warning_line;
 pub(crate) use previews::avatar_color;
 pub(crate) use layouts::StageUi;
 pub(crate) use zoom::Zoom;
@@ -198,17 +208,21 @@ impl Waffle {
 
     // Opening a voice channel you're in shows its call, as clicking it in Discord does.
     pub(crate) fn show_call(&mut self, channel: discord::Channel, window: &mut Window, cx: &mut Context<Self>) {
-        if self.call.as_ref().is_none_or(|c| c.channel.id != channel.id) {
-            self.join_voice(channel.clone(), cx);
-        }
         let guild_id = self.guilds.iter().find(|g| g.channels.iter().any(|c| c.id == channel.id)).map(|g| g.id.clone());
         if let Some(guild_id) = guild_id
             && self.guild_id.as_ref() != Some(&guild_id)
         {
             self.open_guild(Some(guild_id), window, cx);
         }
-        self.call_view = true;
-        cx.notify(); // lint-allow(global-notify): call_view swaps the main column and the nav selection
+        // A question about joining, turned down, opens nothing.
+        let (guild_id, to) = (self.voice_guild(&channel), channel.clone());
+        self.join_asking(guild_id.clone(), channel, cx, move |this, cx| {
+            if this.call.as_ref().is_none_or(|c| c.channel.id != to.id) {
+                this.enter_voice(guild_id.clone(), to.clone(), cx);
+            }
+            this.call_view = true;
+            cx.notify(); // lint-allow(global-notify): call_view swaps the main column and the nav selection
+        });
     }
 
     pub(crate) fn participants(&self) -> Vec<VoiceState> {
@@ -238,15 +252,23 @@ impl Waffle {
         }
     }
 
-    fn ordered_tiles(&self) -> Vec<Tile> {
+    fn ordered_tiles(&self, cx: &App) -> Vec<Tile> {
         let Some(call) = &self.call else { return Vec::new() };
         let focused = self.focused_stream();
         let me = self.me.as_ref().map(|m| m.id.as_str());
         let activities = self.activity_tiles().into_iter().map(Tile::Activity);
         let camera = |s: &VoiceState| s.camera || call.cameras.contains_key(&s.user_id) || (me == Some(s.user_id.as_str()) && call.camera_on);
-        let people = order_tiles(self.participants(), &call.ended, |id| call.watched(id).is_some() || focused.as_deref() == Some(id), camera);
+        let on_stage = call.channel.raw_type == crate::stage::STAGE;
+        let everyone = if on_stage { self.stage_order(self.participants(), camera, cx) } else { self.participants() };
+        // A stage's speakers are in their own order by now, cameras and all.
+        let people = order_tiles(everyone, &call.ended, |id| call.watched(id).is_some() || focused.as_deref() == Some(id), |s| !on_stage && camera(s));
         let video_only = self.prefs.video_only_channels.contains(&call.channel.id);
-        activities.chain(people.into_iter().filter(|tile| !video_only || !matches!(tile, Tile::User(s) if !camera(s)))).collect()
+        let mut people: Vec<Tile> = people.into_iter().filter(|tile| !video_only || !matches!(tile, Tile::User(s) if !camera(s))).collect();
+        // "Show My Own Camera" off takes your tile away while your camera is on, unless it's all there is.
+        if self.prefs.own_camera_hidden && people.len() > 1 {
+            people.retain(|tile| !matches!(tile, Tile::User(s) if me == Some(s.user_id.as_str()) && camera(s)));
+        }
+        activities.chain(people).collect()
     }
 
     // .call: the stage, dark in both themes. The grid or the focused tile fill it; the header and the control bar
@@ -256,7 +278,7 @@ impl Waffle {
         if self.call_is_stage() {
             return Some(self.render_stage(window, cx));
         }
-        let tiles = self.ordered_tiles();
+        let tiles = self.ordered_tiles(cx);
         let shown = self.chrome_shown(window, cx);
         let focused = self.call_focus.as_ref().and_then(|key| tiles.iter().find(|t| tile_key(t) == *key)).cloned();
         let body = match focused {
@@ -270,7 +292,7 @@ impl Waffle {
     // The stage's size in the window, beside the rail, the channel list and the call's chat.
     pub(crate) fn stage_size(&self, window: &mut Window, cx: &mut App) -> (f32, f32) {
         let viewport = window.viewport_size();
-        let chat = if self.call_chat_floats(window) { 0. } else { self.call_chat_width(window) * self.call_chat_reveal(window, cx) };
+        let chat = if self.call_chat_floats(window) { 0. } else { self.call_chat_width(window) * (self.call_chat_reveal(window, cx) + self.audience_reveal(window, cx)) };
         match self.call_fullscreen || self.is_call_popout(window) {
             true => (f32::from(viewport.width) - chat, f32::from(viewport.height)),
             false => (f32::from(viewport.width) - RAIL_WIDTH - self.channels_width - chat, f32::from(viewport.height) - 1.),
@@ -287,6 +309,7 @@ impl Waffle {
             .overflow_hidden()
             .bg(stage::bg())
             .text_color(stage::text())
+            .on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| this.open_stage_menu(e.position, cx)))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 this.call_pointer_inside = *hovered;
                 if !*hovered {
@@ -348,7 +371,7 @@ impl Waffle {
     // 624, 3 under 824, else 4).
     pub(crate) fn speaker_grid(&self, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let tiles: Vec<Tile> = self
-            .ordered_tiles()
+            .ordered_tiles(cx)
             .into_iter()
             .filter(|t| match t {
                 Tile::User(s) | Tile::Stream(s) => s.on_stage() == discord::OnStage::Speaker,
@@ -370,7 +393,7 @@ impl Waffle {
 
     // Focus This Person from a menu: the tile with `key` becomes the big one, or goes back to the grid.
     pub(crate) fn toggle_focus(&mut self, key: String, cx: &mut Context<Self>) {
-        let tile = self.ordered_tiles().into_iter().find(|t| tile_key(t) == key);
+        let tile = self.ordered_tiles(cx).into_iter().find(|t| tile_key(t) == key);
         if let Some(tile) = tile {
             self.toggle_card(&tile, cx);
         }
@@ -413,25 +436,35 @@ impl Waffle {
         matches!(activity.kind, discord::ActivityKind::Playing | discord::ActivityKind::Streaming | discord::ActivityKind::Competing).then(|| activity.text.clone())
     }
 
-    fn open_stream_volume(&mut self, streamer_id: String, at: Point<Pixels>, cx: &mut Context<Self>) {
-        cx.stop_propagation();
-        self.open_live_menu(
-            at,
-            move |this, _| {
-                let volume = this.stream_volumes.get(&streamer_id).copied().unwrap_or(1.);
-                let id = streamer_id.clone();
-                vec![crate::menu::slider("Stream volume", format!("stream-volume-{streamer_id}"), volume / 2., move |this, f, cx| this.set_stream_volume(&id, f * 2., cx))]
-            },
-            cx,
-        );
+    // How loud a stream plays, 0 to 2; 0 while it's muted.
+    pub(crate) fn stream_volume(&self, streamer_id: &str) -> f32 {
+        self.prefs.extras.streams.get(streamer_id).map_or(1., |heard| heard.loudness())
     }
 
-    fn set_stream_volume(&mut self, streamer_id: &str, volume: f32, cx: &mut Context<Self>) {
-        self.stream_volumes.insert(streamer_id.to_owned(), volume);
+    // A stream's sound off, and back to where it was.
+    pub(crate) fn toggle_stream_mute(&mut self, streamer_id: &str, cx: &mut Context<Self>) {
+        self.hear_stream(streamer_id, |heard| match (heard.muted, heard.volume > 0.) {
+            (true, true) => heard.muted = false,
+            (false, true) => heard.muted = true,
+            (_, false) => *heard = Default::default(),
+        }, cx);
+    }
+
+    pub(crate) fn set_stream_volume(&mut self, streamer_id: &str, volume: f32, cx: &mut Context<Self>) {
+        self.hear_stream(streamer_id, |heard| (heard.volume, heard.muted) = (crate::settings::proto::picks::HeardAs::at(volume * 100.), false), cx);
+    }
+
+    fn hear_stream(&mut self, streamer_id: &str, change: impl FnOnce(&mut crate::settings::proto::picks::HeardAs), cx: &mut Context<Self>) {
+        self.update_prefs(cx, |p| {
+            let heard = p.extras.streams.entry(streamer_id.to_owned()).or_default();
+            change(heard);
+            if *heard == Default::default() {
+                p.extras.streams.remove(streamer_id);
+            }
+        });
         if let Some(call) = &self.call {
-            call.session.set_stream_volume(streamer_id, volume);
+            call.session.set_stream_volume(streamer_id, self.stream_volume(streamer_id));
         }
-        cx.notify(); // lint-allow(global-notify): the stream volume shows on the stage tile (main) and in its overlay menu
     }
 
     pub(crate) fn render_call_overlays(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -546,7 +579,8 @@ pub(crate) enum Control {
 
 // .cbtn: 40x40 inside its group, a squircle; icons 20px (the chevron 12px on a 20px strip). Pressed, it sinks to 92%.
 // The group is opaque, so a button at rest has no fill of its own.
-pub(crate) fn control(id: &'static str, glyph: Glyph, tip: &'static str, state: Control, enabled: bool) -> ui::Pressable {
+pub(crate) fn control(id: &'static str, glyph: Glyph, tip: impl Into<SharedString>, state: Control, enabled: bool) -> ui::Pressable {
+    let tip = tip.into();
     let (fill, hover, ink) = match state {
         Control::Rest => (gpui_kit::transparent_black(), stage::wash(0.08), gpui_kit::white()),
         Control::Off => (stage::muted_fill(0.12), stage::muted_fill(0.16), stage::muted_ink()),
@@ -569,7 +603,7 @@ pub(crate) fn control(id: &'static str, glyph: Glyph, tip: &'static str, state: 
         .child(Icon::new(glyph).size(px(if chevron { 12. } else { 20. })))
         .when(enabled, |b| b.cursor_pointer().hover(move |s| s.bg(hover).text_color(ink)))
         .when(!enabled, |b| b.opacity(0.4).cursor(gpui_kit::CursorStyle::OperationNotAllowed))
-        .tooltip(move |window, cx| ui::Tooltip::new(tip).build(window, cx))
+        .tooltip(move |window, cx| ui::Tooltip::new(tip.clone()).build(window, cx))
 }
 
 pub(crate) fn mirrored<E: Styled>(mut el: E) -> E {
@@ -641,9 +675,7 @@ impl gpui_kit::Render for MenuSliderDrag {
     }
 }
 
-pub(crate) fn tabular() -> FontFeatures {
-    FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
-}
+pub(crate) use crate::ui::tabular;
 
 #[cfg(test)]
 mod tests {
@@ -661,7 +693,7 @@ mod tests {
 }
 
 // "1080p 60" or "Source 30", how Waffle names a stream's quality.
-fn quality_label(resolution: u32, fps: u32) -> String {
+pub(crate) fn quality_label(resolution: u32, fps: u32) -> String {
     match resolution {
         0 => format!("Source {fps}"),
         r => format!("{r}p {fps}"),

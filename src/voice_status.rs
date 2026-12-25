@@ -102,10 +102,10 @@ impl Waffle {
         let has_status = self.voice_status_of(&channel.id).is_some();
         if guild_voice(channel) && !self.connected_to(&channel.id) && has_status && self.can_in(&channel.id, perm::MANAGE_CHANNELS) {
             let id = channel.id.clone();
-            return Some(item("Clear channel status", move |this, _, cx| this.clear_voice_status(id.clone(), cx)).icon(Glyph::XCircle).entry());
+            return Some(item("Clear Channel Status", move |this, _, cx| this.clear_voice_status(id.clone(), cx)).icon(Glyph::XCircle).entry());
         }
         let open = channel.clone();
-        self.can_edit_voice_status(channel).then(|| item("Set channel status", move |this, window, cx| this.open_voice_status(&open, window, cx)).icon(Glyph::Pen).entry())
+        self.can_edit_voice_status(channel).then(|| item("Set Channel Status", move |this, window, cx| this.open_voice_status(&open, window, cx)).icon(Glyph::Pen).entry())
     }
 
     pub(crate) fn open_voice_status(&mut self, channel: &Channel, window: &mut Window, cx: &mut Context<Self>) {
@@ -163,11 +163,16 @@ impl Waffle {
         cx.spawn(async move |this, cx| {
             let result = client.set_voice_channel_status(&channel_id, &status).await;
             this.update(cx, |this, cx| {
+                // The dialog may be closed, or open for another channel, by the time this answers.
+                let ours = this.voice_status_dialog.as_ref().is_some_and(|d| d.channel_id == channel_id);
                 match result {
                     Ok(()) => {
                         this.set_voice_status(channel_id, status);
-                        this.voice_status_dialog = None;
+                        if ours {
+                            this.voice_status_dialog = None;
+                        }
                     }
+                    Err(error) if !ours => this.show_failure(error, cx),
                     Err(error) => {
                         if let Some(dialog) = this.voice_status_dialog.as_mut() {
                             dialog.sending = false;
@@ -321,20 +326,22 @@ fn guild_voice(channel: &Channel) -> bool {
 }
 
 // One line of the status's inline markdown, ending in an ellipsis when it doesn't fit.
-fn status_text(id: String, markdown: &SharedString) -> Div {
+pub(crate) fn status_text(id: String, markdown: &SharedString) -> Div {
     ui::rich_line(crate::link_preview::markdown(SharedString::from(id), markdown.clone()))
 }
 
 // A status as markdown for one line: breaks flattened, block syntax kept literal, custom emoji as images.
-fn status_markdown(status: &str) -> SharedString {
-    let line = status.replace(['\r', '\n'], " ");
+pub(crate) fn status_markdown(status: &str) -> SharedString {
+    crate::chat::inline_emoji_sized(&inline_only(&status.replace(['\r', '\n'], " ")), STATUS_EMOJI).into()
+}
+
+// A line that reads as inline markdown alone: what would open a block is kept as typed.
+pub(crate) fn inline_only(line: &str) -> String {
     let line = line.trim();
-    let escape_at = block_marker_end(line);
-    let escaped = match escape_at {
+    match block_marker_end(line) {
         Some(at) => format!("{}\\{}", &line[..at], &line[at..]),
         None => line.to_owned(),
-    };
-    crate::chat::inline_emoji_sized(&escaped, STATUS_EMOJI).into()
+    }
 }
 
 // Where a line opens a block (heading, quote, list item) so a backslash there keeps it plain text.

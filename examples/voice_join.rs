@@ -5,7 +5,7 @@
 
 // The app is the real caller of the whole API; this harness only touches part of it.
 #[path = "../src/voice/mod.rs"]
-#[allow(dead_code)]
+#[allow(dead_code, unused_imports)]
 mod voice;
 
 // The real handshake, so the harness joins voice the way the app does.
@@ -15,6 +15,12 @@ mod identity;
 #[path = "../src/discord/transport.rs"]
 #[allow(dead_code, unused_imports)]
 pub mod transport;
+#[path = "../src/discord/read_only.rs"]
+#[allow(dead_code)]
+mod read_only;
+#[path = "../src/discord/unmade.rs"]
+#[allow(dead_code)]
+mod unmade;
 use identity::identity;
 
 mod discord {
@@ -115,7 +121,7 @@ fn main() -> Result<(), String> {
                         };
                         if let Some(rest) = key.strip_prefix("glo ") {
                             let mut parts = rest.split_whitespace().filter_map(|p| p.parse().ok());
-                            let options = voice::GoLiveOptions { resolution: parts.next().unwrap_or(720), fps: parts.next().unwrap_or(30), audio: true };
+                            let options = voice::GoLiveOptions { resolution: parts.next().unwrap_or(720), fps: parts.next().unwrap_or(30), audio: true, ..Default::default() };
                             let main = voice::screens().ok().and_then(|s| s.first().map(|s| s.id)).unwrap_or_default();
                             let source = voice::ShareSource::Screen(main);
                             match live {

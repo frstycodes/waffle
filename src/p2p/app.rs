@@ -198,7 +198,7 @@ impl Waffle {
                 let auto = &this.prefs.p2p.auto;
                 let (sender, channel) = (sender.clone(), channel.clone());
                 let mut out = vec![
-                    item(format!("Auto-download from {who}"), {
+                    item(format!("Auto-Download From {who}"), {
                         let sender = sender.clone();
                         move |this, _, cx| this.update_prefs(cx, |p| toggle(&mut p.p2p.auto.people, &sender))
                     })
@@ -207,7 +207,7 @@ impl Waffle {
                     .entry(),
                 ];
                 if group {
-                    out.push(item("Auto-download in this group", {
+                    out.push(item("Auto-Download in This Group", {
                         let channel = channel.clone();
                         move |this, _, cx| this.update_prefs(cx, |p| toggle(&mut p.p2p.auto.groups, &channel))
                     }).checked(auto.groups.contains(&channel)).icon(Glyph::Download).entry());
@@ -252,7 +252,7 @@ impl Waffle {
         let manifest = &transfer.read(cx).manifest;
         // GAP: metered networks don't pause it yet; Waffle doesn't read the OS's "expensive network" flag.
         // Programs and installers always wait for a click, whoever sent them.
-        if !p2p.consented || manifest.sender_id == me || super::disk::is_executable(&manifest.name) || !p2p.auto.wants(&manifest.sender_id, channel, manifest.size, false) {
+        if !p2p.consented || transfer.read(cx).declined || manifest.sender_id == me || super::disk::is_executable(&manifest.name) || !p2p.auto.wants(&manifest.sender_id, channel, manifest.size, false) {
             return;
         }
         let limit = p2p.cache_limit();
@@ -282,6 +282,7 @@ impl Waffle {
     /// with the message. GAP: a post deleted from another device while its channel isn't loaded here isn't seen,
     /// and keeps sharing until stopped from its card or Clear Cache.
     pub(crate) fn message_deleted(&mut self, channel_id: &str, id: &str, cx: &mut Context<Self>) {
+        self.search_hit_deleted(id, cx);
         let me = self.me.as_ref().map(|m| m.id.clone());
         let mine = self.message_mut(channel_id, id).filter(|m| me.as_ref() == Some(&m.author.id)).map(|m| posted_links(m)).unwrap_or_default();
         for manifest in mine {
@@ -306,7 +307,7 @@ mod tests {
     fn the_posted_text_is_recognised_and_its_link_reads_back() {
         let manifest = Manifest { name: "big*day.mov".into(), size: 3 << 30, mime: "video/mp4".into(), root: [1; 32], key: [2; 32], sender_id: "1".into(), sender_node: [3; 32], video: None };
         let text = share_text(&manifest);
-        assert!(text.starts_with("**big\\*day.mov** (3.0 GB), shared with Waffle P2P: https://"), "{text}");
+        assert!(text.starts_with("**big\\*day.mov** (3.00 GB), shared with Waffle P2P: https://"), "{text}");
         assert!(is_share_text(&text));
         assert_eq!(Manifest::find_all(&text), vec![manifest]);
         assert!(!is_share_text("look https://waffle.frsty.dev/p2p"));
@@ -318,7 +319,7 @@ mod tests {
         let manifest = Manifest { name: "holiday-photos.zip".into(), size: 1 << 30, mime: "application/zip".into(), root: [1; 32], key: [2; 32], sender_id: "7".into(), sender_node: [3; 32], video: None };
         let author = crate::discord::User { id: "7".into(), ..Default::default() };
         let mut message = Message { content: share_text(&manifest), author, ..Default::default() };
-        assert_eq!(summary(&message).as_deref(), Some("holiday-photos.zip (1.0 GB)"));
+        assert_eq!(summary(&message).as_deref(), Some("holiday-photos.zip (1.00 GB)"));
         assert_eq!(share_link(&message), Some(manifest.link()));
         message.author.id = "8".into();
         assert_eq!(summary(&message), None, "a link passed off as someone else's is just text");

@@ -181,6 +181,7 @@ fn content_filter(content: &SCShareableContent, source: ShareSource) -> Result<S
             let window = content.windows().into_iter().find(|w| w.window_id() == id).ok_or("That window is gone")?;
             builder.with_window(&window)
         }
+        ShareSource::Device { .. } => return Err("A capture device isn't on the screen".into()),
     };
     builder.build().map_err(|e| e.to_string())
 }

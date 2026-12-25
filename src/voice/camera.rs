@@ -1,7 +1,8 @@
 // Webcam capture. Our own AVFoundation (`avf`) or Media Foundation (`mf`) capture on macOS and Windows,
 // which asks the OS for BGRA and so takes virtual cameras' formats too (OBS); `nokhwa` on Linux, and for a
 // camera the native capture can't open. Frames come out as BGRA scaled to fit the camera stream size.
-// `nokhwa` lists the devices, so ids match either way.
+// `nokhwa` lists the devices. Their ids are the OS's own, so one saved means the same camera whatever else comes
+// and goes; Linux has only the device's number.
 
 use std::{
     sync::{
@@ -10,6 +11,7 @@ use std::{
         mpsc,
     },
     thread,
+    time::{Duration, Instant},
 };
 
 use nokhwa::{
@@ -27,64 +29,100 @@ mod mf;
 
 // How long to wait for the camera permission prompt (macOS only).
 #[cfg(target_os = "macos")]
-const PERMISSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+const PERMISSION_TIMEOUT: Duration = Duration::from_secs(60);
+
+// What `start` and the native backends say; everything else is the OS's own words (see `plain`).
+pub const NO_CAMERA: &str = "No camera found";
+pub const NO_PERMISSION: &str = "Camera permission was not granted";
+const GONE: &str = "That camera is no longer connected";
+const STOPPED: &str = "The camera stopped";
+// Turned off while it was opening: not a failure to tell anyone about.
+pub const NOT_WANTED: &str = "Camera turned off";
+// A camera that has only failed for this long has stopped, for the backends that don't say so themselves.
+const DEAD_AFTER: Duration = Duration::from_secs(5);
 
 pub fn cameras() -> Vec<Device> {
-    let found = nokhwa::query(ApiBackend::Auto).unwrap_or_default();
-    found.iter().enumerate().map(|(i, info)| Device { id: index_id(info.index()), name: info.human_name(), default: i == 0 }).collect()
+    devices(&nokhwa::query(ApiBackend::Auto).unwrap_or_default())
 }
 
-fn index_id(index: &CameraIndex) -> String {
-    match index {
-        CameraIndex::Index(i) => i.to_string(),
-        CameraIndex::String(s) => s.clone(),
+fn devices(found: &[CameraInfo]) -> Vec<Device> {
+    found.iter().enumerate().map(|(i, info)| Device { id: device_id(info), name: info.human_name(), default: i == 0 }).collect()
+}
+
+// AVCaptureDevice's uniqueID on macOS, the symbolic link on Windows, the device's number on Linux.
+fn device_id(info: &CameraInfo) -> String {
+    match (info.misc(), info.index()) {
+        (id, _) if !id.is_empty() => id,
+        (_, CameraIndex::Index(i)) => i.to_string(),
+        (_, CameraIndex::String(s)) => s.clone(),
     }
 }
 
-fn parse_index(id: &str) -> CameraIndex {
+// The camera a saved choice means now: that one, or the first when it's gone or none was picked. A number is a
+// choice saved before ids were the OS's own, a place in the list.
+pub fn present(chosen: Option<&str>, cameras: &[Device]) -> Option<String> {
+    let exact = |id: &str| cameras.iter().find(|camera| camera.id == id);
+    let place = |id: &str| cameras.get(id.parse::<usize>().ok()?);
+    chosen.and_then(|id| exact(id).or_else(|| place(id))).or(cameras.first()).map(|camera| camera.id.clone())
+}
+
+fn nokhwa_index(id: &str) -> CameraIndex {
     id.parse().map(CameraIndex::Index).unwrap_or_else(|_| CameraIndex::String(id.to_owned()))
 }
 
-// The OS's own id for camera `id`: AVCaptureDevice's uniqueID on macOS, the symbolic link on Windows.
-#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
-fn unique_id(id: &str) -> Result<String, String> {
-    let found = nokhwa::query(ApiBackend::Auto).map_err(|e| e.to_string())?;
-    found.iter().find(|info| index_id(info.index()) == id).map(CameraInfo::misc).ok_or_else(|| "That camera is no longer connected".to_owned())
+// Why a camera isn't on, as a sentence to show.
+pub fn plain(error: &str) -> String {
+    match error {
+        NO_CAMERA | GONE => error.to_owned(),
+        NO_PERMISSION => "Waffle doesn't have permission to use your camera".to_owned(),
+        STOPPED => "Your camera stopped working".to_owned(),
+        _ => "Your camera couldn't be opened. Another app may be using it.".to_owned(),
+    }
 }
+
+type OnFrame = Box<dyn Fn(VideoFrame) + Send>;
+// Told why, once, when a camera that opened stops by itself; never after it's dropped.
+type OnEnd = Box<dyn FnOnce(String) + Send>;
 
 // Stops the camera when dropped.
 pub struct CameraCapture {
     _running: Box<dyn Send>,
 }
 
-// Opens camera `id` (asking for camera permission on macOS) and calls `on_frame` per frame. A camera the
-// native capture can't open goes through `nokhwa` instead.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-pub fn start(id: &str, max_size: (u32, u32), on_frame: impl Fn(VideoFrame) + Send + Sync + 'static) -> Result<CameraCapture, String> {
-    ensure_permission()?;
-    let on_frame = Arc::new(on_frame);
-    let forward = on_frame.clone();
-    match start_native(id, max_size, Box::new(move |frame| forward(frame))) {
-        Ok(capture) => Ok(capture),
-        Err(e) => {
-            eprintln!("camera: native capture failed ({e}); trying nokhwa");
-            start_nokhwa(id, max_size, move |frame| on_frame(frame))
-        }
+#[cfg(test)]
+impl CameraCapture {
+    pub fn fake() -> Self {
+        Self { _running: Box::new(()) }
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-pub fn start(id: &str, max_size: (u32, u32), on_frame: impl Fn(VideoFrame) + Send + Sync + 'static) -> Result<CameraCapture, String> {
-    start_nokhwa(id, max_size, on_frame)
+// Opens camera `id` (asking for camera permission on macOS) and calls `on_frame` per frame, and `on_end` if the
+// device stops by itself. `wanted` is asked once permission is there: the camera can have been turned off while the
+// prompt was up. A camera the native capture can't open goes through `nokhwa` instead.
+pub fn start(id: &str, max_size: (u32, u32), wanted: &dyn Fn() -> bool, on_frame: impl Fn(VideoFrame) + Send + Sync + 'static, on_end: impl Fn(String) + Send + Sync + 'static) -> Result<CameraCapture, String> {
+    ensure_permission()?;
+    if !wanted() {
+        return Err(NOT_WANTED.into());
+    }
+    let (on_frame, on_end) = (Arc::new(on_frame), Arc::new(on_end));
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        let (frame, end) = (on_frame.clone(), on_end.clone());
+        match start_native(id, max_size, Box::new(move |f| frame(f)), Box::new(move |e| end(e))) {
+            Ok(capture) => return Ok(capture),
+            Err(e) if e == GONE || !wanted() => return Err(e),
+            Err(e) => eprintln!("camera: native capture failed ({e}); trying nokhwa"),
+        }
+    }
+    start_nokhwa(id, max_size, move |frame| on_frame(frame), Box::new(move |e| on_end(e)))
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-fn start_native(id: &str, max_size: (u32, u32), on_frame: Box<dyn Fn(VideoFrame) + Send>) -> Result<CameraCapture, String> {
-    let unique = unique_id(id)?;
+fn start_native(id: &str, max_size: (u32, u32), on_frame: OnFrame, on_end: OnEnd) -> Result<CameraCapture, String> {
     #[cfg(target_os = "macos")]
-    let running = avf::start(&unique, max_size, on_frame)?;
+    let running = avf::start(id, max_size, on_frame, on_end)?;
     #[cfg(target_os = "windows")]
-    let running = mf::start(&unique, max_size, on_frame)?;
+    let running = mf::start(id, max_size, on_frame, on_end)?;
     Ok(CameraCapture { _running: Box::new(running) })
 }
 
@@ -96,37 +134,45 @@ impl Drop for StopOnDrop {
     }
 }
 
-fn start_nokhwa(id: &str, max_size: (u32, u32), on_frame: impl Fn(VideoFrame) + Send + 'static) -> Result<CameraCapture, String> {
+fn start_nokhwa(id: &str, max_size: (u32, u32), on_frame: impl Fn(VideoFrame) + Send + 'static, on_end: OnEnd) -> Result<CameraCapture, String> {
     let stop = Arc::new(AtomicBool::new(false));
     let (ready_tx, ready_rx) = mpsc::channel();
-    let (index, flag) = (parse_index(id), stop.clone());
+    let (index, flag) = (nokhwa_index(id), stop.clone());
     thread::Builder::new()
         .name("waffle-camera".into())
         .spawn(move || {
-            let camera = ensure_permission().and_then(|()| open(index));
-            let mut camera = match camera {
+            let mut camera = match open(index) {
                 Ok(camera) => camera,
                 Err(e) => return drop(ready_tx.send(Err(e))),
             };
             let _ = ready_tx.send(Ok(()));
             // A device that never yields a usable frame would otherwise fail without a word.
             let mut reported = false;
-            while !flag.load(Ordering::Relaxed) {
+            let mut failing: Option<Instant> = None;
+            let mut dead = false;
+            while !flag.load(Ordering::Relaxed) && !dead {
                 let image = camera.frame().and_then(|buffer| buffer.decode_image::<RgbAFormat>());
                 match image {
                     Ok(image) => {
+                        failing = None;
                         let (width, height) = (image.width(), image.height());
                         let stride = width as usize * 4;
                         on_frame(fit(width, height, max_size, true, |y| image.as_raw().get(y * stride..(y + 1) * stride).unwrap_or(&[])));
                     }
-                    Err(e) if !reported => {
-                        reported = true;
-                        eprintln!("camera: {e}");
+                    Err(e) => {
+                        if !std::mem::replace(&mut reported, true) {
+                            eprintln!("camera: {e}");
+                        }
+                        dead = failing.get_or_insert_with(Instant::now).elapsed() >= DEAD_AFTER;
+                        // An unplugged device fails at once, over and over.
+                        thread::sleep(Duration::from_millis(10));
                     }
-                    Err(_) => {}
                 }
             }
             let _ = camera.stop_stream();
+            if dead && !flag.load(Ordering::Relaxed) {
+                on_end(STOPPED.into());
+            }
         })
         .map_err(|e| e.to_string())?;
     ready_rx.recv().map_err(|e| e.to_string())??;
@@ -151,7 +197,7 @@ fn ensure_permission() -> Result<(), String> {
     });
     match rx.recv_timeout(PERMISSION_TIMEOUT) {
         Ok(true) => Ok(()),
-        _ => Err("Camera permission was not granted".into()),
+        _ => Err(NO_PERMISSION.into()),
     }
 }
 
@@ -193,7 +239,36 @@ mod tests {
         let small = fit(640, 480, (1280, 720), false, |_| &[1, 2, 3, 4]);
         assert_eq!((small.width, small.height), (640, 480), "never upscaled");
         assert_eq!(&small.bgra[..8], &[1, 2, 3, 255, 0, 0, 0, 255], "BGRA kept; past a short row is black");
-        assert_eq!(parse_index("2"), CameraIndex::Index(2));
+    }
+
+    fn info(name: &str, id: &str, place: u32) -> CameraInfo {
+        CameraInfo::new(name, "", id, CameraIndex::Index(place))
+    }
+
+    #[test]
+    fn a_camera_keeps_its_id_wherever_it_is_listed() {
+        let before = devices(&[info("Built-in", "uid-a", 0), info("Desk", "uid-b", 1)]);
+        let after = devices(&[info("Phone", "uid-c", 0), info("Built-in", "uid-a", 1), info("Desk", "uid-b", 2)]);
+        let id = |list: &[Device], name: &str| list.iter().find(|d| d.name == name).unwrap().id.clone();
+        assert_eq!(id(&before, "Desk"), id(&after, "Desk"));
+        assert_eq!(present(Some("uid-b"), &after).as_deref(), Some("uid-b"));
+        assert_eq!(present(Some("unplugged"), &after).as_deref(), Some("uid-c"), "the first stands in for one that's gone");
+        assert_eq!(present(None, &after).as_deref(), Some("uid-c"));
+        assert_eq!(present(Some("1"), &before).as_deref(), Some("uid-b"), "a choice saved as a place in the list");
+        assert_eq!(present(Some("uid-b"), &[]), None);
+    }
+
+    #[test]
+    fn a_camera_with_no_id_of_its_own_goes_by_its_number() {
+        assert_eq!(device_id(&info("V4L", "", 2)), "2");
+        assert_eq!(nokhwa_index("2"), CameraIndex::Index(2));
+        assert_eq!(nokhwa_index("uid-a"), CameraIndex::String("uid-a".into()));
+    }
+
+    #[test]
+    fn what_went_wrong_is_a_plain_sentence() {
+        assert_eq!(plain(NO_CAMERA), "No camera found");
+        assert_eq!(plain("MFStartup: 0x80004005"), "Your camera couldn't be opened. Another app may be using it.");
     }
 
     // cargo test native_capture -- --ignored, with a camera attached and camera access granted.
@@ -202,8 +277,8 @@ mod tests {
     #[ignore = "opens the first camera"]
     fn native_capture_delivers_frames() {
         let (tx, rx) = mpsc::channel();
-        let _capture = start("0", (1280, 720), move |frame| drop(tx.send(frame))).expect("camera opens");
-        let frame = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("a frame within 10s");
+        let _capture = start(&cameras()[0].id, (1280, 720), &|| true, move |frame| drop(tx.send(frame)), |e| panic!("{e}")).expect("camera opens");
+        let frame = rx.recv_timeout(Duration::from_secs(10)).expect("a frame within 10s");
         eprintln!("first frame {}x{}", frame.width, frame.height);
         assert!(frame.width > 0 && frame.width <= 1280 && frame.height <= 720);
         assert_eq!(frame.bgra.len(), (frame.width * frame.height * 4) as usize);

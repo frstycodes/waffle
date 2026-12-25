@@ -137,12 +137,16 @@ impl Waffle {
             Tile::Ended(streamer) => return self.ended_tile(streamer, size, cx),
             Tile::Activity(app_id) => return self.activity_tile(app_id, (!big).then_some(w), cx),
         };
-        let user = state.user.clone().unwrap_or_else(|| User {
+        let mut user = state.user.clone().unwrap_or_else(|| User {
             id: state.user_id.clone(),
             name: self.user_name(&state.user_id, cx),
             avatar: discord::avatar_url(&state.user_id, None),
             ..Default::default()
         });
+        // In a DM or group call a friend goes by the nickname you gave them.
+        if let Some(nickname) = self.friend_nickname(&state.user_id).filter(|_| self.call.as_ref().is_some_and(|c| c.guild_id.is_none())) {
+            user.name = nickname.to_owned();
+        }
         let me = self.me.as_ref().is_some_and(|m| m.id == state.user_id);
         // Our own flags are local the moment we toggle them; the voice state catches up later.
         let own = me.then(|| discord::VoiceState { muted: self.muted || self.deafened, deafened: self.deafened, ..state.clone() });
@@ -181,7 +185,7 @@ impl Waffle {
         let loading = is_stream && live_frame.is_none() && (me || watching);
         let zoom = call.watched(&state.user_id).filter(|_| is_stream && live_frame.is_some()).map(|w| w.zoom.clone());
         // Focused, the picture keeps its whole frame (bars on the axis that doesn't fit); a card is cropped to fill.
-        let fit = if big { gpui_kit::ObjectFit::Contain } else { gpui_kit::ObjectFit::Cover };
+        let fit = if big && !(is_stream && self.prefs.fill_streams) { gpui_kit::ObjectFit::Contain } else { gpui_kit::ObjectFit::Cover };
         let connecting = me && !is_stream && Link::of(call.stage, call.stats.as_ref()) == Link::Connecting;
         let face: AnyElement = match (is_stream, camera) {
             // Playing, the picture letterboxes on black; the gradient only holds the place before it.
@@ -256,6 +260,7 @@ impl Waffle {
             .when(watchable, |d| d.child(ui::row().absolute().inset_0().justify_center().child(self.watch_cta(tile, w, cx))))
             .when(!matches!(size, TileSize::Focus { .. }), |d| d.children(self.tile_overlay(&overlay, cx)))
             .children((!is_stream).then(|| self.soundboard_tile_effect(&state.user_id, effect_area(size), cx)).flatten())
+            .children(self.stream_info(&state.user_id, me, group.clone()).filter(|_| w > COMPACT && is_stream && (me || watching)))
             .children(zoom.as_ref().filter(|_| w > COMPACT).map(|zoom| self.zoom_bar(&state.user_id, zoom, group.clone(), size, cx)))
             .cursor(zoom.as_ref().map_or(gpui_kit::CursorStyle::PointingHand, Self::zoom_cursor))
             .when(zoom.is_some(), |d| {
@@ -303,12 +308,12 @@ impl Waffle {
 
     // Mute on a stream we watch: its sound off, and back to where it was.
     pub(super) fn stream_mute_button(&self, streamer_id: &str, cx: &mut Context<Self>) -> ui::Button {
-        let volume = self.stream_volumes.get(streamer_id).copied().unwrap_or(1.);
+        let volume = self.stream_volume(streamer_id);
         let (glyph, tip) = if volume == 0. { (Glyph::VolumeOff, "Unmute") } else { (Glyph::VolumeHigh, "Mute") };
         let id = streamer_id.to_owned();
         bare_button(SharedString::from(format!("tile-mute-{streamer_id}")), glyph, tip).on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
-            this.set_stream_volume(&id, if volume == 0. { 1. } else { 0. }, cx);
+            this.toggle_stream_mute(&id, cx);
         }))
     }
 

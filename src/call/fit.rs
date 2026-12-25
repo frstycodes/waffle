@@ -9,6 +9,8 @@ const CHAT_DOCKS_FROM: f32 = 480.;
 pub(super) const CHAT_MAX_WIDTH: f32 = 640.;
 // The red button: wider and taller than the bar's other controls, so leaving is the easiest press to find.
 const LEAVE_WIDTH: f32 = 64.;
+// The caret beside it, while the channel has an event or a stage to end.
+const LEAVE_CARET: f32 = 24.;
 
 impl Waffle {
     // Whether the voice chat floats over the stage rather than taking its width.
@@ -58,8 +60,8 @@ impl Waffle {
                 .when(on, |b| b.on_click(cx.listener(|this, _, window, cx| this.open_soundboard(Some(soundboard::CALL_CONTROL), window, cx))))
         });
         let more = control("call-more", Glyph::More, "More Options", if self.menu.is_some() { Control::Open } else { Control::Rest }, true)
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, cx| this.open_call_more(e.position, cx)))
-            .on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| this.open_call_more(e.position, cx)));
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, cx| this.open_stage_menu(e.position, cx)))
+            .on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| this.open_stage_menu(e.position, cx)));
         let invite = (tray == Tray::Full).then(|| call.guild_id.clone().map(|guild| (guild, call.channel.id.clone()))).flatten().map(|(guild, channel)| {
             stage_icon_button("call-invite", Glyph::GroupPlus, "Invite to Voice", false, cx).on_click(cx.listener(move |this, _, window, cx| this.show_invite(guild.clone(), channel.clone(), window, cx)))
         });
@@ -68,6 +70,10 @@ impl Waffle {
             .on_click(cx.listener(move |this, _, window, cx| this.set_call_fullscreen(!fullscreen, window, cx)));
         // Discord's Pop Out, left of Full Screen: the stage in a window of its own; there, it brings it back.
         let popped = self.stage_ui.popout.is_some();
+        let on_top = self.stage_ui.popout_on_top;
+        let pin = popped.then(|| {
+            stage_icon_button("call-on-top", if on_top { Glyph::PinSlash } else { Glyph::Pin }, if on_top { "Remove From Top" } else { "Stay On Top" }, on_top, cx).on_click(cx.listener(|this, _, window, cx| this.toggle_popout_on_top(window, cx)))
+        });
         let pop = stage_icon_button("call-popout", Glyph::Open, if popped { "Pop In" } else { "Pop Out" }, false, cx).on_click(cx.listener(|this, _, _, cx| this.toggle_call_popout(cx)));
         // A focused stream's volume (or a focused person's) sits beside it, as Discord's.
         let me = self.me.as_ref().map(|m| m.id.clone());
@@ -99,13 +105,13 @@ impl Waffle {
             .when(tray != Tray::Minimal, |bar| bar.child(control_group().child(self.share_control(carets, cx)).child(activities).children(soundboard).child(more)))
             .child(self.leave_control(cx))
             .child(ui::row().absolute().left_0().top_0().h(px(CONTROLS_HEIGHT)).children(invite))
-            .child(ui::row().absolute().right_0().top_0().h(px(CONTROLS_HEIGHT)).gap_2().children(volume).child(pop).child(fullscreen))
+            .child(ui::row().absolute().right_0().top_0().h(px(CONTROLS_HEIGHT)).gap_2().children(volume).children(pin).child(pop).child(fullscreen))
     }
 
     // The one red button. Watching the stream shown big, it stops watching it rather than leaving, as
     // Discord's. One element across both, so a press that spans the switch still lands, and the glyph
     // cross-fades into the new action.
-    fn leave_control(&self, cx: &mut Context<Self>) -> ui::Pressable {
+    fn leave_control(&self, cx: &mut Context<Self>) -> ui::ButtonGroup {
         let call = self.call.as_ref().expect("in a call");
         let me = self.me.as_ref().map(|m| m.id.as_str());
         let watching = self.focused_stream().filter(|id| call.watched(id).is_some() && me != Some(id.as_str()));
@@ -118,8 +124,8 @@ impl Waffle {
             Animation::new(ui::DUR_POP).with_easing(|t| crate::motion::ease_out().sample(t)),
             |icon, t| icon.opacity(t).scale(0.25 + 0.75 * t),
         );
-        ui::pressable(div().id("call-leave"), 0.92)
-            .w(px(LEAVE_WIDTH))
+        let red = |id: &'static str, width: f32| ui::pressable(div().id(id), 0.92)
+            .w(px(width))
             .h(px(CONTROLS_HEIGHT))
             .flex_none()
             .squircle(RADIUS_MD)
@@ -131,7 +137,8 @@ impl Waffle {
             .bg(palette::danger())
             .text_color(gpui_kit::white())
             .cursor_pointer()
-            .hover(|s| s.bg(palette::danger_hover()))
+            .hover(|s| s.bg(palette::danger_hover()));
+        let leave = red("call-leave", LEAVE_WIDTH)
             .child(icon)
             .tooltip(move |window, cx| ui::Tooltip::new(tip).build(window, cx))
             .on_click(cx.listener(move |this, _, _, cx| match watching.clone() {
@@ -140,33 +147,26 @@ impl Waffle {
                     this.unwatch_stream(&id, cx);
                 }
                 None => this.press_red_button(cx),
+            }));
+        // With something of the channel's to end (its event, its stage), a caret holds that beside leaving.
+        let ends = call.guild_id.as_ref().is_some_and(|guild| self.end_live_entry(&call.channel, guild).is_some());
+        let leave = leave.when(ends, |b| {
+            b.on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                this.open_leave_menu(e.position, cx);
             }))
-    }
-
-    // More Options: what didn't earn a button of its own, then Disconnect, as Discord's.
-    fn open_call_more(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
-        cx.stop_propagation();
-        self.open_live_menu(
-            at,
-            move |this, _| {
-                let Some(call) = &this.call else { return Vec::new() };
-                let mut entries = Vec::new();
-                if let Some(guild) = call.guild_id.clone() {
-                    let id = call.channel.id.clone();
-                    let on = this.call_previews_enabled(&id);
-                    entries.push(item("Show New Message Previews", move |this, _, cx| this.toggle_call_previews(&id, cx)).checked(on).entry());
-                    let shown = !this.prefs.video_only_channels.contains(&call.channel.id);
-                    let channel = call.channel.id.clone();
-                    entries.push(item("Show Non-Video Participants", move |this, _, cx| this.update_prefs(cx, |p| crate::user_menu::toggle(&mut p.video_only_channels, &channel))).checked(shown).entry());
-                    let channel = call.channel.id.clone();
-                    entries.push(item("Invite to Voice", move |this, window, cx| this.show_invite(guild.clone(), channel.clone(), window, cx)).icon(Glyph::GroupPlus).entry());
-                    entries.push(Entry::Separator);
-                }
-                entries.push(item("Disconnect", |this, _, cx| this.leave_voice(cx)).danger().icon(Glyph::CallEnd).entry());
-                entries
-            },
-            cx,
-        );
+        });
+        let group = ui::ButtonGroup::new().outer(RADIUS_MD).item(leave);
+        match ends {
+            false => group,
+            true => group.item(red("call-leave-more", LEAVE_CARET).child(Icon::new(Glyph::ChevronUpBold).size(ui::ICON_XS)).tooltip(ui::Tooltip::text("More Options")).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.open_leave_menu(e.position, cx);
+                }),
+            )),
+        }
     }
 }
 

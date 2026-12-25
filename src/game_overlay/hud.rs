@@ -1,12 +1,10 @@
 // What the overlay draws while you play: the pinned roster and chat, bare over the game, and the toasts in
 // their corner. Nothing here takes the pointer; the window lets it through.
-use gpui_kit::{AnyElement, App, Context, IntoElement, ParentElement, SharedString, Styled, div, prelude::*, px, transparent_black};
+use gpui_kit::{AnyElement, App, Context, IntoElement, ParentElement, SharedString, Styled, Window, div, prelude::*, px, transparent_black};
 
-use super::{Corner, GameOverlay, Line, Member, RosterView, Toast, Voice};
+use super::{Corner, GameOverlay, Line, Member, OverlayPrefs, RosterView, Toast, Voice};
 use crate::{palette::stage, ui::prelude::*};
 
-// Past this many, whoever's talking comes first and the rest are counted in the last slot.
-const ROSTER_CAP: usize = 6;
 // A quiet member dims so the talkers stand out.
 const QUIET: f32 = 0.62;
 // The roster's sizes at 100%; the Voice roster size setting multiplies them.
@@ -20,12 +18,12 @@ const TOAST_WIDTH: f32 = 340.;
 const UNDER_TOOLBAR: f32 = 64.;
 
 impl GameOverlay {
-    pub(super) fn locked_layers(&self, cx: &App) -> Vec<AnyElement> {
+    pub(super) fn locked_layers(&self, window: &Window, cx: &App) -> Vec<AnyElement> {
         let prefs = &self.snap.prefs;
         let scale = prefs.voice_scale.clamp(super::VOICE_SCALE_MIN, super::VOICE_SCALE_MAX);
-        let roster = self.snap.voice.as_ref().filter(|_| prefs.pin_voice).map(|voice| roster(voice, prefs.roster, prefs.only_talking, scale, cx));
+        let roster = self.snap.voice.as_ref().filter(|_| prefs.pin_voice).map(|voice| roster(voice, prefs, scale, cx));
         let chat = (prefs.pin_chat && !self.snap.chat.is_empty()).then(|| pinned_chat(&self.snap.chat));
-        roster.into_iter().chain(chat).collect()
+        self.locked_video(window, cx).into_iter().chain(roster).chain(chat).collect()
     }
 
     pub(super) fn toasts_layer(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -50,16 +48,29 @@ impl GameOverlay {
             .into_any_element()
     }
 
-    fn toast(&self, toast: &Toast, cx: &App) -> AnyElement {
+    fn toast(&self, toast: &Toast, cx: &mut Context<Self>) -> AnyElement {
         match toast {
             Toast::Ready => {
                 let detail = match self.snap.keys.is_empty() {
-                    true => "Set a Toggle Overlay keybind to open it".to_owned(),
+                    true => "Set a Toggle Overlay Lock keybind to open it".to_owned(),
                     false => format!("Press {} to open the overlay", self.snap.keys),
                 };
                 ui::Sonner::toast("overlay-ready", Glyph::Game, palette::muted(cx), "Waffle is ready", Some(detail.into()), cx)
             }
+            Toast::SendFailed => ui::Sonner::toast("overlay-send-failed", Glyph::Warning, palette::danger_ink(cx), "Couldn't send your message", Some("It's back in the field to try again.".into()), cx),
             Toast::Message { id, author, line, .. } => ui::Sonner::toast(SharedString::from(format!("overlay-msg-{id}")), Glyph::ChatRound, palette::muted(cx), author.clone(), Some(line.clone()), cx),
+            Toast::Stream { id, name } => {
+                let detail = match (self.open, self.snap.keys.is_empty()) {
+                    (false, false) => Some(format!("Press {} to watch", self.snap.keys).into()),
+                    _ => None,
+                };
+                let streamer = id.clone();
+                let watch = ui::Button::new(SharedString::from(format!("overlay-watch-{id}"))).child("Watch Stream").on_click(cx.listener(move |this, _, _, cx| this.watch_from_toast(streamer.clone(), cx)));
+                ui::Sonner::toast_with(SharedString::from(format!("overlay-stream-{id}")), Glyph::Stream, palette::muted(cx), format!("{name} is live!"), detail, self.open.then(|| watch.into_any_element()), cx)
+            }
+            Toast::Playing { id, name, game } => ui::Sonner::toast(SharedString::from(format!("overlay-playing-{id}")), Glyph::Game, palette::muted(cx), format!("{name} is playing {game}"), None, cx),
+            Toast::GoLive(line) => ui::Sonner::toast("overlay-go-live", Glyph::Stream, palette::muted(cx), line.clone(), None, cx),
+            Toast::AlsoPlay(line) => ui::Sonner::toast("overlay-also-play", Glyph::Game, palette::muted(cx), line.clone(), None, cx),
         }
     }
 
@@ -84,8 +95,9 @@ impl GameOverlay {
 }
 
 // Who's in voice, top left: speakers ringed, quiet members dimmed, mute and deafen on the avatar's corner.
-fn roster(voice: &Voice, view: RosterView, only_talking: bool, scale: f32, cx: &App) -> AnyElement {
-    let (members, hidden) = shown(&voice.members, only_talking);
+fn roster(voice: &Voice, prefs: &OverlayPrefs, scale: f32, cx: &App) -> AnyElement {
+    let view = prefs.roster;
+    let (members, hidden) = shown(&voice.members, prefs.only_talking, usize::from(prefs.max_users));
     let more = (hidden > 0).then(|| ui::Badge::new(format!("+{hidden}")).variant(ui::BadgeVariant::Secondary).text_size(ui::TEXT_XS * scale));
     ui::col()
         .absolute()
@@ -99,16 +111,17 @@ fn roster(voice: &Voice, view: RosterView, only_talking: bool, scale: f32, cx: &
         .into_any_element()
 }
 
-// Join order while everyone fits; past the cap, or when only talkers show, talkers first (in join order).
-fn shown(members: &[Member], only_talking: bool) -> (Vec<&Member>, usize) {
-    let overflow = members.len() > ROSTER_CAP;
+// Join order while everyone fits; past `cap` (0 for none), or when only talkers show, talkers first (in join
+// order), and past it the last slot counts the rest.
+fn shown(members: &[Member], only_talking: bool, cap: usize) -> (Vec<&Member>, usize) {
+    let overflow = cap > 0 && members.len() > cap;
     let mut order: Vec<&Member> = members.iter().collect();
     if overflow || only_talking {
         order.sort_by_key(|m| !m.talking);
     }
     let keep = match (only_talking, overflow) {
         (true, _) => order.iter().filter(|m| m.talking).count(),
-        (false, true) => ROSTER_CAP - 1,
+        (false, true) => cap - 1,
         (false, false) => order.len(),
     };
     order.truncate(keep);
@@ -118,7 +131,12 @@ fn shown(members: &[Member], only_talking: bool) -> (Vec<&Member>, usize) {
 
 fn member_row(m: &Member, view: RosterView, scale: f32, cx: &App) -> AnyElement {
     let face = (view != RosterView::Names).then(|| face(m, ui::AVATAR_MD * scale, cx));
-    let name = (view != RosterView::Avatars).then(|| name(m, view == RosterView::Names, scale, cx));
+    let named = match view {
+        RosterView::Avatars => false,
+        RosterView::NamesTalking => m.talking,
+        RosterView::Both | RosterView::Names => true,
+    };
+    let name = named.then(|| name(m, view == RosterView::Names, scale, cx));
     ui::row().gap(px(FACE_GAP * scale)).max_w(px(NAME_MAX * scale)).when(!m.talking, |r| r.opacity(QUIET)).children(face).children(name).into_any_element()
 }
 
@@ -183,8 +201,8 @@ mod tests {
 
     #[test]
     fn everyone_in_join_order_while_they_fit() {
-        let members: Vec<Member> = (0..ROSTER_CAP).map(|i| member(&i.to_string(), i == 3)).collect();
-        let (shown, hidden) = shown(&members, false);
+        let members: Vec<Member> = (0..6).map(|i| member(&i.to_string(), i == 3)).collect();
+        let (shown, hidden) = shown(&members, false, 6);
         assert_eq!(shown.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["0", "1", "2", "3", "4", "5"]);
         assert_eq!(hidden, 0);
     }
@@ -192,15 +210,16 @@ mod tests {
     #[test]
     fn talkers_first_and_the_rest_counted_past_the_cap() {
         let members: Vec<Member> = (0..9).map(|i| member(&i.to_string(), i == 5 || i == 7)).collect();
-        let (shown, hidden) = shown(&members, false);
+        let (shown, hidden) = shown(&members, false, 6);
         assert_eq!(shown.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["5", "7", "0", "1", "2"]);
         assert_eq!(hidden, 4);
+        assert_eq!(super::shown(&members, false, 0).0.len(), 9, "no limit");
     }
 
     #[test]
     fn only_talkers_counts_everyone_else() {
         let members: Vec<Member> = (0..4).map(|i| member(&i.to_string(), i == 2)).collect();
-        let (shown, hidden) = shown(&members, true);
+        let (shown, hidden) = shown(&members, true, 6);
         assert_eq!(shown.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["2"]);
         assert_eq!(hidden, 3);
     }

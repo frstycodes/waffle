@@ -45,6 +45,19 @@ pub struct Record {
     // Your own share, stopped: it stays stopped across a restart until Share Again.
     #[serde(default)]
     pub stopped: bool,
+    // A download you cancelled: auto-download leaves it alone.
+    #[serde(default)]
+    pub declined: bool,
+    // Whose account fetched it; empty for records from before this was kept.
+    #[serde(default)]
+    pub account: String,
+}
+
+impl Record {
+    /// Whether it still says something once its encrypted copy goes: your own share, a saved file, a refusal.
+    pub fn outlives_copy(&self) -> bool {
+        self.role == Role::Sending || self.saved_to.is_some() || self.declined
+    }
 }
 
 pub fn dir() -> Option<PathBuf> {

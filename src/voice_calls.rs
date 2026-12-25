@@ -14,6 +14,20 @@ const GO_LIVE_NOTIFY_FROM: u32 = 31;
 const GO_LIVE_NOTIFY_UP_TO: u32 = 50;
 
 impl Waffle {
+    // Our camera turned itself off: its tile goes, and why is said once.
+    fn on_camera_failed(&mut self, cx: &mut Context<Self>) {
+        let me = self.my_id().to_owned();
+        let Some(call) = &mut self.call else { return };
+        call.camera_on = false;
+        if let Some(frame) = call.cameras.remove(&me) {
+            cx.drop_image(frame, None);
+        }
+        if let Some(why) = call.session.take_camera_failure() {
+            self.voice_failure(why, cx);
+        }
+        cx.notify(); // lint-allow(global-notify): the camera state shows in the nav dock, the stage tiles (main) and the PiP overlay
+    }
+
     pub(crate) fn set_talk_key(&mut self, down: bool) {
         if self.talk_key_down == down {
             return;
@@ -27,7 +41,35 @@ impl Waffle {
             }
         }
     }
-    // The call Waffle's own restart left (restart.rs), offered back under the notice bar. Once only: a
+    // Priority Speaker: others drop while you talk, for as long as the key is held, where the channel lets you.
+    pub(crate) fn speak_first(&mut self, held: bool) {
+        let Some(call) = &self.call else { return };
+        let may = call.guild_id.is_some() && self.can_in(&call.channel.id, crate::discord::perm::PRIORITY_SPEAKER);
+        call.session.set_priority(held && may);
+    }
+
+    // Keybinds that act on Waffle's window. They come without one, and its root is this view, so they run once
+    // this update ends.
+    pub(crate) fn on_window_hotkey(&mut self, action: crate::hotkeys::Action, cx: &mut Context<Self>) {
+        use crate::hotkeys::Action;
+        let (this, main) = (cx.weak_entity(), self.main_window);
+        cx.defer(move |cx| {
+            let run = |window: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
+                this.update(cx, |this, cx| match action {
+                    Action::OpenSoundboard | Action::HoldSoundboard if !this.soundboard_open() => {
+                        window.activate_window();
+                        this.open_soundboard(None, window, cx);
+                    }
+                    Action::NavigateBack => this.navigate(false, window, cx),
+                    Action::NavigateForward => this.navigate(true, window, cx),
+                    _ => {}
+                })
+            };
+            _ = main.update(cx, |_, window, cx| run(window, cx));
+        });
+    }
+
+    // The call left as Waffle closed (its own restart, a quit, a crash), offered back under the notice bar. Once only: a
     // channel gone or hidden is dropped.
     pub(crate) fn rejoin_after_restart(&mut self, cx: &mut Context<Self>) {
         let Some((guild_id, channel_id)) = self.prefs.rejoin_voice.take() else { return };
@@ -37,160 +79,6 @@ impl Waffle {
             self.voice_notice = Some(VoiceNotice { guild_id: Some(guild_id), channel, at: Instant::now(), why: NoticeWhy::Restarted });
             self.redraw_main(cx);
         }
-    }
-    pub(crate) fn join_voice(&mut self, channel: Channel, cx: &mut Context<Self>) {
-        let guild_id = self.guild_id.clone();
-        self.switch_call_asking(channel.clone(), cx, move |this, cx| this.join_voice_in(guild_id.clone(), channel.clone(), cx));
-    }
-    // The call's server, not the one on screen: a move can come while another server is open.
-    pub(crate) fn follow_voice_move(&mut self, channel_id: &str, cx: &mut Context<Self>) {
-        let guild_id = self.call.as_ref().and_then(|c| c.guild_id.clone());
-        let channel = self.guilds.iter().find(|g| Some(&g.id) == guild_id.as_ref()).and_then(|g| g.channels.iter().find(|c| c.id == channel_id)).cloned();
-        match channel {
-            Some(channel) => self.join_voice_in(guild_id, channel, cx),
-            // We can't show that channel, so we don't stay in it: Discord still has us there.
-            None => {
-                if let Some(client) = &self.client {
-                    client.voice.leave_voice(guild_id.as_deref(), self.muted, self.deafened);
-                }
-                self.leave_voice(cx);
-                self.voice_error = Some("Moved to a voice channel Waffle can't show".into());
-            }
-        }
-    }
-    pub(crate) fn join_voice_in(&mut self, guild_id: Option<String>, channel: Channel, cx: &mut Context<Self>) {
-        let (Some(client), Some(me)) = (self.client.clone(), self.me.clone()) else { return };
-        if self.call.as_ref().is_some_and(|c| c.channel.id == channel.id) {
-            return;
-        }
-        let switched = guild_id.is_some() && self.call.as_ref().is_some_and(|c| c.guild_id == guild_id);
-        if let Some(call) = &self.call {
-            call.session.supersede();
-        }
-        match switched {
-            true => _ = self.end_call(cx),
-            false => self.leave_voice(cx),
-        }
-        self.call_switched = switched;
-        self.voice_error = None;
-        self.voice_notice = None;
-        // Its playback is outside the call's echo cancellation (see `close_settings`). Before the
-        // join, so the call starts with the deafen state the test held.
-        self.stop_mic_test();
-        let (session, mut events) = voice::join(me.id, guild_id.clone(), channel.id.clone(), client.voice.clone(), self.prefs.voice_settings());
-        session.set_voice_bitrate(channel.props.bitrate);
-        for (user_id, volume) in &self.prefs.user_volumes {
-            session.set_user_volume(user_id, *volume);
-        }
-        for user_id in &self.prefs.local_mutes {
-            session.set_user_muted(user_id, true);
-        }
-        if self.muted || self.deafened {
-            session.set_flags(true, self.deafened);
-        }
-        let task = cx.spawn(async move |this, cx| {
-            while let Some(event) = events.next().await {
-                if this.update(cx, |this, cx| this.on_voice(event, cx)).is_err() {
-                    break;
-                }
-            }
-        });
-        // Ticks the "Voice Connected" timer once a second while in the call.
-        cx.spawn(async move |this, cx| {
-            // The clock shows whole seconds, so a tick that lands in the same second draws nothing.
-            let mut shown = None;
-            loop {
-                cx.background_executor().timer(Duration::from_secs(1)).await;
-                let in_call = this.update(cx, |this, cx| {
-                    let secs = this.call.as_ref().map(|call| call.joined.elapsed().as_secs());
-                    this.tend_call();
-                    if secs.is_some() && shown.replace(secs) != Some(secs) {
-                        this.redraw_main(cx);
-                    }
-                    this.call.is_some()
-                });
-                if !matches!(in_call, Ok(true)) {
-                    break;
-                }
-            }
-        })
-        // lint-allow(detached-task): the clock loop stops itself once the call is gone
-        .detach();
-        // Loaded now, so the chat button can count what arrives before the chat is first opened.
-        if guild_id.is_some() {
-            self.prefetch(&channel.id, cx);
-        }
-        self.call = Some(Call { session, guild_id, channel, connected: false, stage: voice::Stage::AwaitingEndpoint, stats: None, level: (SILENCE_DB, false), speaking: HashSet::new(), last_spoke: HashMap::new(), cameras: HashMap::new(), camera_on: false, watching: Vec::new(), focus: None, ended: Vec::new(), sharing: None, share_face: None, share_source: None, live_since: None, self_view: None, issues: HashSet::new(), joined: Instant::now(), _events: task });
-        // lint-allow(global-notify): joining changes the dock, the rail and the participant list as well as the main column
-        cx.notify();
-    }
-    // Another client of ours joined voice in `guild_id` (None for a DM call). The voice server can drop
-    // this one (4006) before that client's voice state reaches us, so a call in the same server that
-    // ended moments ago is explained after the fact. One in another server is a call of its own.
-    pub(crate) fn taken_elsewhere(&mut self, guild_id: Option<&str>) {
-        if self.call.is_some() {
-            return;
-        }
-        let Some(last) = self.last_call.take_if(|c| c.at.elapsed() < TAKEN_ELSEWHERE_WINDOW && c.guild_id.as_deref() == guild_id) else { return };
-        self.voice_error = None;
-        self.voice_notice = Some(last);
-    }
-    pub(crate) fn reconnect_voice(&mut self, cx: &mut Context<Self>) {
-        let Some(notice) = self.voice_notice.take() else { return };
-        self.join_voice_in(notice.guild_id, notice.channel, cx);
-    }
-    pub(crate) fn ring_out(&mut self, channel: String, cx: &mut Context<Self>) {
-        sounds::ring(sounds::Cue::CallCalling);
-        self.ringing_out = Some(channel.clone());
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(60)).await;
-            this.update(cx, |this, _| {
-                if this.ringing_out.as_ref() == Some(&channel) {
-                    this.stop_ringing_out();
-                }
-            })
-            .ok();
-        })
-        // lint-allow(detached-task): one 60 second timer, then it ends
-        .detach();
-    }
-    pub(crate) fn stop_ringing_out(&mut self) {
-        if self.ringing_out.take().is_some() {
-            sounds::stop_ring();
-        }
-    }
-    pub(crate) fn leave_voice(&mut self, cx: &mut Context<Self>) {
-        let stage = self.call.as_ref().is_some_and(|c| c.channel.raw_type == 13);
-        if self.end_call(cx) && !stage {
-            sounds::play(sounds::Cue::Disconnect);
-        }
-    }
-    // Ends the call without a sound; whether there was one.
-    pub(crate) fn end_call(&mut self, cx: &mut Context<Self>) -> bool {
-        self.call_fullscreen = false;
-        self.close_call_popout(cx);
-        self.close_feed_popouts(cx);
-        self.camera_on_connect = false;
-        self.stop_ringing_out();
-        let Some(call) = self.call.take() else { return false };
-        // Left while looking at it: the channel shows its join screen, as Discord's.
-        if self.call_view && call.guild_id.is_some() && call.channel.raw_type != 13 {
-            self.stage_ui.join = Some(call.channel.clone());
-        }
-        self.end_activities(cx);
-        self.soundboard.leave_call();
-        self.call_focus = None;
-        self.call_chat = false;
-        self.call_previews = Default::default();
-        self.call_unread_at = None;
-        if call.guild_id.is_none() {
-            let name = self.dms.iter().find(|d| d.id == call.channel.id).map_or_else(|| call.channel.name.clone(), |d| d.name.clone());
-            self.show_call_ended(name, call.joined.elapsed().as_secs(), cx);
-        }
-        release_frames(call, cx);
-        // lint-allow(global-notify): ending the call changes the dock, the rail and the participant list as well as the main column
-        cx.notify();
-        true
     }
     pub(crate) fn on_voice(&mut self, event: voice::VoiceEvent, cx: &mut Context<Self>) {
         // The mic level arrives ~25 times a second in a call, so focus and Disable Video reach the SFU
@@ -208,6 +96,9 @@ impl Waffle {
         };
         if let voice::VoiceEvent::Speaking { user_id, speaking } = &event {
             self.activity_speaking(user_id, *speaking, cx);
+            if *speaking && user_id == self.my_id() {
+                self.heard_you(cx);
+            }
         }
         let mut lapsed: Option<String> = None;
         let mut ready_checks: Vec<String> = Vec::new();
@@ -218,8 +109,9 @@ impl Waffle {
                     let channel = self.ring_on_connect.take().unwrap_or_default();
                     self.ring_dm(channel, cx);
                 }
-                start_watch = self.watch_on_connect.take();
                 let me = self.me.as_ref().map(|m| m.id.clone());
+                // Asked for before a join that went elsewhere: only someone live here is watched.
+                start_watch = self.watch_on_connect.take().filter(|id| self.participants().iter().any(|p| &p.user_id == id && p.streaming));
                 for live in self.participants().into_iter().filter(|p| p.streaming && Some(&p.user_id) != me.as_ref()) {
                     self.auto_watch(live.user_id, cx);
                 }
@@ -235,6 +127,9 @@ impl Waffle {
                 self.play_entrance_sound(cx);
                 if std::mem::take(&mut self.camera_on_connect) {
                     self.toggle_camera(cx);
+                }
+                if std::mem::take(&mut self.stage_ui.share_on_connect) {
+                    self.open_game_share_picker(cx);
                 }
             }
             voice::VoiceEvent::Stage(stage) => {
@@ -258,6 +153,7 @@ impl Waffle {
                 if gate_changed && gate_open {
                     self.heard_while_muted(cx);
                 }
+                self.tend_spotify_pause(gate_open, cx);
                 if !gate_changed && !self.settings_open() {
                     return;
                 }
@@ -299,6 +195,10 @@ impl Waffle {
                 let Some(frame) = call.session.take_frame(&user_id, voice::VideoSource::GoLive) else { return };
                 let mine = self.me.as_ref().is_some_and(|m| m.id == user_id);
                 let watching_self = call.watched(&user_id).is_some();
+                let resting = self.prefs.pause_unfocused_preview && !self.window_active;
+                if mine && (resting && call.self_view.is_some()) {
+                    return;
+                }
                 if mine && self.prefs.hidden_self_streams.contains(&call.channel.id) {
                     if let Some((old, _)) = call.self_view.take() {
                         cx.drop_image(old, None);
@@ -343,6 +243,9 @@ impl Waffle {
                     true => call.issues.insert((user_id, code)),
                     false => call.issues.remove(&(user_id, code)),
                 };
+                if active && code == voice::issues::CAMERA_FAILED {
+                    return self.on_camera_failed(cx);
+                }
             }
             voice::VoiceEvent::StreamCreated { user_id } if self.me.as_ref().is_some_and(|m| m.id == user_id) => return self.notify_go_live(cx),
             voice::VoiceEvent::StreamCreated { user_id } => {
@@ -370,7 +273,7 @@ impl Waffle {
                     if call.sharing.as_ref().is_some_and(voice::GoLive::ended) {
                         self.end_share(cx);
                         if capture_failed {
-                            self.voice_error = Some(format!("Your system stopped the screen capture. Error code: {}", voice::issues::SCREENSHARE_OS_ERROR).into());
+                            self.voice_failure(format!("Your system stopped the screen capture. Error code: {}", voice::issues::SCREENSHARE_OS_ERROR), cx);
                         }
                     }
                     return;
@@ -381,26 +284,7 @@ impl Waffle {
                 return self.on_watch_ended(user_id, reason, cx);
             }
             voice::VoiceEvent::Moved(channel_id) => return self.follow_voice_move(&channel_id, cx),
-            voice::VoiceEvent::Disconnected(reason) => {
-                let stage = self.call.as_ref().is_some_and(|c| c.channel.raw_type == 13);
-                if let Some(call) = self.call.take() {
-                    self.last_call = Some(VoiceNotice { guild_id: call.guild_id.clone(), channel: call.channel.clone(), at: Instant::now(), why: NoticeWhy::Elsewhere });
-                    release_frames(call, cx);
-                }
-                self.call_focus = None;
-                self.stop_ringing_out();
-                if !stage {
-                    sounds::play(sounds::Cue::Disconnect);
-                }
-                match reason.as_str() {
-                    "Left" => {}
-                    voice::ANOTHER_LOCATION => {
-                        let guild_id = self.last_call.as_ref().and_then(|c| c.guild_id.clone());
-                        self.taken_elsewhere(guild_id.as_deref());
-                    }
-                    _ => self.voice_error = Some(reason.into()),
-                }
-            }
+            voice::VoiceEvent::Disconnected(reason) => return self.on_call_dropped(reason, cx),
         }
         if let Some(streamer) = start_watch {
             self.watch_stream(streamer, cx);
@@ -427,12 +311,20 @@ impl Waffle {
     }
     // Once a second in a call: follows the channel's bitrate, and keeps the display on while there is video
     // to look at (Discord's rule: anyone's camera, or a stream we send or watch).
-    fn tend_call(&self) {
+    pub(crate) fn tend_call(&mut self, cx: &mut Context<Self>) {
+        self.tend_talk_permission(cx);
+        self.tend_stage_music();
+        self.tend_lone_call(cx);
+        self.tend_devices(cx);
+        self.tend_mic_switch(cx);
+        self.tend_cameras(cx);
         let Some(call) = &self.call else { return };
         if let Some(channel) = self.live_call_channel() {
             call.session.set_voice_bitrate(channel.props.bitrate);
         }
         self.sync_unseen_streams();
+        self.drop_ended_feeds(cx);
+        let Some(call) = &self.call else { return };
         call.session.keep_display_awake(call.camera_on || !call.cameras.is_empty() || !call.watching.is_empty() || call.sharing.is_some());
     }
     // Our Go Live's key, as Discord builds it.
@@ -518,9 +410,13 @@ impl Waffle {
         }
         call.session.set_video_wants(voice::VideoWants { cameras: on.len(), focused, disabled });
     }
+    // Whether someone's camera should be showing: in the call, on, and not turned off for us (Disable Video).
+    fn camera_wanted(&self, user_id: &str) -> bool {
+        !self.prefs.hidden_video.iter().any(|id| id == user_id) && self.participants().iter().any(|p| p.camera && p.user_id == user_id)
+    }
     // Whether a window of its own shows a tile: the popped-out stage, or that picture popped out alone.
     fn popped_out(&self, tile: &str) -> bool {
-        self.stage_ui.popout.is_some() || self.stage_ui.feed_popouts.iter().any(|(key, _)| key == tile)
+        self.stage_ui.popout.is_some() || self.stage_ui.feed_popouts.iter().any(|(key, _)| key == tile) || self.games.overlay_video.as_deref() == Some(tile)
     }
     // While the window is hidden, streams with no popped-out window are decoded but not drawn. One still waiting
     // for its first picture isn't among them: that picture is what says it works.
@@ -547,7 +443,7 @@ impl Waffle {
             false => match call.session.watch_stream(&streamer_id) {
                 Ok(watch) => Some(watch),
                 Err(error) => {
-                    self.voice_error = Some(error.into());
+                    self.voice_failure(error, cx);
                     // lint-allow(global-notify): the watch error shows in the dock and on the call tiles, outside the main column
                     return cx.notify();
                 }
@@ -639,10 +535,11 @@ impl Waffle {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(voice::issues::READY_TIMEOUT).await;
             this.update(cx, |this, cx| {
+                let wanted = key.strip_prefix("camera:").is_some_and(|id| this.camera_wanted(id));
                 let Some(call) = &mut this.call else { return };
                 let pictured = match key.split_once(':') {
                     Some(("stream", id)) => call.watched(id).is_none_or(|w| !w.arrivals.is_empty() || w.state != WatchState::Active),
-                    Some((_, id)) => call.cameras.contains_key(id),
+                    Some((_, id)) => call.cameras.contains_key(id) || !wanted,
                     None => true,
                 };
                 if !pictured {
@@ -665,6 +562,7 @@ impl Waffle {
                 let live = this.participants().iter().any(|s| s.user_id == streamer_id && s.streaming);
                 let ended = this.call.as_ref().is_some_and(|c| c.ended.contains(&streamer_id));
                 if !live && !ended && this.call.as_ref().is_some_and(|c| c.watched(&streamer_id).is_some()) {
+                    sounds::play(sounds::Cue::StreamEnded);
                     this.unwatch_stream(&streamer_id, cx);
                 }
             })
@@ -759,7 +657,7 @@ impl Waffle {
         cx.notify();
     }
     pub(crate) fn stream_options(&self) -> voice::GoLiveOptions {
-        voice::GoLiveOptions { resolution: self.prefs.stream_resolution, fps: self.prefs.stream_fps, audio: self.prefs.stream_audio }
+        voice::GoLiveOptions { resolution: self.prefs.stream_resolution, fps: self.prefs.stream_fps, audio: self.prefs.stream_audio, detail: self.prefs.stream_detail }
     }
     // Starts our Go Live of `source` with the current quality prefs.
     fn go_live(&mut self, source: voice::ShareSource, cx: &mut Context<Self>) -> bool {
@@ -775,7 +673,7 @@ impl Waffle {
                 true
             }
             Err(error) => {
-                self.voice_error = Some(error.into());
+                self.voice_failure(error, cx);
                 false
             }
         }

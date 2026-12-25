@@ -13,7 +13,7 @@ const FADE_FOOT_COMPACT: f32 = 40.;
 const FADE_HEAD: f32 = 44.;
 const FADE_INK: f32 = 0.65;
 const FADE_HOLD: f32 = 0.5;
-// From this width the name line also names the app being shared, and our stream its quality.
+// From this width the name line also names the app being shared, and a stream its quality.
 const LABELLED_FROM: f32 = 320.;
 // Our stream's quality chip, on the overlay black.
 const QUALITY_FILL: f32 = 0.56;
@@ -81,13 +81,15 @@ impl Waffle {
         let server = |glyph| ui::row().size_5().flex_none().justify_center().rounded_full().bg(palette::danger()).child(Icon::new(glyph).size(ui::ICON_XS).text_color(gpui_kit::white()));
         let own = |glyph| ui::row().flex_none().child(Icon::new(glyph).size(size).text_color(stage::muted_ink()));
         let mark = o.marks.iter().filter_map(|m| match m {
-            VoiceMark::ServerMuted => Some(server(Glyph::MicOff)),
-            VoiceMark::ServerDeafened => Some(server(Glyph::HeadphonesOff)),
-            VoiceMark::Muted => Some(own(Glyph::MicOff)),
-            VoiceMark::Deafened => Some(own(Glyph::HeadphonesOff)),
-            VoiceMark::Camera | VoiceMark::Live => None,
+            VoiceMark::ServerMuted => Some(m.with_tip(&o.user_id, server(Glyph::MicOff))),
+            VoiceMark::ServerDeafened => Some(m.with_tip(&o.user_id, server(Glyph::HeadphonesOff))),
+            VoiceMark::Muted => Some(m.with_tip(&o.user_id, own(Glyph::MicOff))),
+            VoiceMark::Deafened => Some(m.with_tip(&o.user_id, own(Glyph::HeadphonesOff))),
+            VoiceMark::MutedForMe | VoiceMark::Camera | VoiceMark::Live => None,
         }).collect::<Vec<_>>();
-        let local = o.local_muted.then(|| Icon::new(Glyph::VolumeOff).size(size).text_color(stage::muted_ink()));
+        let local = o.local_muted.then(|| {
+            ui::row().id(SharedString::from(format!("mark-local-{}", o.user_id))).flex_none().child(Icon::new(Glyph::VolumeOff).size(size).text_color(stage::muted_ink())).tooltip(|window, cx| ui::Tooltip::new("Muted for me").build(window, cx))
+        });
         let issue = (!o.issues.is_empty()).then(|| issue_mark(SharedString::from(format!("issues-{}-{}", o.user_id, o.is_stream)), o.issues.clone(), size));
         if mark.is_empty() && local.is_none() && issue.is_none() {
             return None;
@@ -96,7 +98,7 @@ impl Waffle {
         Some(marks)
     }
 
-    // LIVE, the name (with "(you)", or "Your stream"), the app they're sharing, Mod, and our stream's quality.
+    // LIVE, the name (with "(you)", or "Your stream"), the app they're sharing, Mod, and a stream's quality.
     fn name_line(&self, o: &Overlay) -> Div {
         let roomy = o.w >= LABELLED_FROM;
         let name = match (o.is_stream && o.me, o.connecting, &o.app) {
@@ -106,7 +108,7 @@ impl Waffle {
             _ => o.name.clone(),
         };
         let you = o.me && !o.is_stream && !o.connecting;
-        let quality = (o.is_stream && o.me && roomy).then(|| ui::Badge::new(quality_label(self.prefs.stream_resolution, self.prefs.stream_fps)).colors(gpui_kit::black().opacity(QUALITY_FILL), stage::text()));
+        let quality = roomy.then(|| self.stream_quality(o)).flatten().map(|quality| ui::Badge::new(quality).colors(gpui_kit::black().opacity(QUALITY_FILL), stage::text()));
         let moderator = o.moderator.then(|| ui::Badge::new("Mod").icon(Glyph::Shield).colors(palette::accent().opacity(0.2), palette::accent()));
         ui::row()
             .min_w_0()
@@ -119,6 +121,15 @@ impl Waffle {
             .when(you, |d| d.child(div().flex_none().text_color(stage::text()).child("(you)")))
             .children(moderator)
             .children(quality)
+    }
+
+    // Our stream's chosen quality, or what someone else's is coming in at.
+    fn stream_quality(&self, o: &Overlay) -> Option<String> {
+        match (o.is_stream, o.me) {
+            (false, _) => None,
+            (true, true) => Some(quality_label(self.prefs.stream_resolution, self.prefs.stream_fps)),
+            (true, false) => self.call.as_ref()?.watched(&o.user_id).and_then(super::header::arriving_quality),
+        }
     }
 
     // Bottom right on hover: the tile's one action (Mute on a stream we watch, Turn Off Camera on ours, Hide

@@ -1,13 +1,12 @@
 // The overlay open: the game dimmed, the toolbar at the top, and the voice and chat widgets as the app's own
 // surfaces. Drag a widget's header to move it, its corner to resize it; where you leave it is kept.
 use gpui_kit::{
-    AnyElement, App, Context, Div, Focusable, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, SharedString,
+    AnyElement, App, Context, Div, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window,
-    component::{input::Input},
     div, prelude::*, px,
 };
 
-use super::{Drag, GameOverlay, Line, Widget};
+use super::{Drag, GameOverlay, Widget};
 use crate::ui::prelude::*;
 
 // How much the game dims while the overlay is open.
@@ -15,6 +14,8 @@ const DIM: f32 = 0.32;
 const VOICE_WIDTH: f32 = 260.;
 const CHAT_WIDTH: f32 = 340.;
 const CHAT_HEIGHT: f32 = 320.;
+const VIDEO_WIDTH: f32 = 400.;
+const VIDEO_HEIGHT: f32 = 280.;
 // Room the toolbar takes at the top, and the widgets' inset from the window's edges.
 const TOOLBAR_ROOM: f32 = 64.;
 const EDGE: f32 = 16.;
@@ -35,7 +36,8 @@ impl GameOverlay {
             .into_any_element();
         let voice = self.show_voice.then(|| self.voice_widget(window, cx));
         let chat = self.show_chat.then(|| self.chat_widget(window, cx));
-        [backdrop].into_iter().chain(voice).chain(chat).chain([self.toolbar(cx)]).collect()
+        let video = self.show_video.then(|| self.video_widget(window, cx));
+        [backdrop].into_iter().chain(voice).chain(chat).chain(video).chain([self.toolbar(cx)]).chain(self.widget_menu(cx)).collect()
     }
 
     fn toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -60,6 +62,17 @@ impl GameOverlay {
                 this.show_chat = !this.show_chat;
                 cx.notify();
             }));
+        let video = ui::Button::new("overlay-video")
+            .variant(ui::ButtonVariant::Ghost)
+            .size(ui::ButtonSize::IconSm)
+            .icon(Glyph::Video)
+            .toggled(self.show_video)
+            .tooltip_text("Video")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.show_video = !this.show_video;
+                this.publish_video(cx);
+                cx.notify();
+            }));
         let settings = ui::Button::new("overlay-settings")
             .variant(ui::ButtonVariant::Ghost)
             .size(ui::ButtonSize::IconSm)
@@ -81,6 +94,7 @@ impl GameOverlay {
             .child(ui::Separator::new().orientation(ui::Orientation::Vertical))
             .child(voice)
             .child(chat)
+            .child(video)
             .child(settings)
             .child(ui::Separator::new().orientation(ui::Orientation::Vertical))
             .children(keys)
@@ -114,21 +128,21 @@ impl GameOverlay {
         });
         let list = ui::col().id("overlay-voice-list").p_1p5().gap_0p5().children(rows);
         let body = ui::ScrollArea::new(list, &self.voice_scroll).into_any_element();
-        let (muted, deafened) = (voice.muted, voice.deafened);
+        let (muted, deafened) = (voice.muted || voice.mic_held.is_some(), voice.deafened || voice.ears_held.is_some());
         let mute = ui::Button::new("overlay-mute")
             .variant(ui::ButtonVariant::Ghost)
             .size(ui::ButtonSize::IconSm)
             .icon(if muted { Glyph::MicOff } else { Glyph::Mic })
             .toggled(muted)
-            .tooltip_text(if muted { "Unmute" } else { "Mute" })
-            .on_click(cx.listener(|this, _, _, cx| this.with_waffle(cx, |w, cx| w.toggle_mute(cx))));
+            .tooltip_text(voice.mic_held.unwrap_or(if muted { "Unmute" } else { "Mute" }))
+            .on_click(cx.listener(|this, _, _, cx| this.with_waffle(cx, |w, cx| w.press_mic(cx))));
         let deafen = ui::Button::new("overlay-deafen")
             .variant(ui::ButtonVariant::Ghost)
             .size(ui::ButtonSize::IconSm)
             .icon(if deafened { Glyph::HeadphonesOff } else { Glyph::Headphones })
             .toggled(deafened)
-            .tooltip_text(if deafened { "Undeafen" } else { "Deafen" })
-            .on_click(cx.listener(|this, _, _, cx| this.with_waffle(cx, |w, cx| w.toggle_deafen(cx))));
+            .tooltip_text(voice.ears_held.unwrap_or(if deafened { "Undeafen" } else { "Deafen" }))
+            .on_click(cx.listener(|this, _, _, cx| this.with_waffle(cx, |w, cx| w.press_ears(cx))));
         let leave = ui::Button::new("overlay-leave")
             .variant(ui::ButtonVariant::Ghost)
             .size(ui::ButtonSize::IconSm)
@@ -140,27 +154,7 @@ impl GameOverlay {
         self.widget(Widget::Voice, header, body, Some(footer), window, cx)
     }
 
-    fn chat_widget(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let Some(voice) = self.snap.voice.as_ref() else {
-            let header = header_text("Text chat", None, cx);
-            let body = ui::col().p_4().text_color(palette::muted(cx)).child("Join a voice channel to chat in it.").into_any_element();
-            return self.widget(Widget::Chat, header.into_any_element(), body, None, window, cx);
-        };
-        let header = header_text(format!("#{}", voice.channel), voice.place.clone(), cx);
-        let header = ui::row().flex_1().min_w_0().gap_1().child(header).child(self.pin(Widget::Chat, self.snap.prefs.pin_chat, cx)).into_any_element();
-        // GAP: no scrollback; the newest lines sit at the foot and older ones clip off the top.
-        let body = match self.snap.chat.is_empty() {
-            true => ui::col().p_4().text_color(palette::muted(cx)).child("Messages in this call's chat show up here.").into_any_element(),
-            // lint-allow(unvirtualized-list): the call chat's last lines, CHAT_LINES (30) at most
-            false => ui::col().size_full().justify_end().overflow_hidden().p_1p5().gap_0p5().children(self.snap.chat.iter().map(|l| chat_line(l, cx))).into_any_element(),
-        };
-        let focus = self.input.read(cx).focus_handle(cx);
-        let field = ui::Input::new("overlay-chat-field", Input::new(&self.input).appearance(false), &focus);
-        let footer = div().w_full().child(field).into_any_element();
-        self.widget(Widget::Chat, header, body, Some(footer), window, cx)
-    }
-
-    fn pin(&self, widget: Widget, pinned: bool, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn pin(&self, widget: Widget, pinned: bool, cx: &mut Context<Self>) -> AnyElement {
         ui::Button::new(SharedString::from(format!("overlay-pin-{widget:?}")))
             .variant(ui::ButtonVariant::Ghost)
             .size(ui::ButtonSize::IconSm)
@@ -172,6 +166,7 @@ impl GameOverlay {
                     w.update_prefs(cx, |p| match widget {
                         Widget::Voice => p.game_overlay.pin_voice = !pinned,
                         Widget::Chat => p.game_overlay.pin_chat = !pinned,
+                        Widget::Video => p.game_overlay.pin_video = !pinned,
                     })
                 })
             }))
@@ -179,7 +174,7 @@ impl GameOverlay {
     }
 
     // A widget's card at its rect: the header drags it, the corner grip resizes it.
-    fn widget(&self, widget: Widget, header: AnyElement, body: AnyElement, footer: Option<AnyElement>, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn widget(&self, widget: Widget, header: AnyElement, body: AnyElement, footer: Option<AnyElement>, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let [x, y, w, h] = self.rect(widget, window);
         let head = ui::row()
             .id(SharedString::from(format!("overlay-head-{widget:?}")))
@@ -210,6 +205,7 @@ impl GameOverlay {
             .flex()
             .flex_col()
             .overflow_hidden()
+            .when(widget == Widget::Voice, |d| d.on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| this.open_widget_menu(e, cx))))
             .child(head)
             .child(div().flex_1().min_h_0().child(body))
             .children(footer.map(|f| ui::row().p_1p5().child(f)))
@@ -219,7 +215,7 @@ impl GameOverlay {
 
     // Where a widget sits: while dragged, the live rect; then where you left it; else its default corner.
     // A height of 0 sizes it to its content.
-    fn rect(&self, widget: Widget, window: &Window) -> [f32; 4] {
+    pub(super) fn rect(&self, widget: Widget, window: &Window) -> [f32; 4] {
         if let Some((_, rect)) = self.live.filter(|(w, _)| *w == widget) {
             return rect;
         }
@@ -228,10 +224,12 @@ impl GameOverlay {
         let stored = match widget {
             Widget::Voice => self.snap.prefs.voice_at,
             Widget::Chat => self.snap.prefs.chat_at,
+            Widget::Video => self.snap.prefs.video_at,
         };
         let rect = stored.unwrap_or(match widget {
             Widget::Voice => [EDGE, TOOLBAR_ROOM, VOICE_WIDTH, 0.],
             Widget::Chat => [vw - CHAT_WIDTH - EDGE, vh - CHAT_HEIGHT - EDGE, CHAT_WIDTH, CHAT_HEIGHT],
+            Widget::Video => [vw - VIDEO_WIDTH - EDGE, TOOLBAR_ROOM, VIDEO_WIDTH, VIDEO_HEIGHT],
         });
         clamp(rect, vw, vh)
     }
@@ -270,6 +268,7 @@ impl GameOverlay {
             w.update_prefs(cx, |p| match widget {
                 Widget::Voice => p.game_overlay.voice_at = Some(rect),
                 Widget::Chat => p.game_overlay.chat_at = Some(rect),
+                Widget::Video => p.game_overlay.video_at = Some(rect),
             })
         });
     }
@@ -283,23 +282,12 @@ fn clamp([x, y, w, h]: [f32; 4], vw: f32, vh: f32) -> [f32; 4] {
     [x, y, w, h]
 }
 
-fn header_text(title: impl Into<SharedString>, detail: Option<SharedString>, cx: &App) -> Div {
+pub(super) fn header_text(title: impl Into<SharedString>, detail: Option<SharedString>, cx: &App) -> Div {
     ui::col()
         .flex_1()
         .min_w_0()
         .child(ui::line(title.into()).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(palette::strong(cx)))
         .children(detail.map(|d| ui::line(d).text_size(ui::TEXT_XS).text_color(palette::muted(cx))))
-}
-
-fn chat_line(line: &Line, cx: &App) -> AnyElement {
-    ui::row()
-        .items_start()
-        .gap_2()
-        .px_2()
-        .py_1()
-        .child(ui::Avatar::new(line.avatar.clone(), ui::AVATAR_MD).flex_none())
-        .child(ui::col().flex_1().min_w_0().child(ui::line(line.author.clone()).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(palette::strong(cx))).child(div().text_color(palette::text(cx)).child(line.text.clone())))
-        .into_any_element()
 }
 
 #[cfg(test)]

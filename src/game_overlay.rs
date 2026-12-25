@@ -5,15 +5,21 @@
 //
 // It shares the GPU with a game running flat out, so it draws as rarely as it can: its view keeps a snapshot
 // of what it shows and redraws only when that snapshot changes, never on the app's own redraws.
+mod chat;
 mod hud;
 mod native;
+pub mod notices;
+mod place;
+mod text;
+mod video;
+mod widget_menu;
 mod widgets;
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use gpui_kit::{
     AnyElement, App, AppContext, Bounds, Context, Entity, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, Point, Render, SharedString, Styled, Subscription,
-    ScrollHandle, Task, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
+    ListState, ScrollHandle, Task, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
     component::input::{InputEvent, InputState},
     div, image_cache,
 };
@@ -25,11 +31,11 @@ use crate::{Waffle, images::Images};
 const TOAST_FOR: Duration = Duration::from_secs(5);
 // At most this many toasts stack in the corner; older ones leave first.
 const MAX_TOASTS: usize = 3;
-// How often, on Windows, the overlay checks it's still on top and that the game isn't in exclusive full screen.
+// How often the overlay checks it still covers the game, is on top, and that the game isn't in exclusive full screen.
 const TOP_CHECK_EVERY: Duration = Duration::from_secs(2);
-// Lines of chat a pinned chat keeps over the game, and the open chat widget shows.
+// Lines of chat a pinned chat keeps over the game, and how many are read for it while the overlay is locked.
 const PINNED_LINES: usize = 3;
-const CHAT_LINES: usize = 30;
+const LOCKED_LINES: usize = 10;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -37,24 +43,37 @@ pub struct OverlayPrefs {
     pub enabled: bool,
     // Discord's "Show text chat notifications": messages that would notify you also toast over the game.
     pub chat_toasts: bool,
+    pub stream_toasts: bool,
+    pub playing_toasts: bool,
+    // The same for other games you've played, while the one above is on.
+    pub other_games_toasts: bool,
+    // As the overlay opens: that the game can be streamed, and who else plays it.
+    pub go_live_toasts: bool,
+    pub activity_toasts: bool,
+    // The toast that says the overlay is on, each time it opens.
+    pub welcome: bool,
     pub corner: Corner,
     pub roster: RosterView,
     // Only who's talking shows while playing; everyone else is counted.
     pub only_talking: bool,
     // How big the pinned roster draws, VOICE_SCALE_MIN to VOICE_SCALE_MAX; the rest of the overlay keeps its size.
     pub voice_scale: f32,
+    // How many people the roster lists, talkers first past it; 0 lists everyone.
+    pub max_users: u8,
     pub pin_voice: bool,
     pub pin_chat: bool,
+    pub pin_video: bool,
     // Games the overlay stays off for, by application id (or path, for an added program).
     pub off: Vec<String>,
     // Where you left each widget, [x, y, width, height] in the overlay's pixels; None until moved.
     pub voice_at: Option<[f32; 4]>,
     pub chat_at: Option<[f32; 4]>,
+    pub video_at: Option<[f32; 4]>,
 }
 
 impl Default for OverlayPrefs {
     fn default() -> Self {
-        Self { enabled: true, chat_toasts: true, corner: Corner::TopRight, roster: RosterView::Both, only_talking: false, voice_scale: 1., pin_voice: true, pin_chat: false, off: Vec::new(), voice_at: None, chat_at: None }
+        Self { enabled: true, chat_toasts: true, stream_toasts: true, playing_toasts: true, other_games_toasts: true, go_live_toasts: true, activity_toasts: true, welcome: true, corner: Corner::TopRight, roster: RosterView::Both, only_talking: false, voice_scale: 1., max_users: 8, pin_voice: true, pin_chat: false, pin_video: false, off: Vec::new(), voice_at: None, chat_at: None, video_at: None }
     }
 }
 
@@ -80,10 +99,12 @@ pub enum RosterView {
     Both,
     Avatars,
     Names,
+    // Everyone's avatar, and the name of whoever's talking.
+    NamesTalking,
 }
 
 impl RosterView {
-    pub const ALL: [RosterView; 3] = [RosterView::Both, RosterView::Avatars, RosterView::Names];
+    pub const ALL: [RosterView; 4] = [RosterView::Both, RosterView::Avatars, RosterView::Names, RosterView::NamesTalking];
 }
 
 // Everything the overlay draws, read from the app. Compared on every app change; only a difference redraws.
@@ -91,7 +112,8 @@ impl RosterView {
 struct Snapshot {
     game: Option<SharedString>,
     voice: Option<Voice>,
-    chat: Vec<Line>,
+    chat: Arc<Vec<Line>>,
+    pictures: Vec<video::Picture>,
     ringing: Option<Ringing>,
     prefs: OverlayPrefs,
     keys: SharedString,
@@ -99,11 +121,15 @@ struct Snapshot {
 
 #[derive(Clone, Debug, PartialEq)]
 struct Voice {
+    channel_id: String,
     channel: SharedString,
     place: Option<SharedString>,
     members: Vec<Member>,
     muted: bool,
     deafened: bool,
+    // What the server holds, as its button's tooltip.
+    mic_held: Option<&'static str>,
+    ears_held: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -133,13 +159,19 @@ struct Ringing {
 #[derive(Clone, Debug, PartialEq)]
 enum Toast {
     Ready,
+    SendFailed,
     Message { id: String, author: SharedString, avatar: SharedString, line: SharedString },
+    Stream { id: String, name: SharedString },
+    Playing { id: String, name: SharedString, game: SharedString },
+    GoLive(SharedString),
+    AlsoPlay(SharedString),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Widget {
     Voice,
     Chat,
+    Video,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -156,6 +188,13 @@ pub struct GameOverlay {
     open: bool,
     show_voice: bool,
     show_chat: bool,
+    show_video: bool,
+    // The picture picked for the video widget, and whether its select is down.
+    video: Option<String>,
+    choosing_video: bool,
+    // Where the voice widget was right-clicked, while its menu is up.
+    menu: Option<Point<Pixels>>,
+    chat_list: ListState,
     toasts: Vec<(Toast, std::time::Instant)>,
     input: Entity<InputState>,
     drag: Option<Drag>,
@@ -164,8 +203,8 @@ pub struct GameOverlay {
     images: Entity<Images>,
     voice_scroll: ScrollHandle,
     expiry: Option<Task<()>>,
-    // Windows only: keeps the overlay on top and notices exclusive full screen; ends with the overlay.
-    on_top: Option<Task<()>>,
+    // Keeps the overlay over the game's window and on top, and notices exclusive full screen; ends with the overlay.
+    _over_game: Task<()>,
     _observe: Subscription,
     _input: Subscription,
 }
@@ -174,11 +213,11 @@ impl Waffle {
     // Opens the overlay window when a game it's on for is running, and closes it when the game stops.
     pub(crate) fn sync_game_overlay(&mut self, cx: &mut Context<Self>) {
         let prefs = &self.prefs.game_overlay;
-        let want = prefs.enabled && self.games.mine.as_ref().is_some_and(|g| !prefs.off.contains(&g.app_id));
+        let want = prefs.enabled && !crate::streamer_mode::hides(crate::streamer_mode::Hide::Overlay) && self.games.mine.as_ref().is_some_and(|g| !prefs.off.contains(&g.app_id));
         match (want, self.games.overlay) {
             (true, None) => self.open_game_overlay(cx),
             (false, Some(handle)) => {
-                self.games.overlay = None;
+                (self.games.overlay, self.games.overlay_video) = (None, None);
                 cx.defer(move |cx| _ = handle.update(cx, |_, window, _| window.remove_window()));
             }
             _ => {}
@@ -186,7 +225,7 @@ impl Waffle {
     }
 
     fn open_game_overlay(&mut self, cx: &mut Context<Self>) {
-        // GAP: the overlay covers the primary display; the game's own display isn't known from its process.
+        // The primary display until the game's own window is found (`keep_over_game`).
         let Some(bounds) = cx.primary_display().map(|d| d.bounds()) else { return };
         let waffle = cx.entity();
         cx.defer(move |cx| {
@@ -205,17 +244,17 @@ impl Waffle {
                 native::pass_pointer(window, true);
                 cx.new(|cx| {
                     let observe = cx.observe(&waffle, |this: &mut GameOverlay, waffle, cx| {
-                        let snap = waffle.read(cx).overlay_snapshot(cx);
-                        if snap != this.snap {
-                            this.snap = snap;
-                            cx.notify(); // lint-allow(global-notify): this cx is the overlay window's view (GameOverlay), not Waffle, and only when its snapshot changed
-                        }
+                        let snap = waffle.read(cx).overlay_snapshot(this.open, cx);
+                        this.take(snap, cx);
                     });
-                    GameOverlay::new(waffle.downgrade(), waffle.read(cx).overlay_snapshot(cx), observe, window, cx)
+                    GameOverlay::new(waffle.downgrade(), waffle.read(cx).overlay_snapshot(false, cx), observe, window, cx)
                 })
             });
             if let Ok(handle) = opened {
-                waffle.update(cx, |this, _| this.games.overlay = Some(handle));
+                waffle.update(cx, |this, cx| {
+                    this.games.overlay = Some(handle);
+                    this.overlay_opened(cx);
+                });
             }
         });
     }
@@ -225,15 +264,21 @@ impl Waffle {
         cx.defer(move |cx| _ = handle.update(cx, |view, window, cx| view.set_open(!view.open, window, cx)));
     }
 
+    pub(crate) fn open_overlay_chat(&mut self, cx: &mut Context<Self>) {
+        let Some(handle) = self.games.overlay else { return };
+        cx.defer(move |cx| {
+            _ = handle.update(cx, |view, window, cx| {
+                view.show_chat = true;
+                view.set_open(true, window, cx);
+            })
+        });
+    }
+
     // A message that notifies you also toasts over the game, while that's on.
     pub(crate) fn overlay_message(&self, message: &crate::discord::Message, cx: &mut Context<Self>) {
-        let Some(handle) = self.games.overlay.filter(|_| self.prefs.game_overlay.chat_toasts) else { return };
+        let Some(handle) = self.games.overlay.filter(|_| self.prefs.game_overlay.chat_toasts && !crate::streamer_mode::hides(crate::streamer_mode::Hide::Notifications)) else { return };
         let place = self.channel_label(&message.channel_id);
-        let text = match crate::p2p::app::summary(message) {
-            Some(summary) => format!("Shared {summary}"),
-            None if message.content.is_empty() => "Sent an attachment".to_owned(),
-            None => message.content.clone(),
-        };
+        let text = self.notice_body(message, cx);
         let toast = Toast::Message { id: message.id.clone(), author: message.author.name.clone().into(), avatar: message.author.avatar.clone().into(), line: format!("{place}: {text}").into() };
         cx.defer(move |cx| _ = handle.update(cx, |view, _, cx| view.push(toast, cx)));
     }
@@ -246,9 +291,17 @@ impl Waffle {
         channel.map(|c| format!("#{}", c.name)).unwrap_or_default()
     }
 
-    fn overlay_snapshot(&self, cx: &gpui_kit::App) -> Snapshot {
+    // The call chat's history grew without an app-wide redraw, which is what the overlay follows.
+    pub(crate) fn refresh_game_overlay(&self, cx: &mut Context<Self>) {
+        let Some(handle) = self.games.overlay else { return };
+        cx.defer(move |cx| _ = handle.update(cx, |view, _, cx| view.reread(cx)));
+    }
+
+    // Everything loaded of the chat while the overlay is `open`; only its last lines while it's locked.
+    fn overlay_snapshot(&self, open: bool, cx: &gpui_kit::App) -> Snapshot {
         let me = self.me.as_ref().map(|m| m.id.as_str());
         let voice = self.call.as_ref().map(|call| Voice {
+            channel_id: call.channel.id.clone(),
             channel: call.channel.name.clone().into(),
             place: call.guild_id.as_ref().and_then(|id| self.guilds.iter().find(|g| &g.id == id)).map(|g| g.name.clone().into()),
             members: self
@@ -259,31 +312,35 @@ impl Waffle {
                     let is_me = Some(v.user_id.as_str()) == me;
                     Member {
                         talking: self.speaking(&v.user_id),
-                        mic_off: if is_me { self.muted || self.deafened } else { v.muted || v.server_muted },
-                        ears_off: if is_me { self.deafened } else { v.deafened || v.server_deafened },
+                        mic_off: if is_me { self.muted || self.deafened || v.server_muted } else { v.muted || v.server_muted },
+                        ears_off: if is_me { self.deafened || v.server_deafened } else { v.deafened || v.server_deafened },
                         name: user.as_ref().map(|u| self.member_name(u, cx)).unwrap_or_else(|| self.user_name(&v.user_id, cx)).into(),
                         avatar: user.map(|u| u.avatar).unwrap_or_else(|| self.user_avatar(&v.user_id, cx)).into(),
                         id: v.user_id,
                     }
                 })
                 .collect(),
-            muted: self.muted,
+            muted: self.muted || self.deafened,
             deafened: self.deafened,
+            mic_held: self.mic_held(),
+            ears_held: self.ears_held(),
         });
         // A voice channel's chat is the channel itself.
-        let chat = self.call.as_ref().and_then(|c| self.feeds.get(&c.channel.id)).map(|feed| {
-            let start = feed.messages.len().saturating_sub(CHAT_LINES);
+        let chat: Option<Vec<Line>> = self.call.as_ref().and_then(|c| self.feeds.get(&c.channel.id)).map(|feed| {
+            let start = if open { 0 } else { feed.messages.len().saturating_sub(LOCKED_LINES) };
             feed.messages[start..]
                 .iter()
-                .map(|m| Line { id: m.id.clone(), author: self.member_name(&m.author, cx).into(), avatar: m.author.avatar.clone().into(), text: crate::p2p::app::summary(m).map_or_else(|| m.content.clone(), |summary| format!("Shared {summary}")).into() })
+                .filter(|m| self.hidden_author(&m.author.id).is_none())
+                .map(|m| Line { id: m.id.clone(), author: self.member_name(&m.author, cx).into(), avatar: m.author.avatar.clone().into(), text: crate::p2p::app::summary(m).map_or_else(|| self.overlay_text(&m.content, cx), |summary| format!("Shared {summary}")).into() })
                 .collect()
         });
         let ringing = self.ringing_in.as_ref().map(|id| Ringing { channel_id: id.clone(), caller: self.dm_caller(id, cx).into() });
-        let keys = self.prefs.keybinds.iter().find(|k| k.action == crate::hotkeys::Action::ToggleGameOverlay).and_then(|k| k.keys.as_deref()).map(crate::hotkeys::display);
+        let keys = self.prefs.keybinds.iter().find(|k| k.enabled && k.action == crate::hotkeys::Action::ToggleGameOverlay).and_then(|k| k.keys.as_deref()).map(crate::hotkeys::display);
         Snapshot {
             game: self.games.mine.as_ref().map(|g| g.name.clone().into()),
             voice,
-            chat: chat.unwrap_or_default(),
+            chat: Arc::new(chat.unwrap_or_default()),
+            pictures: self.overlay_pictures(cx),
             ringing,
             prefs: self.prefs.game_overlay.clone(),
             keys: keys.unwrap_or_default().into(),
@@ -293,18 +350,25 @@ impl Waffle {
 
 impl GameOverlay {
     fn new(waffle: WeakEntity<Waffle>, snap: Snapshot, _observe: Subscription, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Send a message"));
         let _input = cx.subscribe_in(&input, window, |this, input, event: &InputEvent, window, cx| {
             if let InputEvent::PressEnter { .. } = event {
                 this.send(input.clone(), window, cx);
             }
         });
+        let chat_list = chat::new_list(cx.weak_entity());
+        chat::follow(&chat_list, &[], &snap.chat);
         let mut overlay = Self {
             waffle,
             snap,
             open: false,
             show_voice: true,
             show_chat: true,
+            show_video: false,
+            video: None,
+            choosing_video: false,
+            menu: None,
+            chat_list,
             toasts: Vec::new(),
             input,
             drag: None,
@@ -312,24 +376,52 @@ impl GameOverlay {
             images: crate::images::new_cache(cx),
             voice_scroll: ScrollHandle::new(),
             expiry: None,
-            on_top: None,
+            _over_game: Self::keep_over_game(window, cx),
             _observe,
             _input,
         };
-        overlay.push(Toast::Ready, cx);
-        if cfg!(target_os = "windows") {
-            overlay.on_top = Some(Self::keep_on_top(window, cx));
+        overlay.publish_video(cx);
+        if overlay.snap.prefs.welcome {
+            overlay.push(Toast::Ready, cx);
         }
         overlay
     }
 
-    // Re-raises the overlay every few seconds, and says once, as a desktop notification, when the game is in
+    // A new reading of the app: drawn only if something in it changed.
+    fn take(&mut self, snap: Snapshot, cx: &mut Context<Self>) {
+        if snap == self.snap {
+            return;
+        }
+        chat::follow(&self.chat_list, &self.snap.chat, &snap.chat);
+        self.snap = snap;
+        self.publish_video(cx);
+        cx.notify();
+    }
+
+    fn reread(&mut self, cx: &mut Context<Self>) {
+        if let Some(waffle) = self.waffle.upgrade() {
+            let snap = waffle.read(cx).overlay_snapshot(self.open, cx);
+            self.take(snap, cx);
+        }
+    }
+
+    // Moves the overlay over the game's window and re-raises it every few seconds, and says once, as a desktop notification, when the game is in
     // exclusive full screen, where nothing can draw over it (as Discord asks for borderless).
     // GAP: polled; a foreground-change hook would re-raise the moment the game takes focus.
-    fn keep_on_top(window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
+    fn keep_over_game(window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn_in(window, async move |this, cx| {
             let mut warned = false;
             loop {
+                let due = this.update_in(cx, |this, window, cx| {
+                    // Left where it is while you're using it.
+                    let pid = this.waffle.upgrade().and_then(|w| w.read(cx).games.mine.as_ref().map(|g| g.pid)).filter(|_| !this.open)?;
+                    place::over_game(window, pid)
+                });
+                match due {
+                    Ok(Some(due)) => due.go(),
+                    Ok(None) => {}
+                    Err(_) => break,
+                }
                 cx.background_executor().timer(TOP_CHECK_EVERY).await;
                 let alive = this.update_in(cx, |this, window, _| {
                     native::raise(window);
@@ -351,7 +443,9 @@ impl GameOverlay {
             return;
         }
         self.open = open;
-        self.drag = None;
+        (self.drag, self.menu, self.choosing_video) = (None, None, false);
+        self.reread(cx);
+        self.publish_video(cx);
         native::pass_pointer(window, !open);
         match open {
             true => {
@@ -396,11 +490,29 @@ impl GameOverlay {
             return;
         }
         input.update(cx, |state, cx| state.set_value("", window, cx));
-        _ = self.waffle.update(cx, |waffle, cx| waffle.send_overlay_message(text, cx));
+        let Ok(Some(sent)) = self.waffle.update(cx, |waffle, cx| waffle.send_overlay_message(text.clone(), cx)) else { return };
+        cx.spawn_in(window, async move |this, cx| {
+            if sent.await {
+                return;
+            }
+            // Back in the field to try again, unless something new was typed meanwhile.
+            _ = this.update_in(cx, |this, window, cx| {
+                input.update(cx, |state, cx| {
+                    if state.value().is_empty() {
+                        state.set_value(text, window, cx);
+                    }
+                });
+                this.push(Toast::SendFailed, cx);
+            });
+        })
+        .detach(); // lint-allow(detached-task): ends when the send returns, holding a WeakEntity
     }
 
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.open && event.keystroke.key == "escape" {
+            if self.menu.take().is_some() {
+                return cx.notify();
+            }
             self.set_open(false, window, cx);
         }
     }
@@ -411,14 +523,16 @@ impl GameOverlay {
 }
 
 impl Waffle {
-    // GAP: a failed send is dropped, as the profile popout's quick message is; the call chat shows what went out.
-    fn send_overlay_message(&mut self, text: String, cx: &mut Context<Self>) {
-        let (Some(client), Some(channel)) = (self.client.clone(), self.call.as_ref().map(|c| c.channel.id.clone())) else { return };
-        cx.spawn(async move |_, _| {
-            let _ = client.send_message(&channel, &text, &crate::nonce(), None, false, Default::default()).await;
-        })
-        // lint-allow(detached-task): ends when the send returns, and holds no entity.
-        .detach();
+    // Sends to the call's chat; the task says whether Discord took it. None outside a call.
+    fn send_overlay_message(&mut self, text: String, cx: &mut Context<Self>) -> Option<Task<bool>> {
+        let (client, channel) = (self.client.clone()?, self.call.as_ref()?.channel.id.clone());
+        Some(cx.spawn(async move |_, _| {
+            let sent = client.send_message(&channel, &text, &crate::nonce(), None, false, Default::default()).await;
+            if let Err(error) = &sent {
+                eprintln!("overlay message: {error}");
+            }
+            sent.is_ok()
+        }))
     }
 }
 
@@ -428,7 +542,7 @@ impl Render for GameOverlay {
         self.images.update(cx, |images, cx| images.next_frame(cx));
         let layers: Vec<AnyElement> = match self.open {
             true => self.open_layers(window, cx),
-            false => self.locked_layers(cx),
+            false => self.locked_layers(window, cx),
         };
         let root = div().id("game-overlay").size_full().relative().on_key_down(cx.listener(Self::on_key)).children(layers).child(self.toasts_layer(cx));
         let root = match self.open {

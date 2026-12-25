@@ -56,6 +56,34 @@ pub(super) fn rung(want: u8) -> Rung {
     ladder.iter().take_while(|r| want >= r.want).last().unwrap_or(&ladder[0]).to_owned()
 }
 
+// What the server last asked of our camera. A want can lie between rungs, or below them all when nobody watches (0),
+// so it's the want that is compared, never the rung's own.
+pub(super) struct Asked {
+    want: u8,
+    rung: Rung,
+}
+
+impl Default for Asked {
+    fn default() -> Self {
+        Self { want: 100, rung: rung(100) }
+    }
+}
+
+impl Asked {
+    pub(super) fn rung(&self) -> Rung {
+        self.rung
+    }
+
+    // The rung to encode at from now on, when that changes. Nothing is encoded at want 0, so it changes nothing.
+    pub(super) fn change(&mut self, want: u8) -> Option<Rung> {
+        if want == std::mem::replace(&mut self.want, want) || want == 0 {
+            return None;
+        }
+        let next = rung(want);
+        (next != std::mem::replace(&mut self.rung, next)).then_some(next)
+    }
+}
+
 // The want to ask of every camera when `cameras` are on: the largest rung that many fit in the budget.
 pub(super) fn level(cameras: usize) -> u8 {
     let ladder = ladder();
@@ -78,6 +106,17 @@ mod tests {
         assert_eq!(rung(30).quiet_fps, 20);
         assert_eq!(rung(0), ladder()[0], "below every rung takes the lowest");
         assert!(rung(20).bitrate() >= BITRATE_MIN);
+    }
+
+    #[test]
+    fn the_encoder_is_rebuilt_only_for_another_rung() {
+        let mut asked = Asked::default();
+        assert_eq!(asked.change(100), None);
+        assert!((0..10).all(|_| asked.change(0).is_none()), "nobody watching rebuilds nothing");
+        assert_eq!(asked.change(100), None, "viewers back at the size they left");
+        assert_eq!(asked.change(75), Some(rung(70)));
+        assert_eq!(asked.change(75), None, "a want between rungs isn't a change every frame");
+        assert_eq!(asked.change(5), Some(rung(20)));
     }
 
     #[test]
