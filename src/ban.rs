@@ -228,7 +228,7 @@ impl Render for BanDialog {
         ui::col()
             .gap_4()
             .child(
-                ui::Field::marked("Reason", true, cx)
+                ui::Field::marked("Reason", self.reason_required, cx)
                     .child(reason)
                     .children(other)
                     .children(missing),
@@ -322,13 +322,13 @@ impl Waffle {
             format!("Ban {name}"),
             false,
             move |this, choice, cx| {
+                let name = name.clone();
                 let call = api::ban(&guild_id, &user_id, choice.seconds).reason(choice.reason);
                 this.server_call(
                     call,
-                    |this, result, cx| {
-                        if let Err(error) = result {
-                            this.show_toast(error, cx);
-                        }
+                    move |this, result, cx| match result {
+                        Ok(_) => this.show_toast(format!("'{name}' has been banned from the server."), cx),
+                        Err(_) => this.show_failure(format!("Whoops... {name} could not be banned. Please try again!"), cx),
                     },
                     cx,
                 );

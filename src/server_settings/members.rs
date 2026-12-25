@@ -7,7 +7,6 @@ use chrono::{DateTime, Utc};
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window,
     component::{
-        ActiveTheme, 
         input::{InputEvent, InputState},
     },
     div,
@@ -16,10 +15,10 @@ use gpui_kit::{
 use serde_json::Value;
 
 use super::{
-    access::Page,
     api::{self, MemberCursor, MemberSearch, MemberSort, Signal},
     member_bulk::{self, BulkPowers},
     member_dates::{DateColumn, DateMenu},
+    member_live::full_date,
     perms,
     view::{failed, loading_rows, plural, snowflake_ms},
 };
@@ -27,11 +26,11 @@ use crate::ui::Icon;
 use crate::{
     Waffle,
     channel_settings::Load,
-    discord::{Role, avatar_url, perm},
+    discord::avatar_url,
     icons::Glyph,
     link_preview::grouped,
     palette,
-    ui::{self, Align, Check, Col},
+    ui::{self, Check, Col},
 };
 
 pub const PAGE_SIZES: [usize; 4] = [12, 25, 50, 100];
@@ -66,13 +65,14 @@ pub struct JoinSource {
     pub integration: Option<String>,
 }
 
-// The open popover: one of the toolbar's menus, the page-size list, or a row's overflow menu (its user id).
+// The open popover: one of the toolbar's menus or the page-size list.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pop {
     Signals,
     Sort,
     PageSize,
-    Row(String),
+    Roles,
+    JoinMethod,
     Date(DateColumn),
 }
 
@@ -88,6 +88,8 @@ pub struct Members {
     pub indexing: bool,
     // A further chunk is on its way.
     pub more: bool,
+    // Why the last further chunk didn't come, which its page says with a way to ask again.
+    pub more_failed: Option<String>,
     pub pop: Option<Pop>,
     pub joined_menu: DateMenu,
     pub account_menu: DateMenu,
@@ -95,9 +97,27 @@ pub struct Members {
     pub selected: Vec<String>,
     // A bulk action is on its way.
     pub bulk_busy: bool,
+    // A mass ban Discord is still working through; its outcome comes over the gateway.
+    pub banning: bool,
+    // Shift and Ctrl (Cmd) are held: dates in full.
+    pub full_dates: bool,
+    // When the rows were asked for, and how many have joined since.
+    pub asked: Option<DateTime<Utc>>,
+    pub newcomers: u32,
     // Bumped by every new search, so an answer to an older one is dropped.
     pub generation: u64,
     typed: u64,
+}
+
+impl Members {
+    // Someone left the server while the page is open.
+    pub(crate) fn left(&mut self, user_id: &str) {
+        self.total = self.total.saturating_sub(1);
+        if let Load::Ready(rows) = &mut self.rows {
+            rows.retain(|m| m.id != user_id);
+        }
+        self.selected.retain(|id| id != user_id);
+    }
 }
 
 impl Members {
@@ -110,7 +130,7 @@ impl Members {
         })
         .detach(); // lint-allow(detached-task): holds a WeakEntity and ends when its work finishes or the update fails
         let (joined_menu, account_menu) = (DateMenu::new(window, cx), DateMenu::new(window, cx));
-        Members { search, filter: MemberSearch::default(), rows: Load::Loading, total: 0, page: 0, page_size: PAGE_SIZES[0], indexing: false, more: false, pop: None, joined_menu, account_menu, selected: Vec::new(), bulk_busy: false, generation: 0, typed: 0 }
+        Members { search, filter: MemberSearch::default(), rows: Load::Loading, total: 0, page: 0, page_size: PAGE_SIZES[0], indexing: false, more: false, more_failed: None, pop: None, joined_menu, account_menu, selected: Vec::new(), bulk_busy: false, banning: false, full_dates: false, asked: None, newcomers: 0, generation: 0, typed: 0 }
     }
 }
 
@@ -145,7 +165,7 @@ pub fn signals(m: &Member, now: DateTime<Utc>) -> Vec<Signal> {
 
 pub fn join_label(join: Option<&JoinSource>) -> String {
     let Some(join) = join else { return "Unknown".into() };
-    let code = join.code.as_deref();
+    let code = join.code.as_deref().map(crate::streamer_mode::invite_code);
     match (join.kind, code) {
         (1, _) => "Bot invite".into(),
         // Not verified: `integration_type` spelled as the public API's integration types.
@@ -279,25 +299,11 @@ struct Fetch {
     limit: usize,
 }
 
-// What the signed-in member may do from a row's menu.
-#[derive(Clone, Copy, Default)]
-struct Powers {
-    kick: bool,
-    ban: bool,
-    timeout: bool,
-}
 
-impl Powers {
-    fn any(self) -> bool {
-        self.kick || self.ban || self.timeout
-    }
-}
-
-// Everything the table checks before drawing: row menus, bulk actions, and Manage server for the join
+// Everything the table checks before drawing: bulk actions, and Manage server for the join
 // method column and the date filters.
 #[derive(Clone, Copy)]
 struct Gates {
-    powers: Powers,
     bulk: BulkPowers,
     manage_guild: bool,
 }
@@ -314,6 +320,8 @@ impl Waffle {
         let Some(m) = self.members() else { return };
         m.generation += 1;
         (m.rows, m.total, m.page, m.indexing, m.more) = (Load::Loading, 0, 0, false, false);
+        m.more_failed = None;
+        (m.asked, m.newcomers) = (Some(Utc::now()), 0);
         let generation = m.generation;
         self.fetch_members(generation, None, 0, cx);
         cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
@@ -324,7 +332,7 @@ impl Waffle {
         let m = &view.lists.members;
         let limit = chunk_size(m.page_size);
         let call = api::members_search(&view.guild_id, &m.filter, limit, after.as_ref(), Utc::now().timestamp_millis());
-        self.server_call(call, move |this, result, cx| this.members_answer(Fetch { generation, after, attempt, limit }, result, cx), cx);
+        self.settings_call(call, move |this, result, cx| this.members_answer(Fetch { generation, after, attempt, limit }, result, cx), cx);
     }
 
     fn members_answer(&mut self, Fetch { generation, after, attempt, limit }: Fetch, result: Result<Value, String>, cx: &mut Context<Self>) {
@@ -334,7 +342,8 @@ impl Waffle {
             Err(error) => {
                 m.more = false;
                 if after.is_some() {
-                    return self.show_toast(error, cx);
+                    m.more_failed = Some(error);
+                    return;
                 }
                 m.rows = Load::Failed(error);
                 return;
@@ -343,8 +352,10 @@ impl Waffle {
         if let Some(wait) = retry_after(&body) {
             if attempt >= INDEX_RETRIES {
                 (m.indexing, m.more) = (false, false);
-                if after.is_none() {
-                    m.rows = Load::Failed("Discord is still indexing this server. Try again in a minute.".into());
+                let still = "Discord is still indexing this server. Try again in a minute.".to_owned();
+                match after {
+                    None => m.rows = Load::Failed(still),
+                    Some(_) => m.more_failed = Some(still),
                 }
                 return;
             }
@@ -375,7 +386,7 @@ impl Waffle {
     // GAP: a failed lookup leaves those rows "Unknown"; the table has no per-cell error.
     fn load_join_sources(&mut self, generation: u64, user_ids: Vec<String>, cx: &mut Context<Self>) {
         let Some(guild_id) = self.server_settings.as_ref().map(|v| v.guild_id.clone()) else { return };
-        self.server_call(api::members_supplemental(&guild_id, &user_ids), move |this, result, _| {
+        self.settings_call(api::members_supplemental(&guild_id, &user_ids), move |this, result, _| {
             let Ok(body) = result else { return };
             let Some(Load::Ready(rows)) = this.members().filter(|m| m.generation == generation).map(|m| &mut m.rows) else { return };
             for source in body.as_array().into_iter().flatten() {
@@ -393,7 +404,7 @@ impl Waffle {
         let needs_more = (page + 1) * m.page_size > rows.len() && (rows.len() as u64) < m.total && !m.more;
         if needs_more {
             let (after, generation) = (rows.last().map(cursor), m.generation);
-            m.more = true;
+            (m.more, m.more_failed) = (true, None);
             self.fetch_members(generation, after, 0, cx);
         }
         cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
@@ -432,6 +443,12 @@ impl Waffle {
         self.load_members(cx);
     }
 
+    pub(super) fn refilter_members(&mut self, edit: impl FnOnce(&mut MemberSearch), cx: &mut Context<Self>) {
+        let Some(m) = self.members() else { return };
+        edit(&mut m.filter);
+        self.load_members(cx);
+    }
+
     fn pick_member_sort(&mut self, sort: MemberSort, cx: &mut Context<Self>) {
         let Some(m) = self.members() else { return };
         m.pop = None;
@@ -450,7 +467,7 @@ impl Waffle {
 
     pub(super) fn member_pop(&mut self, pop: Option<Pop>, cx: &mut Context<Self>) {
         if let Some(m) = self.members() {
-            m.pop = if pop.is_some() && m.pop == pop { None } else { pop };
+            m.pop = if m.pop == pop { None } else { pop };
         }
         cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
     }
@@ -463,55 +480,25 @@ impl Waffle {
     }
 
     // An hour's timeout, or lifting the one they have; the row shows the change at once.
-    fn member_timeout(&mut self, user_id: String, name: String, lift: bool, cx: &mut Context<Self>) {
-        let Some(guild_id) = self.server_settings.as_ref().map(|v| v.guild_id.clone()) else { return };
-        let until = (!lift).then(|| Utc::now() + chrono::Duration::hours(1));
-        self.member_pop(None, cx);
-        let call = api::timeout(&guild_id, &user_id, until.map(|t| t.to_rfc3339()).as_deref());
-        self.server_call(call, move |this, result, cx| {
-            if let Err(error) = result {
-                return this.show_toast(error, cx);
+    // A timeout given or lifted anywhere: the open table's row follows.
+    pub(crate) fn settings_member_timed_out(&mut self, guild_id: &str, user_id: &str, until: Option<DateTime<Utc>>, cx: &mut Context<Self>) {
+        if self.server_settings.as_ref().is_none_or(|v| v.guild_id != guild_id) {
+            return;
+        }
+        self.edit_member_row(user_id, |rows, i| {
+            if let Load::Ready(rows) = rows {
+                rows[i].timed_out_until = until;
             }
-            this.edit_member_row(&user_id, |rows, i| {
-                if let Load::Ready(rows) = rows {
-                    rows[i].timed_out_until = until;
-                }
-            });
-            if !lift {
-                this.offer_undo(format!("Timed out {name} for an hour"), api::timeout(&guild_id, &user_id, None), cx);
-            }
-        }, cx);
-    }
-
-    fn ask_member_ban(&mut self, user_id: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(guild_id) = self.server_settings.as_ref().map(|v| v.guild_id.clone()) else { return };
-        self.member_pop(None, cx);
-        let server = self.guilds.iter().find(|g| g.id == guild_id).map(|g| g.name.clone()).unwrap_or_else(|| "the server".into());
-        let (title, body) = (format!("Ban {name} from {server}?"), format!("{name} is removed now and can't rejoin, even with an invite, until someone unbans them."));
-        let (whose, confirm) = (format!("{name}'s"), format!("Ban {name}"));
-        self.ask_ban_with(title, body, whose, confirm, false, move |this, choice, cx| this.member_ban(guild_id.clone(), user_id.clone(), name.clone(), choice, cx), window, cx);
-    }
-
-    fn member_ban(&mut self, guild_id: String, user_id: String, name: String, choice: crate::ban::BanChoice, cx: &mut Context<Self>) {
-        self.server_call(api::ban(&guild_id, &user_id, choice.seconds).reason(choice.reason), move |this, result, cx| {
-            if let Err(error) = result {
-                return this.show_toast(error, cx);
-            }
-            this.edit_member_row(&user_id, |rows, i| {
-                if let Load::Ready(rows) = rows {
-                    rows.remove(i);
-                }
-            });
-            this.offer_undo(format!("Banned {name}"), api::unban(&guild_id, &user_id), cx);
-        }, cx);
+        });
+        cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
     }
 
     // The members group: its toolbar, the table and the pager.
     pub(super) fn members_group(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let Some(view) = self.server_settings.as_ref() else { return div().into_any_element() };
         let guild_id = view.guild_id.clone();
-        let (powers, bulk, manage_guild) = self
-            .with_access(&guild_id, |me| (Powers { kick: me.has(perm::KICK_MEMBERS), ban: me.has(perm::BAN_MEMBERS), timeout: me.has(perm::MODERATE_MEMBERS) }, BulkPowers::new(|bits| me.has(bits)), me.has(perms::MANAGE_GUILD)))
+        let (bulk, manage_guild) = self
+            .with_access(&guild_id, |me| (BulkPowers::new(|bits| me.has(bits)), me.has(perms::MANAGE_GUILD)))
             .unwrap_or_default();
         let m = &view.lists.members;
         let title = if m.filter == MemberSearch::default() { "Recent members" } else { "Search results" };
@@ -519,10 +506,10 @@ impl Waffle {
             Load::Loading if m.indexing => ui::col().gap_2().child(div().px_1().text_color(palette::muted(cx)).child("Before searching, we need to index this server. Give us a bit.")).child(loading_rows()).into_any_element(),
             Load::Loading => loading_rows(),
             Load::Failed(error) => failed("Couldn't load members", error, cx),
-            Load::Ready(_) => self.members_table(&guild_id, Gates { powers, bulk, manage_guild }, cx),
+            Load::Ready(_) => self.members_table(&guild_id, Gates { bulk, manage_guild }, cx),
         };
         let footer = matches!(m.rows, Load::Ready(_)).then(|| self.members_footer(cx));
-        ui::settings_group(title, cx).gap_3().child(self.members_toolbar(cx)).child(body).children(footer).into_any_element()
+        ui::settings_group(title, cx).gap_3().children(self.paused_row(cx)).children(self.banning_row(cx)).children(self.newcomers_row(cx)).child(self.members_toolbar(cx)).child(body).children(footer).children(self.members_note(cx)).into_any_element()
     }
 
     fn members_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -550,11 +537,17 @@ impl Waffle {
             };
             ui::Select::options("ss-member-sort-menu", &options, &(filter.sort as u8).to_string(), 30., pick, self.member_dismiss(cx), cx)
         });
-        ui::row()
+        let filters = ui::row()
             .gap_2()
-            .child(div().flex_1().min_w_0().child(ui::InputGroup::search("ss-member-search-field", &m.search, cx)))
+            .flex_wrap()
             .child(div().relative().flex_none().child(signals_chip).children(signals_menu))
-            .child(div().relative().flex_none().child(sort_chip).children(sort_menu))
+            .children(self.member_role_filter(cx))
+            .children(self.member_join_filter(cx))
+            .child(div().relative().flex_none().child(sort_chip).children(sort_menu));
+        ui::col()
+            .gap_2()
+            .child(ui::InputGroup::search("ss-member-search-field", &m.search, cx))
+            .child(filters)
             .into_any_element()
     }
 
@@ -563,7 +556,7 @@ impl Waffle {
         move |_, cx| this.update(cx, |this, cx| this.member_pop(None, cx))
     }
 
-    fn members_table(&self, guild_id: &str, Gates { powers, bulk, manage_guild }: Gates, cx: &mut Context<Self>) -> AnyElement {
+    fn members_table(&self, guild_id: &str, Gates { bulk, manage_guild }: Gates, cx: &mut Context<Self>) -> AnyElement {
         let Some(m) = self.server_settings.as_ref().map(|v| &v.lists.members) else { return div().into_any_element() };
         let Load::Ready(rows) = &m.rows else { return div().into_any_element() };
         let shown: Vec<&Member> = rows.iter().skip(m.page * m.page_size).take(m.page_size).collect();
@@ -587,13 +580,20 @@ impl Waffle {
         .collect();
         let cols: Vec<Col> = columns.iter().map(|(c, _)| *c).collect();
         let head = ui::Table::head(&cols, columns.into_iter().map(|(_, cell)| cell), cx);
-        let guild_roles = self.guilds.iter().find(|g| g.id == guild_id).map(|g| g.roles.clone()).unwrap_or_default();
+        let moderator = self.can_mod_view(guild_id);
         let now = Utc::now();
+        let full = m.full_dates;
+        let day = |t: DateTime<Utc>| if full { full_date(t) } else { ago(t, now) };
         let mut rows: Vec<AnyElement> = Vec::new();
         if shown.is_empty() {
-            let cell = match m.more {
-                true => ui::Skeleton::rows("ss-members-more", 3, true).into_any_element(),
-                false => div().text_color(palette::muted(cx)).child("No members match this search.").into_any_element(),
+            let page = m.page;
+            let cell = match (m.more, &m.more_failed) {
+                (_, Some(error)) => {
+                    let retry = ui::Button::retry("ss-members-more-retry").on_click(cx.listener(move |this, _, _, cx| this.show_members_page(page, cx)));
+                    ui::row().gap_3().child(div().flex_1().min_w_0().child(ui::FieldError::new(format!("Couldn't load more members: {error}"), cx))).child(retry).into_any_element()
+                }
+                (true, None) => ui::Skeleton::rows("ss-members-more", 3, true).into_any_element(),
+                (false, None) => div().text_color(palette::muted(cx)).child("No members match this search.").into_any_element(),
             };
             rows.push(ui::Table::row("ss-members-none", &[Col::Grow { weight: 1., min: 0. }], [cell], cx).into_any_element());
         }
@@ -606,95 +606,23 @@ impl Waffle {
             }
             cells.extend([
                 name_cell(member, cx),
-                date_cell(format!("ss-ms-{}", member.id), member.joined_at.map_or_else(|| "Unknown".into(), |t| ago(t, now))),
-                date_cell(format!("ss-jd-{}", member.id), DateTime::from_timestamp_millis(snowflake_ms(&member.id)).map_or_else(|| "Unknown".into(), |t| ago(t, now))),
+                date_cell(format!("ss-ms-{}", member.id), member.joined_at.map_or_else(|| "Unknown".into(), day)),
+                date_cell(format!("ss-jd-{}", member.id), DateTime::from_timestamp_millis(snowflake_ms(&member.id)).map_or_else(|| "Unknown".into(), day)),
             ]);
             if manage_guild {
                 cells.push(date_cell(format!("ss-jm-{}", member.id), join_label(member.join.as_ref())));
             }
-            cells.push(roles_cell(member, &guild_roles, cx));
+            cells.push(self.member_roles_cell(guild_id, member, cx));
             cells.push(signals_cell(member, now, cx));
-            cells.push(self.member_actions(member, powers, cx));
-            // Right-click opens the row's More menu, as Discord's members table does.
-            let pop = Pop::Row(member.id.clone());
+            cells.push(self.member_actions(member, moderator, cx));
+            let (who, target) = (member.clone(), member.clone());
             let row = ui::Table::row(SharedString::from(format!("ss-member-{}", member.id)), &cols, cells, cx)
                 .when(picked, |r| r.bg(palette::selected(cx)))
-                .when(powers.any(), |r| {
-                    r.on_mouse_down(gpui_kit::MouseButton::Right, cx.listener(move |this, _, _, cx| {
-                        if let Some(m) = this.members() {
-                            m.pop = Some(pop.clone());
-                        }
-                        cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
-                    }))
-                });
+                .on_click(cx.listener(move |this, _, window, cx| this.open_member_row(&who, window, cx)))
+                .on_mouse_down(gpui_kit::MouseButton::Right, cx.listener(move |this, event: &gpui_kit::MouseDownEvent, _, cx| this.open_member_menu(&target, event.position, cx)));
             rows.push(row.into_any_element());
         }
         ui::Table::new("ss-members-table", ui::table_min_width(&cols), head, rows, cx).into_any_element()
-    }
-
-    // Open Mod View, then the row's moderation menu.
-    fn member_actions(&self, member: &Member, powers: Powers, cx: &mut Context<Self>) -> AnyElement {
-        let id = member.id.clone();
-        let guild_id = self.server_settings.as_ref().map(|v| v.guild_id.clone()).unwrap_or_default();
-        let gated = !self.can_mod_view(&guild_id);
-        let user_id = id.clone();
-        // Settings cover the window, so they close first; unsaved changes keep them open and Mod View shut.
-        let mod_view = ui::Button::new(SharedString::from(format!("ss-modview-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Shield).tooltip_text("Open Mod View").disabled(gated).on_click(cx.listener(move |this, _, window, cx| {
-            this.close_server_settings(false, cx);
-            if this.server_settings.is_none() {
-                this.open_mod_view(guild_id.clone(), user_id.clone(), window, cx);
-            }
-        }));
-        let mut cell = ui::row().gap_1().child(mod_view);
-        if !powers.any() {
-            return cell.into_any_element();
-        }
-        let open = self.server_settings.as_ref().is_some_and(|v| v.lists.members.pop == Some(Pop::Row(id.clone())));
-        let pop = Pop::Row(id.clone());
-        let more = ui::Button::new(SharedString::from(format!("ss-member-more-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::MoreVertical).tooltip_text("More options").on_click(cx.listener(move |this, _, _, cx| this.member_pop(Some(pop.clone()), cx)));
-        let menu = open.then(|| ui::DropdownMenu::menu(SharedString::from(format!("ss-member-menu-{id}")), 24., Align::End, self.member_menu_rows(member, powers, cx), self.member_dismiss(cx), cx));
-        cell = cell.child(div().relative().child(more).children(menu));
-        cell.into_any_element()
-    }
-
-    fn member_menu_rows(&self, member: &Member, powers: Powers, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let (id, name) = (member.id.clone(), member.name.clone());
-        let mut rows = Vec::new();
-        let row = |key: &str, glyph: Glyph, label: String, cx: &mut Context<Self>| ui::DropdownMenuItem::new(SharedString::from(format!("ss-member-{key}-{id}")), cx).child(Icon::new(glyph).size(ui::ICON_MD)).child(ui::line(label).flex_1());
-        if powers.timeout {
-            let lift = member.timed_out_until.is_some_and(|t| t > Utc::now());
-            let label = if lift { "Remove time out" } else { "Time out for 1 hour" };
-            let (id, name) = (id.clone(), name.clone());
-            rows.push(row("timeout", Glyph::Timer, label.into(), cx).on_click(cx.listener(move |this, _, _, cx| this.member_timeout(id.clone(), name.clone(), lift, cx))).into_any_element());
-        }
-        if powers.kick {
-            let ask = format!("kick-{id}");
-            let asking = self.asking(&ask);
-            let label = if asking { format!("Click again to kick {name}") } else { "Kick".into() };
-            let (g, user) = (self.server_settings.as_ref().map(|v| v.guild_id.clone()).unwrap_or_default(), id.clone());
-            rows.push(
-                row("kick", Glyph::DoorExit, label, cx)
-                    .danger(cx)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.asking(&ask) {
-                            return this.ask(ask.clone(), cx);
-                        }
-                        this.member_pop(None, cx);
-                        this.act_and_reload(api::kick(&g, &user), Page::Members, cx);
-                    }))
-                    .into_any_element(),
-            );
-        }
-        if powers.ban {
-            let (user, name) = (id.clone(), name.clone());
-            rows.push(
-                row("ban", Glyph::Gavel, "Ban".into(), cx)
-                    .danger(cx)
-                    .on_click(cx.listener(move |this, _, window, cx| this.ask_member_ban(user.clone(), name.clone(), window, cx)))
-                    .into_any_element(),
-            );
-        }
-        rows
     }
 
     fn members_footer(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -740,24 +668,6 @@ fn name_cell(member: &Member, cx: &App) -> AnyElement {
 
 fn date_cell(key: String, text: String) -> AnyElement {
     ui::truncating(key, text).into_any_element()
-}
-
-// The highest role as a pill, then "+N"; every role's name is in the tooltip.
-fn roles_cell(member: &Member, guild_roles: &[Role], cx: &App) -> AnyElement {
-    let mut roles: Vec<&Role> = guild_roles.iter().filter(|r| member.roles.contains(&r.id)).collect();
-    // lint-allow(render-work): one member's roles, a few dozen at most, sorted per visible row
-    roles.sort_by_key(|r| std::cmp::Reverse(r.position));
-    let Some(top) = roles.first() else { return div().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child("None").into_any_element() };
-    let dark = cx.theme().is_dark();
-    let color = if top.color == 0 { palette::faint(cx) } else { palette::role_ink(top.color, dark) };
-    let names: SharedString = roles.iter().map(|r| r.name.as_str()).collect::<Vec<_>>().join(", ").into();
-    ui::row()
-        .id(SharedString::from(format!("ss-roles-{}", member.id)))
-        .gap_1()
-        .child(ui::role_chip(top.name.clone(), color, cx).flex_shrink(1.).min_w_0().overflow_hidden())
-        .when(roles.len() > 1, |d| d.child(div().flex_none().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child(format!("+{}", roles.len() - 1))))
-        .tooltip(move |window, cx| ui::Tooltip::new(names.clone()).build(window, cx))
-        .into_any_element()
 }
 
 fn signals_cell(member: &Member, now: DateTime<Utc>, cx: &App) -> AnyElement {

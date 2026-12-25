@@ -15,6 +15,7 @@ pub enum Page {
     Stickers,
     Soundboard,
     Members,
+    Applications,
     Roles,
     Invites,
     Access,
@@ -34,7 +35,7 @@ pub enum Page {
 pub const NAV: &[(Option<&str>, &[Page])] = &[
     (None, &[Page::Profile, Page::Tag, Page::Engagement, Page::BoostPerks]),
     (Some("Expression"), &[Page::Emoji, Page::Stickers, Page::Soundboard]),
-    (Some("People"), &[Page::Members, Page::Roles, Page::Invites, Page::Access]),
+    (Some("People"), &[Page::Members, Page::Applications, Page::Roles, Page::Invites, Page::Access]),
     (Some("Apps"), &[Page::Integrations]),
     (Some("Moderation"), &[Page::Safety, Page::AuditLog, Page::Bans, Page::AutoMod]),
     (Some("Community"), &[Page::Community, Page::Welcome, Page::Onboarding, Page::Insights]),
@@ -52,6 +53,7 @@ impl Page {
             Page::Stickers => "Stickers",
             Page::Soundboard => "Soundboard",
             Page::Members => "Members",
+            Page::Applications => "Member applications",
             Page::Roles => "Roles",
             Page::Invites => "Invites",
             Page::Access => "Access",
@@ -71,14 +73,15 @@ impl Page {
     }
 
     // Any one of these bits opens the page.
-    fn needs(self) -> u64 {
+    pub(crate) fn needs(self) -> u64 {
         match self {
             Page::Emoji | Page::Stickers | Page::Soundboard => MANAGE_GUILD_EXPRESSIONS | CREATE_GUILD_EXPRESSIONS,
             Page::Members => MANAGE_GUILD | perm::KICK_MEMBERS | perm::BAN_MEMBERS | perm::MANAGE_ROLES | perm::MODERATE_MEMBERS,
             Page::Roles => perm::MANAGE_ROLES,
             Page::Integrations => MANAGE_GUILD | MANAGE_WEBHOOKS,
             Page::AuditLog => VIEW_AUDIT_LOG,
-            Page::Bans => perm::BAN_MEMBERS,
+            Page::Bans => perm::BAN_MEMBERS | VIEW_AUDIT_LOG,
+            Page::Applications => perm::KICK_MEMBERS,
             Page::Insights => VIEW_GUILD_INSIGHTS,
             Page::Delete => 0,
             _ => MANAGE_GUILD,
@@ -107,6 +110,11 @@ impl Me<'_> {
         self.admin() || self.permissions & bits != 0
     }
 
+    // Prune takes both bits, or Administrator where the owner kept it to admins.
+    pub fn can_prune(&self) -> bool {
+        self.admin() || (self.permissions & MANAGE_GUILD != 0 && self.permissions & perm::KICK_MEMBERS != 0 && !self.feature("PRUNE_REQUIRES_ADMIN"))
+    }
+
     pub fn feature(&self, name: &str) -> bool {
         self.features.iter().any(|f| f == name)
     }
@@ -116,6 +124,7 @@ impl Me<'_> {
         match page {
             Page::Delete => self.owner,
             Page::Welcome | Page::Onboarding | Page::Insights if !community => false,
+            Page::Applications if !self.feature("MEMBER_VERIFICATION_MANUAL_APPROVAL") => false,
             _ => self.has(page.needs()),
         }
     }
@@ -135,30 +144,42 @@ impl Me<'_> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoleLock {
     Open,
-    // At or above our highest role.
+    // Without Manage Roles every role is only for reading.
+    NoPermission,
     Above,
+    // Our own highest role, which takes someone above us.
+    Highest,
     // A bot's or integration's role: editable, but nobody can hand it out or delete it.
     Managed,
 }
 
 impl RoleLock {
+    pub fn locked(self) -> bool {
+        matches!(self, RoleLock::NoPermission | RoleLock::Above | RoleLock::Highest)
+    }
+
     pub fn reason(self) -> Option<&'static str> {
         match self {
             RoleLock::Open => None,
-            RoleLock::Above => Some("You can only edit roles below your highest role."),
+            RoleLock::NoPermission => Some("Role is locked because you do not have the Manage Roles permission."),
+            RoleLock::Above => Some("Role is locked because it is a higher rank than your highest role."),
+            RoleLock::Highest => Some("Role is locked because it is your highest ranked role. Please ask a higher rank or Server Owner for help."),
             RoleLock::Managed => Some("This role is managed by an integration and can't be assigned or deleted."),
         }
     }
 }
 
 pub fn role_lock(me: &Me, position: i64, managed: bool) -> RoleLock {
-    if !me.owner && position >= me.top_position {
+    if !me.has(perm::MANAGE_ROLES) {
+        return RoleLock::NoPermission;
+    }
+    if !me.owner && position > me.top_position {
         return RoleLock::Above;
     }
-    if managed {
-        return RoleLock::Managed;
+    if !me.owner && position == me.top_position {
+        return RoleLock::Highest;
     }
-    RoleLock::Open
+    if managed { RoleLock::Managed } else { RoleLock::Open }
 }
 
 // A member can only hand out permissions they hold themselves; Administrator and the owner hold all.
@@ -228,7 +249,9 @@ mod tests {
     #[test]
     fn role_hierarchy() {
         let m = me(perm::MANAGE_ROLES | perm::KICK_MEMBERS, false);
-        assert_eq!(role_lock(&m, 5, false), RoleLock::Above);
+        assert_eq!(role_lock(&m, 6, false), RoleLock::Above);
+        assert_eq!(role_lock(&m, 5, false), RoleLock::Highest);
+        assert_eq!(role_lock(&me(perm::KICK_MEMBERS, false), 1, false), RoleLock::NoPermission);
         assert_eq!(role_lock(&m, 4, true), RoleLock::Managed);
         assert_eq!(role_lock(&m, 4, false), RoleLock::Open);
         assert_eq!(role_lock(&me(0, true), 99, false), RoleLock::Open);

@@ -79,7 +79,7 @@ impl Waffle {
         let guild_id = view.guild_id.clone();
         let enabled = matches!(&view.info, Load::Ready(info) if info.features.iter().any(|f| f == ENABLED_FEATURE));
         let call = Call::new(Method::GET, format!("/guilds/{guild_id}/welcome-screen"), None);
-        self.server_call(call, move |this, result, _| {
+        self.settings_call(call, move |this, result, _| {
             let loaded = match result {
                 Ok(v) => Load::Ready(Welcome::parse(&v, enabled)),
                 Err(e) => Load::Failed(e),
@@ -175,20 +175,14 @@ impl Waffle {
     }
 
     fn set_welcome_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        self.edit_welcome(|w| w.enabled = enabled, json!({ "enabled": enabled }), cx);
-        if let Some(Load::Ready(info)) = self.server_settings.as_mut().map(|v| &mut v.info) {
-            info.features.retain(|f| f != ENABLED_FEATURE);
-            if enabled {
-                info.features.push(ENABLED_FEATURE.to_owned());
-            }
-        }
+        self.edit_welcome(|w| w.enabled = enabled, json!({ "enabled": enabled }), Some(enabled), cx);
     }
 
     fn move_welcome_channel(&mut self, index: usize, by: isize, cx: &mut Context<Self>) {
         let Some(Load::Ready(w)) = self.server_settings.as_ref().map(|v| &v.lists.welcome) else { return };
         let channels = moved(&w.channels, index, by);
         let body = json!({ "welcome_channels": channels_body(&channels) });
-        self.edit_welcome(move |w| w.channels = channels, body, cx);
+        self.edit_welcome(move |w| w.channels = channels, body, None, cx);
     }
 
     // Taking the last channel off also turns the screen off, as Discord does.
@@ -201,20 +195,24 @@ impl Waffle {
         channels.remove(index);
         let turn_off = channels.is_empty() && w.enabled;
         let body = json!({ "welcome_channels": channels_body(&channels) });
-        self.edit_welcome(move |w| w.channels = channels, body, cx);
+        self.edit_welcome(move |w| w.channels = channels, body, None, cx);
         if turn_off {
             self.set_welcome_enabled(false, cx);
         }
     }
 
-    // Shows the change at once and sends it; a refusal puts the page back as Discord has it.
-    fn edit_welcome(&mut self, change: impl FnOnce(&mut Welcome), body: Value, cx: &mut Context<Self>) {
+    // Shows the change at once and sends it; a refusal puts the page back as Discord has it. `turned` is the
+    // screen's switch, which the server's features carry once Discord has taken it.
+    fn edit_welcome(&mut self, change: impl FnOnce(&mut Welcome), body: Value, turned: Option<bool>, cx: &mut Context<Self>) {
         let Some(view) = self.server_settings.as_mut() else { return };
         if let Load::Ready(w) = &mut view.lists.welcome {
             change(w);
         }
         let call = Call::new(Method::PATCH, format!("/guilds/{}/welcome-screen", view.guild_id), Some(body));
-        self.server_call(call, |this, result, cx| {
+        self.settings_call(call, move |this, result, cx| {
+            if let (Ok(_), Some(on), Some(Load::Ready(info))) = (&result, turned, this.server_settings.as_mut().map(|v| &mut v.info)) {
+                set_enabled(&mut info.features, on);
+            }
             if let Err(e) = result {
                 this.show_toast(e, cx);
                 this.reload_server_page(Page::Welcome, cx);
@@ -223,9 +221,26 @@ impl Waffle {
     }
 }
 
+fn set_enabled(features: &mut Vec<String>, on: bool) {
+    features.retain(|f| f != ENABLED_FEATURE);
+    if on {
+        features.push(ENABLED_FEATURE.to_owned());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_switch_is_one_feature() {
+        let mut features = vec!["COMMUNITY".to_owned()];
+        set_enabled(&mut features, true);
+        set_enabled(&mut features, true);
+        assert_eq!(features, ["COMMUNITY", ENABLED_FEATURE]);
+        set_enabled(&mut features, false);
+        assert_eq!(features, ["COMMUNITY"]);
+    }
 
     fn channel(id: &str) -> WelcomeChannel {
         WelcomeChannel { channel_id: id.into(), description: format!("About {id}"), emoji_id: None, emoji_name: Some("👋".into()) }

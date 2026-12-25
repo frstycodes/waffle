@@ -8,42 +8,54 @@ use gpui_kit::{
     component::{
         input::{InputEvent, InputState},
     },
-    div, prelude::FluentBuilder as _, px,
+    div,
 };
 use serde_json::Value;
 
 mod assets;
 mod audit_page;
+mod automod_page;
+mod ban_card;
 mod bans;
+mod community;
+mod invites;
+mod prune;
+mod template;
 
-// The width of the invite expiry column.
-const EXPIRES_WIDTH: f32 = 90.;
+pub use invites::{Invite, parse_invite};
+pub use template::{Template, parse_template};
 
 use super::{
     access::Page,
-    api::{self, AuditQuery, AutomodAction, AutomodRule, Trigger, automod},
+    api::{self, AuditQuery, AutomodAction},
     audit::{self, Directory},
     members::Members,
     perms,
-    view::{SELECT_WIDTH, Select, failed, link_out, loading_rows, plural},
+    view::{failed, link_out, loading_rows, plural},
 };
-use crate::ui::Icon;
 use crate::{
     Waffle,
-    channel_settings::{Load, expires_label},
-    discord::{ChannelKind, avatar_url, perm},
+    channel_settings::Load,
+    discord::{avatar_url, perm},
     icons::Glyph,
-    palette,
     ui::{self},
 };
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Expression {
     pub id: String,
     pub name: String,
     pub url: Option<String>,
     pub by_id: Option<String>,
     pub by: Option<String>,
+    pub by_avatar: Option<String>,
+    pub animated: bool,
+    // A sticker's alt text and related emoji as Discord keeps it.
+    pub description: String,
+    pub tag: String,
+    // A sound's emoji and how loud it plays, 0 to 1.
+    pub emoji: Option<crate::discord::Emoji>,
+    pub volume: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -56,41 +68,28 @@ pub struct Person {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Invite {
-    pub code: String,
-    pub inviter: String,
-    pub channel: String,
-    pub uses: u64,
-    pub max_uses: u64,
-    pub expires_at: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
 pub struct Hook {
     pub id: String,
     pub name: String,
     pub channel_id: String,
     pub by: Option<String>,
+    pub avatar: Option<String>,
     pub url: Option<String>,
+    // The app that made it.
+    pub app_id: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rule {
     pub id: String,
     pub name: String,
     pub enabled: bool,
     pub trigger_type: u8,
     pub words: Vec<String>,
+    pub content: super::automod_words::Content,
     pub actions: Vec<AutomodAction>, // lint-allow(unbounded-growth): parsed whole from one rule, at most one per action type
     pub exempt_roles: Vec<String>,
     pub exempt_channels: Vec<String>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Template {
-    pub code: String,
-    pub name: String,
-    pub dirty: bool,
 }
 
 #[derive(Default)]
@@ -105,32 +104,47 @@ pub struct AuditView {
     pub open: HashSet<String>,
 }
 
+impl AuditView {
+    // Asks for the page after what is shown, or again for the one that failed.
+    fn more(&mut self) {
+        if let Some(next) = self.next.take() {
+            self.query.before = Some(next);
+        }
+        (self.loading, self.error) = (true, None);
+    }
+}
+
 pub struct Lists {
     pub emojis: Load<Vec<Expression>>,
     pub stickers: Load<Vec<Expression>>,
     pub sounds: Load<Vec<Expression>>,
     pub names: assets::Names,
     pub members: Members,
-    pub prune_days: u8,
-    pub prune_count: Option<Load<u64>>,
     pub invites: Load<Vec<Invite>>,
-    pub integrations: Load<Vec<Expression>>,
+    pub profile: Load<super::public_profile::PublicProfile>,
+    pub profile_games: super::profile_games::ProfileGames,
+    pub integrations: Load<Vec<super::integration::Integration>>,
     pub webhooks: Load<Vec<Hook>>,
     pub rules: Load<Vec<Rule>>,
     pub hook_edit: Option<super::webhooks::HookEdit>,
     pub rule_edit: Option<super::automod_rule::RuleEdit>,
-    pub enable: super::community_setup::Enable,
     pub welcome: Load<super::welcome::Welcome>,
     // The key of the open `ss_picker`.
     pub picker: Option<&'static str>,
     pub words: Entity<InputState>,
+    pub finder: super::finder::Finder,
     pub audit: AuditView,
+    pub applications: super::applications::Queue,
     pub bans: Load<Vec<Person>>,
     pub ban_search: Entity<InputState>,
     pub ban_hits: bans::Hits,
+    pub ban_pages: bans::Pages,
     pub onboarding: Load<Value>,
     pub templates: Load<Vec<Template>>,
     pub template_name: Entity<InputState>,
+    pub template_description: Entity<InputState>,
+    // The template whose words the two boxes were last filled with.
+    pub template_shown: Option<Template>,
     // The row asking "are you sure" in place: its id.
     pub asking: Option<String>,
 }
@@ -138,6 +152,7 @@ pub struct Lists {
 impl Lists {
     pub fn new(window: &mut Window, cx: &mut Context<Waffle>) -> Self {
         let members = Members::new(window, cx);
+        let finder = super::finder::Finder::new(window, cx);
         let mut input = |placeholder: &'static str| {
             let state = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
             cx.subscribe(&state, |_, _, _: &InputEvent, cx| cx.notify()).detach(); // lint-allow(detached-task): the subscription ends when the input entity it watches is dropped with the settings state
@@ -149,29 +164,53 @@ impl Lists {
             sounds: Load::Loading,
             names: Default::default(),
             members,
-            prune_days: 7,
-            prune_count: None,
             invites: Load::Loading,
+            profile: Load::Loading,
+            profile_games: Default::default(),
             integrations: Load::Loading,
             webhooks: Load::Loading,
             rules: Load::Loading,
             hook_edit: None,
             rule_edit: None,
-            enable: Default::default(),
             welcome: Load::Loading,
             picker: None,
             words: input("Words to block, separated by commas"),
+            finder,
             audit: AuditView { loading: true, ..Default::default() },
+            applications: Default::default(),
             bans: Load::Loading,
-            ban_search: input("Search bans by name or id"),
+            ban_search: input("Search Bans by User Id or Username"),
             ban_hits: Default::default(),
+            ban_pages: Default::default(),
             onboarding: Load::Loading,
             templates: Load::Loading,
             template_name: input("Who is this server for? A school club, an art crew"),
+            template_description: input("What will people do in this server?"),
+            template_shown: None,
             asking: None,
         };
         bans::watch(&lists.ban_search, cx);
         lists
+    }
+
+    // Puts what `page` lists back to loading, for asking again.
+    pub fn reset(&mut self, page: Page) {
+        match page {
+            Page::Emoji => self.emojis = Load::Loading,
+            Page::Stickers => self.stickers = Load::Loading,
+            Page::Soundboard => self.sounds = Load::Loading,
+            Page::Members => self.members.rows = Load::Loading,
+            Page::Invites => self.invites = Load::Loading,
+            Page::Integrations => (self.integrations, self.webhooks) = (Load::Loading, Load::Loading),
+            Page::AutoMod => self.rules = Load::Loading,
+            Page::Bans => self.bans = Load::Loading,
+            Page::Applications => self.applications.reset(),
+            Page::Welcome => self.welcome = Load::Loading,
+            Page::Onboarding => self.onboarding = Load::Loading,
+            Page::Template => self.templates = Load::Loading,
+            Page::Profile => self.profile = Load::Loading,
+            Page::Tag | Page::Engagement | Page::BoostPerks | Page::Roles | Page::Access | Page::Safety | Page::AuditLog | Page::Community | Page::Insights | Page::Delete => {}
+        }
     }
 }
 
@@ -182,38 +221,44 @@ fn name_of(user: &Value) -> Option<String> {
 pub fn parse_emoji(v: &Value) -> Option<Expression> {
     let id = v["id"].as_str()?.to_owned();
     let ext = if v["animated"].as_bool().unwrap_or(false) { "gif" } else { "png" };
-    Some(Expression { url: Some(format!("https://cdn.discordapp.com/emojis/{id}.{ext}?size=48")), name: v["name"].as_str().unwrap_or_default().to_owned(), by_id: v["user"]["id"].as_str().map(str::to_owned), by: name_of(&v["user"]), id })
+    Some(Expression { url: Some(format!("https://cdn.discordapp.com/emojis/{id}.{ext}?size=48")), name: v["name"].as_str().unwrap_or_default().to_owned(), by_id: v["user"]["id"].as_str().map(str::to_owned), by: name_of(&v["user"]), by_avatar: face_of(&v["user"]), animated: ext == "gif", id, ..Default::default() })
+}
+
+fn face_of(user: &Value) -> Option<String> {
+    Some(crate::discord::avatar_url(user["id"].as_str()?, user["avatar"].as_str()))
 }
 
 pub fn parse_sticker(v: &Value) -> Option<Expression> {
     let id = v["id"].as_str()?.to_owned();
-    Some(Expression { url: Some(format!("https://media.discordapp.net/stickers/{id}.png?size=80")), name: v["name"].as_str().unwrap_or_default().to_owned(), by_id: v["user"]["id"].as_str().map(str::to_owned), by: name_of(&v["user"]), id })
+    let url = match v["format_type"].as_u64() {
+        Some(3) => format!("https://discord.com/stickers/{id}.json"),
+        _ => format!("https://media.discordapp.net/stickers/{id}.png?size=80"),
+    };
+    Some(Expression { url: Some(url), name: v["name"].as_str().unwrap_or_default().to_owned(), by_id: v["user"]["id"].as_str().map(str::to_owned), by: name_of(&v["user"]), by_avatar: face_of(&v["user"]), description: v["description"].as_str().unwrap_or_default().to_owned(), tag: v["tags"].as_str().unwrap_or_default().to_owned(), id, ..Default::default() })
 }
 
 pub fn parse_sound(v: &Value) -> Option<Expression> {
     let sound = crate::discord::SoundboardSound::parse(v)?;
-    Some(Expression { id: sound.id, name: sound.name, url: None, by_id: v["user"]["id"].as_str().map(str::to_owned), by: name_of(&v["user"]) })
+    Some(Expression { id: sound.id, name: sound.name, by_id: v["user"]["id"].as_str().map(str::to_owned), by: name_of(&v["user"]), by_avatar: face_of(&v["user"]), emoji: sound.emoji, volume: sound.volume, ..Default::default() })
+}
+
+impl Lists {
+    // Someone was banned or unbanned while the window is open.
+    pub(crate) fn ban_changed(&mut self, user: crate::discord::User, added: bool) {
+        let Load::Ready(bans) = &mut self.bans else { return };
+        if !added {
+            bans.retain(|b| b.id != user.id);
+            self.ban_hits.found.retain(|b| b.id != user.id);
+        } else if !bans.iter().any(|b| b.id == user.id) {
+            bans.insert(0, Person { id: user.id, name: user.name, avatar: Some(user.avatar), note: None });
+        }
+    }
 }
 
 pub fn parse_ban(v: &Value) -> Option<Person> {
     let user = &v["user"];
     let id = user["id"].as_str()?.to_owned();
     Some(Person { name: name_of(user).unwrap_or_else(|| id.clone()), avatar: user["avatar"].as_str().map(|h| avatar_url(&id, Some(h))), note: v["reason"].as_str().map(str::to_owned), id })
-}
-
-pub fn parse_invite(v: &Value) -> Option<Invite> {
-    Some(Invite {
-        code: v["code"].as_str()?.to_owned(),
-        inviter: name_of(&v["inviter"]).unwrap_or_else(|| "Unknown".into()),
-        channel: v["channel"]["name"].as_str().map(|n| format!("#{n}")).unwrap_or_default(),
-        uses: v["uses"].as_u64().unwrap_or(0),
-        max_uses: v["max_uses"].as_u64().unwrap_or(0),
-        expires_at: v["expires_at"].as_str().map(str::to_owned),
-    })
-}
-
-pub fn parse_integration(v: &Value) -> Option<Expression> {
-    Some(Expression { id: v["id"].as_str()?.to_owned(), name: v["name"].as_str().unwrap_or("App").to_owned(), url: None, by_id: None, by: name_of(&v["user"]) })
 }
 
 pub fn parse_hook(v: &Value) -> Option<Hook> {
@@ -226,6 +271,8 @@ pub fn parse_hook(v: &Value) -> Option<Hook> {
         name: v["name"].as_str().unwrap_or("Webhook").to_owned(),
         channel_id: v["channel_id"].as_str().unwrap_or_default().to_owned(),
         by: name_of(&v["user"]),
+        app_id: v["application_id"].as_str().map(str::to_owned),
+        avatar: v["avatar"].as_str().map(|_| crate::discord::avatar_url(&id, v["avatar"].as_str())),
         id,
     })
 }
@@ -237,6 +284,7 @@ pub fn parse_rule(v: &Value) -> Option<Rule> {
         enabled: v["enabled"].as_bool().unwrap_or(false),
         trigger_type: v["trigger_type"].as_u64().unwrap_or(0) as u8,
         words: v["trigger_metadata"]["keyword_filter"].as_array().into_iter().flatten().filter_map(|w| w.as_str().map(str::to_owned)).collect(),
+        content: super::automod_words::Content::parse(&v["trigger_metadata"]),
         actions: v["actions"].as_array().into_iter().flatten().filter_map(AutomodAction::parse).collect(),
         exempt_roles: ids(&v["exempt_roles"]),
         exempt_channels: ids(&v["exempt_channels"]),
@@ -247,33 +295,12 @@ fn ids(v: &Value) -> Vec<String> {
     v.as_array().into_iter().flatten().filter_map(|id| id.as_str().map(str::to_owned)).collect()
 }
 
-pub fn parse_template(v: &Value) -> Option<Template> {
-    Some(Template { code: v["code"].as_str()?.to_owned(), name: v["name"].as_str().unwrap_or_default().to_owned(), dirty: v["is_dirty"].as_bool().unwrap_or(false) })
-}
-
 fn list<T>(result: Result<Value, String>, parse: fn(&Value) -> Option<T>) -> Load<Vec<T>> {
     match result {
         Ok(v) => Load::Ready(v.as_array().into_iter().flatten().filter_map(parse).collect()),
         Err(e) => Load::Failed(e),
     }
 }
-
-// Discord's preset rules, in its order: what "Set up" creates for each.
-fn preset(trigger_type: u8) -> AutomodRule {
-    let block = vec![AutomodAction::Block { custom_message: None }];
-    let (name, trigger) = match trigger_type {
-        automod::MENTION_SPAM => ("Block mention spam", Trigger::MentionSpam { limit: 20, raid_protection: true }),
-        automod::SPAM => ("Block suspected spam content", Trigger::Spam),
-        _ => ("Block commonly flagged words", Trigger::Preset { presets: vec![1, 2, 3], allow: Vec::new() }),
-    };
-    AutomodRule { name: name.into(), enabled: true, trigger, actions: block, exempt_roles: Vec::new(), exempt_channels: Vec::new() }
-}
-
-pub fn custom_words(text: &str) -> Vec<String> {
-    text.split(',').map(str::trim).filter(|w| !w.is_empty()).map(str::to_owned).collect()
-}
-
-const PRUNE_DAYS: [u8; 4] = [1, 7, 14, 30];
 
 impl Waffle {
     pub(super) fn lists(&mut self) -> Option<&mut Lists> {
@@ -285,7 +312,8 @@ impl Waffle {
         let Some(guild_id) = self.server_settings.as_ref().map(|v| v.guild_id.clone()) else { return };
         let g = guild_id.as_str();
         match page {
-            Page::Engagement => self.server_call(api::widget(g), |this, result, _| {
+            Page::Profile => self.load_public_profile(g, cx),
+            Page::Engagement => self.settings_call(api::widget(g), |this, result, _| {
                 if let Some(view) = &mut this.server_settings {
                     view.widget = match result {
                         Ok(w) => Load::Ready((w["enabled"].as_bool().unwrap_or(false), w["channel_id"].as_str().map(str::to_owned))),
@@ -295,44 +323,48 @@ impl Waffle {
             }, cx),
             Page::Roles => self.load_roles(cx),
             Page::Members => self.load_members(cx),
-            Page::Emoji => self.server_call(api::emojis(g), |this, r, _| _ = this.lists().map(|l| l.emojis = list(r, parse_emoji)), cx),
-            Page::Stickers => self.server_call(api::stickers(g), |this, r, _| _ = this.lists().map(|l| l.stickers = list(r, parse_sticker)), cx),
-            Page::Soundboard => self.server_call(api::sounds(g), |this, r, _| {
+            Page::Applications => self.load_applications(true, cx),
+            Page::Emoji => self.settings_call(api::emojis(g), |this, r, _| _ = this.lists().map(|l| l.emojis = list(r, parse_emoji)), cx),
+            Page::Stickers => self.settings_call(api::stickers(g), |this, r, _| _ = this.lists().map(|l| l.stickers = list(r, parse_sticker)), cx),
+            Page::Soundboard => self.settings_call(api::sounds(g), |this, r, _| {
                 // Discord wraps this list: { items: [...] }.
                 let r = r.map(|v| v.get("items").cloned().unwrap_or(v));
                 _ = this.lists().map(|l| l.sounds = list(r, parse_sound));
             }, cx),
-            Page::Invites => self.server_call(api::invites(g), |this, r, _| _ = this.lists().map(|l| l.invites = list(r, parse_invite)), cx),
+            Page::Invites => self.settings_call(api::invites(g), |this, r, _| _ = this.lists().map(|l| l.invites = list(r, parse_invite)), cx),
             Page::Integrations => {
-                self.server_call(api::integrations(g), |this, r, _| _ = this.lists().map(|l| l.integrations = list(r, parse_integration)), cx);
+                self.settings_call(api::integrations(g), |this, r, _| _ = this.lists().map(|l| l.integrations = list(r, super::integration::Integration::parse)), cx);
                 let guild = guild_id.clone();
-                self.server_call(api::webhooks(g), move |this, r, _| {
+                self.settings_call(api::webhooks(g), move |this, r, cx| {
                     this.store_followed_channels(guild, &r);
                     _ = this.lists().map(|l| l.webhooks = list(r, parse_hook));
+                    this.fill_app_hooks(cx);
                 }, cx);
             }
             Page::Welcome => self.load_welcome(cx),
-            Page::AutoMod => self.server_call(api::automod_rules(g), |this, r, _| _ = this.lists().map(|l| l.rules = list(r, parse_rule)), cx),
+            Page::AutoMod => self.settings_call(api::automod_rules(g), |this, r, _| _ = this.lists().map(|l| l.rules = list(r, parse_rule)), cx),
             Page::AuditLog => {
                 if let Some(l) = self.lists() {
                     l.audit = AuditView { query: std::mem::take(&mut l.audit.query), loading: true, ..Default::default() };
                 }
                 self.load_audit(cx);
             }
-            Page::Bans => self.server_call(api::bans(g, None), |this, r, _| _ = this.lists().map(|l| l.bans = list(r, parse_ban)), cx),
-            Page::Onboarding => self.server_call(api::onboarding(g), |this, r, _| _ = this.lists().map(|l| l.onboarding = match r { Ok(v) => Load::Ready(v), Err(e) => Load::Failed(e) }), cx),
-            Page::Template => self.server_call(api::templates(g), |this, r, _| _ = this.lists().map(|l| l.templates = list(r, parse_template)), cx),
+            Page::Bans => self.load_bans(cx),
+            Page::Onboarding => self.settings_call(api::onboarding(g), |this, r, _| _ = this.lists().map(|l| l.onboarding = match r { Ok(v) => Load::Ready(v), Err(e) => Load::Failed(e) }), cx),
+            Page::Template => self.settings_call(api::templates(g), |this, r, _| _ = this.lists().map(|l| l.templates = list(r, parse_template)), cx),
             _ => {}
         }
     }
 
-    // Appends the next page of the log (or the first, after a filter change).
-    fn load_audit(&mut self, cx: &mut Context<Self>) {
+    // Appends the next page of the log (or the first, after a filter change). An answer to filters since
+    // changed is dropped, and a refused page can be asked for again.
+    pub(super) fn load_audit(&mut self, cx: &mut Context<Self>) {
         let Some(view) = &self.server_settings else { return };
-        let call = api::audit_log(&view.guild_id, &view.lists.audit.query);
+        let asked = view.lists.audit.query.clone();
+        let call = api::audit_log(&view.guild_id, &asked);
         let guild = self.guilds.iter().find(|g| g.id == view.guild_id).cloned();
-        self.server_call(call, move |this, result, _| {
-            let Some(l) = this.lists() else { return };
+        self.settings_call(call, move |this, result, _| {
+            let Some(l) = this.lists().filter(|l| l.audit.query == asked) else { return };
             l.audit.loading = false;
             match result {
                 Ok(body) => {
@@ -351,29 +383,11 @@ impl Waffle {
         }, cx);
     }
 
-    pub(crate) fn list_pick(&mut self, select: Select, id: &str, cx: &mut Context<Self>) {
-        let Some(view) = &mut self.server_settings else { return };
-        view.select = None;
-        let some = (!id.is_empty()).then(|| id.to_owned());
-        match select {
-            Select::AuditUser | Select::AuditAction => {
-                let mut query = std::mem::take(&mut view.lists.audit.query);
-                if select == Select::AuditUser {
-                    query.user_id = some;
-                } else {
-                    query.action_type = id.parse().ok();
-                }
-                query.before = None;
-                view.lists.audit = AuditView { query, loading: true, names: std::mem::take(&mut view.lists.audit.names), ..Default::default() };
-                self.load_audit(cx);
-            }
-            Select::PruneDays => {
-                view.lists.prune_days = id.parse().unwrap_or(7);
-                view.lists.prune_count = None;
-            }
-            _ => {}
+    pub(super) fn load_more_audit(&mut self, cx: &mut Context<Self>) {
+        if let Some(l) = self.lists() {
+            l.audit.more();
         }
-        cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
+        self.load_audit(cx);
     }
 
     pub(super) fn ask(&mut self, id: impl Into<String>, cx: &mut Context<Self>) {
@@ -390,7 +404,7 @@ impl Waffle {
 
     // Runs a change that can't be taken back, then drops the row and reloads the page from Discord.
     pub(super) fn act_and_reload(&mut self, call: api::Call, page: Page, cx: &mut Context<Self>) {
-        self.server_call(call, move |this, result, cx| {
+        self.settings_call(call, move |this, result, cx| {
             if let Some(l) = this.lists() {
                 l.asking = None;
             }
@@ -405,11 +419,12 @@ impl Waffle {
         match page {
             Page::Emoji | Page::Stickers | Page::Soundboard => self.ss_expressions_page(page, window, cx),
             Page::Members => self.ss_members_page(cx),
-            Page::Invites => self.ss_invites_page(cx),
+            Page::Invites => self.ss_invites_page(window, cx),
             Page::Access => vec![link_out("access", "Rules screening is set up on Discord", "Server rules members agree to before chatting, and age restriction, use routes outside Discord's public API.", "https://discord.com/app", cx)],
             Page::Integrations => self.ss_integrations_page(cx),
             Page::AuditLog => self.ss_audit_page(cx),
             Page::Bans => self.ss_bans_page(cx),
+            Page::Applications => self.ss_applications_page(cx),
             Page::AutoMod => self.ss_automod_page(window, cx),
             Page::Community => self.ss_community_page(window, cx),
             Page::Welcome => self.ss_welcome_page(cx),
@@ -418,7 +433,7 @@ impl Waffle {
                 let guild_id = self.server_settings.as_ref().map(|v| v.guild_id.clone()).unwrap_or_default();
                 vec![link_out("insights", "Server insights open on Discord", "Discord doesn't let user apps read a server's analytics.", api::insights_url(&guild_id), cx)]
             }
-            Page::Template => self.ss_template_page(cx),
+            Page::Template => self.ss_template_page(window, cx),
             _ => Vec::new(),
         }
     }
@@ -443,79 +458,16 @@ impl Waffle {
     fn ss_members_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(guild_id) = self.server_settings.as_ref().map(|v| v.guild_id.clone()) else { return Vec::new() };
         let mut out = vec![self.members_group(cx)];
-        if self.with_access(&guild_id, |me| me.has(perm::KICK_MEMBERS)).unwrap_or(false) {
-            out.push(self.ss_prune_group(cx));
+        if self.with_access(&guild_id, |me| me.can_prune()).unwrap_or(false) {
+            out.push(self.ss_prune_row(guild_id, cx));
         }
         out
     }
 
-    fn ss_prune_group(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(view) = self.server_settings.as_ref() else { return div().into_any_element() };
-        let (days, guild_id) = (view.lists.prune_days, view.guild_id.clone());
-        let options: Vec<(String, String)> = PRUNE_DAYS.iter().map(|d| (d.to_string(), format!("Inactive for {}", plural(u64::from(*d), "day", "days")))).collect();
-        let pick = div().w(px(SELECT_WIDTH)).flex_none().child(self.ss_select(Select::PruneDays, &options, &days.to_string(), cx));
-        let action: AnyElement = match &view.lists.prune_count {
-            None => ui::Button::new("ss-prune-count").variant(ui::ButtonVariant::Secondary).child("Count members").on_click(cx.listener(move |this, _, _, cx| {
-                let g = guild_id.clone();
-                if let Some(l) = this.lists() {
-                    l.prune_count = Some(Load::Loading);
-                }
-                this.server_call(api::prune_count(&g, days, &[]), |this, r, _| _ = this.lists().map(|l| l.prune_count = Some(match r { Ok(v) => Load::Ready(v["pruned"].as_u64().unwrap_or(0)), Err(e) => Load::Failed(e) })), cx);
-            })).into_any_element(),
-            Some(Load::Loading) => ui::Skeleton::new("ss-prune-count").h_3().w_16().into_any_element(),
-            Some(Load::Failed(e)) => failed("Couldn't count", e, cx),
-            Some(Load::Ready(0)) => ui::settings_caption("Nobody would be removed.", cx).into_any_element(),
-            Some(Load::Ready(n)) => ui::Button::new("ss-prune-go").variant(ui::ButtonVariant::Destructive).child(format!("Remove {}", plural(*n, "member", "members"))).on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(l) = this.lists() {
-                    l.prune_count = None;
-                }
-                this.act_and_reload(api::prune(&guild_id, days, &[]), Page::Members, cx);
-            })).into_any_element(),
-        };
-        let row = ui::Item::setting("ss-prune", false, cx).child(ui::settings_text("Prune inactive members", Some("Removes members without a role who haven't been online. They can rejoin with an invite."), cx));
-        ui::settings_group("Prune", cx).child(ui::Card::new(cx).child(row).child(ui::Item::setting("ss-prune-pick", true, cx).child(pick).child(div().flex_1()).child(action))).into_any_element()
-    }
-
-    fn ss_invites_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let Some(view) = self.server_settings.as_ref() else { return Vec::new() };
-        let guild_id = view.guild_id.clone();
-        let invites = match &view.lists.invites {
-            Load::Loading => return vec![loading_rows()],
-            Load::Failed(error) => return vec![failed("Couldn't load invites", error, cx)],
-            Load::Ready(list) => list.clone(),
-        };
-        let now = chrono::Utc::now();
-        let rows: Vec<AnyElement> = invites
-            .iter()
-            .enumerate()
-            .map(|(i, invite)| {
-                let uses = if invite.max_uses == 0 { plural(invite.uses, "use", "uses") } else { format!("{} of {} uses", invite.uses, invite.max_uses) };
-                let revoke = self.ss_delete_control(&format!("invite-{}", invite.code), &invite.code, api::revoke_invite(&invite.code), Page::Invites, cx);
-                ui::Item::setting(SharedString::from(format!("ss-invite-{}", invite.code)), i > 0, cx)
-                    .child(ui::settings_text(invite.code.clone(), Some(format!("{} · {} · {uses}", invite.inviter, invite.channel)), cx))
-                    .child(div().w(px(EXPIRES_WIDTH)).flex_none().text_color(palette::muted(cx)).child(expires_label(invite.expires_at.as_deref(), now)))
-                    .child(revoke)
-                    .into_any_element()
-            })
-            .collect();
-        let empty = rows.is_empty().then(|| ui::settings_caption("No active invite links.", cx));
-        let (g1, g2) = (guild_id.clone(), guild_id);
-        let paused = self.guilds.iter().any(|g| g.id == g1 && g.has_feature("INVITES_DISABLED"));
-        let pause = ui::Item::setting("ss-pause-invites", false, cx)
-            .child(ui::settings_text("Pause invites", Some("Nobody can join with an invite for 24 hours. Useful during a raid."), cx))
-            .when(!paused, |item| item.child(ui::Button::new("ss-pause-24").variant(ui::ButtonVariant::Secondary).child("Pause for 24 hours").on_click(cx.listener(move |this, _, _, cx| {
-                let until = (chrono::Utc::now() + chrono::Duration::hours(24)).to_rfc3339();
-                let g = g1.clone();
-                this.server_call(api::pause_invites(&g, Some(&until)), move |this, r, cx| match r {
-                    Ok(_) => this.offer_undo("Invites paused for 24 hours", api::pause_invites(&g, None), cx),
-                    Err(e) => this.show_toast(e, cx),
-                }, cx);
-            }))))
-            .when(paused, |item| item.child(ui::Button::new("ss-resume").variant(ui::ButtonVariant::Secondary).child("Resume invites").on_click(cx.listener(move |this, _, _, cx| this.act_and_reload(api::pause_invites(&g2, None), Page::Invites, cx)))));
-        vec![
-            ui::settings_group("Invite links", cx).child(ui::Card::new(cx).id("ss-invites").children(rows)).children(empty).into_any_element(),
-            ui::settings_group("Pause", cx).child(ui::Card::new(cx).child(pause)).into_any_element(),
-        ]
+    fn ss_prune_row(&self, guild_id: String, cx: &mut Context<Self>) -> AnyElement {
+        let open = ui::Button::new("ss-prune-open").variant(ui::ButtonVariant::Secondary).child("Prune Members").on_click(cx.listener(move |this, _, _, cx| drop(this.open_prune(guild_id.clone(), cx))));
+        let row = ui::Item::setting("ss-prune", false, cx).child(ui::settings_text("Prune inactive members", Some("Removes members without a role who haven't been online. They can rejoin with an invite."), cx)).child(div().flex_none().child(open));
+        ui::Card::new(cx).child(row).into_any_element()
     }
 
     fn ss_integrations_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -531,130 +483,20 @@ impl Waffle {
                     .iter()
                     .enumerate()
                     .map(|(i, app)| {
-                        let remove = self.ss_delete_control(&format!("app-{}", app.id), &app.name, api::remove_integration(&guild_id, &app.id), Page::Integrations, cx);
-                        ui::Item::setting(SharedString::from(format!("ss-app-{}", app.id)), i > 0, cx).child(ui::ItemMedia::icon(Glyph::AppWindow, palette::selected(cx), palette::strong(cx)).flex_none()).child(ui::settings_text(app.name.clone(), app.by.as_ref().map(|b| format!("Added by {b}")), cx)).child(remove).into_any_element()
+                        let opened = app.clone();
+                        let row = ui::Item::setting(SharedString::from(format!("ss-app-{}", app.id)), i > 0, cx).child(app.mark(cx)).child(ui::settings_text(app.name.clone(), app.added_line(), cx));
+                        ui::settings_choice(row, cx).on_click(cx.listener(move |this, _, _, cx| this.open_integration(opened.clone(), cx))).into_any_element()
                     })
                     .collect(),
             };
             out.push(ui::settings_group("Bots and apps", cx).child(ui::Card::new(cx).id("ss-integrations").children(apps)).into_any_element());
         }
         if manage_hooks {
-            out.push(self.followed_channels_group(&guild_id, cx));
+            out.push(self.followed_channels_group(&guild_id, None, cx));
             out.push(self.ss_webhooks_group(&guild_id, cx));
         }
         out.push(link_out("app-directory", "App directory", "Find and add apps on Discord.", format!("https://discord.com/application-directory?guild_id={guild_id}"), cx));
         out
-    }
-
-    fn ss_automod_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let Some(view) = self.server_settings.as_ref() else { return Vec::new() };
-        let guild_id = view.guild_id.clone();
-        let rules = match &view.lists.rules {
-            Load::Loading => return vec![loading_rows()],
-            Load::Failed(e) => return vec![failed("Couldn't load AutoMod rules", e, cx)],
-            Load::Ready(rules) => rules.clone(),
-        };
-        let mut rows: Vec<AnyElement> = Vec::new();
-        for (i, kind) in [automod::MENTION_SPAM, automod::SPAM, automod::KEYWORD_PRESET].into_iter().enumerate() {
-            let template = preset(kind);
-            match rules.iter().find(|r| r.trigger_type == kind) {
-                Some(rule) => rows.push(self.ss_rule_row(&guild_id, rule, i > 0, window, cx)),
-                None => {
-                    let call = api::create_automod_rule(&guild_id, &template);
-                    let call = std::cell::Cell::new(Some(call));
-                    rows.push(
-                        ui::Item::setting(SharedString::from(format!("ss-automod-{kind}")), i > 0, cx)
-                            .child(ui::settings_text(template.name.clone(), Some("Not set up"), cx))
-                            .child(ui::Button::new(SharedString::from(format!("ss-automod-setup-{kind}"))).variant(ui::ButtonVariant::Secondary).child("Set up").on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(call) = call.take() {
-                                    this.act_and_reload(call, Page::AutoMod, cx);
-                                }
-                            })))
-                            .into_any_element(),
-                    );
-                }
-            }
-        }
-        let custom: Vec<AnyElement> = rules.iter().filter(|r| r.trigger_type == automod::KEYWORD).enumerate().map(|(i, r)| self.ss_rule_row(&guild_id, r, i > 0, window, cx)).collect();
-        let words = ui::InputGroup::search("ss-automod-words", &view.lists.words, cx);
-        let add = ui::Button::new("ss-automod-add").size(ui::ButtonSize::Lg).child("Create rule").on_click(cx.listener(move |this, _, _, cx| {
-            let Some(view) = &this.server_settings else { return };
-            let words = custom_words(&view.lists.words.read(cx).value());
-            if words.is_empty() {
-                return;
-            }
-            let rule = AutomodRule { name: "Block custom words".into(), enabled: true, trigger: Trigger::Keyword { words, regex: Vec::new(), allow: Vec::new() }, actions: vec![AutomodAction::Block { custom_message: None }], exempt_roles: Vec::new(), exempt_channels: Vec::new() };
-            let g = view.guild_id.clone();
-            this.act_and_reload(api::create_automod_rule(&g, &rule), Page::AutoMod, cx);
-        }));
-        vec![
-            ui::settings_group("Rules", cx).child(ui::Card::new(cx).id("ss-automod").children(rows)).child(ui::settings_caption("Matching messages are blocked before they post. Admins and members with Manage server are exempt.", cx)).into_any_element(),
-            ui::settings_group("Custom words", cx).child(ui::Card::new(cx).children(custom)).child(ui::row().gap_3().child(div().flex_1().child(words)).child(add)).child(ui::settings_caption("Up to six custom word rules. Separate words with commas; * matches any letters.", cx)).into_any_element(),
-        ]
-    }
-
-    fn ss_rule_row(&self, guild_id: &str, rule: &Rule, line: bool, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let (g, id, enabled) = (guild_id.to_owned(), rule.id.clone(), rule.enabled);
-        let detail = if rule.words.is_empty() { Some(super::automod_rule::summary(&rule.actions)).filter(|s| !s.is_empty()) } else { Some(rule.words.join(", ")) };
-        let toggle = ui::Switch::new(SharedString::from(format!("ss-rule-switch-{}", rule.id))).checked(enabled);
-        let delete = self.ss_delete_control(&format!("rule-{}", rule.id), &rule.name, api::delete_automod_rule(guild_id, &rule.id), Page::AutoMod, cx);
-        let row = ui::Item::setting(SharedString::from(format!("ss-rule-{}", rule.id)), line, cx).child(ui::settings_text(rule.name.clone(), detail, cx)).child(self.ss_rule_edit_button(rule, cx)).child(delete).child(toggle);
-        let editor = self.ss_rule_editor(&rule.id, cx);
-        // Low stakes and reversible: flips at once, flips back if Discord refuses.
-        let row = ui::settings_choice(row, cx)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                let flip = |this: &mut Waffle, on: bool| {
-                    if let Some(Load::Ready(rules)) = this.lists().map(|l| &mut l.rules)
-                        && let Some(r) = rules.iter_mut().find(|r| r.id == id) {
-                            r.enabled = on;
-                        }
-                };
-                flip(this, !enabled);
-                let id2 = id.clone();
-                this.server_call(api::set_automod_enabled(&g, &id, !enabled), move |this, r, cx| {
-                    if let Err(e) = r {
-                        if let Some(Load::Ready(rules)) = this.lists().map(|l| &mut l.rules)
-                            && let Some(r) = rules.iter_mut().find(|r| r.id == id2) {
-                                r.enabled = enabled;
-                            }
-                        this.show_toast(e, cx);
-                    }
-                }, cx);
-                cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
-            }));
-        ui::col().child(row).children(editor).into_any_element()
-    }
-
-    fn ss_community_page(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let Some(view) = self.server_settings.as_ref() else { return Vec::new() };
-        let guild_id = view.guild_id.clone();
-        let Load::Ready(info) = &view.info else { return Vec::new() };
-        let features = info.features.clone();
-        let channels = self.text_channels(&guild_id, ChannelKind::Text);
-        let name = |id: &Option<String>| id.as_ref().and_then(|id| channels.iter().find(|(c, _)| c == id)).map(|(_, n)| n.clone()).unwrap_or_else(|| "None".into());
-        if !features.iter().any(|f| f == "COMMUNITY") {
-            let rows = [("Verified email to chat", "Turns on the low verification level"), ("Scan every image", "Explicit media is filtered for everyone"), ("Rules and updates channels", "Discord creates them, or uses the ones you pick")].map(|(t, d)| ui::Item::setting(SharedString::from(format!("ss-community-{t}")), true, cx).child(Icon::new(Glyph::CheckCircle).size(ui::ICON_LG)).child(ui::settings_text(t, Some(d), cx)).into_any_element());
-            let mut out = vec![ui::Card::new(cx).id("ss-community").child(ui::Item::setting("ss-community-head", false, cx).child(ui::settings_text("Are you building a community?", Some("Community servers get onboarding, insights, announcement channels and Discovery."), cx))).children(rows).into_any_element()];
-            out.extend(self.ss_enable_community(&guild_id, &features, cx));
-            return out;
-        }
-        let disable = ui::Button::new("ss-community-disable").variant(ui::ButtonVariant::Secondary).child("Disable Community").on_click(cx.listener(move |this, _, _, cx| {
-            let call = api::disable_community(&guild_id, &features);
-            this.server_call(call, |this, r, cx| match r {
-                Ok(body) => {
-                    if let Some(view) = &mut this.server_settings {
-                        view.info = Load::Ready(super::view::Info::parse(&body));
-                    }
-                }
-                Err(e) => this.show_toast(e, cx),
-            }, cx);
-        }));
-        vec![
-            ui::settings_group("Channels", cx)
-                .child(ui::Card::new(cx).id("ss-community").child(ui::Item::setting("ss-rules", false, cx).child(ui::settings_text("Rules channel", Some("Where members read the rules"), cx)).child(super::view::value_text(name(&info.rules_channel_id), cx))).child(ui::Item::setting("ss-updates", true, cx).child(ui::settings_text("Community updates channel", Some("Where Discord sends notices to moderators"), cx)).child(super::view::value_text(name(&info.updates_channel_id), cx))))
-                .into_any_element(),
-            ui::Card::new(cx).child(ui::Item::setting("ss-community-off", false, cx).child(ui::settings_text("Disable Community", Some("Onboarding, insights and Discovery switch off."), cx)).child(disable)).into_any_element(),
-        ]
     }
 
     fn ss_onboarding_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -667,57 +509,27 @@ impl Waffle {
         let enabled = onboarding["enabled"].as_bool().unwrap_or(false);
         let prompts = onboarding["prompts"].as_array().map_or(0, Vec::len) as u64;
         let defaults = onboarding["default_channel_ids"].as_array().map_or(0, Vec::len) as u64;
+        let guild_id = view.guild_id.clone();
+        let preview = self.with_access(&guild_id, |me| me.has(crate::server_settings::perms::ADMINISTRATOR)).unwrap_or(false).then(|| {
+            let button = ui::Button::new("ss-onboarding-preview").variant(ui::ButtonVariant::Secondary).child("Preview").on_click(cx.listener(move |this, _, _, cx| this.start_view_as(&guild_id, Vec::new(), cx)));
+            ui::Item::setting("ss-onboarding-view", true, cx).child(ui::settings_text("Preview as a New Member", Some("See the channels someone finds before they pick any roles."), cx)).child(button)
+        });
         vec![
             ui::Card::new(cx)
                 .child(ui::Item::setting("onboarding", false, cx).child(ui::settings_text("Onboarding", Some(if enabled { "On: new members answer questions before they arrive" } else { "Off" }), cx)))
                 .child(ui::Item::setting("ss-onboarding-prompts", true, cx).child(ui::settings_text("Questions", Some(plural(prompts, "question", "questions")), cx)))
                 .child(ui::Item::setting("ss-onboarding-defaults", true, cx).child(ui::settings_text("Default channels", Some(plural(defaults, "channel", "channels")), cx)))
+                .children(preview)
                 .into_any_element(),
             link_out("onboarding-edit", "Edit questions and channels on Discord", "Onboarding's question builder isn't in Waffle yet.", "https://discord.com/app", cx),
         ]
     }
 
-    fn ss_template_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let Some(view) = self.server_settings.as_ref() else { return Vec::new() };
-        let guild_id = view.guild_id.clone();
-        let templates = match &view.lists.templates {
-            Load::Loading => return vec![loading_rows()],
-            Load::Failed(e) => return vec![failed("Couldn't load the template", e, cx)],
-            Load::Ready(t) => t.clone(),
-        };
-        let copies = ui::Card::new(cx)
-            .child(ui::Item::setting("ss-template-copies", false, cx).child(Icon::new(Glyph::CheckCircle).size(ui::ICON_LG)).child(ui::settings_text("Copies channels, topics, roles, permissions and default settings", None::<&str>, cx)))
-            .child(ui::Item::setting("ss-template-skips", true, cx).child(Icon::new(Glyph::XCircle).size(ui::ICON_LG)).child(ui::settings_text("Not messages, members, bots, the icon or boosts", None::<&str>, cx)));
-        let mut out = vec![ui::settings_group("What it copies", cx).child(copies).into_any_element()];
-        match templates.first() {
-            Some(t) => {
-                let (g, code) = (guild_id.clone(), t.code.clone());
-                let link = format!("https://discord.new/{}", t.code);
-                let sync = ui::Button::new("ss-template-sync").variant(ui::ButtonVariant::Secondary).child("Sync").on_click(cx.listener(move |this, _, _, cx| this.act_and_reload(api::sync_template(&g, &code), Page::Template, cx)));
-                let copy = ui::Button::new("ss-template-copy").variant(ui::ButtonVariant::Ghost).child("Copy link").on_click(cx.listener(move |this, _, _, cx| this.copy_text(link.clone(), cx)));
-                let delete = self.ss_delete_control(&format!("template-{}", t.code), &t.name, api::delete_template(&guild_id, &t.code), Page::Template, cx);
-                let detail = if t.dirty { "The server changed since the last sync." } else { "In sync with the server." };
-                out.push(ui::settings_group("Template", cx).child(ui::Card::new(cx).id("ss-template").child(ui::Item::setting("ss-template-row", false, cx).child(ui::settings_text(format!("discord.new/{}", t.code), Some(format!("{} · {detail}", t.name)), cx)).child(sync).child(copy).child(delete))).into_any_element());
-            }
-            None => {
-                let field = ui::InputGroup::search("ss-template-name", &view.lists.template_name, cx);
-                let generate = ui::Button::new("ss-template-make").child("Generate template").on_click(cx.listener(move |this, _, _, cx| {
-                    let Some(view) = &this.server_settings else { return };
-                    let name = view.lists.template_name.read(cx).value().trim().to_owned();
-                    if name.is_empty() {
-                        return this.show_toast("Give the template a title first.", cx);
-                    }
-                    this.act_and_reload(api::create_template(&guild_id, &name, ""), Page::Template, cx);
-                }));
-                out.push(ui::settings_group("Template", cx).child(ui::row().id("ss-template").gap_3().child(div().flex_1().child(field)).child(generate)).into_any_element());
-            }
-        }
-        out
-    }
 }
 
 fn merge(into: &mut Directory, from: Directory) {
     into.users.extend(from.users);
+    into.faces.extend(from.faces);
     into.roles.extend(from.roles);
     into.channels.extend(from.channels);
     into.webhooks.extend(from.webhooks);
@@ -741,18 +553,5 @@ mod tests {
         assert_eq!(r.words, vec!["a", "b"]);
         let h = parse_hook(&json!({ "id": "7", "token": "t", "channel_id": "c" })).unwrap();
         assert_eq!(h.url.as_deref(), Some("https://discord.com/api/webhooks/7/t"));
-    }
-
-    #[test]
-    fn custom_words_split() {
-        assert_eq!(custom_words(" spoiler,  , leak* ,x"), vec!["spoiler", "leak*", "x"]);
-        assert!(custom_words(" , ").is_empty());
-    }
-
-    #[test]
-    fn presets_match_their_trigger() {
-        assert_eq!(preset(automod::MENTION_SPAM).body()["trigger_type"], 5);
-        assert_eq!(preset(automod::SPAM).body()["trigger_type"], 3);
-        assert_eq!(preset(automod::KEYWORD_PRESET).body()["trigger_metadata"]["presets"], json!([1, 2, 3]));
     }
 }

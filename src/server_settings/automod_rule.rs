@@ -1,4 +1,4 @@
-// AutoMod's rule editor, opened under a rule's row: which actions it takes (block with an optional custom
+// AutoMod's rule editor, opened under a rule's row: what it looks for (automod_words.rs), which actions it takes (block with an optional custom
 // message, send an alert to a channel, time the member out) and which roles and channels it skips.
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Entity, Focusable, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window,
@@ -10,10 +10,14 @@ use gpui_kit::{
 
 use super::{
     access::Page,
-    api::{self, AutomodAction, automod},
+    api::{self, AutomodAction, AutomodRule, automod},
+    automod_words::Fields,
     lists::Rule,
 };
 use crate::{Waffle, discord::{ChannelKind, perm}, icons::Glyph, palette, ui};
+
+// A rule being made has no id from Discord yet: this, then its kind.
+pub const FRESH: &str = "new-";
 
 // The timeouts Discord's duration editor offers, in seconds.
 const TIMEOUTS: [(u32, &str); 6] = [(60, "60 seconds"), (300, "5 minutes"), (600, "10 minutes"), (3600, "1 hour"), (86_400, "1 day"), (604_800, "1 week")];
@@ -22,12 +26,36 @@ const TIMEOUTS: [(u32, &str); 6] = [(60, "60 seconds"), (300, "5 minutes"), (600
 pub struct RuleEdit {
     pub id: String,
     pub trigger_type: u8,
+    // Not on Discord yet: saving creates it.
+    fresh: bool,
+    pub(super) saving: bool,
+    // Everything as it was when the editor opened.
+    opened: Vec<String>,
+    pub fields: Fields,
+    quarantine: bool,
     pub block: bool,
     pub message: Entity<InputState>,
     pub alert: Option<String>,
     pub timeout: Option<u32>,
     pub roles: Vec<String>, // lint-allow(unbounded-growth): Discord allows at most 20 exempt roles, and the picker drops what's chosen
     pub channels: Vec<String>, // lint-allow(unbounded-growth): Discord allows at most 50 exempt channels, and the picker drops what's chosen
+}
+
+impl RuleEdit {
+    // All of it as text, for telling whether anything changed.
+    fn print(&self, cx: &App) -> Vec<String> {
+        let mut out = self.fields.print(cx);
+        out.extend([self.message.read(cx).value().to_string(), format!("{:?}", (self.quarantine, self.block, &self.alert, self.timeout)), self.roles.join(","), self.channels.join(",")]);
+        out
+    }
+
+    pub(super) fn dirty(&self, cx: &App) -> bool {
+        self.print(cx) != self.opened
+    }
+
+    pub(super) fn name(&self, cx: &App) -> String {
+        self.fields.name(cx)
+    }
 }
 
 // Discord offers a timeout on keyword and mention-spam rules only.
@@ -37,6 +65,15 @@ fn can_timeout(trigger_type: u8) -> bool {
 
 // The actions as Discord stores them, or what stops the save.
 fn build_actions(edit: &RuleEdit, message: &str) -> Result<Vec<AutomodAction>, &'static str> {
+    if edit.trigger_type == automod::MEMBER_PROFILE {
+        let mut actions = if edit.quarantine { vec![AutomodAction::Quarantine] } else { Vec::new() };
+        match edit.alert.as_deref() {
+            Some("") => return Err("Pick a channel for the alert."),
+            Some(channel_id) => actions.push(AutomodAction::Alert { channel_id: channel_id.to_owned() }),
+            None => {}
+        }
+        return if actions.is_empty() { Err("Please add at least one action to this rule.") } else { Ok(actions) };
+    }
     actions_for(edit.block, message, edit.alert.as_deref(), edit.timeout, edit.trigger_type)
 }
 
@@ -72,6 +109,7 @@ pub fn summary(actions: &[AutomodAction]) -> String {
             AutomodAction::Block { .. } => "Block message",
             AutomodAction::Alert { .. } => "Send alert",
             AutomodAction::Timeout { .. } => "Timeout member",
+            AutomodAction::Quarantine => "Block member interactions",
         })
         .collect();
     names.join(" · ")
@@ -85,7 +123,7 @@ impl Waffle {
             .size(ui::ButtonSize::IconSm)
             .icon(Glyph::Pen)
             .tooltip_text(format!("Edit {}", rule.name))
-            .on_click(cx.listener(move |this, _, window, cx| this.toggle_rule_edit(&target, window, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| this.switch_rule_edit(target.clone(), window, cx)))
             .into_any_element()
     }
 
@@ -96,10 +134,13 @@ impl Waffle {
         let channels = self.text_channels(&guild.id, ChannelKind::Text);
         let may_timeout = self.with_access(&guild.id, |me| me.has(perm::MODERATE_MEMBERS)).unwrap_or(false);
 
-        let mut actions = vec![
-            self.action_row("ss-rule-block", "Block message", "Stops the message before it posts.", edit.block, true, false, |e| e.block = !e.block, cx),
-        ];
-        if edit.block {
+        let profile = edit.trigger_type == automod::MEMBER_PROFILE;
+        let mut actions = vec![if profile {
+            self.action_row("ss-rule-quarantine", "Block member interactions", "Prevents a member from using text, voice, or other interactions.", edit.quarantine, false, false, |e| e.quarantine = !e.quarantine, cx)
+        } else {
+            self.action_row("ss-rule-block", "Block message", "Stops the message before it posts.", edit.block, false, false, |e| e.block = !e.block, cx)
+        }];
+        if edit.block && !profile {
             let focus = edit.message.read(cx).focus_handle(cx);
             let field = ui::Field::new("Custom message", cx)
                 .child(ui::Input::new("ss-rule-message", Input::new(&edit.message).appearance(false), &focus))
@@ -135,17 +176,16 @@ impl Waffle {
         let role_options: Vec<(String, String)> = guild.roles.iter().filter(|r| r.id != guild.id && !edit.roles.contains(&r.id)).map(|r| (r.id.clone(), r.name.clone())).collect();
         let channel_options: Vec<(String, String)> = channels.iter().filter(|(id, _)| !edit.channels.contains(id)).cloned().collect();
         let add_role = (!role_options.is_empty()).then(|| self.ss_picker("rule-role", &role_options, "", "Add a role", |this, id, cx| this.edit_rule(cx, |e| e.roles.push(id)), cx));
-        let add_channel = (!channel_options.is_empty()).then(|| self.ss_picker("rule-channel", &channel_options, "", "Add a channel", |this, id, cx| this.edit_rule(cx, |e| e.channels.push(id)), cx));
+        let add_channel = (!channel_options.is_empty() && !profile).then(|| self.ss_picker("rule-channel", &channel_options, "", "Add a channel", |this, id, cx| this.edit_rule(cx, |e| e.channels.push(id)), cx));
         let exemptions = ui::col()
             .gap_2()
-            .child(ui::Field::new("Allow certain roles or channels (optional)", cx))
+            .child(ui::Field::new(if profile { "Allow certain roles (optional)" } else { "Allow certain roles or channels (optional)" }, cx))
             .children((!chips.is_empty()).then(|| ui::row().flex_wrap().gap_2().children(chips)))
             .child(ui::row().gap_2().items_start().children(add_role.map(|p| ui::col().flex_1().child(p))).children(add_channel.map(|p| ui::col().flex_1().child(p))))
             .child(ui::settings_caption("Members with Admin and Manage Server permissions are always excluded from filter rules.", cx));
 
-        let cancel = ui::Button::new("ss-rule-cancel").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).child("Cancel").on_click(cx.listener(|this, _, _, cx| this.close_rule_edit(cx)));
-        let save = ui::Button::new("ss-rule-save").size(ui::ButtonSize::Sm).child("Save").on_click(cx.listener(|this, _, _, cx| this.save_rule_edit(cx)));
-        Some(ui::col().p_4().gap_4().child(ui::settings_group("Actions", cx).child(ui::Card::new(cx).children(actions))).child(exemptions).child(ui::row().items_stretch().justify_end().gap_2().child(cancel).child(save)).into_any_element())
+        let content = self.ss_rule_fields(&edit.fields, cx);
+        Some(ui::col().p_4().gap_4().children(content).child(ui::settings_group("Actions", cx).child(ui::Card::new(cx).children(actions))).child(exemptions).into_any_element())
     }
 
     // A switch row; `flip` changes the draft when it's clicked.
@@ -164,7 +204,7 @@ impl Waffle {
         chip.child(x).into_any_element()
     }
 
-    fn edit_rule(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut RuleEdit)) {
+    pub(super) fn edit_rule(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut RuleEdit)) {
         if let Some(edit) = self.lists().and_then(|l| l.rule_edit.as_mut()) {
             change(edit);
         }
@@ -184,6 +224,11 @@ impl Waffle {
         let edit = RuleEdit {
             id: rule.id.clone(),
             trigger_type: rule.trigger_type,
+            fresh: rule.id.starts_with(FRESH),
+            saving: false,
+            opened: Vec::new(),
+            fields: Fields::new(rule, window, cx),
+            quarantine: rule.actions.contains(&AutomodAction::Quarantine),
             block: blocked.is_some(),
             message,
             alert: find(|a| if let AutomodAction::Alert { channel_id } = a { Some(channel_id.clone()) } else { None }),
@@ -191,6 +236,7 @@ impl Waffle {
             roles: rule.exempt_roles.clone(),
             channels: rule.exempt_channels.clone(),
         };
+        let edit = RuleEdit { opened: edit.print(cx), ..edit };
         if let Some(l) = self.lists() {
             l.rule_edit = Some(edit);
             l.picker = None;
@@ -198,7 +244,7 @@ impl Waffle {
         cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
     }
 
-    fn close_rule_edit(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_rule_edit(&mut self, cx: &mut Context<Self>) {
         if let Some(l) = self.lists() {
             l.rule_edit = None;
             l.picker = None;
@@ -206,7 +252,7 @@ impl Waffle {
         cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
     }
 
-    fn save_rule_edit(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn save_rule_edit(&mut self, cx: &mut Context<Self>) {
         let Some(view) = self.server_settings.as_ref() else { return };
         let Some(edit) = view.lists.rule_edit.as_ref() else { return };
         let message = edit.message.read(cx).value().to_string();
@@ -214,9 +260,29 @@ impl Waffle {
             Ok(actions) => actions,
             Err(problem) => return self.show_toast(problem, cx),
         };
-        let call = api::edit_automod_rule(&view.guild_id, &edit.id, &actions, &edit.roles, &edit.channels);
-        self.close_rule_edit(cx);
-        self.act_and_reload(call, Page::AutoMod, cx);
+        let (name, trigger) = match edit.fields.read(cx) {
+            Ok(read) => read,
+            Err(problem) => return self.show_toast(problem, cx),
+        };
+        let (id, fresh, guild_id) = (edit.id.clone(), edit.fresh, view.guild_id.clone());
+        let rule = AutomodRule { name, enabled: true, trigger, actions, exempt_roles: edit.roles.clone(), exempt_channels: edit.channels.clone() };
+        let call = if fresh { api::create_automod_rule(&guild_id, &rule) } else { api::edit_automod_rule(&guild_id, &id, &rule) };
+        self.edit_rule(cx, |e| e.saving = true);
+        // The editor stays open with everything typed until Discord has taken it.
+        self.settings_call(call, move |this, result, cx| {
+            match result {
+                Ok(_) => {
+                    if this.lists().is_some_and(|l| l.rule_edit.as_ref().is_some_and(|e| e.id == id)) {
+                        this.close_rule_edit(cx);
+                    }
+                    this.reload_server_page(Page::AutoMod, cx);
+                }
+                Err(error) => {
+                    this.edit_rule(cx, |e| e.saving = false);
+                    this.show_failure(error, cx);
+                }
+            }
+        }, cx);
     }
 }
 

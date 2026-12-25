@@ -18,6 +18,10 @@ use crate::{
 pub fn demo(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Context<Waffle>) {
     match scene {
         "server-settings-role-members" => role_members(waffle, window, cx),
+        "server-settings-role-links" | "server-settings-role-link-add" => {
+            settings_demo::open(waffle, "server-settings-role", window, cx);
+            super::links::demo(waffle, scene == "server-settings-role-link-add", window, cx);
+        }
         "server-settings-expressions" => expressions(waffle, window, cx),
         _ => view_as(waffle, cx),
     }
@@ -38,7 +42,7 @@ fn role_members(waffle: &mut Waffle, window: &mut Window, cx: &mut Context<Waffl
 
 fn expressions(waffle: &mut Waffle, window: &mut Window, cx: &mut Context<Waffle>) {
     settings_demo::open(waffle, "server-settings", window, cx);
-    let item = |id: &str, name: &str, by: &str| Expression { id: id.into(), name: name.into(), url: None, by_id: Some("0".into()), by: Some(by.into()) };
+    let item = |id: &str, name: &str, by: &str| Expression { id: id.into(), name: name.into(), url: None, by_id: Some("0".into()), by: Some(by.into()), ..Default::default() };
     if let Some(view) = waffle.server_settings.as_mut() {
         view.lists.emojis = Load::Ready(vec![item("e1", "party_waffle", "Pat"), item("e2", "honey_drip", "Mika"), item("e3", "syrup", "Ana")]);
         view.page = Page::Emoji;

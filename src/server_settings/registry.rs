@@ -16,6 +16,8 @@ const fn s(id: &'static str, page: Page, group: &'static str, title: &'static st
 pub static SERVER_SETTINGS: &[Setting<Page>] = &[
     s("ss-icon", Page::Profile, "Icon and banner", "Server icon", &["picture", "logo", "avatar", "image"]),
     s("ss-banner", Page::Profile, "Icon and banner", "Banner", &["header", "cover", "image"]),
+    s("ss-public-color", Page::Profile, "Public profile", "Banner color", &["brand", "colour"]),
+    s("ss-public-private", Page::Profile, "Public profile", "Private Profile", &["hidden", "visibility", "traits"]),
     s("ss-name", Page::Profile, "Name", "Server name", &["rename", "title"]),
     s("ss-description", Page::Profile, "Name", "Description", &["about", "bio"]),
     s("server-tag", Page::Tag, "Server tag", "Server tag", &["badge", "clan", "guild tag"]),
@@ -46,6 +48,9 @@ pub static SERVER_SETTINGS: &[Setting<Page>] = &[
     s("ss-verify-0", Page::Safety, "Who can chat", "Verification level", &["raid", "phone", "email", "security"]),
     s("ss-filter-0", Page::Safety, "Sensitive images", "Explicit image filter", &["nsfw", "media", "content filter"]),
     s("ss-audit", Page::AuditLog, "Audit log", "Audit log", &["history", "log", "who changed", "actions"]),
+    s("ss-two-factor", Page::Safety, "Permissions", "Require 2FA for moderator actions", &["two factor", "mfa", "moderation"]),
+    s("ss-members-listed", Page::Safety, "Members", "Show Members In Channel List", &["members page", "sidebar", "recent joins"]),
+    s("ss-applications-pile", Page::Applications, "Member applications", "Member applications", &["join request", "apply", "approve", "reject", "interview"]),
     s("ss-bans", Page::Bans, "Bans", "Bans", &["unban", "banned", "ban list"]),
     s("ss-automod", Page::AutoMod, "Rules", "AutoMod", &["filter", "spam", "words", "mention spam", "moderation", "keyword"]),
     s("ss-community", Page::Community, "Community", "Community", &["discovery", "rules channel", "public"]),

@@ -19,45 +19,81 @@ pub fn open(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Cont
     waffle.open_server_settings("1".into(), window, cx);
     let page = match scene {
         "server-settings-roles" | "server-settings-role" | "server-settings-role-perms" => Page::Roles,
-        "server-settings-audit" => Page::AuditLog,
+        "server-settings-audit" | "server-settings-audit-actions" => Page::AuditLog,
         "server-settings-bans" => Page::Bans,
-        "server-settings-engagement" => Page::Engagement,
-        "server-settings-automod" | "server-settings-automod-edit" => Page::AutoMod,
+        "server-settings-integrations" | "server-settings-integration" | "server-settings-integration-bot" | "server-settings-command-permissions" => Page::Integrations,
+        "server-settings-applications" | "server-settings-applications-new" | "server-settings-application" => Page::Applications,
+        "server-settings-engagement" | "server-settings-widget" => Page::Engagement,
+        "server-settings-automod" | "server-settings-automod-edit" | "server-settings-automod-words" => Page::AutoMod,
+        "server-settings-safety" => Page::Safety,
         "server-settings-welcome" => Page::Welcome,
-        "server-settings-community" => Page::Community,
+        "server-settings-community" | "server-settings-community-setup" | "server-settings-community-on" | "server-settings-discovery" => Page::Community,
+        "server-settings-template" => Page::Template,
         "server-settings-invites" => Page::Invites,
-        "server-settings-members" | "server-settings-members-bulk" | "server-settings-members-filter" => Page::Members,
+        "server-settings-transfer" | "server-settings-members" | "server-settings-members-new" | "server-settings-members-bulk" | "server-settings-members-filter" | "server-settings-prune" => Page::Members,
+        "server-settings-stickers" => Page::Stickers,
         _ => Page::Profile,
     };
+    // The Enable Community flow is for a server that hasn't turned Community on.
+    let features: Vec<String> = ["COMMUNITY", "ENHANCED_ROLE_COLORS", "INVITE_SPLASH", "ROLE_ICONS", "MEMBER_VERIFICATION_MANUAL_APPROVAL"].into_iter().filter(|f| (!matches!(scene, "server-settings-community" | "server-settings-community-setup") || *f != "COMMUNITY") && (page == Page::Applications || *f != "MEMBER_VERIFICATION_MANUAL_APPROVAL")).map(str::to_owned).collect();
+    if let Some(guild) = waffle.guilds.iter_mut().find(|g| g.id == "1") {
+        guild.features = features.clone();
+    }
     let Some(view) = waffle.server_settings.as_mut() else { return };
-    let saved = Overview { name: "Night Owls".into(), description: Some("Late-night builders, gpui tinkerers and people who should be asleep.".into()), system_channel_id: Some("general".into()), afk_channel_id: Some("hub".into()), afk_timeout: 900, default_message_notifications: 1, verification_level: 1, explicit_content_filter: 2, premium_progress_bar_enabled: true, ..Default::default() };
-    view.info = Load::Ready(Info { saved: saved.clone(), features: vec!["COMMUNITY".into(), "ENHANCED_ROLE_COLORS".into(), "INVITE_SPLASH".into()], premium_tier: 2, boosts: 9, vanity: None, rules_channel_id: Some("general".into()), updates_channel_id: Some("staff".into()) });
+    // Whatever opening asked for fails offline; a new session drops those answers.
+    view.session = super::session::next_id();
+    let saved = Overview { name: "Night Owls".into(), description: Some("Late-night builders, gpui tinkerers and people who should be asleep.".into()), system_channel_id: Some("general".into()), afk_channel_id: Some("hub".into()), afk_timeout: 900, default_message_notifications: 1, verification_level: 1, explicit_content_filter: 2, premium_progress_bar_enabled: true, rules_channel_id: Some("general".into()), updates_channel_id: Some("staff".into()), preferred_locale: Some("en-US".into()), ..Default::default() };
+    view.info = Load::Ready(Info { saved: saved.clone(), features, premium_tier: 2, boosts: 9, vanity: None, members: 8_311, online: 1_204 });
     view.draft = saved.clone();
     view.widget = Load::Ready((true, Some("general".into())));
     view.roles.list = Load::Ready(roles::sorted(role_values().iter().filter_map(roles::parse_role).collect()));
     view.roles.counts = [("r1", 4u64), ("r2", 61), ("r3", 12), ("r4", 1), ("bot", 1)].iter().map(|(k, v)| (k.to_string(), *v)).collect();
     fill_lists(&mut view.lists);
-    view.loaded.extend([Page::Profile, Page::Engagement, Page::Roles, Page::AuditLog, Page::Bans, Page::AutoMod, Page::Invites, Page::Emoji, Page::Stickers, Page::Soundboard, Page::Integrations, Page::Template, Page::Onboarding, Page::Members, Page::Welcome, Page::Community]);
+    view.lists.profile = Load::Ready(super::public_profile::sample());
+    view.lists.profile_games = super::profile_games::ProfileGames::sample();
+    view.loaded.extend([Page::Profile, Page::Engagement, Page::Roles, Page::AuditLog, Page::Bans, Page::Applications, Page::AutoMod, Page::Invites, Page::Emoji, Page::Stickers, Page::Soundboard, Page::Integrations, Page::Template, Page::Onboarding, Page::Members, Page::Welcome, Page::Community]);
     view.page = page;
-    // The Enable Community flow is for a server that hasn't turned Community on.
-    if let (Load::Ready(info), "server-settings-community") = (&mut view.info, scene) {
-        info.features.retain(|f| f != "COMMUNITY");
-    }
+    view.texts = (saved.name.clone(), saved.description.clone().unwrap_or_default());
     let (name, description) = (view.name.clone(), view.description.clone());
     name.update(cx, |s, cx| s.set_value(saved.name.clone(), window, cx));
     description.update(cx, |s, cx| s.set_value(saved.description.clone().unwrap_or_default(), window, cx));
+    if scene == "server-settings-public-profile"
+        && let Some(view) = waffle.server_settings.as_ref()
+    {
+        view.scroll.set_offset(gpui_kit::point(gpui_kit::Pixels::ZERO, -window.viewport_size().height));
+    }
+    if scene == "server-settings-transfer" {
+        let user = waffle.dms.iter().find_map(|d| d.recipient.clone());
+        if let Some(user) = user {
+            waffle.open_transfer("1", &user, window, cx);
+        }
+    }
     if matches!(scene, "server-settings-role" | "server-settings-role-perms") {
         let Some(view) = waffle.server_settings.as_mut() else { return };
         let Load::Ready(list) = &view.roles.list else { return };
         let Some(row) = list.iter().find(|r| r.id == "r3").cloned() else { return };
         let tab = if scene == "server-settings-role-perms" { RoleTab::Permissions } else { RoleTab::Display };
         view.roles.name.update(cx, |s, cx| s.set_value(row.role.name.clone(), window, cx));
-        view.roles.open = Some(RoleEdit { id: row.id.clone(), tab, saved: row.role.clone(), draft: row.role.clone(), members: Load::Ready(vec!["8388608".into(), "12582912".into()]), asking_delete: false });
+        view.roles.open = Some(RoleEdit { tab, members: Load::Ready(vec!["8388608".into(), "12582912".into()]), ..RoleEdit::new(&row) });
+    }
+    if scene == "server-settings-discovery" {
+        waffle.demo_discovery(window, cx);
+    }
+    if scene == "server-settings-audit-actions" {
+        waffle.demo_find_action(window, cx);
+    }
+    if scene == "server-settings-community-setup" {
+        waffle.open_community_setup("1", cx);
     }
     if scene == "server-settings-members-filter"
         && let Some(m) = waffle.server_settings.as_mut().map(|v| &mut v.lists.members)
     {
         filter_members_demo(m, Preset::FourWeeks);
+    }
+    if scene == "server-settings-members-new"
+        && let Some(m) = waffle.server_settings.as_mut().map(|v| &mut v.lists.members)
+    {
+        (m.asked, m.newcomers) = (Some(chrono::Utc::now()), 3);
     }
     if scene == "server-settings-members-bulk"
         && let Some(m) = waffle.server_settings.as_mut().map(|v| &mut v.lists.members)
@@ -70,6 +106,23 @@ pub fn open(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Cont
         && let Some(rule) = rules.first().cloned()
     {
         waffle.toggle_rule_edit(&rule, window, cx);
+    }
+    if scene == "server-settings-automod-words"
+        && let Some(Load::Ready(rules)) = waffle.server_settings.as_ref().map(|v| &v.lists.rules)
+        && let Some(rule) = rules.last().cloned()
+    {
+        waffle.toggle_rule_edit(&rule, window, cx);
+    }
+    if scene == "server-settings-prune"
+        && let Some(dialog) = waffle.open_prune("1".into(), cx)
+    {
+        dialog.update(cx, |d, _| d.demo(14));
+    }
+    if page == Page::Integrations {
+        super::integration::demo(waffle, scene, cx);
+    }
+    if page == Page::Applications {
+        super::applications::demo(waffle, scene, window, cx);
     }
     if scene == "server-settings-dirty" {
         let Some(view) = waffle.server_settings.as_mut() else { return };
@@ -106,17 +159,22 @@ fn fill_lists(l: &mut lists::Lists) {
             .collect(),
     );
     l.rules = Load::Ready(vec![
-        lists::Rule { id: "a1".into(), name: "Block mention spam".into(), enabled: true, trigger_type: 5, words: Vec::new(), actions: vec![AutomodAction::Block { custom_message: Some("Too many mentions at once.".into()) }, AutomodAction::Alert { channel_id: "staff".into() }], exempt_roles: vec!["r1".into()], exempt_channels: vec!["staff".into()] },
-        lists::Rule { id: "a2".into(), name: "Block custom words".into(), enabled: false, trigger_type: 1, words: vec!["free nitro".into(), "airdrop*".into()], actions: vec![AutomodAction::Block { custom_message: None }], exempt_roles: Vec::new(), exempt_channels: Vec::new() },
+        lists::Rule { id: "a1".into(), name: "Block mention spam".into(), enabled: true, trigger_type: 5, words: Vec::new(), content: super::automod_words::Content { limit: 20, raid: true, ..Default::default() }, actions: vec![AutomodAction::Block { custom_message: Some("Too many mentions at once.".into()) }, AutomodAction::Alert { channel_id: "staff".into() }], exempt_roles: vec!["r1".into()], exempt_channels: vec!["staff".into()] },
+        lists::Rule { id: "a2".into(), name: "Block custom words".into(), enabled: false, trigger_type: 1, words: vec!["free nitro".into(), "airdrop*".into()], content: super::automod_words::Content { regex: vec!["n[i1]tr[o0]".into()], allow: vec!["airdrop zone".into()], ..Default::default() }, actions: vec![AutomodAction::Block { custom_message: None }], exempt_roles: Vec::new(), exempt_channels: Vec::new() },
     ]);
     let rows: Vec<members::Member> = member_results().iter().filter_map(members::parse_result).collect();
     (l.members.total, l.members.rows) = (rows.len() as u64, Load::Ready(rows));
     l.emojis = Load::Ready(Vec::new());
-    l.stickers = Load::Ready(Vec::new());
+    l.stickers = Load::Ready(
+        [("900000000000000001", "Hello", 3, "Wren"), ("900000000000000404", "Burnt", 3, "moss lantern"), ("781291131828699156", "Wave", 2, "Wren")]
+            .iter()
+            .filter_map(|(id, name, format, by)| lists::parse_sticker(&json!({ "id": id, "name": name, "format_type": format, "description": "A waffle waving hello", "tags": "\u{1f44b}", "user": user("8388608", by) })))
+            .collect(),
+    );
     l.sounds = Load::Ready(Vec::new());
     l.integrations = Load::Ready(Vec::new());
     l.webhooks = Load::Ready(Vec::new());
-    l.templates = Load::Ready(Vec::new());
+    l.templates = Load::Ready(lists::parse_template(&json!({ "code": "hgM48av5Q69A", "name": "Night Owls", "description": "Channels for a small group that builds late", "updated_at": "2026-05-01T09:30:00+00:00", "is_dirty": true })).into_iter().collect());
     l.welcome = Load::Ready(super::welcome::Welcome::parse(&json!({ "description": "Late-night builders and gpui tinkerers.", "welcome_channels": [
         { "channel_id": "general", "description": "Say hi and meet everyone", "emoji_name": "\u{1f44b}" },
         { "channel_id": "hub", "description": "Hang out in voice", "emoji_name": "\u{1f3a7}" },

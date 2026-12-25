@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use gpui_kit::{AnyElement, App, ClickEvent, Context, Div, FontWeight, SharedString, Window, div, prelude::*, px};
+use gpui_kit::{AnyElement, App, ClickEvent, Context, Div, FontWeight, SharedString, Task, Window, div, prelude::*, px};
 use crate::ui::Icon;
 use crate::discord::Method;
 use serde_json::{Value, json};
@@ -101,11 +101,13 @@ pub(crate) struct ModView {
     counts: Option<Result<Counts, String>>,
     // Merged as Discord merges them, so the Audit log count is rows, not raw entries.
     audit: Option<Result<(Vec<audit::Merged>, audit::Directory), String>>,
+    // Counts a timeout down; closing the view or opening another drops it.
+    tick: Option<Task<()>>,
 }
 
 impl ModView {
     fn new(guild_id: String, user_id: String) -> Self {
-        Self { guild_id, user_id, page: Page::Info, load: 0, member: None, settled: false, username: None, join: None, rules_gate: false, counts: None, audit: None }
+        Self { guild_id, user_id, page: Page::Info, load: 0, member: None, settled: false, username: None, join: None, rules_gate: false, counts: None, audit: None, tick: None }
     }
 
     pub(crate) fn guild_id(&self) -> &str {
@@ -176,6 +178,7 @@ impl Waffle {
     }
 
     pub(crate) fn mod_view_timed_out(&mut self, guild_id: &str, user_id: &str, until: Option<DateTime<Utc>>, cx: &mut Context<Self>) {
+        self.settings_member_timed_out(guild_id, user_id, until, cx);
         let Some(member) = self.mod_view().filter(|v| v.guild_id == guild_id && v.user_id == user_id).and_then(|v| v.member.as_mut()) else { return };
         member.timed_out_until = until;
         self.redraw(Column::Panel, cx);
@@ -245,34 +248,52 @@ impl Waffle {
 
     fn refresh_mod_view(&mut self, cx: &mut Context<Self>) {
         let Some(view) = self.mod_view() else { return };
-        let fresh = ModView { page: view.page, load: view.load + 1, ..ModView::new(view.guild_id.clone(), view.user_id.clone()) };
+        let fresh = ModView { page: view.page, load: view.load + 1, tick: view.tick.take(), ..ModView::new(view.guild_id.clone(), view.user_id.clone()) };
         *view = fresh;
         self.load_mod_view(cx);
         self.redraw(Column::Panel, cx);
     }
 
-    // The timeout counts down each second while Mod View stays open on this member.
-    fn tick_mod_view(&self, cx: &mut Context<Self>) {
-        let RightPanel::ModView(view) = &self.right_panel else { return };
-        let (g, u) = (view.guild_id.clone(), view.user_id.clone());
-        cx.spawn(async move |this, cx| {
+    // The timeout counts down each second while Mod View stays open on this member, with one last draw when it ends.
+    fn tick_mod_view(&mut self, cx: &mut Context<Self>) {
+        let Some(view) = self.mod_view() else { return };
+        view.tick = Some(cx.spawn(async move |this, cx| {
+            let mut counting = false;
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
-                let open = this
-                    .update(cx, |this, cx| {
-                        let Some(view) = this.mod_view().filter(|v| v.guild_id == g && v.user_id == u) else { return false };
-                        if view.member.as_ref().and_then(|m| m.timed_out_until).is_some_and(|t| t > Utc::now()) {
-                            this.redraw(Column::Panel, cx);
-                        }
-                        true
-                    })
-                    .unwrap_or(false);
-                if !open {
-                    break;
+                let ticked = this.update(cx, |this, cx| {
+                    let running = this.mod_view().and_then(|v| v.member.as_ref()?.timed_out_until).is_some_and(|t| t > Utc::now());
+                    if running || counting {
+                        this.redraw(Column::Panel, cx);
+                    }
+                    running
+                });
+                match ticked {
+                    Ok(running) => counting = running,
+                    Err(_) => break,
                 }
             }
+        }));
+    }
+
+    // The action log again, after it failed to load.
+    fn retry_mod_audit(&mut self, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else { return };
+        let Some(view) = self.mod_view() else { return };
+        view.audit = None;
+        let (g, u, load) = (view.guild_id.clone(), view.user_id.clone(), view.load);
+        self.redraw(Column::Panel, cx);
+        cx.spawn(async move |this, cx| {
+            let result = client.call(Method::GET, format!("/guilds/{g}/audit-logs?limit=50&target_id={u}"), None).await;
+            this.update(cx, |this, cx| {
+                let guild = this.guilds.iter().find(|x| x.id == g).cloned();
+                let Some(view) = this.mod_view_at(&g, &u, load) else { return };
+                apply_audit(view, result, guild.as_ref());
+                this.redraw(Column::Panel, cx);
+            })
+            .ok();
         })
-        .detach(); // lint-allow(detached-task): the loop breaks once Mod View closes or the member changes, and ends when the app entity drops
+        .detach(); // lint-allow(detached-task): one request that ends when the reply lands, holding only a WeakEntity
     }
 
     fn set_mod_view_page(&mut self, page: Page, cx: &mut Context<Self>) {
@@ -339,7 +360,7 @@ impl Waffle {
                 ui::col().min_h_0()
                     .flex_1()
                     .child(ui::line(user.name.clone()).text_size(ui::TEXT_MD).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)))
-                    .child(ui::line(username).text_color(palette::muted(cx))),
+                    .child(ui::line(crate::streamer_mode::username(&username).into_owned()).text_color(palette::muted(cx))),
             )
     }
 
@@ -357,7 +378,7 @@ impl Waffle {
         let kick = {
             let (g, u, name) = (g.clone(), u.clone(), name.clone());
             let can = member && self.can_manage(&g, &u, perm::KICK_MEMBERS, cx);
-            ui::Button::new("mod-view-kick").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::DoorOpen).tooltip_text("Kick").disabled(!can).on_click(cx.listener(move |this, _, _, cx| this.ask_kick(g.clone(), u.clone(), name.clone(), cx)))
+            ui::Button::new("mod-view-kick").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::DoorOpen).tooltip_text("Kick").disabled(!can).on_click(cx.listener(move |this, _, window, cx| this.ask_kick(g.clone(), u.clone(), name.clone(), window, cx)))
         };
         let ban = {
             let (g, u, name) = (g.clone(), u.clone(), name.clone());
@@ -367,15 +388,12 @@ impl Waffle {
         let can_timeout = member && self.can_timeout(&g, &u, cx);
         let timeout = match timed_out {
             true => ui::Button::new("mod-view-timeout").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Timer).tooltip_text("Remove timeout").disabled(!can_timeout).on_click(cx.listener({
-                let (g, u) = (g.clone(), u.clone());
-                move |this, _, _, cx| this.set_timeout(g.clone(), u.clone(), None, cx)
+                let (g, u, name, until) = (g.clone(), u.clone(), name.clone(), view.member.as_ref().and_then(|m| m.timed_out_until).unwrap_or_default());
+                move |this, _, window, cx| this.ask_lift_timeout(g.clone(), u.clone(), name.clone(), until, window, cx)
             })),
             false => ui::Button::new("mod-view-timeout").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Timer).tooltip_text("Timeout").disabled(!can_timeout).on_click(cx.listener({
-                let (g, u) = (g.clone(), u.clone());
-                move |this, event: &ClickEvent, _, cx| {
-                    let entries = this.timeout_entries(&g, &u);
-                    this.open_menu(event.position(), entries, cx);
-                }
+                let (g, u, name) = (g.clone(), u.clone(), name.clone());
+                move |this, _, window, cx| this.ask_timeout(g.clone(), u.clone(), name.clone(), window, cx)
             })),
         };
         let copy = ui::Button::new("mod-view-copy-id").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Id).tooltip_text("Copy ID").on_click(cx.listener(move |this, _, _, cx| this.copy_text(u.clone(), cx)));
@@ -631,7 +649,7 @@ fn agreed_to_rules(member: &MemberFacts) -> bool {
 
 // Discord's join-source labels (`join_source_type`), with the glyph it leads with.
 fn join_label(join: &JoinSource) -> (Option<Glyph>, String) {
-    let code = join.code.clone();
+    let code = join.code.as_deref().map(crate::streamer_mode::invite_code).map(str::to_owned);
     match join.kind {
         1 => (None, "Bot invite".into()),
         2 => (
@@ -815,10 +833,13 @@ fn permissions_page(view: &ModView, guild: &Guild, roles: &[String], cx: &App) -
     ui::col().gap_2().children(cards).into_any_element()
 }
 
-fn audit_page(view: &ModView, cx: &App) -> AnyElement {
+fn audit_page(view: &ModView, cx: &mut Context<Waffle>) -> AnyElement {
     let (entries, names) = match &view.audit {
         None => return audit_skeleton(cx).into_any_element(),
-        Some(Err(error)) => return ui::Alert::new(ui::Notice::Danger, Glyph::WarningCircle, "Couldn't load the action log", error.clone(), cx).into_any_element(),
+        Some(Err(error)) => {
+            let retry = ui::Button::retry("mod-view-audit-retry").on_click(cx.listener(|this, _, _, cx| this.retry_mod_audit(cx))).into_any_element();
+            return ui::Alert::with_actions(ui::Notice::Danger, Glyph::WarningCircle, "Couldn't load the action log", error.clone(), ui::row().justify_end().child(retry), cx).into_any_element();
+        }
         Some(Ok(page)) => page,
     };
     if entries.is_empty() {
@@ -862,12 +883,13 @@ mod tests {
             my_roles: Vec::new(),
             premium_tier: 0,
             afk_channel_id: None,
+            afk_timeout: 0,
             ..Default::default()
         }
     }
 
     fn role(id: &str, position: i64, permissions: u64) -> Role {
-        Role { id: id.into(), name: id.into(), color: 0, position, permissions, managed: false, icon: None }
+        Role { id: id.into(), name: id.into(), color: 0, position, permissions, managed: false, mentionable: false, icon: None, linked: false, second_color: None, third_color: None, unicode_emoji: None, subscription: None }
     }
 
     fn at(s: &str) -> DateTime<Utc> {
