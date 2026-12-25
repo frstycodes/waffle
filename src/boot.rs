@@ -30,6 +30,7 @@ impl Waffle {
         .detach();
         cx.observe_window_activation(window, |this: &mut Self, window, cx| {
             this.window_active = window.is_window_active();
+            this.sample_idle(cx);
             // Coming back to the newest message of the open channel reads it.
             this.ack_open(cx);
             // lint-allow(global-notify): window focus restyles carets, focus rings and selections in every column
@@ -82,6 +83,9 @@ impl Waffle {
         cx.subscribe_in(&composer, window, Self::on_composer).detach();
         // lint-allow(detached-task): the observer ends with the composer it watches
         cx.observe(&composer, |this, _, cx| this.on_composer_selection(cx)).detach();
+        chat::composer::live_preview::follow(&composer, cx);
+        // lint-allow(detached-task): the observer ends with the app view it updates
+        cx.observe_global::<gpui_kit::component::Theme>(|this, cx| this.refresh_live_preview(cx)).detach();
         let search_input = cx.new(|cx| SearchState::new(window, cx).placeholder("Search"));
         // lint-allow(detached-task): the subscription ends with the search input it watches
         cx.subscribe_in(&search_input, window, Self::on_search_input).detach();
@@ -96,10 +100,10 @@ impl Waffle {
         // lint-allow(detached-task): the focus observer ends with the window
         cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx)).detach();
         let switcher_input = cx.new(|cx| SearchState::new(window, cx).placeholder("Where would you like to go?"));
-        let gif_search = cx.new(|cx| SearchState::new(window, cx).placeholder("Search Tenor"));
+        let gif_search = cx.new(|cx| SearchState::new(window, cx).placeholder("Search Klipy"));
         // lint-allow(detached-task): the subscription ends with the GIF search it watches
         cx.subscribe_in(&gif_search, window, Self::on_gif_search).detach();
-        let sticker_search = cx.new(|cx| SearchState::new(window, cx).placeholder("Search stickers"));
+        let sticker_search = cx.new(|cx| SearchState::new(window, cx).placeholder("Find the perfect sticker"));
         // lint-allow(detached-task): the subscription ends with the sticker search it watches
         cx.subscribe_in(&sticker_search, window, Self::on_sticker_search).detach();
         // lint-allow(detached-task): the subscription ends with the switcher input it watches
@@ -136,12 +140,12 @@ impl Waffle {
         let status_input = cx.new(|cx| SearchState::new(window, cx).placeholder("What's on your mind?"));
         // lint-allow(detached-task): the subscription ends with the status input it watches
         cx.subscribe_in(&status_input, window, Self::on_status_input).detach();
-        let add_friend_input = cx.new(|cx| SearchState::new(window, cx).placeholder("username"));
+        let add_friend_input = cx.new(|cx| SearchState::new(window, cx).placeholder("Enter a username"));
         // lint-allow(detached-task): the subscription ends with the add-friend input it watches
         cx.subscribe_in(&add_friend_input, window, Self::on_add_friend_input).detach();
-        let add_friend_note = cx.new(|cx| TextareaState::new(window, cx).placeholder("Say hi, or how you know each other"));
+        let add_friend_note = cx.new(|cx| TextareaState::new(window, cx).placeholder("Personalize your request (Optional)"));
         // lint-allow(detached-task): the observer ends with the note it watches
-        cx.observe(&add_friend_note, |this, _, cx| this.redraw_overlays(cx)).detach();
+        cx.observe(&add_friend_note, |this, _, cx| this.redraw_main(cx)).detach();
         cx.subscribe(&settings_search, |this: &mut Self, _, _: &InputEvent, cx| {
             // A new query starts at its best result.
             if let Some(view) = this.settings.as_mut() {
@@ -162,6 +166,8 @@ impl Waffle {
             my_status: discord::Status::Online,
             custom_status: None,
             status_until: None,
+            idle: Default::default(),
+            notices: Default::default(),
             status_editor: None,
             poll_creator: None,
             poll_picks: HashMap::new(),
@@ -186,12 +192,14 @@ impl Waffle {
             rail_board: Default::default(),
             channel_board: Default::default(),
             role_board: Default::default(),
+            tag_board: Default::default(),
             favorite_board: Default::default(),
             dm_board: Default::default(),
             drag_motion: Default::default(),
             members: cx.new(|_| members::Members::default()),
             dms: Vec::new(),
             dm_requests: Vec::new(),
+            request_previews: Default::default(),
             guild_id: None,
             channel: None,
             last_channel: HashMap::new(),
@@ -199,6 +207,8 @@ impl Waffle {
             list: ListState::new(0, ListAlignment::Bottom, px(FEED_OVERDRAW)),
             scroll_anchors: HashMap::new(),
             read_states: HashMap::new(),
+            quiet_mentions: Default::default(),
+            event_reads: HashMap::new(),
             last_message: HashMap::new(),
             presences: cx.new(|_| presences::Presences::default()),
             requested_members: HashSet::new(),
@@ -208,9 +218,9 @@ impl Waffle {
             composer,
             compose_slot: None,
             compose_thread: None,
+            threads: Default::default(),
             search_input,
             search_pick: None,
-            search_more: false,
             search_day: search_menu::today(),
             has_draft: false,
             drafts: drafts::Drafts::load(),
@@ -257,7 +267,6 @@ impl Waffle {
             ringing_in: None,
             dm_call_ended: None,
             camera_on_connect: false,
-            hidden_voice_names: HashSet::new(),
             shift_held: false,
             stream_card_hover: None,
             stream_card_bounds: Rc::default(),
@@ -273,12 +282,14 @@ impl Waffle {
             dialog: None,
             keyboard_combos: false,
             create_channel: None,
+            admin_dialog: None,
             create_server: None,
             invite: None,
             notification_settings: None,
             stage_topic: None,
             modify_attachment: None,
             clip_dialog: None,
+            crop: None,
             dialog_input,
             alt_input,
             toast: None,
@@ -302,7 +313,6 @@ impl Waffle {
             splash,
             main_window: window.window_handle(),
             joining: None,
-            stream_volumes: HashMap::new(),
             call_fullscreen: false,
             call_chat: false,
             call_previews: Default::default(),
@@ -319,12 +329,18 @@ impl Waffle {
             text_files: Rc::default(),
             relationships: Vec::new(),
             friends_tab: home::FriendsTab::Online,
+            friends: home::FriendsUi::new(window, cx),
+            invited_to: HashSet::new(),
             inbox: None,
+            mentions_page: Default::default(),
             saved: None,
             saved_ids: Default::default(),
-            frecency_save_pending: false,
+            menu_under: Default::default(),
+            frecency: Default::default(),
             inbox_open: false,
             inbox_tab: inbox::InboxTab::default(),
+            inbox_unreads: Default::default(),
+            saved_page: Default::default(),
             pending_jump: None,
             popover_at: gpui_kit::Point::default(),
             inbox_page: false,
@@ -340,6 +356,8 @@ impl Waffle {
             editing: None,
             mention_wire: HashMap::new(),
             autocomplete: None,
+            extras: Default::default(),
+            desk: Default::default(),
             hold_up: None,
             autocomplete_scroll: gpui_kit::ScrollHandle::new(),
             channels_scroll: gpui_kit::ScrollHandle::new(),
@@ -359,6 +377,12 @@ impl Waffle {
             viewer: None,
             profile_card: None,
             role_popout: Default::default(),
+            emoji_popout: None,
+            tag_card: None,
+            linked_role: None,
+            pin_reads: Default::default(),
+            thread_lines: Default::default(),
+            bar_menu: None,
             status_menu: false,
             #[cfg(debug_assertions)]
             design_system: None,
@@ -372,6 +396,8 @@ impl Waffle {
             call_focus: None,
             profiles: query::Query::new("profiles", Duration::from_secs(5 * 60)),
             profile_effects: Default::default(),
+            catalogue: Default::default(),
+            authorized_apps: None,
             link_previews: link_preview::previews(),
             reactors: HashMap::new(),
             reactions_dialog: None,
@@ -388,6 +414,7 @@ impl Waffle {
             emoji_search,
             soundboard,
             switcher: None,
+            places: Default::default(),
             switcher_input,
             unread_marker: None,
             scrolled_up: false,
@@ -402,6 +429,13 @@ impl Waffle {
             drag: None,
             history: home::History::default(),
             folded: HashSet::new(),
+            fold_save: Default::default(),
+            rail_marks: Vec::new(),
+            file_hover: None,
+            list_revealed: None,
+            banner_play: Default::default(),
+            reveal_row: None,
+            window_title: String::new(),
             favorites: Default::default(),
             favorites_open: None,
             hovered: None,
@@ -422,6 +456,8 @@ impl Waffle {
         waffle.list.set_scroll_handler(move |event, _, cx| {
             let away = chat::away_from_present(event.visible_range.end, event.count);
             weak.update(cx, |this, cx| {
+                this.load_newer_near(event.visible_range.end, event.count, cx);
+                let away = away || this.in_old_window();
                 if this.scrolled_up != away {
                     this.scrolled_up = away;
                     this.redraw_main(cx);
@@ -441,6 +477,9 @@ impl Waffle {
         });
         Self::open_clicked_notifications(window, cx);
         waffle.apply_prefs();
+        waffle.open_folders = waffle.prefs.open_folders.iter().cloned().collect();
+        waffle.remember_window(window, cx);
+        waffle.make_menu_search(window, cx);
         waffle
     }
     pub(crate) fn splash_stage(&mut self, step: usize, stage: &'static str, cx: &mut Context<Self>) {

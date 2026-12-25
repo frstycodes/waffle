@@ -40,11 +40,23 @@ pub struct Modules {
     dark: Vec<bool>,
 }
 
+impl Modules {
+    // A link as a code; None when it's too long for one.
+    pub(crate) fn of(url: &str) -> Option<Self> {
+        Self::encode(url).ok()
+    }
+
+    fn encode(url: &str) -> Result<Self, qrcode::types::QrError> {
+        // High error correction, so the mark in the cleared centre doesn't cost a scan.
+        let code = QrCode::with_error_correction_level(url.as_bytes(), EcLevel::H)?;
+        Ok(Self { width: code.width(), dark: code.to_colors().into_iter().map(|c| c == qrcode::Color::Dark).collect() })
+    }
+}
+
 impl Login {
     pub fn qr(url: &str) -> Self {
-        // High error correction, so the mark in the cleared centre doesn't cost a scan.
-        match QrCode::with_error_correction_level(url.as_bytes(), EcLevel::H) {
-            Ok(code) => Login::Qr(Rc::new(Modules { width: code.width(), dark: code.to_colors().into_iter().map(|c| c == qrcode::Color::Dark).collect() })),
+        match Modules::encode(url) {
+            Ok(modules) => Login::Qr(Rc::new(modules)),
             Err(error) => Login::Failed(error.to_string().into()),
         }
     }
@@ -223,7 +235,7 @@ fn blank_card(_cx: &App) -> AnyElement {
 
 // Graphite ink squircles on white, finder patterns as rounded rings, the waffle mark in the cleared centre.
 // lint-allow(custom-component): ui::Card::interactive is a clickable raised card; this is the sign-in QR code painted on white in both themes.
-fn qr_card(modules: Rc<Modules>, cx: &App) -> AnyElement {
+pub(crate) fn qr_card(modules: Rc<Modules>, cx: &App) -> AnyElement {
     let inner = QR_SIDE - 2. * QR_PAD;
     let module = inner / modules.width as f32;
     let clear = centre_clear(modules.width);

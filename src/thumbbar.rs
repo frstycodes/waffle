@@ -1,4 +1,4 @@
-// Windows: Mute, Deafen and Disconnect buttons under the taskbar thumbnail while in a call, as Discord's.
+// Windows: Camera, Mute, Deafen and Disconnect buttons under the taskbar thumbnail while in a call, as Discord's.
 // The buttons are added once, hidden, and shown or updated as the call state changes (call_controls.rs).
 // Clicks arrive as WM_COMMAND on the window, read through a subclass so gpui's window procedure stays untouched.
 use std::{cell::RefCell, collections::HashMap, sync::OnceLock};
@@ -14,7 +14,7 @@ use windows::{
             Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
         },
         UI::{
-            Shell::{DefSubclassProc, ITaskbarList3, SetWindowSubclass, TaskbarList, THBF_ENABLED, THBF_HIDDEN, THBN_CLICKED, THB_FLAGS, THB_ICON, THB_TOOLTIP, THUMBBUTTON},
+            Shell::{DefSubclassProc, ITaskbarList3, SetWindowSubclass, TaskbarList, THBF_DISABLED, THBF_ENABLED, THBF_HIDDEN, THBN_CLICKED, THB_FLAGS, THB_ICON, THB_TOOLTIP, THUMBBUTTON},
             WindowsAndMessaging::{CreateIconIndirect, HICON, ICONINFO, RegisterWindowMessageW, WM_COMMAND},
         },
     },
@@ -30,12 +30,13 @@ const SUBCLASS_ID: usize = 0x7742;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Button {
+    Camera,
     Mute,
     Deafen,
     Disconnect,
 }
 
-const BUTTONS: [Button; 3] = [Button::Mute, Button::Deafen, Button::Disconnect];
+const BUTTONS: [Button; 4] = [Button::Camera, Button::Mute, Button::Deafen, Button::Disconnect];
 
 #[derive(Default)]
 struct Thumbbar {
@@ -43,7 +44,7 @@ struct Thumbbar {
     taskbar: Option<ITaskbarList3>,
     added: bool,
     state: CallState,
-    // Rendered glyphs, keyed by file and whether they're drawn dark for a light taskbar; ten at most, kept for the process.
+    // Rendered glyphs, keyed by file and whether they're drawn dark for a light taskbar; fourteen at most, kept for the process.
     icons: HashMap<(usize, bool), HICON>,
     clicks: Option<mpsc::UnboundedSender<Button>>,
 }
@@ -69,6 +70,7 @@ pub fn install(hwnd: HWND, cx: &mut App) {
     cx.spawn(async move |cx| {
         while let Some(button) = rx.next().await {
             let act = match button {
+                Button::Camera => Waffle::toggle_camera,
                 Button::Mute => Waffle::toggle_mute,
                 Button::Deafen => Waffle::toggle_deafen,
                 Button::Disconnect => Waffle::leave_voice,
@@ -110,6 +112,8 @@ fn sync() {
 
 fn thumb_button(button: Button, state: CallState, light: bool, icons: &mut HashMap<(usize, bool), HICON>) -> THUMBBUTTON {
     let (glyph, tooltip) = match button {
+        Button::Camera if state.camera => (Glyph::Video, "Turn Off Camera"),
+        Button::Camera => (Glyph::VideoOff, "Turn On Camera"),
         Button::Mute if state.muted => (Glyph::MicOff, "Unmute"),
         Button::Mute => (Glyph::Mic, "Mute"),
         Button::Deafen if state.deafened => (Glyph::HeadphonesOff, "Undeafen"),
@@ -126,7 +130,11 @@ fn thumb_button(button: Button, state: CallState, light: bool, icons: &mut HashM
         iId: button as u32,
         hIcon: icon,
         szTip: tip,
-        dwFlags: if state.in_call { THBF_ENABLED } else { THBF_HIDDEN },
+        dwFlags: match (state.in_call, button == Button::Camera && !state.camera_ready) {
+            (false, _) => THBF_HIDDEN,
+            (true, true) => THBF_DISABLED,
+            (true, false) => THBF_ENABLED,
+        },
         ..Default::default()
     }
 }

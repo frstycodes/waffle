@@ -3,7 +3,10 @@
 // login item passes, so a launch from the Dock or Start menu still opens normally. The switch shows what the OS
 // will do: an item turned off in System Settings › Login Items or Task Manager › Startup reads as off.
 // GAP: Linux has no login item yet; the Linux build doesn't exist.
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    Mutex, PoisonError,
+    atomic::{AtomicBool, Ordering},
+};
 
 const MINIMIZED_ARG: &str = "--minimized";
 #[cfg(any(target_os = "macos", test))]
@@ -35,9 +38,15 @@ pub fn sync(prefs: &mut crate::settings::Prefs) {
     prefs.save();
 }
 
-/// Writes or removes the login item. The file and registry work run on their own thread.
+/// Writes or removes the login item. The file and registry work run on their own thread, one at a time, and
+/// each writes the newest choice, so quick flips can't finish out of order.
 pub fn apply(open_at_login: bool, start_minimized: bool) {
+    static WANTED: Mutex<(bool, bool)> = Mutex::new((false, false));
+    static WRITING: Mutex<()> = Mutex::new(());
+    *WANTED.lock().unwrap_or_else(PoisonError::into_inner) = (open_at_login, start_minimized);
     std::thread::spawn(move || {
+        let _turn = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+        let (open_at_login, start_minimized) = *WANTED.lock().unwrap_or_else(PoisonError::into_inner);
         let Ok(exe) = std::env::current_exe() else { return };
         let exe = exe.to_string_lossy().into_owned();
         platform::apply(open_at_login, &exe, start_minimized);

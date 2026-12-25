@@ -1,4 +1,4 @@
-// Crash logs: a panic on any thread writes `crash-<unix seconds>.log` (message, where, thread, version,
+// Crash logs: a panic on any thread writes `crash-<unix seconds>-<pid>-<count>.log` (message, where, thread, version,
 // OS, backtrace, and the raw addresses a stripped release decodes from) under the data dir's `crashes`,
 // newest kept, oldest dropped past `KEEP`. Settings ›
 // Advanced lists them while Developer mode is on.
@@ -7,6 +7,8 @@ use std::{
     io::Write as _,
     path::{Path, PathBuf},
 };
+
+pub mod debug_log;
 
 const KEEP: usize = 20;
 
@@ -39,6 +41,7 @@ fn logs_in(dir: &Path) -> Vec<PathBuf> {
 }
 
 // A saved crash as Settings lists it: when, and the panic's first line.
+#[derive(Clone)]
 pub struct Log {
     pub path: PathBuf,
     pub unix: i64,
@@ -51,7 +54,7 @@ pub fn saved() -> Vec<Log> {
 }
 
 fn read(path: &Path) -> Log {
-    let unix = path.file_stem().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("crash-")).and_then(|n| n.parse().ok()).unwrap_or(0);
+    let unix = path.file_stem().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("crash-")).and_then(|n| n.split('-').next()?.parse().ok()).unwrap_or(0);
     let text = std::fs::read_to_string(path).unwrap_or_default();
     // The message is the line after "… panicked at …"; a native crash's is its "native crash, signal …" line.
     let panic = text.lines().skip_while(|l| !l.contains(" panicked at ")).nth(1);
@@ -66,12 +69,19 @@ fn is_log(path: &Path) -> bool {
 fn write(dir: &Path, info: &std::panic::PanicHookInfo) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    let mut file = std::fs::File::create(dir.join(format!("crash-{:010}.log", now.as_secs())))?;
+    let mut file = std::fs::File::create(dir.join(log_name(now.as_secs())))?;
     writeln!(file, "{}", report(info, now.as_secs()))?;
     for old in logs_in(dir).into_iter().skip(KEEP) {
         let _ = std::fs::remove_file(old);
     }
     Ok(())
+}
+
+// Two threads can panic in the same second.
+fn log_name(unix: u64) -> String {
+    static WRITTEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let count = WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("crash-{unix:010}-{}-{count:03}.log", std::process::id())
 }
 
 fn report(info: &std::panic::PanicHookInfo, unix: u64) -> String {
@@ -196,7 +206,7 @@ mod signals {
             return;
         }
         let at = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).unwrap_or_default().as_secs();
-        if std::fs::rename(&pending, dir.join(format!("crash-{at:010}.log"))).is_ok() {
+        if std::fs::rename(&pending, dir.join(super::log_name(at))).is_ok() {
             for old in super::logs_in(dir).into_iter().skip(super::KEEP) {
                 let _ = std::fs::remove_file(old);
             }
@@ -321,7 +331,9 @@ mod tests {
         assert_eq!(names.len(), 2, "{names:?}");
         let newest = std::fs::read_to_string(dir.join(names.last().unwrap())).unwrap();
         assert!(newest.contains("panicked at") && newest.contains("boom"), "{newest}");
-        assert_eq!(read(&dir.join(names.last().unwrap())).summary, "boom");
+        let log = read(&dir.join(names.last().unwrap()));
+        assert!(log.summary == "boom" && log.unix > 1, "{}", log.unix);
+        assert_ne!(log_name(7), log_name(7));
         // The raw addresses a stripped release's log is decoded from: this function's own code lies past the
         // binary's load address, so `atos -l` can map it.
         let load = newest.lines().find_map(|l| l.strip_prefix("load address 0x")).and_then(|l| usize::from_str_radix(l.split(' ').next()?, 16).ok()).unwrap();
