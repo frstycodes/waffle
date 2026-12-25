@@ -1,6 +1,6 @@
 // Live polls (design/messages.html `.poll`, design/media.html #poll-creator): voting on a message's poll,
 // its numbers, and "Create a poll", which the composer's + menu opens.
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Local, Utc};
 use gpui_kit::{
     AnyElement, Context, Entity, Focusable, FontWeight, MouseButton, SharedString, Window,
     component::{
@@ -16,13 +16,15 @@ use serde_json::json;
 
 use crate::{
     EmojiTarget, Waffle,
-    discord::{Emoji, Message, Poll, PollAnswer, PollDraft, SendState, User},
+    discord::{Channel, Emoji, Message, Poll, PollAnswer, PollDraft, SendState, User},
     part::Column,
     icons::Glyph,
     menu::{self, emoji_face},
     palette,
     ui::{self, Squircle},
 };
+
+mod later;
 
 // Discord's limits for a poll.
 const QUESTION_MAX: usize = 300;
@@ -40,8 +42,11 @@ pub(crate) struct PollCreator {
     duration: usize,
     multiselect: bool,
     problems: Problems,
-    // "#general", or None in a DM.
-    channel: Option<String>,
+    // Where it posts: the channel or thread whose composer opened it, whatever is open by then.
+    target: Channel,
+    guild_id: Option<String>,
+    // When it posts, if not at once.
+    at: Option<DateTime<Local>>,
 }
 
 struct AnswerRow {
@@ -270,13 +275,13 @@ impl Waffle {
 // The creator.
 impl Waffle {
     pub(crate) fn open_poll_creator(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(channel) = self.channel.as_ref() else { return };
-        let label = self.guild_id.is_some().then(|| format!("#{}", channel.name));
+        let Some(target) = self.compose_channel().filter(|c| !crate::discord::is_unmade(&c.id)).cloned() else { return };
+        let guild_id = self.guild_id.clone();
         let question = self.poll_input("What do you want to ask?", window, cx);
         let answers = (0..ANSWERS_MIN).map(|_| AnswerRow { input: self.poll_input("Type an answer", window, cx), emoji: None }).collect();
         question.update(cx, |state, cx| state.focus(window, cx));
         self.menu = None;
-        self.poll_creator = Some(PollCreator { question, answers, duration: DEFAULT_DURATION, multiselect: false, problems: Problems::default(), channel: label });
+        self.poll_creator = Some(PollCreator { question, answers, duration: DEFAULT_DURATION, multiselect: false, problems: Problems::default(), target, guild_id, at: None });
         cx.notify(); // lint-allow(global-notify): the poll creator is drawn by the root's overlays, over every column
     }
 
@@ -370,26 +375,29 @@ impl Waffle {
 
     fn post_poll(&mut self, cx: &mut Context<Self>) {
         let problems = self.poll_problems(cx);
-        if problems.any() {
+        if problems.any() || later::too_late(self.poll_time()) {
             if let Some(creator) = self.poll_creator.as_mut() {
                 creator.problems = problems;
             }
             return cx.notify(); // lint-allow(global-notify): the poll creator is drawn by the root's overlays, over every column
         }
         let Some(draft) = self.poll_draft(cx) else { return };
-        self.poll_creator = None;
-        self.send_poll(draft, cx);
+        let Some(creator) = self.poll_creator.take() else { return };
+        match creator.at {
+            Some(at) => self.post_poll_later(draft, creator, at, cx),
+            None => self.send_poll(draft, creator.target, creator.guild_id, cx),
+        }
     }
 
     // Shown at once as a pending message, settled when Discord answers, as text and stickers are.
-    fn send_poll(&mut self, draft: PollDraft, cx: &mut Context<Self>) {
-        let (Some(client), Some(channel), Some(me)) = (self.client.clone(), self.channel.clone(), self.me.clone()) else { return };
+    fn send_poll(&mut self, draft: PollDraft, channel: Channel, guild_id: Option<String>, cx: &mut Context<Self>) {
+        let (Some(client), Some(me)) = (self.client.clone(), self.me.clone()) else { return };
         let nonce = crate::nonce();
         let now = Utc::now();
         let pending = Message {
             id: format!("pending-{nonce}"),
             channel_id: channel.id.clone(),
-            guild_id: self.guild_id.clone(),
+            guild_id,
             author: me,
             timestamp: now.to_rfc3339(),
             nonce: Some(nonce.clone()),
@@ -427,7 +435,10 @@ impl Waffle {
 
     pub(crate) fn poll_creator_overlay(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let creator = self.poll_creator.as_ref()?;
-        let subtitle = creator.channel.as_ref().map_or("Posts to this conversation".to_owned(), |c| format!("Posts to {c}"));
+        let subtitle = match creator.guild_id {
+            Some(_) => format!("Posts to #{}", creator.target.name),
+            None => "Posts to this conversation".to_owned(),
+        };
         let head = ui::row()
             .items_start()
             .gap_3()
@@ -471,12 +482,13 @@ impl Waffle {
             }
             cx.notify(); // lint-allow(global-notify): the poll creator is drawn by the root's overlays, over every column
         }));
-        let footer = ui::row().items_stretch()
-            .justify_end()
+        let footer = ui::row()
             .gap_2()
+            .child(self.poll_schedule_button(cx))
+            .child(div().flex_1())
             .child(ui::Button::new("poll-cancel").variant(ui::ButtonVariant::Secondary).child("Cancel").on_click(cx.listener(|this, _, _, cx| this.close_poll_creator(cx))))
-            .child(ui::Button::new("poll-post").child("Post poll").on_click(cx.listener(|this, _, _, cx| this.post_poll(cx))));
-        let body = ui::DialogContent::new().child(head).child(question).child(answers).child(duration).child(multiple).child(footer);
+            .child(ui::Button::new("poll-post").child(if creator.at.is_some() { "Schedule Poll" } else { "Post poll" }).on_click(cx.listener(|this, _, _, cx| this.post_poll(cx))));
+        let body = ui::DialogContent::new().child(head).child(question).child(answers).child(duration).child(multiple).children(self.poll_schedule_line(cx)).child(footer);
         let backdrop = div().id("poll-creator-backdrop").absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.close_poll_creator(cx)));
         Some(ui::Dialog::modal(backdrop, ui::Dialog::new("poll-creator", DIALOG_WIDTH, body, window, cx), cx))
     }
@@ -626,11 +638,21 @@ impl Waffle {
         let book = Self::voter_book(cx);
         let closing = book.borrow().open.as_ref() == Some(&key);
         book.borrow_mut().open = (!closing).then(|| key.clone());
+        // One that failed last time is asked for again.
+        book.borrow_mut().lists.retain(|k, v| *k != key || !v.failed);
         if !closing && !book.borrow().lists.contains_key(&key) {
             book.borrow_mut().lists.insert(key.clone(), Voters { channel_id: channel_id.clone(), shown: VOTERS_STEP, ..Default::default() });
             self.fetch_voters(key, None, cx);
         }
         self.redraw_polls(cx);
+    }
+
+    /// A vote changed `message_id`'s lists: they're asked for again when next opened.
+    pub(crate) fn forget_voters(&mut self, message_id: &str, cx: &mut Context<Self>) {
+        let book = Self::voter_book(cx);
+        let mut book = book.borrow_mut();
+        let open = book.open.clone();
+        book.lists.retain(|key, _| key.0 != message_id || open.as_ref() == Some(key));
     }
 
     fn close_voters(&mut self, cx: &mut Context<Self>) {

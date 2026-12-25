@@ -19,11 +19,13 @@ impl Site {
     }
 }
 
-// Which site an embed comes from: by Discord's provider name, else by the link's host.
+// Which site an embed comes from: by Discord's provider name, else by the link's host. A bot's own embed that only
+// links there is no unfurled post and keeps the plain card with everything the bot wrote.
 pub(super) fn site_of(embed: &Embed) -> Option<Site> {
     let provider = embed.provider.as_deref().unwrap_or_default().to_ascii_lowercase();
     let host = embed.url.as_deref().and_then(|url| url.split("://").nth(1)).and_then(|rest| rest.split(['/', '?', '#']).next()).unwrap_or_default().trim_start_matches("www.").to_ascii_lowercase();
-    match (provider.as_str(), host.as_str()) {
+    let host = if embed.rich { "" } else { host.as_str() };
+    match (provider.as_str(), host) {
         ("spotify", _) | (_, "open.spotify.com") => Some(Site::Spotify),
         ("twitter" | "x", _) | (_, "twitter.com" | "x.com") => Some(Site::X),
         ("bluesky" | "bluesky social", _) | (_, "bsky.app") => Some(Site::Bluesky),
@@ -97,9 +99,9 @@ fn post(embed: &Embed, row: Option<&Message>, key: &str, width: f32, ctx: &RowCo
             .children(embed.author_icon.clone().map(|icon| ui::Avatar::new(icon, 32.)))
             .child(ui::line(name.to_owned()).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)))
             .children(handle.map(|h| ui::line(h.to_owned()).flex_1().text_size(ui::TEXT_XS).text_color(palette::faint(cx))))
-            .when_some(target, |d, url| d.cursor_pointer().hover(|s| s.underline()).on_click(open_link(ctx, url)))
+            .when_some(target, |d, url| d.cursor_pointer().hover(|s| s.underline()).on_click(super::follow(ctx, row, url)))
     });
-    let text = embed.description.as_deref().map(|text| div().text_color(palette::text(cx)).child(markdown(SharedString::from(format!("{key}-text")), readable(text, ctx), EMBED_TEXT, ctx)));
+    let text = embed.description.as_deref().map(|text| div().text_color(palette::text(cx)).child(markdown(SharedString::from(format!("{key}-text")), text, EMBED_TEXT, ctx)));
     let inner = width - EMBED_PAD.1 - EMBED_PAD.3 - EMBED_BAR - 2.;
     let media = ctx.media.links.then(|| embed_media(embed, row, key, inner, ctx, cx)).flatten();
     let counts = engagement(&embed.fields).join(" · ");
@@ -125,6 +127,9 @@ mod tests {
         assert_eq!(site_of(&from(None, Some("https://www.x.com/jules/status/1"))), Some(Site::X));
         assert_eq!(site_of(&from(Some("Bluesky Social"), None)), Some(Site::Bluesky));
         assert_eq!(site_of(&from(None, Some("https://bsky.app/profile/sam/post/1"))), Some(Site::Bluesky));
+        let bots = |provider| Embed { rich: true, ..from(provider, Some("https://x.com/jules/status/1")) };
+        assert_eq!(site_of(&bots(None)), None, "a bot's embed keeps its fields");
+        assert_eq!(site_of(&bots(Some("Twitter"))), Some(Site::X));
         assert_eq!(site_of(&from(Some("YouTube"), Some("https://youtu.be/x"))), None);
     }
 

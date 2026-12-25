@@ -1,68 +1,20 @@
-use crate::ui::Icon;
 use super::*;
 
-/// Discord's wire syntax made readable: mentions become links the transcript styles and routes,
-/// custom emoji become inline images at Discord's 1.375em (animated ones play).
+/// Discord's wire syntax made readable: mentions become links the transcript styles and routes, custom emoji
+/// pictures in the line, and what markdown knows but Discord doesn't stays as typed.
 pub(super) fn readable(content: &str, ctx: &RowContext) -> String {
-    readable_with(content, ctx, true)
+    wired(&blocks::as_typed(&blocks::fences(content)), ctx, wire::Faces::Pictures { animate: ctx.media.emoji })
 }
 
 // `inline_emoji` false keeps custom emoji as `:name:`, for one-line plain text such as reply quotes.
-// Code keeps what was typed.
 pub(super) fn readable_with(content: &str, ctx: &RowContext, inline_emoji: bool) -> String {
-    outside_code(content, |text| readable_prose(text, ctx, inline_emoji))
+    wired(content, ctx, if inline_emoji { wire::Faces::Pictures { animate: ctx.media.emoji } } else { wire::Faces::Names })
 }
 
-fn readable_prose(content: &str, ctx: &RowContext, inline_emoji: bool) -> String {
-    let mut out = String::with_capacity(content.len());
-    let mut rest = content;
-    while let Some(start) = rest.find('<') {
-        out.push_str(&rest[..start]);
-        let tail = &rest[start..];
-        let Some(end) = tail.find('>') else {
-            out.push_str(tail);
-            return out;
-        };
-        let token = &tail[1..end];
-        let replacement = if let Some(id) = token.strip_prefix("@&") {
-            Some(ctx.role_names.get(id).map_or_else(|| "@unknown-role".to_owned(), |n| format!("[@{n}](waffle://role/{id})")))
-        } else if let Some(id) = token.strip_prefix("@!").or_else(|| token.strip_prefix('@')) {
-            Some(format!("[@{}](waffle://user/{id})", ctx.names.get(id).map_or("unknown-user", String::as_str)))
-        } else if let Some(id) = token.strip_prefix('#') {
-            ctx.channel_names.get(id).map(|n| format!("[#{n}](waffle://channel/{id})"))
-        } else if let Some(stamp) = token.strip_prefix("t:") {
-            discord_timestamp(stamp)
-        } else if let Some(name) = token.strip_prefix("a:").or_else(|| token.strip_prefix(':')) {
-            match (inline_emoji, emoji_image(token, ctx.media.emoji, EMOJI_SIZE)) {
-                (true, Some(html)) => Some(html),
-                _ => name.split(':').next().map(|n| format!(":{n}:")),
-            }
-        } else {
-            None
-        };
-        match replacement {
-            Some(r) => out.push_str(&r),
-            None => out.push_str(&tail[..=end]),
-        }
-        rest = &tail[end + 1..];
-    }
-    out.push_str(rest);
-    let out = crate::link_preview::channel_chips(&out, &ctx.channel_names);
-    link_everyone(&out)
-}
-
-// `@everyone` and `@here` as links, but not the one in an address like `me@here.com`.
-pub(super) fn link_everyone(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for (i, part) in text.split('@').enumerate() {
-        let word = ["everyone", "here"].into_iter().find(|w| part.starts_with(w)).filter(|_| i > 0 && !out.ends_with(char::is_alphanumeric));
-        match word {
-            Some(word) => out.push_str(&format!("[@{word}](waffle://{word}){}", &part[word.len()..])),
-            None if i > 0 => out.extend(["@", part]),
-            None => out.push_str(part),
-        }
-    }
-    out
+// Code keeps what was typed.
+fn wired(content: &str, ctx: &RowContext, emoji: wire::Faces) -> String {
+    let look = wire::Lookup { names: &ctx.names, roles: &ctx.role_names, channels: &ctx.channel_names, marks: &ctx.channel_marks, emoji };
+    outside_code(&masked_links::defused(content), |text| wire::prose(text, &look))
 }
 
 // A message's text without markdown, mentions named: for surfaces that set their own ink.
@@ -70,53 +22,122 @@ pub(crate) fn plain_text(content: &str, ctx: &RowContext) -> String {
     plain(&readable_with(content, ctx, false))
 }
 
-// One line of plain text for the reply quote: markdown markers and link targets dropped.
-pub(super) fn plain(markdown: &str) -> String {
+// The same with its markdown and custom emoji kept: mentions named, nothing linked.
+pub(crate) fn named_text(content: &str, ctx: &RowContext) -> String {
+    unlinked(&readable_with(content, ctx, true))
+}
+
+// Waffle's own links (`[@Mira](waffle://user/1)`) down to their labels.
+fn unlinked(markdown: &str) -> String {
     let mut out = String::with_capacity(markdown.len());
-    let (mut skipping_target, mut after_bracket) = (false, false);
-    for c in markdown.chars() {
-        match c {
-            '(' if after_bracket => skipping_target = true,
-            ')' if skipping_target => skipping_target = false,
-            _ if skipping_target => {}
-            '*' | '_' | '`' | '~' | '[' | ']' => {}
-            '\n' => out.push(' '),
-            _ => out.push(c),
+    let mut rest = markdown;
+    while let Some(at) = rest.find("](waffle://") {
+        out.push_str(&rest[..at]);
+        if let Some(open) = out.rfind('[') {
+            out.remove(open);
         }
-        after_bracket = c == ']';
+        let target = &rest[at..];
+        // A custom emoji goes back to what was sent, for whoever draws it at its own size.
+        if let Some(sent) = sent_emoji(target, &out) {
+            out.truncate(out.len() - sent.0);
+            out.push_str(&sent.1);
+        }
+        rest = target.find(')').map_or("", |end| &target[end + 1..]);
+    }
+    out.push_str(rest);
+    out
+}
+
+// `](waffle://emoji/a/42)` after `:name:`: how long that label is, and `<a:name:42>`.
+fn sent_emoji(target: &str, before: &str) -> Option<(usize, String)> {
+    let (kind, id) = target.strip_prefix("](waffle://emoji/")?.split_once(')')?.0.split_once('/')?;
+    // A default emoji's label is the emoji itself.
+    let label = &before[before.strip_suffix(':')?.rfind(':')?..];
+    let lead = match kind {
+        "a" => "a",
+        "s" => "",
+        _ => return None,
+    };
+    Some((label.len(), format!("<{lead}{}{id}>", label.replace('\\', ""))))
+}
+
+// The same text with its markdown kept, on one line: spoilers covered, what opens a block dropped.
+pub(super) fn styled_line(markdown: &str) -> String {
+    unlinked(&linked_line(markdown))
+}
+
+// `styled_line` with Waffle's own links kept, so its mentions and emoji still draw and open.
+pub(super) fn linked_line(markdown: &str) -> String {
+    let markdown = one_line(markdown);
+    let parts = spoiler_parts(&markdown);
+    let paired = if parts.len().is_multiple_of(2) { parts.len() - 1 } else { parts.len() };
+    parts.iter().enumerate().map(|(i, part)| match i % 2 == 1 && i < paired {
+        true => "█".repeat(unmarked(part).chars().count().clamp(1, MOST_COVERED)),
+        false if i >= paired => format!("||{part}"),
+        false => (*part).to_owned(),
+    })
+    .collect()
+}
+
+// One line of plain text for a reply quote or a topic: markdown markers and link targets dropped, spoilers covered.
+pub(super) fn plain(markdown: &str) -> String {
+    let markdown = one_line(markdown);
+    let parts = spoiler_parts(&markdown);
+    let paired = if parts.len().is_multiple_of(2) { parts.len() - 1 } else { parts.len() };
+    let mut out = String::with_capacity(markdown.len());
+    for (i, part) in parts.iter().enumerate() {
+        if i >= paired {
+            out.push_str("||");
+        }
+        let words = unmarked(part);
+        match i % 2 == 1 && i < paired {
+            true => out.extend(std::iter::repeat_n('█', words.chars().count().clamp(1, MOST_COVERED))),
+            false => out.push_str(&words),
+        }
     }
     out
 }
 
-// `<t:1731590400:R>` and friends, rendered in the reader's time zone like Discord does.
-pub(super) fn discord_timestamp(stamp: &str) -> Option<String> {
-    let (secs, style) = stamp.split_once(':').unwrap_or((stamp, "f"));
-    let time = DateTime::from_timestamp(secs.parse().ok()?, 0)?.with_timezone(&Local);
-    let (clock, date) = (time.format(time_format(false)), time.format("%B %-d, %Y"));
-    Some(format!("`{}`", match style {
-        "t" => clock.to_string(),
-        "T" if CLOCK_24.load(std::sync::atomic::Ordering::Relaxed) => time.format("%H:%M:%S").to_string(),
-        "T" => time.format("%-I:%M:%S %p").to_string(),
-        "d" => time.format("%-m/%-d/%Y").to_string(),
-        "D" => date.to_string(),
-        "F" => format!("{}, {date} {clock}", time.format("%A")),
-        "R" => relative(Local::now().signed_duration_since(time)),
-        _ => format!("{date} {clock}"),
-    }))
+// The lines run together, without what marks a heading, subtext or a quote at their start; a code block keeps its own.
+fn one_line(markdown: &str) -> String {
+    let mut fenced = false;
+    let lines = markdown.lines().filter_map(|line| {
+        let block = fenced;
+        fenced ^= line.matches("```").count() % 2 == 1;
+        let words = match block {
+            true => line,
+            false => {
+                let line = [">>> ", "> "].iter().find_map(|mark| line.strip_prefix(mark)).unwrap_or(line);
+                ["# ", "## ", "### ", "-# "].iter().find_map(|mark| line.strip_prefix(mark)).unwrap_or(line)
+            }
+        };
+        (!words.trim().is_empty()).then_some(words)
+    });
+    lines.collect::<Vec<_>>().join(" ")
 }
 
-pub(crate) fn relative(delta: chrono::TimeDelta) -> String {
-    let (secs, future) = (delta.num_seconds().abs(), delta.num_seconds() < 0);
-    let (n, unit) = match secs {
-        s if s < 60 => (s, "second"),
-        s if s < 3600 => (s / 60, "minute"),
-        s if s < 86_400 => (s / 3600, "hour"),
-        s if s < 2_592_000 => (s / 86_400, "day"),
-        s if s < 31_536_000 => (s / 2_592_000, "month"),
-        s => (s / 31_536_000, "year"),
-    };
-    let unit = if n == 1 { unit.to_string() } else { format!("{unit}s") };
-    if future { format!("in {n} {unit}") } else { format!("{n} {unit} ago") }
+// A covered spoiler in a one-line quote runs no longer than this.
+const MOST_COVERED: usize = 24;
+
+// Markdown's words without its marks: escapes undone, link targets gone.
+pub(super) fn unmarked(markdown: &str) -> String {
+    let mut out = String::with_capacity(markdown.len());
+    let (mut skipping_target, mut after_bracket) = (false, false);
+    let mut chars = markdown.chars().peekable();
+    while let Some(c) = chars.next() {
+        let bracket = std::mem::replace(&mut after_bracket, c == ']');
+        match c {
+            '(' if bracket => skipping_target = true,
+            ')' if skipping_target => skipping_target = false,
+            _ if skipping_target => {}
+            '\\' if chars.peek().is_some_and(char::is_ascii_punctuation) => out.extend(chars.next()),
+            // Inside a word an underscore is the word's own.
+            '_' if out.ends_with(char::is_alphanumeric) && chars.peek().is_some_and(|c| c.is_alphanumeric()) => out.push(c),
+            '*' | '_' | '`' | '~' | '[' | ']' => {}
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 // Custom emoji as inline images and nothing else changed: markdown outside a message (a profile bio).
@@ -130,19 +151,17 @@ pub(crate) fn inline_emoji_sized(text: &str, size: f32) -> String {
     let mut rest = text;
     while let Some(start) = rest.find('<') {
         let tail = &rest[start..];
-        let Some(end) = tail.find('>') else { break };
         out.push_str(&rest[..start]);
-        match emoji_image(&tail[1..end], true, size) {
-            Some(html) => out.push_str(&html),
-            None => out.push_str(&tail[..=end]),
-        }
-        rest = &tail[end + 1..];
+        let found = tail.find('>').and_then(|end| Some((emoji_image(&tail[1..end], true, size)?, end + 1)));
+        let (piece, len) = found.unwrap_or_else(|| ("<".to_owned(), 1));
+        out.push_str(&piece);
+        rest = &tail[len..];
     }
     out.push_str(rest);
     out
 }
 
-const EMOJI_SIZE: f32 = 22.;
+pub(super) const EMOJI_SIZE: f32 = 22.;
 
 // `a:name:id` or `:name:id` as an inline image the markdown view lays out in the text flow. Its
 // images carry element ids, so animated emoji play unless `animate` is off. 22px is Discord's 1.375em at 16px text.
@@ -157,21 +176,14 @@ pub(super) fn emoji_image(token: &str, animate: bool, size: f32) -> Option<Strin
     Some(format!(r#"<img src="{url}" alt=":{name}:" width="{size}" height="{size}" />"#))
 }
 
-pub(super) fn custom_emoji(content: &str) -> Vec<Emoji> {
-    let mut out = Vec::new();
-    let mut rest = content;
-    while let Some(start) = rest.find('<') {
-        let tail = &rest[start..];
-        let Some(end) = tail.find('>') else { break };
-        let token = &tail[1..end];
-        let animated = token.starts_with("a:");
-        let parts: Vec<&str> = token.trim_start_matches("a:").trim_start_matches(':').split(':').collect();
-        if (token.starts_with(':') || animated) && parts.len() == 2 {
-            out.push(Emoji { id: Some(parts[1].to_owned()), name: parts[0].to_owned(), animated });
-        }
-        rest = &tail[end + 1..];
-    }
-    out
+// The custom emoji `text` opens with, and its length.
+pub(super) fn custom_emoji(text: &str) -> Option<(Emoji, usize)> {
+    let end = text.find('>')?;
+    let token = text.strip_prefix('<')?.get(..end - 1)?;
+    emoji_image(token, true, EMOJI_SIZE)?;
+    let animated = token.starts_with("a:");
+    let (name, id) = token.trim_start_matches("a:").trim_start_matches(':').split_once(':')?;
+    Some((Emoji { id: Some(id.to_owned()), name: name.to_owned(), animated }, end + 1))
 }
 
 // Discord's jumbo rule: a message of nothing but emoji (unicode or custom) and whitespace, at most 30, shows them large.
@@ -185,12 +197,11 @@ pub(super) fn jumbo_parts(content: &str) -> Option<Vec<JumboPart>> {
     let mut rest = content.trim_start();
     while !rest.is_empty() {
         if rest.starts_with('<') {
-            let end = rest.find('>')?;
-            out.push(JumboPart::Custom(custom_emoji(&rest[..=end]).pop()?));
-            rest = &rest[end + 1..];
+            let (emoji, len) = custom_emoji(rest)?;
+            out.push(JumboPart::Custom(emoji));
+            rest = &rest[len..];
         } else {
-            // Longest prefix that is one emoji, so ZWJ families and flags stay whole.
-            let len = (1..=rest.len().min(48)).rev().filter(|&n| rest.is_char_boundary(n)).find(|&n| emojis::get(&rest[..n]).is_some())?;
+            let len = wire::emoji_at(rest)?;
             out.push(JumboPart::Unicode(rest[..len].to_owned()));
             rest = &rest[len..];
         }
@@ -235,21 +246,6 @@ pub(crate) fn bar_label(label: StyledText) -> Div {
     div().min_w_0().truncate().child(label).flex_1()
 }
 
-// How faint the Nitro row's emoji sit: you can see them, not pick them.
-const UPSELL_DIM: f32 = 0.55;
-
-// A keycap and what it does, for the edit bar.
-// A suggestion's face: an avatar, a channel's #, an emoji.
-pub(crate) fn suggest_lead(lead: &crate::SuggestLead, cx: &App) -> AnyElement {
-    match lead {
-        crate::SuggestLead::Avatar(url) => ui::Avatar::new(url.clone(), 28.).into_any_element(),
-        crate::SuggestLead::Channel => ui::row().size_7().flex_none().rounded_full().bg(palette::selected(cx)).text_color(palette::muted(cx)).justify_center().child(Icon::new(Glyph::Hashtag).size(ui::ICON_MD)).into_any_element(),
-        crate::SuggestLead::Emoji(emoji) => ui::row().size_7().flex_none().justify_center().child(crate::menu::emoji_face(emoji, 22.)).into_any_element(),
-        crate::SuggestLead::Upsell(emojis) => ui::row().h_7().flex_none().gap_1().opacity(UPSELL_DIM).children(emojis.iter().map(|e| crate::menu::emoji_face(e, 22.))).child(Icon::new(Glyph::HashtagLock).size(ui::ICON_SM)).into_any_element(),
-        crate::SuggestLead::Command(glyph) => ui::row().size_7().flex_none().justify_center().text_color(palette::muted(cx)).child(Icon::new(*glyph).size(ui::ICON_XL)).into_any_element(),
-    }
-}
-
 // A placeholder name bar's width and the bars' corner.
 const SKELETON_NAME: f32 = 120.;
 const SKELETON_RADIUS: f32 = 6.;
@@ -271,7 +267,7 @@ pub(super) fn skeleton(_cx: &App) -> AnyElement {
                     .gap_2()
                     .pt_1()
                     .child(ui::Skeleton::new(("skeleton-name", i)).radius(SKELETON_RADIUS).w(px(SKELETON_NAME)).h_3())
-                    .child(ui::Skeleton::new(("skeleton-line", i)).radius(SKELETON_RADIUS).w(px(w)).h_3()),
+                    .child(ui::Skeleton::new(("skeleton-line", i)).radius(SKELETON_RADIUS).w(px(w)).max_w_full().h_3()),
             )
     };
     ui::col()
@@ -339,8 +335,12 @@ pub(crate) fn set_clock_24(on: bool) {
     CLOCK_24.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
-pub(super) fn time_format(gutter: bool) -> &'static str {
-    match (CLOCK_24.load(std::sync::atomic::Ordering::Relaxed), gutter) {
+pub(super) fn clock_24() -> bool {
+    CLOCK_24.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub(crate) fn time_format(gutter: bool) -> &'static str {
+    match (clock_24(), gutter) {
         (true, _) => "%H:%M",
         (false, false) => "%-I:%M %p",
         (false, true) => "%-I:%M",
@@ -397,9 +397,9 @@ pub(super) fn gutter_clock(timestamp: &str) -> String {
 
 pub(crate) fn format_size(bytes: u64) -> String {
     match bytes {
-        b if b >= 1 << 30 => format!("{:.1} GB", b as f64 / (1 << 30) as f64),
-        b if b >= 1 << 20 => format!("{:.1} MB", b as f64 / (1 << 20) as f64),
-        b if b >= 1 << 10 => format!("{:.0} KB", b as f64 / (1 << 10) as f64),
+        b if b >= 1 << 30 => format!("{:.2} GB", b as f64 / (1 << 30) as f64),
+        b if b >= 1 << 20 => format!("{:.2} MB", b as f64 / (1 << 20) as f64),
+        b if b >= 1 << 10 => format!("{:.2} KB", b as f64 / (1 << 10) as f64),
         b => format!("{b} bytes"),
     }
 }

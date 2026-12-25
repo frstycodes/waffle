@@ -3,101 +3,85 @@ use super::*;
 // Discord markdown outside a message's own content (a Components V2 text block), with its mentions, its
 // body at `size`.
 pub(crate) fn rich_text(id: &str, text: &str, size: f32, ctx: &RowContext, cx: &App) -> AnyElement {
-    ui::col().w_full().children(text_blocks(id, &readable(text, ctx), size, ctx, cx)).into_any_element()
+    ui::col().w_full().children(text_blocks(id, text, size, ctx, cx)).into_any_element()
 }
 
-// A message body's markdown in order, its "-# " subtext lines small and muted between the rest.
+// A body's markdown in order, its "-# " subtext lines small and muted between the rest. `text` is as it was sent.
 pub(super) fn text_blocks(id: &str, text: &str, body: f32, ctx: &RowContext, cx: &App) -> Vec<AnyElement> {
-    split_subtext(text)
-        .into_iter()
+    let runs = ctx.prose.get_or_parse(id, text, opened(id, text, ctx), || {
+        let hidden = hide_spoilers(&readable(text, ctx), &mut |n| spoiler_url(id, n, ctx));
+        split_subtext(&found::mark(&hidden, &ctx.prose.wanted))
+            .into_iter()
+            .flat_map(|(subtext, part)| ansi::split(&part).into_iter().map(move |(part, inks)| (subtext, part, inks)))
+            .map(|(subtext, part, inks)| Run { subtext, code: part.contains("```"), written: part.clone().into(), text: ready(&part, ctx), inks })
+            .collect()
+    });
+    runs.iter()
         .enumerate()
-        .map(|(i, (subtext, part))| {
-            let size = if subtext { SUBTEXT } else { body };
+        .map(|(i, run)| {
+            let size = if run.subtext { SUBTEXT } else { body };
             // Capped at the row's width so long lines wrap instead of running off the side.
             // A code block spans the message's width, as Discord's do; plain text wraps to its own.
-            let block = div().min_w_0().max_w_full().when(part.contains("```"), |d| d.w_full());
-            let block = block.when(subtext, |d| d.text_size(px(SUBTEXT)).text_color(palette::muted(cx)));
-            block.child(markdown(SharedString::from(format!("{id}-{i}")), part, size, ctx)).into_any_element()
+            let block = div().min_w_0().max_w_full().when(run.code, |d| d.w_full());
+            let block = block.when(run.subtext, |d| d.text_size(px(SUBTEXT)).text_color(palette::muted(cx)));
+            let part = SharedString::from(format!("{id}-{i}"));
+            match &run.inks {
+                Some(inks) => block.pt_1p5().child(ansi::block(part, run.text.clone(), inks, ctx, cx)),
+                None => block.child(view(part, run, size, ctx)),
+            }
+            .into_any_element()
         })
         .collect()
 }
 
-// Mentions, role and channel links draw as badges (messages.css `.at`): accent ink on the soft fill.
-pub(super) struct MentionBadges {
-    this: WeakEntity<Waffle>,
-    role_inks: std::sync::Arc<HashMap<String, Hsla>>,
-    fill: Hsla,
-    hover: Hsla,
-    ink: Hsla,
+// A stretch of a text, ready for the markdown view.
+pub(super) struct Run {
+    subtext: bool,
+    code: bool,
+    // The text as its links were written, to tell whether one shows where it goes.
+    written: SharedString,
+    text: SharedString,
+    // An ansi block's own colours.
+    inks: Option<ansi::Inks>,
 }
 
-#[derive(Clone)]
-pub(super) struct Mention {
-    url: String,
-    label: String,
+// Texts already read, kept with the lookup tables they were read against (tables.rs): a hover or a scroll redraws
+// rows without parsing them again.
+#[derive(Default)]
+pub(crate) struct ProseCache {
+    kept: std::cell::RefCell<HashMap<u64, Rc<Vec<Run>>>>,
+    // The words a search was for, lit in its results (found.rs).
+    wanted: Vec<String>,
 }
 
-impl MarkdownPlugin for MentionBadges {
-    fn name(&self) -> &str {
-        "mention"
+impl ProseCache {
+    pub(super) fn finding(wanted: Vec<String>) -> Self {
+        Self { wanted, ..Self::default() }
     }
 
-    fn parse(&self, node: &markdown_ast::Node, _: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
-        let markdown_ast::Node::Link(link) = node else { return None };
-        if !link.url.starts_with("waffle://") {
-            return None;
+    fn get_or_parse(&self, id: &str, text: &str, opened: usize, parse: impl FnOnce() -> Vec<Run>) -> Rc<Vec<Run>> {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::hash::DefaultHasher::new();
+        (id, text, opened).hash(&mut hasher);
+        let key = hasher.finish();
+        if let Some(runs) = self.kept.borrow().get(&key) {
+            return runs.clone();
         }
-        let label = node.to_string();
-        Some(MarkdownNode::new("mention", Mention { url: link.url.clone(), label: label.clone() }).text(label))
-    }
-
-    fn render_inline(&self, node: &MarkdownNode, _: &InlineRenderContext, _: &mut Window, cx: &mut App) -> Option<InlineElement> {
-        let mention = node.data::<Mention>()?.clone();
-        if mention.url == SPOILER_SHUT || mention.url == SPOILER_OPEN {
-            return Some(InlineElement::new(spoiler_veil_text(mention.label.into(), mention.url == SPOILER_OPEN, cx)));
+        let runs = Rc::new(parse());
+        let mut kept = self.kept.borrow_mut();
+        if kept.len() >= MOST_KEPT {
+            kept.clear();
         }
-        // Discord tints a role mention with the role's colour (not verified: the fill's alpha; 10% here, 20% on hover).
-        let role = mention.url.strip_prefix("waffle://role/").and_then(|id| self.role_inks.get(id)).copied();
-        let (fill, ink, hover) = role.map_or((self.fill, self.ink, self.hover), |ink| (ink.opacity(0.1), ink, ink.opacity(0.2)));
-        let this = self.this.clone();
-        let bounds = Rc::new(Cell::new(None));
-        let measured = bounds.clone();
-        let badge = mention_badge(mention.label.into(), fill, ink)
-            .id(SharedString::from(format!("at-{}", mention.url)))
-            .relative()
-            .cursor_pointer()
-            .hover(move |s| s.bg(hover))
-            .child(gpui_kit::canvas(move |b, _, _| measured.set(Some(b)), |_, _, _, _| {}).absolute().size_full())
-            // A user's mention opens the same member menu their name does; a channel's or role's its own.
-            .when(mention.url != "waffle://everyone", |badge| {
-                let (this, url) = (this.clone(), mention.url.clone());
-                badge.on_mouse_down(gpui_kit::MouseButton::Right, move |event, _, cx| {
-                    cx.stop_propagation();
-                    this.update(cx, |this, cx| this.open_mention_menu(&url, event.position, cx)).ok();
-                })
-            })
-            .on_click(move |event, window, cx| { cx.stop_propagation();
-                let url = mention.url.clone();
-                let beside = bounds.get().map_or(event.position(), crate::role_popout::beside);
-                this.update(cx, |this, cx| this.open_mention(&url, event.position(), beside, window, cx)).ok();
-            });
-        Some(InlineElement::new(badge))
+        kept.insert(key, runs.clone());
+        runs
     }
 }
 
-// A spoiler in a line: a veil as wide as its text, which shows through once revealed. A click reaches the message's
-// own handler, which lifts every veil in it.
-// lint-allow(custom-component): ui::Badge is a 20px block, and a veil must run inside a line of text at its size
-fn spoiler_veil_text(label: SharedString, revealed: bool, cx: &App) -> Div {
-    let veil = div().px(px(MENTION_PAD)).squircle(RADIUS_XS).whitespace_nowrap();
-    match revealed {
-        true => veil.bg(palette::selected(cx)).child(label),
-        false => veil.bg(palette::surface(Level::Overlay, cx)).text_color(gpui_kit::transparent_black()).cursor_pointer().child(label),
-    }
-}
+// More texts than the rows on screen a few times over: start the cache again.
+const MOST_KEPT: usize = 512;
 
 // Inline marks: a mention's side padding, an option key's side padding and rounded edge, a server tag's height and gap.
-const MENTION_PAD: f32 = 2.;
+pub(super) const MENTION_PAD: f32 = 2.;
 const OPTION_KEY_PAD: f32 = 8.;
 const OPTION_EDGE: f32 = 4.;
 const TAG_HEIGHT: f32 = 16.;
@@ -123,6 +107,9 @@ pub(super) fn composer_tokens(cx: &App) -> impl Fn(&gpui_kit::component::input::
             let name = chip.text().trim_end_matches(':').to_owned();
             return option_key(name.into(), token.line_height(), fill, key_ink);
         }
+        if let Some(url) = format::custom_emoji(chip.id()).and_then(|(emoji, _)| emoji.url()) {
+            return ui::row().h(token.line_height()).when(token.is_selected(), |d| d.bg(selected)).child(img(url).size_5());
+        }
         mention_badge(chip.label().clone(), if token.is_selected() { selected } else { fill }, ink).h(token.line_height()).flex().items_center()
     }
 }
@@ -134,65 +121,72 @@ pub(super) fn option_key(label: SharedString, height: Pixels, fill: Hsla, ink: H
     ui::row().items_stretch().h(height).pl(px(crate::command_picker::OPTION_GAP)).pr(px(OPTION_EDGE)).child(key)
 }
 
-// Discord markdown with mentions, channel links and code copy buttons; messages and embeds share it.
-pub(super) fn markdown(id: SharedString, text: String, body: f32, ctx: &RowContext) -> TextView {
+// An embed's text as one block, mentions, spoilers and code buttons included. `text` is as it was sent.
+pub(super) fn markdown(id: SharedString, text: &str, body: f32, ctx: &RowContext) -> TextView {
+    let runs = ctx.prose.get_or_parse(&id, text, opened(&id, text, ctx), || {
+        let text: String = ansi::split(&hide_spoilers(&readable(text, ctx), &mut |n| spoiler_url(&id, n, ctx))).into_iter().map(|(part, _)| part).collect();
+        vec![Run { subtext: false, code: false, text: ready(&text, ctx), written: text.into(), inks: None }]
+    });
+    view(id, &runs[0], body, ctx)
+}
+
+// A text on one line, cut where the room ends, its links, mentions and emoji live: the topic in a channel's header.
+pub(super) fn topic_line(id: &'static str, text: &str, size: f32, ctx: &RowContext) -> Div {
+    let runs = ctx.prose.get_or_parse(id, text, 0, || {
+        let line = crate::voice_status::inline_only(&format::linked_line(&readable(text, ctx)));
+        vec![Run { subtext: false, code: false, written: line.clone().into(), text: ready(&line, ctx), inks: None }]
+    });
+    ui::rich_line(view(id.into(), &runs[0], size, ctx).selectable(false))
+}
+
+// How many of a text's spoilers are open: lifting one reads the text again, and nothing else.
+fn opened(id: &str, text: &str, ctx: &RowContext) -> usize {
+    if !text.contains("||") {
+        return 0;
+    }
+    let lead = format!("{}~", spoiler_id(id));
+    ctx.revealed.borrow().iter().filter(|key| key.starts_with(&lead)).count()
+}
+
+// A link's target ends at a space or a bracket.
+fn spoiler_id(id: &str) -> String {
+    id.replace(|c: char| !(c.is_ascii_alphanumeric() || c == '-'), "-")
+}
+
+// `text` in the terms the markdown view knows.
+fn ready(text: &str, ctx: &RowContext) -> SharedString {
+    let text = discord_underline(&discord_quote_rest(text));
+    let text = if ctx.underline_links { underline_links(&text) } else { text };
+    blocks::discord_breaks(&text).into()
+}
+
+fn view(id: SharedString, run: &Run, body: f32, ctx: &RowContext) -> TextView {
     let this = ctx.this.clone();
     let (copy_target, copied) = (ctx.this.clone(), ctx.copied.clone());
-    let badges = MentionBadges { this: ctx.this.clone(), role_inks: ctx.role_inks.clone(), fill: ctx.mention_fill, hover: ctx.mention_hover, ink: ctx.mention_ink };
-    let text = discord_underline(&discord_quote_rest(&text));
-    let text = if ctx.underline_links { underline_links(&text) } else { text };
-    let written = text.clone();
-    crate::link_preview::markdown(id, discord_breaks(&text))
+    let (written, titled) = (run.written.clone(), run.written.clone());
+    crate::link_preview::markdown(id, run.text.clone())
         // Constant: the plugin only changes how mentions draw, never what parses.
-        .markdown_extensions(MarkdownExtensions::default().parser_revision(1).plugin(badges))
+        .markdown_extensions(MarkdownExtensions::default().parser_revision(1).plugin(pills::Pills::new(ctx)))
         // messages.css `.codeblock { margin-top: 6px }`: a block opening a message clears the name row.
         // lint-allow(raw-margin): the text view's code-block style takes the design's `.codeblock` top margin, it has no parent gap to carry it
         .style(gpui_kit::component::text::TextViewStyle { heading_base_font_size: px(body), ..Default::default() }.code_block(gpui_kit::StyleRefinement::default().mt_1p5()).heading_font_size(heading_size))
         .selectable(true)
+        // Where a link goes, words over an address included, after the title it was given.
+        .link_tooltip(move |url, window, cx| {
+            let tip = masked_links::title_of(&titled, url).map_or_else(|| url.to_string(), |title| format!("{title} ({url})"));
+            ui::Tooltip::new(tip).build(window, cx)
+        })
         .code_block_actions(move |block, _, cx| code_lang::code_actions(block.lang(), block.code().to_string(), copied.as_deref() == Some(block.code().as_ref()), copy_target.clone(), cx))
-        .on_link_click(move |url, _, window, cx| {
+        .on_link_click(move |url, event, window, cx| {
             let url = url.to_string();
-            if let Some(channel_id) = url.strip_prefix("waffle://channel/") {
-                this.update(cx, |this, cx| {
-                    let channel = this.guild().and_then(|g| g.channels.iter().find(|c| c.id == channel_id).cloned());
-                    if let Some(channel) = channel {
-                        this.open_channel(channel, window, cx);
-                    }
-                })
-                .ok();
-                return;
+            if event.is_right_click() {
+                return this.update(cx, |this, _| this.menu_under.found(url)).unwrap_or(());
             }
             if !url.starts_with("waffle://") {
                 let shown = crate::link_preview::shows_destination(&written, &url);
                 this.update(cx, |this, cx| this.follow_link(url, shown, window, cx)).ok();
             }
         })
-}
-
-// Discord keeps every line break and a line's leading spaces; markdown joins single breaks into a
-// space and drops indentation. Each break becomes a hard break and leading spaces non-breaking ones,
-// outside fenced code, which already keeps both.
-pub(crate) fn discord_breaks(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + text.len() / 8);
-    let mut in_fence = false;
-    let mut lines = text.split('\n').peekable();
-    while let Some(line) = lines.next() {
-        let fence = line.trim_start().starts_with("```");
-        if in_fence || fence {
-            out.push_str(line);
-        } else {
-            let indent = line.len() - line.trim_start_matches(' ').len();
-            out.extend(std::iter::repeat_n('\u{a0}', indent));
-            out.push_str(&line[indent..]);
-        }
-        if fence {
-            in_fence = !in_fence;
-        }
-        let Some(next) = lines.peek() else { break };
-        let breaks = !in_fence && !fence && !line.trim().is_empty() && !next.trim().is_empty() && !next.trim_start().starts_with("```");
-        out.push_str(if breaks { "  \n" } else { "\n" });
-    }
-    out
 }
 
 // Discord's heading sizes against the body text: # 1.5×, ## 1.25×, ### the body's own size.
@@ -248,26 +242,31 @@ pub(super) fn underline_links(markdown: &str) -> String {
     })
 }
 
-// Discord's `__text__` underlines; CommonMark would make it bold.
+// Discord's `__text__` underlines; CommonMark would make it bold. An address keeps its own underscores.
 pub(super) fn discord_underline(text: &str) -> String {
     outside_code(text, |part| {
+        let links: Vec<_> = wire::links_in(part)
+            .into_iter()
+            .map(|(link, bare)| if bare { link } else { link.start + part[link.clone()].rfind("](").unwrap_or(0)..link.end })
+            .collect();
+        let mark = |from: usize| part[from..].match_indices("__").map(|(i, _)| from + i).find(|at| !links.iter().any(|link| link.contains(at)));
         let mut out = String::with_capacity(part.len());
-        let mut rest = part;
-        while let Some(start) = rest.find("__") {
-            let inner = &rest[start + 2..];
-            match inner.find("__").filter(|&end| !inner[..end].trim().is_empty() && !inner[..end].contains('\n')) {
-                Some(end) => {
-                    out.push_str(&rest[..start]);
-                    out.push_str(&format!("<u>{}</u>", &inner[..end]));
-                    rest = &inner[end + 2..];
+        let mut at = 0;
+        while let Some(open) = mark(at) {
+            let inner = open + 2;
+            let close = mark(inner).filter(|&close| !part[inner..close].trim().is_empty() && !part[inner..close].contains('\n'));
+            at = match close {
+                Some(close) => {
+                    out.push_str(&format!("{}<u>{}</u>", &part[at..open], &part[inner..close]));
+                    close + 2
                 }
                 None => {
-                    out.push_str(&rest[..start + 2]);
-                    rest = inner;
+                    out.push_str(&part[at..inner]);
+                    inner
                 }
-            }
+            };
         }
-        out.push_str(rest);
+        out.push_str(&part[at..]);
         out
     })
 }
@@ -291,15 +290,18 @@ pub(super) fn discord_quote_rest(text: &str) -> String {
     out.join("\n")
 }
 
+// A game's address, which Discord links as it does the web's.
+pub(super) const STEAM: &str = "steam://";
+
 // The next web link in `text`: its byte range and whether it's a bare address. A masked `[label](url)`
 // and an `<url>` keep their own syntax; a bare one ends at whitespace, less trailing punctuation.
 pub(super) fn next_link(text: &str) -> Option<(usize, usize, bool)> {
     let mut from = 0;
     loop {
-        let at = from + text[from..].find("http")?;
+        let at = from + [text[from..].find("http"), text[from..].find(STEAM)].into_iter().flatten().min()?;
         let after = &text[at..];
         from = at + 4;
-        if !(after.starts_with("https://") || after.starts_with("http://")) {
+        if !(after.starts_with("https://") || after.starts_with("http://") || after.starts_with(STEAM)) {
             continue;
         }
         let before = &text[..at];
@@ -319,7 +321,15 @@ pub(super) fn next_link(text: &str) -> Option<(usize, usize, bool)> {
             continue;
         }
         let word = &after[..after.find(|c: char| c.is_whitespace() || c == '<').unwrap_or(after.len())];
-        let url = word.trim_end_matches(['.', ',', '!', '?', ')', ';', ':', '*', '_', '~', '|', '\'', '"']);
+        let mut url = word;
+        while let Some(last) = url.chars().next_back() {
+            // A bracket the address opened is its own: "/wiki/Rust_(film)".
+            let trailing = if last == ')' { url.matches(')').count() > url.matches('(').count() } else { ".,!?;:*_~|'\"".contains(last) };
+            if !trailing {
+                break;
+            }
+            url = &url[..url.len() - last.len_utf8()];
+        }
         return Some((at, at + url.len(), true));
     }
 }
@@ -338,7 +348,7 @@ pub(crate) fn outside_code(text: &str, mut f: impl FnMut(&str) -> String) -> Str
     out
 }
 
-fn code_spans(text: &str) -> Vec<std::ops::Range<usize>> {
+pub(super) fn code_spans(text: &str) -> Vec<std::ops::Range<usize>> {
     let (mut spans, mut at) = (Vec::new(), 0);
     while let Some(open) = text[at..].find('`').map(|i| at + i) {
         let len = backtick_run(&text[open..]);
@@ -354,7 +364,7 @@ fn code_spans(text: &str) -> Vec<std::ops::Range<usize>> {
 }
 
 // `text` split at each `||` outside code, where it is an operator and not a spoiler.
-fn spoiler_parts(text: &str) -> Vec<&str> {
+pub(super) fn spoiler_parts(text: &str) -> Vec<&str> {
     let code = code_spans(text);
     let (mut parts, mut from, mut at) = (Vec::new(), 0, 0);
     while let Some(mark) = text[at..].find("||").map(|i| at + i) {
@@ -385,33 +395,43 @@ pub(super) fn closing_run(text: &str, mut from: usize, len: usize) -> Option<usi
     None
 }
 
-// `||secret||` → a link to `SPOILER_SHUT` (or `SPOILER_OPEN` once revealed) that `MentionBadges` draws as a veil
-// over the text, as wide as it. A secret that markdown can't carry as a link label, a line break or a bracket,
-// stays a run of █ while covered.
-pub(super) const SPOILER_SHUT: &str = "waffle://spoiler/shut";
-pub(super) const SPOILER_OPEN: &str = "waffle://spoiler/open";
+// Where the secret numbered `n` of the text under `id` points: `shut` until it's clicked, then `open`. The same
+// `id#n` marks it revealed.
+fn spoiler_url(id: &str, n: usize, ctx: &RowContext) -> (String, bool) {
+    let key = format!("{}~{n}", spoiler_id(id));
+    let open = ctx.spoilers_revealed(&key);
+    (format!("{}{key}", if open { pills::SPOILER_OPEN } else { pills::SPOILER_SHUT }), open)
+}
 
-pub(super) fn hide_spoilers(text: &str, revealed: bool) -> String {
+// Each closed `||secret||` as a link `pills.rs` draws as a veil as wide as the words under it, one per line of the
+// secret. Open, a secret that holds links, breaks or code draws as itself, for a link can't hold those.
+pub(super) fn hide_spoilers(text: &str, url: &mut dyn FnMut(usize) -> (String, bool)) -> String {
     let parts = spoiler_parts(text);
     // An odd number of `||` leaves the last one unmatched: it stays literal text.
     let paired = if parts.len().is_multiple_of(2) { parts.len() - 1 } else { parts.len() };
     let mut out = String::with_capacity(text.len());
     for (i, part) in parts.iter().enumerate() {
-        let secret = i % 2 == 1 && i < paired;
-        let linkable = !part.trim().is_empty() && !part.contains(['\n', '[', ']']);
-        match (secret, linkable) {
-            (true, true) => out.push_str(&format!("[{part}]({})", if revealed { SPOILER_OPEN } else { SPOILER_SHUT })),
-            (true, false) if revealed => out.push_str(part),
-            (true, false) => {
-                out.push('`');
-                out.extend(std::iter::repeat_n('█', part.chars().count().clamp(1, 40)));
-                out.push('`');
-            }
-            (false, _) if i >= paired && i > 0 => {
+        if i % 2 == 0 || i >= paired {
+            if i >= paired && i > 0 {
                 out.push_str("||");
-                out.push_str(part);
             }
-            (false, _) => out.push_str(part),
+            out.push_str(part);
+            continue;
+        }
+        let (url, open) = url(i / 2);
+        let simple = !part.trim().is_empty() && !part.contains(['\n', '[', ']', '<']);
+        if open {
+            out.push_str(&if simple { format!("[{part}]({url})") } else { (*part).to_owned() });
+            continue;
+        }
+        let words = unmarked(part);
+        for (n, line) in words.split('\n').enumerate() {
+            if n > 0 {
+                out.push('\n');
+            }
+            if !line.trim().is_empty() || words.trim().is_empty() {
+                out.push_str(&format!("[{}]({url})", if line.trim().is_empty() { "\u{a0}\u{a0}".to_owned() } else { wire::escape(line.trim()) }));
+            }
         }
     }
     out

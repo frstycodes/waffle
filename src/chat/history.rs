@@ -41,6 +41,34 @@ pub(crate) fn history_skeleton(_cx: &App) -> AnyElement {
     ui::col().w_full().px_4().children((0..HISTORY_ROWS).map(row)).into_any_element()
 }
 
+// Above the oldest loaded message while there's more: placeholders, or, once a page failed, what happened and a retry.
+pub(super) fn history_top(failed: bool, channel_id: &str, ctx: &RowContext, cx: &App) -> AnyElement {
+    if !failed {
+        return history_skeleton(cx);
+    }
+    failed_page("history-retry", channel_id, Waffle::retry_older, ctx, cx)
+}
+
+// Under the newest loaded message of a stretch of the past, once the page after it failed.
+pub(super) fn history_foot(failed: bool, channel_id: &str, ctx: &RowContext, cx: &App) -> Option<AnyElement> {
+    failed.then(|| failed_page("history-retry-newer", channel_id, Waffle::retry_newer, ctx, cx))
+}
+
+fn failed_page(id: &'static str, channel_id: &str, again: fn(&mut Waffle, String, &mut Context<Waffle>), ctx: &RowContext, cx: &App) -> AnyElement {
+    let (this, channel_id) = (ctx.this.clone(), channel_id.to_owned());
+    let retry = ui::Button::new(id).variant(ui::ButtonVariant::Outline).size(ui::ButtonSize::Sm).child("Try Again").on_click(move |_, _, cx| {
+        cx.stop_propagation();
+        this.update(cx, |this, cx| again(this, channel_id.clone(), cx)).ok();
+    });
+    ui::row().px(px(GUTTER)).py_3().gap_3().justify_center().text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child(ui::line("Messages Failed To Load")).child(retry).into_any_element()
+}
+
+// A server channel whose history you may not read, over whatever arrived since you opened it.
+pub(super) fn history_locked(name: &str, cx: &App) -> AnyElement {
+    let words = crate::emphasis::emphasised(&[("You do not have permission to view the message history of ".into(), false), (format!("#{name}"), true), (".".into(), false)], palette::strong(cx));
+    div().w_full().px(px(GUTTER)).py_4().text_size(ui::TEXT_MD).text_color(palette::muted(cx)).child(words).into_any_element()
+}
+
 // Where the reader lands after `added` older messages go in above the oldest loaded one, given where
 // they were (`top`, with the placeholders still drawn atop item 0). Above item 0 nothing moves but
 // the index. Inside the old first message, the placeholders above it are gone. Inside the

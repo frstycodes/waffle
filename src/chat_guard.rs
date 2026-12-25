@@ -7,17 +7,19 @@ use std::{
 };
 
 use chrono::{DateTime, Local, Utc};
-use gpui_kit::{AnyElement, Context, Div, FontWeight, HighlightStyle, Hsla, SharedString, Stateful, StyledText, Task, component::{ActiveTheme, tooltip::Tooltip}, div, prelude::*, px};
+use gpui_kit::{AnyElement, Context, Div, FontWeight, HighlightStyle, Hsla, SharedString, Stateful, StyledText, Task, Window, component::{ActiveTheme, tooltip::Tooltip}, div, prelude::*, px};
 
 use crate::ui::Icon;
 use crate::{
     Waffle,
-    discord::{Channel, ChannelKind, Guild, Relation, Relationship, perm},
+    discord::{Channel, ChannelKind, Guild, Relation, Relationship, is_unmade, perm, unmade_id},
     icons::Glyph,
     palette,
-    part::Column,
     ui::{self},
 };
+
+mod verification;
+use verification::Gate;
 
 // The locked card's vertical padding and its detail line's height.
 const LOCKED_PAD_Y: f32 = 9.;
@@ -30,6 +32,12 @@ pub enum Guard {
     TimedOut(DateTime<Utc>),
     // `roles`: (name, colour) of up to every role that may post, highest first.
     NoPermission { channel: String, roles: Vec<(String, u32)> },
+    // A server you're only looking around in.
+    Preview,
+    // The server's verification level.
+    Unverified(Gate),
+    // A thread only moderators can write in, or reopen.
+    Locked(&'static str),
 }
 
 pub fn guard(channel: &Channel, guild: Option<&Guild>, me: &str, relationships: &[Relationship], now: DateTime<Utc>) -> Option<Guard> {
@@ -38,6 +46,9 @@ pub fn guard(channel: &Channel, guild: Option<&Guild>, me: &str, relationships: 
         let blocked = relationships.iter().any(|r| r.kind == Relation::Blocked && r.user.id == user.id);
         return blocked.then(|| Guard::Blocked { user_id: user.id.clone(), name: user.name.clone() });
     };
+    if guild.previewing {
+        return Some(Guard::Preview);
+    }
     if let Some(until) = guild.timed_out_until.filter(|until| *until > now) {
         return Some(Guard::TimedOut(until));
     }
@@ -61,7 +72,7 @@ pub enum Slowmode {
 // `ready_at`: when our last send here lets us send again.
 pub fn slowmode(channel: &Channel, guild: &Guild, me: &str, ready_at: Option<Instant>, now: Instant) -> Option<Slowmode> {
     let interval = channel.props.slowmode;
-    if interval == 0 || !matches!(channel.kind, ChannelKind::Text | ChannelKind::Thread) {
+    if interval == 0 || !matches!(channel.kind, ChannelKind::Text | ChannelKind::Thread | ChannelKind::Forum) {
         return None;
     }
     if guild.channel_permissions(me, channel) & perm::BYPASS_SLOWMODE != 0 {
@@ -73,12 +84,28 @@ pub fn slowmode(channel: &Channel, guild: &Guild, me: &str, ready_at: Option<Ins
     }
 }
 
+// A draft waiting in its channel, and the `ready_at` it waits on.
+#[derive(Clone, Debug)]
+struct Queued {
+    channel_id: String,
+    clock: String,
+}
+
+// What a channel's countdown is kept under: threads started in a channel count together, under a key that is no
+// channel's own.
+fn clock_key(channel: &Channel) -> std::borrow::Cow<'_, str> {
+    match channel.parent_id.as_deref().filter(|_| is_unmade(&channel.id)) {
+        Some(parent) => unmade_id(parent).into(),
+        None => channel.id.as_str().into(),
+    }
+}
+
 // Slowmode countdowns and the one queued send, with the tasks that move them along.
 #[derive(Default)]
 pub struct GuardClock {
     ready_at: HashMap<String, Instant>,
-    // The channel whose draft sends itself when its countdown ends.
-    queued: Option<String>,
+    // The draft that sends itself when its countdown ends.
+    queued: Option<Queued>,
     ticking: bool,
     timeout_wake: Option<(DateTime<Utc>, Task<()>)>,
 }
@@ -86,21 +113,50 @@ pub struct GuardClock {
 impl Waffle {
     pub(crate) fn composer_guard(&self) -> Option<Guard> {
         let (channel, me) = (self.compose_channel()?, self.me.as_ref()?);
-        guard(channel, self.guild(), &me.id, &self.relationships, Utc::now())
+        match guard(channel, self.guild(), &me.id, &self.relationships, Utc::now()) {
+            // Another copy of the thread may not know of the lock yet: that never opens the box.
+            Some(denied @ Guard::NoPermission { .. }) if channel.thread.as_ref().is_some_and(|t| t.locked) => Some(self.thread_notice(channel).map_or(denied, |n| Guard::Locked(n.text))),
+            None => self.verification_gate().map(Guard::Unverified),
+            guard => guard,
+        }
     }
 
-    fn open_slowmode(&self) -> Option<Slowmode> {
+    // The open composer's slowmode and when it lets you send. A thread that isn't made yet waits on its channel's:
+    // Discord counts starting threads apart from sending messages.
+    fn open_slowmode(&self) -> Option<(Slowmode, Option<Instant>)> {
         let (channel, me, guild) = (self.compose_channel()?, self.me.as_ref()?, self.guild()?);
-        slowmode(channel, guild, &me.id, self.guard.ready_at.get(&channel.id).copied(), Instant::now())
+        let ready_at = self.guard.ready_at.get(clock_key(channel).as_ref()).copied();
+        let channel = match is_unmade(&channel.id) {
+            true => guild.channel(channel.parent_id.as_deref()?)?,
+            false => channel,
+        };
+        Some((slowmode(channel, guild, &me.id, ready_at, Instant::now())?, ready_at))
     }
 
-    // GAP: a refusal (HTTP 429, code 20016) can't restart the countdown from its `retry_after`: `discord::send`
-    // waits out short ones itself and reports longer ones as text only.
+    pub(crate) fn counting_down(&self) -> bool {
+        matches!(self.open_slowmode(), Some((Slowmode::Counting { .. }, _)))
+    }
+
     pub(crate) fn slowmode_sent(&mut self, channel_id: &str, cx: &mut Context<Self>) {
-        let Some(me) = self.me.as_ref() else { return };
-        let Some((guild, channel)) = self.guilds.iter().find_map(|g| Some((g, g.channel(channel_id)?))) else { return };
-        let Some(Slowmode::Interval(interval)) = slowmode(channel, guild, &me.id, None, Instant::now()) else { return };
-        self.start_countdown(channel_id, Duration::from_secs(interval.into()), cx);
+        if let Some(wait) = self.slowmode_wait(channel_id) {
+            self.start_countdown(channel_id, wait, cx);
+        }
+    }
+
+    /// A thread was started in `parent_id`: the next one there waits as long as a message would.
+    pub(crate) fn slowmode_thread_started(&mut self, parent_id: &str, cx: &mut Context<Self>) {
+        if let Some(wait) = self.slowmode_wait(parent_id) {
+            self.start_countdown(&unmade_id(parent_id), wait, cx);
+        }
+    }
+
+    fn slowmode_wait(&self, channel_id: &str) -> Option<Duration> {
+        let me = self.me.as_ref()?;
+        let (guild, channel) = self.guilds.iter().find_map(|g| Some((g, g.channel(channel_id)?)))?;
+        match slowmode(channel, guild, &me.id, None, Instant::now())? {
+            Slowmode::Interval(interval) => Some(Duration::from_secs(interval.into())),
+            Slowmode::Immune(_) | Slowmode::Counting { .. } => None,
+        }
     }
 
     pub(crate) fn start_countdown(&mut self, channel_id: &str, left: Duration, cx: &mut Context<Self>) {
@@ -110,11 +166,12 @@ impl Waffle {
 
     // Enter while the countdown runs: the draft stays and sends itself when it ends.
     pub(crate) fn hold_for_slowmode(&mut self, channel_id: &str, cx: &mut Context<Self>) -> bool {
-        if !matches!(self.open_slowmode(), Some(Slowmode::Counting { .. })) {
+        if !self.counting_down() {
             return false;
         }
-        self.guard.queued = Some(channel_id.to_owned());
-        self.redraw(Column::Main, cx);
+        let clock = self.compose_channel().map_or_else(|| channel_id.to_owned(), |c| clock_key(c).into_owned());
+        self.guard.queued = Some(Queued { channel_id: channel_id.to_owned(), clock });
+        self.redraw_main(cx);
         true
     }
 
@@ -139,24 +196,47 @@ impl Waffle {
     fn tick_slowmode(&mut self, cx: &mut Context<Self>) -> bool {
         let now = Instant::now();
         self.guard.ready_at.retain(|_, at| *at > now);
-        let due = self.guard.queued.take_if(|id| !self.guard.ready_at.contains_key(id));
-        let open = self.channel.as_ref().map(|c| c.id.clone());
-        if due.is_some() && due == open && self.editing.is_none() {
-            let (this, main) = (cx.weak_entity(), self.main_window);
-            // The main window's root is this view, so it can only be borrowed once this update ends.
-            cx.defer(move |cx| {
-                main.update(cx, |_, window, cx| this.update(cx, |this, cx| this.submit(false, window, cx))).ok();
-            });
+        let due = self.guard.queued.take_if(|q| !self.guard.ready_at.contains_key(&q.clock));
+        if let Some(queued) = due {
+            let id = queued.channel_id.clone();
+            let on_screen = [self.channel.as_ref(), self.thread_in_pane()].into_iter().flatten().any(|c| c.id == id);
+            if on_screen {
+                let (this, main) = (cx.weak_entity(), self.main_window);
+                // The main window's root is this view, so it can only be borrowed once this update ends.
+                cx.defer(move |cx| {
+                    main.update(cx, |_, window, cx| this.update(cx, |this, cx| this.submit_queued(&id, window, cx))).ok();
+                });
+            } else {
+                // Its channel isn't open: the draft waits there, and sends once you're back.
+                self.guard.queued = Some(queued);
+            }
         }
         // The chip and the queued bar sit in the composer, the main column's.
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
         self.guard.ticking = !self.guard.ready_at.is_empty();
         self.guard.ticking
     }
 
+    // Sends the draft queued in `channel_id`, then puts back whichever composer was in use.
+    fn submit_queued(&mut self, channel_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let was = self.compose_thread.is_some();
+        self.use_compose(self.channel.as_ref().is_none_or(|c| c.id != channel_id), cx);
+        if self.compose_channel().is_some_and(|c| c.id == channel_id) {
+            self.submit(false, window, cx);
+        }
+        self.use_compose(was, cx);
+    }
+
+    // A queued draft whose countdown ended while another channel was open goes now.
+    pub(crate) fn release_queued(&mut self, cx: &mut Context<Self>) {
+        if self.guard.queued.is_some() {
+            self.start_slowmode_ticker(cx);
+        }
+    }
+
     fn cancel_queued(&mut self, cx: &mut Context<Self>) {
         self.guard.queued = None;
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
     }
 
     // Redraws as the minutes left change, and once more when the timeout ends, which lifts the guard.
@@ -172,7 +252,7 @@ impl Waffle {
                     ms => Duration::from_millis(ms as u64),
                 };
                 cx.background_executor().timer(step.min(left)).await;
-                if this.update(cx, |this, cx| this.redraw(Column::Main, cx)).is_err() || left <= step {
+                if this.update(cx, |this, cx| this.redraw_main(cx)).is_err() || left <= step {
                     break;
                 }
             }
@@ -195,6 +275,18 @@ impl Waffle {
                 let detail = format!("{}. You can still read along, and your draft is kept.", time_left(left));
                 (Glyph::Timer, format!("You're timed out until {}", until_label(until.with_timezone(&Local), Local::now())), StyledText::new(detail), None)
             }
+            Guard::Unverified(gate) => {
+                let left = gate.until().map(|until| {
+                    self.wake_for_timeout(until, cx);
+                    time_left((until - Utc::now()).to_std().unwrap_or_default())
+                });
+                (Glyph::Shield, gate.says(), StyledText::new(left.unwrap_or_else(|| "Your draft is kept.".into())), self.gate_button(gate, cx))
+            }
+            Guard::Preview => {
+                let join = self.join_previewed_button("guard-join", cx);
+                (Glyph::Eye, "You are in preview mode.".to_owned(), StyledText::new("Join this server to talk."), Some(join.into_any_element()))
+            }
+            Guard::Locked(why) => (Glyph::HashtagLock, why.to_owned(), StyledText::new("You can still read along."), None),
             Guard::NoPermission { channel, roles } => {
                 let dark = cx.theme().is_dark();
                 let parts = posting_parts(&roles);
@@ -222,8 +314,7 @@ impl Waffle {
 
     // The faint chip before the pickers: the interval, the countdown after a send, or Immune.
     pub(crate) fn slowmode_timer(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let state = self.open_slowmode()?;
-        let ready_at = self.compose_channel().and_then(|c| self.guard.ready_at.get(&c.id).copied());
+        let (state, ready_at) = self.open_slowmode()?;
         let (ink, label): (Hsla, SharedString) = match state {
             Slowmode::Interval(interval) => (palette::faint(cx), interval_label(interval).into()),
             Slowmode::Immune(_) => (palette::faint(cx), "Immune".into()),
@@ -256,10 +347,10 @@ impl Waffle {
     // "Sends when slowmode ends, in 1:58", in the reply bar's slot; X cancels and keeps the draft.
     pub(crate) fn queued_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
         let channel = self.compose_channel()?;
-        if self.guard.queued.as_ref() != Some(&channel.id) {
+        if self.guard.queued.as_ref().is_none_or(|q| q.channel_id != channel.id) {
             return None;
         }
-        let Some(Slowmode::Counting { left, .. }) = self.open_slowmode() else { return None };
+        let Some((Slowmode::Counting { left, .. }, _)) = self.open_slowmode() else { return None };
         let accent = palette::accent_ink(cx);
         let clock = crate::call::clock(ceil_secs(left));
         let label = StyledText::new(format!("Sends when slowmode ends, in {clock}")).with_highlights([(
@@ -377,13 +468,22 @@ mod tests {
     use crate::discord::{Overwrite, Role, User, VIEW_CHANNEL};
 
     fn role(id: &str, position: i64, permissions: u64) -> Role {
-        Role { id: id.into(), name: id.into(), color: 0, position, permissions, managed: false, icon: None }
+        Role { id: id.into(), name: id.into(), color: 0, position, permissions, managed: false, mentionable: false, icon: None, linked: false, second_color: None, third_color: None, unicode_emoji: None, subscription: None }
     }
 
     fn text_channel(slowmode: u32, overwrites: Vec<Overwrite>) -> Channel {
         let mut channel = crate::discord::parse_channel(&serde_json::json!({ "id": "c", "name": "general", "type": 0, "rate_limit_per_user": slowmode }), "g").unwrap();
         channel.overwrites = overwrites;
         channel
+    }
+
+    #[test]
+    fn starting_threads_counts_apart_from_sending() {
+        let parent = text_channel(30, Vec::new());
+        let thread = |id: &str| Channel { id: unmade_id(id), parent_id: Some("c".into()), ..parent.clone() };
+        assert_eq!(clock_key(&parent), "c");
+        assert_ne!(clock_key(&thread("c")), "c");
+        assert_eq!(clock_key(&thread("c")), clock_key(&thread("message")), "one from a message waits on the same clock");
     }
 
     fn guild(everyone: u64, roles: Vec<Role>, mine: &[&str], channel: Channel) -> Guild {
@@ -400,6 +500,16 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_server_you_are_looking_around_in_is_read_only() {
+        let channel = text_channel(0, Vec::new());
+        let mut open = guild(crate::discord::VIEW_CHANNEL | perm::SEND_MESSAGES | perm::READ_MESSAGE_HISTORY, Vec::new(), &[], channel.clone());
+        assert_eq!(guard(&channel, Some(&open), "me", &[], Utc::now()), None);
+        open.previewing = true;
+        assert_eq!(guard(&channel, Some(&open), "me", &[], Utc::now()), Some(Guard::Preview));
+        assert!(open.can_view("me", &channel) && !open.can("me", perm::SEND_MESSAGES));
+    }
+
     fn deny_everyone_send() -> Overwrite {
         Overwrite { id: "g".into(), allow: 0, deny: perm::SEND_MESSAGES, member: false }
     }
@@ -410,7 +520,7 @@ mod tests {
         let mira = User { id: "mira".into(), name: "Mira".into(), ..Default::default() };
         let mut dm = text_channel(0, Vec::new());
         dm.recipient = Some(mira.clone());
-        let blocked = [Relationship { user: mira, kind: Relation::Blocked, since: None }];
+        let blocked = [Relationship { user: mira, kind: Relation::Blocked, since: None, ..Default::default() }];
         assert_eq!(guard(&dm, None, "me", &blocked, now), Some(Guard::Blocked { user_id: "mira".into(), name: "Mira".into() }));
         assert_eq!(guard(&dm, None, "me", &[], now), None);
 

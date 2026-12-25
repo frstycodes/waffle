@@ -28,6 +28,11 @@ impl Waffle {
         }
         match combo.as_str() {
             "up" | "down" => self.step_focus(ix, thread.as_deref(), combo == "down", cx),
+            "shift+f10" => {
+                let list = thread.as_ref().and_then(|_| self.thread_pane()).map_or(&self.list, |pane| &pane.list);
+                let at = list.bounds_for_item(ix).map_or_else(|| window.mouse_position(), |b| b.center());
+                self.open_message_menu(message, at, cx);
+            }
             "escape" => self.leave_feed(None, thread.is_some(), window, cx),
             _ => match MessageAction::for_combo(&combo) {
                 Some(action) if action.allowed(&message, &self.message_facts(&message)) => self.run_message_action(action, &message, keystroke.modifiers.shift, window, cx),
@@ -63,7 +68,8 @@ impl Waffle {
     fn step_focus(&mut self, ix: usize, thread: Option<&str>, down: bool, cx: &mut Context<Self>) {
         let feed = thread.map(str::to_owned).or_else(|| self.channel.as_ref().map(|c| c.id.clone()));
         let Some(messages) = feed.and_then(|id| self.feeds.get(&id)).map(|f| f.messages.clone()) else { return };
-        let Some(next) = step(ix, messages.len(), down) else { return };
+        // A notice that draws nothing (folded into another, or a type with no line) is stepped over.
+        let Some(next) = std::iter::successors(step(ix, messages.len(), down), |ix| step(*ix, messages.len(), down)).find(|ix| crate::system_message::draws(&messages, *ix)) else { return };
         self.focused_message = Some(messages[next].id.clone());
         match (thread, self.thread_pane()) {
             (Some(_), Some(pane)) => pane.list.scroll_to_reveal_item(next),
@@ -117,7 +123,7 @@ pub(crate) fn platform_combo(combo: &str) -> String {
 }
 
 // What a key types into the composer: printable text without ⌘ or Ctrl.
-fn typed(keystroke: &Keystroke) -> Option<String> {
+pub(crate) fn typed(keystroke: &Keystroke) -> Option<String> {
     let m = keystroke.modifiers;
     if m.platform || m.control {
         return None;
@@ -153,6 +159,7 @@ mod tests {
         assert_eq!(action(typed_key("f", "f")), Some(MessageAction::Forward));
         assert_eq!(action(typed_key("p", "p")), Some(MessageAction::Pin));
         assert_eq!(action(typed_key("t", "t")), Some(MessageAction::Thread));
+        assert_eq!(action(typed_key("shift-t", "T")), Some(MessageAction::Thread));
         assert_eq!(action(typed_key("d", "d")), Some(MessageAction::Delete));
         assert_eq!(action(typed_key("a", "a")), Some(MessageAction::React));
         // `+` with Shift on a US board, or bare on one that has the key.

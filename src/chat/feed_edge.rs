@@ -15,8 +15,9 @@ pub(crate) const FEED_FOOT: f32 = if FEED_FADE > TYPING_LINE { FEED_FADE } else 
 
 impl Waffle {
     // The open channel's failure state: what happened, and the way to ask again.
-    pub(crate) fn feed_failed(&self, error: SharedString, cx: &mut Context<Self>) -> AnyElement {
-        let retry = ui::Button::retry("feed-retry").on_click(cx.listener(|this, _, _, cx| this.retry_feed(cx)));
+    pub(crate) fn feed_failed(&self, channel_id: &str, error: SharedString, cx: &mut Context<Self>) -> AnyElement {
+        let id = channel_id.to_owned();
+        let retry = ui::Button::retry(SharedString::from(format!("feed-retry-{id}"))).on_click(cx.listener(move |this, _, _, cx| this.retry_feed(&id, cx)));
         ui::Empty::new("failed", Illustration::LoadFailed, "Couldn't load messages", error, cx).child(div().pt_2().child(retry)).into_any_element()
     }
 

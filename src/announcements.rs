@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui_kit::{AnyElement, ClickEvent, Context, Div, FontWeight, MouseButton, Pixels, Point, SharedString, Window, div, prelude::*, px};
+use gpui_kit::{AnyElement, Context, Div, FontWeight, MouseButton, Pixels, Point, SharedString, Window, div, prelude::*, px};
 use rand::seq::SliceRandom;
 use crate::ui::Icon;
 use crate::discord::Method;
@@ -26,9 +26,12 @@ use crate::{
     ui::{self, RADIUS_MD, Squircle},
 };
 
+mod edit;
+mod follow;
 mod views;
 
 pub(crate) use views::{publish_bump, publish_button, server_tag, source_deleted, source_trigger};
+use follow::Follow;
 use views::{alert_dialog, dialog_title, followed_dialog, footer, quota};
 
 const ANNOUNCEMENT: u8 = 5;
@@ -51,7 +54,6 @@ const SOURCE_CARD_WIDTH: f32 = 300.;
 // The follow bar's minimum height, as tall as the composer it replaces.
 const BLOCKER_HEIGHT: f32 = 56.;
 const DIALOG_WIDTH: f32 = 440.;
-const FOLLOW_WIDTH: f32 = 480.;
 const ADJECTIVES: [&str; 10] = ["spiffy", "good", "dapper", "swanky", "snazzy", "dandy", "cozy", "nifty", "neato", "lively"];
 
 const EDIT_BODY: &str = "This message will also be updated in all servers following this channel. It may take some time before all servers are updated.";
@@ -75,8 +77,6 @@ pub(crate) struct Announcements {
     // Follower stats by channel and when they were asked for; Discord refetches after an hour.
     stats: HashMap<String, (Instant, FollowerStats)>,
     dialog: Option<Dialog>,
-    // (guild, channel) last followed into, the Follow dialog's default.
-    last_destination: Option<(String, String)>,
     // Each server's Channels Followed, from its Integrations page's webhook list.
     followed: HashMap<String, Load<Vec<Followed>>>, // lint-allow(unbounded-growth): one entry per server whose Integrations page was opened, a few dozen at most
     source_card: Option<SourceCard>,
@@ -121,14 +121,6 @@ enum Dialog {
     Alert { title: &'static str, body: String },
     Follow(Box<Follow>),
     Followed(&'static str),
-}
-
-struct Follow {
-    source: Channel,
-    guild_id: Option<String>,
-    channel_id: Option<String>,
-    following: bool,
-    error: Option<&'static str>,
 }
 
 // What a message row needs to offer Publish: the channel is an announcement channel in a NEWS server, and
@@ -463,7 +455,7 @@ impl Waffle {
                 return;
             }
             this.update(cx, |this, cx| {
-                this.settle_failed_edit(original, &result);
+                this.settle_failed_edit(original, &result, cx);
                 cx.notify(); // lint-allow(global-notify): the dialog is drawn by the Overlays view and the message's published state in the main column and side panel
             })
             .ok();
@@ -472,13 +464,10 @@ impl Waffle {
         cx.notify(); // lint-allow(global-notify): a message's publish bump draws in the main column and a thread's side panel
     }
 
-    fn settle_failed_edit(&mut self, original: Message, result: &Result<(u16, Value), String>) {
-        if let Some(m) = self.message_mut(&original.channel_id, &original.id) {
-            *m = original;
-        }
-        match edit_limit(result) {
-            Some(minutes) => self.announcements.dialog = Some(Dialog::Alert { title: "You are being rate limited.", body: edit_rate_limited(minutes) }),
-            None => self.send_error = Some("Couldn't save your edit".into()),
+    fn settle_failed_edit(&mut self, original: Message, result: &Result<(u16, Value), String>, cx: &mut Context<Self>) {
+        self.edit_failed(&original, "Couldn't save your edit", cx);
+        if let Some(minutes) = edit_limit(result) {
+            self.announcements.dialog = Some(Dialog::Alert { title: "You are being rate limited.", body: edit_rate_limited(minutes) });
         }
     }
 
@@ -488,6 +477,20 @@ impl Waffle {
             Err(error) => Load::Failed(error.clone()),
         };
         self.announcements.followed.insert(guild_id, list);
+    }
+
+    // One channel's follows, read from its own webhooks, in place of what the server's list had for it.
+    pub(crate) fn store_channel_follows(&mut self, guild_id: String, channel_id: &str, result: &Result<Value, String>) {
+        let Ok(body) = result else { return };
+        let fresh = body.as_array().into_iter().flatten().filter_map(parse_followed);
+        let list = self.announcements.followed.entry(guild_id).or_insert_with(|| Load::Ready(Vec::new()));
+        let mut kept = match std::mem::replace(list, Load::Loading) {
+            Load::Ready(all) => all,
+            Load::Loading | Load::Failed(_) => Vec::new(),
+        };
+        kept.retain(|f| f.channel_id != channel_id);
+        kept.extend(fresh);
+        *list = Load::Ready(kept);
     }
 
     fn ask_unfollow(&mut self, guild_id: String, followed: Followed, cx: &mut Context<Self>) {
@@ -519,13 +522,13 @@ impl Waffle {
         }
     }
 
-    // The Integrations page's Channels Followed: each follow with where it posts, and Unfollow.
-    pub(crate) fn followed_channels_group(&self, guild_id: &str, cx: &mut Context<Self>) -> AnyElement {
+    // The Integrations page's Channels Followed: each follow with where it posts, and Unfollow. `into` keeps one channel's.
+    pub(crate) fn followed_channels_group(&self, guild_id: &str, into: Option<&str>, cx: &mut Context<Self>) -> AnyElement {
         let rows: Vec<AnyElement> = match self.announcements.followed.get(guild_id) {
             None | Some(Load::Loading) => vec![crate::server_settings::view::loading_rows()],
             Some(Load::Failed(error)) => vec![crate::server_settings::view::failed("Couldn't load followed channels", error, cx)],
-            Some(Load::Ready(list)) if list.is_empty() => vec![ui::Item::setting("ss-followed-empty", false, cx).child(ui::settings_text("No Channels Followed", None::<String>, cx)).into_any_element()],
-            Some(Load::Ready(list)) => list.iter().enumerate().map(|(i, followed)| self.followed_row(guild_id, followed, i > 0, cx)).collect(),
+            Some(Load::Ready(list)) if !list.iter().any(|f| into.is_none_or(|id| f.channel_id == id)) => vec![ui::Item::setting("ss-followed-empty", false, cx).child(ui::settings_text("No Channels Followed", None::<String>, cx)).into_any_element()],
+            Some(Load::Ready(list)) => list.iter().filter(|f| into.is_none_or(|id| f.channel_id == id)).enumerate().map(|(i, followed)| self.followed_row(guild_id, followed, i > 0, cx)).collect(),
         };
         ui::settings_group("Channels Followed", cx).child(ui::Card::new(cx).id("ss-followed").children(rows)).into_any_element()
     }
@@ -534,6 +537,8 @@ impl Waffle {
         let into = self.channel_by_id(&followed.channel_id).map(|(_, c)| format!(", into #{}", c.name)).unwrap_or_default();
         let detail = format!("#{} from {}{into}", followed.source_channel, followed.source_guild);
         let (guild, target) = (guild_id.to_owned(), followed.clone());
+        let edit = ui::Button::new(SharedString::from(format!("ss-followed-edit-{}", followed.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Pen).tooltip_text("Edit").on_click(cx.listener(move |this, _, window, cx| this.edit_followed(&guild, &target, window, cx)));
+        let (guild, target) = (guild_id.to_owned(), followed.clone());
         let unfollow = ui::Button::new(SharedString::from(format!("ss-unfollow-{}", followed.id))).variant(ui::ButtonVariant::Secondary)
             
             .child("Unfollow")
@@ -541,6 +546,7 @@ impl Waffle {
         ui::Item::setting(SharedString::from(format!("ss-followed-{}", followed.id)), line, cx)
             .child(ui::server_tile(followed.source_icon.as_deref(), &followed.source_guild, 32., cx))
             .child(ui::settings_text(followed.name.clone(), Some(detail), cx))
+            .child(edit)
             .child(unfollow)
             .into_any_element()
     }
@@ -583,14 +589,13 @@ impl Waffle {
             );
         let action = match member {
             Some(_) => ui::Button::new("source-card-go").w_full().child("Go to Server").on_click(cx.listener(move |this, _, window, cx| this.go_to_source(&source, window, cx))),
-            // GAP: Waffle joins only through invites and can't lurk, so Join Server opens the source channel on
-            // discord.com, where Discord offers to join. Not verified: that it does so for every server.
+            // It opens to look around first; its notice bar holds the way in.
             None => {
-                let url = format!("https://discord.com/channels/{}/{}", source.guild_id, source.channel_id);
+                let guild_id = source.guild_id.clone();
                 ui::Button::new("source-card-join").w_full().child("Join Server").on_click(cx.listener(move |this, _, _, cx| {
                     this.announcements.source_card = None;
-                    cx.open_url(&url);
                     this.redraw_overlays(cx);
+                    this.preview_guild(guild_id.clone(), cx);
                 }))
             }
         };
@@ -609,115 +614,6 @@ impl Waffle {
         // lint-allow(raw-floating): placed inside the overlay backdrop, which already occludes; the card occludes itself.
         let placed = gpui_kit::anchored().position(card.at).snap_to_window_with_margin(ui::FLOAT_EDGES).child(rise);
         Some(crate::overlays::backdrop("source-card-backdrop", cx).child(placed).into_any_element())
-    }
-
-    pub(crate) fn open_follow(&mut self, source: Channel, cx: &mut Context<Self>) {
-        let (guild_id, channel_id) = self.default_destination();
-        self.announcements.dialog = Some(Dialog::Follow(Box::new(Follow { source, guild_id, channel_id, following: false, error: None })));
-        self.redraw_overlays(cx);
-    }
-
-    // Every server with a text channel you can manage webhooks in, and those channels.
-    fn follow_destinations(&self) -> Vec<(&Guild, Vec<&Channel>)> {
-        let me = self.my_id();
-        self.guilds
-            .iter()
-            .map(|g| (g, g.channels.iter().filter(|c| c.kind == ChannelKind::Text && c.raw_type == 0 && g.can_view(me, c) && g.channel_permissions(me, c) & perm::MANAGE_WEBHOOKS != 0).collect::<Vec<_>>()))
-            .filter(|(_, channels)| !channels.is_empty())
-            .collect()
-    }
-
-    // The last place followed into while it still qualifies, else the first server's general.
-    fn default_destination(&self) -> (Option<String>, Option<String>) {
-        let destinations = self.follow_destinations();
-        let still_open = self.announcements.last_destination.as_ref().filter(|(guild, channel)| destinations.iter().any(|(g, cs)| g.id == *guild && cs.iter().any(|c| c.id == *channel)));
-        if let Some((guild, channel)) = still_open {
-            return (Some(guild.clone()), Some(channel.clone()));
-        }
-        destinations.first().map_or((None, None), |(g, channels)| (Some(g.id.clone()), default_channel(channels)))
-    }
-
-    fn follow_mut(&mut self) -> Option<&mut Follow> {
-        match &mut self.announcements.dialog {
-            Some(Dialog::Follow(follow)) => Some(follow.as_mut()),
-            _ => None,
-        }
-    }
-
-    fn pick_follow_guild(&mut self, guild_id: String, cx: &mut Context<Self>) {
-        let channel_id = self.follow_destinations().into_iter().find(|(g, _)| g.id == guild_id).and_then(|(_, channels)| default_channel(&channels));
-        if let Some(follow) = self.follow_mut() {
-            (follow.guild_id, follow.channel_id, follow.error) = (Some(guild_id), channel_id, None);
-        }
-        self.redraw_overlays(cx);
-    }
-
-    fn pick_follow_channel(&mut self, channel_id: String, cx: &mut Context<Self>) {
-        if let Some(follow) = self.follow_mut() {
-            (follow.channel_id, follow.error) = (Some(channel_id), None);
-        }
-        self.redraw_overlays(cx);
-    }
-
-    fn open_follow_guilds(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut Context<Self>) {
-        let entries = self
-            .follow_destinations()
-            .into_iter()
-            .map(|(g, _)| {
-                let id = g.id.clone();
-                item(g.name.clone(), move |this, _, cx| this.pick_follow_guild(id.clone(), cx)).server(g.icon.clone(), g.name.clone()).entry()
-            })
-            .collect();
-        self.open_menu(at, entries, cx);
-    }
-
-    fn open_follow_channels(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut Context<Self>) {
-        let Some(guild_id) = self.follow_mut().and_then(|f| f.guild_id.clone()) else { return };
-        let entries = self
-            .follow_destinations()
-            .into_iter()
-            .filter(|(g, _)| g.id == guild_id)
-            .flat_map(|(_, channels)| channels)
-            .map(|c| {
-                let id = c.id.clone();
-                item(c.name.clone(), move |this, _, cx| this.pick_follow_channel(id.clone(), cx)).icon(Glyph::Hashtag).entry()
-            })
-            .collect();
-        self.open_menu(at, entries, cx);
-    }
-
-    fn follow(&mut self, cx: &mut Context<Self>) {
-        let Some(client) = self.client.clone() else { return };
-        let Some(follow) = self.follow_mut() else { return };
-        let (Some(guild_id), Some(channel_id)) = (follow.guild_id.clone(), follow.channel_id.clone()) else { return };
-        if follow.following {
-            return;
-        }
-        (follow.following, follow.error) = (true, None);
-        let source = follow.source.id.clone();
-        cx.spawn(async move |this, cx| {
-            let result = client.call_raw(Method::POST, format!("/channels/{source}/followers"), Some(json!({ "webhook_channel_id": channel_id }))).await;
-            this.update(cx, |this, cx| {
-                this.settle_follow(guild_id, channel_id, result);
-                this.redraw_overlays(cx);
-            })
-            .ok();
-        })
-        .detach(); // lint-allow(detached-task): ends itself once its request resolves, and holds only a weak handle
-        self.redraw_overlays(cx);
-    }
-
-    fn settle_follow(&mut self, guild_id: String, channel_id: String, result: Result<(u16, Value), String>) {
-        if succeeded(&result) {
-            self.announcements.last_destination = Some((guild_id, channel_id));
-            let adjective = ADJECTIVES.choose(&mut rand::thread_rng()).copied().unwrap_or("snazzy");
-            self.announcements.dialog = Some(Dialog::Followed(adjective));
-            return;
-        }
-        let too_many = matches!(&result, Ok((_, body)) if body["code"].as_u64() == Some(TOO_MANY_WEBHOOKS));
-        if let Some(follow) = self.follow_mut() {
-            (follow.following, follow.error) = (false, Some(if too_many { TOO_MANY_WEBHOOKS_TEXT } else { FOLLOW_FAILED }));
-        }
     }
 
     #[cfg(debug_assertions)]
@@ -764,13 +660,12 @@ impl Waffle {
                 .occlude()
                 .child(Icon::new(Glyph::Plus).size(ui::ICON_MD))
                 .child("Follow")
-                .on_click(cx.listener(move |this, _, _, cx| this.open_follow(source.clone(), cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.open_follow(source.clone(), window, cx)))
                 .into_any_element(),
         )
     }
 
     // In place of the composer for someone who can't post here: Follow, and how many already do.
-    // GAP: Discord adds Join Server for someone lurking the server; Waffle can't lurk, so no one here is.
     pub(crate) fn follow_blocker(&self, channel: &Channel, cx: &mut Context<Self>) -> Option<AnyElement> {
         let newsroom = self.newsroom(Some(channel));
         if !newsroom.followable || newsroom.can_send {
@@ -790,7 +685,8 @@ impl Waffle {
             .gap_3()
             .child(Icon::new(Glyph::Megaphone).size(ui::ICON_XL).text_color(palette::muted(cx)))
             .child(text)
-            .child(ui::Button::new("follow-blocker-button").child("Follow").on_click(cx.listener(move |this, _, _, cx| this.open_follow(source.clone(), cx))));
+            .children(self.previewing(self.guild_id.as_ref()).then(|| self.join_previewed_button("follow-blocker-join", cx)))
+            .child(ui::Button::new("follow-blocker-button").child("Follow").on_click(cx.listener(move |this, _, window, cx| this.open_follow(source.clone(), window, cx))));
         Some(div().absolute().left_0().right_0().bottom_0().px_4().pb_2().child(card).into_any_element())
     }
 
@@ -799,7 +695,7 @@ impl Waffle {
         let (width, body) = match dialog {
             Dialog::Publish { message, publishing } => (DIALOG_WIDTH, self.publish_dialog(message, *publishing, cx)),
             Dialog::Alert { title, body } => (DIALOG_WIDTH, alert_dialog(title, body.clone(), cx)),
-            Dialog::Follow(follow) => (FOLLOW_WIDTH, self.follow_dialog(follow, cx)),
+            Dialog::Follow(follow) => (follow::FOLLOW_WIDTH, self.follow_dialog(follow, cx)),
             Dialog::Followed(adjective) => (DIALOG_WIDTH, followed_dialog(adjective, cx)),
         };
         Some(ui::Dialog::modal(backdrop("announcement-backdrop", cx), ui::Dialog::new("announcement-dialog", width, body, window, cx), cx))
@@ -821,63 +717,7 @@ impl Waffle {
     fn cancel_button(&self, id: &'static str, cx: &mut Context<Self>) -> ui::Button {
         ui::Button::new(id).variant(ui::ButtonVariant::Secondary).child("Cancel").on_click(cx.listener(|this, _, _, cx| this.close_announcement_dialog(cx)))
     }
-
-    fn follow_dialog(&self, follow: &Follow, cx: &mut Context<Self>) -> Div {
-        let destinations = self.follow_destinations();
-        let guild = destinations.iter().find(|(g, _)| follow.guild_id.as_ref() == Some(&g.id));
-        let channel = guild.and_then(|(_, channels)| channels.iter().find(|c| follow.channel_id.as_ref() == Some(&c.id)));
-        let source_guild = self.channel_by_id(&follow.source.id).map(|(g, _)| g);
-        let head = ui::row()
-            .items_start()
-            .gap_3()
-            .child(dialog_title("Add this channel's updates to your server!", cx).flex_1().min_w_0())
-            .child(ui::Button::close("follow-close").on_click(cx.listener(|this, _, _, cx| this.close_announcement_dialog(cx))));
-        let source = ui::row()
-            .gap_2p5()
-            .py_2p5()
-            .px_3()
-            .squircle(RADIUS_MD)
-            .bg(palette::surface(Level::Page, cx))
-            .children(source_guild.map(|g| ui::server_tile(g.icon.as_deref(), &g.name, 32., cx)))
-            .child(
-                ui::col()
-                    .children(source_guild.map(|g| ui::line(g.name.clone()).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx))))
-                    .child(ui::row().gap_1().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child(Icon::new(Glyph::Megaphone).size(ui::ICON_SM)).child(follow.source.name.clone())),
-            );
-        let intro = div()
-            .text_color(palette::muted(cx))
-            .child("Select where you want these updates to go. You can remove this at any time in Server Settings > Integrations > Channels Followed.")
-            .when(follow.source.props.nsfw, |d| d.child(div().text_color(palette::danger_ink(cx)).child("Note: This is an age-restricted channel.")));
-        let server_select = ui::Select::new("follow-server", None, guild.map_or(SharedString::from("Select a server"), |(g, _)| g.name.clone().into()), false, cx)
-            .disabled(destinations.is_empty())
-            .on_click(cx.listener(|this, e: &ClickEvent, _, cx| this.open_follow_guilds(e.position(), cx)));
-        let channel_select = ui::Select::new("follow-channel", Some(Glyph::Hashtag), channel.map_or(SharedString::from("Select a channel"), |c| c.name.clone().into()), false, cx)
-            .disabled(guild.is_none())
-            .on_click(cx.listener(|this, e: &ClickEvent, _, cx| this.open_follow_channels(e.position(), cx)));
-        let hint = match follow.error {
-            Some(error) => ui::FieldError::new(error, cx),
-            None if destinations.is_empty() => div().text_size(ui::TEXT_XS).text_color(palette::danger_ink(cx)).child(NO_WEBHOOK_SERVERS),
-            None => ui::FieldDescription::new("Only servers and channels you have webhook permissions in are shown.", None, cx),
-        };
-        let ready = channel.is_some();
-        ui::DialogContent::new()
-            .child(head)
-            .child(source)
-            .child(intro)
-            .child(ui::Field::new("Send to", cx).child(server_select))
-            .child(ui::Field::new("Select channel", cx).child(channel_select).child(hint))
-            .child(
-                footer().child(self.cancel_button("follow-cancel", cx)).child(
-                    ui::Button::new("follow-confirm")
-                        .disabled(!ready)
-                        .loading(follow.following.then_some("Following…"))
-                        .child("Follow")
-                        .on_click(cx.listener(|this, _, _, cx| this.follow(cx))),
-                ),
-            )
-    }
 }
-
 
 #[cfg(test)]
 mod tests {

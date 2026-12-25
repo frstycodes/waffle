@@ -4,8 +4,8 @@ use super::*;
 
 impl Waffle {
     fn emoticon_offer(&self, cx: &App) -> Option<(String, &'static str)> {
-        let open = self.autocomplete.is_some() || self.command_picker.is_open() || self.editing.is_some();
-        if !self.account_settings.convert_emoticons || open {
+        let open = self.autocomplete.is_some() || self.command_picker.is_open();
+        if self.account_settings.pick(crate::settings::proto::picks::Pick::ConvertEmoticons) == 0 || open {
             return None;
         }
         let draft = self.composer.read(cx).value();
@@ -15,7 +15,10 @@ impl Waffle {
 
     pub(crate) fn accept_emoticon(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((emoticon, emoji)) = self.emoticon_offer(cx) else { return false };
-        self.composer.update(cx, |state, cx| crate::completion::complete_text(state, &emoticon, emoji, window, cx));
+        self.composer.update(cx, |state, cx| {
+            let end = state.value().len();
+            crate::completion::complete_text(state, end - emoticon.len()..end, emoji, window, cx);
+        });
         self.has_draft = true;
         self.redraw_main(cx);
         true
