@@ -143,8 +143,7 @@ impl OnboardingView {
         match self.step {
             Step::Cover => Ok(Self::first_step(prompts, rules)),
             Step::Prompt(i) => {
-                let prompt = &prompts[i];
-                if prompt.required && !self.has_pick(prompt) {
+                if prompts.get(i).is_some_and(|p| p.required && !self.has_pick(p)) {
                     return Err(Warning::Required);
                 }
                 Ok(match (i + 1 < prompts.len(), rules) {
@@ -153,7 +152,8 @@ impl OnboardingView {
                     (false, false) => Next::Finish,
                 })
             }
-            Step::Rules if !self.rules_read => Err(Warning::Unread),
+            // Rules that didn't load, or were taken away meanwhile, have nothing to read.
+            Step::Rules if rules && !self.rules_read => Err(Warning::Unread),
             Step::Rules => Ok(Next::Finish),
         }
     }
@@ -197,7 +197,7 @@ impl OnboardingView {
 
     fn leave_step(&mut self, prompts: &[Prompt]) {
         if let Step::Prompt(i) = self.step {
-            self.passed.insert(prompts[i].id.clone());
+            self.passed.extend(prompts.get(i).map(|p| p.id.clone()));
         }
     }
 
@@ -473,7 +473,7 @@ impl Waffle {
 
     fn prompt_step(&self, guild: &Guild, prompts: &[Prompt], index: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let view = self.join.onboard.as_ref().expect("overlay checked the open view");
-        let prompt = &prompts[index];
+        let Some(prompt) = prompts.get(index) else { return div().into_any_element() };
         let caption = ui::row().items_stretch()
             .gap_1p5()
             .text_size(ui::TEXT_SM)
@@ -509,7 +509,7 @@ impl Waffle {
     fn onboarding_footer(&self, prompts: &[Prompt], rules: &RulesStep, on_splash_cover: bool, cx: &mut Context<Self>) -> Div {
         let view = self.join.onboard.as_ref().expect("overlay checked the open view");
         let has_rules = *rules != RulesStep::Off;
-        let picked_here = matches!(view.step, Step::Prompt(i) if view.has_pick(&prompts[i]));
+        let picked_here = matches!(view.step, Step::Prompt(i) if prompts.get(i).is_some_and(|p| view.has_pick(p)));
         let (label, variant) = match view.step {
             _ if view.is_last(prompts, has_rules) => ("Finish 🎉", ui::ButtonVariant::Default),
             Step::Prompt(_) if !picked_here => ("Skip", ui::ButtonVariant::Secondary),
@@ -576,7 +576,8 @@ fn rules_note(view: &OnboardingView, cx: &App) -> Option<Div> {
 fn rules_body(rules: &RulesStep, scroll: &ScrollHandle, note: Option<Div>, cx: &App) -> AnyElement {
     let list = match rules {
         RulesStep::Ready(form) => rules_list(&form.rules, scroll, cx).into_any_element(),
-        _ => ui::Progress::indeterminate("onboarding-rules-loading").into_any_element(),
+        RulesStep::Loading => ui::Progress::indeterminate("onboarding-rules-loading").into_any_element(),
+        RulesStep::Off => div().text_size(ui::TEXT_LEAD).line_height(relative(1.45)).text_color(palette::muted(cx)).child("The rules couldn't be loaded. Finish now and read them from the server later.").into_any_element(),
     };
     centered(
         column()
@@ -862,6 +863,7 @@ mod tests {
         assert_eq!(view.next(&prompts, false), Ok(Next::Finish));
         assert_eq!(view.next(&prompts, true), Ok(Next::Go(Step::Rules)));
         view.step = Step::Rules;
+        assert_eq!(view.next(&prompts, false), Ok(Next::Finish), "rules that failed to load don't hold the member");
         assert_eq!(view.next(&prompts, true), Err(Warning::Unread));
         view.rules_read = true;
         assert_eq!(view.next(&prompts, true), Ok(Next::Finish));

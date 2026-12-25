@@ -76,22 +76,30 @@ fn usage_line(count: u64) -> String {
 }
 
 impl Waffle {
+    // Add a Server on what a template makes: a discord.new link's "Use This Template", or the owner's preview.
+    pub(crate) fn preview_template(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_create_server(window, cx);
+        self.create_server_step(Step::Join, window, cx);
+        self.open_template(code, cx);
+    }
+
     // Looks the template up; the dialog moves to its preview when it resolves.
-    pub(super) fn open_template(&mut self, code: String, cx: &mut Context<Self>) {
+    pub(crate) fn open_template(&mut self, code: String, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else { return };
         let Some(form) = self.create_server.as_mut() else { return };
         form.busy = true;
         form.error = None;
+        let session = form.session;
         cx.spawn(async move |this, cx| {
             let found = client.call(Method::GET, format!("/guilds/templates/{code}"), None).await;
-            this.update(cx, |this, cx| this.finish_open_template(&code, found, cx)).ok();
+            this.update(cx, |this, cx| this.finish_open_template(session, &code, found, cx)).ok();
         })
         .detach(); // lint-allow(detached-task): ends itself once its request resolves, and holds only a weak handle
         self.redraw_overlays(cx);
     }
 
-    fn finish_open_template(&mut self, code: &str, found: Result<Value, String>, cx: &mut Context<Self>) {
-        let Some(form) = self.create_server.as_mut() else { return };
+    fn finish_open_template(&mut self, session: u64, code: &str, found: Result<Value, String>, cx: &mut Context<Self>) {
+        let Some(form) = self.create_server.as_mut().filter(|f| f.session == session) else { return };
         form.busy = false;
         match found.ok().and_then(|t| parse(code, &t)) {
             Some(preview) => {
@@ -112,11 +120,12 @@ impl Waffle {
         let (code, body) = (preview.code.clone(), json!({ "name": name, "icon": form.icon.as_ref().map(|i| i.data.as_str()) }));
         form.busy = true;
         form.error = None;
+        let session = form.session;
         let captcha = captcha_opener(cx);
         cx.spawn(async move |this, cx| {
             let created = client.call_with_captcha(Method::POST, format!("/guilds/templates/{code}"), Some(body), captcha).await;
             let created = created.map_err(String::from).and_then(|guild| guild["id"].as_str().map(str::to_owned).ok_or_else(|| "Discord didn't send the new server back".to_owned()));
-            this.update(cx, |this, cx| this.finish_create_server(created, cx)).ok();
+            this.update(cx, |this, cx| this.finish_create_server(session, created, cx)).ok();
         })
         .detach(); // lint-allow(detached-task): ends itself once its request resolves, and holds only a weak handle
         self.redraw_overlays(cx);
@@ -148,7 +157,7 @@ pub(super) fn step(form: &CreateServer, _window: &mut Window, cx: &mut Context<W
     ui::DialogContent::new()
         .child(head("Create from a template", "You can always edit the channels, roles, and permissions after creation.", cx))
         .child(title)
-        .child(ui::row().items_stretch().justify_center().child(upload_tile(form.icon.as_ref().map(|i| i.path.clone()), cx)))
+        .child(ui::row().items_stretch().justify_center().child(upload_tile(form.icon.as_ref().map(|i| i.shown.clone()), cx)))
         .child(name_group)
         .child(channel_list(preview, cx))
         .children(roles_list(preview, cx))

@@ -14,11 +14,11 @@ use gpui_kit::{
 };
 use crate::ui::Icon;
 use crate::discord::Method;
-use serde_json::json;
 
 use crate::{
     Waffle,
-    discord::{Channel, ChannelKind, Guild, Relation, Relationship, perm},
+    discord::{ApiError, Channel, ChannelKind, Guild, Relation, Relationship, perm},
+    relations::friend_name,
     icons::Glyph,
     layout::avatar_with_status,
     palette,
@@ -37,6 +37,8 @@ const FACE: f32 = 32.;
 // The link field's skeleton width while the link loads, and the room right of its Copy button.
 const LINK_SKELETON: f32 = 180.;
 const FIELD_END_PAD: f32 = 5.;
+mod options;
+
 const COPIED_FOR: Duration = Duration::from_secs(1);
 
 // Discord's MAX_AGE_OPTIONS (seconds) and max-uses options, minus the experiment-only 14, 30 and 60 days.
@@ -47,15 +49,22 @@ const FALLBACK_ERROR: &str = "Seems like something's gone wrong. Sorry about tha
 const TOO_MANY_INVITES: &str = "The maximum number of server invites have been generated. Admins can manage the list of invitations.";
 
 pub(crate) struct Invite {
-    guild_id: String,
+    // This opening of the dialog, which every answer is checked against.
+    id: u64,
+    pub(crate) guild_id: String,
     channel_id: String,
     // The link made for this dialog; None until the first one comes back.
     code: Option<String>,
     // The server's custom code, used while we may not create invites.
     vanity: Option<String>,
+    // The scheduled event the link opens on.
+    pub(crate) event: Option<String>,
     settings: LinkSettings,
     // The settings being edited under the link; nothing changes until Generate.
     draft: Option<LinkSettings>,
+    // Roles the link gives; the live link's own are kept so Cancel can put them back.
+    roles: Vec<String>,
+    live_roles: Vec<String>,
     select: Option<Select>,
     creating: bool,
     error: Option<String>,
@@ -75,11 +84,13 @@ struct LinkSettings {
     max_age: u32,
     max_uses: u32,
     temporary: bool,
+    // Past join applications, on a server that has them.
+    bypass: bool,
 }
 
 impl Default for LinkSettings {
     fn default() -> Self {
-        Self { max_age: 604_800, max_uses: 0, temporary: false }
+        Self { max_age: 604_800, max_uses: 0, temporary: false, bypass: false }
     }
 }
 
@@ -134,12 +145,16 @@ impl Waffle {
             false => search.update(cx, |state, cx| state.focus(window, cx)),
         }
         self.invite = Some(Invite {
+            id: crate::server_settings::session::next_id(),
             guild_id,
             channel_id,
             code: None,
             vanity,
+            event: None,
             settings: LinkSettings::default(),
             draft: None,
+            roles: Vec::new(),
+            live_roles: Vec::new(),
             select: None,
             creating: false,
             error: None,
@@ -174,21 +189,22 @@ impl Waffle {
     // keep no codes between dialogs, so each open makes a fresh link.
     fn create_invite(&mut self, settings: LinkSettings, cx: &mut Context<Self>) {
         let Some(invite) = self.invite.as_mut() else { return };
-        if invite.vanity.is_some() && settings == LinkSettings::NEVER {
+        if invite.vanity.is_some() && settings == LinkSettings::NEVER && invite.roles.is_empty() {
             (invite.code, invite.settings, invite.draft, invite.error) = (None, settings, None, None);
             return self.redraw_overlays(cx);
         }
         let Some(client) = self.client.clone() else { return };
         (invite.creating, invite.error) = (true, None);
-        let channel_id = invite.channel_id.clone();
-        let body = json!({ "max_age": settings.max_age, "max_uses": settings.max_uses, "temporary": settings.temporary });
+        let (id, channel_id) = (invite.id, invite.channel_id.clone());
+        let roles = invite.roles.clone();
+        let body = options::body(settings, &roles);
         cx.spawn(async move |this, cx| {
-            let result = client.call(Method::POST, format!("/channels/{channel_id}/invites"), Some(body)).await;
+            let result = client.thread_call(Method::POST, format!("/channels/{channel_id}/invites"), Some(body)).await;
             this.update(cx, |this, cx| {
-                let Some(invite) = this.invite.as_mut().filter(|i| i.channel_id == channel_id) else { return };
+                let Some(invite) = this.invite.as_mut().filter(|i| i.id == id) else { return };
                 invite.creating = false;
                 match result.map(|v| v["code"].as_str().map(str::to_owned)) {
-                    Ok(Some(code)) => (invite.code, invite.vanity, invite.settings, invite.draft) = (Some(code), None, settings, None),
+                    Ok(Some(code)) => (invite.code, invite.vanity, invite.settings, invite.draft, invite.live_roles) = (Some(code), None, settings, None, roles),
                     Ok(None) => invite.error = Some(FALLBACK_ERROR.into()),
                     Err(error) => invite.error = Some(invite_error(&error)),
                 }
@@ -206,7 +222,7 @@ impl Waffle {
         let Some(invite) = self.invite.as_mut() else { return };
         let Some(url) = invite.url() else { return };
         invite.sends.insert(row.key.clone(), Delivery::Sending);
-        let channel_id = invite.channel_id.clone();
+        let id = invite.id;
         let known = match &row.target {
             Target::Channel(id) => Some(id.clone()),
             Target::User(user) => self.dms.iter().find(|d| d.recipient.as_ref().is_some_and(|r| &r.id == user)).map(|d| d.id.clone()),
@@ -231,11 +247,16 @@ impl Waffle {
                 {
                     this.dms.insert(0, dm.clone());
                 }
-                let Some(invite) = this.invite.as_mut().filter(|i| i.channel_id == channel_id) else { return };
-                match result {
-                    Ok(_) => invite.sends.insert(row.key.clone(), Delivery::Sent),
-                    Err(_) => invite.sends.remove(&row.key),
-                };
+                let failed = result.is_err();
+                if let Some(invite) = this.invite.as_mut().filter(|i| i.id == id) {
+                    match failed {
+                        false => invite.sends.insert(row.key.clone(), Delivery::Sent),
+                        true => invite.sends.remove(&row.key),
+                    };
+                }
+                if let Err(error) = result {
+                    this.show_failure(format!("Couldn't invite {}: {error}", row.name), cx);
+                }
                 this.redraw_overlays(cx);
             })
             .ok();
@@ -293,12 +314,15 @@ impl Waffle {
         let invite = self.invite.as_ref()?;
         let guild = self.guilds.iter().find(|g| g.id == invite.guild_id)?;
         let channel = guild.channel(&invite.channel_id)?;
-        let paused = guild.has_feature("INVITES_DISABLED");
+        let paused = guild.has_feature("INVITES_DISABLED") || self.incidents(&guild.id).invites_paused(chrono::Utc::now());
         let friends = self.friends_section(invite, paused, cx);
         // The wide layout has room for the link's settings, so they show without Edit invite link.
         let always = friends.is_some() && invite.url().is_some();
         let draft = invite.draft.or(always.then_some(invite.settings));
-        let link = ui::col().gap_5().child(link_section(invite, paused, !always, cx)).children(draft.map(|draft| settings_panel(invite, draft, always, window, cx)));
+        let roles = draft.and_then(|_| self.invite_roles_field(invite, cx));
+        let temporary = !options::by_application(guild);
+        let bypass = self.invite_bypass_row(invite, window, cx).filter(|_| !paused);
+        let link = ui::col().gap_5().child(link_section(invite, paused, !always, cx)).children(bypass).children(draft.map(|draft| settings_panel(invite, draft, always, roles, temporary, window, cx)));
         let (columns, width) = match friends {
             Some(friends) => (ui::row().items_start().gap_8().child(div().flex_1().min_w_0().child(friends)).child(link.flex_1().min_w_0()), WIDE),
             None => (link, WIDTH),
@@ -311,7 +335,7 @@ impl Waffle {
                     this.close_invite_dialog(cx);
                 }
             }))
-            .child(invite_head(guild, channel, cx))
+            .child(invite_head(guild, channel, invite.event.is_some(), cx))
             .when(channel.private, |d| d.child(private_warning(cx)))
             .when(paused, |d| d.child(ui::Alert::new(Notice::Accent, Glyph::Pause, "Invites are paused for this server.", "Nobody can join with a link until they're resumed in Server settings.", cx)))
             .child(columns);
@@ -346,13 +370,14 @@ impl Waffle {
         };
         let detail = match &row.group {
             Some(group) => Some(members(group.recipients.len() + 1)),
-            None => self.username(&row),
+            None => self.username(&row).map(|u| crate::streamer_mode::username(&u).into_owned()),
         };
         let text = ui::col().min_h_0()
             .flex_1()
             .child(ui::truncating(format!("invite-name-{}", row.key), row.name.clone()).font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)))
             .children(detail.map(|d| ui::line(d).text_size(ui::TEXT_XS).text_color(palette::muted(cx))));
         let send = invite.sends.get(&row.key).copied();
+        let bell = self.invite_bell(&row, invite, cx);
         let button = invite_button(row, send, can_send, cx);
         ui::row()
             .gap_3()
@@ -361,19 +386,40 @@ impl Waffle {
             .squircle(RADIUS_MD)
             .child(face)
             .child(text)
+            .children(bell)
             .child(button)
             .into_any_element()
+    }
+
+    // Rings them into the voice channel the invite is for, while we're in it.
+    fn invite_bell(&self, row: &Row, invite: &Invite, cx: &mut Context<Self>) -> Option<ui::Button> {
+        let id = row.user_id.clone()?;
+        let channel = self.call.as_ref().filter(|c| c.connected && c.channel.id == invite.channel_id)?.channel.id.clone();
+        if self.participants().iter().any(|p| p.user_id == id) {
+            return None;
+        }
+        let ringing = self.dm_calls.get(&channel).is_some_and(|rung| rung.contains(&id));
+        let friend = self.relationships.iter().any(|r| r.user.id == id && r.kind == Relation::Friend);
+        let busy = self.presences.read(cx).get(&id).is_some_and(|p| p.status == crate::discord::Status::Dnd);
+        let (tip, able) = match (ringing, friend, busy) {
+            (true, _, _) => ("Stop Ringing", true),
+            (_, false, _) => ("You can only ring Friends", false),
+            (_, _, true) => ("Do Not Disturb", false),
+            _ => ("Ring to Voice", true),
+        };
+        let bell = ui::Button::new(SharedString::from(format!("invite-ring-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::BellRinging).toggled(ringing).disabled(!able).tooltip_text(tip);
+        Some(bell.when(able, |b| b.on_click(cx.listener(move |this, _, _, cx| this.ring_person(channel.clone(), id.clone(), !ringing, cx)))))
     }
 }
 
 impl Invite {
     fn url(&self) -> Option<String> {
-        self.code.as_deref().or(self.vanity.as_deref()).map(|code| format!("https://discord.gg/{code}"))
+        self.code.as_deref().or(self.vanity.as_deref()).map(|code| format!("https://discord.gg/{code}{}", self.event.as_ref().map(|e| format!("?event={e}")).unwrap_or_default()))
     }
 }
 
 impl LinkSettings {
-    const NEVER: Self = Self { max_age: 0, max_uses: 0, temporary: false };
+    const NEVER: Self = Self { max_age: 0, max_uses: 0, temporary: false, bypass: false };
 }
 
 // The channel recipients land in: the one asked for (a thread's parent) if we can see it, else the
@@ -397,21 +443,21 @@ fn invite_rows(dms: &[Channel], relationships: &[Relationship]) -> Vec<Row> {
         .into_iter()
         .filter_map(|c| {
             let user = c.recipient.as_ref()?;
-            Some(Row { key: user.id.clone(), target: Target::Channel(c.id.clone()), name: user.name.clone(), user_id: Some(user.id.clone()), avatar: user.avatar.clone(), group: None })
+            Some(Row { key: user.id.clone(), target: Target::Channel(c.id.clone()), name: friend_name(relationships, user).to_owned(), user_id: Some(user.id.clone()), avatar: user.avatar.clone(), group: None })
         })
         .chain(groups.into_iter().map(|c| Row { key: c.id.clone(), target: Target::Channel(c.id.clone()), name: c.name.clone(), user_id: None, avatar: String::new(), group: Some(c.clone()) }))
         .collect();
     let friends: Vec<Row> = relationships
         .iter()
         .filter(|r| r.kind == Relation::Friend && !r.user.bot && !rows.iter().any(|row| row.key == r.user.id))
-        .map(|r| Row { key: r.user.id.clone(), target: Target::User(r.user.id.clone()), name: r.user.name.clone(), user_id: Some(r.user.id.clone()), avatar: r.user.avatar.clone(), group: None })
+        .map(|r| Row { key: r.user.id.clone(), target: Target::User(r.user.id.clone()), name: friend_name(relationships, &r.user).to_owned(), user_id: Some(r.user.id.clone()), avatar: r.user.avatar.clone(), group: None })
         .collect();
     rows.extend(friends);
     rows
 }
 
 // "Invite friends to Night Owls", then the channel they'll land in with its glyph.
-fn invite_head(guild: &Guild, channel: &Channel, cx: &mut Context<Waffle>) -> AnyElement {
+fn invite_head(guild: &Guild, channel: &Channel, event: bool, cx: &mut Context<Waffle>) -> AnyElement {
     let (strong, muted) = (palette::strong(cx), palette::muted(cx));
     let land = ui::row()
         .gap_1()
@@ -427,7 +473,7 @@ fn invite_head(guild: &Guild, channel: &Channel, cx: &mut Context<Waffle>) -> An
             ui::col().min_h_0()
                 .flex_1()
                 .gap_1()
-                .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(strong).child(format!("Invite friends to {}", guild.name)))
+                .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(strong).child(if event { "Invite friends to event".into() } else { format!("Invite friends to {}", guild.name) }))
                 .child(land),
         )
         .child(ui::Button::close("invite-close").on_click(cx.listener(|this, _, _, cx| this.close_invite_dialog(cx))))
@@ -461,15 +507,23 @@ fn link_section(invite: &Invite, paused: bool, editable: bool, cx: &mut Context<
     let url = invite.url();
     let (strong, faint) = (palette::strong(cx), palette::faint(cx));
     let value: AnyElement = match &url {
-        Some(url) => ui::line(url.clone()).flex_1().text_color(if paused { faint } else { strong }).into_any_element(),
+        Some(url) => ui::line(if crate::streamer_mode::hides(crate::streamer_mode::Hide::Invites) { crate::streamer_mode::INVITES_HIDDEN.to_owned() } else { url.clone() }).flex_1().text_color(if paused { faint } else { strong }).into_any_element(),
+        None if invite.error.is_some() => ui::line("No link yet").flex_1().text_color(faint).into_any_element(),
         None => div().flex_1().min_w_0().child(ui::Skeleton::new("invite-link-loading").radius(ui::RADIUS_XS).h_3p5().w(px(LINK_SKELETON))).into_any_element(),
     };
     let copy_off = paused || url.is_none();
     let copy = ui::Button::new("invite-copy")
-        
         .disabled(copy_off)
         .child(if invite.copied.is_some() { "Copied" } else { "Copy" })
         .when(!copy_off, |b| b.on_click(cx.listener(|this, _, _, cx| this.copy_invite(cx))));
+    let copy = match url.is_none() && invite.error.is_some() {
+        true => ui::Button::retry("invite-retry").loading(invite.creating.then_some("Trying")).on_click(cx.listener(|this, _, _, cx| {
+            if let Some(settings) = this.invite.as_ref().filter(|i| !i.creating).map(|i| i.draft.unwrap_or(i.settings)) {
+                this.create_invite(settings, cx);
+            }
+        })),
+        false => copy,
+    };
     let field = ui::Input::frame(cx).pr(px(FIELD_END_PAD)).text_size(ui::TEXT_SM).when(paused, |d| d.bg(palette::selected(cx))).child(value).child(copy);
     let line = match (&invite.code, &invite.vanity) {
         (None, Some(_)) => "Using this server's custom invite link.".to_owned(),
@@ -496,23 +550,24 @@ fn link_section(invite: &Invite, paused: bool, editable: bool, cx: &mut Context<
 
 // The link's settings under it: a draft until Generate a new link. Opened by Edit invite link, or `always`
 // shown in the wide layout, where Cancel appears only once the draft differs from the live link.
-fn settings_panel(invite: &Invite, draft: LinkSettings, always: bool, window: &mut Window, cx: &mut Context<Waffle>) -> AnyElement {
-    let cancellable = !always || draft != invite.settings;
+fn settings_panel(invite: &Invite, draft: LinkSettings, always: bool, roles: Option<AnyElement>, offers_temporary: bool, window: &mut Window, cx: &mut Context<Waffle>) -> AnyElement {
+    let cancellable = !always || draft != invite.settings || invite.roles != invite.live_roles;
+    let with_roles = !invite.roles.is_empty();
     let age = settings_select(Select::Age, &AGES, draft.max_age, invite.select, cx);
     let uses = settings_select(Select::Uses, &USES, draft.max_uses, invite.select, cx);
     let temporary = ui::toggle_row(
         "invite-temporary",
         "Grant temporary membership",
         Some("Temporary members are automatically kicked when they disconnect unless a role has been assigned.".into()),
-        draft.temporary,
+        draft.temporary && !with_roles,
         window,
         cx,
     )
-    .on_click(cx.listener(|this, _, _, cx| {
+    .on_click(cx.listener(move |this, _, _, cx| {
         this.edit_invite_dialog(
-            |i| {
+            move |i| {
                 let d = i.draft.get_or_insert(i.settings);
-                d.temporary = !d.temporary;
+                d.temporary = !d.temporary && !with_roles;
             },
             cx,
         )
@@ -520,7 +575,7 @@ fn settings_panel(invite: &Invite, draft: LinkSettings, always: bool, window: &m
     let actions = ui::row().items_stretch()
         .justify_end()
         .gap_2()
-        .when(cancellable, |d| d.child(ui::Button::new("invite-settings-cancel").variant(ui::ButtonVariant::Secondary).child("Cancel").on_click(cx.listener(|this, _, _, cx| this.edit_invite_dialog(|i| (i.draft, i.select) = (None, None), cx)))))
+        .when(cancellable, |d| d.child(ui::Button::new("invite-settings-cancel").variant(ui::ButtonVariant::Secondary).child("Cancel").on_click(cx.listener(|this, _, _, cx| this.edit_invite_dialog(|i| (i.draft, i.select, i.roles) = (None, None, i.live_roles.clone()), cx)))))
         .child(
             ui::Button::new("invite-generate")
                 .loading(invite.creating.then_some("Generating"))
@@ -537,8 +592,9 @@ fn settings_panel(invite: &Invite, draft: LinkSettings, always: bool, window: &m
         .squircle(RADIUS_LG)
         .bg(palette::hover(cx))
         .child(ui::row().items_stretch().gap_3().child(div().flex_1().min_w_0().child(ui::Field::new("Expire after", cx).child(age))).child(div().flex_1().min_w_0().child(ui::Field::new("Max number of uses", cx).child(uses))))
+        .children(roles)
         // lint-allow(raw-margin): pulls the toggle row's hover fill out to the card's edge, past the card's padding
-        .child(temporary.mx_neg_3())
+        .children(offers_temporary.then(|| temporary.when(with_roles, |d| d.opacity(crate::admin_dialog::RESTING)).mx_neg_3()))
         .child(actions)
         .into_any_element()
 }
@@ -602,17 +658,14 @@ fn expiry_line(max_age: u32, max_uses: u32) -> String {
     }
 }
 
-// Discord's words for TOO_MANY_INVITES (30016), else its own message.
-// Not verified: the error text for 30016 ("Maximum number of invites reached"); `send` keeps only the
-// message, not the code, so the text is what's matched.
-fn invite_error(error: &str) -> String {
-    if error.starts_with("Maximum number of invites") {
-        return TOO_MANY_INVITES.into();
+// Discord's words for a server that has all the invites it may, else its own message.
+fn invite_error(error: &ApiError) -> String {
+    const TOO_MANY: u64 = 30016;
+    match error.code {
+        Some(TOO_MANY) => TOO_MANY_INVITES.into(),
+        _ if error.text.trim().is_empty() => FALLBACK_ERROR.into(),
+        _ => error.text.clone(),
     }
-    if error.trim().is_empty() {
-        return FALLBACK_ERROR.into();
-    }
-    error.to_owned()
 }
 
 pub(crate) fn demo(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Context<Waffle>) {
@@ -625,6 +678,7 @@ pub(crate) fn demo(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &m
                 guild.roles.iter_mut().filter(|r| r.id == everyone).for_each(|r| r.permissions = crate::discord::VIEW_CHANNEL);
             }
             "invite-paused" => guild.features.push("INVITES_DISABLED".into()),
+            "invite-roles" => guild.features.extend(["MEMBER_VERIFICATION_MANUAL_APPROVAL".into(), "MEMBER_VERIFICATION_GATE_ENABLED".into()]),
             _ => {}
         }
     }
@@ -636,7 +690,13 @@ pub(crate) fn demo(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &m
     }
     match scene {
         "invite-sent" => invite.sends.extend(keys.into_iter().map(|k| (k, Delivery::Sent))),
-        "invite-settings" => invite.draft = Some(LinkSettings { max_age: 86400, max_uses: 5, ..invite.settings }),
+        // In that voice channel already: a bell on each friend rings them into it.
+        #[cfg(debug_assertions)]
+        "ring-friends" => {
+            invite.channel_id = "lounge".into();
+            crate::demo::invite_from_call(waffle);
+        }
+        "invite-settings" | "invite-roles" => invite.draft = Some(LinkSettings { max_age: 86400, max_uses: 5, ..invite.settings }),
         _ => {}
     }
 }
@@ -676,7 +736,7 @@ fn demo_friends(waffle: &mut Waffle) {
         ("67108864", "Lark"),
     ];
     for (id, name) in friends {
-        waffle.relationships.push(Relationship { user: person(id, name), kind: Relation::Friend, since: None });
+        waffle.relationships.push(Relationship { user: person(id, name), kind: Relation::Friend, since: None, ..Default::default() });
     }
     if let Some(wren) = waffle.dms.iter_mut().find(|d| d.id == "dm") {
         wren.last_message_id = Some("950".into());
@@ -710,9 +770,10 @@ mod tests {
 
     #[test]
     fn too_many_invites_reads_as_discord_words_it() {
-        assert_eq!(invite_error("Maximum number of invites reached (1000)"), TOO_MANY_INVITES);
-        assert_eq!(invite_error("Missing Permissions"), "Missing Permissions");
-        assert_eq!(invite_error(""), FALLBACK_ERROR);
+        let refused = |code, text: &str| invite_error(&ApiError { status: 400, code, text: text.into() });
+        assert_eq!(refused(Some(30016), "in any language"), TOO_MANY_INVITES);
+        assert_eq!(refused(Some(50013), "Missing Permissions"), "Missing Permissions");
+        assert_eq!(refused(None, ""), FALLBACK_ERROR);
     }
 
     #[test]
@@ -737,7 +798,7 @@ mod tests {
             props: Default::default(),
         };
         let dms = [dm("d-old", Some("a"), Some("5")), dm("d-new", Some("b"), Some("9")), dm("d-quiet", Some("c"), None), dm("g", None, Some("1"))];
-        let rel = |id: &str, kind| Relationship { user: user(id), kind, since: None };
+        let rel = |id: &str, kind| Relationship { user: user(id), kind, since: None, ..Default::default() };
         let relationships = [rel("a", Relation::Friend), rel("c", Relation::Friend), rel("d", Relation::Friend), rel("e", Relation::Blocked)];
         let keys: Vec<String> = invite_rows(&dms, &relationships).into_iter().map(|r| r.key).collect();
         assert_eq!(keys, ["b", "a", "g", "c", "d"]);

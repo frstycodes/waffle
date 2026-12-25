@@ -35,6 +35,22 @@ pub(super) struct Plan {
 }
 
 impl Plan {
+    // Each channel that draws, where its row starts down the list and how tall it is with what hangs under it.
+    pub(super) fn placed(&self) -> impl Iterator<Item = (&Channel, f32, f32)> {
+        let drawn = self.channels.iter().zip(&self.blocks).filter_map(|(channel, block)| Some((channel, block.as_ref()?.height)));
+        drawn.scan(self.top, |y, (channel, height)| {
+            let top = *y;
+            *y += height + row_gap();
+            Some((channel, top, height))
+        })
+    }
+
+    // What the arrow keys stop at, with where it sits: a category's label, then its channels.
+    pub(super) fn stops(&self) -> impl Iterator<Item = (&Channel, f32, f32)> {
+        let head = if let Section::Category(category) = &self.section { Some((&**category, self.top - HEAD_HEIGHT - row_gap(), HEAD_HEIGHT)) } else { None };
+        head.into_iter().chain(self.placed())
+    }
+
     pub(super) fn slots(&self, view: (f32, f32)) -> Vec<Slot> {
         slots(&self.blocks, row_gap(), self.top, view)
     }
@@ -62,9 +78,9 @@ fn span(blocks: &[Option<Block>], gap: f32) -> f32 {
 }
 
 impl Waffle {
-    // The server's sections with where each sits, `above` rows down the list, and the stretch of it to build.
+    // The server's sections with where each sits, `above` px down the list, and the stretch of it to build.
     // Works from this frame's heights rather than the last layout, which on a switch is another server's.
-    pub(super) fn channel_plan(&self, guild: &Guild, above: usize, folds: &HashMap<String, Fold>, window: &Window, cx: &App) -> (Vec<Plan>, (f32, f32)) {
+    pub(super) fn channel_plan(&self, guild: &Guild, above: f32, folds: &HashMap<String, Fold>, window: &Window, cx: &App) -> (Vec<Plan>, (f32, f32)) {
         let mut threads: HashMap<&str, usize> = HashMap::new();
         for parent in guild.threads.iter().filter_map(|t| t.parent_id.as_deref()) {
             *threads.entry(parent).or_default() += 1;
@@ -74,7 +90,7 @@ impl Waffle {
             *people.entry(channel).or_default() += 1;
         }
         let gap = row_gap();
-        let mut y = LIST_PAD + above as f32 * (row_height() + gap);
+        let mut y = LIST_PAD + above;
         let mut plans = Vec::new();
         for (i, (section, channels)) in self.sidebar_sections(guild).into_iter().enumerate() {
             let gone = matches!(&section, Section::Category(c) if folds.get(&c.id).is_some_and(Fold::gone));
@@ -87,7 +103,7 @@ impl Waffle {
                         let kept = self.channel_kept(c) || threads.iter().any(|t| self.channel_kept(t));
                         return kept.then_some(Block { height: row_height(), sure: false });
                     }
-                    self.block(c, guild, threads.len(), people.get(c.id.as_str()).copied().unwrap_or(0))
+                    self.channel_block(c, guild, threads.len(), people.get(c.id.as_str()).copied().unwrap_or(0))
                 })
                 .collect();
             y += match (&section, i) {
@@ -111,7 +127,7 @@ impl Waffle {
         (plans, (top - OVERSCAN, top + view + OVERSCAN))
     }
 
-    fn block(&self, channel: &Channel, guild: &Guild, threads: usize, people: usize) -> Option<Block> {
+    fn channel_block(&self, channel: &Channel, guild: &Guild, threads: usize, people: usize) -> Option<Block> {
         if self.muted_away(channel, guild) {
             return None;
         }
@@ -130,11 +146,12 @@ impl Waffle {
     // Whether a channel's row may stay in view while its category is folded.
     fn channel_kept(&self, channel: &Channel) -> bool {
         let id = &channel.id;
-        self.unread(id) || self.channel.as_ref().is_some_and(|c| &c.id == id) || self.call.as_ref().is_some_and(|c| &c.channel.id == id)
+        self.unread(id) || self.mention_count(id) > 0 || self.channel.as_ref().is_some_and(|c| &c.id == id) || self.call.as_ref().is_some_and(|c| &c.channel.id == id)
     }
 
     // A section's rows, built or stood in for, each placed on the section's sortable list.
-    pub(super) fn plan_rows(&self, plan: &Plan, list: &crate::sortable::List, view: (f32, f32), guild: &Guild, window: &mut Window, cx: &mut Context<Self>) -> Vec<ChannelRow> {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn plan_rows(&self, plan: &Plan, list: &crate::sortable::List, keys: &ui::Roving, view: (f32, f32), guild: &Guild, window: &mut Window, cx: &mut Context<Self>) -> Vec<ChannelRow> {
         let mut out = Vec::new();
         for slot in plan.slots(view) {
             let channel = match slot {
@@ -146,11 +163,20 @@ impl Waffle {
             };
             // A channel's first row is the item; its people and threads move with it.
             for (i, row) in self.channel_rows(channel, guild, window, cx).into_iter().enumerate() {
-                let element = if i == 0 { list.item(&channel.id, row.element) } else { list.follow(&channel.id, row.element) };
+                let element = if i == 0 { list.item(&channel.id, keyed(keys, &channel.id, row.element)) } else { list.follow(&channel.id, row.element) };
                 out.push(ChannelRow { keep: row.keep, element });
             }
         }
         out
+    }
+}
+
+// A channel's row with the keyboard's ring on it when the arrows are there.
+pub(crate) fn keyed(keys: &ui::Roving, id: &str, row: AnyElement) -> Div {
+    let holder = div().relative().squircle(ui::RADIUS_SM).child(row);
+    match keys.place(id) {
+        Some(at) => keys.row(at, holder),
+        None => holder,
     }
 }
 

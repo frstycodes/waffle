@@ -1,6 +1,6 @@
 // Channels & Roles: the Customize and Browse Channels tabs, and which channels the list shows when you
 // pick your own (design/explore-joining.html §4).
-use std::{collections::HashSet, time::Duration};
+use std::{collections::{HashMap, HashSet}, time::Duration};
 
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::{
@@ -17,7 +17,7 @@ use crate::ui::Icon;
 use crate::{
     Waffle,
     channel_settings::Load,
-    discord::{Channel, Guild, GuildSettings},
+    discord::{Channel, ChannelKind, Guild, GuildSettings},
     icons::Glyph,
     mascot::Mood,
     palette,
@@ -31,6 +31,8 @@ const FAVORITED: u64 = 1 << 11;
 const SAVE_AFTER: Duration = Duration::from_secs(1);
 // The widest the Channels & Roles page grows before it centres.
 const PAGE_WIDTH: f32 = 760.;
+// The first visit's card, once closed.
+const NUX: (&str, &str) = ("nux", "browse-channels");
 const UNDER_FOLLOWED: &str = "You must unfollow this category to add or remove specific channels.";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -44,10 +46,19 @@ pub enum BrowseTab {
 pub struct BrowseView {
     pub tab: BrowseTab,
     search: Option<Entity<InputState>>,
-    // The pending answers save; replacing it drops (cancels) the one before.
-    save: Option<Task<()>>,
+    // Answers waiting to go out or on their way, by server; a server leaves once Discord has its latest.
+    saves: HashMap<String, Save>,
     // The server whose answers last saved, for the "Saved" line.
     saved: Option<String>,
+}
+
+struct Save {
+    // The answers Discord last took, to go back to when it refuses the new ones.
+    confirmed: Vec<String>,
+    // Counts picks, so an answer knows whether anything was picked since it was asked for.
+    turn: u32,
+    // Replacing it cancels the wait before, so a run of picks goes out once.
+    _wait: Task<()>,
 }
 
 impl Waffle {
@@ -67,7 +78,7 @@ impl Waffle {
             .text_size(ui::TEXT_SM)
             // The main view's header: a hard edge, never a hairline.
             .child(ui::hard_edge(|| false, cx).child(self.channels_roles_header(has_prompts, tab, window, cx)))
-            .children(self.voice_notice_bar(cx))
+            .children(self.notice_bar(cx))
             .child(ui::SidebarInset::beside(ui::SidebarInset::new(cx).child(div().id("channels-roles").flex_1().min_h_0().overflow_y_scrollbar().pt_4().px_4().pb_6().child(ui::col().w_full().items_center().child(div().w_full().max_w(px(PAGE_WIDTH)).child(body)))), None))
             .into_any_element()
     }
@@ -117,7 +128,14 @@ impl Waffle {
         }
         let onboarding = match self.join.onboarding.get(&guild.id) {
             Some(Load::Ready(onboarding)) => onboarding.clone(),
-            Some(Load::Failed(error)) => return ui::FieldError::new(error.clone(), cx).into_any_element(),
+            Some(Load::Failed(error)) => {
+                let (error, guild_id) = (error.clone(), guild.id.clone());
+                let retry = ui::Button::retry("customize-retry").on_click(cx.listener(move |this, _, _, cx| {
+                    this.fetch_onboarding(&guild_id, |_, _| {}, cx);
+                    this.redraw(Column::Main, cx);
+                }));
+                return ui::row().gap_3().child(div().flex_1().min_w_0().child(ui::FieldError::new(error, cx))).child(retry).into_any_element();
+            }
             _ => return ui::Progress::indeterminate("customize-loading").into_any_element(),
         };
         if onboarding.prompts.is_empty() {
@@ -175,24 +193,46 @@ impl Waffle {
     fn pick_option(&mut self, guild_id: &str, prompt_id: &str, option_id: &str, cx: &mut Context<Self>) {
         let Some(Load::Ready(onboarding)) = self.join.onboarding.get_mut(guild_id) else { return };
         let Some(prompt) = onboarding.prompts.iter().find(|p| p.id == prompt_id) else { return };
+        let before = onboarding.responses.clone();
         toggle_pick(prompt, &mut onboarding.responses, option_id);
         self.join.browse.saved = None;
         self.redraw(Column::Main, cx);
         let guild_id = guild_id.to_owned();
-        self.join.browse.save = Some(cx.spawn(async move |this, cx| {
+        let key = guild_id.clone();
+        let wait = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE_AFTER).await;
             this.update(cx, |this, cx| this.save_answers(guild_id, cx)).ok();
-        }));
+        });
+        let (confirmed, turn) = self.join.browse.saves.remove(&key).map_or((before, 0), |s| (s.confirmed, s.turn + 1));
+        self.join.browse.saves.insert(key, Save { confirmed, turn, _wait: wait });
     }
 
     fn save_answers(&mut self, guild_id: String, cx: &mut Context<Self>) {
         let Some(Load::Ready(onboarding)) = self.join.onboarding.get(&guild_id) else { return };
-        let picked: HashSet<String> = onboarding.responses.iter().cloned().collect();
+        let Some(turn) = self.join.browse.saves.get(&guild_id).map(|s| s.turn) else { return };
+        let sent = onboarding.responses.clone();
+        let picked: HashSet<String> = sent.iter().cloned().collect();
         let body = Onboarding::responses_body(&onboarding.prompts, &picked, chrono::Utc::now().timestamp_millis());
         self.server_call(api::answer(&guild_id, false, body), move |this, result, cx| {
+            let failed = result.is_err();
+            let Some(save) = this.join.browse.saves.get_mut(&guild_id) else { return };
+            let latest = save.turn == turn;
+            if !failed {
+                save.confirmed = sent;
+            }
+            // Picked again since: that save carries every answer, so this one's outcome isn't shown.
+            if !latest {
+                return;
+            }
+            let confirmed = this.join.browse.saves.remove(&guild_id).map(|s| s.confirmed).unwrap_or_default();
             match result {
                 Ok(_) => this.join.browse.saved = Some(guild_id),
-                Err(error) => this.show_toast(error, cx),
+                Err(error) => {
+                    if let Some(Load::Ready(onboarding)) = this.join.onboarding.get_mut(&guild_id) {
+                        onboarding.responses = confirmed;
+                    }
+                    this.show_failure(error, cx);
+                }
             }
             this.redraw(Column::Main, cx);
         }, cx);
@@ -215,6 +255,10 @@ impl Waffle {
             .child("You see")
             .child(div().font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child(shown.to_string()))
             .child(format!("of {}", all.len()));
+        let create = self.can_arrange_channels(&guild.id).then(|| {
+            let guild_id = guild.id.clone();
+            ui::Button::new("browse-create").variant(ui::ButtonVariant::Secondary).flex_none().child("Create").on_click(cx.listener(move |this, _, window, cx| this.open_create_channel(guild_id.clone(), 0, None, window, cx)))
+        });
         let mut cards = Vec::new();
         for (category, channels) in &sections {
             let matches: Vec<&Channel> = channels.iter().filter(|c| query.is_empty() || c.name.to_lowercase().contains(&query)).collect();
@@ -224,10 +268,21 @@ impl Waffle {
         }
         ui::col()
             .gap_3()
-            .child(ui::row().gap_3().child(div().flex_1().min_w_0().child(ui::InputGroup::search("browse-search", &search, cx))).child(tally))
+            .child(ui::row().gap_3().child(div().flex_1().min_w_0().child(ui::InputGroup::search("browse-search", &search, cx))).child(tally).children(create))
+            .children((!self.notice_closed(NUX.0, NUX.1)).then(|| self.first_visit_card(cx)))
             .children(cards)
             .child(div().text_size(ui::TEXT_DETAIL).text_color(palette::muted(cx)).child("Tip: Channels with mentions will always appear on your channel list, even if you hide them."))
             .into_any_element()
+    }
+
+    fn first_visit_card(&self, cx: &mut Context<Self>) -> Div {
+        let text = ui::col()
+            .gap_1()
+            .flex_1()
+            .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child("Choose Your Channels"))
+            .child(div().text_color(palette::muted(cx)).child("Customize what's on your channel list, so you see just the stuff you care about."));
+        let close = self.notice_close(NUX.0, NUX.1, cx);
+        ui::Card::new(cx).child(ui::row().items_start().gap_4().p_3().child(crate::mascot::mascot_at("browse-first-visit", Mood::Idle, 0.75, cx)).child(text).child(close))
     }
 
     fn browse_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
@@ -287,13 +342,40 @@ impl Waffle {
         let hover = palette::hover(cx);
         let why = if rules { Some("Everyone sees this channel.") } else if under_followed { Some(UNDER_FOLLOWED) } else { None };
         let (guild_id, id) = (guild.id.clone(), channel.id.clone());
-        let text = ui::col().min_h_0()
-            .flex_1()
+        let name = ui::row()
+            .gap_2()
             .child(ui::line(channel.name.clone()).font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)))
-            .when_some(channel.topic.clone().filter(|t| !t.is_empty()), |d, topic| d.child(ui::line(topic).text_size(ui::TEXT_DETAIL).text_color(palette::muted(cx))));
+            .when(self.newly_made(channel, guild), |r| r.child(ui::Badge::new("New").variant(ui::BadgeVariant::Accent)));
+        let threads = guild.threads.iter().filter(|t| t.parent_id.as_ref() == Some(&channel.id) && t.thread.as_ref().is_some_and(|m| !m.archived)).count();
+        let quiet = (channel.kind != ChannelKind::Voice)
+            .then(|| self.last_message.get(&channel.id))
+            .flatten()
+            .filter(|last| **last > 0)
+            .map(|last| crate::thread_state::now_ms() - crate::system_message::snowflake_ms(&last.to_string()) as i64);
+        let detail = row_detail(threads, quiet, channel.topic.as_deref());
+        let text = ui::col().min_h_0().flex_1().child(name).children(detail.map(|d| ui::line(d).text_size(ui::TEXT_DETAIL).text_color(palette::muted(cx))));
+        let group = SharedString::from(format!("browse-{}", channel.id));
+        let (open, menu, menu_guild) = (channel.clone(), channel.clone(), guild.id.clone());
+        let label = match channel.kind {
+            ChannelKind::Voice => "Join",
+            ChannelKind::Forum => "Open",
+            _ => "View",
+        };
+        let go = ui::Button::new(SharedString::from(format!("browse-open-{}", channel.id)))
+            .variant(ui::ButtonVariant::Secondary)
+            .size(ui::ButtonSize::Sm)
+            .flex_none()
+            .opacity(0.)
+            .group_hover(group.clone(), |s| s.opacity(1.))
+            .child(label)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.press_channel(open.clone(), window, cx);
+            }));
         // lint-allow(custom-button): ui::Item::new has no held state (dimmed check, no hover or click) or end-of-row note
         ui::row()
-            .id(SharedString::from(format!("browse-{}", channel.id)))
+            .id(group.clone())
+            .group(group)
             .w_full()
             .min_h_11()
             .px_3()
@@ -303,6 +385,8 @@ impl Waffle {
             .child(channel_glyph(channel).size_5().flex_none().text_color(palette::faint(cx)))
             .child(text)
             .when(rules, |r| r.child(div().flex_none().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child("Everyone sees this")))
+            .child(go)
+            .on_mouse_down(gpui_kit::MouseButton::Right, cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| this.open_channel_menu(menu.clone(), menu_guild.clone(), e.position, cx)))
             .child(div().flex_none().when(held, |d| d.opacity(0.5)).child(ui::Checkbox::new(SharedString::from(format!("browse-check-{}", channel.id))).checked(state)))
             .when_some(why, |r, why| r.tooltip(move |window, cx| ui::Tooltip::new(why).build(window, cx)))
             .when(!held, |r| r.cursor_pointer().hover(move |s| s.bg(hover)).on_click(cx.listener(move |this, _, _, cx| this.set_followed(&guild_id, &id, !own, cx))))
@@ -328,6 +412,19 @@ pub(crate) fn page_title(has_prompts: bool) -> &'static str {
     if has_prompts { "Channels & Roles" } else { "Browse Channels" }
 }
 
+// A channel's line under its name: its active threads, when it was last written in and its topic.
+fn row_detail(threads: usize, quiet_ms: Option<i64>, topic: Option<&str>) -> Option<String> {
+    let threads = match threads {
+        0 => None,
+        1 => Some("1 active thread".to_owned()),
+        n => Some(format!("{n} active threads")),
+    };
+    let active = quiet_ms.map(|ms| format!("Active {}", ui::ago_within_month(ms).replace("Just", "just")));
+    let topic = topic.and_then(|t| t.lines().next()).map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned);
+    let parts: Vec<String> = [threads, active, topic].into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
 fn followed(settings: &GuildSettings, id: &str) -> bool {
     settings.channels.get(id).is_some_and(|c| c.flags & OPT_IN_ENABLED != 0)
 }
@@ -341,8 +438,6 @@ fn listed(settings: Option<&GuildSettings>, id: &str, parent: Option<&str>, alwa
 
 // Follows or unfollows a channel or category, keeping its override's other bits; the first follow while
 // opt-in is off turns it on in the same body.
-// Not verified: Discord itself sends this through the bulk PATCH /users/@me/guilds/settings
-// ({"guilds": {id: body}}); Waffle sends the same body to the per-server route.
 fn follow_body(settings: &GuildSettings, id: &str, follow: bool) -> Value {
     let current = settings.channels.get(id).map_or(0, |c| c.flags);
     let flags = if follow { current | OPT_IN_ENABLED } else { current & !(OPT_IN_ENABLED | FAVORITED) };
@@ -407,6 +502,13 @@ mod tests {
         assert!(listed(Some(&on), "c", Some("cat"), true));
         assert!(listed(Some(&on), "followed", None, false));
         assert!(listed(Some(&on), "child", Some("cat2"), false));
+    }
+
+    #[test]
+    fn a_row_says_what_goes_on_in_its_channel() {
+        assert_eq!(row_detail(0, None, Some(" ")), None);
+        assert_eq!(row_detail(1, None, Some("Maps\nand more")).as_deref(), Some("1 active thread · Maps"));
+        assert_eq!(row_detail(4, Some(120_000), None).as_deref(), Some("4 active threads · Active 2m ago"));
     }
 
     #[test]

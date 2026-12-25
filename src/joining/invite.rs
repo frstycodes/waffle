@@ -16,7 +16,7 @@ use crate::ui::Icon;
 use crate::server_settings::api::Call;
 use crate::{
     Waffle,
-    discord::{AccountSettings, Invite, Status, parse_invite},
+    discord::{AccountSettings, ApiError, Invite, Status, parse_invite},
     icons::Glyph,
     link_preview::grouped,
     motion, palette,
@@ -55,6 +55,7 @@ enum Preview {
     Loading,
     Invalid,
     Ready(Invite),
+    Personal(super::personal::Personal),
 }
 
 impl InviteView {
@@ -96,11 +97,29 @@ impl Waffle {
 
     fn accept_invite(&mut self, cx: &mut Context<Self>) {
         let Some(view) = self.join.invite.take() else { return };
-        let Preview::Ready(invite) = view.preview else { return };
+        let invite = match view.preview {
+            Preview::Ready(invite) => invite,
+            Preview::Personal(_) => {
+                self.join_invite(view.code, cx);
+                return self.redraw_overlays(cx);
+            }
+            Preview::Loading | Preview::Invalid => return,
+        };
+        if self.applies(&invite.guild_id, &invite.features) {
+            self.open_application(&invite.guild_id, invite.name, Some(view.code), cx);
+            return self.redraw_overlays(cx);
+        }
         let typed = view.nickname.map(|n| n.read(cx).value().to_string()).unwrap_or_default();
-        self.join.invite_settings.insert(invite.guild_id, Picked { nickname: picked_nickname(&typed), allow_dms: view.allow_dms, show_activity: view.show_activity });
+        self.join.invite_settings.insert(invite.guild_id, Picked { code: view.code.clone(), nickname: picked_nickname(&typed), allow_dms: view.allow_dms, show_activity: view.show_activity });
         self.join_invite(view.code, cx);
         self.redraw_overlays(cx);
+    }
+
+    // A join Discord refused: what was picked for the server goes with it, and the refusal is said.
+    pub(crate) fn join_refused(&mut self, code: &str, error: &ApiError, cx: &mut Context<Self>) {
+        self.join.invite_settings.retain(|_, picked| picked.code != code);
+        let (title, body) = super::refusal::titled(error, self.server_limit().max);
+        self.notice(title, body, "Okay", cx);
     }
 
     fn close_invite(&mut self, cx: &mut Context<Self>) {
@@ -122,6 +141,7 @@ impl Waffle {
         let card = match &view.preview {
             Preview::Loading => shell(None, wide, loading(cx), window, cx),
             Preview::Invalid => shell(None, wide, invalid(cx), window, cx),
+            Preview::Personal(personal) => shell(None, wide, personal_column(personal, cx), window, cx),
             Preview::Ready(invite) if self.guilds.iter().any(|g| g.id == invite.guild_id) => shell(None, wide, member(invite, cx), window, cx),
             Preview::Ready(invite) => {
                 let left = self.invite_column(view, invite, window, cx);
@@ -148,7 +168,7 @@ impl Waffle {
             .size(ui::ButtonSize::Lg)
             .w_full()
             .when(!avatar.is_empty(), |b| b.child(ui::Avatar::new(avatar, 20.)))
-            .child(format!("Accept as {name}"))
+            .child(if self.applies(&invite.guild_id, &invite.features) { "Apply to Join".to_owned() } else { format!("Accept as {name}") })
             .on_click(cx.listener(|this, _, _, cx| this.accept_invite(cx)));
         let decline = ui::Button::new("invite-decline").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Lg).w_full().child("No Thanks").on_click(cx.listener(|this, _, _, cx| this.close_invite(cx)));
         heading(invite, "You've been invited to join", cx)
@@ -273,6 +293,12 @@ fn invalid(cx: &mut Context<Waffle>) -> Div {
         .child(actions().child(okay))
 }
 
+fn personal_column(personal: &super::personal::Personal, cx: &mut Context<Waffle>) -> Div {
+    let accept = ui::Button::new("invite-accept").size(ui::ButtonSize::Lg).w_full().child(personal.accept_label()).on_click(cx.listener(|this, _, _, cx| this.accept_invite(cx)));
+    let decline = ui::Button::new("invite-decline").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Lg).w_full().child("No Thanks").on_click(cx.listener(|this, _, _, cx| this.close_invite(cx)));
+    personal.heading(cx).child(actions().child(accept).child(decline))
+}
+
 fn member(invite: &Invite, cx: &mut Context<Waffle>) -> Div {
     let guild_id = invite.guild_id.clone();
     let go = ui::Button::new("invite-go").size(ui::ButtonSize::Lg).w_full().child("Go to Server").on_click(cx.listener(move |this, _, _, cx| {
@@ -311,12 +337,14 @@ fn unfold(id: &'static str, open: bool, body: Div, window: &mut Window, cx: &mut
 }
 
 fn preview(result: Result<Value, String>) -> Preview {
-    result.ok().as_ref().and_then(parse_invite).map_or(Preview::Invalid, Preview::Ready)
+    let Ok(v) = result else { return Preview::Invalid };
+    parse_invite(&v).map(Preview::Ready).or_else(|| super::personal::parse(&v).map(Preview::Personal)).unwrap_or(Preview::Invalid)
 }
 
 // The nickname to set once joined; an empty field keeps your name.
 // What the invite screen's Server Settings held when you accepted, applied once the join lands.
 pub struct Picked {
+    code: String,
     nickname: Option<String>,
     allow_dms: bool,
     show_activity: bool,
@@ -353,12 +381,20 @@ pub fn demo(waffle: &mut Waffle, scene: &str, _window: &mut Window, cx: &mut Con
         // Discord Developers' public invite splash; offline it falls back to the hue gradient.
         splash: (!plain).then(|| crate::discord::splash_url("613425648685547541", "56394bca8b4f60282ea833e8703b5fcf")),
         nickname_changeable: plain,
+        ..Default::default()
     };
-    let preview = if scene == "invite-invalid" { Preview::Invalid } else { Preview::Ready(night_owls) };
+    let from = json!({ "id": "4", "username": "wren", "global_name": "Wren" });
+    let personal = |v: Value| super::personal::parse(&v).map_or(Preview::Invalid, Preview::Personal);
+    let preview = match scene {
+        "invite-invalid" => Preview::Invalid,
+        "invite-friend" => personal(json!({ "type": 2, "inviter": from })),
+        "invite-group" => personal(json!({ "type": 1, "inviter": from, "channel": { "id": "5", "type": 3, "name": "Late breakfast" }, "approximate_member_count": 4 })),
+        _ => Preview::Ready(night_owls),
+    };
     let mut view = InviteView::new("night-owls".into(), preview, &waffle.account_settings);
     view.settings_open = plain;
     waffle.join.invite = Some(view);
-    cx.notify();
+    waffle.redraw_overlays(cx);
 }
 
 #[cfg(test)]
@@ -366,7 +402,7 @@ mod tests {
     #[test]
     fn privacy_adds_this_server_only_where_a_switch_is_off() {
         let account = super::AccountSettings { restricted_guilds: vec!["7".into()], ..Default::default() };
-        let picked = |allow_dms, show_activity| super::Picked { nickname: None, allow_dms, show_activity };
+        let picked = |allow_dms, show_activity| super::Picked { code: String::new(), nickname: None, allow_dms, show_activity };
         assert_eq!(super::privacy_body(&account, "9", &picked(true, true)), None);
         assert_eq!(super::privacy_body(&account, "9", &picked(false, true)), Some(serde_json::json!({ "restricted_guilds": ["7", "9"] })));
         assert_eq!(super::privacy_body(&account, "7", &picked(false, true)), None, "already restricted");

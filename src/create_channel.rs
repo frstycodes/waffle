@@ -15,7 +15,6 @@ use gpui_kit::{
     px,
 };
 use crate::ui::Icon;
-use crate::discord::Method;
 use serde_json::{Value, json};
 
 use crate::{
@@ -26,13 +25,17 @@ use crate::{
     ui::{self, Check, Squircle as _},
 };
 
+mod duplicate;
+mod submit;
+
 // Discord's API channel types.
-const TEXT: u64 = 0;
+pub(crate) const TEXT: u64 = 0;
 const VOICE: u64 = 2;
 const ANNOUNCEMENT: u64 = 5;
 const STAGE: u64 = 13;
 const FORUM: u64 = 15;
 const MEDIA: u64 = 16;
+pub(crate) const CATEGORY: u64 = 4;
 
 // In Discord's order; `offered_types` drops the ones the server doesn't allow.
 const TYPES: [(u64, &str, &str); 6] = [
@@ -64,6 +67,10 @@ pub(crate) struct CreateChannel {
     picked: Vec<Pick>,
     // On the second step: who may see it, or Stage's moderators.
     choosing_access: bool,
+    // This opening of the dialog, which its answer is checked against.
+    session: u64,
+    busy: bool,
+    error: Option<SharedString>,
     search: Entity<SearchState>,
     _subscriptions: [Subscription; 2],
 }
@@ -106,7 +113,7 @@ impl Waffle {
     pub(crate) fn open_create_channel(&mut self, guild_id: String, kind: u64, parent: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(guild) = self.guilds.iter().find(|g| g.id == guild_id) else { return };
         let category = parent.as_ref().and_then(|p| guild.channels.iter().find(|c| &c.id == p)).map(|c| c.name.clone());
-        let kind = if offered_types(guild, self.my_id()).contains(&kind) { kind } else { TEXT };
+        let kind = if kind == CATEGORY || offered_types(guild, self.my_id()).contains(&kind) { kind } else { TEXT };
         self.menu = None;
         self.dialog_input.update(cx, |state, cx| {
             state.set_value("", window, cx);
@@ -122,7 +129,7 @@ impl Waffle {
             }),
             cx.subscribe_in(&search, window, |this, _, _: &InputEvent, _, cx| this.redraw_overlays(cx)),
         ];
-        self.create_channel = Some(CreateChannel { guild_id, parent, category, kind, private: false, picked: Vec::new(), choosing_access: false, search, _subscriptions: subscriptions });
+        self.create_channel = Some(CreateChannel { guild_id, parent, category, kind, private: false, picked: Vec::new(), choosing_access: false, session: crate::server_settings::session::next_id(), busy: false, error: None, search, _subscriptions: subscriptions });
         self.redraw_overlays(cx);
     }
 
@@ -184,27 +191,14 @@ impl Waffle {
     }
 
     fn back_to_channel_info(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(form) = self.create_channel.as_mut() else { return };
+        let Some(form) = self.create_channel.as_mut().filter(|f| !f.busy) else { return };
         form.choosing_access = false;
         self.dialog_input.update(cx, |state, cx| state.focus(window, cx));
         self.redraw_overlays(cx);
     }
 
-    pub(crate) fn submit_create_channel(&mut self, cx: &mut Context<Self>) {
-        let name = self.dialog_input.read(cx).value().trim().to_owned();
-        let Some(form) = self.create_channel.as_ref().filter(|_| !name.is_empty()) else { return };
-        let Some(guild) = self.guilds.iter().find(|g| g.id == form.guild_id) else { return };
-        let me = self.my_id();
-        let creator = Creator { id: me, roles: &guild.my_roles, elevated: guild.permissions(me) == u64::MAX };
-        let body = create_body(&name, form.kind, form.private, form.parent.as_deref(), &guild.id, &form.picked, &creator);
-        let path = format!("/guilds/{}/channels", form.guild_id);
-        self.create_channel = None;
-        self.rest(Method::POST, path, Some(body), |_, _| {}, cx);
-    }
-
     // Roles you can hand access to (not @everyone, not a bot's), highest first, then the members Waffle
-    // has seen here, by name. GAP: `User` keeps only the display name, so a member's line says "Member"
-    // where Discord shows the username.
+    // has seen here, by name.
     fn access_candidates(&self, guild: &Guild, query: &str, cx: &gpui_kit::App) -> Vec<Candidate> {
         let query = query.trim().to_lowercase();
         let hit = |name: &str| query.is_empty() || name.to_lowercase().contains(&query);
@@ -221,7 +215,7 @@ impl Waffle {
         users.sort_by_cached_key(|u| u.name.to_lowercase());
         users.truncate(MEMBER_CAP);
         let roles = roles.into_iter().map(|r| Candidate { pick: Pick { id: r.id.clone(), target: Target::Role, name: r.name.clone() }, mark: Mark::Role(r.color), detail: "Role".into() });
-        let users = users.into_iter().map(|u| Candidate { pick: Pick { id: u.id.clone(), target: Target::Member, name: u.name.clone() }, mark: Mark::Avatar(u.avatar.clone()), detail: "Member".into() });
+        let users = users.into_iter().map(|u| Candidate { pick: Pick { id: u.id.clone(), target: Target::Member, name: u.name.clone() }, mark: Mark::Avatar(u.avatar.clone()), detail: if u.username.is_empty() { "Member".into() } else { u.username.clone().into() } });
         roles.chain(users).collect()
     }
 
@@ -250,19 +244,24 @@ impl Waffle {
         let empty = self.dialog_input.read(cx).value().trim().is_empty();
         let focus = gpui_kit::Focusable::focus_handle(self.dialog_input.read(cx), cx);
         let name = ui::Input::new("create-channel-name", Input::new(&self.dialog_input).appearance(false), &focus).leading(type_icon(form.kind, form.private).size_4());
-        let primary = if needs_access_step(form) { "Next" } else { "Create channel" };
+        let category_form = form.kind == CATEGORY;
+        let create = if category_form { "Create category" } else { "Create channel" };
+        let primary = if needs_access_step(form) { "Next" } else { create };
         let actions = ui::DialogFooter::new()
             .child(ui::Button::new("create-channel-cancel").variant(ui::ButtonVariant::Secondary).child("Cancel").on_click(cx.listener(|this, _, _, cx| this.close_create_channel(cx))))
-            .child(ui::Button::new("create-channel-submit").disabled(empty).child(primary).on_click(cx.listener(|this, _, window, cx| this.advance_create_channel(window, cx))));
+            .child(ui::Button::new("create-channel-submit").disabled(empty || form.busy).loading(form.busy.then_some("Creating")).child(primary).on_click(cx.listener(|this, _, window, cx| this.advance_create_channel(window, cx))));
         let category = form.category.clone().map(|c| SharedString::from(format!("in {c}")));
-        let mut step = vec![
-            dialog_head("Create channel", None, category, cx).into_any_element(),
-            group(section_label("Channel type", cx)).child(ui::col().gap_0p5().children(rows)).into_any_element(),
-            group(section_label("Channel name", cx)).child(name).when(form.kind == ANNOUNCEMENT, |g| g.child(announcement_note(cx))).into_any_element(),
-        ];
-        if allows_private(form.kind) {
-            step.push(private_row(form.private, window, cx).into_any_element());
+        let mut step = vec![dialog_head(create, None, category, cx).into_any_element()];
+        if !category_form {
+            step.push(group(section_label("Channel type", cx)).child(ui::col().gap_0p5().children(rows)).into_any_element());
         }
+        step.push(
+            group(section_label(if category_form { "Category name" } else { "Channel name" }, cx)).child(name).when(form.kind == ANNOUNCEMENT, |g| g.child(announcement_note(cx))).into_any_element(),
+        );
+        if allows_private(form.kind) {
+            step.push(private_row(form.kind, form.private, guild.permissions(self.my_id()) & VIEW_CHANNEL != 0, window, cx).into_any_element());
+        }
+        step.extend(form.error.clone().map(|e| ui::FieldError::new(e, cx).into_any_element()));
         step.push(actions.into_any_element());
         step
     }
@@ -273,15 +272,18 @@ impl Waffle {
         let stage = form.kind == STAGE;
         let title = if stage { "Add Stage moderators" } else { "Add members or roles" };
         let name: SharedString = self.dialog_input.read(cx).value().trim().to_owned().into();
-        let primary = if form.picked.is_empty() { "Skip" } else { "Create channel" };
+        let primary = if form.picked.is_empty() { "Skip" } else if form.kind == CATEGORY { "Create category" } else { "Create channel" };
         let actions = ui::DialogFooter::new()
             .child(ui::Button::new("create-channel-back").variant(ui::ButtonVariant::Secondary).child("Back").on_click(cx.listener(|this, _, window, cx| this.back_to_channel_info(window, cx))))
-            .child(ui::Button::new("create-channel-create").child(primary).on_click(cx.listener(|this, _, _, cx| this.submit_create_channel(cx))));
+            .child(ui::Button::new("create-channel-create").disabled(form.busy).loading(form.busy.then_some("Creating")).child(primary).on_click(cx.listener(|this, _, _, cx| this.submit_create_channel(cx))));
         vec![
             dialog_head(title, Some(type_icon(form.kind, form.private)), Some(name), cx).into_any_element(),
             self.access_picker(form, guild, window, cx),
-            actions.into_any_element(),
         ]
+        .into_iter()
+        .chain(form.error.clone().map(|e| ui::FieldError::new(e, cx).into_any_element()))
+        .chain([actions.into_any_element()])
+        .collect()
     }
 
     // Who may see a private channel, or Stage's moderators: the count, a search, the picks as pills, and
@@ -353,6 +355,7 @@ fn is_text_like(kind: u64) -> bool {
 fn placeholder(kind: u64) -> &'static str {
     match kind {
         VOICE | STAGE => "New Channel",
+        CATEGORY => "New Category",
         FORUM => "forum-discussion",
         _ => "new-channel",
     }
@@ -370,6 +373,7 @@ fn type_icon(kind: u64, private: bool) -> Icon {
         (ANNOUNCEMENT, true) => Icon::new(Glyph::AnnouncementLocked),
         (STAGE, false) => Icon::new(Glyph::Stage),
         (STAGE, true) => Icon::new(Glyph::StageLocked),
+        (CATEGORY, _) => Icon::new(Glyph::Folder),
         (_, false) => Icon::new(Glyph::Hashtag),
         (_, true) => Icon::new(Glyph::TextLocked),
     }
@@ -400,13 +404,13 @@ fn slug(name: &str) -> String {
     collapsed.trim_start_matches('-').chars().filter(|c| !PUNCTUATION.contains(*c)).collect::<String>().to_lowercase()
 }
 
-fn shape_name(kind: u64, name: &str) -> String {
+pub(crate) fn shape_name(kind: u64, name: &str) -> String {
     let shaped = if is_text_like(kind) { slug(name) } else { name.to_owned() };
     shaped.chars().take(NAME_MAX).collect()
 }
 
 // Re-shapes the field's text and keeps the caret after what was typed before it.
-fn reshape(state: &mut SearchState, kind: u64, window: &mut Window, cx: &mut Context<SearchState>) {
+pub(crate) fn reshape(state: &mut SearchState, kind: u64, window: &mut Window, cx: &mut Context<SearchState>) {
     let value = state.value();
     let shaped = shape_name(kind, &value);
     if shaped == value.as_ref() {
@@ -491,21 +495,28 @@ fn type_row(kind: u64, private: bool, on: bool, _window: &mut Window, cx: &mut C
         .on_click(cx.listener(move |this, _, window, cx| this.set_channel_kind(kind, window, cx)))
 }
 
-fn private_row(on: bool, _window: &mut Window, cx: &mut Context<Waffle>) -> impl IntoElement {
+fn private_row(kind: u64, on: bool, allowed: bool, _window: &mut Window, cx: &mut Context<Waffle>) -> impl IntoElement {
     let (strong, muted) = (palette::strong(cx), palette::muted(cx));
+    let (title, detail) = match kind {
+        CATEGORY => ("Private category", "By making a category private, only select members and roles will be able to view this category. Linked channels in this category will automatically match to this setting."),
+        _ => ("Private channel", "Only selected members and roles will be able to view this channel."),
+    };
+    let detail = if allowed { detail } else { "View Channels permission required to create this private channel." };
     ui::row()
         .id("create-channel-private")
         .gap_4()
-        .cursor_pointer()
         .child(
             ui::col().min_h_0()
                 .flex_1()
                 .gap_0p5()
-                .child(ui::row().gap_1p5().text_color(strong).child(Icon::new(Glyph::HashtagLock).size(ui::ICON_MD)).child(div().font_weight(FontWeight::MEDIUM).child("Private channel")))
-                .child(div().text_size(ui::TEXT_XS).line_height(px(NOTE_LEADING)).text_color(muted).child("Only selected members and roles will be able to view this channel.")),
+                .child(ui::row().gap_1p5().text_color(strong).child(Icon::new(Glyph::HashtagLock).size(ui::ICON_MD)).child(div().font_weight(FontWeight::MEDIUM).child(title)))
+                .child(div().text_size(ui::TEXT_XS).line_height(px(NOTE_LEADING)).text_color(muted).child(detail)),
         )
         .child(ui::Switch::new("create-channel-private-switch").checked(on))
-        .on_click(cx.listener(|this, _, window, cx| this.toggle_create_private(window, cx)))
+        .map(|row| match allowed {
+            true => row.cursor_pointer().on_click(cx.listener(|this, _, window, cx| this.toggle_create_private(window, cx))),
+            false => row.opacity(crate::admin_dialog::RESTING),
+        })
 }
 
 fn pick_pill(pick: &Pick, cx: &mut Context<Waffle>) -> impl IntoElement {
@@ -556,12 +567,13 @@ pub(crate) fn demo(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &m
         "create-channel-community" => (&["COMMUNITY", "NEWS", "CREATOR_MONETIZABLE"], ANNOUNCEMENT, "announcements"),
         "create-channel-stage" => (&["COMMUNITY"], STAGE, "Town Hall"),
         "create-channel-private" => (&[], TEXT, "staff-lounge"),
+        "create-category" => (&[], CATEGORY, "Behind the bar"),
         _ => (&[], TEXT, ""),
     };
     if let Some(guild) = waffle.guilds.iter_mut().find(|g| g.id == "1") {
         guild.features = features.iter().map(|f| f.to_string()).collect();
     }
-    waffle.open_create_channel("1".into(), kind, Some("c0".into()), window, cx);
+    waffle.open_create_channel("1".into(), kind, (kind != CATEGORY).then(|| "c0".into()), window, cx);
     waffle.dialog_input.update(cx, |state, cx| state.set_value(name, window, cx));
     let Some(guild) = waffle.guilds.iter().find(|g| g.id == "1") else { return };
     let candidates = waffle.access_candidates(guild, "", cx);
@@ -574,6 +586,7 @@ pub(crate) fn demo(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &m
             form.picked = role.into_iter().chain(member).collect();
             form.choosing_access = true;
         }
+        "create-category" => (form.private, form.error) = (true, Some("Missing Permissions".into())),
         "create-channel-stage" => {
             form.picked = member.into_iter().collect();
             form.choosing_access = true;
@@ -606,6 +619,7 @@ mod tests {
         assert_eq!(slug("Café 🎮 Ünïcode"), "café-🎮-ünïcode");
         assert_eq!(slug("a\tb\u{feff}c"), "a-b-c");
         assert_eq!(shape_name(VOICE, "Lounge Room!"), "Lounge Room!");
+        assert_eq!(shape_name(CATEGORY, "Lounge Rooms"), "Lounge Rooms");
         assert_eq!(shape_name(TEXT, &"x".repeat(150)).len(), NAME_MAX);
     }
 

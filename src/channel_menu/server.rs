@@ -1,5 +1,6 @@
 // The server dropdown and its folder menus.
-use super::*;
+use super::{settings::{opt_in_flags, pin_flags}, *};
+use crate::discord::GuildSettings;
 
 impl Waffle {
     pub(crate) fn open_server_menu(&mut self, guild_id: String, at: Point<Pixels>, dropdown: bool, cx: &mut Context<Self>) {
@@ -7,103 +8,157 @@ impl Waffle {
     }
 
     // The server icon's menu, or (with `dropdown`) the server name dropdown, which orders the same
-    // items Discord's way and drops Mark As Read and the submenus.
-    pub(super) fn server_menu(&self, guild_id: &str, dropdown: bool, cx: &gpui_kit::App) -> Vec<Entry> {
+    // items Discord's way and drops Mark As Read, the mute and the submenus.
+    pub(super) fn server_menu(&self, guild_id: &str, dropdown: bool, _: &gpui_kit::App) -> Vec<Entry> {
         let Some(guild) = self.guilds.iter().find(|g| g.id == guild_id) else { return Vec::new() };
-        let Some(me) = self.me.clone() else { return Vec::new() };
+        if guild.previewing {
+            return vec![item("Join Server", |this, _, cx| this.join_previewed(cx)).icon(Glyph::SignIn).entry()];
+        }
         let settings = self.settings_for(guild_id);
-        let owner = guild.owner_id.as_deref() == Some(me.id.as_str());
-        let manage_channels = guild.can(&me.id, perm::MANAGE_CHANNELS);
-        let invite_channel = guild.invite_channel(&me.id).map(|c| c.id.clone());
+        let owner = guild.owner_id.as_deref() == Some(self.my_id());
         let subtitle = owner.then(|| SharedString::from("You own this server"));
         let mut out = vec![header(HeadLead::Server { icon: guild.icon.clone(), name: guild.name.clone() }, guild.name.clone(), subtitle)];
-
-        if !dropdown {
+        let show_all = guild.has_feature(crate::joining::features::COMMUNITY).then(|| {
             let gid = guild_id.to_owned();
-            let unread = guild.channels.iter().any(|c| self.unread(&c.id) && !settings.channel_muted(&c.id));
-            let read = item("Mark as read", move |this, _, cx| this.mark_guild_read(&gid, cx)).icon(Glyph::Checks);
-            out.push(if unread { read } else { read.disabled() }.entry());
+            item("Show All Channels", move |this, _, cx| this.toggle_show_all_channels(&gid, cx)).checked(!settings.opt_in()).icon(Glyph::Eye).entry()
+        });
+        let privacy = self.privacy_entry(guild_id);
+        let profile = self.server_profile_entry(guild);
+        let leave = (!owner).then(|| self.leave_server_entry(guild));
+
+        if dropdown {
+            out.push(self.server_invite_entry(guild));
+            out.extend(self.server_settings_entry(guild_id, false));
+            out.extend(self.insights_entry(guild));
+            out.extend(self.create_entries(guild));
+            out.extend(self.create_event_entry(guild_id));
+            out.extend(self.active_threads_entry(guild));
+            out.extend(self.app_directory_entry(guild));
+            out.extend(self.linked_roles_entry(guild));
             out.push(Entry::Separator);
-        }
-        if let Some(channel) = invite_channel.clone() {
-            let gid = guild_id.to_owned();
-            out.push(item("Invite people", move |this, window, cx| this.show_invite(gid.clone(), channel.clone(), window, cx)).brand().icon(Glyph::GroupPlus).entry());
-        }
-        if self.can_open_server_settings(guild_id) {
-            let gid = guild_id.to_owned();
-            out.push(item("Server settings", move |this, window, cx| this.open_server_settings(gid.clone(), window, cx)).icon(Glyph::Settings).entry());
-        }
-        if dropdown && manage_channels {
-            let gid = guild_id.to_owned();
-            out.push(item("Create channel", move |this, window, cx| this.create_channel(gid.clone(), TEXT, None, window, cx)).icon(Glyph::Plus).entry());
-            let gid = guild_id.to_owned();
-            out.push(item("Create category", move |this, window, cx| this.create_channel(gid.clone(), CATEGORY, None, window, cx)).icon(Glyph::FolderPlus).entry());
-        }
-        out.extend(self.create_event_entry(guild_id).filter(|_| dropdown));
-        out.push(Entry::Separator);
-
-        let gid = guild_id.to_owned();
-        out.push(self.mute_entry("Mute server", "Unmute server", settings.is_muted(), settings.mute_end.as_deref(), move |this, body, cx| this.patch_guild_settings(gid.clone(), body, cx)));
-        out.push(self.server_notify_entry(guild_id, &settings, dropdown));
-        let gid = guild_id.to_owned();
-        let hide = settings.hide_muted;
-        out.push(item("Hide muted channels", move |this, _, cx| this.patch_guild_settings(gid.clone(), json!({ "hide_muted_channels": !hide }), cx)).checked(hide).icon(Glyph::EyeSlash).entry());
-        if guild.has_feature(crate::joining::features::COMMUNITY) {
-            let gid = guild_id.to_owned();
-            out.push(item("Show all channels", move |this, _, cx| this.toggle_show_all_channels(&gid, cx)).checked(!settings.opt_in()).icon(Glyph::Eye).entry());
-        }
-        out.extend(dropdown.then(|| self.privacy_entry(guild_id)));
-        out.push(Entry::Separator);
-        out.extend((!dropdown).then(|| self.privacy_entry(guild_id)));
-
-        let gid = guild_id.to_owned();
-        let current = self.members.read(cx).by_guild.get(guild_id).and_then(|m| m.get(&me.id)).map(|u| u.name.clone()).unwrap_or_else(|| me.name.clone());
-        out.push(item("Edit per-server profile", move |this, window, cx| this.edit_own_nickname(gid.clone(), current.clone(), window, cx)).icon(Glyph::UserGear).entry());
-        if !dropdown && manage_channels {
-            let gid = guild_id.to_owned();
+            out.extend(show_all);
+            out.push(self.server_notify_entry(guild_id, &settings, true));
+            out.push(privacy);
             out.push(Entry::Separator);
-            out.push(item("Create channel", move |this, window, cx| this.create_channel(gid.clone(), TEXT, None, window, cx)).icon(Glyph::Plus).entry());
+            out.extend(profile);
+            out.push(self.hide_muted_entry(guild_id));
+        } else {
             let gid = guild_id.to_owned();
-            out.push(item("Create category", move |this, window, cx| this.create_channel(gid.clone(), CATEGORY, None, window, cx)).icon(Glyph::FolderPlus).entry());
-        }
-        out.extend(self.create_event_entry(guild_id).filter(|_| !dropdown));
-        out.push(Entry::Separator);
-
-        if !dropdown {
-            out.push(self.move_server(guild_id));
+            let read = item("Mark As Read", move |this, _, cx| this.mark_guild_read(&gid, cx)).icon(Glyph::Checks);
+            let (unread, mentions) = self.guild_badge(guild);
+            out.push(if unread || mentions > 0 || self.events_unread(guild).0 { read } else { read.disabled() }.entry());
             out.push(Entry::Separator);
+            out.push(self.server_invite_entry(guild));
+            out.push(Entry::Separator);
+            let gid = guild_id.to_owned();
+            out.push(self.mute_entry("Mute Server", "Unmute Server", settings.is_muted(), settings.mute_end.as_deref(), move |this, body, cx| this.patch_guild_settings(gid.clone(), body, cx)));
+            out.push(self.server_notify_entry(guild_id, &settings, false));
+            out.push(self.hide_muted_entry(guild_id));
+            out.extend(show_all);
+            out.push(Entry::Separator);
+            out.extend(self.server_settings_entry(guild_id, true));
+            out.push(privacy);
+            out.extend(profile);
+            out.push(Entry::Separator);
+            out.extend(self.create_entries(guild));
+            out.extend(self.create_event_entry(guild_id));
+            out.push(Entry::Separator);
+            out.extend(self.move_server_entry(guild_id));
         }
+        out.push(Entry::Separator);
         out.extend(self.safety_entries(guild, dropdown));
-        if !owner {
-            let (gid, name) = (guild_id.to_owned(), guild.name.clone());
-            out.push(
-                item("Leave server", move |this, _, cx| {
-                    let gid = gid.clone();
-                    this.confirm(format!("Leave '{name}'"), format!("Are you sure you want to leave {name}? You won't be able to rejoin this server unless you are re-invited."), "Leave server", move |this, _, cx| {
-                        this.leave_guild_optimistic(&gid, cx);
-                    }, cx);
-                })
-                .danger()
-                .icon(Glyph::DoorExit)
-                .entry(),
-            );
-            out.push(Entry::Separator);
-        }
-        if self.developer_mode {
-            let id = guild_id.to_owned();
-            out.push(item("Copy server ID", move |this, _, cx| this.copy_text(id.clone(), cx)).icon(Glyph::Id).entry());
-        }
+        out.extend(leave);
+        out.push(Entry::Separator);
+        out.extend(self.copy_info_entry(guild));
         out
+    }
+
+    // Developer Mode's copies: the server's ID, and its pictures' links when it has them.
+    fn copy_info_entry(&self, guild: &crate::discord::Guild) -> Option<Entry> {
+        let link = |label: &'static str, url: &Option<String>| {
+            let url = full_size(url.as_deref()?);
+            Some(item(label, move |this, _, cx| this.copy_link(url.clone(), cx)).icon(Glyph::Link).entry())
+        };
+        let id = self.copy_id_entry("Copy Server ID", &guild.id)?;
+        let rows = std::iter::once(id).chain(link("Copy Server Icon Image Link", &guild.icon)).chain(link("Copy Server Banner Image Link", &guild.banner));
+        Some(submenu("Copy Server Info", rows.collect()).icon(Glyph::Id).entry())
+    }
+
+    // Opens the settings; with `pages` its submenu goes straight to one of them.
+    fn server_settings_entry(&self, guild_id: &str, pages: bool) -> Option<Entry> {
+        if !self.can_open_server_settings(guild_id) {
+            return None;
+        }
+        let gid = guild_id.to_owned();
+        let open = move |this: &mut Waffle, window: &mut Window, cx: &mut Context<Waffle>| this.open_server_settings(gid.clone(), window, cx);
+        if !pages {
+            return Some(item("Server Settings", open).icon(Glyph::Settings).entry());
+        }
+        let community = self.guilds.iter().any(|g| g.id == guild_id && g.has_feature(crate::joining::features::COMMUNITY));
+        let groups = self.with_access(guild_id, |me| me.nav()).unwrap_or_default();
+        let mut rows = Vec::new();
+        for (_, pages) in groups {
+            rows.push(Entry::Separator);
+            // Deleting the server isn't a page to jump to from a menu.
+            rows.extend(pages.into_iter().filter(|p| *p != crate::server_settings::access::Page::Delete).map(|page| {
+                let gid = guild_id.to_owned();
+                item(page.label(community), move |this, window, cx| {
+                    this.open_server_settings(gid.clone(), window, cx);
+                    this.open_server_page(page, cx);
+                })
+                .entry()
+            }));
+        }
+        Some(submenu("Server Settings", crate::menu::tidy(rows)).run(open).icon(Glyph::Settings).entry())
+    }
+
+    // Discord keeps a server's insights on its developer site.
+    fn insights_entry(&self, guild: &crate::discord::Guild) -> Option<Entry> {
+        let allowed = guild.has_feature(crate::joining::features::COMMUNITY) && guild.can(self.my_id(), crate::server_settings::perms::VIEW_GUILD_INSIGHTS);
+        let url = format!("https://discord.com/developers/servers/{}", guild.id);
+        allowed.then(|| item("Server Insights", move |_, _, cx| cx.open_url(&url)).icon(Glyph::Poll).entry())
+    }
+
+    // Discord keeps its catalogue of apps on the web.
+    fn app_directory_entry(&self, guild: &crate::discord::Guild) -> Option<Entry> {
+        let url = format!("https://discord.com/application-directory?guild_id={}", guild.id);
+        guild.can(self.my_id(), perm::MANAGE_GUILD).then(|| item("App Directory", move |_, _, cx| cx.open_url(&url)).icon(Glyph::Apps).entry())
+    }
+
+    // Every active thread of the server, for its moderators.
+    fn active_threads_entry(&self, guild: &crate::discord::Guild) -> Option<Entry> {
+        let any = guild.threads.iter().any(|t| t.thread.as_ref().is_some_and(|m| !m.archived));
+        let gid = guild.id.clone();
+        (any && guild.can(self.my_id(), perm::MANAGE_THREADS)).then(|| item("Active Threads", move |this, window, cx| this.open_server_threads(gid.clone(), window, cx)).icon(Glyph::Thread).entry())
+    }
+
+    fn server_profile_entry(&self, guild: &crate::discord::Guild) -> Option<Entry> {
+        let me = self.my_id();
+        let gid = guild.id.clone();
+        (guild.can(me, perm::CHANGE_NICKNAME) || guild.can(me, perm::MANAGE_NICKNAMES)).then(|| item("Edit Per-server Profile", move |this, window, cx| this.edit_server_profile(gid.clone(), window, cx)).icon(Glyph::UserGear).entry())
+    }
+
+    fn leave_server_entry(&self, guild: &crate::discord::Guild) -> Entry {
+        let (gid, name) = (guild.id.clone(), guild.name.clone());
+        item("Leave Server", move |this, _, cx| {
+            let gid = gid.clone();
+            this.confirm(format!("Leave '{name}'"), format!("Are you sure you want to leave {name}? You won't be able to rejoin this server unless you are re-invited."), "Leave Server", move |this, _, cx| {
+                this.leave_guild_optimistic(&gid, cx);
+            }, cx);
+        })
+        .danger()
+        .icon(Glyph::DoorExit)
+        .entry()
     }
 
     // The server icon's Notification Settings is Discord's submenu: the level, the suppress switches, then
     // mobile push. The name dropdown's opens the dialog.
     fn server_notify_entry(&self, guild_id: &str, settings: &GuildSettings, dropdown: bool) -> Entry {
-        let gid = guild_id.to_owned();
         if dropdown {
-            return item("Notification settings", move |this, window, cx| this.open_notification_settings(gid.clone(), window, cx)).hint(notification_label(settings.notifications)).icon(Glyph::Bell).entry();
+            let gid = guild_id.to_owned();
+            return item("Notification Settings", move |this, window, cx| this.open_notification_settings(gid.clone(), window, cx)).hint(notify::server_level_label(settings)).icon(Glyph::Bell).entry();
         }
-        let mut rows = self.notification_radios(settings.notifications, None, move |this, level, cx| this.patch_guild_settings(gid.clone(), json!({ "message_notifications": level }), cx));
+        let mut rows = self.server_level_radios(guild_id, settings);
         rows.push(Entry::Separator);
         let highlights_off = settings.notify_highlights == crate::notification_settings::HIGHLIGHTS_DISABLED;
         let highlights = if highlights_off { crate::notification_settings::HIGHLIGHTS_ENABLED } else { crate::notification_settings::HIGHLIGHTS_DISABLED };
@@ -120,11 +175,10 @@ impl Waffle {
         rows.push(Entry::Separator);
         let (gid, push) = (guild_id.to_owned(), settings.mobile_push);
         rows.push(item("Mobile Push Notifications", move |this, _, cx| this.patch_guild_settings(gid.clone(), json!({ "mobile_push": !push }), cx)).checked(push).entry());
-        submenu("Notification settings", rows).hint(notification_label(settings.notifications)).icon(Glyph::Bell).entry()
+        submenu("Notification Settings", rows).hint(notify::server_level_label(settings)).icon(Glyph::Bell).entry()
     }
 
-    // Discord's Privacy Settings for one server. GAP: Discord opens a dialog that also has Message Requests
-    // and Activity Joining; Waffle shows the two settings it keeps as a submenu.
+    // Discord's Privacy Settings for one server, a dialog there and a submenu here, beside whether it sees your activity.
     fn privacy_entry(&self, guild_id: &str) -> Entry {
         let account = &self.account_settings;
         let dms = !account.restricted_guilds.iter().any(|g| g == guild_id);
@@ -145,41 +199,28 @@ impl Waffle {
         .checked(dms)
         .entry();
         let gid = guild_id.to_owned();
+        let filtered = !account.requests_restricted_guilds.iter().any(|g| g == guild_id);
+        let requests = item("Message Requests", move |this, _, cx| this.toggle_server_requests(&gid, cx)).hint("Filter messages from server members you may not know.").checked(filtered);
+        let requests = if dms { requests } else { requests.disabled() }.entry();
+        let gid = guild_id.to_owned();
+        let joinable = !account.joining_restricted_guilds.iter().any(|g| g == guild_id);
+        let joining = item("Activity Joining", move |this, _, cx| this.toggle_server_joining(&gid, cx)).hint("Allow users to join your activity in this server.").checked(joinable).entry();
+        let gid = guild_id.to_owned();
         let status = item("Activity Status", move |this, _, cx| this.toggle_guild_activity(&gid, cx)).checked(activity).entry();
-        submenu("Privacy settings", vec![direct, status]).icon(Glyph::Shield).entry()
+        submenu("Privacy Settings", vec![direct, requests, joining, status]).icon(Glyph::Shield).entry()
     }
 
     // A Community server's Security Actions, and in the name dropdown Report Raid, for its moderators.
-    // Not verified: Discord's exact permission for Security Actions; this takes the same set as Report Raid.
-    // GAP: Security Actions opens the Invites page, where Pause invites lives, not Discord's dialog; Report Raid
-    // shows whether or not a raid is already reported, since Waffle doesn't track incidents, and its confirm
-    // copy is Waffle's own (Discord's dialog was not read).
     fn safety_entries(&self, guild: &crate::discord::Guild, dropdown: bool) -> Vec<Entry> {
-        use crate::server_settings::{access::Page, perms::MANAGE_GUILD};
-        let me = self.my_id();
-        let moderator = [perm::BAN_MEMBERS, perm::KICK_MEMBERS, perm::MODERATE_MEMBERS, MANAGE_GUILD].iter().any(|&bit| guild.can(me, bit));
-        if !guild.has_feature(crate::joining::features::COMMUNITY) || !moderator {
+        if !guild.has_feature(crate::joining::features::COMMUNITY) || !crate::security_actions::can_secure(guild, self.my_id()) {
             return Vec::new();
         }
         let gid = guild.id.clone();
-        let mut out = vec![item("Security Actions", move |this, window, cx| {
-            this.open_server_settings(gid.clone(), window, cx);
-            this.open_server_page(Page::Invites, cx);
-        })
-        .danger()
-        .icon(Glyph::Shield)
-        .entry()];
-        if dropdown {
+        let label = if guild.incidents.any_paused(chrono::Utc::now()) { "Edit Security Actions" } else { "Security Actions" };
+        let mut out = vec![item(label, move |this, _, cx| this.open_security_actions(gid.clone(), cx)).danger().icon(Glyph::Shield).entry()];
+        if dropdown && crate::security_actions::can_report_raid(guild, chrono::Utc::now()) {
             let gid = guild.id.clone();
-            out.push(item("Report Raid", move |this, _, cx| {
-                let gid = gid.clone();
-                this.confirm("Report Raid", "Let Discord know this server is being raided.", "Report Raid", move |this, _, cx| {
-                    this.rest(Method::POST, format!("/guilds/{gid}/auto-moderation/report-raid"), Some(json!({})), |this, cx| this.show_toast("Raid reported", cx), cx);
-                }, cx);
-            })
-            .danger()
-            .icon(Glyph::Shield)
-            .entry());
+            out.push(item("Report Raid", move |this, _, cx| this.open_report_raid(gid.clone(), cx)).danger().icon(Glyph::Shield).entry());
         }
         out
     }
@@ -190,7 +231,7 @@ impl Waffle {
         let pinned = settings.pinned(&channel.id);
         let (gid, cid) = (guild_id.to_owned(), channel.id.clone());
         let flags = pin_flags(&settings, channel, !pinned);
-        let row = item(if pinned { "Unpin channel" } else { "Pin channel to top" }, move |this, _, cx| this.set_channel_flags(gid.clone(), &cid, flags, cx));
+        let row = item(if pinned { "Unpin Channel" } else { "Pin Channel to Top" }, move |this, _, cx| this.set_channel_flags(gid.clone(), &cid, flags, cx));
         row.icon(if pinned { Glyph::PinSlash } else { Glyph::Pin }).entry()
     }
 
@@ -204,75 +245,14 @@ impl Waffle {
         }
         let parent = channel.parent_id.clone().filter(|p| settings.opted_in(p));
         let (target, label, on) = match parent {
-            Some(parent) => (parent, "Unfollow channel category", false),
-            None if settings.opted_in(&channel.id) => (channel.id.clone(), "Remove from channel list", false),
-            None => (channel.id.clone(), "Add to channel list", true),
+            Some(parent) => (parent, "Unfollow Channel Category", false),
+            None if settings.opted_in(&channel.id) => (channel.id.clone(), "Remove from Channel List", false),
+            None => (channel.id.clone(), "Add to Channel List", true),
         };
         let flags = opt_in_flags(settings.channel_flags(&target), on);
         let gid = guild_id.to_owned();
         let row = item(label, move |this, _, cx| this.set_channel_flags(gid.clone(), &target, flags, cx));
         Some(row.icon(if on { Glyph::Eye } else { Glyph::EyeSlash }).entry())
-    }
-
-    // One channel override's flags, for a server or (under "@me") a DM.
-    pub(crate) fn set_channel_flags(&mut self, guild_key: String, channel_id: &str, flags: u64, cx: &mut Context<Self>) {
-        let mut overrides = serde_json::Map::new();
-        overrides.insert(channel_id.to_owned(), json!({ "flags": flags }));
-        self.patch_guild_settings(guild_key, json!({ "channel_overrides": overrides }), cx);
-    }
-
-    pub(super) fn toggle_show_all_channels(&mut self, guild_id: &str, cx: &mut Context<Self>) {
-        let Some(guild) = self.guilds.iter().find(|g| g.id == guild_id) else { return };
-        let body = show_all_channels_body(&self.settings_for(guild_id), &guild.channels);
-        self.patch_guild_settings(guild_id.to_owned(), body, cx);
-    }
-
-    pub(super) fn edit_own_nickname(&mut self, guild_id: String, current: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.prompt("Change nickname", "Everyone in this server sees this name.", &current, "Save", move |this, nick, _, cx| {
-            let nick = (!nick.trim().is_empty()).then(|| nick.trim().to_owned());
-            this.nickname_optimistic(&guild_id, "@me", nick, cx);
-        }, window, cx);
-    }
-
-    // Discord's "Move to..." for a server: into a folder, out of one, or to either end of the rail.
-    pub(super) fn move_server(&self, guild_id: &str) -> Entry {
-        let entries = self.rail_entries();
-        let in_folder = self.folders.iter().any(|f| !f.id.is_empty() && f.id != "0" && f.guild_ids.iter().any(|g| g == guild_id));
-        let folders: Vec<Entry> = self
-            .folders
-            .iter()
-            .filter(|f| !f.id.is_empty() && f.id != "0")
-            .map(|f| {
-                let (gid, target) = (guild_id.to_owned(), format!("folder-{}", f.id));
-                let name = f.name.clone().unwrap_or_else(|| "Folder".into());
-                item(name, move |this, _, cx| this.drop_on_rail(&gid, &target, crate::sortable::Place::Into, cx)).icon(Glyph::Folder).entry()
-            })
-            .collect();
-        let first = entries.first().map(|e| rail_key(e, &self.guilds));
-        let last = entries.last().map(|e| rail_key(e, &self.guilds));
-        let (gid, gid2, gid3) = (guild_id.to_owned(), guild_id.to_owned(), guild_id.to_owned());
-        let last_loose = last.clone();
-        let no_folder = item("No folder", move |this, _, cx| {
-            if let Some(target) = &last_loose {
-                this.drop_on_rail(&gid3, target, crate::sortable::Place::After, cx);
-            }
-        })
-        .icon(Glyph::Minus);
-        let mut folder_rows = vec![if in_folder { no_folder } else { no_folder.disabled() }.entry()];
-        folder_rows.extend(folders);
-        let first_item = item("First in list", move |this, _, cx| {
-            if let Some(target) = &first {
-                this.drop_on_rail(&gid, target, crate::sortable::Place::Before, cx);
-            }
-        })
-        .icon(Glyph::ArrowLineUp);
-        let last_item = item("Last in list", move |this, _, cx| {
-            if let Some(target) = &last {
-                this.drop_on_rail(&gid2, target, crate::sortable::Place::After, cx);
-            }
-        })
-        .icon(Glyph::ArrowLineDown);
-        submenu("Move server", vec![submenu("Folder", folder_rows).icon(Glyph::Folder).entry(), Entry::Separator, first_item.entry(), last_item.entry()]).icon(Glyph::MoveTo).entry()
     }
 
     pub(crate) fn open_folder_menu(&mut self, folder_id: String, at: Point<Pixels>, cx: &mut Context<Self>) {
@@ -283,9 +263,9 @@ impl Waffle {
         let folder_id = folder_id.to_owned();
         let Some(folder) = self.folders.iter().find(|f| f.id == folder_id).cloned() else { return Vec::new() };
         let mut entries = Vec::new();
-        let unread = folder.guild_ids.iter().any(|g| self.guilds.iter().find(|x| &x.id == g).is_some_and(|x| x.channels.iter().any(|c| self.unread(&c.id))));
+        let unread = self.guilds.iter().filter(|g| folder.guild_ids.contains(&g.id)).any(|g| self.events_unread(g).0 || matches!(self.guild_badge(g), (true, _) | (_, 1..)));
         let ids = folder.guild_ids.clone();
-        let read = item("Mark folder as read", move |this, _, cx| {
+        let read = item("Mark Folder As Read", move |this, _, cx| {
             for id in &ids {
                 this.mark_guild_read(id, cx);
             }
@@ -293,44 +273,56 @@ impl Waffle {
         .icon(Glyph::Checks);
         entries.push(if unread { read } else { read.disabled() }.entry());
         entries.push(Entry::Separator);
-        let rail = self.rail_entries();
-        let (first, last) = (rail.first().map(|e| rail_key(e, &self.guilds)), rail.last().map(|e| rail_key(e, &self.guilds)));
-        let key = format!("folder-{folder_id}");
-        let (k1, k2) = (key.clone(), key.clone());
-        entries.push(
-            submenu(
-                "Move to...",
-                vec![
-                    item("First in List", move |this, _, cx| {
-                        if let Some(t) = &first {
-                            this.drop_on_rail(&k1, t, crate::sortable::Place::Before, cx);
-                        }
-                    })
-                    .icon(Glyph::ArrowLineUp)
-                    .entry(),
-                    item("Last in List", move |this, _, cx| {
-                        if let Some(t) = &last {
-                            this.drop_on_rail(&k2, t, crate::sortable::Place::After, cx);
-                        }
-                    })
-                    .icon(Glyph::ArrowLineDown)
-                    .entry(),
-                ],
-            )
-            .icon(Glyph::MoveTo)
-            .entry(),
-        );
+        entries.extend(self.move_folder_entry(&folder_id));
         entries.push(Entry::Separator);
         let fid = folder_id.clone();
-        entries.push(item("Folder settings", move |this, window, cx| this.open_folder_settings(fid.clone(), window, cx)).icon(Glyph::Settings).entry());
+        entries.push(item("Folder Settings", move |this, window, cx| this.open_folder_settings(fid.clone(), window, cx)).icon(Glyph::Settings).entry());
         if !self.open_folders.is_empty() {
-            entries.push(item("Close all folders", |this, _, cx| {
+            entries.push(item("Close All Folders", |this, _, cx| {
                 this.open_folders.clear();
+                this.open_folders_changed(cx);
                 this.redraw(Column::Nav, cx);
             })
             .icon(Glyph::CollapseAll)
             .entry());
         }
         entries
+    }
+}
+
+// Whether an invite can point at `channel` and we may make one; a server's own link stands in for the permission.
+pub(super) fn takes_invites(guild: &crate::discord::Guild, me: &str, channel: &Channel) -> bool {
+    // A student hub's directory of servers.
+    const DIRECTORY: u8 = 14;
+    let kind = !matches!(channel.kind, ChannelKind::Category | ChannelKind::Thread) && channel.raw_type != DIRECTORY;
+    kind && (guild.vanity_url_code.is_some() || guild.channel_permissions(me, channel) & perm::CREATE_INSTANT_INVITE != 0)
+}
+
+// A Discord picture's address at the size its copied links ask for.
+fn full_size(url: &str) -> String {
+    format!("{}?size=1024", url.split('?').next().unwrap_or(url))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::discord::{Guild, Role};
+
+    #[test]
+    fn invites_need_the_permission_or_the_servers_own_link() {
+        let channel: Channel = crate::discord::parse_channel(&json!({ "id": "2", "name": "general", "type": 0 }), "1").expect("a text channel parses");
+        let mut guild = Guild { id: "1".into(), roles: vec![Role { id: "1".into(), permissions: crate::discord::VIEW_CHANNEL, ..Default::default() }], ..Default::default() };
+        assert!(!takes_invites(&guild, "me", &channel));
+        guild.vanity_url_code = Some("waffles".into());
+        assert!(takes_invites(&guild, "me", &channel));
+        guild.vanity_url_code = None;
+        guild.roles[0].permissions |= perm::CREATE_INSTANT_INVITE;
+        assert!(takes_invites(&guild, "me", &channel));
+        assert!(!takes_invites(&guild, "me", &Channel { kind: ChannelKind::Category, ..channel }));
+    }
+
+    #[test]
+    fn copied_pictures_ask_for_the_full_size() {
+        assert_eq!(full_size("https://cdn.discordapp.com/icons/1/a.png?size=96"), "https://cdn.discordapp.com/icons/1/a.png?size=1024");
     }
 }

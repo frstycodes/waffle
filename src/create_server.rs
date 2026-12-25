@@ -1,9 +1,9 @@
 // Add a Server, Discord's dialog: Create My Own or a template, the intent question, name and icon, or Join a Server.
-use std::{collections::HashSet, path::PathBuf};
+use std::collections::HashSet;
 
 use futures::channel::mpsc;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
+    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight, Hsla, ImageSource, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
     component::{
         input::{Input, InputEvent, InputState},
     },
@@ -19,14 +19,17 @@ use serde_json::{Value, json};
 
 use crate::{
     Waffle,
-    discord::perm,
+    discord::{Accepted, perm},
+    joining::refusal,
     icons::Glyph,
     palette,
-    server_settings::{api::image_data, perms::MANAGE_GUILD_EXPRESSIONS, view::mime_of},
+    server_settings::perms::MANAGE_GUILD_EXPRESSIONS,
     ui::{self, Notice, Squircle as _},
 };
 
 pub(crate) struct CreateServer {
+    // This opening of the dialog, which every answer is checked against.
+    session: u64,
     step: Step,
     // None is Create My Own.
     template: Option<usize>,
@@ -50,8 +53,12 @@ enum Step {
     Template,
 }
 
+// The most pixels an icon is sent at, a side.
+const ICON_SIDE: u32 = 1024;
+
 struct PickedIcon {
-    path: PathBuf,
+    // The cut, or the file when it goes as picked.
+    shown: ImageSource,
     data: String,
 }
 
@@ -153,7 +160,7 @@ impl Waffle {
         ];
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        self.create_server = Some(CreateServer { step: Step::Templates, template: None, expanded: HashSet::new(), name, invite, preview: None, icon: None, busy: false, error: None, focus, _subscriptions: subscriptions });
+        self.create_server = Some(CreateServer { session: crate::server_settings::session::next_id(), step: Step::Templates, template: None, expanded: HashSet::new(), name, invite, preview: None, icon: None, busy: false, error: None, focus, _subscriptions: subscriptions });
         self.redraw_overlays(cx);
     }
 
@@ -228,25 +235,13 @@ impl Waffle {
 
     // Same as Server settings' icon: the picked file goes out as a base64 data URI.
     fn pick_server_icon(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else { return };
-            let Some(path) = paths.into_iter().next() else { return };
-            // Read off the UI thread: an icon can be several megabytes.
-            let read = cx.background_executor().spawn(async move {
-                let bytes = std::fs::read(&path).ok()?;
-                Some((image_data(mime_of(&path), &bytes), path))
-            });
-            let Some((data, path)) = read.await else { return };
-            this.update(cx, |this, cx| {
-                if let Some(form) = this.create_server.as_mut() {
-                    form.icon = Some(PickedIcon { path, data });
-                }
-                this.redraw_overlays(cx);
-            })
-            .ok();
-        })
-        .detach(); // lint-allow(detached-task): ends itself once its request or file prompt resolves, and holds only a weak handle
+        let Some(session) = self.create_server.as_ref().map(|f| f.session) else { return };
+        self.pick_cropped(ui::CropMask::Ratio(1.), (ICON_SIDE, ICON_SIDE), move |this, cut, cx| {
+            if let Some(form) = this.create_server.as_mut().filter(|f| f.session == session) {
+                form.icon = Some(PickedIcon { shown: cut.image.map_or_else(|| cut.path.into(), Into::into), data: cut.data });
+            }
+            this.redraw_overlays(cx);
+        }, cx);
     }
 
     fn submit_create_server(&mut self, cx: &mut Context<Self>) {
@@ -263,11 +258,12 @@ impl Waffle {
         let body = guild_body(&name, form.icon.as_ref().map(|i| i.data.as_str()), form.template.map(|i| &TEMPLATES[i]));
         form.busy = true;
         form.error = None;
+        let session = form.session;
         let captcha = captcha_opener(cx);
         cx.spawn(async move |this, cx| {
             let created = client.call_with_captcha(Method::POST, "/guilds".into(), Some(body), captcha).await;
             let created = created.map_err(String::from).and_then(|guild| guild["id"].as_str().map(str::to_owned).ok_or_else(|| "Discord didn't send the new server back".to_owned()));
-            this.update(cx, |this, cx| this.finish_create_server(created, cx)).ok();
+            this.update(cx, |this, cx| this.finish_create_server(session, created, cx)).ok();
         })
         .detach(); // lint-allow(detached-task): ends itself once its request or file prompt resolves, and holds only a weak handle
         self.redraw_overlays(cx);
@@ -293,38 +289,46 @@ impl Waffle {
         let join = match (error, invite_code(&input).map(str::to_owned), client) {
             (None, Some(code), Some(client)) => {
                 form.busy = true;
-                Some((code, client))
+                Some((code, client, form.session))
             }
             _ => None,
         };
         self.redraw_overlays(cx);
-        let Some((code, client)) = join else { return };
+        let Some((code, client, session)) = join else { return };
         let captcha = captcha_opener(cx);
         cx.spawn(async move |this, cx| {
-            let joined = client.join_invite(&code, captcha).await.map_err(|e| join_error(&e));
-            this.update(cx, |this, cx| this.finish_create_server(joined, cx)).ok();
+            let joined = client.join_invite(&code, captcha).await;
+            this.update(cx, |this, cx| match joined {
+                Ok(Accepted::Server(guild_id)) => this.finish_create_server(session, Ok(guild_id), cx),
+                Ok(accepted) => {
+                    this.create_server.take_if(|f| f.session == session);
+                    this.invite_accepted(accepted, cx);
+                    this.redraw_overlays(cx);
+                }
+                Err(error) => this.finish_create_server(session, Err(refusal::line(&error)), cx),
+            }).ok();
         })
         .detach(); // lint-allow(detached-task): ends itself once its request or file prompt resolves, and holds only a weak handle
     }
 
-    // Created or joined: the dialog closes and the server opens once its GUILD_CREATE lands.
-    fn finish_create_server(&mut self, result: Result<String, String>, cx: &mut Context<Self>) {
+    // Created or joined: the dialog closes and the server opens once its GUILD_CREATE lands. An answer to a
+    // dialog since closed still opens the server, or says in a toast why there is none.
+    fn finish_create_server(&mut self, session: u64, result: Result<String, String>, cx: &mut Context<Self>) {
         match result {
             Ok(guild_id) => {
-                self.create_server = None;
+                self.create_server.take_if(|f| f.session == session);
                 self.open_joined_guild(guild_id, cx);
             }
             Err(error) => {
-                if let Some(form) = self.create_server.as_mut() {
-                    form.busy = false;
-                    form.error = Some(error);
-                }
+                let Some(form) = self.create_server.as_mut().filter(|f| f.session == session) else { return self.show_toast(error, cx) };
+                form.busy = false;
+                form.error = Some(error);
             }
         }
         self.redraw_overlays(cx);
     }
 
-    fn server_limit(&self) -> ServerLimit {
+    pub(crate) fn server_limit(&self) -> ServerLimit {
         // Not verified: that only Nitro (premium_type 2) lifts the cap to 200, not Classic or Basic.
         let max = if self.my_account.premium_type == 2 { 200 } else { 100 };
         let count = self.guilds.len();
@@ -354,9 +358,9 @@ impl Waffle {
 }
 
 #[derive(Clone, Copy)]
-struct ServerLimit {
+pub(crate) struct ServerLimit {
     count: usize,
-    max: usize,
+    pub(crate) max: usize,
     reached: bool,
     near: bool,
 }
@@ -421,7 +425,7 @@ fn customize_step(form: &CreateServer, cx: &mut Context<Waffle>) -> Div {
     let actions = ui::DialogFooter::new().child(back_button(cx)).child(create);
     ui::DialogContent::new()
         .child(head("Customize your server", "Give your new server a personality with a name and an icon. You can always change it later.", cx))
-        .child(ui::row().items_stretch().justify_center().child(upload_tile(form.icon.as_ref().map(|i| i.path.clone()), cx)))
+        .child(ui::row().items_stretch().justify_center().child(upload_tile(form.icon.as_ref().map(|i| i.shown.clone()), cx)))
         .child(name_group)
         .child(actions)
 }
@@ -578,11 +582,11 @@ fn fade(group: SharedString, surface: Hsla, hover: Hsla) -> impl IntoElement {
 
 // The dashed squircle that opens the file picker, or the picked image, with the + badge either way.
 // lint-allow(custom-component): ui::drop_zone is a wide field for dropped files; this is a small tile that opens the picker or shows the icon
-fn upload_tile(picked: Option<PathBuf>, cx: &mut Context<Waffle>) -> impl IntoElement {
+fn upload_tile(picked: Option<ImageSource>, cx: &mut Context<Waffle>) -> impl IntoElement {
     let (edge, accent, muted) = (palette::line_strong(cx), palette::accent(), palette::muted(cx));
     let radius = 24.;
     let face = match picked {
-        Some(path) => img(path).size_full().squircle(radius).into_any_element(),
+        Some(shown) => img(shown).size_full().squircle(radius).into_any_element(),
         None => ui::col()
             .size_full()
             .items_center()
@@ -650,22 +654,6 @@ fn invite_code(input: &str) -> Option<&str> {
     (!code.is_empty()).then_some(code)
 }
 
-// Discord's wording for the joins it knows; anything else reads as the API words it.
-// Not verified: matched on Discord's API messages, since `join_invite` passes only the message text on.
-fn join_error(error: &str) -> String {
-    let lower = error.to_lowercase();
-    let known = if lower.contains("unknown invite") {
-        "The invite is invalid or has expired."
-    } else if lower.contains("maximum number of guilds") {
-        "You must leave a server first to join."
-    } else if lower.contains("paused") || lower.contains("invites disabled") {
-        "Invites are currently paused for this server. Please try again later."
-    } else {
-        return error.to_owned();
-    };
-    known.to_owned()
-}
-
 // `POST /guilds`'s body for a template (None is Create My Own): placeholder ids numbered in list order, each
 // channel's `parent_id` the category above it, #general the system channel, and School Club's example role.
 // Not verified: the exact placeholder ids Discord's client sends; any ids unique within the body are what the API asks for.
@@ -727,7 +715,7 @@ pub(crate) fn demo(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &m
             waffle.create_server_step(Step::Join, window, cx);
             if let Some(form) = waffle.create_server.as_mut() {
                 form.invite.update(cx, |state, cx| state.set_value("https://discord.gg/expired", window, cx));
-                form.error = Some(join_error("Unknown Invite"));
+                form.error = Some("The invite is invalid or has expired.".into());
             }
         }
         _ => {}
