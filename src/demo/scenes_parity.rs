@@ -63,7 +63,7 @@ pub(super) fn demo_parity(waffle: &mut Waffle, scene: &str, window: &mut Window,
         "profile-board-own" => {
             waffle.open_full_profile(me_user(), FullTab::Board, cx);
             if let Some(card) = waffle.profile_card.as_mut() {
-                card.profile = Some(crate::discord::Profile { username: "kiwi".into(), ..Default::default() });
+                card.profile = Some(crate::discord::Profile { username: "kiwi".into(), banner: Some("demo/banner.gif".into()), ..Default::default() });
             }
             waffle.demo_board(shelf(), &board(), cx);
         }
