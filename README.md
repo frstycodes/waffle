@@ -10,7 +10,7 @@ them in, and none may (see `assets/discord/README.md`).
 ## Feature parity
 
 The goal is 1:1 parity with Discord's desktop client. Screens are compared side by side with the official client
-and measured values come from its own CSS. [`PARITY.md`](PARITY.md) lists every gap with its effort, easy wins first; macOS is the most tested.
+and measured values come from its own CSS. [`PARITY.md`](PARITY.md) lists every item with its status and what is left; macOS is the most tested.
 
 | Area | State | Notes |
 |---|---|---|
@@ -41,7 +41,8 @@ and measured values come from its own CSS. [`PARITY.md`](PARITY.md) lists every 
 **Messages and composer**
 - Discord markdown: headings, lists, quotes, subtext, masked links, spoilers, timestamps.
 - Embeds with Discord's card styling, link previews, components v2, bot buttons and selects, polls with live results.
-- GIFs, animated WebP and APNG stickers inline; H.264 video attachments with a player; image gallery and viewer.
+- GIFs, animated WebP and every sticker format (APNG, GIF, Lottie) inline; a video player for MP4, MKV, WebM, AVI and
+  MPEG-TS; image gallery and viewer.
 - Replies with the @ ON/OFF toggle, forwards to up to five places, reactions with Who Reacted, pins, Mark Unread.
 - System messages, blocked-message rows, compact mode, text-to-speech.
 - `:` emoji and `@` mention autocomplete, app commands with options, emoticons converted to emoji.
@@ -85,9 +86,6 @@ and measured values come from its own CSS. [`PARITY.md`](PARITY.md) lists every 
 
 ### Known gaps
 - Sign-in is QR only. Password, email, phone and 2FA changes link to discord.com.
-- Lottie animations (most of Discord's own sticker packs, some effects) don't play: there is no Lottie player.
-- Videos other than H.264 open in the browser.
-- Threads open in the main view, not in Discord's split pane beside the channel.
 - Native camera capture (virtual cameras such as OBS) is an experiment, off by default.
 - No Linux build; Windows is less tested than macOS.
 - Nitro, Shop, Server Boosts and purchases aren't built.
