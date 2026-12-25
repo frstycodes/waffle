@@ -133,6 +133,8 @@ impl Waffle {
             (false, false) => {}
         }
         self.redraw_feed_popouts(cx);
+        let kind = if source == VideoSource::GoLive { "stream" } else { "user" };
+        self.redraw_overlay_video(&format!("{kind}:{who}"), cx);
         if self.call_view {
             return;
         }
@@ -205,7 +207,9 @@ impl Waffle {
         };
         let mut cards: Vec<Card> = focused.into_iter().chain(call.watching.iter().filter_map(|w| stream(&w.streamer_id))).chain(own_stream()).chain(own_camera()).collect();
         if cards.is_empty() {
-            cards.extend(call.cameras.keys().find_map(|id| camera(id)));
+            // The first camera in the call's order that is wanted: the one the call asks Discord for off screen.
+            let shown = |id: &String| Some(id.as_str()) != me && !self.prefs.hidden_video.contains(id);
+            cards.extend(self.participants().into_iter().filter(|p| p.camera).map(|p| p.user_id).filter(shown).find_map(|id| camera(&id)));
         }
         let mut seen = std::collections::HashSet::new();
         cards.retain(|c| seen.insert(c.key.clone()));

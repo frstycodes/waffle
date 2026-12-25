@@ -7,7 +7,7 @@ use std::{
 
 use gpui_kit::{
     AnyElement, App, Context, Div, FontWeight, MouseButton, Overflow, SharedString, Stateful, StyleRefinement, WeakEntity, Window,
-    component::text::TextViewStyle,
+    component::{input::{InputEvent, InputState}, text::TextViewStyle},
     div, prelude::*, px, relative,
 };
 
@@ -26,8 +26,12 @@ const PREVIEW_BYTES: usize = 100 << 10;
 const COPY_BYTES: usize = 16 << 20;
 // Collapsed clips here under a fade and never scrolls; expanded scrolls inside the taller cap.
 const COLLAPSED: f32 = 200.;
+// Lines that show whole in COLLAPSED.
+const COLLAPSED_LINES: usize = 7;
 const EXPANDED: f32 = 560.;
 const FADE: f32 = 88.;
+// How long a file whose fetch failed stays a plain card before it's tried again.
+const RETRY: std::time::Duration = std::time::Duration::from_secs(30);
 // The widest an inline card gets.
 const INLINE_MAX: f32 = 640.;
 
@@ -48,6 +52,9 @@ pub struct TextFiles {
     // Files whose ⋯ turned Wrap Text off, and markdown files switched to Raw.
     pub unwrapped: HashSet<String>,
     pub raw: HashSet<String>,
+    // The language picked for a file, where its name's isn't right: a fence tag, "" for plain text.
+    // lint-allow(unbounded-growth): one entry per file whose language the user changed by hand
+    pub languages: HashMap<String, &'static str>,
 }
 
 // How one file's text is drawn: expanded inline, and its ⋯ menu's choices.
@@ -56,14 +63,22 @@ pub struct FileView {
     pub expanded: bool,
     pub nowrap: bool,
     pub markdown: bool,
+    // The fence tag it's highlighted as.
+    pub language: &'static str,
 }
 
 impl TextFiles {
     // A markdown file reads rendered until its Raw tab (or ⋯) says otherwise.
     pub fn view(&self, file: &File) -> FileView {
         let url = &file.url;
-        FileView { expanded: self.expanded.contains(url), nowrap: self.unwrapped.contains(url), markdown: is_markdown(&file.name) && !self.raw.contains(url) }
+        FileView { expanded: self.expanded.contains(url), nowrap: self.unwrapped.contains(url), markdown: is_markdown(&file.name) && !self.raw.contains(url), language: self.languages.get(url).copied().unwrap_or_else(|| language_of(&file.name)) }
     }
+}
+
+// The highlighter's tag for a file's extension, "" for one it doesn't know.
+fn language_of(name: &str) -> &'static str {
+    let ext = name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).unwrap_or_default();
+    crate::chat::code_lang::tag_for(&ext).unwrap_or_default()
 }
 
 // Rendering, and its Rendered/Raw tabs, are for markdown files only.
@@ -113,10 +128,10 @@ async fn fetch(url: String, cap: usize) -> Result<(Vec<u8>, bool), String> {
 
 // The file as one fenced code block, so TextView gives it the mono face, wrapping, selection and its own
 // scroll. The fence is longer than any run of backticks inside, so nothing in the file can close it.
-fn fenced(text: &str) -> String {
+fn fenced(text: &str, language: &str) -> String {
     let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     let fence = "`".repeat(longest.max(2) + 1);
-    format!("{fence}\n{}\n{fence}", text.trim_end_matches('\n'))
+    format!("{fence}{language}\n{}\n{fence}", text.trim_end_matches('\n'))
 }
 
 impl Waffle {
@@ -127,20 +142,32 @@ impl Waffle {
         self.text_files.borrow_mut().files.insert(url.clone(), TextFile::Loading);
         let task = runtime().spawn(fetch(url.clone(), PREVIEW_BYTES));
         cx.spawn(async move |this, cx| {
-            let state = match task.await {
-                Ok(Ok((bytes, truncated))) => decode(&bytes, truncated).map_or(TextFile::Unreadable, |text| TextFile::Ready { text: text.into(), truncated }),
-                _ => TextFile::Unreadable,
-            };
-            this.update(cx, |this, cx| {
-                this.text_files.borrow_mut().files.insert(url, state);
-                // The card is drawn in the feed and in the panel's search hits.
-                this.redraw(Column::Main, cx);
-                this.redraw(Column::Panel, cx);
-            })
-            .ok();
+            let fetched = task.await.ok().and_then(Result::ok);
+            let failed = fetched.is_none();
+            let text = fetched.and_then(|(bytes, truncated)| Some((decode(&bytes, truncated)?, truncated)));
+            let state = text.map_or(TextFile::Unreadable, |(text, truncated)| TextFile::Ready { text: text.into(), truncated });
+            this.update(cx, |this, cx| this.set_text_file(&url, Some(state), cx)).ok();
+            if failed {
+                // The connection's fault, not the file's: a card still on screen after a while asks again.
+                cx.background_executor().timer(RETRY).await;
+                this.update(cx, |this, cx| this.set_text_file(&url, None, cx)).ok();
+            }
         })
-        // lint-allow(detached-task): ends when the fetch finishes, or at once if the app is gone
+        // lint-allow(detached-task): ends when the fetch finishes (after one RETRY wait if it failed), or at once if the app is gone
         .detach();
+    }
+
+    fn set_text_file(&mut self, url: &str, state: Option<TextFile>, cx: &mut Context<Self>) {
+        {
+            let files = &mut self.text_files.borrow_mut().files;
+            match state {
+                Some(state) => files.insert(url.to_owned(), state),
+                None => files.remove(url),
+            };
+        }
+        // The card is drawn in the feed and in the panel's search hits.
+        self.redraw(Column::Main, cx);
+        self.redraw(Column::Panel, cx);
     }
 
     // The whole file, fetched again when the preview stopped short.
@@ -185,7 +212,7 @@ impl Waffle {
             .shadow(ui::shadow_pop(cx))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         // The card keeps the 8px of room above it that inline cards have.
-        Some(ui::Dialog::modal(crate::overlays::backdrop("text-viewer-backdrop", cx), div().pt_2().child(card), cx))
+        Some(ui::Dialog::modal(crate::overlays::backdrop("text-viewer-backdrop", cx), ui::Dialog::bare("text-viewer-dialog", div().pt_2().child(card)), cx))
     }
 }
 
@@ -195,7 +222,7 @@ pub fn inline(id: String, file: &File, state: Option<&TextFile>, view: FileView,
         _ => None,
     };
     // Roughly what fits in the collapsed height; anything shorter has nothing to expand.
-    let long = text.is_some_and(|(t, _)| t.lines().count() > 7 || t.len() > 600);
+    let long = text.is_some_and(|(t, _)| t.lines().count() > COLLAPSED_LINES || t.len() > 600);
     let card = card(Card { id: id.into(), file, text, max_h: long.then_some(if view.expanded { EXPANDED } else { COLLAPSED }), expanded: long.then_some(view.expanded), copied, full: false, view, this }, cx);
     div().pt_2().child(card).into_any_element()
 }
@@ -240,21 +267,23 @@ fn card(card: Card, cx: &App) -> Stateful<Div> {
                 let page = div().id(SharedString::from(format!("{id}-page"))).p_3().pl_3p5().text_size(ui::TEXT_SM).text_color(palette::text(cx)).when_some(max_h, |d, max_h| d.max_h(px(max_h)).when(clipped, |d| d.overflow_hidden()).when(!clipped, |d| d.overflow_y_scroll()));
                 page.child(text_view(text.to_string(), TextViewStyle::default())).into_any_element()
             } else {
-                text_view(fenced(text), TextViewStyle::default().code_block(block)).into_any_element()
+                text_view(fenced(text, view.language), TextViewStyle::default().code_block(block)).into_any_element()
             };
             div().relative().size_full().child(content).when(clipped, |d| d.child(ui::edge_fade(false, FADE, well, 0.).squircle(RADIUS_MD))).into_any_element()
         }
         None => div().h_16().into_any_element(),
     };
     // Inset 6px inside the frame's 20px corner, so 14px keeps the corners concentric.
-    let body = div().px_1p5().pt_1p5().child(div().squircle(RADIUS_MD).overflow_hidden().bg(well).child(body));
-    let size = match text.is_some_and(|(_, truncated)| truncated) {
-        true => format!("{} · showing the first 100 KB", crate::chat::format_size(file.size)),
-        false => crate::chat::format_size(file.size),
+    let body = div().px_1p5().pt_1p5().when(full, |d| d.on_mouse_down(MouseButton::Right, crate::message_menu::open_selection_menu)).child(div().squircle(RADIUS_MD).overflow_hidden().bg(well).child(body));
+    let lines = text.map_or(0, |(text, _)| text.lines().count());
+    let size = match text {
+        Some((text, true)) => format!("{} ({} left)", crate::chat::format_size(file.size), crate::chat::format_size(file.size.saturating_sub(text.len() as u64))),
+        _ if clipped && lines > COLLAPSED_LINES => format!("{} ({} lines left)", crate::chat::format_size(file.size), lines - COLLAPSED_LINES),
+        _ => crate::chat::format_size(file.size),
     };
     let (open, menu_file, copy_url, viewer_file) = (file.url.clone(), file.clone(), file.url.clone(), file.clone());
     let (expand_this, copy_this, open_this, menu_this, tabs_this, close_this) = (this.clone(), this.clone(), this.clone(), this.clone(), this.clone(), this);
-    let button = |name: &str, glyph: Glyph, tip: &'static str| ui::Button::new(SharedString::from(format!("{id}-{name}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(glyph).tooltip_text(tip);
+    let button = |name: &str, glyph: Glyph, tip: &str| ui::Button::new(SharedString::from(format!("{id}-{name}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(glyph).tooltip_text(tip.to_owned());
     ui::col()
         .id(id.clone())
         .w_full()
@@ -272,7 +301,7 @@ fn card(card: Card, cx: &App) -> Stateful<Div> {
                 .py_1p5()
                 .children(expanded.map(|open| {
                     let url = file.url.clone();
-                    button("expand", if open { Glyph::ChevronUp } else { Glyph::ChevronDown }, if open { "Collapse" } else { "Expand" }).on_click(move |_, _, cx| { cx.stop_propagation();
+                    button("expand", if open { Glyph::ChevronUp } else { Glyph::ChevronDown }, &if open { "Collapse".to_owned() } else { format!("Expand ({lines} lines)") }).on_click(move |_, _, cx| { cx.stop_propagation();
                         expand_this
                             .update(cx, |this, cx| {
                                 let mut files = this.text_files.borrow_mut();
@@ -293,6 +322,7 @@ fn card(card: Card, cx: &App) -> Stateful<Div> {
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(palette::strong(cx))
                         .hover(|s| s.underline())
+                        .on_mouse_down(MouseButton::Right, crate::message_menu::point_at_file(file.clone()))
                         .on_click(move |_, _, cx| { cx.stop_propagation(); cx.open_url(&open) }),
                 )
                 .child(ui::line(size).flex_1().text_size(ui::TEXT_XS).text_color(palette::faint(cx)))
@@ -312,7 +342,7 @@ fn card(card: Card, cx: &App) -> Stateful<Div> {
                     )
                 })
                 .when(!full && text.is_some(), |d| {
-                    d.child(button("open", Glyph::Fullscreen, "Open full size").on_click(move |_, _, cx| { cx.stop_propagation();
+                    d.child(button("open", Glyph::Fullscreen, "View whole file").on_click(move |_, _, cx| { cx.stop_propagation();
                         open_this
                             .update(cx, |this, cx| {
                                 this.text_files.borrow_mut().viewer = Some(viewer_file.clone());
@@ -350,11 +380,54 @@ fn text_file_menu(file: &File, view: FileView) -> Vec<crate::menu::Entry> {
     .entry()];
     let url = file.url.clone();
     out.push(item("Wrap Text", move |this, _, cx| toggle_view(this, &url, |f| &mut f.unwrapped, cx)).checked(!view.nowrap).entry());
+    if !view.markdown {
+        let url = file.url.clone();
+        out.push(item("Change language", move |this, window, cx| open_languages(this, url.clone(), view.language, window.mouse_position(), window, cx)).entry());
+    }
     if is_markdown(&file.name) {
         let url = file.url.clone();
         out.push(item("Render Markdown", move |this, _, cx| set_raw(this, &url, view.markdown, cx)).checked(view.markdown).entry());
     }
     out
+}
+
+// What the preview is highlighted as, under a field that narrows the list.
+pub(crate) fn open_languages(this: &mut Waffle, url: String, current: &'static str, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Waffle>) {
+    let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+    cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
+        if matches!(event, InputEvent::Change) {
+            cx.notify(); // lint-allow(waffle-notify): the open menu is drawn by the root's overlays, over every column
+        }
+    })
+    .detach(); // lint-allow(detached-task): the subscription ends when the menu drops its field
+    this.open_live_menu(at, move |_, cx| {
+        let mut entries = language_menu(&url, current, search.read(cx).value().trim());
+        if entries.is_empty() {
+            entries.push(crate::menu::item("No results found", |_, _, _| {}).disabled().entry());
+        }
+        entries.insert(0, crate::menu::Entry::Search(search.clone()));
+        entries
+    }, cx);
+}
+
+// Plain text first, then every language the highlighter names, as far as `typed` is in the name or the tag.
+fn language_menu(url: &str, current: &str, typed: &str) -> Vec<crate::menu::Entry> {
+    matching_languages(typed)
+        .map(|(tag, name)| {
+            let url = url.to_owned();
+            crate::menu::item(name, move |this, _, cx| {
+                this.text_files.borrow_mut().languages.insert(url.clone(), tag);
+                redraw_files(this, cx);
+            })
+            .radio(tag == current)
+            .entry()
+        })
+        .collect()
+}
+
+fn matching_languages(typed: &str) -> impl Iterator<Item = (&'static str, &'static str)> {
+    let typed = typed.to_lowercase();
+    std::iter::once(("", "Plain Text")).chain(crate::chat::code_lang::languages()).filter(move |(tag, name)| name.to_lowercase().contains(&typed) || !typed.is_empty() && *tag == typed)
 }
 
 fn set_raw(this: &mut Waffle, url: &str, raw: bool, cx: &mut Context<Waffle>) {
@@ -381,12 +454,20 @@ fn toggle_view(this: &mut Waffle, url: &str, set: impl Fn(&mut TextFiles) -> &mu
 // The card is drawn in the feed and in the overlay over the window.
 fn redraw_files(this: &mut Waffle, cx: &mut Context<Waffle>) {
     this.redraw(Column::Main, cx);
-    cx.notify(); // lint-allow(global-notify): the full-size viewer is drawn by the root, over the columns
+    cx.notify(); // lint-allow(waffle-notify): the full-size viewer is drawn by the root, over the columns
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn languages_narrow_as_you_type() {
+        assert_eq!(matching_languages("").next(), Some(("", "Plain Text")));
+        assert!(matching_languages(" ".trim()).count() > 10);
+        assert!(matching_languages("RUST").any(|(_, name)| name == "Rust"));
+        assert_eq!(matching_languages("no such language").count(), 0);
+    }
 
     #[test]
     fn text_names() {
@@ -421,8 +502,18 @@ mod tests {
     }
 
     #[test]
+    fn a_file_is_highlighted_by_its_name_until_changed() {
+        let file = File { name: "main.rs".into(), url: "u".into(), ..Default::default() };
+        let mut files = TextFiles::default();
+        assert_eq!(files.view(&file).language, "rust");
+        assert_eq!(files.view(&File { name: "server.log".into(), ..file.clone() }).language, "");
+        files.languages.insert("u".into(), "go");
+        assert_eq!(files.view(&file).language, "go");
+    }
+
+    #[test]
     fn fence_outlasts_backticks_inside() {
-        assert_eq!(fenced("a"), "```\na\n```");
-        assert_eq!(fenced("x ```` y"), "`````\nx ```` y\n`````");
+        assert_eq!(fenced("a", "rust"), "```rust\na\n```");
+        assert_eq!(fenced("x ```` y", ""), "`````\nx ```` y\n`````");
     }
 }

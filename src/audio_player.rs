@@ -6,12 +6,11 @@ use std::{
     cell::Cell,
     collections::HashMap,
     rc::Rc,
-    sync::Arc,
     time::{Duration, Instant},
 };
 
 use gpui_kit::{
-    AnyElement, Anchor, App, Bounds, Context, Entity, FocusHandle, FontFeatures, FontWeight, Global, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Render,
+    AnyElement, Anchor, App, Bounds, Context, Entity, FocusHandle, FontWeight, Global, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Render,
     SharedString, WeakEntity, Window, canvas, div, fill, point, prelude::*, px, size,
 };
 
@@ -48,8 +47,8 @@ const RESUME_KEPT: usize = 25;
 const MAX_BYTES: u64 = 100 << 20;
 // Discord's waveform: 2px bars on a 6px pitch, 32px tall, 40px wide at half a second growing to 294 at 45.
 const BAR: f32 = 2.;
-const PITCH: f32 = 6.;
-const WAVE_HEIGHT: f32 = 32.;
+pub(crate) const PITCH: f32 = 6.;
+pub(crate) const WAVE_HEIGHT: f32 = 32.;
 // Discord's volume slider is perceptual: amplitude = position^2.8.
 const CURVE: f32 = 2.8;
 
@@ -401,13 +400,13 @@ impl AudioPlayer {
             "space" => self.toggle(cx),
             "left" => self.seek(at.saturating_sub(SKIP), cx),
             "right" => self.seek((at + SKIP).min(duration), cx),
-            digit if digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() => {
-                self.seek(duration.mul_f32(f32::from(digit.as_bytes()[0] - b'0') / 10.), cx);
+            key => {
+                let Some(at) = crate::video::tenth(key).filter(|_| !e.keystroke.modifiers.modified()) else { return };
+                self.seek(duration.mul_f32(at), cx);
                 if !self.is_playing() {
                     self.toggle(cx);
                 }
             }
-            _ => return,
         }
         cx.stop_propagation();
     }
@@ -423,7 +422,7 @@ impl Render for AudioPlayer {
 }
 
 
-fn paint_waveform(bounds: Bounds<Pixels>, levels: &[f32], played: f32, rest: Hsla, heard: Hsla, window: &mut Window) {
+pub(crate) fn paint_waveform(bounds: Bounds<Pixels>, levels: &[f32], played: f32, rest: Hsla, heard: Hsla, window: &mut Window) {
     let split = bounds.size.width * played;
     for (i, level) in levels.iter().enumerate() {
         let height = (22. * level + 2.).max(2.);
@@ -437,9 +436,7 @@ fn paint_waveform(bounds: Bounds<Pixels>, levels: &[f32], played: f32, rest: Hsl
     }
 }
 
-fn tabular() -> FontFeatures {
-    FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
-}
+use crate::ui::tabular;
 
 fn heard(cx: &App) -> f32 {
     let (volume, muted) = crate::video::volume(cx);
@@ -460,7 +457,7 @@ fn wave_width(secs: f32) -> f32 {
 }
 
 // Each bar the average of its share of the samples; short waveforms are padded with silence.
-fn resample(samples: &[u8], bars: usize) -> Vec<f32> {
+pub(crate) fn resample(samples: &[u8], bars: usize) -> Vec<f32> {
     let level = |s: &[u8]| s.iter().map(|b| f32::from(*b)).sum::<f32>() / s.len().max(1) as f32 / 255.;
     if samples.len() <= bars {
         return samples.iter().map(|b| f32::from(*b) / 255.).chain(std::iter::repeat(0.)).take(bars).collect();

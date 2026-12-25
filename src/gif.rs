@@ -133,7 +133,14 @@ impl GifTile {
             self.props = props;
             cx.notify();
         }
-        let failed = matches!(self.player.as_ref().map(|p| &p.state), Some(State::Failed));
+        let failed = match self.player.as_ref().map(|p| &p.state) {
+            Some(State::Failed(at)) if at.elapsed() < RETRY_AFTER => true,
+            Some(State::Failed(_)) => {
+                self.player = None;
+                false
+            }
+            _ => false,
+        };
         if !self.ticking.get() && self.props.moving && !failed {
             // A stopped tile is replayed, not painted, so where it is now is learned by drawing it once.
             self.woke_at = Instant::now();
@@ -183,7 +190,7 @@ impl GifTile {
             Some(player) => player,
             None => self.player.insert(start(self.props.url.clone(), cx)),
         };
-        if matches!(player.state, State::Failed) {
+        if matches!(player.state, State::Failed(_)) {
             return false;
         }
         let painted_ago = self.painted.get().map_or(Duration::MAX, |(at, _)| at.elapsed());
@@ -228,6 +235,9 @@ impl Render for GifTile {
     }
 }
 
+// How long a GIF that failed to load stays a still before it's asked for again.
+const RETRY_AFTER: Duration = Duration::from_secs(15);
+
 struct Player {
     state: State,
     frame: Option<Arc<RenderImage>>,
@@ -236,8 +246,8 @@ struct Player {
 enum State {
     Loading,
     Playing(Run),
-    // Can't be played: the still stays.
-    Failed,
+    // Can't be played: the still stays, and it's tried again after RETRY_AFTER.
+    Failed(Instant),
 }
 
 struct Run {
@@ -276,7 +286,7 @@ fn start(url: String, cx: &mut Context<GifTile>) -> Player {
             let Some(player) = this.player.as_mut().filter(|p| matches!(p.state, State::Loading)) else { return };
             *player = match fetched {
                 Some(clip) if this.props.url == url => Player::playing(clip),
-                _ => Player { state: State::Failed, frame: None },
+                _ => Player { state: State::Failed(Instant::now()), frame: None },
             };
             // Drawn again so it learns where it is before the tick decides whether it plays.
             cx.notify();
@@ -333,7 +343,7 @@ impl Player {
         if ended && run.next.is_none() && due.is_none() {
             // The decoder gave up (a clip it can't read): keep the last picture, or the still.
             PLAYING.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
-            self.state = State::Failed;
+            self.state = State::Failed(Instant::now());
             return false;
         }
         let Some(picture) = due else { return false };

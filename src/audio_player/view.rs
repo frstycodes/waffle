@@ -67,7 +67,7 @@ impl AudioPlayer {
         let now = crate::playback::time_label(self.position());
         let label = if playing { "Pause" } else if ended { "Play again" } else { "Play" };
         let fraction = duration.filter(|d| !d.is_zero()).map_or(0., |d| self.position().as_secs_f32() / d.as_secs_f32());
-        let open = self.file.url.clone();
+        let (open, download) = (self.file.url.clone(), self.file.url.clone());
         ui::col()
             .id(SharedString::from(format!("audio-{}", self.key)))
             .track_focus(&self.focus)
@@ -102,7 +102,11 @@ impl AudioPlayer {
                                     }),
                             )
                             .child(div().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(crate::chat::format_size(self.file.size))),
-                    ),
+                    )
+                    .child(ui::Button::new(SharedString::from(format!("audio-download-{}", self.key))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Download).tooltip_text("Download").on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        cx.open_url(&download)
+                    })),
             )
             .child(
                 ui::row()
