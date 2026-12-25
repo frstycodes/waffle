@@ -112,7 +112,7 @@ def waffle_notifies(code, test_lines):
     hits = set()
     for sig, start, end in functions(code):
         if WAFFLE_HANDLE.search(sig) and not re.search(r"\bself\b", sig):
-            hits |= {line_of(code, start + m.start()) for m in NOTIFY.finditer(code, start, end)}
+            hits |= {line_of(code, m.start()) for m in NOTIFY.finditer(code, start, end)}
     return sorted(n for n in hits if n not in test_lines)
 
 

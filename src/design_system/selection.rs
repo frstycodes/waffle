@@ -103,6 +103,16 @@ impl DesignSystem {
         });
         vec![
             variant("Slider / Range", "Two handles over the content behind them, as Clip Video trims a strip of frames; the nearer handle follows a press.", ui::col().w_80().h_16().child(range), cx),
+            variant("Color picker / Custom colour", "Any colour: a square of shades, a strip of hues, or the hex typed out. Arrow keys step either one.", ui::col().w_80().child(ui::ColorPicker::new("color").value(self.color).on_value_change({
+                let this = cx.entity().downgrade();
+                move |color, _, cx| {
+                    this.update(cx, |this, cx| {
+                        this.color = color;
+                        cx.notify();
+                    })
+                    .ok();
+                }
+            })), cx),
             variant("Slider / State", "Press anywhere on the track to jump there, drag to follow, arrows step 1%.", ui::col().child(field), cx),
             variant("Slider / Quiet", "A secondary level: thin and neutral until the pointer is on it.", ui::col().w_80().child(quiet), cx),
         ]

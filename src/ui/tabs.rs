@@ -101,7 +101,11 @@ fn strip(id: ElementId, style: Style, items: &[Tab], selected: usize, on_select:
         // The measuring layer comes first: its bounds are the strip's, the options' follow.
         .child(div().absolute().top_0().left_0().size_full().children(indicator))
         .children(options)
-        .on_children_prepainted(move |bounds, _, cx| {
+        .on_children_prepainted(move |mut bounds, _, cx| {
+            // From the strip's own corner, so a page scrolling under the pointer moves nothing.
+            if let Some(corner) = bounds.first().map(|b| b.origin) {
+                bounds.iter_mut().for_each(|b| b.origin -= corner);
+            }
             measured.update(cx, |m, cx| {
                 if m.0 != bounds {
                     m.0 = bounds;
@@ -115,8 +119,7 @@ fn strip(id: ElementId, style: Style, items: &[Tab], selected: usize, on_select:
 fn slide(id: &ElementId, style: Style, measured: &Entity<Measured>, selected: usize, accent: bool, window: &mut Window, cx: &mut App) -> Option<Div> {
     let target = {
         let bounds = &measured.read(cx).0;
-        let (strip, option) = (bounds.first()?, bounds.get(selected + 1)?);
-        option.origin - strip.origin
+        bounds.get(selected + 1)?.origin
     };
     let size = measured.read(cx).0[selected + 1].size;
     let (duration, easing): (Duration, Easing) = match style {

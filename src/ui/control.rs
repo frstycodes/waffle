@@ -12,7 +12,7 @@ use gpui_kit::{
     div, point, prelude::FluentBuilder, px,
 };
 
-use super::{icon::{Hover, IconPlay, icons_follow}, CONTROL_LG, CONTROL_MD, CONTROL_SM, ButtonScope, ButtonSize, ButtonVariant, DUR_HOVER, DUR_PRESS, RADIUS_MD, RADIUS_SM, RADIUS_XS, SQUIRCLE, mix};
+use super::{icon::{Hover, IconPlay, icons_follow}, CONTROL_LG, CONTROL_MD, CONTROL_SM, ButtonScope, ButtonSize, ButtonVariant, DUR_HOVER, DUR_PRESS, MENU_ROW_GAP, MENU_ROW_PAD, RADIUS_MD, RADIUS_SM, RADIUS_XS, SQUIRCLE, mix};
 use super::Icon;
 use crate::{icons::Glyph, motion, palette};
 
@@ -267,7 +267,7 @@ pub fn swatch(id: impl Into<ElementId>, color: Hsla, on: bool, ring: Hsla) -> Co
 pub fn menu_row(id: impl Into<ElementId>, cx: &App) -> Control {
     let hover = palette::hover(cx);
     let look = Look { rest: gpui_kit::transparent_black(), hover, press: hover, ink: palette::text(cx), ink_hover: palette::strong(cx), edge: None };
-    Control::new(id, Kind::Row, look).base_style(|b| b.w_full().h_auto().min_h(px(34.)).px(px(10.)).py(px(6.)).gap(px(10.)).justify_start().text_size(px(14.)).font_weight(FontWeight::NORMAL))
+    Control::new(id, Kind::Row, look).base_style(|b| b.w_full().h_auto().min_h(px(34.)).px(px(MENU_ROW_PAD)).py(px(6.)).gap(px(MENU_ROW_GAP)).justify_start().text_size(px(14.)).font_weight(FontWeight::NORMAL))
 }
 
 // A bare control without glyph or tooltip, for callers that draw their own content (stepper sides).
@@ -354,6 +354,12 @@ impl Control {
     pub fn removable(self, remove: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static, cx: &App) -> Self {
         let id = part(&self.id, "remove");
         self.child(chip_remove(id, palette::muted(cx), palette::strong(cx), REMOVE_GLYPH, remove))
+    }
+
+    // One ink at rest and under the pointer, over the look's own fill.
+    pub fn inked(mut self, ink: Hsla) -> Self {
+        (self.look.ink, self.look.ink_hover) = (ink, ink);
+        self
     }
 
     // A toolbar toggle that's on: its glyph stays bright, with no fill.
@@ -568,11 +574,21 @@ impl RenderOnce for Control {
             })
             .when(caller.background.is_none(), |b| b.bg(fill))
             .when(caller.text.color.is_none(), |b| b.text_color(ink))
-            .when_some(look.edge, |b, (rest, hover)| b.border_1().border_color(mix(rest, hover, t)))
+            // A swatch the colour of the surface behind it still shows where it is.
+            .when_some(look.edge.or_else(|| matches!(self.kind, Kind::Swatch).then(|| (palette::line_strong(cx), palette::line_strong(cx)))), |b, (rest, hover)| b.border_1().border_color(mix(rest, hover, t)))
             .when_some(self.ring, |b, ring| b.shadow(halo(ring, look.rest)))
             .when(!self.disabled, |b| focus_stop(b.cursor_pointer(), if look.rest.a < 1. { Ring::Inside } else { Ring::Outside }))
             .when(self.disabled && !faint_row, |b| b.opacity(0.45));
-        let base = base.child(hit_area(&self.id, &pointer, self.disabled, self.plays, window)).when_some(self.glyph, |b, glyph| b.child(Icon::new(glyph).size(px(icon))));
+        // Busy, it keeps its place in the Tab order but answers nothing, so an action can't be sent twice.
+        let waiting = self.loading.is_some() || self.busy;
+        let base = base.when(waiting, |b| {
+            b.capture_key_down(|e, window, _| {
+                if matches!(e.keystroke.key.as_str(), "enter" | "space") {
+                    window.prevent_default();
+                }
+            })
+        });
+        let base = base.child(hit_area(&self.id, &pointer, self.disabled, waiting, self.plays, window)).when_some(self.glyph, |b, glyph| b.child(Icon::new(glyph).size(px(icon))));
         let bars = super::bars(part(&self.id, "busy"), ink, 12.);
         let base = match (self.loading, self.busy) {
             (Some(label), _) => base.child(bars).child(label),
@@ -610,7 +626,7 @@ impl RenderOnce for Pressable {
         let (pressed, icons) = pointer.read_with(cx, |p, _| (p.pressed, p.icons.clone()));
         let scale = press_scale(&id, pressed, self.to, motion::ease_out(), window, cx);
         let positioned = self.base.style().position.is_some();
-        let base = focus_stop(self.base, Ring::Inside).when(!positioned, |b| b.relative()).when(scale < 1., |b| b.scale(scale)).child(hit_area(&id, &pointer, false, IconPlay::Always, window));
+        let base = focus_stop(self.base, Ring::Inside).when(!positioned, |b| b.relative()).when(scale < 1., |b| b.scale(scale)).child(hit_area(&id, &pointer, false, false, IconPlay::Always, window));
         icons_follow(icons, base).into_any_element()
     }
 }
@@ -636,8 +652,9 @@ impl ParentElement for Pressable {
 }
 
 // The transparent layer that tracks the pointer, so the caller keeps `on_hover` and the mouse handlers
-// on the control itself. Disabled, it swallows the pointer so the control's own click never fires.
-fn hit_area(id: &ElementId, pointer: &gpui_kit::Entity<Pointer>, disabled: bool, plays: IconPlay, window: &mut Window) -> Stateful<Div> {
+// on the control itself. Disabled or waiting, it stops the press, so the control's own click never fires; it doesn't
+// occlude, so the tooltip that says why still shows.
+fn hit_area(id: &ElementId, pointer: &gpui_kit::Entity<Pointer>, disabled: bool, waiting: bool, plays: IconPlay, window: &mut Window) -> Stateful<Div> {
     div()
         .id(part(id, "hit"))
         .absolute()
@@ -649,10 +666,15 @@ fn hit_area(id: &ElementId, pointer: &gpui_kit::Entity<Pointer>, disabled: bool,
             p.icons.set(*hovered && !disabled, plays);
             cx.notify();
         }))
-        .on_mouse_down(MouseButton::Left, hold(pointer, true, window))
-        .on_mouse_up(MouseButton::Left, hold(pointer, false, window))
+        .map(|d| match disabled || waiting {
+            true => d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
+            false => d.on_mouse_down(MouseButton::Left, hold(pointer, true, window)),
+        })
+        // In the capture phase: a button inside the control stops the release from bubbling up to it.
+        .capture_any_mouse_up(hold(pointer, false, window))
         .on_mouse_up_out(MouseButton::Left, hold(pointer, false, window))
-        .when(disabled, |d| d.occlude().cursor_not_allowed())
+        .when(waiting, |d| d.cursor_default())
+        .when(disabled, |d| d.cursor_not_allowed())
 }
 
 // A mouse listener that records whether the control is held down.
@@ -681,18 +703,18 @@ pub fn tab_stop<E: InteractiveElement>(element: E) -> E {
 // Where the ring sits. gpui paints an outer shadow as a whole rectangle under the element, so it reads as a
 // ring only under an opaque fill; an element with no fill of its own takes the ring inside its edge.
 #[derive(Clone, Copy)]
-enum Ring {
+pub(super) enum Ring {
     Outside,
     Inside,
 }
 
-fn focus_stop<E: InteractiveElement>(element: E, ring: Ring) -> E {
+pub(super) fn focus_stop<E: InteractiveElement>(element: E, ring: Ring) -> E {
     element.tab_index(0).focus_visible(move |s| s.shadow(focus_ring(ring))).on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
 // shadcn's `ring-[3px] ring-ring/50`, shown only when focus came from the keyboard. Inside, it is the
 // ring at full strength and 2px, as a 50% band inside reads as a fill.
-fn focus_ring(ring: Ring) -> Vec<BoxShadow> {
+pub(super) fn focus_ring(ring: Ring) -> Vec<BoxShadow> {
     let (color, spread, inset) = match ring {
         Ring::Outside => (super::theme::ring().opacity(0.5), super::FOCUS_RING, false),
         Ring::Inside => (super::theme::ring(), super::FOCUS_RING - super::HAIRLINE, true),

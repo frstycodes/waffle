@@ -2,7 +2,7 @@
 use std::{sync::atomic::{AtomicBool, Ordering}, time::Duration};
 
 use gpui_kit::{
-    AnyElement, App, BoxShadow, Div, ElementId, InteractiveElement, Interactivity, IntoElement, MouseButton, ParentElement, RenderOnce, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window,
+    AnyElement, App, BoxShadow, ClickEvent, Div, ElementId, InteractiveElement, Interactivity, IntoElement, MouseButton, ParentElement, RenderOnce, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window,
     base::{Transition, transition},
     div, prelude::FluentBuilder, px,
 };
@@ -18,6 +18,8 @@ pub fn set_switch_icons(on: bool) {
     SWITCH_ICONS.store(on, Ordering::Relaxed);
 }
 
+type ClickListener = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
 // A setting that applies at once. The knob springs across (300ms on the touch spring) while the track's fill
 // fades to the accent, and while pressed it swells into glass. The caller toggles on `.on_click`.
 // Keywords: switch, toggle switch, on off, setting, boolean, shadcn
@@ -26,17 +28,27 @@ pub struct Switch {
     id: ElementId,
     base: Stateful<Div>,
     checked: bool,
+    // Whether it has its own click. One that only shows its row's state leaves the keyboard to the row.
+    live: bool,
+    disabled: bool,
+    on_click: Option<ClickListener>,
     children: Vec<AnyElement>,
 }
 
 impl Switch {
     pub fn new(id: impl Into<ElementId>) -> Self {
         let id = id.into();
-        Self { base: div().id(id.clone()), id, checked: false, children: Vec::new() }
+        Self { base: div().id(id.clone()), id, checked: false, live: false, disabled: false, on_click: None, children: Vec::new() }
     }
 
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
+        self
+    }
+
+    // Dimmed, and deaf to clicks.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
         self
     }
 }
@@ -44,15 +56,21 @@ impl Switch {
 impl RenderOnce for Switch {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id;
+        if self.disabled {
+            return track(self.base, &id, self.checked, false, window, cx).opacity(0.45).children(self.children).into_any_element();
+        }
+        let base = self.base.when_some(self.on_click, |base, listener| base.on_click(listener));
         let held = window.use_keyed_state(control::part(&id, "held"), cx, |_, _| false);
         let pressed = *held.read(cx);
         let (down, up, up_out) = (hold(&held, true, window), hold(&held, false, window), hold(&held, false, window));
-        control::tab_stop(track(self.base, &id, self.checked, pressed, window, cx))
+        track(base, &id, self.checked, pressed, window, cx)
+            .when(self.live, control::tab_stop)
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, down)
             .on_mouse_up(MouseButton::Left, up)
             .on_mouse_up_out(MouseButton::Left, up_out)
             .children(self.children)
+            .into_any_element()
     }
 }
 
@@ -68,7 +86,13 @@ impl InteractiveElement for Switch {
     }
 }
 
-impl StatefulInteractiveElement for Switch {}
+impl StatefulInteractiveElement for Switch {
+    fn on_click(mut self, listener: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.live = true;
+        self.on_click = Some(Box::new(listener));
+        self
+    }
+}
 
 impl ParentElement for Switch {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
@@ -79,8 +103,10 @@ impl ParentElement for Switch {
 // A mouse listener that records whether the switch is held down.
 pub(super) fn hold<E: 'static>(held: &gpui_kit::Entity<bool>, value: bool, window: &Window) -> impl Fn(&E, &mut Window, &mut App) + 'static {
     window.listener_for(held, move |h: &mut bool, _: &E, _, cx| {
-        *h = value;
-        cx.notify();
+        if *h != value {
+            *h = value;
+            cx.notify();
+        }
     })
 }
 

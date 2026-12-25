@@ -124,7 +124,7 @@ pub fn media_track(fraction: f32, knob: f32, vertical: bool) -> Div {
 // arrows step 1% (shift 10%) once it has focus. `on_change` gets the new value; the caller stores it.
 pub(super) fn slider_live(id: impl Into<ElementId>, value: f32, quiet: bool, on_change: impl Fn(f32, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) -> Stateful<Div> {
     let id: ElementId = id.into();
-    let state = window.use_keyed_state(part(&id, "slider"), cx, |_, cx| SliderState { focus: cx.focus_handle(), hovered: false, held: false, keyed: false, bounds: None });
+    let state = window.use_keyed_state(part(&id, "slider"), cx, |_, cx| SliderState { focus: cx.focus_handle().tab_stop(true), hovered: false, held: false, keyed: false, bounds: None });
     let (focus, hovered, held, keyed) = {
         let s = state.read(cx);
         (s.focus.clone(), s.hovered, s.held, s.keyed)
@@ -132,7 +132,7 @@ pub(super) fn slider_live(id: impl Into<ElementId>, value: f32, quiet: bool, on_
     let press_curve = || Transition::new(DUR_PRESS).easing(motion::ease_out());
     let hover = transition(part(&id, "thumb-hover"), if hovered { 1. } else { 0. }, press_curve(), window, cx);
     let press = transition(part(&id, "thumb-press"), if held { 1. } else { 0. }, press_curve(), window, cx);
-    let ring = (keyed && focus.is_focused(window)).then(|| palette::accent_ink(cx));
+    let ring = ((keyed || window.last_input_was_keyboard()) && focus.is_focused(window)).then(|| palette::accent_ink(cx));
     let value = value.clamp(0., 1.);
     let on_change = std::rc::Rc::new(on_change);
     let drag_id = id.clone();

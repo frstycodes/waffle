@@ -126,12 +126,13 @@ pub struct Button {
     bordered: bool,
     quiet: bool,
     loading: Option<SharedString>,
+    autofocus: bool,
 }
 
 impl Button {
     pub fn new(id: impl Into<ElementId>) -> Self {
         let id = id.into();
-        Self { base: div().id(id.clone()), id, children: Vec::new(), variant: ButtonVariant::default(), size: ButtonSize::default(), scope: ButtonScope::default(), disabled: false, toggled: false, busy: false, danger: false, highlighted: false, glyph: None, tooltip: None, off: false, succeeded: false, round: false, bordered: false, quiet: false, loading: None }
+        Self { base: div().id(id.clone()), id, children: Vec::new(), variant: ButtonVariant::default(), size: ButtonSize::default(), scope: ButtonScope::default(), disabled: false, toggled: false, busy: false, danger: false, highlighted: false, glyph: None, tooltip: None, off: false, succeeded: false, round: false, bordered: false, quiet: false, loading: None, autofocus: false }
     }
 
     // The one close button: a ghost X at the top right of whatever it closes (dialog, panel, popover, settings).
@@ -234,12 +235,32 @@ impl Button {
         self.disabled = disabled;
         self
     }
+
+    // Has the keyboard as its surface opens: a destructive confirm's Cancel, so Enter backs out.
+    pub fn autofocus(mut self, on: bool) -> Self {
+        self.autofocus = on;
+        self
+    }
 }
 
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let control = control::button_control(self.id, self.base, self.variant, self.scope, self.size, self.disabled, self.glyph, self.tooltip, cx)
-            .toggled(self.toggled && self.variant != ButtonVariant::Toolbar, cx)
+        let base = match self.autofocus && !self.disabled {
+            true => {
+                let focus = window.use_keyed_state(control::part(&self.id, "autofocus"), cx, |window, cx| {
+                    let focus = cx.focus_handle().tab_stop(true);
+                    window.focus(&focus, cx);
+                    focus
+                });
+                self.base.track_focus(focus.read(cx))
+            }
+            false => self.base,
+        };
+        // Over a picture the page's selected fill can't be told from the art: the scrim stays and the glyph turns honey.
+        let on_media = matches!(self.scope, ButtonScope::Media);
+        let control = control::button_control(self.id, base, self.variant, self.scope, self.size, self.disabled, self.glyph, self.tooltip, cx)
+            .toggled(self.toggled && self.variant != ButtonVariant::Toolbar && !on_media, cx)
+            .when(self.toggled && on_media, |c| c.inked(palette::accent()))
             .lit(self.toggled && self.variant == ButtonVariant::Toolbar, cx)
             .highlighted(self.highlighted)
             .off(self.off, cx)

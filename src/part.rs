@@ -46,7 +46,7 @@ pub struct Parts {
     winter: Option<Entity<crate::winter::Winter>>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum Column {
     Nav,
     // The server rail, inside the Nav column: its own cached view, so scrolling the channel list beside it

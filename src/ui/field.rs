@@ -7,12 +7,13 @@ use gpui_kit::{
     AnyElement, App, Div, ElementId, Entity, FocusHandle, Focusable, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
     base::{Transition, transition},
     component::{ActiveTheme, input::{Input, InputState}},
-    div, point, prelude::FluentBuilder, px, radians,
+    div, prelude::FluentBuilder, px, radians,
 };
 
 use super::{
     DUR_POP, RADIUS_LG, RADIUS_MD, Squircle,
     control::{Control, hover_fade, icon_control, part},
+    drop_layer::{DropBody, DropLayer},
     mix,
 };
 use super::Icon;
@@ -201,8 +202,8 @@ impl RenderOnce for TextField {
         // press, so a press on a list the field drives (search results) still lands before the list hides, and
         // only when the press began outside too, so a selection dragged past the field's edge keeps it.
         let pressed_out = window.use_keyed_state(part(&self.id, "pressed-out"), cx, |_, _| false);
-        let (down, up, focus) = (pressed_out.clone(), pressed_out, self.focus.clone());
-        let take_focus = self.focus.clone();
+        let (down, up, inside, focus) = (pressed_out.clone(), pressed_out.clone(), pressed_out, self.focus.clone());
+        let take_focus = (!self.disabled).then(|| self.focus.clone());
         field_frame(cx)
             .when(focused, |d| {
                 d.on_mouse_down_out(move |_, _, cx| down.update(cx, |pressed, _| *pressed = true)).on_mouse_up_out(gpui_kit::MouseButton::Left, move |_, window, cx| {
@@ -214,7 +215,12 @@ impl RenderOnce for TextField {
             .id(self.id)
             .w_full()
             .cursor_text()
-            .on_mouse_down(gpui_kit::MouseButton::Left, move |_, window, cx| window.focus(&take_focus, cx))
+            .on_mouse_down(gpui_kit::MouseButton::Left, move |_, window, cx| {
+                inside.update(cx, |pressed, _| *pressed = false);
+                if let Some(focus) = &take_focus {
+                    window.focus(focus, cx);
+                }
+            })
             .border_color(edge)
             .when(self.disabled, |d| d.bg(palette::selected(cx)).text_color(palette::faint(cx)))
             .when(self.search, |d| d.bg(if self.sidebar { crate::material::card(cx) } else { search_fill(cx) }))
@@ -338,7 +344,8 @@ pub fn select_options(
                 .into_any_element()
         })
         .collect();
-    menu_dropdown(id, top, Align::Start, rows, on_dismiss, cx)
+    let start = options.iter().position(|(value, _)| value == chosen).unwrap_or(0);
+    rows_dropdown(id, top, Align::Start, rows, start, on_dismiss)
 }
 
 // Options any number of which can be on, each with its checkbox; choosing one toggles it and leaves the
@@ -375,46 +382,27 @@ pub enum Align {
 
 // A menu surface of `rows` rising from under its trigger, which sits `top` px tall above it in the same
 // relative parent; `align` picks the trigger edge it lines up with.
-pub fn menu_dropdown(id: impl Into<SharedString>, top: f32, align: Align, rows: Vec<AnyElement>, on_dismiss: impl Fn(&mut Window, &mut App) + 'static, cx: &App) -> AnyElement {
-    let id: SharedString = id.into();
-    let menu = super::surface(cx).id(id.clone()).squircle(RADIUS_LG).max_h(px(280.)).overflow_y_scroll().gap(px(1.)).occlude().children(rows);
-    dropdown_at(id, menu, top, align, on_dismiss)
+pub fn menu_dropdown(id: impl Into<SharedString>, top: f32, align: Align, rows: Vec<AnyElement>, on_dismiss: impl Fn(&mut Window, &mut App) + 'static, _: &App) -> AnyElement {
+    rows_dropdown(id, top, align, rows, 0, on_dismiss)
+}
+
+// `menu_dropdown` scrolled to row `start`, where the arrow keys begin: a select's chosen option.
+pub(super) fn rows_dropdown(id: impl Into<SharedString>, top: f32, align: Align, rows: Vec<AnyElement>, start: usize, on_dismiss: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    drop_layer(id, DropBody::Rows { rows, start }, top, align, on_dismiss)
 }
 
 // A floating panel under its trigger (`top` is the trigger's height), dismissed by a press anywhere else:
 // a select's list, or a picker with its own search. `panel` brings its own id and `occlude`.
 pub fn dropdown(id: impl Into<SharedString>, panel: impl IntoElement, top: f32, on_dismiss: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
-    dropdown_at(id, panel, top, Align::Start, on_dismiss)
+    drop_layer(id, DropBody::Panel(panel.into_any_element()), top, Align::Start, on_dismiss)
 }
 
-// `dropdown`, lined up with either edge of its trigger. Deferred, so it paints above whatever sits below
-// the trigger.
-pub fn dropdown_at(id: impl Into<SharedString>, panel: impl IntoElement, top: f32, align: Align, on_dismiss: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
-    let id: SharedString = id.into();
-    // Rises from the trigger: 0.95 scale about its top edge, with the fade.
-    // The trigger is outside the list's box, so a press on it would read as outside too and close the list
-    // just before the trigger's own toggle reopened it: the list's last bounds place the trigger above it.
-    let bounds = std::rc::Rc::new(std::cell::Cell::new(None::<gpui_kit::Bounds<gpui_kit::Pixels>>));
-    let record = bounds.clone();
-    let list = div()
-        .absolute()
-        .top(px(top + 4.))
-        .min_w(px(200.))
-        .map(|d| match align {
-            Align::Start => d.left_0().right_0(),
-            Align::End => d.right_0(),
-        })
-        .child(gpui_kit::canvas(move |b, _, _| record.set(Some(b)), |_, _, _, _| {}).absolute().size_full())
-        .child(panel)
-        .on_mouse_down_out(move |event, window, cx| {
-            let on_trigger = bounds.get().is_some_and(|b| gpui_kit::Bounds::new(point(b.left(), b.top() - px(top + 4.)), gpui_kit::size(b.size.width, px(top))).contains(&event.position));
-            if !on_trigger {
-                on_dismiss(window, cx);
-            }
-        });
-    let origin = gpui_kit::point(gpui_kit::relative(if align == Align::End { 1. } else { 0.5 }), gpui_kit::relative(0.));
-    gpui_kit::deferred(super::rise(list.transform_origin(origin), SharedString::from(format!("{id}-in")), std::time::Duration::ZERO)).with_priority(2).into_any_element()
+fn drop_layer(id: impl Into<SharedString>, body: DropBody, trigger: f32, align: Align, on_dismiss: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    DropLayer { id: ElementId::Name(id.into()), body, trigger, align, min_width: Some(DROP_WIDTH), on_dismiss: std::rc::Rc::new(on_dismiss) }.into_any_element()
 }
+
+// The least a dropdown is wide, under a trigger narrower than that.
+const DROP_WIDTH: f32 = 200.;
 
 // shadcn's names for the above.
 

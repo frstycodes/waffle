@@ -1,5 +1,9 @@
 // Toasts: one line rising over the bottom of the window, and the kind that carries one way back (Rejoin).
-use std::{rc::Rc, time::Duration};
+use std::{
+    rc::Rc,
+    sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
+};
 
 use gpui_kit::{AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, div, prelude::*, px};
 
@@ -7,12 +11,12 @@ use crate::{Waffle, icons::Glyph, palette, ui};
 
 impl Waffle {
     pub(crate) fn show_toast(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.show(Toast { text: text.into(), tone: ToastTone::Plain }, cx);
+        self.show(Toast::plain(text), cx);
     }
 
     // Something the user asked for didn't happen: the warning glyph in the danger ink leads it.
     pub(crate) fn show_failure(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.show(Toast { text: text.into(), tone: ToastTone::Failed }, cx);
+        self.show(Toast { tone: ToastTone::Failed, ..Toast::plain(text) }, cx);
     }
 
     fn show(&mut self, toast: Toast, cx: &mut Context<Self>) {
@@ -49,7 +53,7 @@ impl Waffle {
     }
 
     pub(crate) fn render_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let Toast { text, tone } = self.toast.clone()?;
+        let Toast { text, tone, .. } = self.toast.clone()?;
         let id = SharedString::from(format!("toast-{text}"));
         let toast = match &self.toast_action {
             Some(action) => {
@@ -82,11 +86,14 @@ impl Waffle {
 pub(crate) struct Toast {
     text: SharedString,
     tone: ToastTone,
+    // Tells one toast from the next with the same words, so each stays its full time.
+    serial: u64,
 }
 
 impl Toast {
     pub(crate) fn plain(text: impl Into<SharedString>) -> Self {
-        Self { text: text.into(), tone: ToastTone::Plain }
+        static SHOWN: AtomicU64 = AtomicU64::new(0);
+        Self { text: text.into(), tone: ToastTone::Plain, serial: SHOWN.fetch_add(1, Ordering::Relaxed) }
     }
 }
 

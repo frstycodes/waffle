@@ -3,11 +3,14 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    AnyElement, App, AppContext, Bounds, ElementId, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Pixels, Render, RenderOnce,
+    AnyElement, App, AppContext, Bounds, ElementId, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Pixels, Render, RenderOnce,
     StatefulInteractiveElement, Styled, Window, canvas, div, prelude::FluentBuilder, px, relative,
 };
 
-use super::{RADIUS_SM, control::part};
+use super::{
+    RADIUS_SM,
+    control::{Ring, focus_stop, part},
+};
 use crate::palette;
 
 type OnValueChange = Rc<dyn Fn((f32, f32), &mut Window, &mut App) + 'static>;
@@ -62,6 +65,7 @@ enum End {
 struct RangeState {
     bounds: Option<Bounds<Pixels>>,
     held: End,
+    focus: FocusHandle,
 }
 
 #[derive(Clone)]
@@ -77,7 +81,7 @@ impl Render for Nothing {
 
 impl RenderOnce for SliderRange {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state = window.use_keyed_state(part(&self.id, "range"), cx, |_, _| RangeState { bounds: None, held: End::Start });
+        let state = window.use_keyed_state(part(&self.id, "range"), cx, |_, cx| RangeState { bounds: None, held: End::Start, focus: cx.focus_handle().tab_stop(true) });
         let (start, end) = (self.value.0.clamp(0., 1.), self.value.1.clamp(0., 1.));
         let gap = self.min_gap;
         let change = self.on_value_change.unwrap_or_else(|| Rc::new(|_, _, _| {}));
@@ -108,8 +112,9 @@ impl RenderOnce for SliderRange {
                 .child(div().w(px(2.)).h(px(14.)).rounded_full().bg(palette::on_accent()))
         };
         let drag_id = self.id.clone();
-        div()
-            .id(self.id.clone())
+        let focus = state.read(cx).focus.clone();
+        focus_stop(div().id(self.id.clone()), Ring::Inside)
+            .track_focus(&focus)
             .relative()
             .w_full()
             .h_full()
@@ -134,6 +139,7 @@ impl RenderOnce for SliderRange {
             .on_mouse_down(MouseButton::Left, {
                 let (state, set) = (state.clone(), set.clone());
                 move |e: &MouseDownEvent, window, cx| {
+                    window.focus(&focus, cx);
                     let Some(bounds) = state.read(cx).bounds else {
                         return;
                     };

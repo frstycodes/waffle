@@ -1,6 +1,6 @@
 // Waffle's own icons: solid pieces on a 24 grid, 1.5 apart, and the hover motion of each piece.
 // Every icon is { id, name, group, says, body, cut?, top?, hole?, wrap?, on?, a }. `body` is drawn, `cut` is taken out of it,
-// `badge` names a corner mark, `top` sits over it (`hole` is taken out of that), `on` lists its other states, `wrap` names one part that carries all three. `a` moves parts by name.
+// `badge` names its corner marks, `top` sits over it (`hole` is taken out of that), `on` lists its other states, `wrap` names one part that carries all three. `a` moves parts by name.
 const n = v => +v.toFixed(3);
 // A corner that eases into its edges (longer than a circular arc, same depth), shared by rects and polygons.
 const reach = 1.35, pull = r => p => Math.max(0, (2.343 * r - p) / 3);
@@ -39,13 +39,18 @@ const SHOULDERS = "M1.9 19.3c0-3.4 2.8-5.6 6.7-5.6s6.7 2.2 6.7 5.6c0 1.4-.9 2.3-
 const RIBBON = poly([6.1, 3.1, 2.2], [17.9, 3.1, 2.2], [17.9, 20.500, 1], [12, 16.300, 1], [6.1, 20.500, 1]);
 const FLAP = "M2 10.900H22v3.900c0 4-2 6-6 6H8c-4 0-6-2-6-6Z";
 const LOCK = "M16 16.500V14.600a2.200 2.200 0 0 1 4.400 0V16.500", GEAR = () => T("translate(18.300 18) scale(.4) translate(-12 -12)", P(gear + hole(12, 12, 3.4), 'fill-rule="evenodd"'));
+const ALERT = poly([18.2, 13.200, 1.900], [23.500, 22.600, 2.100], [12.900, 22.600, 2.100]), BUBBLE = sq(13.2, 14.200, 9.800, 7.200, 2.700) + poly([13.6, 18.500, .4], [18.2, 20.800, .4], [13.9, 23.400, 1.200]), VEIL = "M12.600 18.600C14 16.200 15.900 15 18.100 15s4.100 1.200 5.500 3.600C22.200 21 20.300 22.200 18.100 22.200S14 21 12.600 18.600Z", FILM = sq(11.8, 15.2, 7.200, 7.200, 2.200) + poly([19.900, 18.2, .5], [23, 16.300, 1], [23, 21.300, 1], [19.900, 19.400, .5]);
 // Corner marks, hidden until a state scales them in. `cut` keeps the family's gap round them.
 const BADGE = {
   lock: { cut: G("lock", Q(13.8, 15.8, 8.8, 6.800, 2.2), L(sq(13.8, 15.8, 8.8, 6.800, 2.2), 3), L(LOCK, 4.7)), get top() { return G("lock", Q(13.8, 15.8, 8.8, 6.800, 2.2), L(LOCK, 1.7)); } },
   mark: { cut: G("mark", L("M18.500 14.700V22.300M14.700 18.500H22.300", 5.4)), top: G("mark", L("M18.500 14.700V22.300M14.700 18.500H22.300")) },
   gear: { cut: G("gear", C(18.3, 18, 5.700)), get top() { return G("gear", GEAR()); } },
+  alert: { cut: G("alert", L(ALERT, 3), P(ALERT)), get top() { return G("alert", P(ALERT + sq(17.45, 16.7, 1.500, 2.700, .7) + hole(18.2, 20.800, .85), 'fill-rule="evenodd"')); } },
+  veil: { cut: G("veil", L(VEIL, 3), P(VEIL)), get top() { return G("veil", P(VEIL + hole(18.1, 18.600, 1.500), 'fill-rule="evenodd"') + L("M14.300 23.200 21.900 14", 1.500)); } },
+  bubble: { cut: G("bubble", L(BUBBLE, 3), P(BUBBLE)), top: G("bubble", P(BUBBLE)) },
+  film: { cut: G("film", L(FILM, 3), P(FILM)), top: G("film", P(FILM)) },
 };
-const HIDDEN = { lock: "s0", mark: "s0", gear: "s0" }, CORNER = { lock: [18.2, 19], mark: [18.5, 18.5], gear: [18.3, 18] };
+const HIDDEN = { lock: "s0", mark: "s0", gear: "s0", alert: "s0", veil: "s0", bubble: "s0", film: "s0" }, CORNER = { lock: [18.2, 19], mark: [18.5, 18.5], gear: [18.3, 18], alert: [18.2, 19], veil: [18.1, 18.6], bubble: [18.2, 18.5], film: [17.5, 18.8] };
 const ZED = "M16 3H21.500L16 9.200H21.500";
 const RING = "M14.6 2.7C18.2 3.2 20.8 5.8 21.3 9.4";
 const TIP = "M17.600 6 20.400 8.600M20.400 3.400V8.600H15.200";
@@ -66,29 +71,31 @@ const hole = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${r * 2} 0a${r} ${r} 0
 // k(skew X) j(skew Y) o(pacity) d(ash offset) ~curve to the next".
 const ICONS = [
   // Channels
-  { id: "hashtag", name: "Text channel", group: "Channels", badge: "lock", says: "The bars slide through each other and click back",
+  { id: "hashtag", name: "Text channel", group: "Channels", badge: ["lock", "alert", "bubble", "veil"], says: "The bars slide through each other and click back",
     body: G("a", L("M4.4 8.700H20.6")) + G("b", L("M3.400 15.300H19.600")) + G("c", L("M9.900 3.500 7.700 20.500")) + G("d", L("M16.300 3.500 14.100 20.500")),
    
-    on: { name: "Private channel", says: "A lock grows in and the bars make room for it", to: { lock: "s1" } },
+    on: [{ name: "Private channel", says: "A lock grows in and the bars make room for it", to: { lock: "s1" } }, { name: "Age-restricted channel", says: "A warning grows into the corner", to: { alert: "s1" } },
+      { name: "Channel with threads", says: "A bubble grows into the corner", to: { bubble: "s1" } }, { name: "Spoiler channel", says: "An eye crossed out grows into the corner", to: { veil: "s1" } }],
     a: { a: { d: 460, k: ["0", "38 x2.4", "72 x-.5", "100"] }, b: { d: 460, k: ["0", "38 x-2.4", "72 x.5", "100"] }, c: { d: 460, w: 50, k: ["0", "38 x-.23 y1.8", "72 x.06 y-.4", "100"] }, d: { d: 460, w: 50, k: ["0", "38 x.23 y-1.8", "72 x-.06 y.4", "100"] } } },
-  { id: "voice", name: "Voice channel", group: "Channels", badge: "lock", says: "The cone thumps and pushes its waves out",
+  { id: "voice", name: "Voice channel", group: "Channels", badge: ["lock", "alert", "film", "veil"], says: "The cone thumps and pushes its waves out",
     body: G("cone", P(poly([2.2, 8.7, 1.8], [6.4, 8.7, 1.2], [12.2, 3.6, 2], [12.2, 20.4, 2], [6.4, 15.3, 1.2], [2.2, 15.3, 1.8]))) + G("w1", V("M15.5 8.9C17.06 10.6 17.06 13.4 15.5 15.1", "M15.8 9.2C17.6 11 19.6 13 21.4 14.8")) + G("w2", V("M18.7 5.7C21.98 9 21.98 15 18.7 18.3", "M21.4 9.2C19.6 11 17.6 13 15.8 14.8")),
     on: [{ name: "Muted", says: "The two waves straighten into a cross", a: { cone: { d: 440, o: [2, 12], k: ["0", "36 sx.9", "70 sx1.04", "100"] }, w1: { d: 440, o: [18.6, 12], k: ["0", "36 r-14", "70 r5", "100"] }, w2: { d: 440, o: [18.6, 12], k: ["0", "36 r14", "70 r-5", "100"] } } },
-      { name: "Private voice", says: "A lock grows into the corner", to: { lock: "s1" } }],
+      { name: "Private voice", says: "A lock grows into the corner", to: { lock: "s1" } }, { name: "Age-restricted voice", says: "A warning grows into the corner", to: { alert: "s1" } },
+      { name: "Voice with video", says: "A camera grows into the corner", to: { film: "s1" } }, { name: "Spoiler channel", says: "An eye crossed out grows into the corner", to: { veil: "s1" } }],
     a: { cone: { d: 520, o: [2, 12], k: ["0", "22 sx.88 sy1.05", "44 sx1.06", "66 sx.96 sy1.02", "100"] }, w1: { d: 440, w: 40, o: [12, 12], k: ["0", "28 x-1.100 s.86", "62 x.8 s1.08", "100"] }, w2: { d: 440, w: 110, o: [12, 12], k: ["0", "28 x-1.600 s.84", "62 x1.100 s1.08", "100"] } } },
   { id: "thread", name: "Thread", group: "Channels", badge: "mark", says: "The thread runs slack, then winds back tight",
     body: Q(4.6, 2.2, 14.8, 4.3, 1.9) + Q(4.6, 17.5, 14.8, 4.3, 1.9) + G("a", D("M7.600 9.800 16.400 8.400", 2)) + G("b", D("M7.600 12.900 16.400 11.500", 2)) + G("c", D("M7.600 16 16.400 14.600C19.300 14.100 21.300 13.200 21.300 11", 2)),
     on: [{ name: "New thread", says: "A plus grows into the corner", to: { mark: "s1" } }],
     a: { a: { d: 480, w: 120, k: ["0", "44 d.55", "100 d0"] }, b: { d: 480, w: 60, k: ["0", "44 d.62", "100 d0"] }, c: { d: 480, k: ["0", "44 d.7", "100 d0"] } } },
-  { id: "forum", name: "Forum", group: "Channels", badge: "lock", says: "One bubble speaks up, the other answers",
+  { id: "forum", name: "Forum", group: "Channels", badge: ["lock", "alert", "veil"], says: "One bubble speaks up, the other answers",
     body: G("a", P(sq(1.8, 2.6, 14.4, 11.4, 4.2)), P(poly([2.6, 10, .4], [10.6, 12.6, .4], [3, 18.400, 2.700]))),
     cut: G("b", L(sq(9, 9.700, 13.200, 9.900, 3.900), 3), P(sq(9, 9.7, 13.2, 9.9, 3.9)), L(poly([21.4, 15.5, .4], [13.6, 18.6, .4], [21, 23.500, 2.700]), 3)),
     top: G("b", P(sq(9, 9.7, 13.2, 9.9, 3.9)), P(poly([21.4, 15.5, .4], [13.6, 18.6, .4], [21, 23.500, 2.700]))),
-    on: [{ name: "Private forum", says: "A lock grows into the corner", to: { lock: "s1" } }],
+    on: [{ name: "Private forum", says: "A lock grows into the corner", to: { lock: "s1" } }, { name: "Age-restricted forum", says: "A warning grows into the corner", to: { alert: "s1" } }, { name: "Spoiler channel", says: "An eye crossed out grows into the corner", to: { veil: "s1" } }],
     a: { a: { d: 380, o: [3.8, 17], k: ["0", "35 s1.09 r-4", "70 s.98", "100"] }, b: { d: 400, w: 170, o: [20.2, 22], k: ["0", "35 s1.12 r5", "70 s.98", "100"] } } },
-  { id: "announce", name: "Announcements", group: "Channels", badge: "lock", says: "It rears back and shouts",
+  { id: "announce", name: "Announcements", group: "Channels", badge: ["lock", "alert", "veil"], says: "It rears back and shouts",
     body: G("horn", P(poly([9.2, 6.9, .8], [18.4, 2.8, 2.2], [18.4, 18.4, 2.2], [9.2, 14.3, .8])), P(poly([2.2, 6.9, 3], [7.7, 6.9, .7], [7.7, 14.3, .7], [2.2, 14.3, 3])), P(poly([4.6, 15.8, .8], [8.3, 15.8, .8], [9.7, 21.4, 1.5], [6.2, 21.4, 1.5]))) + G("shout", L("M21.500 8.300a4.200 4.200 0 0 1 0 4.600")),
-    on: [{ name: "Private news", says: "A lock grows into the corner", to: { lock: "s1" } }],
+    on: [{ name: "Private news", says: "A lock grows into the corner", to: { lock: "s1" } }, { name: "Age-restricted news", says: "A warning grows into the corner", to: { alert: "s1" } }, { name: "Spoiler channel", says: "An eye crossed out grows into the corner", to: { veil: "s1" } }],
     a: { horn: { d: 540, o: [6, 14], k: ["0", "28 r10 x-1 ~o", "50 r-9 x.8", "66 r-6", "80 r-8", "100"] }, shout: { d: 500, w: 120, o: [14, 10.6], k: ["0", "24 o.35 s.8", "50 o1 s1.18", "74 s.97", "100"] } } },
   { id: "stage", name: "Stage", group: "Channels", badge: "lock", says: "The curtains part and the speaker steps up",
     body: Q(2, 2.4, 20, 3.9, 1.8) + G("l", P("M2.400 7.800H9.900C9.900 13 8.300 16.700 5.100 19.300 3.900 20.200 2.400 19.400 2.400 18Z")) + G("r", P("M21.600 7.800H14.100C14.100 13 15.700 16.700 18.900 19.300 20.100 20.200 21.600 19.400 21.600 18Z")) + G("p", C(12, 16, 1.9), P("M8.300 21.700c.3-1.500 1.800-2.500 3.700-2.500s3.400 1 3.700 2.500Z")),
@@ -263,9 +270,9 @@ const ICONS = [
     on: [{ name: "Open folder", says: "The flap falls forward and shows the back", o: { flap: [2, 20.8] }, to: { flap: "sx.87 sy.76 k-24" } },
       { name: "New folder", says: "A plus grows into the corner", to: { mark: "s1" } }],
     a: { flap: { d: 520, o: [2, 20.8], k: ["0", "40 sx.95 sy.87 k-11", "70 sx1.005 sy1.03 k1.5", "100"] } } },
-  { id: "image", name: "Image", group: "App", badge: "lock", says: "Tilts like a photo in the hand, and the view shifts with it", wrap: "photo",
+  { id: "image", name: "Image", group: "App", badge: ["lock", "alert", "veil"], says: "Tilts like a photo in the hand, and the view shifts with it", wrap: "photo",
     body: Q(1.8, 2.8, 20.4, 18.4, 5.400), cut: G("sun", C(8, 8.9, 2.1)) + G("hills", L("M-4.200 22.650 6.600 13.900c.8-.6 1.800-.6 2.500.1l2.200 2.100 4.700-4.800c.8-.8 2-.8 2.800 0L28.600 20.600", 1.7)),
-    on: [{ name: "Private media", says: "A lock grows into the corner", to: { lock: "s1" } }],
+    on: [{ name: "Private media", says: "A lock grows into the corner", to: { lock: "s1" } }, { name: "Age-restricted media", says: "A warning grows into the corner", to: { alert: "s1" } }, { name: "Spoiler channel", says: "An eye crossed out grows into the corner", to: { veil: "s1" } }],
     a: { photo: { d: 620, o: [12, 12], k: ["0", "34 r-7", "70 r3", "100"] }, sun: { d: 620, k: ["0", "34 x2.200 y-.5", "70 x-.8 y.2", "100"] }, hills: { d: 620, k: ["0", "34 x-1.800 y.5", "70 x.7 y-.2", "100"] } } },
   { id: "refresh", name: "Try again", group: "App", says: "Winds back, then whips all the way round",
     body: G("r", G("ring", L("M20.200 12a8.200 8.200 0 1 1-2.600-6"), G("h1", L(TIP)), G("h2", T("rotate(133 12 12) translate(24 0) scale(-1 1)", L(TIP))))),
@@ -468,11 +475,11 @@ const STILL = "attach close done chevron arrow toedge open collapse menu filter 
 for (const icon of ICONS) if (STILL.includes(icon.id)) { icon.says = "Holds still"; icon.a = {}; for (const state of icon.on || []) delete state.a; }
 
 const GLYPHS = {
-  hashtag: "Hashtag HashtagLock:1 TextLocked:1", voice: "VolumeHigh VolumeOff:1 VoiceLocked:2", thread: "Thread ThreadNew:1", forum: "Forum ForumLocked:1", announce: "Megaphone AnnouncementLocked:1", stage: "Stage StageLocked:1", event: "Calendar CalendarAdd:1 CalendarX:2", rules: "BookOpen",
+  hashtag: "Hashtag HashtagLock:1 TextLocked:1 TextAlert:2 TextThreads:3 TextSpoiler:4", voice: "VolumeHigh VolumeOff:1 VoiceLocked:2 VoiceAlert:3 VoiceVideo:4 VoiceSpoiler:5", thread: "Thread ThreadNew:1", forum: "Forum ForumLocked:1 ForumAlert:2 ForumSpoiler:3", announce: "Megaphone AnnouncementLocked:1 AnnouncementAlert:2 AnnouncementSpoiler:3", stage: "Stage StageLocked:1", event: "Calendar CalendarAdd:1 CalendarX:2", rules: "BookOpen",
   mic: "Mic MicOff:1 MicFill MicOffFill:1", headphones: "Headphones HeadphonesOff:1", camera: "Video VideoOff:1 VideoFill VideoOffFill:1", screen: "ShareScreen ShareScreenFill ScreenOff:1 Screen:2 StreamSettings:3", activity: "Game", soundboard: "Soundboard SoundboardOff:1", call: "Phone CallEnd:1 PhoneDisconnect:1", live: "Stream StreamBold", play: "Play Pause:1", fullscreen: "Fullscreen FullscreenExit:1", repeat: "Repeat", record: "Record Stop:1", sound: "Soundwave", music: "Music", tv: "Tv",
   reply: "Reply", forward: "Forward", edit: "Pen", delete: "Trash", pin: "Pin PinSlash:1", copy: "Copy CopySimple", link: "Link", emoji: "Emoji EmojiAdd:1 SmileyXEyes:2", gif: "Gif", sticker: "Sticker", attach: "Plus Minus:2 MinusBold:2", send: "PaperPlane PaperPlaneBold", search: "Search", bookmark: "Bookmark", poll: "Poll",
   friends: "Users", addfriend: "GroupPlus UserMinus:2", profile: "User", moderation: "Shield", owner: "Crown", wave: "HandWaving Hand Wave", flag: "Flag", gavel: "Gavel", usersettings: "UserGear", account: "UserCircle", idcard: "Id", tag: "Tag", gem: "Gem", trophy: "Trophy",
-  settings: "Settings", inbox: "Inbox", bell: "Bell BellSlash:1 BellRinging:2 BellZ:3", dm: "ChatRound", download: "Download Upload:2", eye: "Eye EyeSlash:1 EyeBold", favourite: "Star", heart: "Heart", idle: "Moon", folder: "Folder FolderPlus:2", image: "Image Gallery MediaLocked:1", refresh: "Retry TryAgain ArrowCounterClockwise:1", more: "More MoreVertical:1", done: "Checkmark Checks:1", chevron: "ChevronRight ChevronDown:1 ChevronUp:2 ChevronUpBold:2 ChevronLeft:3", close: "X", leave: "DoorExit DoorOpen SignIn:1", clock: "Clock Recent", streak: "Fire", discover: "Compass",
+  settings: "Settings", inbox: "Inbox", bell: "Bell BellSlash:1 BellRinging:2 BellZ:3", dm: "ChatRound", download: "Download Upload:2", eye: "Eye EyeSlash:1 EyeBold", favourite: "Star", heart: "Heart", idle: "Moon", folder: "Folder FolderPlus:2", image: "Image Gallery MediaLocked:1 MediaAlert:2 MediaSpoiler:3", refresh: "Retry TryAgain ArrowCounterClockwise:1", more: "More MoreVertical:1", done: "Checkmark Checks:1", chevron: "ChevronRight ChevronDown:1 ChevronUp:2 ChevronUpBold:2 ChevronLeft:3", close: "X", leave: "DoorExit DoorOpen SignIn:1", clock: "Clock Recent", streak: "Fire", discover: "Compass",
   menu: "Hamburger", filter: "Filter SortDesc:1", view: "Rows:1", grip: "Grip", apps: "Apps", arrow: "ArrowRight ArrowLeft:1 ArrowUp:2 ArrowDown:3", toedge: "MoveTo ArrowLineUp:1 ArrowLineDown:2", open: "Open", collapse: "Collapse CollapseAll",
   status: "Info InfoFill WarningCircle:1 CheckCircle:2 XCircle:3 PlusCircle:4", warning: "Warning WarningBold", prohibit: "Prohibit", timer: "Timer", bulb: "Lightbulb", bolt: "Bolt",
   window: "AppWindow", file: "File", note: "Note", signature: "Signature", archive: "Archive", envelope: "Envelope", at: "At AtFill AtBold", keyboard: "Keyboard", phone: "DeviceMobile", usb: "Usb", palette: "Palette", place: "MapPoint", scissors: "Scissors", leaf: "Leaf", ball: "SoccerBall", airplane: "Airplane", rocket: "Activities ActivitiesFill", p2p: "P2p",
@@ -503,7 +510,8 @@ function markup(icon, key) {
   const masked = (name, inner, art) => inner ? mask(name, inner) + `<g mask="url(#${key}${name})">${art}</g>` : art;
   let art = masked("c", icon.cut, icon.body) + masked("h", icon.hole, icon.top || "");
   if (icon.wrap) art = G(icon.wrap, art);
-  if (icon.badge) art = masked("b", BADGE[icon.badge].cut, art) + BADGE[icon.badge].top;
+  const marks = [icon.badge || []].flat().map(name => BADGE[name]);
+  if (marks.length) art = masked("b", marks.map(m => m.cut).join(""), art) + marks.map(m => m.top).join("");
   if (icon.on.some(s => s.slash)) {
     const slash = w => `<path class="slash" pathLength="1" stroke-dasharray="1 2" d="M3.400 3.400 20.600 20.600" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="${w > 3 ? "butt" : "round"}"/>`;
     art = masked("s", slash(5.4), art) + slash(2.25);

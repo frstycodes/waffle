@@ -1,13 +1,15 @@
 // Waffle's frame (design/navigation.html): the rail, channel list, chat and side panel run to the window's
 // top, each column's own header doubling as the title bar; the user area sits at the foot of the channel list.
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, Hsla, IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, NavigationDirection,
+    AnyElement, Context, Div, FontWeight, Hsla, IntoElement, MouseButton, MouseMoveEvent, NavigationDirection,
     Render, SharedString, Stateful, StyleRefinement, Window,
     component::ActiveTheme,
     div, img, linear_color_stop, linear_gradient, prelude::*, px,
 };
 
+mod keys;
 mod resize;
+mod root_dialog;
 
 use crate::ui::Icon;
 use crate::{
@@ -33,9 +35,9 @@ pub const PANEL_HEIGHT: f32 = 54.;
 const UPDATE_HEIGHT: f32 = 42.;
 // Whether the channel list was scrolled under its header at the last Nav render.
 static CHANNELS_SCROLLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-const CHANNELS_RANGE: (f32, f32) = (200., 440.);
+pub(crate) const CHANNELS_RANGE: (f32, f32) = (200., 440.);
 pub(crate) const PANEL_RANGE: (f32, f32) = (200., 380.);
-const SETTINGS_RANGE: (f32, f32) = (200., 360.);
+pub(crate) const SETTINGS_RANGE: (f32, f32) = (200., 360.);
 
 impl Render for Waffle {
     // Everything draws through the app's image cache, which frees images that are no longer drawn.
@@ -54,6 +56,7 @@ impl Waffle {
         if let Some(design) = &self.design_system {
             return design.clone().into_any_element();
         }
+        ui::note_focus(window, cx);
         // Before the rows draw, so a row just let go of lands in its new place rather than as a hole.
         self.finish_sorts(cx);
         self.settle_carry(cx);
@@ -70,11 +73,13 @@ impl Waffle {
             .bg(crate::material::window_ground(sidebar_width, window.viewport_size().width.into(), theme.title_bar, cx))
             .text_color(theme.foreground)
             .text_size(ui::TEXT_MD)
+            .capture_key_down(cx.listener(Self::on_root_key_first))
             .on_key_down(cx.listener(Self::on_root_key))
             .on_action(cx.listener(|this, _: &crate::app_keys::AddServer, window, cx| this.add_server_shortcut(window, cx)))
             .on_action(cx.listener(|this, _: &crate::app_keys::OpenSettings, window, cx| this.open_settings_shortcut(window, cx)))
             .on_action(cx.listener(Self::toggle_soundboard_key))
             .on_modifiers_changed(cx.listener(|this, e: &gpui_kit::ModifiersChangedEvent, _, cx| {
+                this.members_dates_held(e.modifiers.shift && e.modifiers.secondary(cx), cx);
                 if this.shift_held != e.modifiers.shift {
                     this.shift_held = e.modifiers.shift;
                     cx.notify(); // lint-allow(global-notify): shift swaps the actions on message rows (main), menus and popovers (overlays, which only follow the app)
@@ -90,12 +95,17 @@ impl Waffle {
             });
         let root = self.listen_shortcuts(root, cx).children(crate::perf::wheel_probe());
         self.restore_last_channel(window, cx);
+        if let Some(blocked) = self.render_blocked(cx) {
+            return root.bg(theme.background).child(blocked).children(crate::window_controls::render(window, cx)).into_any_element();
+        }
         if let Status::SignedOut(login) = &self.status {
             let login = login.clone();
             let back = self.prefs.account.as_ref().and_then(|id| self.prefs.accounts.iter().find(|a| &a.id == id)).cloned();
             return root
                 .bg(theme.background)
-                .child(login::render(&login, back, &self.updates.status, window, cx))
+                .children(self.render_signed_out(cx))
+                .child(div().flex_1().min_h_0().w_full().child(login::render(&login, back, &self.updates.status, window, cx)))
+                .children(self.render_toast(cx))
                 .children(crate::window_controls::render(window, cx))
                 .into_any_element();
         }
@@ -108,8 +118,7 @@ impl Waffle {
         {
             let (overlays, call_overlays) = (self.overlays(cx), self.render_call_overlays(window, cx));
             let (menu, dialog) = (self.render_menu(window, cx), self.dialogs(cx));
-            let combos = self.render_keyboard_combos(window, cx);
-            let layer = std::iter::once(overlays).chain(call_overlays).chain(self.render_toast(cx)).chain(menu).chain(dialog).chain(combos);
+            let layer = std::iter::once(overlays).chain(call_overlays).chain(self.render_toast(cx)).chain(menu).chain(dialog);
             let offline = self.connection_notice(cx);
             return root.child(call).children(self.call_window(cx)).child(offline).child(over_the_game(layer)).into_any_element();
         }
@@ -120,6 +129,7 @@ impl Waffle {
             body
         } else {
             let nav = self.part(Column::Nav, StyleRefinement::default().w(px(sidebar_width)).h_full().flex_none(), cx);
+            let nav = ui::DarkScope::new(self.account_settings.pick(crate::settings::proto::picks::Pick::DarkSidebar) != 0, nav);
             let main = self.part(Column::Main, StyleRefinement::default().flex_1().min_w_0().h_full(), cx);
             body.child(self.above_game(nav)).child(main)
         };
@@ -130,7 +140,6 @@ impl Waffle {
         let (viewer, settings) = (self.viewer_overlay(window, cx), self.render_settings(window, cx));
         let channel_settings = self.render_channel_settings(window, cx);
         let server_settings = self.render_server_settings(window, cx);
-        let combos = self.render_keyboard_combos(window, cx);
         // Over everything but popups: a DM call's window, or, away from a server call, the stream we watch.
         // An activity away from its call outranks the DM call's window (it carries the way back); a ring outranks both.
         let activity = (!self.call_view && self.ringing_in.is_none()).then(|| self.activity_pip(cx)).flatten();
@@ -145,7 +154,7 @@ impl Waffle {
             .chain(self.render_toast(cx))
             .chain(menu)
             .chain(dialog)
-            .chain(combos)
+            .chain(self.emoji_over_settings(window, cx))
             .collect();
         // Deferred only when it has to be: a deferred draw beside the main column stops gpui-fast redrawing the
         // column on its own (splice_cached), so every scroll frame would rebuild this whole view. With no webview
@@ -162,6 +171,7 @@ impl Waffle {
             .children(winter)
             .children(pip)
             // Offline, the connecting screen covers the app; menus, dialogs and the window's own controls stay over it.
+            .children(self.render_required_action(cx))
             .child(self.connection_notice(cx))
             .children(deferred)
             .children(crate::window_controls::render(window, cx))
@@ -195,138 +205,6 @@ impl Waffle {
                 self.chat_with_activity(chat, cx)
             }
         }
-    }
-
-    // Discord's notice bar, under each page's header so the window's title line stays the header's: a call we
-    // lost (in Discord's words when another client of ours took it, or to Waffle's own restart), with a way to
-    // take it back here.
-    pub(crate) fn voice_notice_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let notice = self.voice_notice.as_ref()?;
-        // Losing the call to another client is a fault; a restart's offer is just an offer.
-        let (fill, ink, text) = match notice.why {
-            crate::NoticeWhy::Elsewhere => (palette::danger(), gpui_kit::white(), "Your voice has been disconnected because you connected at another location.".to_owned()),
-            crate::NoticeWhy::Restarted => (palette::accent(), palette::on_accent(), format!("You left {} when Waffle restarted.", notice.channel.name)),
-        };
-        let reconnect = ui::Button::new("voice-notice-reconnect").variant(ui::ButtonVariant::Ghost)
-            
-            .h_6()
-            .px_2p5()
-            .border_1()
-            .border_color(ink.opacity(0.6))
-            .text_size(ui::TEXT_SM)
-            .text_color(ink)
-            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-            .hover(move |s| s.bg(ink.opacity(0.12)))
-            .child("Reconnect")
-            .on_click(cx.listener(|this, _, _, cx| this.reconnect_voice(cx)));
-        let close = ui::Button::new("voice-notice-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(crate::icons::Glyph::X).tooltip_text("Dismiss")
-            .text_color(ink)
-            .hover(move |s| s.bg(ink.opacity(0.12)))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.voice_notice = None;
-                this.redraw(Column::Main, cx);
-            }));
-        Some(
-            ui::row()
-                .flex_none()
-                .h_9()
-                .pl_4()
-                .pr_2()
-                .gap_3()
-                .bg(fill)
-                .text_color(ink)
-                .text_size(ui::TEXT_SM)
-                .child(ui::row().flex_1().justify_center().gap_3().child(ui::line(text)).child(reconnect))
-                .child(close),
-        )
-    }
-
-    fn on_root_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let keystroke = &event.keystroke;
-        if self.record_keystroke(keystroke, cx) {
-            return cx.stop_propagation();
-        }
-        if self.dialog_key().is_some_and(|key| crate::feed_keys::combo(keystroke) == key) {
-            self.confirm_dialog(window, cx);
-            return cx.stop_propagation();
-        }
-        if keystroke.key == "escape" && self.call_fullscreen {
-            return self.set_call_fullscreen(false, window, cx);
-        }
-        if keystroke.key == "escape" && self.settings.is_some() {
-            self.close_settings(cx);
-            return cx.stop_propagation();
-        }
-        if keystroke.key == "escape" && self.server_settings.is_some() {
-            self.close_server_settings(false, cx);
-            return cx.stop_propagation();
-        }
-        if keystroke.key == "escape" && self.channel_settings.is_some() {
-            self.close_channel_settings(false, cx);
-            return cx.stop_propagation();
-        }
-        if keystroke.key == "k" && (keystroke.modifiers.platform || keystroke.modifiers.control) {
-            self.open_switcher(window, cx);
-            return cx.stop_propagation();
-        }
-        if keystroke.key == "escape" && self.dismiss_notification_settings(cx) {
-            return cx.stop_propagation();
-        }
-        if keystroke.key == "escape" && self.viewer.is_none() && self.dismiss_overlay(cx) {
-            return cx.stop_propagation();
-        }
-        if keystroke.key == "escape" && self.viewer.is_none() && self.mod_view_escape(cx) {
-            return cx.stop_propagation();
-        }
-        // On a DM call's stage, Esc with nothing else to close goes back to the chat.
-        if keystroke.key == "escape" && self.call_view && self.call.as_ref().is_some_and(|c| c.guild_id.is_none()) {
-            self.back_to_chat(window, cx);
-            return cx.stop_propagation();
-        }
-        if let Some(forward) = history_step(keystroke) {
-            self.navigate(forward, window, cx);
-            return cx.stop_propagation();
-        }
-        if keystroke.modifiers.alt && (keystroke.key == "up" || keystroke.key == "down") {
-            self.step_channel(if keystroke.key == "up" { -1 } else { 1 }, window, cx);
-            return cx.stop_propagation();
-        }
-        // Esc closes the voice channel's chat once its messages are scrolled to the bottom, as Discord's.
-        if keystroke.key == "escape" && self.call_view && self.call_chat_shown() && !self.scrolled_up {
-            self.call_chat = false;
-            self.redraw(Column::Main, cx);
-            return cx.stop_propagation();
-        }
-        // Esc with nothing else to close marks the channel read and returns to the newest message, as Discord does.
-        if keystroke.key == "escape" && self.viewer.is_none() {
-            if let Some(id) = self.channel.as_ref().map(|c| c.id.clone()) {
-                self.mark_channel_read(&id, cx);
-                self.unread_marker = None;
-                self.list.scroll_to_end();
-            }
-            return;
-        }
-        if self.on_viewer_key(&event.keystroke, cx) {
-            cx.stop_propagation();
-        }
-    }
-
-    // A dialog drawn by the dialogs view (part.rs) is open.
-    pub(crate) fn dialog_open(&self) -> bool {
-        self.dialog.is_some()
-            || self.create_channel.is_some()
-            || self.create_server.is_some()
-            || self.invite.is_some()
-            || self.stage_topic.is_some()
-            || self.modify_attachment.is_some()
-            || self.clip_dialog.is_some()
-            || self.notification_settings.is_some()
-            || self.open_composer().is_some()
-    }
-
-    // The open dialog, at most one.
-    pub(crate) fn render_dialogs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        self.render_dialog(window, cx).or_else(|| self.render_create_channel(window, cx)).or_else(|| self.render_create_server(window, cx)).or_else(|| self.render_invite(window, cx)).or_else(|| self.render_stage_topic(window, cx)).or_else(|| self.render_modify_attachment(window, cx)).or_else(|| self.render_clip_dialog(window, cx)).or_else(|| self.render_notification_settings(window, cx)).or_else(|| self.render_new_post(window, cx)).into_iter().collect()
     }
 
     pub(crate) fn settings_open(&self) -> bool {
@@ -367,6 +245,7 @@ impl Waffle {
             .h_full()
             .flex_none()
             .bg(crate::material::sidebar_fill(cx))
+            .text_color(palette::text(cx))
             .child(ui::row().items_stretch().flex_1().min_h_0().child(self.part(Column::Rail, StyleRefinement::default().w(px(RAIL_WIDTH)).h_full().flex_none(), cx)).child(self.render_channels(window, cx)))
             .children(user_panel)
     }

@@ -165,8 +165,13 @@ const fn high_contrast(t: Tokens) -> Tokens {
     }
 }
 
+// The app's theme, or the dark one inside a dark part of it (`ui::DarkScope`).
+pub fn is_dark(cx: &App) -> bool {
+    crate::ui::inside_dark() || cx.theme().is_dark()
+}
+
 fn tokens(cx: &App) -> &'static Tokens {
-    match (cx.theme().is_dark(), HIGH_CONTRAST.load(Ordering::Relaxed)) {
+    match (is_dark(cx), HIGH_CONTRAST.load(Ordering::Relaxed)) {
         (true, false) => &DARK,
         (false, false) => &LIGHT,
         (true, true) => &DARK_HC,
@@ -178,6 +183,12 @@ fn tokens(cx: &App) -> &'static Tokens {
 static SATURATION: AtomicU32 = AtomicU32::new(1f32.to_bits());
 static DESATURATE_USER_COLORS: AtomicBool = AtomicBool::new(false);
 static HIGH_CONTRAST: AtomicBool = AtomicBool::new(false);
+static PROFILES_FOLLOW: AtomicBool = AtomicBool::new(true);
+
+/// Themed profiles sit on the app's own light or dark; off, each on the one its colours suit.
+pub fn profiles_follow() -> bool {
+    PROFILES_FOLLOW.load(Ordering::Relaxed)
+}
 
 // Stores the prefs' look; true when it changed, so the caller re-applies the theme (`apply`).
 pub fn set_look(prefs: &crate::settings::Prefs) -> bool {
@@ -185,7 +196,8 @@ pub fn set_look(prefs: &crate::settings::Prefs) -> bool {
     let changed = [
         SATURATION.swap(saturation, Ordering::Relaxed) != saturation,
         DESATURATE_USER_COLORS.swap(prefs.desaturate_user_colors, Ordering::Relaxed) != prefs.desaturate_user_colors,
-        HIGH_CONTRAST.swap(prefs.high_contrast, Ordering::Relaxed) != prefs.high_contrast,
+        HIGH_CONTRAST.swap(prefs.contrasts(), Ordering::Relaxed) != prefs.contrasts(),
+        PROFILES_FOLLOW.swap(prefs.extras.theme_profiles, Ordering::Relaxed) != prefs.extras.theme_profiles,
     ];
     changed.contains(&true)
 }
@@ -407,7 +419,7 @@ pub fn logo() -> Hsla {
 
 // The mark on the current theme's surfaces: honey on dark, a deeper honey on light.
 pub fn logo_ink(cx: &App) -> Hsla {
-    if cx.theme().mode.is_dark() { logo() } else { logo_on_light() }
+    if is_dark(cx) { logo() } else { logo_on_light() }
 }
 
 // The mark on a surface that's light whatever the theme (the sign-in QR card).
@@ -458,7 +470,7 @@ pub fn shade(cx: &App) -> Hsla {
 
 // What dims the app behind a dialog (tokens.css --scrim): a deep Graphite veil on dark, a lighter one on light.
 pub fn scrim(cx: &App) -> Hsla {
-    if cx.theme().is_dark() {
+    if is_dark(cx) {
         return oklch(0.08, NEUTRAL_CHROMA, NEUTRAL_HUE).opacity(0.7);
     }
     oklch(0.2, NEUTRAL_CHROMA, NEUTRAL_HUE).opacity(0.4)
@@ -466,7 +478,7 @@ pub fn scrim(cx: &App) -> Hsla {
 
 // The chat wallpaper's ink: a faint step off the page, just enough to read as texture behind text.
 pub fn wallpaper_ink(cx: &App) -> Hsla {
-    if cx.theme().is_dark() { oklch(1., 0., 0.).opacity(0.035) } else { oklch(0.3, NEUTRAL_CHROMA, NEUTRAL_HUE).opacity(0.05) }
+    if is_dark(cx) { oklch(1., 0., 0.).opacity(0.035) } else { oklch(0.3, NEUTRAL_CHROMA, NEUTRAL_HUE).opacity(0.05) }
 }
 
 // The skeleton's sweep.
@@ -729,12 +741,12 @@ pub fn streaming_ink(cx: &App) -> Hsla {
 
 // Discord's server-boost pink, for the gem beside a booster's name.
 pub fn boost_ink(cx: &App) -> Hsla {
-    hex(if cx.theme().is_dark() { 0xF07CF5 } else { 0xB21FC4 })
+    hex(if is_dark(cx) { 0xF07CF5 } else { 0xB21FC4 })
 }
 
 // Green on a tooltip, whose surface is the other theme's (`ui::tip` inverts the page).
 pub fn positive_ink_inverted(cx: &App) -> Hsla {
-    hex(if cx.theme().is_dark() { LIGHT.online_ink } else { DARK.online_ink })
+    hex(if is_dark(cx) { LIGHT.online_ink } else { DARK.online_ink })
 }
 
 pub fn danger_ink(cx: &App) -> Hsla {
@@ -765,7 +777,7 @@ pub fn status_in(status: crate::discord::Status, cx: &App) -> Hsla {
 pub fn presence(mark: crate::discord::Mark) -> Hsla {
     use crate::discord::{Mark, Status};
     hex(match mark {
-        Mark::Status(Status::Online) | Mark::Mobile | Mark::Typing => PRESENCE_ONLINE,
+        Mark::Status(Status::Online) | Mark::Mobile | Mark::Vr | Mark::Console | Mark::Typing => PRESENCE_ONLINE,
         Mark::Status(Status::Idle) => PRESENCE_IDLE,
         Mark::Status(Status::Dnd) => PRESENCE_DND,
         Mark::Status(Status::Offline) => PRESENCE_OFFLINE,

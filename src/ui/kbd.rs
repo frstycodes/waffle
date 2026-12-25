@@ -1,12 +1,16 @@
 // shadcn/ui's Kbd and KbdGroup: a key you could press, and a shortcut as keys side by side.
 use gpui_kit::{
     AnyElement, App, Div, FontWeight, Hsla, IntoElement, ParentElement, RenderOnce, SharedString, StyleRefinement, Styled, Window,
-    div, prelude::FluentBuilder, px,
+    component::ActiveTheme, div, prelude::FluentBuilder, px,
 };
 
-use super::{Squircle, RADIUS_XS, shadow};
+use super::{RADIUS_XS, Squircle, TEXT_XS, shadow};
 use super::Icon;
 use crate::{icons::Glyph, palette};
+
+// A cap's height and least width, and the padding beside its letters.
+const CAP: f32 = 22.;
+const CAP_PAD: f32 = 6.;
 
 // A keycap: the raised fill, a hairline ring and a deeper bottom edge, so it reads as a key you could press.
 // `.translucent(ink)` is a cap on a coloured fill (a danger button): a wash of `ink` with an inset edge, lettered
@@ -30,6 +34,15 @@ impl Kbd {
         Self { base: div(), key: None, glyph: Some(glyph), translucent: None, children: Vec::new() }
     }
 
+    // The width a cap lettered `key` takes, for a surface that sizes itself around its keys.
+    pub fn width(key: &SharedString, window: &Window, cx: &App) -> f32 {
+        let mut style = window.text_style();
+        style.font_family = cx.theme().font_family.clone();
+        style.font_weight = FontWeight::MEDIUM;
+        let text = window.text_system().layout_line(key, TEXT_XS, &[style.to_run(key.len())], None).width;
+        (f32::from(text) + 2. * CAP_PAD).max(CAP)
+    }
+
     pub fn translucent(mut self, ink: Hsla) -> Self {
         self.translucent = Some(ink);
         self
@@ -40,12 +53,12 @@ impl RenderOnce for Kbd {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let cap = self
             .base
-            .min_w(px(22.))
-            .h(px(22.))
-            .px(px(6.))
+            .min_w(px(CAP))
+            .h(px(CAP))
+            .px(px(CAP_PAD))
             .flex_none()
             .squircle(RADIUS_XS)
-            .text_size(px(12.))
+            .text_size(TEXT_XS)
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
             .flex()

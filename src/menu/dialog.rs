@@ -24,9 +24,18 @@ pub struct Dialog {
     tip: Option<SharedString>,
     // A muted line under the body.
     note: Option<SharedString>,
+    // People the question is about, each on a row under the body: avatar and name.
+    people: Vec<(String, SharedString)>,
+    // Discord's "Don't ask again": what its box says, whether it's ticked, and what a ticked box does on confirm.
+    check: Option<(SharedString, bool, DialogAction)>,
     other: Other,
     on_confirm: OnConfirm,
 }
+
+type DialogAction = Rc<dyn Fn(&mut Waffle, &mut Context<Waffle>)>;
+
+// How tall the people a question names may stand before they scroll.
+const PEOPLE_MAX: f32 = 200.;
 
 // The button beside the confirm: Cancel, none (a notice the confirm only closes), or a second way through
 // (Discord's "No, just disconnect quietly").
@@ -77,7 +86,7 @@ impl Waffle {
             state.set_value(value.to_owned(), window, cx);
             state.focus(window, cx);
         });
-        self.dialog = Some(Dialog { title: title.into(), body: body.into(), confirm: confirm.into(), danger: false, warn: false, input: true, key: None, preview: None, view: None, tip: None, note: None, other: Other::Cancel, on_confirm: Rc::new(on_confirm) });
+        self.dialog = Some(Dialog { title: title.into(), body: body.into(), confirm: confirm.into(), danger: false, warn: false, input: true, key: None, preview: None, view: None, tip: None, note: None, people: Vec::new(), check: None, other: Other::Cancel, on_confirm: Rc::new(on_confirm) });
         cx.notify(); // lint-allow(global-notify): the menu and its dialogs are drawn by the root, over the columns
     }
 
@@ -103,6 +112,8 @@ impl Waffle {
             view: None,
             tip: None,
             note: None,
+            people: Vec::new(),
+            check: None,
             other: Other::Cancel,
             on_confirm: Rc::new(move |this, _, window, cx| on_confirm(this, window, cx)),
         });
@@ -150,6 +161,9 @@ impl Waffle {
 
     pub(crate) fn confirm_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(dialog) = self.dialog.take() else { return };
+        if let Some((_, true, run)) = &dialog.check {
+            run(self, cx);
+        }
         let value = self.dialog_input.read(cx).value().to_string();
         (dialog.on_confirm)(self, value, window, cx);
         cx.notify(); // lint-allow(global-notify): a confirmed dialog can run any action, which changes what any column draws
@@ -165,6 +179,11 @@ impl Waffle {
         if let Some(dialog) = &mut self.dialog {
             dialog.view = Some(view);
         }
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn dialog_view(&self) -> Option<gpui_kit::AnyView> {
+        self.dialog.as_ref().and_then(|d| d.view.clone())
     }
 
     pub(crate) fn set_dialog_preview(&mut self, message: crate::discord::Message, tip: impl Into<SharedString>) {
@@ -193,12 +212,39 @@ impl Waffle {
         }
     }
 
+    // Confirms in the accent rather than the danger ink: for a question that harms nothing.
+    pub(crate) fn set_dialog_plain(&mut self) {
+        if let Some(dialog) = &mut self.dialog {
+            dialog.danger = false;
+        }
+    }
+
+    // A box under the body ("Don't ask again"); ticked, `run` happens when the dialog is confirmed.
+    pub(crate) fn set_dialog_check(&mut self, label: impl Into<SharedString>, run: impl Fn(&mut Waffle, &mut Context<Waffle>) + 'static) {
+        if let Some(dialog) = &mut self.dialog {
+            dialog.check = Some((label.into(), false, Rc::new(run)));
+        }
+    }
+
+    pub(crate) fn set_dialog_people(&mut self, people: Vec<(String, SharedString)>) {
+        if let Some(dialog) = &mut self.dialog {
+            dialog.people = people;
+        }
+    }
+
+    // The open dialog's title: what a caller that opened one checks before closing it.
+    pub(crate) fn dialog_title(&self) -> Option<&SharedString> {
+        self.dialog.as_ref().map(|d| &d.title)
+    }
+
     pub(crate) fn dialog_key(&self) -> Option<&'static str> {
         self.dialog.as_ref().and_then(|d| d.key)
     }
 
     pub(super) fn dialog_other(&self, cx: &mut Context<Self>) -> Vec<ui::Button> {
-        let button = |label: SharedString| ui::Button::new("dialog-cancel").variant(ui::ButtonVariant::Secondary).child(label);
+        // Enter must not confirm what can't be undone, so there it lands on the way out.
+        let danger = self.dialog.as_ref().is_some_and(|d| d.danger && !d.input);
+        let button = |label: SharedString| ui::Button::new("dialog-cancel").variant(ui::ButtonVariant::Secondary).autofocus(danger).child(label);
         let second = |label: SharedString| {
             ui::Button::new("dialog-other").variant(ui::ButtonVariant::Secondary).child(label).on_click(cx.listener(|this, _, window, cx| {
                 let Some(Dialog { other: Other::Instead(_, action) | Other::CancelOr(_, action), .. }) = this.dialog.take() else { return };
@@ -228,12 +274,28 @@ impl Waffle {
         let variant = if dialog.danger { ui::ButtonVariant::Destructive } else { ui::ButtonVariant::Default };
         let preview = dialog.preview.as_deref().map(|m| {
             let ctx = self.row_context(std::slice::from_ref(m), None, false, PREVIEW_COLUMN, cx);
-            div().p_3().squircle(ui::RADIUS_LG).bg(palette::surface(palette::Level::Page, cx)).child(crate::chat::search_hit(m, &ctx, cx))
+            div().p_3().squircle(ui::RADIUS_LG).bg(palette::surface(palette::Level::Page, cx)).child(crate::chat::search_hit(m, &ctx, cx)).into_any_element()
         });
+        // A tall message scrolls, so the buttons under it stay in the window.
+        let preview = preview.map(|message| ui::DialogContent::scroll("dialog-preview", [message], window, cx));
         let body = ui::DialogContent::new()
             .child(confirm_title(dialog.title.clone(), dialog.warn, cx))
             .when(!dialog.body.is_empty(), |d| d.child(div().text_size(ui::TEXT_SM).line_height(ui::LINE_SM).text_color(palette::muted(cx)).child(dialog.body.clone())))
             .children(dialog.view.clone())
+            .when(!dialog.people.is_empty(), |d| {
+                let rows = dialog.people.iter().map(|(avatar, name)| ui::row().gap_2().child(ui::Avatar::new(avatar.clone(), ui::AVATAR_SM)).child(ui::line(name.clone()).text_size(ui::TEXT_SM).text_color(palette::text(cx))));
+                // lint-allow(unvirtualized-list): the blocked or ignored people in one voice channel, a few at most
+                d.child(ui::ScrollArea::fading("dialog-people", ui::col().gap_2().max_h(px(PEOPLE_MAX)).children(rows), palette::surface(palette::Level::Raised, cx)))
+            })
+            .children(dialog.check.as_ref().map(|(label, on, _)| {
+                let mark = ui::Checkbox::mark(if *on { ui::Check::On } else { ui::Check::Off });
+                ui::pressable(ui::row().id("dialog-check"), 1.).gap_2().cursor_pointer().child(mark).child(div().text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child(label.clone())).on_click(cx.listener(|this, _, _, cx| {
+                    if let Some((_, on, _)) = this.dialog.as_mut().and_then(|d| d.check.as_mut()) {
+                        *on = !*on;
+                    }
+                    cx.notify(); // lint-allow(global-notify): the menu and its dialogs are drawn by the root, over the columns
+                }))
+            }))
             .children(dialog.note.clone().map(|note| div().text_size(ui::TEXT_XS).line_height(ui::LINE_XS).text_color(palette::faint(cx)).child(note)))
             .children(preview)
             .children(dialog.tip.clone().map(|tip| {
@@ -247,10 +309,12 @@ impl Waffle {
                     .children(self.dialog_other(cx))
                     .child(ui::Button::new("dialog-confirm").variant(variant).child(dialog.confirm.clone()).when_some(dialog.key, |b, key| b.children(key.split('+').map(|k| ui::Kbd::new(crate::settings::key_name(k)).translucent(gpui_kit::white())))).on_click(submit)),
             );
+        // A question asked by the last one's answer is a new dialog: the keyboard starts over in it.
+        let id = SharedString::from(format!("dialog-{}", dialog.title));
         let backdrop = div().id("dialog-backdrop").absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
             this.dialog = None;
             cx.notify(); // lint-allow(global-notify): the menu and its dialogs are drawn by the root, over the columns
         }));
-        Some(ui::Dialog::modal(backdrop, ui::Dialog::new("dialog", 420., body, window, cx), cx))
+        Some(ui::Dialog::modal(backdrop, ui::Dialog::new(id, 420., body, window, cx), cx))
     }
 }

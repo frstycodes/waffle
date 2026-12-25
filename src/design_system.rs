@@ -16,6 +16,7 @@ mod guidance;
 mod icons;
 mod identity;
 mod inputs;
+mod keyboard;
 mod overlays;
 mod pages;
 
@@ -110,6 +111,7 @@ fn build(page: Page, on_back: Option<Back>, window: &mut Window, cx: &mut App) -
     let bans = dialogs::ban_previews(window, cx);
     cx.new(|_| DesignSystem {
         pip_stack,
+        rows: Default::default(),
         bans,
         page,
         view: None,
@@ -120,6 +122,8 @@ fn build(page: Page, on_back: Option<Back>, window: &mut Window, cx: &mut App) -
         members: true,
         busy: [false; 2],
         device_open: false,
+        combo_open: false,
+        falls: 0,
         slowmode: 10,
         role_colour: 0,
         drop_over: false,
@@ -130,6 +134,7 @@ fn build(page: Page, on_back: Option<Back>, window: &mut Window, cx: &mut App) -
         quality: 1,
         volume: 0.5,
         clip_range: (0.2, 0.7),
+        color: 0xEFA831,
         chips: [true, false, false],
         tab: 0,
         pill: 0,
@@ -153,10 +158,13 @@ struct Fields {
     mixed: Entity<InputState>,
     join: Entity<InputState>,
     about: Entity<TextareaState>,
+    croppers: [Entity<ui::CropperState>; 2],
 }
 
 impl Fields {
     fn new(window: &mut Window, cx: &mut App) -> Self {
+        let picture = image::load_from_memory(include_bytes!("../assets/demo/banner.png")).unwrap_or_default();
+        let croppers = [ui::CropMask::Circle, ui::CropMask::Ratio(16. / 9.)].map(|mask| cx.new(|_| ui::CropperState::new(picture.clone(), mask)));
         let mut input = |build: fn(InputState) -> InputState| cx.new(|cx| build(InputState::new(window, cx)));
         Self {
             name: input(|s| s.default_value("you")),
@@ -168,6 +176,7 @@ impl Fields {
             long: input(|s| s.default_value("An unreasonably long display name that never fits in a sidebar row")),
             mixed: input(|s| s.default_value("🌸 田中 太郎 مرحبا")),
             join: input(|s| s.placeholder("wave.gg/…").default_value("wave.gg/nght-old")),
+            croppers,
             about: cx.new(|cx| TextareaState::new(window, cx).placeholder("Tell people about yourself")),
         }
     }
@@ -180,6 +189,7 @@ pub struct DesignSystem {
     on_back: Option<Back>,
     fields: Fields,
     pip_stack: pip_stack::PipStacks,
+    rows: keyboard::Rows,
     // Dialogs: the ban confirm's form in its three states.
     bans: [Entity<crate::ban::BanDialog>; 3],
     // Buttons
@@ -189,6 +199,8 @@ pub struct DesignSystem {
     // Fields
     password_shown: bool,
     device_open: bool,
+    combo_open: bool,
+    falls: usize,
     slowmode: u32,
     role_colour: usize,
     drop_over: bool,
@@ -200,6 +212,7 @@ pub struct DesignSystem {
     quality: usize,
     volume: f32,
     clip_range: (f32, f32),
+    color: u32,
     chips: [bool; 3],
     // Tabs
     tab: usize,
@@ -255,6 +268,9 @@ impl DesignSystem {
             Page::Input => self.text_field_frames(cx),
             Page::Textarea => self.text_area_frames(cx),
             Page::Select => self.select_frames(cx),
+            Page::Combobox => self.combobox_frames(cx),
+            Page::ImageCropper => self.cropper_frames(cx),
+            Page::Confetti => self.confetti_frames(cx),
             Page::InputGroup => self.stepper_frames(cx),
             Page::InputOTP => self.code_cell_frames(cx),
             Page::Swatch => self.swatch_frames(cx),
@@ -283,7 +299,7 @@ impl DesignSystem {
             Page::ServerTile => identity::server_tile_frames(cx),
             Page::AppTile => identity::app_tile_frames(cx),
             Page::AvatarStack => identity::avatar_stack_frames(cx),
-            Page::Item => identity::list_row_frames(cx),
+            Page::Item => identity::list_row_frames(cx).into_iter().chain(self.keyboard_frames(window, cx)).collect(),
             Page::Tooltip => overlays::tooltip_frames(cx),
             Page::DropdownMenu => overlays::menu_frames(cx),
             Page::Popover => overlays::popover_frames(cx),

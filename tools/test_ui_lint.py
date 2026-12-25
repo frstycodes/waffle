@@ -194,7 +194,15 @@ def perf_gates():
     assert counts('fn once() -> Div { div().with_animation("d", Animation::new(T), |d, t| d.opacity(t)) }') == {}
 
 
+def baseline_rises():
+    before, now = ui_lint.Counter({"raw-px": 3}), ui_lint.Counter({"raw-px": 3, "raw-color": 1, "brand-new": 4})
+    # A rule the base had at zero may not come back; one the base didn't have records its first counts.
+    assert ui_lint.risen({"raw-px", "raw-color"}, before, now) == [("raw-color", 1)]
+    assert ui_lint.risen({"raw-px"}, before, ui_lint.Counter({"raw-px": 4})) == [("raw-px", 4)]
+
+
 test()
+baseline_rises()
 perf_gates()
 titlebar()
 elements()

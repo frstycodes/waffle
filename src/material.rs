@@ -64,7 +64,7 @@ pub fn window_background() -> WindowBackgroundAppearance {
 
 // Whether this frame's sidebar is unpainted over the native material.
 pub fn active() -> bool {
-    ACTIVE.get()
+    ACTIVE.get() && !crate::ui::inside_dark()
 }
 
 // Called first thing each frame: decides whether the material shows (supported, turned on, not in full
@@ -129,8 +129,7 @@ pub fn lifted(opaque: gpui_kit::Hsla, cx: &gpui_kit::App) -> gpui_kit::Hsla {
 // The sidebar's cards (the user and voice panel, the search button): a white wash in both modes, so the
 // surface under them carries through and they read lighter in both themes.
 pub fn card(cx: &gpui_kit::App) -> gpui_kit::Hsla {
-    use gpui_kit::component::ActiveTheme as _;
-    gpui_kit::white().opacity(if cx.theme().is_dark() { 0.08 } else { 0.55 })
+    gpui_kit::white().opacity(if crate::palette::is_dark(cx) { 0.08 } else { 0.55 })
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -343,6 +342,11 @@ pub fn system_reduce_motion() -> bool {
     false
 }
 
+#[cfg(not(target_os = "macos"))]
+pub fn system_high_contrast() -> bool {
+    false
+}
+
 #[cfg(target_os = "macos")]
 pub fn system_reduce_motion() -> bool {
     use objc2::{
@@ -354,6 +358,20 @@ pub fn system_reduce_motion() -> bool {
         let class = AnyClass::get(c"NSWorkspace").expect("NSWorkspace");
         let workspace: *mut AnyObject = msg_send![class, sharedWorkspace];
         msg_send![workspace, accessibilityDisplayShouldReduceMotion]
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn system_high_contrast() -> bool {
+    use objc2::{
+        msg_send,
+        runtime::{AnyClass, AnyObject},
+    };
+    // SAFETY: a read-only NSWorkspace property.
+    unsafe {
+        let class = AnyClass::get(c"NSWorkspace").expect("NSWorkspace");
+        let workspace: *mut AnyObject = msg_send![class, sharedWorkspace];
+        msg_send![workspace, accessibilityDisplayShouldIncreaseContrast]
     }
 }
 

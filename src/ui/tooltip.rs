@@ -10,16 +10,23 @@ use crate::palette;
 pub struct Tooltip {
     title: Option<SharedString>,
     text: SharedString,
+    lead: Option<std::rc::Rc<dyn Fn() -> gpui_kit::AnyElement>>,
 }
 
 impl Tooltip {
     pub fn new(text: impl Into<SharedString>) -> Self {
-        Self { title: None, text: text.into() }
+        Self { title: None, text: text.into(), lead: None }
     }
 
     // A bold line above the text, as Discord's reaction tooltip names the emoji over what a click does.
     pub fn title(mut self, title: impl Into<SharedString>) -> Self {
         self.title = Some(title.into());
+        self
+    }
+
+    // A picture before the words, as an emoji's tooltip shows it enlarged.
+    pub fn lead(mut self, lead: impl Fn() -> gpui_kit::AnyElement + 'static) -> Self {
+        self.lead = Some(std::rc::Rc::new(lead));
         self
     }
 
@@ -44,6 +51,7 @@ impl Tooltip {
 impl Render for Tooltip {
     fn render(&mut self, _: &mut Window, cx: &mut gpui_kit::Context<Self>) -> impl IntoElement {
         crate::perf::probe("Tooltip");
+        let words = div().min_w_0().children(self.title.clone().map(|title| div().font_weight(FontWeight::BOLD).child(title))).child(self.text.clone());
         div()
             .max_w(px(240.))
             .px(px(10.))
@@ -56,7 +64,9 @@ impl Render for Tooltip {
             .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
             .line_height(relative(1.35))
-            .children(self.title.clone().map(|title| div().font_weight(FontWeight::BOLD).child(title)))
-            .child(self.text.clone())
+            .child(match &self.lead {
+                Some(lead) => super::row().gap_2().child(div().flex_none().child(lead())).child(words),
+                None => words,
+            })
     }
 }

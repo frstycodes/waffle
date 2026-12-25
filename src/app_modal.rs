@@ -206,7 +206,7 @@ impl Waffle {
 
     fn send_app_modal(&mut self, modal: &Modal, values: &[FieldValue], uploads: &[app_commands::CommandAttachment], nonce: String, cx: &mut Context<Self>) {
         let channel_id = modal.channel_id.as_str();
-        let guild_id = self.guilds.iter().find(|g| g.channels.iter().any(|c| c.id == channel_id)).map(|g| g.id.clone());
+        let guild_id = self.guilds.iter().find(|g| g.channel(channel_id).is_some()).map(|g| g.id.clone());
         let origin = Origin { channel_id, guild_id: guild_id.as_deref(), session_id: &self.gateway_session, nonce: &nonce };
         let body = app_commands::modal_body(modal, values, uploads, &origin);
         self.interact(nonce, modal.application.clone(), InteractionKind::Modal, body, cx);
@@ -226,19 +226,19 @@ impl Waffle {
         let limit = self.app_modal_upload_limit();
         let Some(m) = self.app_modal.as_mut() else { return };
         let files = m.files.entry(ix).or_default();
-        let refused = crate::attachments::admit(files, paths.into_iter().filter_map(PendingFile::new).collect(), limit);
+        let refused = crate::attachments::admit_whole(files, paths.into_iter().filter_map(PendingFile::new).collect(), limit);
         files.truncate(max);
         sync_file_value(m, ix);
         self.on_app_modal_change(cx);
         // After the recheck, which would clear it: why a file was left out.
         if let Some(slot) = refused.and_then(|why| Some((self.app_modal.as_mut()?.problems.get_mut(ix)?, why))) {
-            *slot.0 = Some(slot.1);
+            *slot.0 = Some(slot.1.dialog().1);
         }
     }
 
     // Your per-file upload limit in the form's channel.
     fn app_modal_upload_limit(&self) -> u64 {
-        let guild_tier = self.app_modal_channel().and_then(|c| self.guilds.iter().find(|g| g.channels.iter().any(|ch| ch.id == c))).map_or(0, |g| g.premium_tier);
+        let guild_tier = self.app_modal_channel().and_then(|c| self.guilds.iter().find(|g| g.channel(c).is_some())).map_or(0, |g| g.premium_tier);
         crate::discord::upload_limit(self.my_account.premium_type, guild_tier)
     }
 

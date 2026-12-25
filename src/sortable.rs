@@ -14,6 +14,10 @@
 // A surface keeps one `Board` per drag type, gives each list `Board::list` and each row `List::item`,
 // makes rows drop targets with `Board::target` (a list's header with `Board::head`), lifts with
 // `Board::lift`, and applies `Board::finish` once the drag is let go.
+//
+// The keyboard moves a row as a drag does: `Board::on_key` from a list's key handler, with the focused row. ⌘D (Ctrl+D)
+// picks it up, the arrows move it, Space or Enter drops it and Esc puts it back; `finish` then reports it as any drop. A
+// surface whose keyboard goes elsewhere meanwhile puts the row back (`Board::put_back`).
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -22,8 +26,10 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, DragMoveEvent, Entity, InteractiveElement, IntoElement, Pixels, Point, Render, SharedString, WeakEntity, Window, canvas, div, prelude::*, px,
+    AnyElement, App, Bounds, Context, DragMoveEvent, Entity, InteractiveElement, IntoElement, Keystroke, Pixels, Point, Render, SharedString, WeakEntity, Window, canvas, div, prelude::*, px,
 };
+
+use crate::ui;
 
 // Items slide on a spring that keeps its speed when its target moves (the pointer crossing rows, a folder
 // folding while the list measures it). A tween restarts its full length on every new target and crawls.
@@ -70,7 +76,32 @@ pub struct Finished {
 pub struct Board {
     dragged: Option<String>,
     hint: Option<Hint>,
+    held: Option<Held>,
     shared: Rc<Shared>,
+}
+
+// A row the keyboard is carrying: its list's rows as they were picked up, and where it would land among them.
+struct Held {
+    list: SharedString,
+    order: Vec<String>,
+    from: usize,
+    to: usize,
+}
+
+impl Held {
+    fn step(&mut self, down: bool) {
+        self.to = if down { (self.to + 1).min(self.order.len().saturating_sub(1)) } else { self.to.saturating_sub(1) };
+    }
+
+    // Where letting go lands it; None in its own place.
+    fn hint(&self) -> Option<Hint> {
+        let place = match self.to.cmp(&self.from) {
+            std::cmp::Ordering::Less => Place::Before,
+            std::cmp::Ordering::Equal => return None,
+            std::cmp::Ordering::Greater => Place::After,
+        };
+        Some(Hint { list: self.list.clone(), target: Some(self.order[self.to].clone()), place })
+    }
 }
 
 #[derive(Default)]
@@ -106,7 +137,7 @@ impl Board {
     // Once gpui has let go of the drag: what to apply. Call before the lists render, so what was carried
     // lands in its new place.
     pub fn finish(&mut self, cx: &App) -> Option<Finished> {
-        if cx.has_active_drag() {
+        if cx.has_active_drag() || self.held.is_some() {
             return None;
         }
         let hint = self.hint.take();
@@ -115,6 +146,43 @@ impl Board {
         self.shared.openings.borrow_mut().clear();
         self.shared.orders.borrow_mut().clear();
         Some(Finished { dragged, hint })
+    }
+
+    // The row the keyboard is carrying.
+    pub fn held(&self) -> Option<&str> {
+        self.held.as_ref().and(self.dragged())
+    }
+
+    // A key on the focused row `key` of `list`, whose rows are `order`; true when it was the board's.
+    pub fn on_key(&mut self, keystroke: &Keystroke, list: impl Into<SharedString>, key: &str, order: &[String]) -> bool {
+        let Some(held) = &mut self.held else {
+            let secondary = if cfg!(target_os = "macos") { keystroke.modifiers.platform } else { keystroke.modifiers.control };
+            if keystroke.key != "d" || !secondary || self.dragged.is_some() {
+                return false;
+            }
+            let Some(from) = order.iter().position(|k| k == key) else { return false };
+            self.dragged = Some(key.to_owned());
+            self.held = Some(Held { list: list.into(), order: order.to_vec(), from, to: from });
+            return true;
+        };
+        match keystroke.key.as_str() {
+            "up" | "down" => {
+                held.step(keystroke.key == "down");
+                self.hint = held.hint();
+            }
+            "space" | "enter" => self.held = None,
+            "escape" => (self.held, self.hint) = (None, None),
+            // Nothing else until it's down.
+            _ => {}
+        }
+        true
+    }
+
+    // Puts a row the keyboard carries back where it was.
+    pub fn put_back(&mut self) {
+        if self.held.take().is_some() {
+            (self.dragged, self.hint) = (None, None);
+        }
     }
 
     // Wraps a drag's ghost constructor (`on_drag`'s second argument) so the board knows what's carried
@@ -130,7 +198,7 @@ impl Board {
             view.update(cx, |view, cx| {
                 let board = board(view);
                 board.dragged = Some(key.clone());
-                board.hint = None;
+                (board.hint, board.held) = (None, None);
                 cx.notify();
             })
             .ok();
@@ -251,7 +319,8 @@ impl Board {
             })
             .collect();
         shared.shown.borrow_mut().extend(offsets.iter().map(|(k, v)| (k.clone(), *v)));
-        List { offsets, away, shared: shared.clone() }
+        let held = self.held().map(str::to_owned);
+        List { offsets, away, held, shared: shared.clone() }
     }
 
     // `key`'s slot at rest, measured last frame.
@@ -275,6 +344,7 @@ pub struct List {
     offsets: HashMap<String, f32>,
     // The carried item while it hovers another list: this list has closed up over its slot.
     away: Option<String>,
+    held: Option<String>,
     shared: Rc<Shared>,
 }
 
@@ -291,7 +361,9 @@ impl List {
         )
         .absolute()
         .inset_0();
-        self.follow(key, div().relative().child(measure).child(el))
+        // Held by the keyboard there is no ghost to say so.
+        let edge = (self.held.as_deref() == Some(key)).then(|| ui::picked_edge(ui::RADIUS_SM));
+        self.follow(key, div().relative().child(measure).child(el).children(edge))
     }
 
     // A row that belongs to the item `key` (a channel's people, its threads): it moves with it, unmeasured,
@@ -369,6 +441,29 @@ mod tests {
         assert_eq!(preview(&h, Some(1), 0., None, true), vec![0., 0., -20., -20.]);
         // No drag over any list: at rest.
         assert_eq!(preview(&h, Some(1), 0., None, false), vec![0.; 4]);
+    }
+
+    #[test]
+    fn the_keyboard_carries_a_row_and_puts_it_down() {
+        let order = ["a", "b", "c"].map(String::from);
+        let key = |k: &'static str| Keystroke::parse(k).expect("a valid keystroke");
+        let pick = if cfg!(target_os = "macos") { "cmd-d" } else { "ctrl-d" };
+        let mut board = Board::default();
+        assert!(!board.on_key(&key("down"), "rows", "b", &order), "nothing is held");
+        assert!(board.on_key(&key(pick), "rows", "b", &order) && board.hint().is_none());
+        assert!(board.on_key(&key("down"), "rows", "b", &order));
+        assert_eq!(board.hint(), Some(&Hint { list: "rows".into(), target: Some("c".into()), place: Place::After }));
+        board.on_key(&key("up"), "rows", "b", &order);
+        assert_eq!(board.hint(), None, "back in its own place");
+        board.on_key(&key("up"), "rows", "b", &order);
+        board.on_key(&key("space"), "rows", "b", &order);
+        assert_eq!(board.hint(), Some(&Hint { list: "rows".into(), target: Some("a".into()), place: Place::Before }));
+        assert!(board.held.is_none() && board.dragged() == Some("b"), "let go, for `finish` to report");
+        let mut board = Board::default();
+        for k in [pick, "down", "escape"] {
+            board.on_key(&key(k), "rows", "a", &order);
+        }
+        assert!(board.hint().is_none() && board.held.is_none());
     }
 
     #[test]

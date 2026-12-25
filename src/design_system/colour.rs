@@ -97,6 +97,19 @@ pub(super) fn colour(cx: &App) -> impl IntoElement {
                 .child(swatch("--dnd", "Do not disturb · Bar", palette::status_in(Status::Dnd, cx), false))
                 .child(swatch("--offline", "Offline · Ring", palette::status_in(Status::Offline, cx), false)),
         )
+        .child(h3("Dark scope: one part drawn dark whatever the theme", cx))
+        .child(ui::row().gap_4().items_stretch().child(ui::DarkScope::new(false, ScopeSample)).child(ui::DarkScope::new(true, ScopeSample)))
+}
+
+// Built inside the scope, so its colours are the scope's.
+#[derive(IntoElement)]
+struct ScopeSample;
+
+impl RenderOnce for ScopeSample {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let words = ui::col().child(div().text_color(palette::strong(cx)).child("Lounge")).child(div().text_color(palette::muted(cx)).child("3 people"));
+        ui::row().gap_3().p_3().squircle(ui::RADIUS_MD).bg(palette::surface(Level::Sidebar, cx)).child(words).child(ui::Button::new("ds-scope-join").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Join"))
+    }
 }
 
 pub(super) fn edge_top(el: gpui_kit::Div) -> gpui_kit::Div {

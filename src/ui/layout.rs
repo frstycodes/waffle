@@ -32,6 +32,18 @@ pub fn rich_line(text: impl IntoElement) -> Div {
     div().min_w_0().truncate().child(text)
 }
 
+/// Digits of one width, so a number that counts or lines up in a column doesn't jump: `.font_features(ui::tabular())`.
+// Keywords: tabular numbers, tnum, monospaced digits, timer, count, column of numbers
+pub fn tabular() -> gpui_kit::FontFeatures {
+    gpui_kit::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))
+}
+
+/// Text that wraps to at most `lines` lines, the last ending in an ellipsis when there's more.
+// Keywords: line clamp, two lines, multi-line truncate, message preview, excerpt
+pub fn clamped(text: impl IntoElement, lines: usize) -> Div {
+    div().min_w_0().line_clamp(lines).text_ellipsis().child(text)
+}
+
 // One line of text that ends in an ellipsis when it doesn't fit. `ui::truncating` also shows the cut
 /// text in a tooltip.
 pub fn line(text: impl Into<SharedString>) -> Div {

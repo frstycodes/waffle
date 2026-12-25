@@ -264,6 +264,8 @@ impl<V: Clone + Send + 'static> Tiered<V> {
             if let Some(slot) = self.slots.remove(&oldest) {
                 self.bytes -= slot.bytes;
             }
+            // Wanted again, it comes back from disk rather than the network.
+            self.asked.remove(&oldest);
         }
         self.gauge.set_memory(self.bytes);
     }
@@ -315,6 +317,20 @@ mod tests {
         assert!(t.peek("b").is_none(), "b was least recently used");
         assert!(t.peek("a").is_some() && t.peek("c").is_some() && t.peek("d").is_some());
         assert!(t.memory_bytes() <= 3 * 7);
+    }
+
+    #[test]
+    fn an_evicted_value_comes_back_from_disk() {
+        let root = store::temp_root("tiered-evicted");
+        let mut t: Tiered<String> = Tiered::at("tiered-test-evicted", caps(2 * 7), Codec::json(), Some(root.clone())).for_account("1");
+        for key in ["a", "b", "c"] {
+            t.put(key, "xxxx".into());
+        }
+        settle();
+        assert_eq!(t.get("a"), None, "evicted: the ask goes to disk");
+        settle();
+        assert_eq!(t.get("a").as_deref(), Some("xxxx"));
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

@@ -204,10 +204,11 @@ impl Waffle {
     }
 
     // A button press or a select's picks, sent to the app that owns the message.
-    fn use_component(&mut self, message: &Message, component: &Component, values: Vec<String>, cx: &mut Context<Self>) {
-        let Some(custom_id) = custom_id(component) else { return };
+    // False when nothing went out: the message is waiting on another control.
+    fn use_component(&mut self, message: &Message, component: &Component, values: Vec<String>, cx: &mut Context<Self>) -> bool {
+        let Some(custom_id) = custom_id(component) else { return false };
         if self.message_busy(&message.id) {
-            return;
+            return false;
         }
         self.forget_failed_on(&message.id);
         let application_id = message.application_id.clone().unwrap_or_else(|| message.author.id.clone());
@@ -218,6 +219,7 @@ impl Waffle {
         let icon = Some(message.author.avatar.clone()).filter(|a| !a.is_empty());
         let app = app_commands::App { id: application_id, name: message.author.name.clone(), icon };
         self.interact(nonce, app, InteractionKind::Component { message_id: message.id.clone(), custom_id }, body, cx);
+        true
     }
 
     // Opens the select's menu under its field and as wide (at `fallback` before the field has painted).
@@ -246,12 +248,15 @@ impl Waffle {
         let key = (message.id.clone(), select.custom_id.clone());
         let defaults: Vec<String> = self.select_defaults(self.message_place(&message), &select, cx).into_iter().map(|o| o.value).collect();
         let picks = self.component_state.picks.get(&key).cloned().unwrap_or_else(|| defaults.clone());
-        let sent = self.component_state.sent.get(&key).cloned().unwrap_or(defaults);
+        // What a failed interaction carried never arrived, so the same picks go out again.
+        let failed = self.interactions.values().any(|p| p.failed() && matches!(&p.kind, InteractionKind::Component { message_id, custom_id } if *message_id == key.0 && *custom_id == key.1));
+        let sent = self.component_state.sent.get(&key).filter(|_| !failed).cloned().unwrap_or(defaults);
         if !should_send(&picks, &sent, &select) {
             return cx.notify(); // lint-allow(global-notify): a message's select draws in the feed, the thread panel and the pins popover
         }
-        self.component_state.sent.insert(key, picks.clone());
-        self.use_component(&message, &Component::Select(select), picks, cx);
+        if self.use_component(&message, &Component::Select(select), picks.clone(), cx) {
+            self.component_state.sent.insert(key, picks);
+        }
     }
 
     // The menu's search field, emptied, and the server it looks members up in.
@@ -438,7 +443,7 @@ impl Waffle {
         let dm = self.dms.iter().find(|c| c.id == channel_id);
         let guild = match guild_id {
             Some(id) => self.guilds.iter().find(|g| g.id == id),
-            None => self.guilds.iter().find(|g| g.channels.iter().any(|c| c.id == channel_id)),
+            None => self.guilds.iter().find(|g| g.channel(channel_id).is_some()),
         };
         Place { guild: guild.filter(|_| dm.is_none()), dm }
     }
@@ -633,13 +638,14 @@ fn button(message: &Message, b: &Button, path: &str, ctx: &Rc<RowContext>, cx: &
         .when(!label.is_empty(), |c| c.child(label.clone()))
         .when(link, |c| c.child(Icon::new(Glyph::Open).size(ui::ICON_SM)))
         .busy(busy || sku == Some(Sku::Loading))
+        .when_some(b.url.clone().filter(|_| link), |c, url| c.on_mouse_down(gpui_kit::MouseButton::Right, link_menu(message, url, ctx)))
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
             if let Some(url) = press.url.clone().filter(|_| press.style == ButtonStyle::Link) {
                 this.update(cx, |this, cx| this.open_link_button(url, window, cx)).ok();
                 return;
             }
-            this.update(cx, |this, cx| this.use_component(&m, &Component::Button(press.clone()), Vec::new(), cx)).ok();
+            this.update(cx, |this, cx| _ = this.use_component(&m, &Component::Button(press.clone()), Vec::new(), cx)).ok();
         })
         .into_any_element()
 }
@@ -721,18 +727,6 @@ fn as_emoji(emoji: &str) -> Emoji {
     let Some(file) = emoji.split("/emojis/").nth(1).filter(|_| emoji.starts_with("http")) else { return Emoji::unicode(emoji) };
     let (id, rest) = file.split_once('.').unwrap_or((file, ""));
     Emoji { id: Some(id.to_owned()), name: String::new(), animated: rest.starts_with("gif") }
-}
-
-// Not verified: a V2 message's media points at its own attachments as `attachment://<name>`; Discord is
-// believed to send them resolved, so this only matters if it doesn't.
-fn resolve(message: &Message, url: &str) -> String {
-    let Some(name) = attachment_name(url) else { return url.to_owned() };
-    let in_path = |u: &str| u.split('?').next().is_some_and(|p| p.ends_with(&format!("/{name}")));
-    message.media.iter().map(|m| m.url.as_str()).chain(message.files.iter().map(|f| f.url.as_str())).find(|u| in_path(u)).unwrap_or(url).to_owned()
-}
-
-fn attachment_name(url: &str) -> Option<&str> {
-    url.strip_prefix("attachment://")
 }
 
 #[cfg(test)]

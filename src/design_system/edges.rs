@@ -157,5 +157,5 @@ fn dialog_edges(window: &mut Window, cx: &mut Context<DesignSystem>) -> Div {
         .child(ui::dialog_header("e-dialog-head", LONG).subtitle("# a-channel-with-a-very-long-name-that-goes-on-and-on").lead(ui::server_tile(None, "Night Shift", ui::AVATAR_LG, cx)).on_close(|_, _, _| {}))
         .child(div().text_color(palette::muted(cx)).child("A worst-case body: a header whose title and subtitle are longer than the dialog is wide."))
         .child(row().justify_end().child(ui::Button::new("e-dialog-cancel").variant(ui::ButtonVariant::Secondary).child("Cancel")).child(ui::Button::new("e-dialog-ok").child("Send invite to everyone in the server")));
-    edges("Dialog with a header and footer too long for it", "The title and subtitle truncate beside the close button; the footer's buttons stay inside the card.", cx).child(board(cx).child(ui::Dialog::new("e-dialog", 360., body, window, cx)))
+    edges("Dialog with a header and footer too long for it", "The title and subtitle truncate beside the close button; the footer's buttons stay inside the card.", cx).child(board(cx).child(ui::Dialog::sample("e-dialog", 360., body, window, cx)))
 }
