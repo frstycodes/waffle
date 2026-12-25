@@ -45,6 +45,12 @@ pub(crate) struct OpenPopout {
     reply: Option<Entity<InputState>>,
 }
 
+impl OpenPopout {
+    pub(super) fn replying(&self) -> bool {
+        self.reply.is_some()
+    }
+}
+
 // What the rail knows of an entry's author right now.
 pub(crate) struct Author<'a> {
     pub user: User,
@@ -237,7 +243,7 @@ impl Waffle {
             .actions(actions)
             .reactions(faces_of_emoji, move |i, _, cx| {
                 let Some(text) = emoji.get(i).map(message_text) else { return };
-                react_this.update(cx, |this, cx| this.send_feed_reply(react_id.clone(), text, cx)).ok();
+                react_this.update(cx, |this, cx| this.send_feed_reply(react_id.clone(), text, |_, _, _| {}, cx)).ok();
             })
             .reply(reply_field)
             .on_hover(move |hovered, _, cx| {
@@ -287,6 +293,7 @@ impl Waffle {
         let Some(author_id) = self.activity_feed.entries.iter().find(|e| e.id == entry_id).map(|e| e.author_id.clone()) else { return };
         let name = self.guild().and_then(|g| self.members.read(cx).by_guild.get(&g.id)?.get(&author_id)).map(|u| u.name.clone()).unwrap_or_default();
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(format!("Message @{name}")));
+        let sending = std::rc::Rc::new(std::cell::Cell::new(false));
         cx.subscribe_in(&input, window, move |this, input, event: &InputEvent, window, cx| {
             if !matches!(event, InputEvent::PressEnter { shift: false, .. }) {
                 return;
@@ -295,10 +302,23 @@ impl Waffle {
             if text.is_empty() {
                 return;
             }
-            this.send_feed_reply(entry_id.clone(), text, cx);
-            // Discord's popout opens the conversation once it has sent.
-            this.dismiss_feed_popout(cx);
-            this.message_user(author_id.clone(), window, cx);
+            if sending.replace(true) {
+                return;
+            }
+            // Discord's popout opens the conversation once it has sent. Refused, what was typed stays.
+            let (sending, field, author, handle) = (sending.clone(), input.entity_id(), author_id.clone(), window.window_handle());
+            this.send_feed_reply(entry_id.clone(), text, move |this, sent, cx| {
+                sending.set(false);
+                let open = this.activity_feed.popout.as_ref().and_then(|p| p.reply.as_ref()).is_some_and(|r| r.entity_id() == field);
+                if !sent || !open {
+                    return;
+                }
+                this.dismiss_feed_popout(cx);
+                let waffle = cx.weak_entity();
+                cx.defer(move |cx| {
+                    handle.update(cx, |_, window, cx| waffle.update(cx, |this, cx| this.message_user(author, window, cx)).ok()).ok();
+                });
+            }, cx);
         })
         // lint-allow(detached-task): the subscription lives as long as the field, dropped with the popout.
         .detach();
@@ -311,24 +331,31 @@ impl Waffle {
     }
 
     // Sends `text` to the DM with the entry's author, opening it first if there's none, with the entry attached.
-    fn send_feed_reply(&mut self, entry_id: String, text: String, cx: &mut Context<Self>) {
+    fn send_feed_reply(&mut self, entry_id: String, text: String, then: impl FnOnce(&mut Waffle, bool, &mut Context<Waffle>) + 'static, cx: &mut Context<Self>) {
         let (Some(client), Some(entry)) = (self.client.clone(), self.activity_feed.entries.iter().find(|e| e.id == entry_id).cloned()) else { return };
         let known = self.dms.iter().find(|d| d.recipient.as_ref().is_some_and(|r| r.id == entry.author_id)).map(|d| d.id.clone());
-        self.show_toast("Sent", cx);
         cx.spawn(async move |this, cx| {
-            let channel = match known {
-                Some(id) => id,
-                None => match client.open_dm(&entry.author_id).await {
-                    Ok(dm) => {
-                        let id = dm.id.clone();
-                        this.update(cx, |this, _| if !this.dms.iter().any(|d| d.id == dm.id) { this.dms.insert(0, dm) }).ok();
-                        id
-                    }
-                    Err(_) => return,
-                },
+            let opened = match known {
+                Some(id) => Ok(id),
+                None => client.open_dm(&entry.author_id).await.map(|dm| {
+                    let id = dm.id.clone();
+                    this.update(cx, |this, cx| if !this.dms.iter().any(|d| d.id == dm.id) { this.upsert_dm(dm, cx) }).ok();
+                    id
+                }),
             };
-            // GAP: a failed send is dropped silently, as the profile popout's is.
-            let _ = client.feed_reply(&channel, &text, &crate::nonce(), &entry.raw).await;
+            let sent = match opened {
+                Ok(channel) => client.feed_reply(&channel, &text, &crate::nonce(), &entry.raw).await.map(|_| ()),
+                Err(error) => Err(error),
+            };
+            this.update(cx, |this, cx| {
+                let ok = sent.is_ok();
+                match sent {
+                    Ok(()) => this.show_toast("Sent", cx),
+                    Err(error) => this.show_failure(error, cx),
+                }
+                then(this, ok, cx);
+            })
+            .ok();
         })
         // lint-allow(detached-task): ends when the send returns, and holds only a WeakEntity.
         .detach();
@@ -379,7 +406,7 @@ fn headline(name: &str, others: &[&str], count: usize, (one, many): (&str, &str)
             push(&mut text, ", ", false);
             push(&mut text, second, true);
             push(&mut text, " and ", false);
-            push(&mut text, &format!("{} others", n - 1), true);
+            push(&mut text, &if n == 2 { "1 other".to_owned() } else { format!("{} others", n - 1) }, true);
             push(&mut text, &format!(" {many}"), false);
         }
     }
@@ -412,6 +439,7 @@ mod tests {
         assert_eq!((text.as_str(), strong.as_slice()), ("juniper played", std::slice::from_ref(&(0..7))));
         assert_eq!(headline("juniper", &["Mira"], 1, verb).0, "juniper and Mira played");
         let (text, strong) = headline("juniper", &["Mira"], 4, verb);
+        assert_eq!(headline("juniper", &["Mira"], 2, verb).0, "juniper, Mira and 1 other played");
         assert_eq!(text, "juniper, Mira and 3 others played");
         assert_eq!(strong.iter().map(|r| &text[r.clone()]).collect::<Vec<_>>(), ["juniper", "Mira", "3 others"]);
     }

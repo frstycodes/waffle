@@ -15,7 +15,7 @@ use std::{
     collections::{HashMap, HashSet},
     rc::Rc,
     sync::Mutex,
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 
 use futures::{StreamExt, channel::mpsc};
@@ -23,6 +23,8 @@ use gpui_kit::Context;
 use serde::{Deserialize, Serialize};
 
 use crate::{Waffle, discord::ActivityKind, query::Query};
+
+mod screenshot;
 
 // A game shows within a second of launching. Each scan lists processes (a few milliseconds) and
 // matches only the ones new since the last.
@@ -161,6 +163,10 @@ pub struct Games {
     pub mine: Option<Game>,
     // The overlay window over `mine`, while one is open.
     pub overlay: Option<gpui_kit::WindowHandle<crate::game_overlay::GameOverlay>>,
+    // The stream or camera it shows over the game, by its tile's key.
+    pub overlay_video: Option<String>,
+    // Who you asked to stream, and when; old ones leave as new ones are asked.
+    pub stream_asks: HashMap<String, Instant>,
     // An application's icon URL, or None when it has no icon.
     icons: Rc<RefCell<Query<Option<String>>>>,
     watching: bool,
@@ -168,7 +174,7 @@ pub struct Games {
 
 impl Default for Games {
     fn default() -> Self {
-        Self { mine: None, overlay: None, icons: Rc::new(RefCell::new(Query::new("app-icons", Duration::from_secs(24 * 60 * 60)))), watching: false }
+        Self { mine: None, overlay: None, overlay_video: None, stream_asks: HashMap::new(), icons: Rc::new(RefCell::new(Query::new("app-icons", Duration::from_secs(24 * 60 * 60)))), watching: false }
     }
 }
 
@@ -187,8 +193,12 @@ impl Waffle {
         }
         let mut changes = watch();
         cx.spawn(async move |this, cx| {
-            while let Some(game) = changes.next().await {
+            while let Some(change) = changes.next().await {
                 let alive = this.update(cx, |this, cx| {
+                    let game = match change {
+                        Change::Game(game) => game,
+                        Change::Broadcasting(on) => return this.broadcasting_changed(on, cx),
+                    };
                     if let Some(game) = &game {
                         let seen = crate::games::Seen { id: game.app_id.clone(), name: game.name.clone(), last: chrono::Utc::now().timestamp_millis() };
                         this.update_prefs(cx, |p| match p.games_seen.iter_mut().find(|s| s.id == seen.id) {
@@ -251,8 +261,15 @@ impl Waffle {
     }
 }
 
-// Scans on a thread of its own and sends the game whenever it changes (None: it closed).
-fn watch() -> mpsc::UnboundedReceiver<Option<Game>> {
+enum Change {
+    // None: it closed.
+    Game(Option<Game>),
+    // Broadcasting software (streamer_mode.rs) started or quit.
+    Broadcasting(bool),
+}
+
+// Scans on a thread of its own and sends what changed.
+fn watch() -> mpsc::UnboundedReceiver<Change> {
     let (send, receive) = mpsc::unbounded();
     std::thread::Builder::new()
         .name("games".into())
@@ -264,16 +281,22 @@ fn watch() -> mpsc::UnboundedReceiver<Option<Game>> {
                 std::thread::sleep(LIST_RETRY);
             };
             let mut current: Option<Game> = None;
+            let mut broadcasting = false;
             let mut known: HashMap<u32, (String, Option<usize>)> = HashMap::new();
             loop {
                 let rules = RULES.lock().ok().and_then(|r| r.clone()).unwrap_or_default();
-                let found = scan(&matcher, &rules, &mut known, current.as_ref(), processes());
+                let running = processes();
+                let on_air = running.iter().any(|(_, path)| crate::streamer_mode::broadcasts(path));
+                if std::mem::replace(&mut broadcasting, on_air) != on_air && send.unbounded_send(Change::Broadcasting(on_air)).is_err() {
+                    return;
+                }
+                let found = scan(&matcher, &rules, &mut known, current.as_ref(), running);
                 if found.as_ref().map(|g| (&g.app_id, g.pid)) != current.as_ref().map(|g| (&g.app_id, g.pid)) {
                     current = found;
                     if let Ok(mut running) = RUNNING.lock() {
                         running.clone_from(&current);
                     }
-                    if send.unbounded_send(current.clone()).is_err() {
+                    if send.unbounded_send(Change::Game(current.clone())).is_err() {
                         return;
                     }
                 }
@@ -391,6 +414,19 @@ fn non_games() -> Vec<String> {
     }
     let fetched = crate::discord::runtime().block_on(async { reqwest::get(format!("{CDN}/detectables/non-games-v1.json")).await?.json::<Vec<NonGame>>().await });
     fetched.into_iter().flatten().flat_map(|g| g.executables).filter(|e| e.os == os()).map(|e| e.name.to_lowercase()).collect()
+}
+
+// A game Discord knows, for picking one by name.
+#[derive(Clone, Debug)]
+pub struct KnownGame {
+    pub id: String,
+    pub name: String,
+    pub icon: Option<String>,
+}
+
+// Blocking: every game on the list, which holds only those this OS can run.
+pub fn known_games() -> Vec<KnownGame> {
+    detectable_games().into_iter().flatten().map(|g| KnownGame { id: g.id, name: g.name, icon: g.icon_hash }).collect()
 }
 
 fn detectable_games() -> Option<Vec<Detectable>> {

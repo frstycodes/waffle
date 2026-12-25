@@ -5,7 +5,6 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::{
     AnyElement, App, Context, Div, Hsla, IntoElement, MouseButton, MouseDownEvent, Stateful, Task, Window,
-    component::ActiveTheme,
     div, prelude::*, px,
 };
 
@@ -65,11 +64,11 @@ impl Waffle {
         let ptt = (self.prefs.push_to_talk && self.call.is_some()).then(|| self.call.as_ref().is_some_and(|c| c.level.1 && !muted));
         let mic = me_button("mic", if muted { Glyph::MicOff } else { Glyph::Mic }, muted, mic_denied, mic_tip, cx)
             .when_some(ptt, |b, talking| b.child(ptt_ring(talking, cx)))
-            .when(!mic_denied, |b| b.on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx))))
+            .on_click(cx.listener(move |this, _, _, cx| if mic_denied { this.press_denied(false, cx) } else { this.toggle_mute(cx) }))
             .on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| this.open_device_menu(DeviceKind::Input, e.position, cx)))
             .when_some(plate(muted), |b, fill| b.bg(fill));
         let headphones = me_button("deafen", if deafened { Glyph::HeadphonesOff } else { Glyph::Headphones }, deafened, server_deafened, deaf_tip, cx)
-            .when(!server_deafened, |b| b.on_click(cx.listener(|this, _, _, cx| this.toggle_deafen(cx))))
+            .on_click(cx.listener(move |this, _, _, cx| if server_deafened { this.press_denied(true, cx) } else { this.toggle_deafen(cx) }))
             .on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| this.open_device_menu(DeviceKind::Output, e.position, cx)))
             .when_some(plate(deafened), |b, fill| b.bg(fill));
         // A chevron beside each opens that device's popover, as Discord's does; right-clicking the button itself
@@ -83,12 +82,13 @@ impl Waffle {
             .when_some(plate(deafened), |b, fill| b.bg(fill));
         // In a call, settings opens on Voice & Video, as Discord's does.
         let page = if self.call.is_some() { Page::VoiceVideo } else { Page::Account };
-        let settings = me_button("settings", Glyph::Settings, false, false, "User Settings", cx).on_click(cx.listener(move |this, _, window, cx| this.open_settings(page, window, cx)));
+        let settings = me_button("settings", Glyph::Settings, false, false, "User Settings", cx).on_click(cx.listener(move |this, _, window, cx| this.open_settings(page, window, cx)))
+            .on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| this.open_settings_menu(e.position, cx)));
         // The card's bottom corners, and its top ones too when nothing sits above; outside them, the sidebar.
         let stacked = self.panel_stack_height() > PANEL_HEIGHT;
         let top = if stacked { 0. } else { ui::RADIUS_LG };
         let corners = [top, top, ui::RADIUS_LG, ui::RADIUS_LG];
-        let nameplate = me.nameplate.as_ref().map(|plate| nameplate(plate, palette::surface(palette::Level::Sidebar, cx), corners, cx.theme().is_dark(), animate));
+        let nameplate = me.nameplate.as_ref().map(|plate| nameplate(plate, palette::surface(palette::Level::Sidebar, cx), corners, palette::is_dark(cx), animate));
         // Live on Go Live, your mark turns to the streaming one; talking in a call rings your face.
         let mark = match self.call.as_ref().is_some_and(|c| c.sharing.is_some()) {
             true => Some(discord::Mark::Streaming),
@@ -105,9 +105,10 @@ impl Waffle {
             false => crate::profile::speaking_face("me", &me.avatar, me.decoration.as_deref(), PANEL_FACE, self.call.is_some() && !muted && self.speaking(&me.id), mark, ring),
         };
         let face = face.morph("me-presence").speaking(ring_color);
+        let shown = crate::streamer_mode::display_name(&me.name, &me.username).into_owned();
         let username = if me.username.is_empty() { me.name.clone() } else { me.username.clone() };
-        let second = ui::hover_roll("me-roll", self.my_status_line(&me, cx), ui::line(username), hovered, ui::LINE_XS, window, cx);
-        let who = ui::Item::new("me", me.name.clone(), cx)
+        let second = ui::hover_roll("me-roll", self.my_status_line(&me, cx), ui::line(crate::streamer_mode::username(&username).into_owned()), hovered, ui::LINE_XS, window, cx);
+        let who = ui::Item::new("me", shown.clone(), cx)
             .height(ui::RowHeight::Exact(USER_ROW))
             .flex_1()
             .p_1()
@@ -116,7 +117,7 @@ impl Waffle {
             .control(|c| c.highlighted(self.status_menu))
             .on_click(cx.listener(|this, _, _, cx| this.toggle_status_menu(cx)))
             .lead(face)
-            .title_element(ui::truncating("me-name", me.name.clone()).line_height(ui::LINE_DETAIL))
+            .title_element(ui::truncating("me-name", shown).line_height(ui::LINE_DETAIL))
             .subtitle(div().w_full().text_color(palette::faint(cx)).child(second));
         let voice = self.voice_panel(window, cx);
         ui::col() // lint-allow(custom-badge, custom-mark): ui::PopoverContent::new adds a ring and shadow this docked card doesn't draw
@@ -190,7 +191,7 @@ impl Waffle {
         let game = self.shared_game().map(|game| discord::Activity { kind: discord::ActivityKind::Playing, text: game.name.clone(), rest: Vec::new() });
         let merged = self.presences.read(cx).get(&me.id).and_then(|p| p.activity.clone());
         let activity = merged.or(game);
-        let presence = discord::Presence { status: self.my_status, custom, activity, ..Default::default() };
+        let presence = discord::Presence { status: self.live_status(), custom, custom_emoji: self.status_emoji(), activity, ..Default::default() };
         let voice = self.call.as_ref().map(|call| (call.sharing.is_some(), call.channel.clone()));
         match crate::panel::activity_status(me, &presence, voice) {
             Some(status) => status.line(cx).into_any_element(),

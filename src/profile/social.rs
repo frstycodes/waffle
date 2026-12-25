@@ -27,7 +27,11 @@ impl Waffle {
                     .child(ui::Button::new("profile-request-ignore").variant(ui::ButtonVariant::Secondary).child("Ignore").on_click(cx.listener(move |this, _, _, cx| this.drop_relation(&ignore, cx))));
                 Some(notice().child(line).child(buttons))
             }
-            Some(Relation::Blocked) => Some(notice().font_weight(FontWeight::SEMIBOLD).child("You blocked them")),
+            Some(Relation::Blocked) => {
+                let id = user.id.clone();
+                let unblock = ui::Button::new("profile-unblock").variant(ui::ButtonVariant::Link).child("Unblock").on_click(cx.listener(move |this, _, _, cx| this.drop_relation(&id, cx)));
+                Some(notice().flex_row().items_center().gap_1().font_weight(FontWeight::SEMIBOLD).child("You blocked them").child("•").child(unblock))
+            }
             _ if self.ignored.contains(&user.id) => {
                 let id = user.id.clone();
                 let unignore = ui::Button::new("profile-unignore").variant(ui::ButtonVariant::Link).child("Unignore").on_click(cx.listener(move |this, _, _, cx| this.set_ignored(id.clone(), false, cx)));
@@ -38,10 +42,12 @@ impl Waffle {
     }
 
     // A mutual friend's line under their name: what they're doing, else their custom status.
-    pub(super) fn presence_line(&self, user: &User, cx: &gpui_kit::App) -> Option<String> {
+    pub(super) fn presence_line(&self, user: &User, cx: &gpui_kit::App) -> Option<(Option<crate::discord::Emoji>, String)> {
         let presence = self.presences.read(cx).get(&user.id)?;
-        let doing = presence.activity.as_ref().map(|a| format!("{} {}", super::activity_text::activity_heading(a.kind), a.text));
-        doing.or_else(|| presence.custom.clone())
+        if let Some(a) = &presence.activity {
+            return Some((None, format!("{} {}", super::activity_text::activity_heading(a.kind), a.text)));
+        }
+        (presence.custom.is_some() || presence.custom_emoji.is_some()).then(|| (presence.custom_emoji.clone(), presence.custom.clone().unwrap_or_default()))
     }
 
     // Mutual servers in your own server order, as Discord lists them.

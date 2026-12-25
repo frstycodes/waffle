@@ -16,6 +16,8 @@ const WASH_ANGLE: f32 = 135.;
 pub(crate) struct ChatCards {
     live: HashMap<String, LiveCard>,
     washes: HashMap<String, (Hsla, Hsla)>,
+    // What each "Ask to Stream" message's button says, by message id.
+    pub(crate) stream_answers: HashMap<String, crate::game_invites::Answer>, // lint-allow(unbounded-growth): built from one feed's messages on each render and never kept
 }
 
 struct LiveCard {
@@ -47,7 +49,7 @@ impl Waffle {
             self.read_wash(activity, cx);
         }
         let washes = self.activities.washes.0.borrow().iter().filter_map(|(id, wash)| Some((id.clone(), (*wash)?))).collect();
-        ChatCards { live, washes }
+        ChatCards { live, washes, stream_answers: self.stream_answers(messages, cx) }
     }
 
     fn read_wash(&self, activity: &discord::MessageActivity, cx: &mut Context<Self>) {

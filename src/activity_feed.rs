@@ -93,7 +93,15 @@ impl Waffle {
         if self.activity_feed.entries == feed.entries {
             return;
         }
+        let replying = self.activity_feed.popout.as_ref().filter(|p| p.replying()).map(|p| p.entry_id.clone());
+        let kept = replying.and_then(|id| self.activity_feed.entries.iter().find(|e| e.id == id)).filter(|e| !feed.entries.iter().any(|n| n.id == e.id)).cloned();
         self.activity_feed.entries = feed.entries;
+        // The entry being answered stays until its popout closes.
+        self.activity_feed.entries.extend(kept);
+        let gone = self.activity_feed.popout.as_ref().is_some_and(|p| !self.activity_feed.entries.iter().any(|e| e.id == p.entry_id));
+        if gone {
+            self.dismiss_feed_popout(cx);
+        }
         let entries = &self.activity_feed.entries;
         self.activity_feed.art.retain(|id, _| entries.iter().any(|e| &e.id == id));
         self.request_feed_authors(cx);
@@ -116,6 +124,7 @@ impl Waffle {
             return Vec::new();
         }
         let Some(members) = self.members.read(cx).roles.get(&guild.id) else { return Vec::new() };
+        let known = self.members.read(cx).by_guild.get(&guild.id);
         let presences = self.presences.read(cx);
         let now = chrono::Utc::now().timestamp_millis();
         let muted = self.muted_dm_people();
@@ -124,9 +133,9 @@ impl Waffle {
             .entries
             .iter()
             .filter(|e| {
-                let Some(roles) = members.get(&e.author_id) else { return false };
+                let Some(roles) = members.get(&e.author_id).filter(|_| known.is_some_and(|k| k.contains_key(&e.author_id))) else { return false };
                 let presence = presences.get(&e.author_id);
-                let offline = presence.is_some_and(|p| p.status == Status::Offline);
+                let offline = presence.is_none_or(|p| p.status == Status::Offline);
                 let listening = e.kind != FeedKind::ListenedSession || card::matching(e, presence.map(|p| p.activities.as_slice()).unwrap_or_default()).is_some();
                 !e.expired(now)
                     && (e.traits.live || !capped.contains(e.id.as_str()))
@@ -199,11 +208,18 @@ impl Waffle {
 
 // Discord's rule: on where the server turned it on, off where it turned it off, else only under 10,000 members.
 // Not verified: the feature names are read from Discord's client, not seen on a live server.
-fn feed_enabled(guild: &Guild) -> bool {
+pub(crate) fn feed_enabled(guild: &Guild) -> bool {
     if guild.has_feature("ACTIVITY_FEED_ENABLED_BY_USER") {
         return true;
     }
     !guild.has_feature("ACTIVITY_FEED_DISABLED_BY_USER") && guild.member_count > 0 && guild.member_count < LARGE_SERVER
+}
+
+// A server's features with the feed turned on or off by hand.
+pub(crate) fn feed_features(features: &[String], on: bool) -> Vec<String> {
+    let mut features: Vec<String> = features.iter().filter(|f| !matches!(f.as_str(), "ACTIVITY_FEED_ENABLED_BY_USER" | "ACTIVITY_FEED_DISABLED_BY_USER")).cloned().collect();
+    features.push(if on { "ACTIVITY_FEED_ENABLED_BY_USER" } else { "ACTIVITY_FEED_DISABLED_BY_USER" }.into());
+    features
 }
 
 #[cfg(test)]
@@ -217,5 +233,7 @@ mod tests {
         assert!(!feed_enabled(&guild(12_000, &[])));
         assert!(feed_enabled(&guild(12_000, &["ACTIVITY_FEED_ENABLED_BY_USER"])));
         assert!(!feed_enabled(&guild(120, &["ACTIVITY_FEED_DISABLED_BY_USER"])));
+        let off = feed_features(&["COMMUNITY".into(), "ACTIVITY_FEED_ENABLED_BY_USER".into()], false);
+        assert_eq!(off, ["COMMUNITY", "ACTIVITY_FEED_DISABLED_BY_USER"]);
     }
 }

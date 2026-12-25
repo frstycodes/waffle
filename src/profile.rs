@@ -8,7 +8,7 @@ use std::{
 use gpui_kit::{
     AnyElement, App, Context, Corners, Div, Entity, MouseButton, Pixels, Point, ScrollHandle, SharedString, Window,
     component::{
-        input::{InputState, TextareaState},
+        input::TextareaState,
     },
     div, prelude::*, px,
 };
@@ -26,27 +26,35 @@ use crate::{
 
 mod actions;
 mod activity;
-mod activity_card;
+pub(crate) mod activity_card;
 pub(crate) mod activity_text;
 mod activity_voice;
-mod connections;
+pub(crate) mod board;
+mod bot;
+mod compose;
+pub(crate) mod connections;
 mod decoration;
+pub(crate) mod facts;
 mod dm_panel;
 mod full;
 mod media;
 mod name;
+mod note;
 mod parts;
 mod popovers;
 mod social;
+mod gate;
+mod history;
+mod menu;
 mod tag_card;
-use activity::game_collection;
+pub(crate) use tag_card::{OpenTag, tag_chip};
 use connections::*;
 pub(crate) use decoration::speaking_face;
 pub(crate) use name::styled_name;
 pub(crate) use media::{BANNER, banner};
 use media::BANNER_FULL;
 use media::{effect_loaded, effect_overlay, frame_layers};
-pub(crate) use parts::{Ink, bio_view, inner_radius, name_block, profile_key, themed_card};
+pub(crate) use parts::{Ink, bio_view, inner_radius, name_block, profile_key, status_words, themed_card};
 use parts::*;
 pub(crate) use popovers::{CardPop, Source};
 
@@ -76,20 +84,32 @@ pub(crate) struct ProfileCard {
     pub(crate) full: Option<FullTab>,
     // The note while it's being edited; saved when it loses focus.
     pub(crate) note: Option<Entity<TextareaState>>,
+    // Opened to write the note: its field takes over as soon as the saved one is known.
+    pub(crate) edit_note: bool,
     // The popout's message field, once clicked into.
-    pub(crate) message: Option<Entity<InputState>>,
+    pub(crate) message: Option<Entity<TextareaState>>,
     // Every role, after the popout's "+N" was clicked.
     pub(crate) all_roles: bool,
     // The popover open over the card, what an open emoji picker reacts to, and a passing toast.
     pub(crate) pop: Option<CardPop>,
     pub(crate) reacting: Option<Source>,
     pub(crate) toast: Option<&'static str>,
+    // Your username was just copied.
+    pub(crate) copied: bool,
+    // What games and apps know them by, once fetched for the full profile.
+    pub(crate) names: Vec<crate::discord::AppIdentity>,
     // The full profile's Recent activity once fetched.
     pub(crate) recent: Option<Vec<crate::discord::RecentEntry>>,
     // A long status shown whole, after its chevron.
     pub(crate) status_expanded: bool,
     // The DM side panel's own card: it holds the panel's popovers and state, and draws no popout.
     pub(crate) panel: bool,
+    // The profile's request failed; with nothing cached the card says so.
+    pub(crate) failed: Option<LoadFailure>,
+    // They're blocked or ignored: shown their avatar and a question before anything else.
+    pub(crate) gated: bool,
+    // Your own profile's draft, while it's open full.
+    pub(crate) edit: Option<Box<crate::settings::ProfileEditor>>,
     // The full profile's card body and tab list.
     pub(crate) card_scroll: ScrollHandle,
     pub(crate) tab_scroll: ScrollHandle,
@@ -101,14 +121,30 @@ pub(crate) struct ProfileCard {
 // The full profile's tabs, in Discord's order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum FullTab {
+    // Their games, as widgets they put up.
+    Board,
     Activity,
     MutualFriends,
     MutualServers,
+    // A bot's, in place of Activity.
+    DataAccess,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum LoadFailure {
+    // Asking again may work.
+    Retry,
+    // Discord has no such profile (a deleted account).
+    Gone,
+}
+
+const COPIED_FOR: Duration = Duration::from_secs(2);
+// Discord's message with a 404 for a profile.
+const GONE: &str = "Unknown User";
 
 impl ProfileCard {
     fn new(user: User, guild_id: Option<String>, at: Point<Pixels>, profile: Option<Profile>, full: Option<FullTab>) -> Self {
-        Self { user, guild_id, at, profile, all_activity: false, avatar_full: false, full, note: None, message: None, all_roles: false, pop: None, reacting: None, toast: None, recent: None, status_expanded: false, panel: false, card_scroll: ScrollHandle::new(), tab_scroll: ScrollHandle::new(), effect_from: Cell::new(None) }
+        Self { user, guild_id, at, profile, all_activity: false, avatar_full: false, full, note: None, edit_note: false, message: None, all_roles: false, pop: None, reacting: None, toast: None, copied: false, names: Vec::new(), recent: None, status_expanded: false, panel: false, failed: None, gated: false, edit: None, card_scroll: ScrollHandle::new(), tab_scroll: ScrollHandle::new(), effect_from: Cell::new(None) }
     }
 }
 
@@ -123,13 +159,28 @@ impl Waffle {
     }
 
     fn show_profile(&mut self, user: User, at: Point<Pixels>, full: Option<FullTab>, cx: &mut Context<Self>) {
-        let guild_id = self.guild_id.clone();
+        self.show_profile_in(user, self.guild_id.clone(), at, full, cx);
+    }
+
+    // `guild_id` None shows the main profile, whatever they wear in the server.
+    fn show_profile_in(&mut self, user: User, guild_id: Option<String>, at: Point<Pixels>, full: Option<FullTab>, cx: &mut Context<Self>) {
         // The last profile we fetched shows at once; a stale one refreshes underneath it.
+        if user.webhook {
+            let nobody = Profile { note_failed: true, ..Default::default() };
+            self.profile_card = Some(ProfileCard::new(user, None, at, Some(nobody), None));
+            return self.redraw_overlays(cx);
+        }
         let key = profile_key(&user.id, guild_id.as_deref());
         let cached = self.profiles.cached(&key);
         let effect = cached.as_ref().and_then(|p| p.effect_sku.clone());
-        self.profile_card = Some(ProfileCard::new(user.clone(), guild_id.clone(), at, cached, full));
+        let mut card = ProfileCard::new(user.clone(), guild_id.clone(), at, cached, full);
+        card.gated = self.asks_before_showing(&user.id);
+        self.profile_card = Some(card);
+        // Opening it again is asking again, however lately it failed.
+        self.profiles.retry(&key);
         self.fetch_profile_effect(effect, cx);
+        let widgets = self.profile_card.as_ref().and_then(|c| c.profile.as_ref()).map(|p| p.widgets.clone()).unwrap_or_default();
+        self.want_board_games(&widgets, cx);
         self.redraw_overlays(cx);
         if self.presences.read(cx).get(&user.id).is_some_and(|p| p.activities.iter().any(|r| r.started.is_some())) {
             self.tick_profile_timer(user.id.clone(), cx);
@@ -150,8 +201,12 @@ impl Waffle {
 
     // The full profile on `tab`: the open popout on this user grows into it, anywhere else it opens fresh.
     pub(crate) fn view_full_profile(&mut self, user: &User, tab: FullTab, cx: &mut Context<Self>) {
+        if user.webhook {
+            return;
+        }
         let Some(card) = self.profile_card.as_mut().filter(|c| c.user.id == user.id) else { return self.open_full_profile(user.clone(), tab, cx) };
         card.full = Some(tab);
+        card.gated = false;
         card.avatar_full = false;
         // The side panel's card grows into a dialog that Esc and Close can shut; the panel makes itself a new one.
         card.panel = false;
@@ -171,12 +226,27 @@ impl Waffle {
         cx.spawn(async move |this, cx| {
             let fetched = client.profile(&user.id, guild_id.as_deref()).await;
             this.update(cx, |this, cx| {
-                let Ok(profile) = fetched else { return this.profiles.failed(&key) };
+                let profile = match fetched {
+                    Ok(profile) => profile,
+                    Err(error) => {
+                        this.profiles.failed(&key);
+                        if let Some(card) = this.profile_card.as_mut().filter(|c| c.user.id == user.id && c.guild_id == guild_id) {
+                            card.failed = Some(if error == GONE { LoadFailure::Gone } else { LoadFailure::Retry });
+                        }
+                        return cx.notify(); // lint-allow(global-notify): the failure draws in the popout and in the DM panel
+                    }
+                };
                 this.profiles.store(&key, profile.clone());
+                this.want_board_games(&profile.widgets, cx);
+                // The note is asked for again with the next open; the rest of the profile stands.
+                if profile.note_failed {
+                    this.profiles.changed(|k| k == key);
+                }
                 this.fetch_profile_effect(profile.effect_sku.clone(), cx);
                 this.fetch_profile_frame(&key, &user.id, profile.frame_sku.clone(), cx);
-                if let Some(card) = this.profile_card.as_mut().filter(|c| c.user.id == user.id) {
+                if let Some(card) = this.profile_card.as_mut().filter(|c| c.user.id == user.id && c.guild_id == guild_id) {
                     card.profile = Some(profile);
+                    card.failed = None;
                 }
                 cx.notify(); // lint-allow(global-notify): the profile draws in the popout and in the DM panel
             })
@@ -286,11 +356,17 @@ impl Waffle {
         let body = self.popout_sections(card, &profile, ink, cx).id("profile-body").min_h_0().overflow_y_scroll();
         let (outer, inner) = themed_card(ink, max_height, cx);
         let footer = match is_me {
-            true => self.edit_profile_button(card.guild_id.clone(), cx).into_any_element(),
-            false => self.message_field(card, ink, cx).into_any_element(),
+            true => Some(self.edit_profile_button(card.guild_id.clone(), cx).into_any_element()),
+            false => (!card.user.webhook).then(|| self.message_field(card, ink, cx).into_any_element()),
         };
-        let inner = inner.child(self.profile_header(card, &profile, Header::Popout, hovered, ink, cx)).child(body).child(footer);
-        let dressing = self.dressing(card, Surface::Popout, WIDTH, hovered, window, cx);
+        let inner = match card.gated {
+            true => inner.child(self.profile_gate(card, ink, cx)),
+            false => inner.child(self.profile_header(card, &profile, Header::Popout, hovered, ink, cx)).child(body).children(footer),
+        };
+        let dressing = match card.gated {
+            true => Dressing::default(),
+            false => self.dressing(card, Surface::Popout, WIDTH, hovered, window, cx),
+        };
         let card_el = outer
             .id("profile-card")
             .group(CARD_GROUP)
@@ -358,8 +434,10 @@ impl Waffle {
             .gap_3()
             .child(self.clickable_name(card, profile, ink, cx))
             // Not fetched yet: where the mutuals and bio will be.
-            .when(card.profile.is_none(), |b| b.child(profile_skeleton(cx)))
+            .children(self.profile_pending(card, ink, cx))
             .children(self.relationship_notice(card, ink, cx))
+            .children(self.private_notice(card, profile, ink))
+            .children(profile.app.as_ref().filter(|_| card.user.bot).map(|app| self.app_buttons(app, cx)).filter(|b| !b.is_empty()).map(|buttons| ui::row().gap_2().children(buttons)))
             .children((!is_me).then(|| self.mutuals_row(&card.user, profile, ink, cx)).flatten())
             .children(profile.bio.as_ref().map(|bio| self.short_bio(&card.user, bio, ink, cx)))
             .children(self.profile_activity(card, ink, cx))
@@ -384,26 +462,34 @@ impl Waffle {
     // The name block whose display name opens the full profile, as a click on Discord's does.
     pub(super) fn clickable_name(&self, card: &ProfileCard, profile: &Profile, ink: Ink, cx: &mut Context<Self>) -> Div {
         let user = card.user.clone();
-        let open = card.full.is_none().then(|| std::rc::Rc::new(cx.listener(move |this, _: &gpui_kit::ClickEvent, _, cx| this.view_full_profile(&user, FullTab::Activity, cx))) as OnClick);
+        let open = (card.full.is_none() && !card.user.webhook).then(|| std::rc::Rc::new(cx.listener(move |this, _: &gpui_kit::ClickEvent, _, cx| this.view_full_profile(&user, FullTab::Activity, cx))) as OnClick);
         let is_me = self.me.as_ref().is_some_and(|me| me.id == card.user.id);
-        let note = (card.full.is_none() && !is_me).then(|| self.note_button(card, profile, ink, cx).into_any_element());
-        let tag = Some(std::rc::Rc::new(cx.listener(|this, event: &gpui_kit::ClickEvent, _, cx| this.open_tag_card(event.position(), cx))) as OnClick);
-        name_block(&card.user, profile, ink, open, note, tag)
+        let note = (card.full.is_none() && !is_me && !crate::streamer_mode::hides(crate::streamer_mode::Hide::Personal) && card.profile.as_ref().is_some_and(|p| !p.note_failed)).then(|| self.note_button(profile, ink, cx).into_any_element());
+        // A webhook has no username line to say what it is.
+        let note = note.or_else(|| crate::chat::account_tag(&card.user, "profile").filter(|_| card.user.webhook));
+        let tag = card.user.tag.clone().map(|tag| std::rc::Rc::new(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| this.open_tag_card(tag.clone(), event.position(), cx))) as OnClick);
+        let copy = is_me.then(|| (card.copied, std::rc::Rc::new(cx.listener(|this, _: &gpui_kit::ClickEvent, _, cx| this.copy_my_username(cx))) as OnClick));
+        name_block_copying(&card.user, profile, ink, open, note, tag, copy)
     }
 
-    // Beside the name while the card is hovered: Add Note, or Edit Note when there is one. It opens the full
-    // profile with the note being edited.
-    // GAP: Discord edits the note in a small popover over the card; here it opens the full profile's field.
-    fn note_button(&self, card: &ProfileCard, profile: &Profile, ink: Ink, cx: &mut Context<Self>) -> ui::Button {
-        let label = if profile.note.is_some() { "Edit Note (only visible to you)" } else { "Add Note (only visible to you)" };
-        let (user, current) = (card.user.clone(), profile.note.clone().unwrap_or_default());
-        ui::Button::new("profile-note").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(Glyph::Note).tooltip_text(label)
-            .opacity(0.)
-            .group_hover(CARD_GROUP, |s| s.opacity(1.))
-            .on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, window, cx| {
-                let _ = &user;
-                this.open_note_popover(current.clone(), event.position(), window, cx);
-            }))
+    fn copy_my_username(&mut self, cx: &mut Context<Self>) {
+        let Some(card) = self.profile_card.as_mut() else { return };
+        let Some(name) = card.profile.as_ref().map(|p| p.username.clone()).filter(|n| !n.is_empty()) else { return };
+        card.copied = true;
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(name));
+        self.redraw_overlays(cx);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(COPIED_FOR).await;
+            this.update(cx, |this, cx| {
+                if let Some(card) = this.profile_card.as_mut() {
+                    card.copied = false;
+                }
+                this.redraw_overlays(cx);
+            })
+            .ok();
+        })
+        // lint-allow(detached-task): ends after one timer, holding only a WeakEntity.
+        .detach();
     }
 
     // "N Mutual Friends • N Mutual Servers": each half opens the full profile on its tab.
@@ -473,7 +559,7 @@ impl Waffle {
             .relative()
             .flex_none()
             .child(banner)
-            .when(!is_me, |h| h.child(self.banner_actions(card, cx)))
+            .when(!is_me && !user.webhook, |h| h.child(self.banner_actions(card, cx)))
             // lint-allow(raw-margin): the avatar row pulls up over the banner's foot, which padding can't do.
             .child(ui::row().px(px(CARD_INSET - ui::avatar_ring(AVATAR))).mt(px(-(AVATAR / 2. + ui::avatar_ring(AVATAR)))).mb_2().child(self.profile_face(card, AVATAR, hovered, ink, cx)))
             .children(card_toast(card, banner_height, cx))
@@ -510,7 +596,8 @@ impl Waffle {
         if self.me.as_ref().is_some_and(|me| me.id == card.user.id) {
             return Some(self.own_status_bubble(ink, cx));
         }
-        let text = self.custom_status(&card.user.id, cx)?;
+        let emoji = self.presences.read(cx).get(&card.user.id).and_then(|p| p.custom_emoji.clone());
+        let text = self.custom_status(&card.user.id, cx).or_else(|| emoji.as_ref().map(|_| String::new()))?;
         let long = status_runs_long(&text);
         let toolbar = self.interaction_toolbar(card, Source::Status(text.clone()), BUBBLE_GROUP, ink, cx).map(|t| t.absolute().top_neg_4().right_neg_2());
         let chevron = long.then(|| {
@@ -528,7 +615,7 @@ impl Waffle {
                     this.redraw_overlays(cx);
                 }))
         });
-        let bubble = div().relative().min_w_0().group(BUBBLE_GROUP).child(status_bubble(text, card.status_expanded, ink, cx)).children(toolbar).children(chevron);
+        let bubble = div().relative().min_w_0().group(BUBBLE_GROUP).child(status_bubble(emoji, text, card.status_expanded, ink, cx)).children(toolbar).children(chevron);
         Some(ui::row().items_start().child(bubble))
     }
 
@@ -583,10 +670,11 @@ impl Waffle {
             let (user, guild_id) = (user.clone(), guild_id.clone());
             this.open_live_menu(
                 event.position(),
-                move |this, cx| {
+                move |this, _| {
                     let target = user.clone();
-                    let lead = view_full.then(|| [crate::menu::item("View Full Profile", move |this, _, cx| this.view_full_profile(&target, FullTab::Activity, cx)).icon(Glyph::UserCircle).entry(), crate::menu::Entry::Separator]);
-                    lead.into_iter().flatten().chain(this.user_menu(&user, guild_id.as_deref(), menu_surface(guild_id.is_some()), cx)).collect()
+                    let lead = view_full.then(|| crate::menu::item("View Full Profile", move |this, _, cx| this.view_full_profile(&target, FullTab::Activity, cx)).icon(Glyph::UserCircle).entry());
+                    let switch = this.which_profile_entry(&user);
+                    lead.into_iter().chain(this.profile_menu(&user, guild_id.as_deref(), switch)).chain(this.copy_profile_entries(&user)).collect()
                 },
                 cx,
             )
@@ -748,7 +836,7 @@ mod tests {
 
     #[test]
     fn connection_urls() {
-        let c = |kind: &str, id: &str, name: &str| Connection { kind: kind.into(), id: id.into(), name: name.into(), verified: false, twitter_verified: false };
+        let c = |kind: &str, id: &str, name: &str| Connection { kind: kind.into(), id: id.into(), name: name.into(), verified: false, twitter_verified: false, about: Vec::new() };
         assert_eq!(connection_url(&c("github", "1", "wren lark")).as_deref(), Some("https://github.com/wren%20lark"));
         assert_eq!(connection_url(&c("bluesky", "did:plc:abc", "wren.bsky.social")).as_deref(), Some("https://bsky.app/profile/did:plc:abc"));
         assert_eq!(connection_url(&c("spotify", "31x", "Wren")).as_deref(), Some("https://open.spotify.com/user/31x"));

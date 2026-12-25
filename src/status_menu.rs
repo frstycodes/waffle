@@ -37,11 +37,11 @@ const FLYOUT_WIDTH: f32 = 200.;
 const PRESENCES: [(Status, &str, &str); 4] = [
     (Status::Online, "Online", ""),
     (Status::Idle, "Idle", ""),
-    (Status::Dnd, "Do not disturb", "Mutes notifications. Mentions still count up."),
+    (Status::Dnd, "Do Not Disturb", "Mutes notifications. Mentions still count up."),
     (Status::Offline, "Invisible", "You look offline but can use Waffle as normal"),
 ];
 // What Discord offers for Idle, Do not disturb and Invisible, in minutes.
-const DURATIONS: [(&str, Option<i64>); 6] = [("For 15 minutes", Some(15)), ("For 1 hour", Some(60)), ("For 8 hours", Some(480)), ("For 24 hours", Some(1440)), ("For 3 days", Some(4320)), ("Forever", None)];
+const DURATIONS: [(&str, Option<i64>); 6] = [("For 15 Minutes", Some(15)), ("For 1 Hour", Some(60)), ("For 8 Hours", Some(480)), ("For 24 Hours", Some(1440)), ("For 3 Days", Some(4320)), ("Forever", None)];
 
 // The durations card beside Idle, Do not disturb or Invisible, opened by hovering the row. A switch to
 // another row waits out the tunnel's grace while the pointer heads for the open card.
@@ -52,6 +52,8 @@ pub(crate) struct Flyout {
     bounds: Rc<Cell<Bounds<Pixels>>>,
     tunnel: ui::Tunnel,
 }
+
+mod own_card;
 
 impl Flyout {
     #[cfg(debug_assertions)]
@@ -78,7 +80,7 @@ pub(crate) enum ClearAfter {
 }
 
 impl ClearAfter {
-    const ALL: [ClearAfter; 6] = [ClearAfter::Never, ClearAfter::HalfHour, ClearAfter::Hour, ClearAfter::FourHours, ClearAfter::Today, ClearAfter::ThisWeek];
+    const ALL: [ClearAfter; 6] = [ClearAfter::Today, ClearAfter::FourHours, ClearAfter::Hour, ClearAfter::HalfHour, ClearAfter::ThisWeek, ClearAfter::Never];
 
     fn name(self) -> &'static str {
         match self {
@@ -102,11 +104,13 @@ impl ClearAfter {
         }
     }
 
-    fn hint(self) -> Option<&'static str> {
+    // When it would clear, chosen now.
+    fn hint(self, now: NaiveDateTime) -> Option<String> {
         match self {
-            ClearAfter::Today => Some("Until midnight"),
-            ClearAfter::ThisWeek => Some("Until Sunday night"),
-            _ => None,
+            ClearAfter::Never => None,
+            ClearAfter::Today => Some("Until midnight".to_owned()),
+            ClearAfter::ThisWeek => Some("Until Sunday night".to_owned()),
+            ClearAfter::HalfHour | ClearAfter::Hour | ClearAfter::FourHours => self.expiry(now).map(|at| format!("Until {}", at.format(crate::chat::time_format(false)))),
         }
     }
 
@@ -127,14 +131,14 @@ impl ClearAfter {
     }
 }
 
-// "today at 17:20", "tomorrow at 09:00", further out the weekday.
+// "today at 5:20 PM", "tomorrow at 9:00 AM", further out the weekday.
 fn when(at: NaiveDateTime, now: NaiveDateTime) -> String {
     let day = match (at.date() - now.date()).num_days() {
         0 => "today".to_owned(),
         1 => "tomorrow".to_owned(),
         _ => format!("on {}", at.format("%A")),
     };
-    format!("{day} at {}", at.format("%H:%M"))
+    format!("{day} at {}", at.format(crate::chat::time_format(false)))
 }
 
 fn local(at: DateTime<Utc>) -> NaiveDateTime {
@@ -186,24 +190,9 @@ impl Waffle {
     }
 
     // `minutes` None keeps it until changed.
-    // GAP: the fall back to Online runs only while Waffle is open; Discord's own clients keep the expiry in
-    // the protobuf settings, which Waffle doesn't write (not verified).
     pub(crate) fn set_status(&mut self, status: Status, minutes: Option<i64>, cx: &mut Context<Self>) {
-        self.my_status = status;
         self.status_menu = false;
-        let until = minutes.map(|m| Local::now() + TimeDelta::minutes(m));
-        self.status_until = until;
-        if let Some(client) = self.client.clone() {
-            let activities = self.presence_activities();
-            crate::discord::runtime().spawn(async move { client.set_status(status, activities).await });
-        }
-        if let Some(until) = until {
-            self.run_at(until, move |this, cx| {
-                if this.status_until == Some(until) {
-                    this.set_status(Status::Online, None, cx);
-                }
-            }, cx);
-        }
+        self.choose_status(status, minutes, cx);
         cx.notify(); // lint-allow(global-notify): your presence draws in the user panel, the member list and the status menu
     }
 
@@ -240,17 +229,15 @@ impl Waffle {
         }, cx);
     }
 
-    pub(crate) fn publish_presence(&self) {
-        if let Some(client) = &self.client {
-            client.send_presence(self.my_status, self.presence_activities());
-        }
-    }
-
     // A custom status travels as a type-4 activity, an activity you're in (Discord's embedded app) as a type-0
     // entry, which leads the rest, the game you're playing as type 0, and your Spotify track as type 2.
+    // Invisible sends none, or they would give you away.
     pub(crate) fn presence_activities(&self) -> Vec<serde_json::Value> {
+        if self.my_status == Status::Offline {
+            return Vec::new();
+        }
         let custom = self.custom_status.as_ref().map(CustomStatus::activity);
-        custom.into_iter().chain(self.activity_presence()).chain(self.shared_game().map(crate::games::Game::activity)).chain(self.listening_activity()).collect()
+        custom.into_iter().chain(self.activity_presence()).chain(self.shared_game().map(crate::games::Game::activity)).chain(self.listening_activity().filter(|_| !self.idle.is_idle())).collect()
     }
 
     fn run_at(&self, at: DateTime<Local>, then: impl FnOnce(&mut Waffle, &mut Context<Waffle>) + 'static, cx: &mut Context<Self>) {
@@ -265,9 +252,14 @@ impl Waffle {
 
     /// The panel's second line: your custom status with its emoji, else the presence word.
     pub(crate) fn status_line(&self) -> String {
-        let Some(custom) = &self.custom_status else { return self.my_status.label().to_owned() };
+        let Some(custom) = &self.custom_status else { return self.live_status().label().to_owned() };
         let emoji = custom.emoji.as_ref().filter(|e| e.id.is_none()).map(|e| e.name.as_str());
         [emoji, Some(custom.text.as_str()).filter(|t| !t.is_empty())].into_iter().flatten().collect::<Vec<_>>().join(" ")
+    }
+
+    /// A server's emoji on your custom status, which has no character for `status_line` to carry.
+    pub(crate) fn status_emoji(&self) -> Option<crate::discord::Emoji> {
+        self.custom_status.as_ref()?.emoji.clone().filter(|e| e.id.is_some())
     }
 
     pub(crate) fn open_status_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -287,13 +279,13 @@ impl Waffle {
 
     pub(crate) fn on_status_input(&mut self, _: &Entity<SearchState>, event: &InputEvent, _: &mut Window, cx: &mut Context<Self>) {
         match event {
-            InputEvent::PressEnter { .. } => self.save_status(cx),
+            InputEvent::PressEnter { .. } => self.save_custom_status(cx),
             InputEvent::Change => self.redraw_overlays(cx),
             _ => {}
         }
     }
 
-    fn save_status(&mut self, cx: &mut Context<Self>) {
+    fn save_custom_status(&mut self, cx: &mut Context<Self>) {
         let Some(editor) = self.status_editor.take() else { return };
         let text: String = self.status_input.read(cx).value().trim().chars().take(TEXT_MAX).collect();
         let expires_at = self.clear_after.expiry(Local::now().naive_local()).and_then(|t| t.and_local_timezone(Local).earliest()).map(|t| t.with_timezone(&Utc));
@@ -321,7 +313,7 @@ impl Waffle {
                 })
                 .icon(choice.glyph())
                 .radio(self.clear_after == choice);
-                match choice.hint() {
+                match choice.hint(Local::now().naive_local()) {
                     Some(hint) => row.hint(hint),
                     None => row,
                 }
@@ -345,8 +337,12 @@ impl Waffle {
             .bottom(px(self.panel_stack_height() + 16.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, _| this.status_flyout.tunnel.track(e.position)))
+            .children(self.status_card(cx))
             .child(self.custom_status_row(cx))
-            .children(PRESENCES.iter().map(|&(status, label, _)| self.presence_row(status, label, cx)))
+            .children(PRESENCES.iter().map(|&(status, label, detail)| self.presence_row(status, label, detail, cx)))
+            .child(menu::separator())
+            .child(self.own_row("edit-profile", "Edit Profile", Glyph::Pen, |this, window, cx| this.open_settings(crate::settings::Page::Profiles, window, cx), cx))
+            .when(self.developer_mode, |card| card.child(self.own_row("copy-id", "Copy User ID", Glyph::Id, |this, _, cx| this.copy_text(this.my_id().to_owned(), cx), cx)))
             .child(menu::separator())
             .child(div().pt_1p5().pb_0p5().px_2p5().text_size(ui::TEXT_XS).font_weight(FontWeight::SEMIBOLD).text_color(palette::muted(cx)).child("Accounts"))
             .children(self.prefs.accounts.iter().map(|account| self.account_row(account, cx)))
@@ -379,17 +375,35 @@ impl Waffle {
         menu::menu_item_row("status-custom".into(), &row, false, true, cx).children(clear).on_hover(self.row_hover(None, cx)).on_click(cx.listener(|this, _, window, cx| this.open_status_editor(window, cx)))
     }
 
+    // Something of yours others would see, were you not invisible.
+    fn hides_activity(&self) -> bool {
+        self.custom_status.is_some() || self.shared_game().is_some()
+    }
+
+    fn own_row(&self, id: &'static str, label: &'static str, glyph: Glyph, act: impl Fn(&mut Waffle, &mut Window, &mut Context<Waffle>) + 'static, cx: &mut Context<Self>) -> ui::Control {
+        let row = menu::item(label, |_, _, _| {}).icon(glyph);
+        menu::menu_item_row(id.into(), &row, false, true, cx).on_hover(self.row_hover(None, cx)).on_click(cx.listener(move |this, _, window, cx| {
+            this.status_menu = false;
+            act(this, window, cx);
+            cx.notify(); // lint-allow(global-notify): closing the menu also unlights the user panel under it
+        }))
+    }
+
     // One click sets a presence until changed; hovering Idle, Do not disturb or Invisible opens its durations
     // beside the row.
-    fn presence_row(&self, status: Status, label: &'static str, cx: &mut Context<Self>) -> ui::Control {
+    fn presence_row(&self, status: Status, label: &'static str, detail: &'static str, cx: &mut Context<Self>) -> ui::Control {
         let current = self.my_status == status;
         let timed = status != Status::Online;
         let open = timed && self.status_flyout.open == Some(status);
         let row = menu::item(label, |_, _, _| {}).radio(current).status(status);
         let row = match self.status_until.filter(|_| current) {
             Some(until) => row.hint(format!("Until {}", when(until.naive_local(), Local::now().naive_local()))),
-            None => row,
+            None if detail.is_empty() => row,
+            None => row.hint(detail),
         };
+        let hiding = (current && status == Status::Offline && self.hides_activity()).then(|| {
+            div().id("status-hidden-warning").flex_none().text_color(palette::warning_ink(cx)).child(Icon::new(Glyph::Warning).size(ui::ICON_MD)).tooltip(ui::Tooltip::text("Heads up! Your status & activity are hidden if you're Invisible"))
+        });
         let chevron = timed.then(|| div().flex_none().text_color(palette::muted(cx)).child(Icon::new(Glyph::ChevronRight).size(ui::ICON_MD)));
         let flyout = open.then(|| {
             // lint-allow(raw-margin): sits past its row's right edge by the card's inset and a gap, which left_full can't add to.
@@ -397,6 +411,7 @@ impl Waffle {
         });
         menu::menu_item_row(SharedString::from(format!("status-{label}")), &row, open, true, cx)
             .relative()
+            .children(hiding)
             .children(chevron)
             .children(flyout)
             .on_hover(self.row_hover(timed.then_some(status), cx))
@@ -439,7 +454,10 @@ impl Waffle {
             .flex_1()
             .line_height(ui::LINE_DETAIL)
             .child(ui::line(account.name.clone()).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)))
-            .child(ui::line(status.label()).text_size(ui::TEXT_XS).text_color(palette::muted(cx)));
+            .child(match account.signed_out {
+                true => ui::line("Please log in again.").text_size(ui::TEXT_XS).text_color(palette::danger_ink(cx)),
+                false => ui::line(status.label()).text_size(ui::TEXT_XS).text_color(palette::muted(cx)),
+            });
         let (switch_id, out_id) = (account.id.clone(), account.id.clone());
         let log_out = (!current).then(|| {
             ui::Button::new(SharedString::from(format!("log-out-{}", account.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::DoorExit).tooltip_text(format!("Log out of {}", account.name)).on_click(cx.listener(move |this, _, window, cx| {
@@ -452,7 +470,7 @@ impl Waffle {
             .min_h_12()
             .pl_2()
             .pr_1p5()
-            .child(avatar_with_status(&account.avatar, 32., Some(status.into()), ring))
+            .child(avatar_with_status(&account.avatar, 32., (!account.signed_out).then(|| status.into()), ring))
             .child(name)
             .children(log_out)
             .on_hover(self.row_hover(None, cx))
@@ -481,7 +499,7 @@ impl Waffle {
                 this.set_custom_status(None, cx);
             }))))
             .child(ui::Button::new("status-cancel").variant(ui::ButtonVariant::Secondary).child("Cancel").on_click(cx.listener(|this, _, _, cx| this.close_status_editor(cx))))
-            .child(ui::Button::new("status-save").child("Save status").on_click(cx.listener(|this, _, _, cx| this.save_status(cx))));
+            .child(ui::Button::new("status-save").child("Save status").on_click(cx.listener(|this, _, _, cx| this.save_custom_status(cx))));
         let body = ui::DialogContent::new()
             .child(head)
             .child(self.status_preview(editor, cx))
@@ -538,14 +556,16 @@ impl Waffle {
                 Some(emoji) => emoji_face(emoji, 20.),
                 None => Icon::new(Glyph::Emoji).size(ui::ICON_XL).into_any_element(),
             })
+            .tooltip(ui::Tooltip::text(editor.emoji.as_ref().map_or_else(|| "Status emoji: not set".to_owned(), |e| format!("Status emoji: {}", e.name))))
             .on_click(cx.listener(|this, _, window, cx| this.open_emoji_picker(EmojiTarget::CustomStatus, window, cx)));
         let count = div().text_size(ui::TEXT_XS).text_color(if length >= TEXT_WARN { palette::warning_ink(cx) } else { palette::faint(cx) }).child(ui::FieldDescription::count(length, TEXT_MAX));
+        let count = ui::row().gap_2().children((length >= TEXT_MAX).then(|| div().text_size(ui::TEXT_XS).text_color(palette::danger_ink(cx)).child("Character limit reached"))).child(count);
         let focus = self.status_input.read(cx).focus_handle(cx);
         let field = ui::Input::new("status-text", Input::new(&self.status_input).appearance(false), &focus).leading(emoji).trailing(count);
         if length == 0 {
             return field.into_any_element();
         }
-        field.trailing(ui::Button::new("status-clear-text").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::XCircle).tooltip_text("Clear text").on_click(cx.listener(|this, _, window, cx| {
+        field.trailing(ui::Button::new("status-clear-text").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::XCircle).tooltip_text("Clear custom status").on_click(cx.listener(|this, _, window, cx| {
             this.status_input.update(cx, |state, cx| state.set_value("", window, cx));
             this.redraw_overlays(cx);
         })))
@@ -575,7 +595,7 @@ fn presence_choice(status: Status, label: &'static str, detail: &'static str, on
             if let Some(editor) = this.status_editor.as_mut() {
                 editor.status = status;
             }
-            cx.notify();
+            this.redraw_overlays(cx);
         }));
     ui::settings_choice(row, cx)
 }
@@ -593,12 +613,13 @@ mod tests {
         // 2026-11-19 is a Thursday.
         let now = at(19, 16, 50);
         assert_eq!(ClearAfter::HalfHour.expiry(now), Some(at(19, 17, 20)));
+        assert_eq!(ClearAfter::HalfHour.hint(now).as_deref(), Some("Until 5:20 PM"));
         assert_eq!(ClearAfter::Today.expiry(now), Some(at(20, 0, 0)));
         assert_eq!(ClearAfter::ThisWeek.expiry(now), Some(at(23, 0, 0)));
         assert_eq!(ClearAfter::ThisWeek.expiry(at(22, 23, 0)), Some(at(23, 0, 0)));
         assert_eq!(ClearAfter::Never.expiry(now), None);
-        assert_eq!(when(at(19, 17, 20), now), "today at 17:20");
-        assert_eq!(when(at(20, 2, 0), now), "tomorrow at 02:00");
-        assert_eq!(when(at(22, 9, 5), now), "on Sunday at 09:05");
+        assert_eq!(when(at(19, 17, 20), now), "today at 5:20 PM");
+        assert_eq!(when(at(20, 2, 0), now), "tomorrow at 2:00 AM");
+        assert_eq!(when(at(22, 9, 5), now), "on Sunday at 9:05 AM");
     }
 }

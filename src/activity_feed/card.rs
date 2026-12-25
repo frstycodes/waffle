@@ -7,7 +7,7 @@ use crate::ui::Icon;
 use crate::{
     discord::{ActivityKind, FeedEntry, FeedKind, RichPresence},
     icons::Glyph,
-    ui::{Elapsed, FeedCard, FeedMeta},
+    ui::{self, Elapsed, FeedCard, FeedMeta},
 };
 
 const HOUR: i64 = 3_600_000;
@@ -95,7 +95,7 @@ pub(crate) fn facts(entry: &FeedEntry, now: &Now) -> Option<Vec<Fact>> {
     let when = match now.activity.and_then(|a| a.started) {
         Some(start) => When::Since(start),
         None if live => When::Since(entry.made),
-        None => When::Ago(ago(at - entry.made)),
+        None => When::Ago(ui::ago(at - entry.made)),
     };
     let streaming = now.voice.as_ref().is_some_and(|(_, live)| *live);
     let time = |glyph, live| Fact::Time { glyph, when: when.clone(), live };
@@ -227,21 +227,6 @@ fn returning_after(last: i64, at: i64) -> String {
     }
 }
 
-// Discord's short "ago": seconds under a minute, minutes under an hour, hours under 12, days under 9, weeks
-// under 4, then months, each rounded.
-pub(crate) fn ago(ms: i64) -> String {
-    let secs = ms / 1000;
-    let round = |unit: i64| (secs as f64 / unit as f64).round() as i64;
-    match secs.abs() {
-        s if s < 60 => format!("{secs}s ago"),
-        s if s < 3600 => format!("{}m ago", round(60)),
-        s if s < 12 * 3600 => format!("{}h ago", round(3600)),
-        s if s < 9 * 86_400 => format!("{}d ago", round(86_400)),
-        s if s < 28 * 86_400 => format!("{}w ago", round(7 * 86_400)),
-        _ => format!("{}mo ago", round(30 * 86_400)),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,16 +236,6 @@ mod tests {
 
     fn entry(kind: FeedKind, traits: Traits) -> FeedEntry {
         FeedEntry { kind, title: "Hades II".into(), app_id: Some("1".into()), made: AT - 5 * 60_000, traits, ..Default::default() }
-    }
-
-    #[test]
-    fn ago_rounds_like_discord() {
-        assert_eq!(ago(42_000), "42s ago");
-        assert_eq!(ago(90 * 60_000), "2h ago");
-        assert_eq!(ago(11 * HOUR), "11h ago");
-        assert_eq!(ago(13 * HOUR), "1d ago");
-        assert_eq!(ago(10 * DAY), "1w ago");
-        assert_eq!(ago(40 * DAY), "1mo ago");
     }
 
     #[test]

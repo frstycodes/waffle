@@ -1,12 +1,12 @@
-// The small surfaces a profile opens over itself, one at a time, as Discord's: the role picker, the guild tag's
-// server card, the note, and a reply to their status, avatar or activity. Reactions go through the emoji picker.
+// The small surfaces a profile opens over itself, one at a time, as Discord's: the role picker,
+// and a reply to their status, avatar or activity. Reactions go through the emoji picker.
 // Both send to your DM with them as Discord's text does, then say so in a toast.
 use std::time::Duration;
 
 use gpui_kit::{
-    AnyElement, Context, Div, Entity, FontWeight, Pixels, Point, SharedString, Window,
+    AnyElement, Context, Div, Entity, Pixels, Point, SharedString, Window,
     component::{
-        input::{InputEvent, InputState, Textarea},
+        input::{InputState, TextareaState},
     },
     div, prelude::*, px,
 };
@@ -15,16 +15,14 @@ use crate::discord::Method;
 use super::{Ink, ProfileCard};
 use crate::{
     EmojiTarget, Waffle,
-    discord::{Emoji, User, perm},
+    discord::{Emoji, perm},
     icons::Glyph,
     palette,
     ui::{self},
 };
 
-// The popovers' widths, Discord's role picker at 280 and the reply field a little wider than the bubble.
+// The popovers' widths, Discord's role picker at 280.
 const ROLE_PICKER_WIDTH: f32 = 280.;
-const REPLY_WIDTH: f32 = 300.;
-const NOTE_WIDTH: f32 = 280.;
 // The role list scrolls past this.
 const ROLE_LIST_MAX: f32 = 280.;
 // How long "Reply sent" stays, as Discord's (2.7s).
@@ -41,28 +39,24 @@ pub(crate) enum Source {
 // The one popover open over a card.
 pub(crate) enum CardPop {
     Roles { search: Entity<InputState>, at: Point<Pixels> },
-    Tag { at: Point<Pixels>, server: Option<super::tag_card::TagServer>, joining: bool },
-    Note { at: Point<Pixels> },
-    Reply { source: Source, input: Entity<InputState>, at: Point<Pixels> },
+    Reply { input: Entity<TextareaState>, at: Point<Pixels> },
 }
 
 impl Waffle {
     pub(super) fn card_popover(&self, card: &ProfileCard, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (content, at, corner) = match card.pop.as_ref()? {
             CardPop::Roles { search, at } => (self.role_picker(card, search, window, cx)?, *at, gpui_kit::Anchor::TopLeft),
-            CardPop::Tag { at, server, joining } => (self.tag_card(card, server.as_ref(), *joining, cx)?, *at, gpui_kit::Anchor::TopLeft),
-            CardPop::Note { at } => (self.note_popover(card, cx)?, *at, gpui_kit::Anchor::TopLeft),
-            CardPop::Reply { source, input, at } => (reply_field(&card.user, source, input, cx), *at, gpui_kit::Anchor::TopLeft),
+            CardPop::Reply { input, at } => (self.reply_field(input, cx), *at, gpui_kit::Anchor::TopLeft),
         };
         Some(ui::Popover::floating_at("profile-pop", at, corner, ui::PopoverContent::new(cx).on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(content)).into_any_element())
     }
 
     pub(crate) fn close_card_pop(&mut self, cx: &mut Context<Self>) -> bool {
-        let open = self.profile_card.as_mut().and_then(|c| c.pop.take()).is_some();
-        if open {
+        let open = self.profile_card.as_mut().and_then(|c| c.pop.take());
+        if open.is_some() {
             self.redraw_overlays(cx);
         }
-        open
+        open.is_some()
     }
 
     pub(super) fn set_card_pop(&mut self, pop: CardPop, cx: &mut Context<Self>) {
@@ -85,7 +79,7 @@ impl Waffle {
     fn role_picker(&self, card: &ProfileCard, search: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let guild = card.guild_id.as_ref().and_then(|id| self.guilds.iter().find(|g| &g.id == id))?;
         let me = self.me.as_ref()?;
-        let held = self.members.read(cx).roles.get(&guild.id).and_then(|m| m.get(&card.user.id)).cloned().or_else(|| card.profile.as_ref().map(|p| p.roles.clone())).unwrap_or_default();
+        let held = self.members.read(cx).roles.get(&guild.id).and_then(|m| m.get(&card.user.id)).cloned().or_else(|| card.profile.as_ref().map(|p| p.roles.clone()))?;
         let top = guild.top_position(&me.id);
         let query = search.read(cx).value().trim().to_lowercase();
         let roles: Vec<_> = crate::user_menu::role_choices(guild)
@@ -116,43 +110,6 @@ impl Waffle {
         self.close_card_pop(cx);
     }
 
-    // The note in a popover over the card, as Discord's note button opens it.
-    pub(crate) fn open_note_popover(&mut self, current: String, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        self.edit_profile_note(current, window, cx);
-        self.set_card_pop(CardPop::Note { at }, cx);
-    }
-
-    fn note_popover(&self, card: &ProfileCard, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let input = card.note.as_ref()?;
-        let focus = gpui_kit::Focusable::focus_handle(input.read(cx), cx);
-        let field = ui::Textarea::new("note-pop-field", Textarea::new(input).appearance(false).px_0().text_size(ui::TEXT_SM), &focus);
-        let title = div().text_size(ui::TEXT_XS).font_weight(FontWeight::SEMIBOLD).text_color(palette::text(cx)).child("Note (only visible to you)");
-        Some(ui::col().w(px(NOTE_WIDTH)).p_1().gap_1p5().child(title).child(field).into_any_element())
-    }
-
-    // Reply: a field under what you're answering; Enter sends it to your DM with them.
-    pub(crate) fn open_reply(&mut self, user: &User, source: Source, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(reply_placeholder(&user.name, &source)));
-        let (target, answered) = (user.clone(), source.clone());
-        cx.subscribe_in(&input, window, move |this, input, event: &InputEvent, _, cx| {
-            if !matches!(event, InputEvent::PressEnter { shift: false, .. }) {
-                return;
-            }
-            let text = input.read(cx).value().trim().to_owned();
-            if text.is_empty() {
-                return;
-            }
-            let content = interaction_text("Replied to", &target.name, &answered, &text);
-            this.send_profile_message(target.id.clone(), content, cx);
-            this.close_card_pop(cx);
-            this.card_toast("Reply sent", cx);
-        })
-        // lint-allow(detached-task): the subscription lives as long as the field, dropped with the popover.
-        .detach();
-        input.update(cx, |state, cx| state.focus(window, cx));
-        self.set_card_pop(CardPop::Reply { source, input, at }, cx);
-    }
-
     // Send Reaction: the emoji picker; the pick goes to your DM with them as Discord's reaction text.
     pub(super) fn open_reaction(&mut self, source: Source, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(card) = self.profile_card.as_mut() {
@@ -169,12 +126,11 @@ impl Waffle {
             Some(id) => format!("<{}:{}:{id}>", if emoji.animated { "a" } else { "" }, emoji.name),
             None => emoji.name.clone(),
         };
-        self.send_profile_message(user.id.clone(), interaction_text("Reacted to", &user.name, &source, &face), cx);
-        self.card_toast("Reaction sent", cx);
+        self.send_profile_message(user.id.clone(), interaction_text("Reacted to", &user.name, &source, &face), |this, sent, cx| if sent { this.card_toast("Reaction sent", cx) }, cx);
     }
 
     // A toast over the card's banner for a moment.
-    fn card_toast(&mut self, text: &'static str, cx: &mut Context<Self>) {
+    pub(super) fn card_toast(&mut self, text: &'static str, cx: &mut Context<Self>) {
         let Some(card) = self.profile_card.as_mut() else { return };
         card.toast = Some(text);
         let user = card.user.id.clone();
@@ -194,29 +150,28 @@ impl Waffle {
     }
 
     // React and Reply, shown while the pointer is over what they answer (`group`); others' profiles only.
-    pub(super) fn interaction_toolbar(&self, card: &ProfileCard, source: Source, group: &'static str, ink: Ink, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn interaction_toolbar(&self, card: &ProfileCard, source: Source, group: impl Into<SharedString>, ink: Ink, cx: &mut Context<Self>) -> Option<Div> {
         if self.me.as_ref().is_some_and(|me| me.id == card.user.id) || card.user.bot {
             return None;
         }
+        let group: SharedString = group.into();
         let (react_source, reply_source, user) = (source.clone(), source.clone(), card.user.clone());
         let button = |id: &str, glyph, tip: &'static str, _cx: &mut Context<Self>| {
             ui::Button::new(SharedString::from(format!("{id}-{group}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest: ui::mix(ink.top, ink.strong, 0.06), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(glyph).tooltip_text(tip)
         };
-        let react = button("profile-react", Glyph::Emoji, "Send Reaction", cx).on_click(cx.listener(move |this, _, window, cx| this.open_reaction(react_source.clone(), window, cx)));
-        let reply = button("profile-reply", Glyph::Reply, "Reply", cx).on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, window, cx| this.open_reply(&user, reply_source.clone(), event.position(), window, cx)));
+        let react = button("profile-react", Glyph::Emoji, "Send Reaction", cx).on_click(cx.listener(move |this, _, window, cx| {
+            cx.stop_propagation();
+            this.open_reaction(react_source.clone(), window, cx);
+        }));
+        let reply = button("profile-reply", Glyph::Reply, "Reply", cx).on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, window, cx| {
+            cx.stop_propagation();
+            this.open_reply(&user, reply_source.clone(), event.position(), window, cx);
+        }));
         Some(ui::PopoverContent::scoped(ui::mix(ink.top, ink.strong, 0.06), ink.tile, cx).flex_row().items_center().gap_0p5().opacity(0.).group_hover(group, |s| s.opacity(1.)).child(react).child(reply))
     }
 }
 
-fn reply_field(user: &User, source: &Source, input: &Entity<InputState>, cx: &App) -> AnyElement {
-    let _ = (user, source);
-    let field = ui::InputGroup::search_around("reply-field", gpui_kit::component::input::Input::new(input), &gpui_kit::Focusable::focus_handle(input.read(cx), cx));
-    ui::col().w(px(REPLY_WIDTH)).p_1().child(field).into_any_element()
-}
-
-use gpui_kit::App;
-
-fn reply_placeholder(name: &str, source: &Source) -> String {
+pub(super) fn reply_placeholder(name: &str, source: &Source) -> String {
     match source {
         Source::Status(_) => format!("Reply to {name}'s status"),
         Source::Avatar => format!("Reply to {name}'s avatar"),
