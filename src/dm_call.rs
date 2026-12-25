@@ -198,12 +198,6 @@ impl Waffle {
         self.start_dm_call(dm, false, cx);
     }
 
-    // The same, with the camera on (Discord's Join With Video).
-    fn answer_dm_call_with_video(&mut self, channel_id: &str, cx: &mut Context<Self>) {
-        let Some(dm) = self.dms.iter().find(|d| d.id == channel_id).cloned() else { return };
-        self.start_dm_call(dm, true, cx);
-    }
-
     // Stops it ringing for us only; a group call goes on.
     pub(crate) fn decline_dm_call(&mut self, channel_id: String, cx: &mut Context<Self>) {
         self.drop_my_ring(&channel_id);
@@ -356,7 +350,7 @@ impl Waffle {
             None => ui::dm_face(&dm.face(), 52., stage::bg()),
         };
         let line = if dm.recipient.is_some() { "Incoming call".to_owned() } else { format!("Calling {}", dm.name) };
-        let (join_id, video_id, decline_id) = (channel_id.to_owned(), channel_id.to_owned(), channel_id.to_owned());
+        let (join_id, decline_id) = (channel_id.to_owned(), channel_id.to_owned());
         let card = self
             .window_frame("call-ringing", RING, cx)
             .flex_row()
@@ -384,22 +378,11 @@ impl Waffle {
                     .flex_none()
                     .gap_1p5()
                     .child(
-                        ui::row()
-                            .gap_1p5()
-                            .child(
-                                ui::Button::new("ringing-join")
-                                    .flex_1()
-                                    .child(Icon::new(Glyph::Phone).size(ui::ICON_MD))
-                                    .child("Join")
-                                    .on_click(cx.listener(move |this, _, _, cx| this.answer_dm_call(&join_id, cx))),
-                            )
-                            .child(
-                                ui::Button::new("ringing-join-video")
-                                    .size(ui::ButtonSize::IconSm)
-                                    .icon(Glyph::Video)
-                                    .tooltip_text("Join Video Call")
-                                    .on_click(cx.listener(move |this, _, _, cx| this.answer_dm_call_with_video(&video_id, cx))),
-                            ),
+                        ui::Button::new("ringing-join")
+                            .w_full()
+                            .child(Icon::new(Glyph::Phone).size(ui::ICON_MD))
+                            .child("Join")
+                            .on_click(cx.listener(move |this, _, _, cx| this.answer_dm_call(&join_id, cx))),
                     )
                     .child(
                         ui::Button::new("ringing-decline").variant(ui::ButtonVariant::Destructive)
@@ -591,7 +574,7 @@ impl Waffle {
         let others = self.dm_others(&channel.id);
         let video = others.iter().any(|v| v.camera || v.streaming);
         let faces: Vec<String> = others.iter().take(3).map(|v| v.user.as_ref().map_or_else(|| self.user_avatar(&v.user_id, cx), |u| u.avatar.clone())).collect();
-        let (id, video_id) = (channel.id.clone(), channel.id.clone());
+        let id = channel.id.clone();
         let names = others.iter().map(|v| v.user.as_ref().map_or_else(|| self.user_name(&v.user_id, cx), |u| self.friend_name(u).to_owned())).collect::<Vec<_>>().join(", ");
         Some(
             ui::row() // lint-allow(custom-badge): ui::pill is a label, and this holds a face stack and the Join button
@@ -618,14 +601,6 @@ impl Waffle {
                         .child("Join")
                         .tooltip_text("Join Voice Call")
                         .on_click(cx.listener(move |this, _, _, cx| this.answer_dm_call(&id, cx))),
-                )
-                .child(
-                    ui::Button::new("dm-join-video")
-                        .variant(ui::ButtonVariant::Ghost)
-                        .size(ui::ButtonSize::IconSm)
-                        .icon(Glyph::Video)
-                        .tooltip_text("Join Video Call")
-                        .on_click(cx.listener(move |this, _, _, cx| this.answer_dm_call_with_video(&video_id, cx))),
                 )
                 .tooltip(move |window, cx| ui::Tooltip::new(format!("In the call: {names}")).build(window, cx))
                 .into_any_element(),

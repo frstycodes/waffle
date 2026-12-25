@@ -1,18 +1,13 @@
-//! Starting a call in a DM: whether it may ring, what stops it, and leaving one you've been alone in.
-use std::time::{Duration, Instant};
-
+//! Starting a call in a DM: whether it may ring, and what stops it.
 use gpui_kit::Context;
 
 use crate::{
     Waffle,
-    discord::{self, Channel, Method, Relation, User},
+    discord::{Channel, Method, Relation, User},
 };
 
 const BLOCKED: &str = "You cannot call a user you have blocked";
 const UNAVAILABLE: &str = "Call Unavailable";
-// Discord leaves a one-to-one call you've been alone in this long.
-const ALONE_FOR: Duration = Duration::from_secs(180);
-const ALONE: &str = "It appears you've been by yourself in this call for more than 3 minutes. The bandwidth patrol has asked me to disconnect you to save bandwidth. That stuff doesn't grow on trees!";
 
 impl Waffle {
     // Why this DM can't be called now, for its buttons' tooltip: someone you blocked, or a voice outage.
@@ -79,41 +74,5 @@ impl Waffle {
         self.confirm("Start Call", format!("You need to be friends with {} to start a call", user.name), "Send Friend Request", move |this, _, cx| this.befriend(user.clone(), cx), cx);
         self.set_dialog_plain();
         self.set_dialog_cancel("Okay");
-    }
-
-    // Runs each second of a call: alone in a one-to-one call for three minutes, with nothing going on, you leave it.
-    pub(crate) fn tend_lone_call(&mut self, cx: &mut Context<Self>) {
-        let alone = self.call.as_ref().filter(|c| c.connected && c.guild_id.is_none() && c.channel.recipient.is_some()).is_some_and(|c| self.dm_others(&c.channel.id).is_empty());
-        if !alone || self.activity_panel_height() > 0. {
-            self.stage_ui.alone_since = None;
-            return;
-        }
-        let since = *self.stage_ui.alone_since.get_or_insert_with(Instant::now);
-        if since.elapsed() < ALONE_FOR {
-            return;
-        }
-        self.stage_ui.alone_since = None;
-        let Some(channel) = self.call.as_ref().map(|c| c.channel.id.clone()) else { return };
-        self.leave_voice(cx);
-        self.push_local(from_clyde(channel, ALONE), cx);
-    }
-}
-
-// A line only you see, from Clyde, as Discord's app tells you things in a chat. Its id is a snowflake of now, so it
-// keeps its place as others write after it.
-fn from_clyde(channel_id: String, text: &str) -> discord::Message {
-    let clyde = discord::User { id: "1".into(), name: "Clyde".into(), username: "Clyde".into(), avatar: discord::avatar_url("1", None), bot: true, ..Default::default() };
-    discord::Message { id: crate::nonce(), channel_id, author: clyde, content: text.to_owned(), timestamp: chrono::Utc::now().to_rfc3339(), flags: crate::app_commands::EPHEMERAL, ..Default::default() }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn clyde_speaks_to_you_alone() {
-        let line = from_clyde("7".into(), ALONE);
-        assert!(crate::components::is_ephemeral(&line));
-        assert!(line.id.parse::<u64>().is_ok(), "sorts by when it was said");
     }
 }

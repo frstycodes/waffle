@@ -9,8 +9,6 @@ use crate::{Waffle, part::Column};
 
 const SAMPLE: Duration = Duration::from_secs(10);
 const IDLE_AFTER: u64 = 10 * 60 * 1000;
-// Idle this long, a call you aren't streaming or watching in is left.
-const LEAVE_CALL_AFTER: u64 = 5 * 60 * 60 * 1000;
 const STAGE_CHANNEL: u8 = 13;
 
 #[derive(Default)]
@@ -112,7 +110,6 @@ impl Watch {
 #[derive(Clone, Debug, PartialEq)]
 enum InVoice {
     Stay,
-    Leave,
     Move(String),
 }
 
@@ -129,9 +126,6 @@ struct Seat<'a> {
 fn in_voice(quiet: u64, seat: &Seat<'_>) -> InVoice {
     if seat.streaming {
         return InVoice::Stay;
-    }
-    if quiet > LEAVE_CALL_AFTER {
-        return InVoice::Leave;
     }
     match seat.afk {
         Some((afk, after)) if afk != seat.channel && after > 0 && quiet > after && !seat.stage => InVoice::Move(afk.to_owned()),
@@ -191,7 +185,6 @@ impl Waffle {
         let seat = Seat { channel: &call.channel.id, stage: call.channel.raw_type == STAGE_CHANNEL, streaming: call.sharing.is_some() || call.watching.iter().any(|w| !w.ended()), afk };
         match in_voice(now.saturating_sub(self.idle.since()), &seat) {
             InVoice::Stay => {}
-            InVoice::Leave => self.leave_voice(cx),
             InVoice::Move(to) if !self.idle.moved => {
                 self.idle.moved = true;
                 let to = guild.and_then(|g| Some((g.id.clone(), g.channels.iter().find(|c| c.id == to)?.clone())));
@@ -337,13 +330,13 @@ mod tests {
     }
 
     #[test]
-    fn idle_in_voice_moves_to_the_afk_channel_then_leaves() {
+    fn idle_in_voice_moves_to_the_afk_channel_and_never_leaves() {
         let seat = Seat { channel: "lounge", stage: false, streaming: false, afk: Some(("afk", 15 * MINUTE)) };
         assert_eq!(in_voice(14 * MINUTE, &seat), InVoice::Stay);
         assert_eq!(in_voice(16 * MINUTE, &seat), InVoice::Move("afk".into()));
         assert_eq!(in_voice(16 * MINUTE, &Seat { channel: "afk", ..seat }), InVoice::Stay);
         assert_eq!(in_voice(16 * MINUTE, &Seat { stage: true, ..seat }), InVoice::Stay);
-        assert_eq!(in_voice(301 * MINUTE, &Seat { afk: None, ..seat }), InVoice::Leave);
+        assert_eq!(in_voice(301 * MINUTE, &Seat { afk: None, ..seat }), InVoice::Stay);
         assert_eq!(in_voice(301 * MINUTE, &Seat { streaming: true, ..seat }), InVoice::Stay, "a stream keeps the call");
     }
 }

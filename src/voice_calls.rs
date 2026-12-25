@@ -314,7 +314,6 @@ impl Waffle {
     pub(crate) fn tend_call(&mut self, cx: &mut Context<Self>) {
         self.tend_talk_permission(cx);
         self.tend_stage_music();
-        self.tend_lone_call(cx);
         self.tend_devices(cx);
         self.tend_mic_switch(cx);
         self.tend_cameras(cx);

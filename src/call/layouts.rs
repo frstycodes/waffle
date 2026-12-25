@@ -64,8 +64,6 @@ pub struct StageUi {
     // DM calls a voice outage took: they can't be joined until Discord brings them back.
     // lint-allow(unbounded-growth): one per DM call in an outage, removed as it returns or ends
     pub(crate) calls_out: std::collections::HashSet<String>,
-    // Since when you've been alone in a DM call.
-    pub(crate) alone_since: Option<Instant>,
     // The keys each person was marked verified with, yours and theirs, for this call.
     // lint-allow(unbounded-growth): one per person you verified in this call; cleared as it ends
     pub(crate) verified: std::collections::HashMap<String, Vec<u8>>,

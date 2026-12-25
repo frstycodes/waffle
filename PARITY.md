@@ -24,11 +24,11 @@ tried on a live account: [Built but not verified](#built-but-not-verified) lists
 | [Threads, forums, events and stages](docs/parity/threads.md) | 40 | 99 | 0 | 0 | 2 | 0 |
 | [DMs, friends, inbox and search](docs/parity/social.md) | 26 | 107 | 2 | 0 | 1 | 0 |
 | [Profiles and presence](docs/parity/profiles.md) | 29 | 95 | 2 | 1 | 3 | 0 |
-| [Voice, video and streaming](docs/parity/voice.md) | 27 | 59 | 0 | 1 | 4 | 0 |
+| [Voice, video and streaming](docs/parity/voice.md) | 27 | 57 | 0 | 1 | 6 | 0 |
 | [Server settings and moderation](docs/parity/server-admin.md) | 29 | 86 | 3 | 0 | 9 | 0 |
-| [Settings, notifications and keyboard](docs/parity/settings-user.md) | 14 | 63 | 1 | 3 | 4 | 0 |
+| [Settings, notifications and keyboard](docs/parity/settings-user.md) | 14 | 62 | 2 | 3 | 4 | 0 |
 | [Errors, connection and everything between](docs/parity/edges.md) | 32 | 102 | 1 | 2 | 2 | 0 |
-| **Total** | 268 | 879 | 13 | 7 | 33 | 2 |
+| **Total** | 268 | 876 | 14 | 7 | 35 | 2 |
 
 [docs/discord-parity-gaps.md](docs/discord-parity-gaps.md) holds Discord's behaviour in more depth for the older items.
 [docs/better.md](docs/better.md) lists what people complain about in Discord and what Waffle does instead.
@@ -50,6 +50,7 @@ tried on a live account: [Built but not verified](#built-but-not-verified) lists
 | [SRV-66](docs/parity/server-admin.md) | Server Profile page | Live preview card (icon, colour, counts, Est. date, description, games, traits) and Games with search, 20 at most, and Your Members Play. The search holds the games this computer's system can run, not every game. A banner image is still not offered there | partial |
 | [SRV-71](docs/parity/server-admin.md) | Roles: colour, style, icon | Colour picker (shades, hues, hex) for the main and second colour. Left: the eyedropper, which needs the system's own screen sampler | partial |
 | [SRV-93](docs/parity/server-admin.md) | Server Discovery inside the app | Search, categories, preview and Join. No Apps tab: apps open in the App Directory. | partial |
+| [SET-41](docs/parity/settings-user.md) | Idle in a voice channel | Moves you to the AFK channel, never disconnects you. That part is on purpose. | partial |
 | [SET-46](docs/parity/settings-user.md) | Voice end-to-end encryption: persistent codes | No saved verification codes or Verified Devices. The key format is not documented. | missing |
 | [SET-58](docs/parity/settings-user.md) | Composer display choices | The switch is there and syncs; Waffle has no game suggestions to show. | partial |
 | [SET-65](docs/parity/settings-user.md) | Clips | No clip recording or clip settings: a feature of its own, not started. | missing |
@@ -74,6 +75,8 @@ These are deliberate. Change them only on purpose.
 - **Nothing can be bought**: Nitro, Shop, boosts and gifts, so the composer has no Gift button.
 - **No Back and Forward buttons**, in the title bar or anywhere else. History is the mouse's side buttons and
   ⌘[ ⌘] only.
+- **Waffle never leaves a call for you.** Not after three minutes alone in a DM call, and not after five idle hours.
+- **One Join button on a DM call.** No Join With Video.
 - **No buttons in the title bar.** It is a slim strip only where the traffic lights show, carrying the server's
   name. Help is ⌘/Ctrl+Shift+H.
 - **A destructive confirm starts on Cancel**, and Enter acts on the focused button only. Discord's Enter runs the

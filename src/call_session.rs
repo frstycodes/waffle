@@ -173,7 +173,6 @@ impl Waffle {
         if self.prefs.rejoin_voice.take().is_some() {
             self.prefs.save();
         }
-        self.stage_ui.alone_since = None;
         self.stage_ui.audience = None;
         self.stage_ui.hands.clear();
         sounds::set_music(false);
