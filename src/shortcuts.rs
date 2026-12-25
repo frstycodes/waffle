@@ -7,6 +7,12 @@ use gpui_kit::{
     actions, div, px,
 };
 
+mod arrow_pad;
+mod shadow;
+mod step;
+
+pub(crate) use shadow::{is_built_in, shadow};
+
 use crate::ui::Icon;
 use crate::{
     Waffle,
@@ -26,7 +32,7 @@ actions!(
     [
         ServerPrev, ServerNext, UnreadPrev, UnreadNext, MentionPrev, MentionNext, JumpToCall, ToggleLastServer, MarkServerRead, TogglePins,
         ToggleMembers, ToggleEmoji, ToggleGifs, ToggleStickers, ScrollUp, ScrollDown, JumpToUnread, UploadFile, CopyChannelLink, ToggleMute, ToggleDeafen, AnswerCall,
-        DeclineCall, StartCall, GetHelp, SearchFresh, ToggleCombos,
+        DeclineCall, StartCall, GetHelp, SearchFresh, ToggleCombos, OpenQuickSwitcher, NewGroup, NewThread, FoldCategories,
     ]
 );
 
@@ -43,6 +49,7 @@ const NARROW_DIALOG: f32 = 480.;
 pub(crate) enum Group {
     Messages,
     Navigation,
+    DragAndDrop,
     VoiceAndVideo,
     Chat,
     Miscellaneous,
@@ -50,12 +57,13 @@ pub(crate) enum Group {
 
 impl Group {
     // Discord's dialog order.
-    pub(crate) const ALL: [Group; 5] = [Group::Messages, Group::Navigation, Group::VoiceAndVideo, Group::Chat, Group::Miscellaneous];
+    pub(crate) const ALL: [Group; 6] = [Group::Messages, Group::Navigation, Group::DragAndDrop, Group::VoiceAndVideo, Group::Chat, Group::Miscellaneous];
 
     pub(crate) fn title(self) -> &'static str {
         match self {
             Group::Messages => "Messages",
             Group::Navigation => "Navigation",
+            Group::DragAndDrop => "Drag and Drop",
             Group::VoiceAndVideo => "Voice and video",
             Group::Chat => "Chat",
             Group::Miscellaneous => "Miscellaneous",
@@ -63,7 +71,11 @@ impl Group {
     }
 
     fn note(self) -> Option<&'static str> {
-        (self == Group::Messages).then_some("These shortcuts work when focused on a message.")
+        match self {
+            Group::Messages => Some("These shortcuts work when focused on a message."),
+            Group::DragAndDrop => Some("These shortcuts work when focused on a draggable item"),
+            Group::Navigation | Group::VoiceAndVideo | Group::Chat | Group::Miscellaneous => None,
+        }
     }
 }
 
@@ -87,6 +99,11 @@ const fn also(combo: &'static str, bind: fn(&str) -> KeyBinding) -> Key {
 // Shown only: another module handles the key.
 const fn listed(combo: &'static str) -> Key {
     Key { combo, bind: None, shown: true }
+}
+
+// Neither bound here nor shown, but a keybind on it takes it from another module.
+const fn hidden(combo: &'static str) -> Key {
+    Key { combo, bind: None, shown: false }
 }
 
 fn bind<A: gpui_kit::Action + Default>(combo: &str) -> KeyBinding {
@@ -114,12 +131,12 @@ struct Shortcut {
     keys: &'static [Key],
 }
 
-use Group::{Chat, Messages, Miscellaneous, Navigation, VoiceAndVideo};
+use Group::{Chat, DragAndDrop, Messages, Miscellaneous, Navigation, VoiceAndVideo};
 
-// Discord's labels and binds, in its order within each group. Left out: Create or join a server (bound in
-// app_keys), Create a private group (no group DM flow yet), Create a thread, soundboard, Lofi with Wumpus.
+// Discord's labels and binds, in its order within each group. Left out: Raging Demon and Lofi with
+// Wumpus.
 const SHORTCUTS: &[Shortcut] = &[
-    Shortcut { group: Messages, label: "Focus text area", keys: &[listed("escape")] },
+    Shortcut { group: Messages, label: "Focus text area", keys: &[listed("any key")] },
     Shortcut {
         group: Navigation,
         label: "Navigate between servers",
@@ -135,7 +152,9 @@ const SHORTCUTS: &[Shortcut] = &[
     },
     Shortcut { group: Navigation, label: "Navigate to current call", keys: &[on("secondary+alt+shift+v", bind::<JumpToCall>), also("secondary+alt+left", bind::<JumpToCall>)] },
     Shortcut { group: Navigation, label: "Toggle between last server and DMs", keys: &[on("secondary+alt+right", bind::<ToggleLastServer>)] },
-    Shortcut { group: Navigation, label: "Toggle QuickSwitcher", keys: &[listed("secondary+k")] },
+    Shortcut { group: Navigation, label: "Toggle QuickSwitcher", keys: &[listed("secondary+k"), also("secondary+t", bind::<OpenQuickSwitcher>)] },
+    Shortcut { group: Navigation, label: "Create or join a server", keys: &[listed("secondary+shift+n")] },
+    Shortcut { group: Navigation, label: "Collapse or expand all categories", keys: &[on("secondary+shift+a", bind::<FoldCategories>)] },
     Shortcut {
         group: Navigation,
         label: "Jump to server 1 to 9",
@@ -151,18 +170,26 @@ const SHORTCUTS: &[Shortcut] = &[
             also("secondary+9", jump::<9>),
         ],
     },
+    // sortable.rs answers these.
+    Shortcut { group: DragAndDrop, label: "Start Drag and Drop", keys: &[listed("secondary+d")] },
+    Shortcut { group: DragAndDrop, label: "Move", keys: &[listed("up"), listed("down")] },
+    Shortcut { group: DragAndDrop, label: "Drop item", keys: &[listed("space"), listed("enter")] },
+    Shortcut { group: DragAndDrop, label: "Cancel", keys: &[listed("escape")] },
     Shortcut { group: VoiceAndVideo, label: "Toggle mute", keys: &[on("secondary+shift+m", bind::<ToggleMute>)] },
     Shortcut { group: VoiceAndVideo, label: "Toggle deafen", keys: &[on("secondary+shift+d", bind::<ToggleDeafen>)] },
     Shortcut { group: VoiceAndVideo, label: "Answer incoming call", keys: &[on("secondary+enter", bind::<AnswerCall>)] },
     Shortcut { group: VoiceAndVideo, label: "Decline incoming call", keys: &[on("escape", bind::<DeclineCall>)] },
     // Literal Ctrl on macOS too, as in Discord.
-    Shortcut { group: VoiceAndVideo, label: "Start call in private message or group", keys: &[on("ctrl+'", bind::<StartCall>)] },
+    Shortcut { group: VoiceAndVideo, label: "Start call in private message or group", keys: &[on("ctrl+'", bind::<StartCall>), also("ctrl+shift+'", bind::<StartCall>)] },
+    Shortcut { group: VoiceAndVideo, label: "Toggle soundboard", keys: &[listed("secondary+shift+b")] },
     Shortcut { group: Chat, label: "Mark server read", keys: &[on("shift+escape", bind::<MarkServerRead>)] },
-    Shortcut { group: Chat, label: "Mark channel as read", keys: &[listed("escape")] },
+    Shortcut { group: Chat, label: "Create a private group", keys: &[on("secondary+shift+t", bind::<NewGroup>)] },
+    Shortcut { group: Chat, label: "Create a thread", keys: &[on("secondary+alt+shift+n", bind::<NewThread>)] },
+    Shortcut { group: Chat, label: "Mark channel as read", keys: &[listed("escape"), hidden("shift+pagedown")] },
     Shortcut { group: Chat, label: "Toggle pins popout", keys: &[on("secondary+p", bind::<TogglePins>)] },
     Shortcut { group: Chat, label: "Toggle inbox popout", keys: &[listed("secondary+i")] },
     Shortcut { group: Chat, label: "Mark top inbox channel read", keys: &[listed("secondary+shift+e")] },
-    Shortcut { group: Chat, label: "Toggle channel member list", keys: &[on("secondary+u", bind::<ToggleMembers>)] },
+    Shortcut { group: Chat, label: "Toggle channel member list or voice text chat", keys: &[on("secondary+u", bind::<ToggleMembers>)] },
     Shortcut { group: Chat, label: "Toggle emoji picker", keys: &[on("secondary+e", bind::<ToggleEmoji>)] },
     Shortcut { group: Chat, label: "Toggle GIF picker", keys: &[on("secondary+g", bind::<ToggleGifs>)] },
     Shortcut { group: Chat, label: "Toggle sticker picker", keys: &[on("secondary+s", bind::<ToggleStickers>)] },
@@ -170,10 +197,11 @@ const SHORTCUTS: &[Shortcut] = &[
     Shortcut { group: Chat, label: "Jump to oldest unread message", keys: &[on("shift+pageup", bind::<JumpToUnread>)] },
     Shortcut { group: Chat, label: "Upload a file", keys: &[on("secondary+shift+u", bind::<UploadFile>)] },
     Shortcut { group: Chat, label: "Copy channel link", keys: &[on("secondary+shift+l", bind::<CopyChannelLink>)] },
-    Shortcut { group: Miscellaneous, label: "Get help", keys: &[on("secondary+shift+h", bind::<GetHelp>)] },
+    Shortcut { group: Miscellaneous, label: "Get help", keys: &[on("secondary+shift+h", bind::<GetHelp>), also("f1", bind::<GetHelp>)] },
+    Shortcut { group: Miscellaneous, label: "Open context menu", keys: &[listed("shift+f10")] },
     // ⌘F is app_keys' FocusSearch; ⇧⌘F is the same field, which never prefills.
     Shortcut { group: Miscellaneous, label: "Search", keys: &[listed("secondary+f"), also("secondary+shift+f", bind::<SearchFresh>)] },
-    Shortcut { group: Miscellaneous, label: "Keyboard combos", keys: &[on(COMBOS_KEY, bind::<ToggleCombos>)] },
+    Shortcut { group: Miscellaneous, label: "Keyboard combos", keys: &[on(COMBOS_KEY, bind::<ToggleCombos>), also("secondary+shift+/", bind::<ToggleCombos>)] },
     Shortcut { group: Miscellaneous, label: "Zoom in, out, reset", keys: &[listed("secondary+="), listed("secondary+-"), listed("secondary+0")] },
 ];
 
@@ -182,6 +210,10 @@ const HISTORY: &[Key] = if cfg!(target_os = "macos") { &[listed("secondary+["), 
 
 pub fn init(cx: &mut App) {
     cx.bind_keys(SHORTCUTS.iter().flat_map(|s| s.keys).filter_map(|k| Some((k.bind?)(k.combo))));
+    shadow::init(cx);
+    // After every binding is in, since the menus read their keys from them.
+    #[cfg(target_os = "macos")]
+    crate::app_menus::init(cx);
 }
 
 // A row of the dialog or the settings list: the label and the combos it shows.
@@ -217,6 +249,9 @@ pub(crate) fn group_heading(group: Group, cx: &App) -> Div {
 
 impl Waffle {
     pub(crate) fn listen_shortcuts(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let shake = step::shake_offset();
+        // lint-allow(raw-px): the shake's offset, worked out from how far along it is
+        let root = if shake == 0. { root } else { root.relative().left(px(shake)) };
         root.on_action(cx.listener(|this, _: &ServerPrev, window, cx| this.step_server(-1, window, cx)))
             .on_action(cx.listener(|this, _: &ServerNext, window, cx| this.step_server(1, window, cx)))
             .on_action(cx.listener(|this, _: &UnreadPrev, window, cx| this.step_unread(-1, false, window, cx)))
@@ -225,6 +260,10 @@ impl Waffle {
             .on_action(cx.listener(|this, _: &MentionNext, window, cx| this.step_unread(1, true, window, cx)))
             .on_action(cx.listener(Self::jump_to_call))
             .on_action(cx.listener(Self::toggle_last_server))
+            .on_action(cx.listener(Self::switcher_shortcut))
+            .on_action(cx.listener(Self::new_group_shortcut))
+            .on_action(cx.listener(Self::new_thread_shortcut))
+            .on_action(cx.listener(Self::fold_categories))
             .on_action(cx.listener(Self::jump_to_server))
             .on_action(cx.listener(Self::mark_server_read))
             .on_action(cx.listener(Self::toggle_pins))
@@ -254,7 +293,7 @@ impl Waffle {
 
     // Something over the app that a shortcut mustn't reach under.
     fn covered(&self) -> bool {
-        self.settings_open() || self.dialog.is_some() || self.keyboard_combos || self.viewer.is_some()
+        self.settings_open() || self.dialog_open() || self.viewer.is_some()
     }
 
     // The channel whose chat fills the main column, if nothing covers it.
@@ -265,57 +304,11 @@ impl Waffle {
         self.channel.clone().filter(|c| c.kind != ChannelKind::Forum)
     }
 
-    // Servers in the rail's order, the DMs' home first.
-    fn rail_places(&self) -> Vec<Option<String>> {
-        let guilds = self.rail_entries().into_iter().flat_map(|entry| match entry {
-            crate::RailEntry::Guild(i) => vec![i],
-            crate::RailEntry::Folder(_, indices) => indices,
-        });
-        std::iter::once(None).chain(guilds.map(|i| Some(self.guilds[i].id.clone()))).collect()
-    }
-
-    fn step_server(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.covered() {
-            return;
-        }
-        let places = self.rail_places();
-        let current = places.iter().position(|p| *p == self.guild_id).unwrap_or(0);
-        let next = wrap(current, delta, places.len());
-        self.open_guild(places[next].clone(), window, cx);
-    }
-
-    fn jump_to_server(&mut self, action: &JumpToServer, window: &mut Window, cx: &mut Context<Self>) {
-        if self.covered() {
-            return;
-        }
-        let Some(place) = self.rail_places().into_iter().nth(action.0) else { return };
-        self.open_guild(place, window, cx);
-    }
-
-    // Not verified: whether Discord's unread steps cross servers; here they run through every place in the
-    // rail's order, DMs first, wrapping at the ends. Muted channels count too.
-    fn step_unread(&mut self, delta: isize, mentions: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.covered() {
-            return;
-        }
-        let me = self.my_id().to_owned();
-        let mut order: Vec<(Option<String>, Channel)> = self.dms.iter().map(|c| (None, c.clone())).collect();
-        for guild in self.rail_places().into_iter().flatten().filter_map(|id| self.guilds.iter().find(|g| g.id == id)) {
-            let text = crate::sidebar::channel_groups(guild, &me).into_iter().flat_map(|(_, c)| c).filter(|c| c.kind == ChannelKind::Text);
-            order.extend(text.map(|c| (Some(guild.id.clone()), c)));
-        }
-        let wanted = |c: &Channel| if mentions { self.mention_count(&c.id) > 0 } else { self.unread(&c.id) };
-        let current = self.channel.as_ref().and_then(|c| order.iter().position(|(_, o)| o.id == c.id));
-        let Some(next) = next_match(current, delta, order.len(), |i| wanted(&order[i].1)) else { return };
-        let (guild_id, channel) = order.swap_remove(next);
-        self.guild_id = guild_id;
-        self.open_channel(channel, window, cx);
-    }
-
     fn jump_to_call(&mut self, _: &JumpToCall, window: &mut Window, cx: &mut Context<Self>) {
         let Some(call) = self.call.as_ref().filter(|_| !self.covered()) else { return };
         let (channel, in_server) = (call.channel.clone(), call.guild_id.is_some());
         if in_server {
+            self.reveal_row = Some(channel.id.clone());
             return self.show_call(channel, window, cx);
         }
         self.open_dm_stage(channel, window, cx);
@@ -334,7 +327,43 @@ impl Waffle {
 
     fn mark_server_read(&mut self, _: &MarkServerRead, _: &mut Window, cx: &mut Context<Self>) {
         let Some(guild_id) = self.guild_id.clone().filter(|_| !self.covered()) else { return cx.propagate() };
+        let unread = self.guild().is_some_and(|g| g.channels.iter().chain(&g.threads).any(|c| self.unread(&c.id) || self.mention_count(&c.id) > 0));
+        if !unread {
+            return;
+        }
         self.mark_guild_read(&guild_id, cx);
+        if self.chat_shown().is_some() && !self.return_to_present(cx) {
+            self.glide(crate::glide::Glide::End, cx);
+        }
+    }
+
+    // ⌘T, as well as ⌘K (layout/keys.rs).
+    fn switcher_shortcut(&mut self, _: &OpenQuickSwitcher, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.covered() {
+            self.open_switcher(window, cx);
+        }
+    }
+
+    fn new_group_shortcut(&mut self, _: &NewGroup, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered() {
+            return;
+        }
+        if self.guild_id.is_some() {
+            self.open_guild(None, window, cx);
+        }
+        self.open_group_picker(None, window, cx);
+    }
+
+    fn new_thread_shortcut(&mut self, _: &NewThread, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(channel) = self.chat_shown().filter(|c| c.kind == ChannelKind::Text && self.guild_id.is_some()) else { return };
+        self.open_create_thread(channel, window, cx);
+    }
+
+    // Any category open: all fold. Otherwise all open.
+    fn fold_categories(&mut self, _: &FoldCategories, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.covered() {
+            self.toggle_all_categories(cx);
+        }
     }
 
     fn toggle_pins(&mut self, _: &TogglePins, _: &mut Window, cx: &mut Context<Self>) {
@@ -344,8 +373,12 @@ impl Waffle {
         self.toggle_pins_panel(cx);
     }
 
-    fn toggle_members(&mut self, _: &ToggleMembers, _: &mut Window, cx: &mut Context<Self>) {
-        if self.chat_shown().is_none() || self.guild_id.is_none() {
+    // In a voice channel its chat; in a DM the profile beside it.
+    fn toggle_members(&mut self, _: &ToggleMembers, window: &mut Window, cx: &mut Context<Self>) {
+        if self.call_view && !self.covered() && self.call.as_ref().is_some_and(|c| c.guild_id.is_some()) {
+            return self.toggle_call_chat(window, cx);
+        }
+        if self.chat_shown().is_none() {
             return;
         }
         self.toggle_members_panel(cx);
@@ -387,8 +420,7 @@ impl Waffle {
     fn copy_channel_link(&mut self, _: &CopyChannelLink, _: &mut Window, cx: &mut Context<Self>) {
         let Some(channel) = self.chat_shown() else { return };
         let place = self.guild_id.clone().unwrap_or_else(|| "@me".into());
-        self.copy_text(format!("https://discord.com/channels/{place}/{}", channel.id), cx);
-        self.show_toast("Link copied", cx);
+        self.copy_link(format!("https://discord.com/channels/{place}/{}", channel.id), cx);
     }
 
     fn answer_call(&mut self, _: &AnswerCall, _: &mut Window, cx: &mut Context<Self>) {
@@ -432,7 +464,7 @@ impl Waffle {
         };
         // The groups scroll under the head and blurb, fading where more lies beyond the dialog's cap.
         let list = ui::DialogContent::scroll("combos-list", [columns.into_any_element()], window, cx);
-        let body = ui::DialogContent::new().child(head).child(blurb).child(list);
+        let body = arrow_pad::with_arrows(ui::DialogContent::new().child(head).child(blurb), window, cx).child(list);
         let width = if wide { WIDE_DIALOG } else { NARROW_DIALOG };
         let backdrop = div().id("combos-backdrop").absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.set_keyboard_combos(false, cx)));
         Some(ui::Dialog::modal(backdrop, ui::Dialog::new("keyboard-combos", width, body, window, cx), cx))
@@ -465,7 +497,7 @@ fn dialog_group(group: Group, cx: &App) -> Div {
         .child(ui::Card::new(cx).children(rows.iter().enumerate().map(|(i, r)| row(format!("combo-{}-{i}", group.title()), r, i > 0, cx))))
 }
 
-fn wrap(index: usize, delta: isize, len: usize) -> usize {
+pub(crate) fn wrap(index: usize, delta: isize, len: usize) -> usize {
     (index as isize + delta).rem_euclid(len.max(1) as isize) as usize
 }
 

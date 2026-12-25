@@ -26,10 +26,17 @@ impl Waffle {
         let picker = self.profile_select("pf-server-select", Menu::Server, None, guild.name.clone(), &options, &guild.id, open, |id, this, window, cx| this.choose_profile_server(id, window, cx), cx);
         let Some(saved) = &editor.server_saved else {
             let loading = match editor.error.clone() {
-                Some(error) => ui::Card::new(cx).child(ui::Item::setting("pf-server-loading", false, cx).child(ui::settings_text(error, None::<&str>, cx))),
-                None => ui::Card::new(cx).child(ui::Skeleton::rows("pf-server-loading", 3, false)),
+                Some(error) => {
+                    let id = guild.id.clone();
+                    let retry = ui::Button::retry("pf-server-retry").on_click(cx.listener(move |this, _, window, cx| {
+                        this.edit_profile(cx, |editor| editor.error = None);
+                        this.load_server_profile(id.clone(), window, cx);
+                    }));
+                    ui::Alert::load_failed("Couldn't load this server's profile", error, cx).child(retry).into_any_element()
+                }
+                None => ui::Card::new(cx).child(ui::Skeleton::rows("pf-server-loading", 3, false)).into_any_element(),
             };
-            return vec![lede.into_any_element(), picker.into_any_element(), loading.into_any_element()];
+            return vec![lede.into_any_element(), picker.into_any_element(), loading];
         };
         let me = self.me.as_ref().map(|m| m.id.as_str()).unwrap_or_default();
         let can_nick = guild.can(me, perm::CHANGE_NICKNAME | perm::MANAGE_NICKNAMES);
@@ -63,14 +70,12 @@ impl Waffle {
     fn server_avatar_row(&self, editor: &ProfileEditor, has_avatar: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let main = self.me.as_ref().map(|m| m.avatar.clone()).unwrap_or_default();
         let face = match (&editor.server_avatar, editor.server_saved.as_ref().and_then(|s| s.avatar_url.clone())) {
-            (AvatarChoice::Upload { path, .. }, _) => gpui_kit::img(path.clone()).size_16().flex_none().rounded_full().into_any_element(),
+            (AvatarChoice::Upload { picture, .. }, _) => gpui_kit::img(picture.clone()).size_16().flex_none().rounded_full().into_any_element(),
             (AvatarChoice::Removed, _) | (_, None) => ui::Avatar::new(main, 64.).into_any_element(),
             (_, Some(url)) => ui::Avatar::new(url, 64.).into_any_element(),
         };
         let removable = editor.server_avatar != AvatarChoice::Removed && (has_avatar || editor.server_avatar != AvatarChoice::Current);
-        let change = ui::Button::new("pf-server-avatar-change").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child(Icon::new(Glyph::Upload).size(ui::ICON_MD)).child("Change avatar").on_click(cx.listener(|this, _, _, cx| {
-            this.prompt_profile_image(cx, |this, path, data, cx| this.edit_profile(cx, |e| e.server_avatar = AvatarChoice::Upload { path, data }));
-        }));
+        let change = ui::Button::new("pf-server-avatar-change").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child(Icon::new(Glyph::Upload).size(ui::ICON_MD)).child("Change avatar").on_click(cx.listener(|this, _, _, cx| this.select_an_image(cx)));
         let remove = ui::Button::new("pf-server-avatar-remove").variant(ui::ButtonVariant::Link).size(ui::ButtonSize::Sm).disabled(!removable).child("Remove avatar").on_click(cx.listener(|this, _, _, cx| this.edit_profile(cx, |e| e.server_avatar = AvatarChoice::Removed)));
         ui::Item::setting("pf-server-avatar", false, cx).child(face).child(div().flex_1()).child(change).child(remove)
     }

@@ -5,23 +5,24 @@
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use gpui_kit::{
-    Animation, AnimationExt, AnyElement, App, AppContext, Context, Div, Entity, Focusable, InteractiveElement, IntoElement, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
+    Animation, AnimationExt, AnyElement, App, AppContext, Context, Div, Entity, Focusable, IntoElement, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
     component::{
         input::{Input, InputEvent, InputState, Textarea, TextareaState},
     },
     div,
-    prelude::FluentBuilder,
     px,
 };
 use serde_json::Value;
 
+mod avatars;
+mod in_place;
+mod select_image;
 mod looks;
 mod server;
 
 use super::{
     Page, Section,
     profile_draft::{self as draft, AvatarChoice, Field, Looks, MainProfile, RecentAvatar, Request, ServerProfile, TagGuild},
-    profile_preview::{PreviewAvatar, profile_preview},
 };
 use crate::ui::Icon;
 use crate::{
@@ -30,7 +31,7 @@ use crate::{
     icons::Glyph,
     motion,
     palette::{self, Level},
-    ui::{self, Notice},
+    ui,
 };
 
 const DISCORD: &str = "https://discord.com/app";
@@ -84,14 +85,24 @@ pub(crate) struct ProfileEditor {
     server_pronouns: Entity<InputState>,
     server_bio: Entity<TextareaState>,
     server_avatar: AvatarChoice,
+    // What your avatar shows, for people who can't see it.
+    avatar_about: Entity<InputState>,
     recent: Vec<RecentAvatar>,
     removing: Option<Removal>,
     tags: Vec<TagGuild>,
     menu: Option<Menu>,
+    // The field open on your own full profile; the rest read as text.
+    writing: Option<Field>,
     saving: bool,
     error: Option<String>,
     // Bumped by each refused switch: the bar shakes once per bump.
     shakes: u32,
+}
+
+// The profile as it was when Save was pressed.
+enum Sent {
+    Main(MainProfile),
+    Server(String, ServerProfile),
 }
 
 // A recent avatar taken off the list, deleted on Discord once its Undo runs out.
@@ -125,10 +136,12 @@ impl ProfileEditor {
             server_pronouns: limited_input(draft::PRONOUNS_MAX, "Uses your main pronouns", window, cx),
             server_bio: limited_textarea("Uses your main bio", window, cx),
             server_avatar: AvatarChoice::Current,
+            avatar_about: limited_input(draft::AVATAR_ABOUT_MAX, "Optional", window, cx),
             recent: Vec::new(),
             removing: None,
             tags: Vec::new(),
             menu: None,
+            writing: None,
             saving: false,
             error: None,
             shakes: 0,
@@ -144,6 +157,7 @@ impl ProfileEditor {
             accent: self.accent,
             tag_guild: self.tag_guild.clone(),
             avatar: self.avatar.clone(),
+            avatar_about: self.avatar_about.read(cx).value().to_string(),
             hide_legacy: self.hide_legacy,
             looks: self.looks.clone(),
         })
@@ -207,13 +221,33 @@ fn limited_input(max: usize, placeholder: &'static str, window: &mut Window, cx:
     input
 }
 
+// The draft being worked on: the Profiles page's, or the one on your open full profile. Never two at once.
+fn open_editor<'a>(settings: &'a mut Option<super::SettingsView>, card: &'a mut Option<crate::profile::ProfileCard>) -> Option<&'a mut ProfileEditor> {
+    settings.as_mut().and_then(|v| v.profiles.as_mut()).or_else(|| card.as_mut()?.edit.as_deref_mut())
+}
+
 impl Waffle {
-    fn profile_editor(&mut self) -> Option<&mut ProfileEditor> {
-        self.settings.as_mut()?.profiles.as_mut()
+    pub(crate) fn profile_editor(&mut self) -> Option<&mut ProfileEditor> {
+        open_editor(&mut self.settings, &mut self.profile_card)
     }
 
-    fn profile_editor_ref(&self) -> Option<&ProfileEditor> {
-        self.settings.as_ref()?.profiles.as_ref()
+    pub(crate) fn profile_editor_ref(&self) -> Option<&ProfileEditor> {
+        self.settings.as_ref().and_then(|v| v.profiles.as_ref()).or_else(|| self.profile_card.as_ref()?.edit.as_deref())
+    }
+
+    // Your own full profile is its editor: the same draft, kept on the card.
+    pub(crate) fn edit_profile_in_place(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.profile_card.as_mut().filter(|c| c.edit.is_none()) else { return };
+        let guild_id = card.guild_id.clone();
+        let mut editor = ProfileEditor::new(window, cx);
+        if guild_id.is_some() {
+            (editor.tab, editor.guild_id) = (ProfileTab::Server, guild_id.clone());
+        }
+        card.edit = Some(Box::new(editor));
+        self.load_main_profile(window, cx);
+        if let Some(guild_id) = guild_id {
+            self.load_server_profile(guild_id, window, cx);
+        }
     }
 
     // Run as the page draws: makes the editor the first time, and follows a search jump to the other tab.
@@ -274,7 +308,9 @@ impl Waffle {
         editor.name.update(cx, |s, cx| s.set_value(saved.display_name.clone(), window, cx));
         editor.pronouns.update(cx, |s, cx| s.set_value(saved.pronouns.clone(), window, cx));
         editor.bio.update(cx, |s, cx| s.set_value(saved.bio.clone(), window, cx));
+        editor.avatar_about.update(cx, |s, cx| s.set_value(saved.avatar_about.clone(), window, cx));
         (editor.avatar, editor.accent, editor.tag_guild, editor.hide_legacy, editor.looks, editor.error) = (AvatarChoice::Current, saved.accent, saved.tag_guild, saved.hide_legacy, saved.looks, None);
+        editor.writing = None;
         // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
         cx.notify();
     }
@@ -290,12 +326,12 @@ impl Waffle {
         });
         editor.server_pronouns.update(cx, |s, cx| s.set_value(saved.pronouns.clone(), window, cx));
         editor.server_bio.update(cx, |s, cx| s.set_value(saved.bio.clone(), window, cx));
-        (editor.server_avatar, editor.error) = (AvatarChoice::Current, None);
+        (editor.server_avatar, editor.error, editor.writing) = (AvatarChoice::Current, None, None);
         // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
         cx.notify();
     }
 
-    fn reset_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn reset_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.profile_editor_ref().map(|e| e.tab) {
             Some(ProfileTab::Main) => self.reset_main_profile(window, cx),
             Some(ProfileTab::Server) => self.reset_server_profile(window, cx),
@@ -303,9 +339,13 @@ impl Waffle {
         }
     }
 
+    pub(super) fn unsaved_profile(&self, cx: &App) -> bool {
+        self.profile_editor_ref().is_some_and(|e| !e.changes(cx).is_empty())
+    }
+
     // Refused with unsaved changes, as Discord does: the bar shakes instead.
-    fn refuse_if_unsaved(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(editor) = self.settings.as_mut().and_then(|v| v.profiles.as_mut()) else { return true };
+    pub(crate) fn refuse_if_unsaved(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(editor) = self.profile_editor() else { return true };
         if editor.changes(cx).is_empty() {
             return false;
         }
@@ -329,7 +369,7 @@ impl Waffle {
         cx.notify();
     }
 
-    fn choose_profile_server(&mut self, guild_id: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn choose_profile_server(&mut self, guild_id: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(editor) = self.profile_editor() {
             editor.menu = None;
         }
@@ -364,7 +404,7 @@ impl Waffle {
         .detach();
     }
 
-    fn edit_profile(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut ProfileEditor)) {
+    pub(crate) fn edit_profile(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut ProfileEditor)) {
         if let Some(editor) = self.profile_editor() {
             change(editor);
         }
@@ -372,10 +412,15 @@ impl Waffle {
         cx.notify();
     }
 
-    fn save_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn save_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let client = self.client.clone();
-        let Some(editor) = self.settings.as_mut().and_then(|v| v.profiles.as_mut()) else { return };
+        let Some(editor) = self.profile_editor() else { return };
         let requests = editor.requests(cx);
+        let sent = match editor.tab {
+            ProfileTab::Main => editor.main_draft(cx).map(Sent::Main),
+            ProfileTab::Server => editor.guild_id.clone().zip(editor.server_draft(cx)).map(|(guild_id, draft)| Sent::Server(guild_id, draft)),
+        };
+        let Some(sent) = sent else { return };
         if editor.saving || requests.is_empty() {
             return;
         }
@@ -387,7 +432,11 @@ impl Waffle {
             let mut user = None;
             let mut result = Ok(());
             for request in requests {
-                match send(&client, request).await {
+                let answer = match request {
+                    Request::Setting(edit) => super::account_sync::write_proto(&this, &client, edit, cx).await.map(|_| None),
+                    request => send(&client, request).await,
+                };
+                match answer {
                     Ok(answer) => user = answer.or(user),
                     Err(error) => {
                         result = Err(error);
@@ -395,14 +444,15 @@ impl Waffle {
                     }
                 }
             }
-            let _ = this.update_in(cx, |this, window, cx| this.profile_saved(result, user, window, cx));
+            let _ = this.update_in(cx, |this, window, cx| this.profile_saved(sent, result, user, window, cx));
         })
         // lint-allow(detached-task): a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
         .detach();
     }
 
     // Discord's answer is the truth: the updated user shows everywhere, and the draft becomes what's saved.
-    fn profile_saved(&mut self, result: Result<(), String>, user: Option<Value>, window: &mut Window, cx: &mut Context<Self>) {
+    // What was typed since it was sent stays a change.
+    fn profile_saved(&mut self, sent: Sent, result: Result<(), String>, user: Option<Value>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(user) = &user {
             self.my_account = crate::discord::MyAccount::parse(user);
             let updated = crate::discord::parse_user(user);
@@ -411,32 +461,41 @@ impl Waffle {
             }
         }
         let me_id = self.me.as_ref().map(|m| m.id.clone()).unwrap_or_default();
-        let Some(editor) = self.settings.as_mut().and_then(|v| v.profiles.as_mut()) else { return };
+        let Some(editor) = open_editor(&mut self.settings, &mut self.profile_card) else { return };
         editor.saving = false;
         if let Err(error) = result {
             editor.error = Some(error);
             // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
             return cx.notify();
         }
-        let avatar_changed = editor.avatar != AvatarChoice::Current;
-        let server_reload = editor.guild_id.clone().filter(|_| editor.tab == ProfileTab::Server && editor.server_avatar != AvatarChoice::Current);
-        match editor.tab {
-            ProfileTab::Main => {
-                editor.saved = editor.main_draft(cx).map(|d| MainProfile { avatar: AvatarChoice::Current, ..d });
-                editor.avatar = AvatarChoice::Current;
-                let worn = editor.tag_guild.as_ref().and_then(|g| editor.tags.iter().find(|t| &t.guild_id == g)).map(|t| GuildTag { text: t.tag.clone(), badge: t.badge.clone(), guild_id: Some(t.guild_id.clone()) });
+        let mut server_reload = None;
+        let mut avatar_changed = false;
+        match sent {
+            Sent::Main(draft) => {
+                let worn = draft.tag_guild.as_ref().and_then(|g| editor.tags.iter().find(|t| &t.guild_id == g)).map(|t| GuildTag { text: t.tag.clone(), badge: t.badge.clone(), guild_id: Some(t.guild_id.clone()) });
+                avatar_changed = draft.avatar != AvatarChoice::Current;
+                if editor.avatar == draft.avatar {
+                    editor.avatar = AvatarChoice::Current;
+                }
+                let hide_legacy = draft.hide_legacy;
+                editor.saved = Some(MainProfile { avatar: AvatarChoice::Current, ..draft });
                 if let Some(me) = &mut self.me {
                     me.tag = worn;
                 }
-                self.account_settings.hide_legacy_username = editor.hide_legacy;
+                self.account_settings.hide_legacy_username = hide_legacy;
             }
-            ProfileTab::Server => {
-                editor.server_saved = editor.server_draft(cx).map(|d| ServerProfile { avatar: AvatarChoice::Current, ..d });
-                editor.server_avatar = AvatarChoice::Current;
+            Sent::Server(guild_id, draft) => {
+                if editor.guild_id.as_ref() == Some(&guild_id) {
+                    if editor.server_avatar == draft.avatar {
+                        editor.server_avatar = AvatarChoice::Current;
+                    }
+                    server_reload = (draft.avatar != AvatarChoice::Current).then_some(guild_id);
+                    editor.server_saved = Some(ServerProfile { avatar: AvatarChoice::Current, ..draft });
+                }
             }
         }
         if let Some(guild_id) = server_reload {
-            self.load_server_profile(guild_id, window, cx);
+            self.reload_server_avatar(guild_id, window, cx);
         }
         self.profile_changed(&me_id);
         if avatar_changed {
@@ -446,69 +505,20 @@ impl Waffle {
         cx.notify();
     }
 
-    fn reload_recent_avatars(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    // The server avatar's new address, leaving the fields as they're being typed.
+    fn reload_server_avatar(&mut self, guild_id: String, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(client), Some(me)) = (self.client.clone(), self.me.clone()) else { return };
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(body) = client.recent_avatars().await else { return };
+            let Ok(body) = client.my_profile(&me.id, Some(&guild_id)).await else { return };
             let _ = this.update(cx, |this, cx| {
-                if let Some(editor) = this.profile_editor() {
-                    editor.recent = draft::recent_from(&body, &me.id);
-                }
+                let Some(saved) = this.profile_editor().filter(|e| e.guild_id.as_ref() == Some(&guild_id)).and_then(|e| e.server_saved.as_mut()) else { return };
+                saved.avatar_url = draft::server_from(&body, &guild_id).avatar_url;
                 // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
                 cx.notify();
             });
         })
         // lint-allow(detached-task): a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
         .detach();
-    }
-
-    // Off the list at once; deleted on Discord only once its Undo has run out, even if Settings closes first.
-    fn remove_recent_avatar(&mut self, index: usize, cx: &mut Context<Self>) {
-        let client = self.client.clone();
-        let Some(editor) = self.profile_editor() else { return };
-        if index >= editor.recent.len() {
-            return;
-        }
-        let avatar = editor.recent.remove(index);
-        if editor.avatar == AvatarChoice::Recent(avatar.id.clone()) {
-            editor.avatar = AvatarChoice::Current;
-        }
-        let undone = Rc::new(Cell::new(false));
-        editor.removing = Some(Removal { avatar: avatar.clone(), index, undone: undone.clone() });
-        // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(UNDO_FOR).await;
-            if undone.get() {
-                return;
-            }
-            let result = match client {
-                Some(client) => client.delete_recent_avatar(&avatar.id).await,
-                None => Ok(()),
-            };
-            let _ = this.update(cx, |this, cx| {
-                if let Some(editor) = this.profile_editor().filter(|e| e.removing.as_ref().is_some_and(|r| r.avatar.id == avatar.id)) {
-                    editor.removing = None;
-                }
-                if let Err(error) = result {
-                    this.show_toast(error, cx);
-                }
-                // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-                cx.notify();
-            });
-        })
-        // lint-allow(detached-task): a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
-        .detach();
-    }
-
-    fn undo_avatar_removal(&mut self, cx: &mut Context<Self>) {
-        let Some(editor) = self.profile_editor() else { return };
-        let Some(removal) = editor.removing.take() else { return };
-        removal.undone.set(true);
-        let at = removal.index.min(editor.recent.len());
-        editor.recent.insert(at, removal.avatar);
-        // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-        cx.notify();
     }
 
     pub(super) fn profiles_page(&self, _window: &mut Window, cx: &mut Context<Self>) -> Vec<Section> {
@@ -516,7 +526,13 @@ impl Waffle {
         let this = cx.entity();
         let tabs = ui::Tabs::new("profile-tabs").variant(ui::TabsVariant::Line).tabs(&[ui::Tab::new("Main Profile"), ui::Tab::new("Per-server Profiles")]).value(if editor.tab == ProfileTab::Main { 0 } else { 1 }).on_value_change(move |i, window, cx| this.update(cx, |this, cx| this.switch_profile_tab(if i == 0 { ProfileTab::Main } else { ProfileTab::Server }, window, cx)));
         let (groups, group): (Vec<AnyElement>, &'static str) = match (&editor.saved, &editor.load_error) {
-            (_, Some(error)) => (vec![ui::Alert::new(Notice::Danger, Glyph::WarningCircle, "Couldn't load your profile", error.clone(), cx).into_any_element()], MAIN_GROUP),
+            (_, Some(error)) => {
+                let retry = ui::Button::retry("pf-retry").on_click(cx.listener(|this, _, window, cx| {
+                    this.edit_profile(cx, |editor| editor.load_error = None);
+                    this.load_main_profile(window, cx);
+                }));
+                (vec![ui::Alert::load_failed("Couldn't load your profile", error.clone(), cx).child(retry).into_any_element()], MAIN_GROUP)
+            }
             (None, None) => (vec![ui::Card::new(cx).child(ui::Skeleton::rows("pf-loading", 3, false)).into_any_element()], MAIN_GROUP),
             (Some(_), None) if editor.tab == ProfileTab::Main => (self.main_profile_groups(editor, cx), MAIN_GROUP),
             (Some(_), None) => (self.server_profile_groups(editor, cx), SERVER_GROUP),
@@ -534,7 +550,7 @@ impl Waffle {
             .child(field_row("pf-name", false, "Display name", text_input("pf-name-input", &editor.name, cx), count_hint("Shown instead of your username", name_count, draft::DISPLAY_NAME_MAX, cx), cx))
             .child(field_row("pf-pronouns", true, "Pronouns", text_input("pf-pronouns-input", &editor.pronouns, cx), count_hint("", pronoun_count, draft::PRONOUNS_MAX, cx), cx));
         groups.push(ui::settings_group("Identity", cx).child(identity).into_any_element());
-        groups.push(ui::settings_group("Avatar", cx).child(ui::Card::new(cx).child(self.avatar_row(editor, cx)).child(self.recent_avatars_row(editor, cx))).into_any_element());
+        groups.push(ui::settings_group("Avatar", cx).child(ui::Card::new(cx).child(self.avatar_row(editor, cx)).child(self.recent_avatars_row(editor, cx)).child(self.avatar_about_row(editor, cx))).into_any_element());
         if !self.my_account.premium {
             let caption = "Without Nitro, Discord shows this colour where a banner would be.";
             groups.push(ui::settings_group("Banner colour", cx).child(ui::Card::new(cx).child(self.banner_colour_row(editor, cx))).child(ui::settings_caption(caption, cx)).into_any_element());
@@ -542,6 +558,7 @@ impl Waffle {
         let bio_count = editor.bio.read(cx).value().chars().count();
         let bio_focus = editor.bio.read(cx).focus_handle(cx);
         let bio = ui::Textarea::new("pf-bio-input", Textarea::new(&editor.bio).appearance(false).px_0().text_size(ui::TEXT_SM), &bio_focus);
+        let bio = with_emoji("pf-bio-emoji", bio, &editor.bio, cx);
         let about = ui::Card::new(cx).child(field_row("pf-bio", false, "About me", bio, count_hint("You can use markdown and links if you'd like.", bio_count, draft::BIO_MAX, cx), cx));
         groups.push(ui::settings_group("About me", cx).child(about).into_any_element());
         if !editor.tags.is_empty() || editor.tag_guild.is_some() {
@@ -567,68 +584,6 @@ impl Waffle {
         ui::settings_choice(row, cx).on_click(cx.listener(|this, _, _, cx| this.edit_profile(cx, |e| e.hide_legacy = !e.hide_legacy)))
     }
 
-    fn avatar_row(&self, editor: &ProfileEditor, cx: &mut Context<Self>) -> Stateful<Div> {
-        let face = match self.preview_avatar(editor) {
-            PreviewAvatar::Url(url) => ui::Avatar::new(url, 64.).into_any_element(),
-            PreviewAvatar::File(path) => gpui_kit::img(path).size_16().flex_none().rounded_full().into_any_element(),
-        };
-        let has_avatar = self.me.as_ref().is_some_and(|m| !m.avatar.contains("/embed/avatars/"));
-        let removable = editor.avatar != AvatarChoice::Removed && (has_avatar || editor.avatar != AvatarChoice::Current);
-        let change = ui::Button::new("pf-avatar-change").variant(ui::ButtonVariant::Secondary).child(Icon::new(Glyph::Upload).size(ui::ICON_MD)).child("Change avatar").on_click(cx.listener(|this, _, _, cx| {
-            this.prompt_profile_image(cx, |this, path, data, cx| this.edit_profile(cx, |e| e.avatar = AvatarChoice::Upload { path, data }));
-        }));
-        let remove = ui::Button::new("pf-avatar-remove").variant(ui::ButtonVariant::Link).disabled(!removable).child("Remove avatar").on_click(cx.listener(|this, _, _, cx| this.edit_profile(cx, |e| e.avatar = AvatarChoice::Removed)));
-        ui::Item::setting("pf-avatar", false, cx).child(face).child(div().flex_1()).child(change).child(remove)
-    }
-
-    fn recent_avatars_row(&self, editor: &ProfileEditor, cx: &mut Context<Self>) -> Stateful<Div> {
-        let slots = (0..draft::RECENT_AVATARS).map(|i| match editor.recent.get(i) {
-            Some(avatar) => self.recent_slot(i, avatar, editor.avatar == AvatarChoice::Recent(avatar.id.clone()), cx).into_any_element(),
-            None => div().size(px(SLOT)).flex_none().rounded_full().border(px(SLOT_DASH)).border_dashed().border_color(palette::line_strong(cx)).into_any_element(),
-        }).collect::<Vec<_>>();
-        let field = ui::Field::new("Recent avatars", cx).flex_1().child(ui::row().items_stretch().flex_wrap().gap_3().py_1().children(slots)).child(ui::FieldDescription::new("Your last 6 avatars. Pick one to use it again; no new upload.", None, cx));
-        ui::Item::setting("pf-recent", true, cx).child(field)
-    }
-
-    fn recent_slot(&self, i: usize, avatar: &RecentAvatar, chosen: bool, cx: &mut Context<Self>) -> Stateful<Div> {
-        let group = SharedString::from(format!("pf-recent-{i}"));
-        let id = avatar.id.clone();
-        let surface = palette::surface(Level::Overlay, cx);
-        // lint-allow(custom-mark, custom-surface): ui::badged places marks on a face's corner but can't reveal one on hover, and ui::Button has no corner placement
-        let remove = ui::row()
-            .id(SharedString::from(format!("pf-recent-{i}-remove")))
-            .absolute()
-            .top_0()
-            .right_0()
-            .size_5()
-            .rounded_full()
-            .bg(surface)
-            .shadow(ui::shadow_pop(cx))
-            .justify_center()
-            .cursor_pointer()
-            .text_color(palette::strong(cx))
-            .invisible()
-            .group_hover(group.clone(), |s| s.visible())
-            .child(Icon::new(Glyph::X).size(ui::ICON_XS))
-            .tooltip(ui::Tooltip::text("Remove from recent avatars"))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.remove_recent_avatar(i, cx);
-            }));
-        div()
-            .id(group.clone())
-            .group(group)
-            .relative()
-            .size(px(SLOT))
-            .flex_none()
-            .rounded_full()
-            .cursor_pointer()
-            .when(chosen, |d| d.shadow(vec![ui::shadow(palette::accent(), 0., 0., 0., 2., false)]))
-            .child(ui::Avatar::new(avatar.url.clone(), SLOT))
-            .child(remove)
-            .on_click(cx.listener(move |this, _, _, cx| this.edit_profile(cx, |e| e.avatar = AvatarChoice::Recent(id.clone()))))
-    }
-
     fn banner_colour_row(&self, editor: &ProfileEditor, cx: &mut Context<Self>) -> Stateful<Div> {
         let ring = palette::surface(Level::Group, cx);
         let mut colours = BANNER_COLOURS.to_vec();
@@ -643,21 +598,7 @@ impl Waffle {
     }
 
     fn server_tag_row(&self, editor: &ProfileEditor, cx: &mut Context<Self>) -> Stateful<Div> {
-        let open = editor.menu == Some(Menu::Tag);
-        let mut options: Vec<(String, String)> = editor.tags.iter().map(|t| (t.guild_id.clone(), format!("{} ({})", t.name, t.tag))).collect();
-        options.push((String::new(), "No tag".to_owned()));
-        let chosen = editor.tag_guild.clone().unwrap_or_default();
-        let value = match &editor.tag_guild {
-            None => "No tag".to_owned(),
-            Some(id) => editor.tag_label(id).or_else(|| self.guilds.iter().find(|g| &g.id == id).map(|g| g.name.clone())).unwrap_or_else(|| "A server's tag".to_owned()),
-        };
-        let pick = |id: String, this: &mut Waffle, _: &mut Window, cx: &mut Context<Waffle>| {
-            this.edit_profile(cx, |e| {
-                e.tag_guild = (!id.is_empty()).then_some(id);
-                e.menu = None;
-            })
-        };
-        let select = self.profile_select("pf-tag-select", Menu::Tag, Some(Glyph::Tag), value, &options, &chosen, open, pick, cx);
+        let select = self.server_tag_select(editor, cx);
         let field = ui::Field::new("Server tag", cx).flex_1().child(select).child(ui::FieldDescription::new("Choose a server tag to rep next to your name across Discord.", None, cx));
         ui::Item::setting("pf-tag", false, cx).child(field)
     }
@@ -685,48 +626,8 @@ impl Waffle {
         div().relative().w_full().child(trigger).children(list)
     }
 
-    fn preview_avatar(&self, editor: &ProfileEditor) -> PreviewAvatar {
-        let me_id = self.me.as_ref().map(|m| m.id.clone()).unwrap_or_default();
-        match &editor.avatar {
-            AvatarChoice::Current => PreviewAvatar::Url(self.me.as_ref().map(|m| m.avatar.clone()).unwrap_or_default()),
-            AvatarChoice::Recent(id) => PreviewAvatar::Url(editor.recent.iter().find(|r| &r.id == id).map(|r| r.url.clone()).unwrap_or_default()),
-            AvatarChoice::Upload { path, .. } => PreviewAvatar::File(path.clone()),
-            AvatarChoice::Removed => PreviewAvatar::Url(crate::discord::avatar_url(&me_id, None)),
-        }
-    }
-
-    // "Preview" or "Preview for {server}", over the popout drawn from the draft.
-    fn profile_preview_column(&self, editor: &ProfileEditor, cx: &mut Context<Self>) -> Div {
-        let mut user = self.me.clone().unwrap_or_default();
-        let mut profile = editor.shown.clone();
-        let main = editor.main_draft(cx).unwrap_or_default();
-        let display = Some(main.display_name.trim().to_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| self.my_account.username.clone());
-        user.name = display.clone();
-        user.tag = main.tag_guild.as_ref().and_then(|g| editor.tags.iter().find(|t| &t.guild_id == g)).map(|t| GuildTag { text: t.tag.clone(), badge: t.badge.clone(), guild_id: Some(t.guild_id.clone()) }).or(if main.tag_guild.is_some() { user.tag } else { None });
-        profile.username = self.my_account.username.clone();
-        profile.bio = Some(main.bio.trim_end().to_owned()).filter(|b| !b.is_empty());
-        profile.pronouns = Some(main.pronouns.trim().to_owned()).filter(|p| !p.is_empty());
-        profile.accent = main.accent;
-        user.name_style = main.looks.name_style.clone();
-        user.decoration = self.preview_decoration(editor, &main.looks);
-        let server = editor.guild_id.as_ref().and_then(|id| self.guilds.iter().find(|g| &g.id == id)).filter(|_| editor.tab == ProfileTab::Server);
-        let title = match (server, editor.server_draft(cx)) {
-            (Some(guild), Some(server)) => {
-                user.name = Some(server.nick.trim().to_owned()).filter(|n| !n.is_empty()).unwrap_or(display);
-                if !server.pronouns.trim().is_empty() {
-                    profile.pronouns = Some(server.pronouns.trim().to_owned());
-                }
-                format!("Preview for {}", guild.name)
-            }
-            (Some(guild), None) => format!("Preview for {}", guild.name),
-            (None, _) => "Preview".to_owned(),
-        };
-        let card = profile_preview(&user, &profile, self.preview_avatar(editor), self.my_mark().map(Into::into), cx);
-        ui::settings_group(title, cx).flex_none().w(px(crate::profile::WIDTH)).child(card)
-    }
-
     // Slides up while something differs: what changed (or Discord's refusal, verbatim), Reset and Save changes.
-    pub(super) fn profiles_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(crate) fn profiles_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let editor = self.profile_editor_ref()?;
         let changes = editor.changes(cx);
         if changes.is_empty() && !editor.saving {
@@ -747,16 +648,6 @@ impl Waffle {
         Some(div().absolute().bottom_4().left_10().right_10().child(slid).into_any_element())
     }
 
-    // "Avatar removed" with Undo, over the bar when it shows.
-    pub(super) fn profiles_undo(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let editor = self.profile_editor_ref()?;
-        let removal = editor.removing.as_ref()?;
-        let undo = ui::Button::new("pf-undo").variant(ui::ButtonVariant::Secondary).child("Undo").on_click(cx.listener(|this, _, _, cx| this.undo_avatar_removal(cx)));
-        let toast = ui::Sonner::toast_with(SharedString::from(format!("pf-undo-{}", removal.avatar.id)), Glyph::Trash, palette::muted(cx), "Avatar removed", None, Some(undo.into_any_element()), cx);
-        let bar_shows = !editor.changes(cx).is_empty() || editor.saving;
-        let surface = div().id("pf-undo-toast").occlude().w(px(UNDO_WIDTH)).child(toast);
-        Some(ui::row().items_stretch().absolute().bottom(px(if bar_shows { 84. } else { 16. })).left_0().right_0().justify_center().child(surface).into_any_element())
-    }
 }
 
 // Demo scenes: the editor filled as Discord would answer, without asking it.
@@ -767,7 +658,7 @@ impl Waffle {
         self.ensure_profile_editor(window, cx);
         let guild = self.guilds.first().map(|g| g.id.clone());
         let Some(editor) = self.profile_editor() else { return };
-        editor.saved = Some(MainProfile { display_name: "kiwi".into(), pronouns: "they/them".into(), bio: "Plays support. Will heal you, will **not** carry you.".into(), accent: Some(0x1ABC9C), tag_guild: guild.clone(), avatar: AvatarChoice::Current, hide_legacy: false, looks: Looks::default() });
+        editor.saved = Some(MainProfile { display_name: "kiwi".into(), pronouns: "they/them".into(), bio: "Plays support. Will heal you, will **not** carry you.".into(), accent: Some(0x1ABC9C), tag_guild: guild.clone(), avatar: AvatarChoice::Current, hide_legacy: false, looks: Looks::default(), ..Default::default() });
         editor.legacy_username = Some("kiwi#4821".into());
         editor.shown = crate::discord::Profile { username: "kiwi.dev".into(), ..Default::default() };
         editor.recent = ["peek", "riso", "sticker", "blueprint"].iter().enumerate().map(|(i, n)| RecentAvatar { id: format!("a{i}"), url: format!("brand/icons/{n}.png") }).collect();
@@ -802,6 +693,13 @@ fn text_input(id: &'static str, state: &Entity<InputState>, cx: &App) -> impl In
     ui::Input::new(id, Input::new(state).appearance(false), &state.read(cx).focus_handle(cx))
 }
 
+// A bio box with the emoji picker beside it.
+fn with_emoji(id: &'static str, field: impl IntoElement, bio: &Entity<TextareaState>, cx: &mut Context<Waffle>) -> Div {
+    let bio = bio.clone();
+    let pick = ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Emoji).tooltip_text("Select emoji").on_click(cx.listener(move |this, _, window, cx| this.open_emoji_picker(crate::EmojiTarget::Bio(bio.clone()), window, cx)));
+    ui::row().items_end().gap_1().child(div().flex_1().min_w_0().child(field)).child(div().flex_none().child(pick))
+}
+
 // Help under a field with its count, which turns red only at the limit.
 fn count_hint(text: impl Into<SharedString>, count: usize, max: usize, cx: &App) -> Div {
     let ink = if count >= max { palette::danger_ink(cx) } else { palette::faint(cx) };
@@ -823,7 +721,8 @@ async fn send(client: &Client, request: Request) -> Result<Option<Value>, String
     match request {
         Request::User(body) => client.modify_me(body).await.map(Some),
         Request::Profile(body) => client.modify_my_profile(body).await.map(|_| None),
-        Request::Setting(settings) => client.patch_settings_proto(1, settings).await.map(|_| None),
+        // Built on the settings as they stand, so `save_profile` sends it (account_sync::write_proto).
+        Request::Setting(_) => Ok(None),
         Request::ServerTag(guild_id) => client.set_server_tag(guild_id.as_deref()).await.map(|_| None),
         Request::Member { guild_id, body } => client.modify_my_member(&guild_id, body).await.map(|_| None),
         Request::GuildProfile { guild_id, body } => client.modify_guild_profile(&guild_id, body).await.map(|_| None),

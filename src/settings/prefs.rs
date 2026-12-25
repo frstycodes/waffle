@@ -36,15 +36,6 @@ pub enum Spoilers {
     Always,
 }
 
-// Who reacting to your message gets you a desktop notification.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-pub enum ReactionNotifications {
-    Everywhere,
-    DmsOnly,
-    #[default]
-    Never,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum InputProfile {
     VoiceIsolation,
@@ -70,6 +61,15 @@ pub const MONO_FONT: &str = "Roboto Mono";
 #[serde(default)]
 pub struct Prefs {
     pub theme: ThemePref,
+    // "Don't ask again" ticked: calls from a menu start at once, and an ignored person's profile opens as anyone's.
+    pub call_without_asking: bool,
+    pub show_ignored_profiles: bool,
+    // Your Recent Activity's introduction was dismissed.
+    pub recent_intro_seen: bool,
+    // The search popover's word that a DM's search covers every DM.
+    pub all_dms_tip_seen: bool,
+    // "Don't show this again" on taking a request out of spam: whether it's then forwarded to Discord.
+    pub not_spam_forwards: Option<bool>,
     pub p2p: crate::p2p::app::P2pPrefs,
     // macOS's Liquid Glass behind the sidebar, where the system has it.
     pub native_sidebar: bool,
@@ -90,7 +90,7 @@ pub struct Prefs {
     // Accessibility, kept on this computer as Discord does (docs/discord-settings-re.md §2).
     // Text size in chat, one of `CHAT_FONT_SIZES`.
     pub chat_font_size: u8,
-    // Space between message groups, one of `GROUP_SPACINGS`; None follows the display (16 cozy, 0 compact).
+    // Space between message groups, one of `GROUP_SPACINGS`; None follows the display (24 cozy, 0 compact).
     pub group_spacing: Option<u8>,
     pub ui_density: Density,
     // 0..=1, in 0.05 steps. Leaves images, video and user colours alone unless `desaturate_user_colors`.
@@ -113,6 +113,11 @@ pub struct Prefs {
     pub compact_avatars: bool,
     pub spoilers: Spoilers,
     pub send_button: bool,
+    // Waffle's own: known trackers come out of links as they're pasted.
+    pub clean_links: bool,
+    // Whether a reply pings its author, as last left in each channel; the newest last.
+    // lint-allow(unbounded-growth): capped where it's written, in composer/reply_ping.rs
+    pub reply_pings: Vec<(String, bool)>,
     pub app_icon: crate::app_icon::AppIcon,
     pub input_device: Option<String>,
     pub output_device: Option<String>,
@@ -136,10 +141,45 @@ pub struct Prefs {
     pub attenuate_self: bool,
     pub attenuate_others: bool,
     pub silence_warning: bool,
+    // Discord's "Switch Voice Channel Warning", and the notice when a channel won't let you speak.
+    pub switch_warning: bool,
+    // Offer an audio device plugged in during a call; the ones told not to suggest, by name.
+    pub device_suggestions: bool,
+    // lint-allow(unbounded-growth): one per audio device you turned suggestions off for
+    pub quiet_devices: Vec<String>,
+    // The first stage's welcome was read.
+    pub stage_welcomed: bool,
+    // The loop before a stage starts.
+    pub stage_music: bool,
+    // Discord's "Stream Attenuation": streams you watch are turned down by this percent while people talk.
+    pub stream_attenuation: bool,
+    pub stream_attenuation_strength: u8,
+    // Focused and popped-out streams fill their frame rather than fit in it.
+    pub fill_streams: bool,
+    // Your own stream's preview stops while Waffle isn't the app in front.
+    pub pause_unfocused_preview: bool,
+    // Your own camera's tile is hidden from you, and whether hiding your own picture still says what it does.
+    pub own_camera_hidden: bool,
+    pub self_hide_notice: bool,
+    // Voice channels whose people show as faces alone in the channel list (Discord's "Hide Names").
+    // lint-allow(unbounded-growth): one entry per voice channel you turned it on in, a few dozen at most
+    pub hidden_voice_names: Vec<String>,
+    // Rail folders left open.
+    // lint-allow(unbounded-growth): capped where it's written, in sidebar/folds.rs
+    pub open_folders: Vec<String>,
+    // The call grid's "Start An Activity" card.
+    pub activity_card: bool,
+    pub suppressed_notice: bool,
     pub qos: bool,
     pub push_to_talk: bool,
     pub ptt_release_ms: u32,
     pub silenced_cues: Vec<Cue>,
+    // Discord's "Disable All Notification Sounds": over the cues' own switches, which keep their state.
+    pub all_sounds_off: bool,
+    // The cue for a message in the channel you're reading, the one cue that starts off.
+    pub message_here_sound: bool,
+    pub streamer_mode: crate::streamer_mode::StreamerPrefs,
+    pub extras: super::extras::Extras,
     // Waffle winter's sounds in place of the plain ones (Appearance > Christmas).
     pub winter_sounds: bool,
     // The version whose What's New was last shown.
@@ -183,6 +223,11 @@ pub struct Prefs {
     pub folded_threads: Vec<String>,
     // Pinned DMs in the order they were dragged into; a DM pinned another way follows them, newest first.
     pub pinned_dm_order: Vec<String>,
+    // Servers whose Active Now lists its empty voice channels too.
+    pub voice_shown: Vec<String>,
+    // Server notices closed for good, as `kind:server`.
+    // lint-allow(unbounded-growth): a few per server you run, each closed by hand
+    pub notices_closed: Vec<String>,
     pub games_added: Vec<crate::games::Added>,
     pub games_seen: Vec<crate::games::Seen>,
     pub game_overlay: crate::game_overlay::OverlayPrefs,
@@ -194,16 +239,31 @@ pub struct Prefs {
     // When each emoji was last used (unix seconds, newest last, at most FRECENCY_SAMPLES), for Discord's frecency.
     // lint-allow(unbounded-growth): one entry per distinct emoji you have sent, a few hundred in practice, each keeping only its last FRECENCY_SAMPLES times
     pub emoji_times: Vec<(crate::discord::Emoji, Vec<i64>)>,
+    // Whose those are; another account starts from its own list on Discord.
+    pub emoji_account: Option<String>,
     // lint-allow(unbounded-growth): one entry per distinct sticker you have sent, a few dozen in practice
     pub sticker_uses: Vec<(crate::discord::Sticker, u32)>,
     pub mention_filters: crate::inbox::MentionFilters,
     // The voice channel chat's width beside the call, and the voice channels whose new message
     // previews are off (Discord's "Show New Message Previews", local only).
     pub call_chat_width: f32,
+    // Where the main window and the popped-out call were left, and the main window's columns.
+    pub window_place: Option<crate::window_place::Place>,
+    pub call_window_place: Option<crate::window_place::Place>,
+    pub columns: crate::window_place::Columns,
+    // The thread left open beside each channel, by channel.
+    pub open_threads: crate::panel::OpenThreads,
+    // The planned maintenance whose bar was dismissed.
+    pub maintenance_seen: Option<String>,
+    // The bar about activity in servers you moderate stays away until then (Unix seconds).
+    pub server_alerts_hidden_until: i64,
+    // The quick switcher has taken you somewhere, so its first lesson is over.
+    pub switcher_learned: bool,
     pub call_previews_off: Vec<String>,
     // Go Live quality: height (0 = source), frame rate, and whether the source's sound goes too.
     pub stream_resolution: u32,
     pub stream_fps: u32,
+    pub stream_detail: voice::StreamDetail,
     pub stream_audio: bool,
     // What we last went live with: preselected in the picker, reused by the Toggle Screen Share keybind.
     pub last_share: Option<crate::go_live::LastShare>,
@@ -216,18 +276,26 @@ pub struct Prefs {
     pub accounts: Vec<crate::accounts::Account>,
     pub account: Option<String>,
     pub desktop_notifications: bool,
+    // The unread dot on the app icon; the count of mentions shows whatever this says.
     pub dock_badge: bool,
-    pub reaction_notifications: ReactionNotifications,
-    pub friend_online_notifications: bool,
+    // Windows: the taskbar button flashes with a new notification; the close button hides Waffle to the tray.
+    pub taskbar_flash: bool,
+    pub close_to_tray: bool,
     // The login item (autostart.rs); the file or registry value is rewritten on every change.
     pub open_at_login: bool,
     pub start_minimized: bool,
+    // From before the time format was synced: what Auto means here until one is chosen (settings/clock.rs).
     pub clock_24h: bool,
+    // What the chosen devices are called, by id, so one that's unplugged keeps its name in the picker.
+    // lint-allow(unbounded-growth): only the chosen microphone, speaker and camera are kept
+    pub device_names: HashMap<String, String>,
     // Discord keeps this in its protobuf settings (textAndImages.viewImageDescriptions), which Waffle
     // doesn't sync, so it's local.
     pub show_image_descriptions: bool,
     // Discord's "Allow playback and usage of /tts command" (textAndImages.enableTtsCommand), kept locally.
     pub tts_command: bool,
+    // "Speak all messages out loud": 0 never, 1 the open channel's, 2 every channel's.
+    pub speak_all: u8,
     // Off: the updater still checks and says so, but downloads only when asked.
     pub auto_download_updates: bool,
     // Recent message searches per account id, newest first.
@@ -236,6 +304,9 @@ pub struct Prefs {
     pub zoom: f32,
     // The server voice channel (guild, channel) a restart left, offered back once the new session is ready.
     pub rejoin_voice: Option<(String, String)>,
+    // The server voice channels you were in last, newest first.
+    // lint-allow(unbounded-growth): five at most (go_live/channels.rs)
+    pub recent_voice: Vec<String>,
     // Announcement channels whose "Share with your followers!" bump was turned off with Don't show again.
     // lint-allow(unbounded-growth): the posts whose bump notice you hid, a few dozen at most
     pub publish_bump_hidden: Vec<String>,
@@ -243,10 +314,14 @@ pub struct Prefs {
     pub voice_rate: f32,
     // Where each voice message was left, by attachment id, oldest first; Discord keeps 25.
     pub voice_resume: Vec<(String, f32)>,
+    // The server and channel an announcement channel was last followed into.
+    pub follow_destination: Option<(String, String)>,
 }
 
-pub(super) const KEYBINDS_VERSION: u32 = 2;
+pub(super) const KEYBINDS_VERSION: u32 = 3;
 pub(super) const STUDIO_THRESHOLD_DB: f32 = -84.;
+// TODO: Discord's own default strength wasn't found in its client.
+const STREAM_ATTENUATION: u8 = 50;
 
 impl Default for Prefs {
     fn default() -> Self {
@@ -278,6 +353,9 @@ impl Default for Prefs {
             compact_avatars: false,
             spoilers: Spoilers::OnClick,
             send_button: false,
+            clean_links: true,
+            reply_pings: Vec::new(),
+            extras: Default::default(),
             app_icon: crate::app_icon::AppIcon::default(),
             input_device: None,
             output_device: None,
@@ -295,15 +373,33 @@ impl Default for Prefs {
             attenuation: 0,
             attenuate_self: false,
             attenuate_others: true,
+            switch_warning: true,
+            device_suggestions: true,
+            quiet_devices: Vec::new(),
+            stage_welcomed: false,
+            stage_music: true,
+            stream_attenuation: false,
+            stream_attenuation_strength: STREAM_ATTENUATION,
+            fill_streams: false,
+            pause_unfocused_preview: false,
+            own_camera_hidden: false,
+            self_hide_notice: true,
+            hidden_voice_names: Vec::new(),
+            open_folders: Vec::new(),
+            activity_card: true,
+            suppressed_notice: true,
             silence_warning: true,
             qos: false,
             push_to_talk: false,
             ptt_release_ms: 20,
             silenced_cues: Vec::new(),
+            all_sounds_off: false,
+            message_here_sound: false,
+            streamer_mode: Default::default(),
             winter_sounds: true,
             whats_new_seen: None,
             winter_intro_seen: None,
-            keybinds: vec![Keybind { action: Action::PushToTalk, keys: Some("`".into()) }, share_keybind(), overlay_keybind()],
+            keybinds: vec![Keybind::new(Action::PushToTalk, Some("`".into())), share_keybind(), overlay_keybind()],
             user_volumes: HashMap::new(),
             local_mutes: Vec::new(),
             recent_activities: Vec::new(),
@@ -320,18 +416,29 @@ impl Default for Prefs {
             games_off: Vec::new(),
             folded_threads: Vec::new(),
             pinned_dm_order: Vec::new(),
+            voice_shown: Vec::new(),
+            notices_closed: Vec::new(),
             games_added: Vec::new(),
             games_seen: Vec::new(),
             game_overlay: Default::default(),
             emoji_skin_tone: 0,
             emoji_uses: Vec::new(),
             emoji_times: Vec::new(),
+            emoji_account: None,
             sticker_uses: Vec::new(),
             mention_filters: crate::inbox::MentionFilters::default(),
             call_chat_width: crate::call::CHAT_MIN_WIDTH,
+            window_place: None,
+            call_window_place: None,
+            columns: Default::default(),
+            open_threads: Default::default(),
+            maintenance_seen: None,
+            server_alerts_hidden_until: 0,
+            switcher_learned: false,
             call_previews_off: Vec::new(),
             stream_resolution: 720,
             stream_fps: 30,
+            stream_detail: Default::default(),
             stream_audio: true,
             last_share: None,
             keybinds_version: KEYBINDS_VERSION,
@@ -339,36 +446,44 @@ impl Default for Prefs {
             account: None,
             desktop_notifications: true,
             dock_badge: true,
-            reaction_notifications: ReactionNotifications::Never,
-            friend_online_notifications: false,
+            taskbar_flash: true,
+            close_to_tray: true,
             open_at_login: false,
             start_minimized: false,
             clock_24h: false,
+            device_names: HashMap::new(),
             show_image_descriptions: false,
             tts_command: true,
+            call_without_asking: false,
+            show_ignored_profiles: false,
+            recent_intro_seen: false,
+            all_dms_tip_seen: false,
+            not_spam_forwards: None,
+            speak_all: 0,
             auto_download_updates: true,
             search_history: HashMap::new(),
             zoom: 1.,
             rejoin_voice: None,
+            recent_voice: Vec::new(),
             publish_bump_hidden: Vec::new(),
             voice_rate: 1.,
             voice_resume: Vec::new(),
+            follow_destination: None,
         }
     }
 }
 
 pub(super) fn share_keybind() -> Keybind {
-    Keybind { action: Action::ToggleScreenShare, keys: Some(hotkeys::SHARE_KEYS.into()) }
+    Keybind::new(Action::ToggleScreenShare, None)
 }
 
 pub(super) fn overlay_keybind() -> Keybind {
-    Keybind { action: Action::ToggleGameOverlay, keys: Some(hotkeys::OVERLAY_KEYS.into()) }
+    Keybind::new(Action::ToggleGameOverlay, Some(hotkeys::OVERLAY_KEYS.into()))
 }
 
 impl Prefs {
     pub fn load() -> Self {
-        let text = prefs_file().and_then(|path| std::fs::read_to_string(path).ok()).unwrap_or_default();
-        let mut prefs: Self = serde_json::from_str(&text).unwrap_or_default();
+        let (mut prefs, text) = prefs_store::load();
         // Before the sync switch, Reduce motion added to the OS setting; a file that had it on keeps it on.
         if prefs.reduce_motion && !text.contains("\"reduce_motion_sync\"") {
             prefs.reduce_motion_sync = false;
@@ -384,6 +499,14 @@ impl Prefs {
         if self.keybinds_version >= KEYBINDS_VERSION {
             return;
         }
+        for old in self.keybinds.iter_mut().filter(|k| k.action == Action::ToggleScreenShare && k.keys.as_deref() == Some(hotkeys::SHARE_KEYS)) {
+            old.keys = None;
+        }
+        // Each default is added once, by the generation that brought it, so a deleted one stays deleted.
+        if self.keybinds_version >= 2 {
+            self.keybinds_version = KEYBINDS_VERSION;
+            return;
+        }
         if !self.keybinds.iter().any(|k| k.action == Action::ToggleScreenShare) {
             self.keybinds.push(share_keybind());
         }
@@ -393,29 +516,26 @@ impl Prefs {
         self.keybinds_version = KEYBINDS_VERSION;
     }
 
+    pub fn contrasts(&self) -> bool {
+        if self.extras.contrast_sync { crate::material::system_high_contrast() } else { self.high_contrast }
+    }
+
     pub fn reduces_motion(&self) -> bool {
         if self.reduce_motion_sync { crate::material::system_reduce_motion() } else { self.reduce_motion }
     }
 
-    // Discord's default spacing is 16 in cozy and 0 in compact until it's moved.
+    // Until it's moved: Discord's widest, 24px, in cozy (Discord's own default is 16) and 0 in compact.
     pub fn group_spacing(&self, compact: bool) -> u8 {
-        // Cozy defaults to Discord's widest, 24px, with the Spacious density (chat::row).
         self.group_spacing.unwrap_or(if compact { 0 } else { 24 })
     }
 
     pub(crate) fn save(&self) {
-        let Some(path) = prefs_file() else { return };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        if let Ok(text) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(path, text);
-        }
+        prefs_store::save(self);
     }
 
     // Discord's input profiles overlay the stored switches (MediaEngineStore `e7`) rather than
     // overwrite them, so going back to Custom restores what was there.
-    pub(super) fn set_profile(&mut self, profile: InputProfile) {
+    pub(crate) fn set_profile(&mut self, profile: InputProfile) {
         self.input_profile = profile;
     }
 }
@@ -479,6 +599,11 @@ impl Prefs {
         voice::Attenuation { strength: self.attenuation.min(100), when_self_speaks: self.attenuate_self, when_others_speak: self.attenuate_others }
     }
 
+    // The percent watched streams drop by while people talk; 0 while the setting is off.
+    pub fn stream_attenuation(&self) -> u8 {
+        if self.stream_attenuation { self.stream_attenuation_strength.min(100) } else { 0 }
+    }
+
     pub fn apply_to(&self, session: &voice::VoiceSession) {
         session.set_input_device(self.input_device.clone());
         session.set_output_device(self.output_device.clone());
@@ -489,6 +614,7 @@ impl Prefs {
         session.set_noise_suppression(self.noise());
         session.set_auto_gain(self.auto_gain());
         session.set_attenuation(self.attenuation());
+        session.set_stream_attenuation(self.stream_attenuation());
     }
 }
 
@@ -591,11 +717,6 @@ pub(super) fn frecency(total: u32, times: &[i64], now: i64) -> u64 {
     let sum: u64 = times.iter().map(weight).sum();
     (u64::from(total) * sum).div_ceil(times.len() as u64)
 }
-
-pub(super) fn prefs_file() -> Option<std::path::PathBuf> {
-    Some(crate::data_dir()?.join("settings.json"))
-}
-
 
 #[cfg(test)]
 mod tests {

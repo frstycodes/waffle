@@ -20,15 +20,24 @@ pub struct Account {
     // What it was set to when last connected; only the connected account's status is live.
     #[serde(default)]
     pub status: Status,
+    // Discord refused its token (signed out from elsewhere, a new password): it keeps its place in the list and
+    // takes a sign-in to come back.
+    #[serde(default)]
+    pub signed_out: bool,
 }
 
 // The token to start with: DISCORD_TOKEN, else the last-used account's.
 pub fn startup_token(prefs: &Prefs) -> Option<String> {
-    std::env::var("DISCORD_TOKEN").ok().filter(|t| !t.trim().is_empty()).or_else(|| prefs.account.as_deref().and_then(auth::stored_token))
+    std::env::var("DISCORD_TOKEN").ok().filter(|t| !t.trim().is_empty()).or_else(|| prefs.account.as_deref().and_then(|id| auth::stored_token(id).ok().flatten()))
 }
 
 fn from_env(token: &str) -> bool {
     std::env::var("DISCORD_TOKEN").is_ok_and(|t| t.trim() == token)
+}
+
+// Whether what's stored is exactly `token`; a store that didn't answer isn't.
+fn holds(stored: Result<Option<String>, String>, token: &str) -> bool {
+    matches!(stored, Ok(Some(stored)) if stored == token)
 }
 
 // Logging out: the account's snapshot, caches and last place go with its token.
@@ -51,28 +60,38 @@ pub fn remove(accounts: &mut Vec<Account>, id: &str) -> Option<String> {
     accounts.first().map(|a| a.id.clone())
 }
 
+// Keeps `id` in the list as needing a sign-in, and names the account to start with next, if one still can.
+fn mark_signed_out(accounts: &mut [Account], id: &str) -> Option<String> {
+    if let Some(account) = accounts.iter_mut().find(|a| a.id == id) {
+        account.signed_out = true;
+    }
+    accounts.iter().find(|a| !a.signed_out).map(|a| a.id.clone())
+}
+
 impl Waffle {
     // On READY: files the token under this user and makes them the account to restart into.
     pub(crate) fn remember_account(&mut self, me: &User) {
         let Some(token) = self.token.as_deref().filter(|t| !from_env(t)) else { return };
         auth::store_token(&me.id, token);
-        let account = Account { id: me.id.clone(), name: me.name.clone(), avatar: me.avatar.clone(), status: self.my_status };
+        let account = Account { id: me.id.clone(), name: me.name.clone(), avatar: me.avatar.clone(), status: self.my_status, signed_out: false };
         upsert(&mut self.prefs.accounts, account);
         self.prefs.account = Some(me.id.clone());
         self.prefs.save();
     }
 
-    // Discord refused the token: forget it so the next start doesn't try it again.
-    pub(crate) fn forget_rejected_account(&mut self) {
-        if self.token.as_deref().is_none_or(from_env) {
-            return;
+    // Discord refused `token`: forget it so the next start doesn't try it again. Only the account that token is
+    // filed under; a store that can't be read, or holds another token, keeps what it has. The account stays in the
+    // list, needing a sign-in; its name comes back for the sign-in window to say.
+    pub(crate) fn forget_rejected_account(&mut self, token: &str) -> Option<String> {
+        if from_env(token) {
+            return None;
         }
-        let Some(id) = self.prefs.account.take() else { return };
+        let id = self.prefs.account.clone().filter(|id| holds(auth::stored_token(id), token))?;
         auth::forget_token(&id);
-        forget_caches(&id);
-        remove(&mut self.prefs.accounts, &id);
-        self.prefs.account = self.prefs.accounts.first().map(|a| a.id.clone());
+        let name = self.prefs.accounts.iter().find(|a| a.id == id).map(|a| a.name.clone());
+        self.prefs.account = mark_signed_out(&mut self.prefs.accounts, &id);
         self.prefs.save();
+        name
     }
 
     pub(crate) fn can_add_account(&self) -> bool {
@@ -87,9 +106,15 @@ impl Waffle {
             self.status_menu = false;
             return cx.notify(); // lint-allow(global-notify): the status menu closing is an overlay, which only follows the app
         }
-        let Some(token) = auth::stored_token(&id) else {
-            self.toast = Some(crate::toast::Toast::plain("That account needs signing in again."));
-            return self.remove_account(id, window, cx);
+        let token = match auth::stored_token(&id) {
+            Ok(Some(token)) => token,
+            // Its place is kept: signing in as it fills the row back in.
+            Ok(None) => return self.restart(None, window, cx),
+            Err(_) => {
+                self.status_menu = false;
+                self.show_failure("Couldn't read that account's sign-in from this computer. Unlock your keychain and try again.", cx);
+                return cx.notify(); // lint-allow(global-notify): the status menu closing is an overlay, which only follows the app
+            }
         };
         self.prefs.account = Some(id);
         self.restart(Some(token), window, cx);
@@ -108,7 +133,7 @@ impl Waffle {
         if self.demo_guard(cx) {
             return;
         }
-        if let Some(token) = auth::stored_token(&id) {
+        if let Ok(Some(token)) = auth::stored_token(&id) {
             crate::discord::log_out(&token);
         }
         auth::forget_token(&id);
@@ -119,7 +144,7 @@ impl Waffle {
             return cx.notify(); // lint-allow(global-notify): the account list in the status menu (an overlay, which only follows the app) lost a row
         }
         self.prefs.account = next.clone();
-        let token = next.as_deref().and_then(auth::stored_token);
+        let token = next.as_deref().and_then(|id| auth::stored_token(id).ok().flatten());
         self.restart(token, window, cx);
     }
 
@@ -137,8 +162,10 @@ impl Waffle {
         self.remember_status();
         self.prefs.save();
         let (hotkeys, updates) = (self.hotkeys.take(), std::mem::take(&mut self.updates));
-        self.call = None;
+        self.stop_ringing_in();
+        self.end_call(cx);
         self.end_activities(cx);
+        crate::p2p::transfer::reset(cx);
         *self = Self::build(window, None, cx);
         self.hotkeys = hotkeys;
         self.updates = updates;
@@ -179,7 +206,32 @@ mod tests {
     use super::*;
 
     fn account(id: &str, name: &str) -> Account {
-        Account { id: id.into(), name: name.into(), avatar: String::new(), status: Status::Online }
+        Account { id: id.into(), name: name.into(), avatar: String::new(), status: Status::Online, signed_out: false }
+    }
+
+    #[test]
+    fn a_refused_account_keeps_its_place_and_another_takes_over() {
+        let mut list = vec![account("1", "a"), account("2", "b")];
+        assert_eq!(mark_signed_out(&mut list, "1").as_deref(), Some("2"));
+        assert_eq!(list.len(), 2);
+        assert!(list[0].signed_out && !list[1].signed_out);
+        assert_eq!(mark_signed_out(&mut list, "2"), None, "nobody left to start with");
+        upsert(&mut list, account("1", "a"));
+        assert!(!list[0].signed_out, "signing in again clears it");
+    }
+
+    #[test]
+    fn an_account_saved_before_the_flag_reads_as_signed_in() {
+        let saved: Account = serde_json::from_str(r#"{"id":"1","name":"a","avatar":""}"#).unwrap();
+        assert!(!saved.signed_out);
+    }
+
+    #[test]
+    fn only_a_read_that_finds_the_token_holds_it() {
+        assert!(holds(Ok(Some("t".into())), "t"));
+        assert!(!holds(Ok(Some("newer".into())), "t"));
+        assert!(!holds(Ok(None), "t"));
+        assert!(!holds(Err("keychain is locked".into()), "t"), "a store that didn't answer says nothing");
     }
 
     #[test]

@@ -6,7 +6,7 @@ use gpui_kit::{App, KeyBinding, actions};
 
 use crate::{Waffle, shortcuts::platform_keys};
 
-actions!(waffle, [Quit, Restart, FocusSearch, ZoomIn, ZoomOut, ResetZoom, ToggleInbox, MarkTopUnreadRead, ToggleSoundboard, AddServer, OpenSettings]);
+actions!(waffle, [Quit, Restart, FocusSearch, ZoomIn, ZoomOut, ResetZoom, ToggleInbox, MarkTopUnreadRead, UndoMarkRead, ToggleSoundboard, AddServer, OpenSettings]);
 
 // Discord's zoom levels.
 pub(crate) const ZOOM_STEPS: [f32; 11] = [0.5, 0.67, 0.75, 0.8, 0.9, 1., 1.1, 1.25, 1.5, 1.75, 2.];
@@ -23,6 +23,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new(platform_keys("secondary-0"), ResetZoom, None),
         KeyBinding::new(platform_keys("secondary-i"), ToggleInbox, None),
         KeyBinding::new(platform_keys("secondary-shift-e"), MarkTopUnreadRead, None),
+        KeyBinding::new(platform_keys("secondary-z"), UndoMarkRead, Some("Inbox")),
         // Waffle's own: Discord leaves its Toggle Soundboard keybind unset. The window's root handles it (soundboard.rs).
         KeyBinding::new(platform_keys("secondary-shift-b"), ToggleSoundboard, None),
         // Discord's "Create or join a server".
@@ -45,7 +46,7 @@ pub(crate) fn set_zoom_to(cx: &mut App, zoom: f32) {
     set_zoom(cx, |_| Some(zoom));
 }
 
-fn update_main(cx: &mut App, act: fn(&mut Waffle, &mut gpui_kit::Context<Waffle>)) {
+pub(crate) fn update_main(cx: &mut App, act: fn(&mut Waffle, &mut gpui_kit::Context<Waffle>)) {
     let Some(main) = cx.try_global::<crate::restart::Main>().and_then(|m| m.0.upgrade()) else { return };
     main.update(cx, act);
 }

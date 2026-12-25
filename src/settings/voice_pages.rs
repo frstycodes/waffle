@@ -1,78 +1,11 @@
 use crate::ui::Icon;
 use super::*;
 
-// The Test mic button's least width, a keybind recorder's preferred width and left inset, the reset prompt's least
-// width, and a sound cue row's least height.
+// The Test mic button's least width and a keybind recorder's preferred width.
 const MIC_TEST_WIDTH: f32 = 112.;
 const RECORDER_BASIS: f32 = 300.;
-const RECORDER_INSET: f32 = 11.;
-const RESET_PROMPT_WIDTH: f32 = 200.;
-const CUE_ROW_HEIGHT: f32 = 52.;
 
 impl Waffle {
-    // While a keybind is recording, held keys record it instead of firing anything but releases.
-    pub(super) fn on_keys_held(&mut self, held: Vec<&'static str>, cx: &mut Context<Self>) {
-        let recording = self.settings.as_ref().and_then(|s| s.recording);
-        let Some(hotkeys) = &mut self.hotkeys else { return };
-        let was_listening = hotkeys.listening;
-        let mut changes = hotkeys.update(held);
-        let recorded = hotkeys.record(recording.is_some());
-        if recording.is_some() {
-            changes.retain(|(_, pressed)| !pressed);
-        }
-        if let (Some(index), Some(keys)) = (recording, recorded) {
-            self.finish_recording(index, keys, cx);
-        }
-        for (action, pressed) in changes {
-            self.on_hotkey(action, pressed, cx);
-        }
-        if !was_listening {
-            // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-            cx.notify();
-        }
-    }
-
-    // Escape alone cancels, as in Discord.
-    pub(super) fn finish_recording(&mut self, index: usize, keys: String, cx: &mut Context<Self>) {
-        if let Some(settings) = &mut self.settings {
-            settings.recording = None;
-        }
-        if keys == "escape" {
-            // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-            return cx.notify();
-        }
-        self.update_prefs(cx, |prefs| {
-            if let Some(bind) = prefs.keybinds.get_mut(index) {
-                bind.keys = Some(keys);
-            }
-        });
-    }
-
-    pub(super) fn on_hotkey(&mut self, action: Action, pressed: bool, cx: &mut Context<Self>) {
-        if !pressed && !action.held() {
-            return;
-        }
-        match action {
-            Action::PushToTalk if self.prefs.push_to_talk => self.set_talk_key(pressed),
-            Action::PushToTalk => {}
-            Action::PushToMute => {
-                if let Some(call) = &self.call {
-                    call.session.set_flags(pressed || self.muted || self.deafened, self.deafened);
-                }
-            }
-            Action::ToggleMute => self.toggle_mute(cx),
-            Action::ToggleDeafen => self.toggle_deafen(cx),
-            Action::ToggleVoiceMode => self.update_prefs(cx, |p| p.push_to_talk = !p.push_to_talk),
-            Action::ToggleScreenShare => self.toggle_share_keybind(cx),
-            Action::Disconnect => self.leave_voice(cx),
-            Action::ToggleVoiceChannelChat => self.toggle_call_chat_keybind(cx),
-            Action::ToggleGameOverlay => return self.toggle_game_overlay(cx),
-            Action::Unassigned => {}
-        }
-        // lint-allow(global-notify): a hotkey can toggle mute, deafen, sharing or the call chat, which the nav's voice bar, the call stage and the open page each draw
-        cx.notify();
-    }
-
     pub(crate) fn toggle_mute(&mut self, cx: &mut Context<Self>) {
         // Unmuting while deafened undeafens too, as in Discord.
         let muted = !(self.muted || self.deafened);
@@ -104,78 +37,6 @@ impl Waffle {
         }
         // lint-allow(global-notify): deafen shows on the nav's voice bar, the call stage and the settings window at once
         cx.notify();
-    }
-
-    // Discord's Mic Test: our processed mic, looped back to the speaker, metered. Deafened while it
-    // runs, so a call's voices don't play over it.
-    pub(crate) fn toggle_mic_test(&mut self, cx: &mut Context<Self>) {
-        if self.mic_test.is_some() {
-            self.stop_mic_test();
-            // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-            return cx.notify();
-        }
-        match voice::mic_test(None, &self.prefs.voice_settings()) {
-            Ok((test, mut levels)) => {
-                let task = cx.spawn(async move |this, cx| {
-                    while let Some(level) = futures::StreamExt::next(&mut levels).await {
-                        if this.update(cx, |this, cx| {
-                            this.mic_level = level.db;
-                            if let Some(view) = &mut this.settings {
-                                (view.mic_speaking, view.mic_input) = (level.speaking, level.input_detected);
-                            }
-                            // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-                            cx.notify();
-                        })
-                        .is_err()
-                        {
-                            return;
-                        }
-                    }
-                    // The test ended by itself (its device failed): give deafen back.
-                    let _ = this.update(cx, |this, cx| {
-                        this.stop_mic_test();
-                        // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-                        cx.notify();
-                    });
-                });
-                let held = HeldDeafen::hold(&mut self.deafened);
-                self.sync_voice_flags();
-                self.mic_test = Some(MicTestRun { _test: test, _task: task, held });
-            }
-            Err(error) => self.voice_error = Some(error.into()),
-        }
-        // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-        cx.notify();
-    }
-
-    // Ends the mic test, if one runs, and restores deafen as the user last chose it.
-    pub(crate) fn stop_mic_test(&mut self) {
-        let Some(run) = self.mic_test.take() else { return };
-        run.held.release(&mut self.deafened);
-        self.mic_level = crate::SILENCE_DB;
-        self.sync_voice_flags();
-    }
-
-    // A mute or deafen toggle during the mic test is what its end gives back.
-    pub(super) fn keep_mic_test_choice(&mut self) {
-        if let Some(run) = &mut self.mic_test {
-            run.held.chosen(self.deafened);
-        }
-    }
-
-    // While a keybind is recording the key hook records it (on_keys_held); keystrokes here only
-    // cancel on Escape and are kept from the rest of the app.
-    pub(crate) fn record_keystroke(&mut self, keystroke: &gpui_kit::Keystroke, cx: &mut Context<Self>) -> bool {
-        let Some(settings) = &mut self.settings else { return false };
-        if settings.recording.is_none() {
-            return false;
-        }
-        if keystroke.key == "escape" && !keystroke.modifiers.modified() {
-            settings.recording = None;
-            // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-            cx.notify();
-        }
-        true
     }
 
     pub(super) fn voice_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Section> {
@@ -213,6 +74,10 @@ impl Waffle {
             let echo = self.switch_row(SwitchRow { id: "set-echo", title: "Echo cancellation", detail: Some("Stops others hearing themselves through your speakers"), on: prefs.echo_cancellation, enabled: true, field: |p| &mut p.echo_cancellation }, lines.next(), window, cx);
             out.push(Section::keyed("Voice processing", ui::settings_group("Voice processing", cx).child(ui::Card::new(cx).child(noise).child(echo))));
         }
+        if cfg!(windows) {
+            let raw = self.switch_row(SwitchRow { id: "set-raw-input", title: "Bypass System Audio Input Processing", detail: Some("System audio processing may interfere with Waffle's audio processing"), on: prefs.extras.raw_input, enabled: true, field: |p| &mut p.extras.raw_input }, Hairlines::default().next(), window, cx);
+            out.push(Section::new(ui::Card::new(cx).child(raw)));
+        }
         let expander = expander_row("voice-advanced", false, if advanced { "Hide advanced voice settings" } else { "Show advanced voice settings" }, &advanced_summary(custom), advanced, window, cx).on_click(cx.listener(|this, _, _, cx| {
             if let Some(s) = &mut this.settings {
                 s.advanced = !s.advanced;
@@ -235,6 +100,7 @@ impl Waffle {
         let camera = ui::col().gap_4().child(picker).child(tile);
         let always_preview = self.switch_row(SwitchRow { id: "set-always-preview-video", title: "Always preview video", detail: Some("Shows your camera before it turns on in a call"), on: prefs.always_preview_video, enabled: true, field: |p| &mut p.always_preview_video }, false, window, cx);
         out.push(Section::with_anchor("Camera", ui::settings_group("Camera", cx).child(card_pad(cx).child(camera)).child(ui::Card::new(cx).child(always_preview))));
+        out.push(self.streaming_group(window, cx));
         out.push(Section::with_anchor("Sounds", self.sounds_group(window, cx)));
         out.push(self.entrance_group(cx));
         out.push(Section::with_anchor("Advanced", ui::settings_group("Advanced", cx).child(ui::Card::new(cx).child(self.reset_row(cx)))));
@@ -258,9 +124,10 @@ impl Waffle {
             .gap_6()
             .child(div().flex_1().min_w_0().child(self.volume("Microphone volume", &percent(prefs.input_volume), Slider::InputVolume, cx)))
             .child(div().flex_1().min_w_0().child(self.volume("Speaker volume", &percent(prefs.output_volume), Slider::OutputVolume, cx)));
+        let soundmoji = format!("{}%", crate::soundboard::perceptual(prefs.extras.soundmoji_volume).round() as i32);
         // Discord's own name for it; it sits under the speaker it plays through.
         let soundboard = format!("{}%", crate::soundboard::perceptual(prefs.soundboard_volume).round() as i32);
-        let soundboard = ui::row().items_stretch().gap_6().child(div().flex_1()).child(div().flex_1().min_w_0().child(self.volume("Soundboard Volume", &soundboard, Slider::SoundboardVolume, cx)));
+        let soundboard = ui::row().items_stretch().gap_6().child(div().flex_1().min_w_0().child(self.volume("Soundmoji Volume", &soundmoji, Slider::SoundmojiVolume, cx))).child(div().flex_1().min_w_0().child(self.volume("Soundboard Volume", &soundboard, Slider::SoundboardVolume, cx)));
         let test_button = ui::Button::new("mic-test")
             .min_w(px(MIC_TEST_WIDTH))
             .child(Icon::new(if testing { Glyph::Stop } else { Glyph::Mic }).size(ui::ICON_MD))
@@ -365,235 +232,6 @@ impl Waffle {
         card
     }
 
-    pub(super) fn sounds_group(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let more = self.settings.as_ref().is_some_and(|s| s.more_sounds);
-        let mut lines = Hairlines::default();
-        let first: Vec<AnyElement> = VOICE_CUES.iter().map(|&(id, label, cue)| self.cue_row(id, label, cue, lines.next(), window, cx)).collect();
-        let expander = expander_row(
-            "more-sounds",
-            lines.next(),
-            &if more { format!("Hide {} sounds", MORE_CUES.len()) } else { format!("Show {} more sounds", MORE_CUES.len()) },
-            "Voice disconnected, PTT activate, User join, and more",
-            more,
-            window,
-            cx,
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            if let Some(s) = &mut this.settings {
-                s.more_sounds = !s.more_sounds;
-            }
-            // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-            cx.notify();
-        }));
-        let mut body = Hairlines(true);
-        let rest = more.then(|| reveal("more-sounds-body", ui::col().children(MORE_CUES.iter().map(|&(id, label, cue)| self.cue_row(id, label, cue, body.next(), window, cx)))));
-        ui::settings_group("Sounds", cx).child(ui::Card::new(cx).children(first).child(expander).children(rest)).child(ui::settings_caption("Message and mention sounds are under Notifications.", cx))
-    }
-
-    // Reset asks in place, naming what happens; once done it offers Undo for a few seconds.
-    pub(super) fn reset_row(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let view = self.settings.as_ref().expect("settings are open");
-        let (asking, done) = (view.asking == Some(Ask::Reset), view.reset_undo.is_some());
-        let trigger = (!asking && !done).then(|| {
-            ui::Button::new("reset-voice").variant(ui::ButtonVariant::Secondary).text_color(palette::danger_ink(cx)).child("Reset voice settings").on_click(cx.listener(|this, _, _, cx| this.set_ask(Some(Ask::Reset), cx)))
-        });
-        let ask = asking.then(|| {
-            reveal(
-                "reset-ask",
-                ui::row()
-                    .w_full()
-                    .py_2p5()
-                    .px_3()
-                    .squircle(ui::RADIUS_MD)
-                    .bg(palette::danger().opacity(0.1))
-                    .flex_wrap()
-                    .gap_2()
-                    .child(div().flex_1().min_w(px(RESET_PROMPT_WIDTH)).font_weight(FontWeight::NORMAL).text_color(palette::strong(cx)).child("Reset every voice and video setting to its default?"))
-                    .child(
-                        ui::row().items_stretch()
-                            .gap_2()
-                            .child(ui::Button::new("reset-keep").variant(ui::ButtonVariant::Secondary).child("Keep my settings").on_click(cx.listener(|this, _, _, cx| this.set_ask(None, cx))))
-                            .child(ui::Button::new("reset-yes").variant(ui::ButtonVariant::Destructive).child("Reset voice settings").on_click(cx.listener(|this, _, _, cx| this.reset_voice(cx)))),
-                    ),
-            )
-        });
-        let done = done.then(|| {
-            ui::row()
-                .gap_1p5()
-                .font_weight(FontWeight::NORMAL)
-                .text_color(palette::positive_ink(cx))
-                .child(Icon::new(Glyph::CheckCircle).size(ui::ICON_MD))
-                .child("Voice and video settings reset")
-                .child(div().pl_1().child(ui::Button::new("reset-undo").variant(ui::ButtonVariant::Link).child("Undo").on_click(cx.listener(|this, _, _, cx| this.undo_reset(cx)))))
-        });
-        ui::Item::setting("reset", false, cx)
-            .flex_wrap()
-            .child(ui::settings_text("Reset voice and video settings", Some("Puts devices, levels, processing and sounds back to their defaults. Your keybinds and theme stay."), cx))
-            .children(trigger)
-            .children(done)
-            .children(ask)
-    }
-
-    pub(super) fn reset_voice(&mut self, cx: &mut Context<Self>) {
-        let before = self.prefs.clone();
-        self.update_prefs(cx, |p| {
-            let keep = (p.theme, p.keybinds.clone(), p.app_icon);
-            *p = Prefs::default();
-            (p.theme, p.keybinds, p.app_icon) = keep;
-        });
-        if let Some(view) = &mut self.settings {
-            (view.asking, view.reset_undo) = (None, Some(before));
-        }
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(UNDO_FOR).await;
-            this.update(cx, |this, cx| {
-                if let Some(view) = &mut this.settings {
-                    view.reset_undo = None;
-                }
-                // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-                cx.notify();
-            })
-            .ok();
-        })
-        // lint-allow(detached-task): a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
-        .detach();
-    }
-
-    pub(super) fn undo_reset(&mut self, cx: &mut Context<Self>) {
-        let Some(before) = self.settings.as_mut().and_then(|v| v.reset_undo.take()) else { return };
-        self.update_prefs(cx, |p| *p = before);
-    }
-
-    pub(super) fn keybinds_page(&self, cx: &mut Context<Self>) -> Vec<Section> {
-        let header = ui::row()
-            .items_start()
-            .gap_4()
-            .child(ui::col().min_h_0().flex_1().gap_1().child(ui::settings_title("Keybinds", cx)).child(div().text_color(palette::muted(cx)).child("Shortcuts that work everywhere, even while another app is in front.")))
-            .child(ui::Button::new("add-keybind").child(Icon::new(Glyph::Plus).size(ui::ICON_MD)).child("Add a keybind").on_click(cx.listener(|this, _, _, cx| {
-                this.update_prefs(cx, |p| p.keybinds.push(Keybind { action: Action::Unassigned, keys: None }));
-                let index = this.prefs.keybinds.len() - 1;
-                if let Some(s) = &mut this.settings {
-                    s.recording = Some(index);
-                }
-            })));
-        let mut lines = Hairlines::default();
-        let rows: Vec<AnyElement> = self.prefs.keybinds.iter().enumerate().map(|(index, keybind)| self.keybind_row(index, keybind, lines.next(), cx)).collect();
-        let yours = ui::settings_group("Your keybinds", cx).children(self.input_monitoring_notice(cx)).when(!rows.is_empty(), |g| g.child(ui::Card::new(cx).children(rows)));
-        vec![Section::new(header), Section::keyed("Your keybinds", yours), Section::keyed("Default keybinds", self.default_keybinds(cx))]
-    }
-
-    // macOS keeps keys from Waffle until it's allowed Input Monitoring; the hook starts once it is.
-    pub(super) fn input_monitoring_notice(&self, cx: &mut Context<Self>) -> Option<Div> {
-        if !self.keys_unheard() {
-            return None;
-        }
-        let open = ui::Button::new("keys-system").variant(ui::ButtonVariant::Secondary).child("Open System Settings").on_click(|_, _, cx| cx.open_url(MAC_INPUT_PRIVACY));
-        Some(ui::Alert::with_actions(
-            ui::Notice::Warning,
-            Glyph::Keyboard,
-            "Keybinds need Input Monitoring",
-            "Turn on Waffle in System Settings, under Privacy & Security, Input Monitoring. Already on? An update can leave it stale: remove Waffle with \u{2212} and add it again. Keybinds start working as soon as you do.",
-            div().pt_2().child(ui::row().items_stretch().child(open)),
-            cx,
-        ))
-    }
-
-    pub(super) fn keys_unheard(&self) -> bool {
-        cfg!(target_os = "macos") && self.hotkeys.as_ref().is_some_and(|h| !h.listening)
-    }
-
-    // Action picker, recorder, and a remove button that's always there.
-    pub(super) fn keybind_row(&self, index: usize, keybind: &Keybind, line: bool, cx: &mut Context<Self>) -> AnyElement {
-        let unknown = keybind.keys.as_ref().is_some_and(|k| self.keybind_errors.contains(k));
-        let clash = crate::hotkeys::clashing_action(&self.prefs.keybinds, index);
-        let actions: Vec<(String, String)> = Action::ALL.iter().map(|a| (format!("{a:?}"), sentence(a.label()))).collect();
-        let action = self.select_field(Select::Action(index), None, &actions, &format!("{:?}", keybind.action), sentence(keybind.action.label()).into(), 36., cx);
-        let (danger, hover, press) = (palette::danger_ink(cx), palette::hover(cx), palette::press(cx));
-        // The design's .iconbtn.rm: ui::icon_button, but hovering to the danger ink.
-        // lint-allow(custom-button): ui::Button has no hover to the danger ink without the danger fill, which this quiet remove must not take
-        let remove = ui::row()
-            .id(SharedString::from(format!("keybind-delete-{index}")))
-            .size_8()
-            .flex_none()
-            .squircle(ui::RADIUS_SM)
-            .justify_center()
-            .cursor_pointer()
-            .text_color(palette::muted(cx))
-            .hover(move |s| s.bg(hover).text_color(danger))
-            .active(move |s| s.bg(press))
-            .child(Icon::new(Glyph::Trash).size(ui::ICON_XL))
-            .tooltip(ui::Tooltip::text("Remove keybind"))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(s) = &mut this.settings {
-                    s.recording = None;
-                }
-                this.update_prefs(cx, |p| {
-                    if index < p.keybinds.len() {
-                        p.keybinds.remove(index);
-                    }
-                });
-            }));
-        ui::Item::setting(SharedString::from(format!("keybind-{index}")), line, cx)
-            .flex_wrap()
-            .gap_3()
-            .child(div().flex_grow(1.).flex_basis(Pixels::ZERO).min_w_0().child(action))
-            .child(self.keybind_recorder(index, cx).flex_grow(1.25).flex_basis(Pixels::ZERO))
-            .child(remove)
-            .children(unknown.then(|| error_line("Waffle can't listen for this shortcut. Record it again.", cx).w_full()))
-            .children(clash.map(|action| error_line(format!("Already used by {}.", sentence(action.label())), cx).w_full()))
-            .into_any_element()
-    }
-
-    // The binding as keycaps, and a button that starts, stops or edits recording. Recording rings the
-    // field in the accent, pulsing.
-    pub(super) fn keybind_recorder(&self, index: usize, cx: &mut Context<Self>) -> Div {
-        let recording = self.settings.as_ref().and_then(|s| s.recording) == Some(index);
-        let keys = self.prefs.keybinds.get(index).and_then(|k| k.keys.clone());
-        let unknown = keys.as_ref().is_some_and(|k| self.keybind_errors.contains(k));
-        let value = match (&keys, recording) {
-            (_, true) => ui::row()
-                .gap_1p5()
-                .text_color(palette::muted(cx))
-                .child(div().text_color(palette::accent_ink(cx)).child(Icon::new(Glyph::Record).size(ui::ICON_SM)))
-                .child(if self.keys_unheard() { "Allow Input Monitoring first" } else { "Press keys\u{2026}" })
-                .into_any_element(),
-            (Some(keys), false) => key_caps(keys).into_any_element(),
-            (None, false) => div().text_color(palette::muted(cx)).font_weight(FontWeight::NORMAL).child("No keybind set").into_any_element(),
-        };
-        let border = match (recording, unknown) {
-            (true, _) => palette::accent(),
-            (false, true) => palette::danger_ink(cx),
-            (false, false) => palette::line_strong(cx),
-        };
-        let label = if recording {
-            "Stop recording"
-        } else if keys.is_some() {
-            "Edit keybind"
-        } else {
-            "Record keybind"
-        };
-        ui::row()
-            .relative()
-            .h_10()
-            .pl(px(RECORDER_INSET))
-            .pr_1()
-            .squircle(ui::RADIUS_MD)
-            .bg(palette::surface(Level::Page, cx))
-            .border_1()
-            .border_color(border)
-            .gap_2()
-            .children(recording.then(|| pulse_ring(SharedString::from(format!("record-ring-{index}")), cx)))
-            .child(div().flex_1().min_w_0().p_px().overflow_hidden().whitespace_nowrap().font_weight(FontWeight::NORMAL).text_color(palette::strong(cx)).child(value))
-            .child(ui::Button::new(SharedString::from(format!("record-{index}"))).variant(ui::ButtonVariant::Secondary).child(label).on_click(cx.listener(move |this, _, window, cx| {
-                if let Some(s) = &mut this.settings {
-                    s.recording = if s.recording == Some(index) { None } else { Some(index) };
-                }
-                this.focus.focus(window, cx);
-                // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-                cx.notify();
-            })))
-    }
-
     // Discord's "Show advanced voice settings" rows, in its order; the first two only under Custom.
     pub(super) fn advanced_voice_rows(&self, custom: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let prefs = &self.prefs;
@@ -619,6 +257,24 @@ impl Waffle {
         rows.push(
             self.switch_row(
                 SwitchRow { id: "set-silence-warning", title: "No audio detected warning", detail: Some("Warns you in a call when Waffle hears nothing from your mic"), on: prefs.silence_warning, enabled: true, field: |p| &mut p.silence_warning },
+                lines.next(),
+                window,
+                cx,
+            )
+            .into_any_element(),
+        );
+        rows.push(
+            self.switch_row(
+                SwitchRow { id: "set-device-suggestions", title: "Audio Device Suggestions", detail: Some("Show a suggestion when Waffle detects a new audio device."), on: prefs.device_suggestions, enabled: true, field: |p| &mut p.device_suggestions },
+                lines.next(),
+                window,
+                cx,
+            )
+            .into_any_element(),
+        );
+        rows.push(
+            self.switch_row(
+                SwitchRow { id: "set-switch-warning", title: "Switch Voice Channel Warning", detail: Some("Show a confirmation prompt before switching to a different voice channel."), on: prefs.switch_warning, enabled: true, field: |p| &mut p.switch_warning },
                 lines.next(),
                 window,
                 cx,
@@ -700,31 +356,6 @@ impl Waffle {
         ui::Item::setting("noise", line, cx).child(ui::settings_text("Noise suppression", None::<&str>, cx).child(detail)).child(control.flex_none())
     }
 
-    // A sound cue: its preview button beside its switch.
-    pub(super) fn cue_row(&self, id: &'static str, title: &'static str, cue: Cue, line: bool, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let on = !self.prefs.silenced_cues.contains(&cue);
-        let play = ui::Button::new(SharedString::from(format!("preview-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Play).tooltip_text(format!("Preview {title}"))
-            .on_click(move |_, _, cx| {
-                cx.stop_propagation();
-                sounds::preview(cue);
-            });
-        let switch = ui::Switch::new(id).checked(on).on_click(cx.listener(move |this, _, _, cx| {
-            this.update_prefs(cx, |p| match p.silenced_cues.iter().position(|c| *c == cue) {
-                Some(i) => {
-                    p.silenced_cues.remove(i);
-                }
-                None => p.silenced_cues.push(cue),
-            })
-        }));
-        // GAP: the play button turns into the mini wave while its sound plays; sounds.rs doesn't report
-        // playback yet.
-        ui::Item::setting(SharedString::from(format!("cue-{id}")), line, cx)
-            .min_h(px(CUE_ROW_HEIGHT))
-            .child(ui::settings_text(title, None::<&str>, cx))
-            .child(ui::row().gap_2().flex_none().child(play).child(switch))
-            .into_any_element()
-    }
-
     // A switch row toggles from anywhere on it. A disabled one dims its switch and says why.
     pub(super) fn switch_row(&self, spec: SwitchRow, line: bool, _window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let SwitchRow { id, title, detail, on, enabled, field } = spec;
@@ -754,8 +385,30 @@ impl Waffle {
     pub(super) fn device_picker(&self, select: Select, glyph: Glyph, devices: &[(String, String)], chosen: Option<&str>, height: f32, cx: &mut Context<Self>) -> AnyElement {
         let mut options = vec![(String::new(), "Default".to_owned())];
         options.extend(devices.iter().cloned());
-        let value = chosen.and_then(|id| devices.iter().find(|(d, _)| d == id)).map_or("Default".to_owned(), |(_, name)| name.clone());
+        let value = device_label(chosen, devices, &self.prefs.device_names);
+        if let Some(id) = chosen.filter(|id| !devices.iter().any(|(d, _)| d == id)) {
+            options.push((id.to_owned(), value.clone()));
+        }
         self.select_field(select, Some(glyph), &options, chosen.unwrap_or(""), value.into(), height, cx)
+    }
+
+    // Names the chosen devices while they're plugged in, for when they aren't.
+    pub(super) fn remember_device_names(&mut self) {
+        let Some(view) = &self.settings else { return };
+        let prefs = &self.prefs;
+        let chosen = [(&prefs.input_device, &view.devices.inputs), (&prefs.output_device, &view.devices.outputs), (&prefs.camera, &view.devices.cameras)];
+        let names: HashMap<String, String> = chosen
+            .into_iter()
+            .filter_map(|(id, devices)| {
+                let id = id.as_ref()?;
+                let name = devices.iter().find(|(d, _)| d == id).map(|(_, name)| name).or_else(|| prefs.device_names.get(id))?;
+                Some((id.clone(), name.clone()))
+            })
+            .collect();
+        if names != self.prefs.device_names {
+            self.prefs.device_names = names;
+            self.prefs.save();
+        }
     }
 
     // A dropdown trigger whose list rises from it; the chosen option carries a check.
@@ -793,9 +446,16 @@ impl Waffle {
         if select == Select::JoinActivity {
             return self.set_join_activity_default(id.parse().unwrap_or(0), cx);
         }
+        match select {
+            Select::DmServer => return self.choose_dm_server(id, cx),
+            Select::Media(kind, place) => return self.choose_media_filter(kind, place, id.parse().unwrap_or(0), cx),
+            Select::NewServerLevel => return self.update_prefs(cx, |p| p.extras.new_servers.level = id.parse().ok()),
+            Select::ActivitySort => return self.sort_activity_servers(id, cx),
+            _ => {}
+        }
         if select == Select::EntranceSound {
             let guild = self.soundboard.entrance_choices().into_iter().find(|s| s.id == id).map(|s| s.guild_id);
-            return self.set_entrance_sound(guild.map(|g| (id.to_owned(), g)), cx);
+            return self.set_entrance_sound("0", guild.map(|g| (id.to_owned(), g)), cx);
         }
         if matches!(select, Select::UiFont | Select::MonoFont) {
             self.update_prefs(cx, |p| match select {
@@ -815,8 +475,14 @@ impl Waffle {
                     bind.action = action;
                 }
             }
-            Select::UiFont | Select::MonoFont | Select::JoinActivity | Select::EntranceSound => {}
+            Select::KeybindChannel(index) => {
+                if let Some(bind) = p.keybinds.get_mut(index) {
+                    bind.channel = device;
+                }
+            }
+            Select::UiFont | Select::MonoFont | Select::JoinActivity | Select::EntranceSound | Select::DmServer | Select::Media(..) | Select::NewServerLevel | Select::ActivitySort => {}
         });
+        self.remember_device_names();
         if select == Select::Camera && self.settings.as_ref().is_some_and(|s| s.camera_test.is_some()) {
             self.test_camera(cx);
         }
@@ -886,5 +552,29 @@ impl Waffle {
                 }
             }))
             .into_any_element()
+    }
+}
+
+// What a device picker shows: a chosen device that isn't there is still the one chosen.
+fn device_label(chosen: Option<&str>, devices: &[(String, String)], names: &HashMap<String, String>) -> String {
+    let Some(id) = chosen else { return "Default".to_owned() };
+    match devices.iter().find(|(d, _)| d == id) {
+        Some((_, name)) => name.clone(),
+        None => format!("{} (not connected)", names.get(id).map_or("Chosen device", String::as_str)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unplugged_device_keeps_its_name() {
+        let devices = [("a".to_owned(), "Yeti".to_owned())];
+        let names = HashMap::from([("b".to_owned(), "Shure".to_owned())]);
+        assert_eq!(device_label(None, &devices, &names), "Default");
+        assert_eq!(device_label(Some("a"), &devices, &names), "Yeti");
+        assert_eq!(device_label(Some("b"), &devices, &names), "Shure (not connected)");
+        assert_eq!(device_label(Some("c"), &devices, &names), "Chosen device (not connected)");
     }
 }

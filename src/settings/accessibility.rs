@@ -96,7 +96,7 @@ impl Waffle {
             .child(slider_row(setting("zoom"), Some(ZOOM_CAPTION), format!("{}%", zoom_percents[zoom_at]), zoom_slider, value_marks(&zoom_percents, "%", zoom_at, cx), true, cx));
         ui::settings_group("Visual density", cx)
             .child(card)
-            .child(ui::settings_caption("Space between message groups follows the display: 16px in Default, 0 in Compact, until you move it.", cx))
+            .child(ui::settings_caption("Space between message groups follows the display: 24px in Default, 0 in Compact, until you move it.", cx))
     }
 
     // Discord's message_display_compact, synced like the account's other switches.
@@ -118,6 +118,7 @@ impl Waffle {
             .child(slider_row(setting("saturation"), Some(caption), format!("{}%", at * 5), slider, marks, false, cx))
             .child(self.registry_row(setting("desaturate-user-colors"), true, window, cx))
             .child(self.registry_row(setting("high-contrast"), true, window, cx))
+            .child(self.registry_row(setting("contrast-sync"), true, window, cx))
             .child(self.registry_row(setting("switch-icons"), true, window, cx));
         ui::settings_group("Colour and contrast", cx).child(card)
     }
