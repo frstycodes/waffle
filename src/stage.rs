@@ -24,6 +24,12 @@ pub fn hand_queue<'a>(people: impl IntoIterator<Item = &'a VoiceState>) -> Vec<&
     queue
 }
 
+// How Discord lines up a stage's speakers: streams, open mics, cameras, whose role is set apart, then who joined first,
+// which is the order they come in.
+fn speaker_rank(v: &VoiceState, camera: bool, role: Option<i64>) -> impl Ord + use<> {
+    (!v.streaming, v.muted || v.server_muted, !camera, std::cmp::Reverse(role))
+}
+
 // Discord's timestamps are ISO 8601 with varying fraction digits, so compare them as instants.
 fn when(v: &VoiceState) -> i64 {
     v.requested_at.as_deref().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map_or(i64::MAX, |t| t.timestamp_micros())
@@ -56,6 +62,17 @@ fn now() -> String {
 }
 
 impl Waffle {
+    pub(crate) fn stage_order(&self, mut people: Vec<VoiceState>, camera: impl Fn(&VoiceState) -> bool, cx: &gpui_kit::App) -> Vec<VoiceState> {
+        let Some(guild) = self.call.as_ref().and_then(|c| c.guild_id.as_ref()).and_then(|id| self.guilds.iter().find(|g| &g.id == id)) else { return people };
+        let store = self.members.read(cx);
+        // The member list heads its groups with the roles set apart from the rest.
+        let apart: Vec<_> = store.groups.get(&guild.id).map(|groups| guild.roles.iter().filter(|r| groups.contains_key(&r.id)).collect()).unwrap_or_default();
+        let held = store.roles.get(&guild.id);
+        let role = |id: &str| held.and_then(|h| h.get(id)).and_then(|theirs| apart.iter().filter(|r| theirs.contains(&r.id)).map(|r| r.position).max());
+        people.sort_by_cached_key(|v| speaker_rank(v, camera(v), role(&v.user_id)));
+        people
+    }
+
     // Writing a topic starts the stage; Discord then puts whoever started it on stage, silently.
     pub(crate) fn start_stage(&mut self, guild_id: String, channel_id: String, topic: String, notify: bool, cx: &mut Context<Self>) {
         // Not verified: privacy_level 2 (guild only) is what Discord's start dialog always sends; it has no picker.
@@ -68,7 +85,12 @@ impl Waffle {
     }
 
     pub(crate) fn end_stage(&mut self, channel_id: &str, cx: &mut Context<Self>) {
-        self.rest(Method::DELETE, format!("/stage-instances/{channel_id}"), None, |this, cx| this.leave_voice(cx), cx);
+        let ended = channel_id.to_owned();
+        self.rest(Method::DELETE, format!("/stage-instances/{channel_id}"), None, move |this, cx| {
+            if this.call.as_ref().is_some_and(|c| c.channel.id == ended) {
+                this.leave_voice(cx);
+            }
+        }, cx);
     }
 
     // Raise or lower our hand. Raising while invited declines the invite instead, as Discord does.
@@ -110,6 +132,8 @@ impl Waffle {
 
     pub(crate) fn move_to_audience(&mut self, guild_id: &str, channel_id: &str, user_id: &str, cx: &mut Context<Self>) {
         self.voice_state_patch(guild_id, user_id, json!({ "suppress": true, "channel_id": channel_id }), cx);
+        // Discord's second request turns their camera and screen off as well.
+        self.voice_state_patch(guild_id, user_id, json!({ "suppress": true, "channel_id": channel_id, "self_video": false, "self_stream": false }), cx);
     }
 
     // Allow requests from @everyone: REQUEST_TO_SPEAK moves between the @everyone overwrite's allow and deny.
@@ -146,6 +170,14 @@ mod tests {
         assert_eq!(hand("a", Some("2026-01-01T00:00:00+00:00"), true).on_stage(), OnStage::HandRaised);
         assert_eq!(hand("a", Some("2026-01-01T00:00:00+00:00"), false).on_stage(), OnStage::Invited);
         assert_eq!(hand("a", None, false).on_stage(), OnStage::Speaker);
+    }
+
+    #[test]
+    fn speakers_line_up_streams_then_open_mics_then_cameras_then_roles() {
+        let on = |id: &str, streaming: bool, muted: bool| VoiceState { user_id: id.into(), streaming, muted, ..Default::default() };
+        let mut people = [on("first", false, false), on("muted", false, true), on("camera", false, false), on("mod", false, false), on("live", true, true), on("second", false, false)];
+        people.sort_by_cached_key(|v| speaker_rank(v, v.user_id == "camera", (v.user_id == "mod").then_some(3)));
+        assert_eq!(people.iter().map(|v| v.user_id.as_str()).collect::<Vec<_>>(), ["live", "camera", "mod", "first", "second", "muted"]);
     }
 
     #[test]

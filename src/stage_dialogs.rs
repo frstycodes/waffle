@@ -10,7 +10,7 @@ use gpui_kit::{
 
 use crate::{
     Waffle,
-    discord::{Guild, OnStage},
+    discord::{Guild, OnStage, perm},
     palette,
     stage::{NOTIFY_BY_DEFAULT_UP_TO, TOPIC_MAX},
     ui::{self},
@@ -23,6 +23,7 @@ pub(crate) struct StageTopic {
     guild_name: String,
     channel_id: String,
     editing: bool,
+    can_notify: bool,
     notify: bool,
 }
 
@@ -31,10 +32,10 @@ impl Waffle {
     pub(crate) fn open_stage_topic(&mut self, guild_id: String, channel_id: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(guild) = self.guilds.iter().find(|g| g.id == guild_id) else { return };
         let topic = guild.stage(&channel_id).map(|s| s.topic.clone());
-        // Not verified: the member list's group counts cover everyone; on large servers Discord sends online
-        // groups only, so this is at least the online count.
-        let known_members: u64 = self.members.read(cx).groups.get(&guild_id).map_or(0, |g| g.values().map(|&n| u64::from(n)).sum());
-        let form = StageTopic { guild_name: guild.name.clone(), guild_id, channel_id, editing: topic.is_some(), notify: known_members <= NOTIFY_BY_DEFAULT_UP_TO };
+        // Only who may mention everyone there may notify them; a server whose size we don't know starts unticked.
+        let can_notify = guild.channel(&channel_id).is_some_and(|c| guild.channel_permissions(self.my_id(), c) & perm::MENTION_EVERYONE != 0);
+        let notify = can_notify && (1..=NOTIFY_BY_DEFAULT_UP_TO).contains(&u64::from(guild.member_count));
+        let form = StageTopic { guild_name: guild.name.clone(), guild_id, channel_id, editing: topic.is_some(), can_notify, notify };
         self.menu = None;
         self.dialog_input.update(cx, |state, cx| {
             state.set_value(topic.unwrap_or_default(), window, cx);
@@ -105,10 +106,13 @@ impl Waffle {
         // Discord's start joins the stage first when we aren't in it: the host goes on stage once there.
         let joined = self.call.as_ref().is_some_and(|c| c.channel.id == form.channel_id);
         let channel = self.guilds.iter().find(|g| g.id == form.guild_id).and_then(|g| g.channel(&form.channel_id)).cloned();
-        if let Some(channel) = channel.filter(|_| !joined) {
-            self.join_voice_in(Some(form.guild_id.clone()), channel, cx);
-        }
-        self.start_stage(form.guild_id, form.channel_id, topic, form.notify, cx);
+        let Some(channel) = channel.filter(|_| !joined) else { return self.start_stage(form.guild_id, form.channel_id, topic, form.notify, cx) };
+        // Starts it only once nothing about the joining was turned down.
+        let guild_id = form.guild_id.clone();
+        self.join_asking(Some(guild_id.clone()), channel.clone(), cx, move |this, cx| {
+            this.enter_voice(Some(guild_id.clone()), channel.clone(), cx);
+            this.start_stage(guild_id.clone(), form.channel_id.clone(), topic.clone(), form.notify, cx);
+        });
     }
 
     pub(crate) fn render_stage_topic(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -136,7 +140,7 @@ impl Waffle {
                     .child(div().text_size(ui::TEXT_SM).line_height(ui::LINE_SM).text_color(muted).child(subtitle)),
             )
             .child(ui::Button::close("stage-topic-close").on_click(cx.listener(|this, _, _, cx| this.close_stage_topic(cx))));
-        let notify = (!form.editing).then(|| {
+        let notify = (!form.editing && form.can_notify).then(|| {
             let detail: SharedString = format!("Everyone in {} gets a notification that the Stage started.", form.guild_name).into();
             let check = ui::Checkbox::new("stage-topic-notify-check").checked(if form.notify { ui::Check::On } else { ui::Check::Off });
             ui::pick_row("stage-topic-notify", check, "Notify @everyone", Some(detail), cx).on_click(cx.listener(|this, _, _, cx| {
@@ -182,10 +186,10 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::discord::{Role, StageInstance, VoiceState, parse_channel, perm};
+    use crate::discord::{Role, StageInstance, VoiceState, parse_channel};
 
     fn guild(speakers: &[&str], live: bool) -> Guild {
-        let role = |id: &str, permissions: u64| Role { id: id.into(), name: id.into(), color: 0, position: 0, permissions, managed: false, icon: None };
+        let role = |id: &str, permissions: u64| Role { id: id.into(), name: id.into(), color: 0, position: 0, permissions, managed: false, mentionable: false, icon: None, linked: false, second_color: None, third_color: None, unicode_emoji: None, subscription: None };
         let on_stage = |user: &str, suppress: bool| VoiceState { user_id: user.into(), channel_id: Some("s".into()), suppress, ..Default::default() };
         Guild {
             id: "g".into(),
@@ -194,7 +198,7 @@ mod tests {
             channels: vec![parse_channel(&json!({ "id": "s", "type": 13 }), "g").unwrap()],
             roles: vec![role("g", perm::CONNECT), role("mods", perm::STAGE_MODERATOR)],
             voice_states: speakers.iter().map(|u| on_stage(u, false)).chain([on_stage("listener", true)]).collect(),
-            stage_instances: live.then(|| StageInstance { channel_id: "s".into(), topic: "t".into() }).into_iter().collect(),
+            stage_instances: live.then(|| StageInstance { channel_id: "s".into(), topic: "t".into(), ..Default::default() }).into_iter().collect(),
             emojis: Vec::new(),
             stickers: Vec::new(),
             owner_id: Some("owner".into()),
@@ -203,6 +207,7 @@ mod tests {
             my_roles: vec!["mods".into()],
             premium_tier: 0,
             afk_channel_id: None,
+            afk_timeout: 0,
             ..Default::default()
         }
     }

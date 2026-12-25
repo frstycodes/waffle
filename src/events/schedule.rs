@@ -40,7 +40,7 @@ pub(super) fn clock<Tz: TimeZone>(t: &DateTime<Tz>) -> String
 where
     Tz::Offset: Display,
 {
-    t.format("%-I:%M %p").to_string()
+    t.format(crate::chat::time_format(false)).to_string()
 }
 
 // Discord's date line (`974930.CC`): "Today at" / "Tomorrow at" inside a day, else "Sat Nov 28th · 7:00 PM",
@@ -94,13 +94,15 @@ pub(super) fn phase_ink(phase: Phase, cx: &gpui_kit::App) -> Hsla {
     }
 }
 
+// Create Events, for the server or in any channel an event can be held in.
 pub(crate) fn can_create(guild: &Guild, me: &str) -> bool {
-    guild.can(me, perm::CREATE_EVENTS)
+    guild.can(me, perm::CREATE_EVENTS) || [ScheduledEvent::VOICE, ScheduledEvent::STAGE].into_iter().any(|kind| !event_channels(guild, me, kind).is_empty())
 }
 
 // `931991._`: Manage Events covers every event; Create Events covers your own.
 pub(crate) fn can_manage(guild: &Guild, me: &str, event: &ScheduledEvent) -> bool {
-    manages(guild.permissions(me), me, event)
+    let perms = event.channel_id.as_deref().and_then(|c| guild.channel(c)).map_or_else(|| guild.permissions(me), |c| guild.channel_permissions(me, c));
+    manages(perms, me, event)
 }
 
 pub(super) fn manages(perms: u64, me: &str, event: &ScheduledEvent) -> bool {
@@ -108,11 +110,20 @@ pub(super) fn manages(perms: u64, me: &str, event: &ScheduledEvent) -> bool {
 }
 
 pub(super) fn within_start_window(event: &ScheduledEvent, now: DateTime<Utc>) -> bool {
-    parse_time(&event.start).is_some_and(|s| s <= now + Duration::minutes(START_WINDOW_MINUTES))
+    parse_time(&current(event, now).start).is_some_and(|s| s <= now + Duration::minutes(START_WINDOW_MINUTES))
 }
 
 pub(crate) fn event_link(event: &ScheduledEvent) -> String {
     format!("https://discord.com/events/{}/{}", event.guild_id, event.id)
+}
+
+// The event as its card shows it: a series stands at its next date still on, any other event at its own.
+pub(crate) fn current(event: &ScheduledEvent, now: DateTime<Utc>) -> ScheduledEvent {
+    let next = (event.recurrence.is_some() && event.status == ScheduledEvent::SCHEDULED).then(|| next_occurrence(event, now - Duration::hours(LATE_HOURS))).flatten();
+    match next {
+        Some(o) => ScheduledEvent { start: o.start.to_rfc3339(), end: o.end.map(|e| e.to_rfc3339()), ..event.clone() },
+        None => event.clone(),
+    }
 }
 
 // The list's events, in the store's order: live first, then by start, then by id. Discord lists only
@@ -124,7 +135,8 @@ pub(super) fn listed<'a>(guild: &'a Guild, me: &str) -> Vec<&'a ScheduledEvent> 
         .filter(|e| e.status != ScheduledEvent::COMPLETED)
         .filter(|e| e.channel_id.as_deref().and_then(|c| guild.channel(c)).is_none_or(|c| guild.can_view(me, c)))
         .collect();
-    events.sort_by_key(|e| (e.status != ScheduledEvent::ACTIVE, parse_time(&e.start), e.id.clone()));
+    let now = Utc::now();
+    events.sort_by_cached_key(|e| (e.status != ScheduledEvent::ACTIVE, parse_time(&current(e, now).start), e.id.clone()));
     events
 }
 
@@ -174,6 +186,7 @@ impl Frequency {
             Frequency::Yearly => format!("Annually on {}", start.format("%b %-d")),
             Frequency::Daily => "Every day".into(),
             Frequency::Weekdays => "Every weekday (Monday to Friday)".into(),
+            Frequency::Weekends => "Every weekend (Saturday and Sunday)".into(),
         }
     }
 
@@ -185,6 +198,7 @@ impl Frequency {
             (Some(2), 2) => Frequency::Biweekly,
             (Some(2), _) => Frequency::Weekly,
             (Some(3), _) if rule["by_weekday"].as_array().is_some_and(|d| d.len() == 5) => Frequency::Weekdays,
+            (Some(3), _) if rule["by_weekday"].as_array().is_some_and(|d| d.len() == 2) => Frequency::Weekends,
             (Some(3), _) => Frequency::Daily,
             _ => Frequency::Once,
         }
@@ -204,6 +218,7 @@ impl Frequency {
             Frequency::Yearly => (0, 1, Value::Null, Value::Null, json!([start.month()]), json!([start.day()])),
             Frequency::Daily => (3, 1, Value::Null, Value::Null, Value::Null, Value::Null),
             Frequency::Weekdays => (3, 1, json!((0..5).map(|d: i64| (d + shift).rem_euclid(7)).collect::<Vec<_>>()), Value::Null, Value::Null, Value::Null),
+            Frequency::Weekends => (3, 1, json!((5..7).map(|d: i64| (d + shift).rem_euclid(7)).collect::<Vec<_>>()), Value::Null, Value::Null, Value::Null),
         };
         Some(json!({
             "start": start.to_rfc3339(),
@@ -218,6 +233,13 @@ impl Frequency {
             "count": null,
         }))
     }
+}
+
+// The rule an edit sends: the series' own while neither its start nor its repeat changed, since a rule made in
+// another client can say more than the options here do.
+pub(super) fn edited_rule(kept: Option<&ScheduledEvent>, frequency: Frequency, start: DateTime<Utc>) -> Option<Value> {
+    let kept = kept.filter(|e| parse_time(&e.start) == Some(start)).and_then(|e| e.recurrence.clone()).filter(|r| Frequency::of_rule(r) == frequency);
+    kept.or_else(|| frequency.rule(start, start.with_timezone(&Local).date_naive()))
 }
 
 pub(super) fn nth_word(n: u32) -> &'static str {
@@ -331,6 +353,10 @@ pub(super) fn calendar_url(kind: Calendar, event: &ScheduledEvent, place: &str) 
             ];
             reqwest::Url::parse_with_params("https://outlook.live.com/calendar/0/deeplink/compose", &params)
         }
+        Calendar::Yahoo => {
+            let params = [("v", "60".to_owned()), ("title", event.name.clone()), ("st", ics_stamp(start)), ("et", ics_stamp(end)), ("desc", details), ("in_loc", place.to_owned())];
+            reqwest::Url::parse_with_params("https://calendar.yahoo.com/", &params)
+        }
         Calendar::Ics => return None,
     };
     url.ok().map(String::from)
@@ -340,6 +366,33 @@ pub(super) fn ics_file_name(name: &str) -> String {
     let safe: String = name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
     let safe = safe.trim();
     format!("{}.ics", if safe.is_empty() { "event" } else { safe })
+}
+
+// `name`, or "name (2)" and on while `taken` holds it.
+pub(super) fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    let stem = name.strip_suffix(".ics").unwrap_or(name);
+    std::iter::once(name.to_owned()).chain((2..).map(|n| format!("{stem} ({n}).ics"))).find(|n| !taken(n)).unwrap_or_else(|| name.to_owned())
+}
+
+// "1 person is interested", "3 people are interested".
+pub(crate) fn interested_label(count: u32) -> String {
+    match count {
+        1 => "1 person is interested".into(),
+        n => format!("{n} people are interested"),
+    }
+}
+
+// The same, for those past the end of a list that has already named some.
+pub(super) fn more_interested(more: usize) -> String {
+    match more {
+        1 => "1 more person is interested.".into(),
+        n => format!("{n} more people are interested."),
+    }
+}
+
+// Whether everyone on the server can see where the event is held.
+pub(super) fn is_public(guild: &Guild, event: &ScheduledEvent) -> bool {
+    event.channel_id.as_deref().and_then(|c| guild.channel(c)).is_none_or(|c| guild.channel_permissions_with("", &[], c) & discord::VIEW_CHANNEL != 0)
 }
 
 // Series
@@ -359,7 +412,7 @@ pub(super) fn series_starts(rule: &Value, first: DateTime<Utc>, horizon: DateTim
         match frequency {
             Frequency::Once => (k == 0).then_some(first),
             Frequency::Weekly | Frequency::Biweekly => Some(first + Duration::weeks(k * interval)),
-            Frequency::Daily | Frequency::Weekdays => Some(first + Duration::days(k * interval)).filter(|t| weekdays.is_empty() || weekdays.contains(&u64::from(t.weekday().num_days_from_monday()))),
+            Frequency::Daily | Frequency::Weekdays | Frequency::Weekends => Some(first + Duration::days(k * interval)).filter(|t| weekdays.is_empty() || weekdays.contains(&u64::from(t.weekday().num_days_from_monday()))),
             Frequency::Monthly => nth_weekday_in_month(rule, first, k),
             Frequency::Yearly => first.with_year(first.year() + k as i32),
         }
@@ -495,7 +548,7 @@ pub(super) fn date_state(at: DateTime<Local>, window: &mut Window, cx: &mut Cont
         state.set_date(at.date_naive(), window, cx);
         state
     });
-    cx.subscribe(&state, |_, _, _: &CalendarEvent, cx| cx.notify()).detach(); // lint-allow(detached-task): the subscription ends when the picker entity, held in the wizard, drops
+    cx.subscribe(&state, |this, _, _: &CalendarEvent, cx| this.redraw_overlays(cx)).detach(); // lint-allow(detached-task): the subscription ends when the picker entity, held in the wizard, drops
     state
 }
 

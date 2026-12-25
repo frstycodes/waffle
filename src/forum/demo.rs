@@ -37,7 +37,8 @@ fn tag(id: &str, name: &str, emoji: Option<&str>, moderated: bool) -> Value {
 
 // `forum` (list) and `forum-gallery`: a forum with six tags, guidelines, a template and eight posts,
 // previews and unread counts filled in; `forum-search`, `forum-sort` and `forum-new-post` open its
-// search, Sort & View and New post (with the guidelines and a file).
+// search, Sort & View and New post (with the guidelines and a file); `forum-new-post-tags` its tag list, `forum-post`
+// a post beside the list.
 pub(crate) fn open(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Context<Waffle>) {
     let forum_json = json!({
         "id": "forum", "type": 15, "name": "game-feedback", "parent_id": "c0", "position": 1,
@@ -59,7 +60,7 @@ pub(crate) fn open(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &m
     let posts: [PostFixture; 8] = [
         (72, "Read me: how ideas get triaged before every patch", "4194304", "kiwi", &["t-idea"], true, false, 12, "Every week we pick the top five ideas by reactions. Tag yours or it won't be seen.", &[]),
         (2, "Show the healer's ult range on the minimap while it charges, and on the scoreboard after a wipe so people can see who stood outside", "8388608", "Wren", &["t-idea", "t-ranked", "t-maps", "t-balance", "t-bug"], false, false, 48, "Half our wipes are people standing one step outside the ring. A faint circle would fix most of it.", &["demo/banner.png"]),
-        (5, "Tank shield uptime is out of hand", "12582912", "moss lantern", &["t-balance", "t-ranked"], false, false, 9, "Shield uptime went from 40% to 85% and every ranked match is now a staring contest.", &[]),
+        (5, "Tank shield uptime is out of hand", "12582912", "moss lantern", &["t-balance", "t-ranked"], false, false, 9, "**Shield uptime** went from *40%* to `85%` <:ferris:1> \u{1f6e1}\u{fe0f} and ||every|| ranked match is now a staring contest.", &[]),
         (20, "Night versions of every map", "16777216", "toma reed", &["t-maps", "t-idea"], false, false, 17, "Fog and torches on the big ones. Mockups attached.", &["brand/icons/blueprint.png", "brand/icons/riso.png", "brand/icons/paper.png", "demo/banner.png"]),
         (30, "Crash when alt-tabbing during the loading screen", "20971520", "ferris", &["t-bug"], false, false, 4, "Happens every time on the second map load. Logs below.", &["brand/icons/riso.png"]),
         (50, "Queue times for duo above Diamond", "8388608", "Wren", &[], false, false, 2, "Forty minutes last night. Anyone else?", &[]),
@@ -119,11 +120,19 @@ pub(crate) fn open(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &m
             waffle.forums.entry("forum".into()).or_default().filter = vec!["t-idea".into()];
         }
         "forum-sort" => waffle.open_live_menu(gpui_kit::point(gpui_kit::px(SORT_MENU_AT.0), gpui_kit::px(SORT_MENU_AT.1)), |this, _| this.sort_view_entries("forum"), cx),
-        "forum-new-post" => {
+        "forum-new-post" | "forum-new-post-tags" => {
             waffle.open_new_post("forum".into(), window, cx);
+            waffle.forums.entry("forum".into()).or_default().guidelines_open = scene == "forum-new-post";
+            waffle.ensure_forum_search("forum", window, cx).update(cx, |s, cx| s.set_value("Night versions of the smaller maps", window, cx));
+            waffle.pending_files = vec![PendingFile { path: "brand/icons/blueprint.png".into(), name: "night-map-mockup.png".into(), size: 184_320, spoiler: false, description: None, fit: crate::attachments::Fit::Original, source: "brand/icons/blueprint.png".into() }];
             if let Some(composer) = waffle.composer_mut() {
                 composer.tags = vec!["t-idea".into()];
-                composer.files = vec![PendingFile { path: "brand/icons/blueprint.png".into(), name: "night-map-mockup.png".into(), size: 184_320, spoiler: false, description: None, fit: crate::attachments::Fit::Original, source: "brand/icons/blueprint.png".into() }];
+                composer.picking_tags = scene == "forum-new-post-tags";
+            }
+        }
+        "forum-post" => {
+            if let Some(post) = waffle.forum_posts("forum").into_iter().nth(3) {
+                waffle.open_thread_panel(post, window, cx);
             }
         }
         _ => {}

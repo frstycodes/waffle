@@ -1,16 +1,14 @@
-// What the events feature draws: the list, an event's card and details, the wizard and the Start dialog.
+// What the events feature draws: the list, an event's card and details, and the Start dialog.
 use crate::ui::Icon;
 use super::*;
 
-// The events list's tallest scroll, a card's and the wizard's cover heights, an event's title size, the
-// small people and repeat glyphs, the Interested list's tallest scroll and the stepper's line weight.
+// The events list's tallest scroll, a card's cover height, an event's title size, the
+// small people and repeat glyphs, and the Interested list's tallest scroll.
 const LIST_HEIGHT: f32 = 560.;
 const COVER_HEIGHT: f32 = 140.;
-const WIZARD_COVER_HEIGHT: f32 = 120.;
 const TITLE_SIZE: f32 = 18.;
 const COUNT_ICON: f32 = 13.;
 const INTERESTED_HEIGHT: f32 = 360.;
-const STEP_LINE: f32 = 1.5;
 
 // Rendering
 impl Waffle {
@@ -23,68 +21,27 @@ impl Waffle {
         out
     }
 
-    // The sidebar's top: a live event's bar, then the Events row (shown when there's something to see or
+    // The sidebar's top: what's live, then the Events row (shown when there's something to see or
     // you could add one).
     pub(crate) fn event_rows(&self, guild: &Guild, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let me = self.my_id();
         let count = upcoming_count(guild, me);
-        let mut out: Vec<AnyElement> = Vec::new();
-        if let Some(live) = guild.events.iter().find(|e| e.status == ScheduledEvent::ACTIVE) {
-            out.push(self.live_bar(guild, live, cx));
-        }
+        let mut out: Vec<AnyElement> = self.live_card(guild, cx).into_iter().collect();
         if count == 0 && !can_create(guild, me) {
             return out;
         }
-        let gid = guild.id.clone();
-        let state = crate::sidebar::RowState { selected: self.events.list.as_deref() == Some(guild.id.as_str()), unread: false, muted: false, strong: false };
+        let (gid, gid2) = (guild.id.clone(), guild.id.clone());
+        let (unread, mentions) = self.events_unread(guild);
+        let muted = self.settings_for(&guild.id).mute_scheduled_events;
+        let state = crate::sidebar::RowState { selected: self.events.list.as_deref() == Some(guild.id.as_str()), unread, muted, strong: false };
         let row = crate::sidebar::channel_row(SharedString::from(format!("upcoming-events-{}", guild.id)), "events-row".into(), state, cx)
             .child(Icon::new(Glyph::Calendar).size(ui::ICON_XL).flex_none())
             .child(ui::line(events_title(count)).flex_1())
+            .when(mentions > 0, |r| r.child(ui::Badge::count(mentions)))
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, window, cx| this.open_events_row_menu(gid2.clone(), window, cx)))
             .on_click(cx.listener(move |this, _, _, cx| this.open_events(gid.clone(), cx)));
         out.push(ui::icon_area("upcoming-events", row).into_any_element());
         out
-    }
-
-    pub(super) fn live_bar(&self, guild: &Guild, event: &ScheduledEvent, cx: &mut Context<Self>) -> AnyElement {
-        let channel = event.channel_id.as_deref().and_then(|c| guild.channel(c)).cloned();
-        let listening = channel.as_ref().map(|c| guild.voice_states.iter().filter(|v| v.channel_id.as_deref() == Some(c.id.as_str())).count());
-        let line = match (&channel, listening) {
-            (Some(c), Some(n)) if is_stage(c) => format!("{} · {n} listening", c.name),
-            (Some(c), Some(n)) => format!("{} · {n} in voice", c.name),
-            _ => self.event_place(event),
-        };
-        let lead = match &channel {
-            Some(c) => crate::sidebar::channel_glyph(c),
-            None => Icon::new(Glyph::MapPoint),
-        };
-        let (g, e) = (event.guild_id.clone(), event.id.clone());
-        let join = channel.clone().map(|c| {
-            let label = if is_stage(&c) { "Join stage" } else { "Join" };
-            ui::Button::new("events-live-join").h_7().child(label).on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.join_voice(c.clone(), cx);
-            }))
-        });
-        ui::col()
-            .id("events-live-bar")
-            // lint-allow(raw-margin): spaces the bar from the channel rows under it, whose list (sidebar.rs) owns no gap
-            .mb_2()
-            .p_2p5()
-            .gap_1p5()
-            .squircle(ui::RADIUS_MD)
-            .bg(palette::accent_soft(cx))
-            .text_color(palette::text(cx))
-            .cursor_pointer()
-            .child(
-                ui::row()
-                    .gap_2()
-                    .child(ui::Badge::live())
-                    .child(ui::line(event.name.clone()).flex_1().font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx))),
-            )
-            .child(ui::row().gap_1().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child(lead.size_3p5()).child(ui::line(line)))
-            .children(join)
-            .on_click(cx.listener(move |this, _, _, cx| this.open_event_details(g.clone(), e.clone(), cx)))
-            .into_any_element()
     }
 
     pub(super) fn events_list_dialog(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -140,7 +97,8 @@ impl Waffle {
     // One card (`.ev2`): when, who and how many; the name and two lines of description; where, and the actions.
     // `actions` off draws the wizard's preview.
     pub(super) fn event_card(&self, event: &ScheduledEvent, now: &DateTime<Local>, actions: bool, cx: &mut Context<Self>) -> AnyElement {
-        let when = when(event, now);
+        let at = current(event, now.with_timezone(&Utc));
+        let when = when(&at, now);
         let ink = phase_ink(when.phase, cx);
         let (strong, muted) = (palette::strong(cx), palette::muted(cx));
         let canceled = when.phase == Phase::Canceled;
@@ -150,6 +108,7 @@ impl Waffle {
             .gap_2()
             .child(div().pt_px().text_color(ink).child(Icon::new(if canceled { Glyph::CalendarX } else { Glyph::Calendar }).size(ui::ICON_LG)))
             .child(when_column(&when, repeat_label(event), ink, cx))
+            .when(actions && self.is_new_event(event), |d| d.child(ui::Badge::new("New")))
             .child(self.who(event, cx));
         let card = ui::col()
             .id(SharedString::from(format!("event-card-{}", event.id)))
@@ -164,21 +123,28 @@ impl Waffle {
             .child(head)
             .child(div().pt_0p5().text_size(px(TITLE_SIZE)).line_height(ui::LINE_LEAD).font_weight(FontWeight::SEMIBOLD).text_color(if canceled { muted } else { strong }).child(event.name.clone()))
             .children(event.description.as_deref().map(|d| description_view(&format!("event-card-md-{}", event.id), d, cx).max_h_10().overflow_hidden()))
+            .children(self.event_speakers(event, cx))
             .child(self.card_foot(event, actions, cx));
         if !actions {
             return card.into_any_element();
         }
         let (g, e) = (event.guild_id.clone(), event.id.clone());
+        let (g2, e2) = (g.clone(), e.clone());
         let hover = palette::line_strong(cx);
+        let card = card.on_mouse_down(MouseButton::Right, cx.listener(move |this, _, window, cx| {
+            cx.stop_propagation();
+            this.open_event_menu(g2.clone(), e2.clone(), window, cx);
+        }));
         card.cursor_pointer().hover(move |s| s.border_color(hover)).on_click(cx.listener(move |this, _, _, cx| this.open_event_details(g.clone(), e.clone(), cx))).into_any_element()
     }
 
     // The creator's avatar and the Interested count, with the tooltip naming both.
     pub(super) fn who(&self, event: &ScheduledEvent, cx: &mut Context<Self>) -> AnyElement {
         let creator = self.event_creator(event, cx);
+        let count = self.interested_now(event);
         let tip = match &creator {
-            Some(user) => format!("Created by {} · {} people are interested", user.name, event.interested),
-            None => format!("{} people are interested", event.interested),
+            Some(user) => format!("Created by {} · {}", user.name, interested_label(count)),
+            None => interested_label(count),
         };
         ui::row()
             .id(SharedString::from(format!("event-who-{}", event.id)))
@@ -189,7 +155,7 @@ impl Waffle {
             .text_color(palette::muted(cx))
             .children(creator.map(|u| div().pr_1().child(ui::Avatar::new(u.avatar, 20.))))
             .child(Icon::new(Glyph::Users).size(px(COUNT_ICON)))
-            .child(event.interested.to_string())
+            .child(count.to_string())
             .tooltip(move |window, cx| ui::Tooltip::new(tip.clone()).build(window, cx))
             .into_any_element()
     }
@@ -219,8 +185,10 @@ impl Waffle {
         let place = self.event_place(event);
         let link = place.starts_with("http://") || place.starts_with("https://");
         let text = palette::text(cx);
+        let locked = channel.as_ref().is_some_and(|c| !self.may_join(c));
         ui::row()
             .id(SharedString::from(format!("event-place-{}", event.id)))
+            .when(live && locked, |d| d.tooltip(|window, cx| ui::Tooltip::new("Missing permission to connect.").build(window, cx)))
             .flex_1()
             .gap_1p5()
             .text_size(ui::TEXT_SM)
@@ -249,6 +217,9 @@ impl Waffle {
         let external = event.entity_type == ScheduledEvent::EXTERNAL;
         let key = |part: &str| SharedString::from(format!("event-{part}-{}-{}", event.id, more));
         let ids = || (event.guild_id.clone(), event.id.clone());
+        if self.previewing(Some(&event.guild_id)) {
+            return vec![self.join_previewed_button("event-join-server", cx).into_any_element()];
+        }
         let mut out: Vec<AnyElement> = Vec::new();
         if more {
             let (g, e) = ids();
@@ -263,6 +234,18 @@ impl Waffle {
         }
         if canceled {
             return out;
+        }
+        if more {
+            let (shared, copied) = (event.clone(), self.events.copied.as_ref() == Some(&event.id));
+            let (glyph, tip) = if copied { (Glyph::Checkmark, "Copied") } else { (Glyph::Link, "Copy Link") };
+            out.push(
+                ui::Button::new(key("link")).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tip)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.share_event(&shared, window, cx);
+                    }))
+                    .into_any_element(),
+            );
         }
         if !active {
             let (g, e) = ids();
@@ -299,13 +282,16 @@ impl Waffle {
         let channel = event.channel_id.as_deref().and_then(|c| self.event_guild(&event.guild_id)?.channel(c)).cloned();
         if let Some(channel) = channel.filter(|_| active && !external) {
             let joined = self.call.as_ref().is_some_and(|c| c.channel.id == channel.id);
+            let locked = !joined && !self.may_join(&channel);
             let label = match (joined, is_stage(&channel)) {
+                _ if locked => "Channel Locked",
                 (true, _) => "Go To Channel",
                 (false, true) => "Listen In",
                 (false, false) => "Join",
             };
             out.push(
                 ui::Button::new(key("join"))
+                    .disabled(locked)
                     .child(label)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
@@ -342,7 +328,7 @@ impl Waffle {
             .gap_3()
             .child(div().flex_1().min_w_0().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child(event.name.clone()))
             .child(ui::Button::new("event-details-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_event_layer(cx))));
-        let items = [ui::Tab::new("Event Info"), ui::Tab::new(format!("{} Interested", event.interested))];
+        let items = [ui::Tab::new("Event Info"), ui::Tab::new(format!("{} Interested", self.interested_now(event)))];
         let this = cx.entity().downgrade();
         let tabs = ui::Tabs::new("event-details-tabs").variant(ui::TabsVariant::Line).tabs(&items).value(details.tab).on_value_change(move |i, _, cx| {
             this.update(cx, |this, cx| this.set_details_tab(i, cx)).ok();
@@ -359,9 +345,10 @@ impl Waffle {
 
     pub(super) fn event_info(&self, event: &ScheduledEvent, cx: &mut Context<Self>) -> AnyElement {
         let now = Local::now();
-        let when = when(event, &now);
+        let at = current(event, Utc::now());
+        let when = when(&at, &now);
         let ink = phase_ink(when.phase, cx);
-        let (start, end) = (parse_time(&event.start).map(|t| t.with_timezone(&Local)), event.end.as_deref().and_then(parse_time).map(|t| t.with_timezone(&Local)));
+        let (start, end) = (parse_time(&at.start).map(|t| t.with_timezone(&Local)), at.end.as_deref().and_then(parse_time).map(|t| t.with_timezone(&Local)));
         let dates = start.map(|s| range_line(&s, end.as_ref(), &now)).unwrap_or_default();
         let location = self.event_location(event, true, cx);
         let fact = |icon: AnyElement, text: String| ui::row().gap_2p5().child(ui::row().items_stretch().flex_none().w_5().justify_center().text_color(palette::muted(cx)).child(icon)).child(div().min_w_0().child(text));
@@ -378,8 +365,9 @@ impl Waffle {
                     .child(fact(Icon::new(Glyph::Clock).size(ui::ICON_LG).into_any_element(), dates))
                     .child(ui::row().items_stretch().child(location))
                     .children(creator.map(|u| fact(ui::Avatar::new(u.avatar.clone(), 20.).into_any_element(), format!("Created by {}", u.name))))
-                    .child(fact(Icon::new(Glyph::Users).size(ui::ICON_LG).into_any_element(), format!("{} people are interested", event.interested))),
+                    .child(fact(Icon::new(Glyph::Users).size(ui::ICON_LG).into_any_element(), interested_label(self.interested_now(event)))),
             )
+            .children(self.event_speakers(event, cx))
             .children(self.occurrence_rows(event, cx))
             .into_any_element()
     }
@@ -406,6 +394,13 @@ impl Waffle {
                 .child(ui::line(date_line(&start, &now)).flex_1().text_color(if o.canceled { palette::muted(cx) } else { palette::text(cx) }).when(o.canceled, |d| d.line_through()))
                 .when(o.canceled, |d| d.child(div().flex_none().text_size(ui::TEXT_XS).font_weight(FontWeight::SEMIBOLD).text_color(palette::danger_ink(cx)).child("Canceled")))
                 .when(interested, |d| d.child(div().flex_none().text_color(palette::accent_ink(cx)).child(Icon::new(Glyph::BellRinging).size(ui::ICON_SM))))
+                .when(!o.canceled, |d| {
+                    let count = self.date_interested(event, &o.recurrence_id);
+                    d.child(
+                        ui::row().id(SharedString::from(format!("event-occurrence-count-{}", o.recurrence_id))).flex_none().gap_1().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child(Icon::new(Glyph::Users).size(px(COUNT_ICON))).child(count.to_string())
+                            .tooltip(move |window, cx| ui::Tooltip::new(interested_label(count)).build(window, cx)),
+                    )
+                })
                 .child(more)
         });
         let head = div().text_size(ui::TEXT_XS).font_weight(FontWeight::MEDIUM).text_color(palette::muted(cx)).child("Events in this series");
@@ -422,12 +417,10 @@ impl Waffle {
         };
         let more = (event.interested as usize).saturating_sub(users.len());
         let rows = users.iter().map(|u| {
-            ui::row()
-                .gap_2p5()
-                .px_2()
-                .py_1p5()
-                .child(ui::Avatar::new(u.avatar.clone(), 32.))
-                .child(ui::line(u.name.clone()).font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)))
+            let user = u.clone();
+            ui::Item::new(SharedString::from(format!("event-interested-{}", u.id)), u.name.clone(), cx)
+                .lead(ui::Avatar::new(u.avatar.clone(), ui::AVATAR_LG))
+                .on_click(cx.listener(move |this, _, window, cx| this.open_profile(user.clone(), window.mouse_position(), cx)))
         });
         ui::col()
             .id("event-interested")
@@ -435,13 +428,31 @@ impl Waffle {
             .overflow_y_scroll()
             .gap_0p5()
             .children(rows)
-            .when(more > 0, |d| d.child(div().px_2().pt_2().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child(format!("{more} more people are interested."))))
+            .when(more > 0, |d| d.child(div().px_2().pt_2().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child(schedule::more_interested(more))))
             .into_any_element()
+    }
+
+    // How many are interested in what the card shows: the event, or a series' next date.
+    fn interested_now(&self, event: &ScheduledEvent) -> u32 {
+        let next = (event.recurrence.is_some() && event.status == ScheduledEvent::SCHEDULED).then(|| next_occurrence(event, Utc::now())).flatten();
+        next.map_or(event.interested, |o| self.date_interested(event, &o.recurrence_id))
+    }
+
+    pub(super) fn may_join(&self, channel: &discord::Channel) -> bool {
+        self.can_in(&channel.id, perm::CONNECT)
+    }
+
+    fn event_speakers(&self, event: &ScheduledEvent, cx: &App) -> Option<AnyElement> {
+        if event.status != ScheduledEvent::ACTIVE || event.entity_type != ScheduledEvent::STAGE {
+            return None;
+        }
+        super::live_card::speakers(self.event_guild(&event.guild_id)?, event.channel_id.as_deref()?, palette::surface(palette::Level::Page, cx), cx)
     }
 
     pub(super) fn start_event_dialog(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let start = self.events.start.as_ref()?;
         let event = self.scheduled_event(&start.guild_id, &start.event_id)?;
+        let public = self.event_guild(&event.guild_id).is_some_and(|g| is_public(g, event));
         let notify = (event.entity_type == ScheduledEvent::STAGE).then(|| {
             let mark = ui::Checkbox::mark(if start.notify { ui::Check::On } else { ui::Check::Off });
             ui::pick_row("event-start-notify", mark, "Notify @everyone", None, cx).on_click(cx.listener(|this, _, _, cx| {
@@ -458,191 +469,11 @@ impl Waffle {
             .child(ui::Button::new("event-start-go").child("Start Event").on_click(cx.listener(|this, _, _, cx| this.start_event(cx))));
         let body = ui::DialogContent::new()
             .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child(event.name.clone()))
-            .child(div().text_color(palette::muted(cx)).child("You are about to start this Private event"))
+            .child(div().text_color(palette::muted(cx)).child(format!("You are about to start this {} event", if public { "Public" } else { "Private" })))
             .children(notify)
             .child(foot);
         let backdrop = div().id("event-start-backdrop").absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.close_event_layer(cx)));
         Some(ui::Dialog::modal(backdrop, ui::Dialog::new("event-start", 420., body, window, cx), cx))
-    }
-
-    pub(super) fn event_wizard_dialog(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let w = self.events.wizard.as_ref()?;
-        let (title, subtitle) = match (w.step, &w.occurrence) {
-            (_, Some(_)) => ("Edit this Event", Some("Only this event in the series changes.")),
-            (Step::Location, None) => ("Where is your event?", Some("So no one gets lost on where to go.")),
-            (Step::Info, None) => ("What's your event about?", Some("Fill out the details of your event.")),
-            (Step::Review, None) => ("Here's a preview of your event.", None),
-            (Step::Success, None) => ("All set. Now share your event!", None),
-        };
-        let head = ui::row()
-            .items_start()
-            .gap_3()
-            .child(
-                ui::col().min_h_0()
-                    .flex_1()
-                    .gap_0p5()
-                    .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child(title))
-                    .children(subtitle.map(|s| div().text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child(s))),
-            )
-            .child(ui::Button::new("event-wizard-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_event_layer(cx))));
-        let problems = self.wizard_problems(cx);
-        let step = match (w.step, w.occurrence.is_some()) {
-            (_, true) => self.wizard_times_fields(w, &problems, window, cx),
-            (Step::Location, false) => self.wizard_location(w, &problems, cx),
-            (Step::Info, false) => self.wizard_info(w, &problems, window, cx),
-            (Step::Review, false) => self.wizard_review(w, cx),
-            (Step::Success, false) => wizard_success(w, cx),
-        };
-        let ok = problems.step_ok(if w.occurrence.is_some() { Step::Review } else { w.step });
-        let body = ui::DialogContent::new()
-            .child(head)
-            .when(w.step != Step::Success && w.occurrence.is_none(), |d| d.child(stepper(w.step, cx)))
-            .child(ui::DialogContent::scroll("event-wizard-fields", [step], window, cx))
-            .when(w.step != Step::Success, |d| d.child(wizard_foot(w, ok, cx)));
-        let backdrop = div().id("event-wizard-backdrop").absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.close_event_layer(cx)));
-        Some(ui::Dialog::modal(backdrop, ui::Dialog::new("event-wizard", WIZARD_WIDTH, body, window, cx), cx))
-    }
-
-    pub(super) fn wizard_location(&self, w: &Wizard, problems: &Problems, cx: &mut Context<Self>) -> AnyElement {
-        let guild = self.event_guild(&w.guild_id);
-        let community = guild.is_some_and(|g| g.features.iter().any(|f| f == "COMMUNITY"));
-        let me = self.my_id();
-        let options = [
-            (ScheduledEvent::STAGE, Icon::new(Glyph::Stage), "Stage Channel", "Great for larger community audio events."),
-            (ScheduledEvent::VOICE, Icon::new(Glyph::VolumeHigh), "Voice Channel", "Hang out with voice, video, screenshare, and Go Live."),
-            (ScheduledEvent::EXTERNAL, Icon::new(Glyph::MapPoint), "Somewhere Else", "Text channel, external link, or in-person location."),
-        ];
-        let rows: Vec<AnyElement> = options.into_iter().filter(|(kind, ..)| *kind != ScheduledEvent::STAGE || community).map(|(kind, icon, name, hint)| {
-            let empty = kind != ScheduledEvent::EXTERNAL && guild.is_none_or(|g| event_channels(g, me, kind).is_empty());
-            let detail = if empty { "There are no available channels." } else { hint };
-            let on = w.entity_type == kind;
-            ui::pick_row_icon(SharedString::from(format!("event-kind-{kind}")), ui::RadioGroupItem::mark(on), icon, name, Some(detail.into()), cx)
-                .disabled(empty || w.started)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let first = this.events.wizard.as_ref().and_then(|w| this.event_guild(&w.guild_id)).and_then(|g| event_channels(g, this.my_id(), kind).first().map(|c| c.0.clone()));
-                    this.set_wizard(cx, |w| {
-                        if w.entity_type != kind {
-                            w.channel_id = first;
-                        }
-                        w.entity_type = kind;
-                    });
-                }))
-                .into_any_element()
-        }).collect();
-        let place: AnyElement = match w.entity_type {
-            ScheduledEvent::EXTERNAL => {
-                let focus = w.location.read(cx).focus_handle(cx);
-                ui::Field::new("Enter a location", cx).child(ui::Input::new("event-location", Input::new(&w.location).appearance(false), &focus)).into_any_element()
-            }
-            kind => {
-                let name = w.channel_id.as_deref().and_then(|c| guild?.channel(c)).map_or("Select a channel".to_owned(), |c| c.name.clone());
-                let glyph = (kind == ScheduledEvent::VOICE).then_some(Glyph::VolumeHigh);
-                ui::Field::new("Select a channel", cx)
-                    .child(ui::Select::new("event-channel", glyph, name, false, cx).on_click(cx.listener(|this, _, window, cx| this.open_event_channel_menu(window, cx))))
-                    .child(ui::FieldDescription::new("Events in private channels will only be visible to people who can access that channel.", None, cx))
-                    .into_any_element()
-            }
-        };
-        ui::col()
-            .gap_3()
-            .when(w.started, |d| d.child(ui::Alert::new(ui::Notice::Info, Glyph::Info, "Location", "You cannot edit the location type of an event after it starts.", cx)))
-            .child(ui::col().gap_0p5().children(rows))
-            .child(place)
-            .when(w.step == Step::Location && w.entity_type == ScheduledEvent::EXTERNAL, |d| d.children(problems.location.filter(|_| !w.location.read(cx).value().is_empty()).map(|p| ui::FieldError::new(p, cx))))
-            .into_any_element()
-    }
-
-    pub(super) fn wizard_info(&self, w: &Wizard, problems: &Problems, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let typed_topic = !w.topic.read(cx).value().trim().is_empty();
-        let focus = w.topic.read(cx).focus_handle(cx);
-        let topic_field = ui::Input::new("event-topic", Input::new(&w.topic).appearance(false), &focus).error(problems.topic.is_some() && typed_topic);
-        let topic = ui::Field::new("Event Topic", cx).child(topic_field).children(problems.topic.filter(|_| typed_topic).map(|p| ui::FieldError::new(p, cx)));
-        let (start_at, _) = self.wizard_times(cx);
-        let day = start_at.map_or_else(|| Local::now().date_naive(), |s| s.with_timezone(&Local).date_naive());
-        let frequency = ui::Field::new("Event Frequency", cx).child(ui::Select::new("event-frequency", Some(Glyph::Repeat), w.frequency.label(day), false, cx).on_click(cx.listener(|this, _, window, cx| this.open_frequency_menu(window, cx))));
-        let focus = w.description.read(cx).focus_handle(cx);
-        let length = w.description.read(cx).value().chars().count();
-        let description = ui::Field::new("Description", cx)
-            .child(ui::Textarea::new("event-description", Textarea::new(&w.description).appearance(false).px_0().text_size(ui::TEXT_SM), &focus).error(length > DESCRIPTION_MAX))
-            .child(ui::FieldDescription::new("", Some(format!("{length} / {DESCRIPTION_MAX}").into()), cx));
-        ui::col()
-            .gap_3p5()
-            .child(topic)
-            .child(self.wizard_times_fields(w, problems, window, cx))
-            .child(frequency)
-            .child(description)
-            .child(self.wizard_cover(w, cx))
-            .into_any_element()
-    }
-
-    // Start Date and Start Time, then End Date and End Time for somewhere else, each pair's error under it.
-    pub(super) fn wizard_times_fields(&self, w: &Wizard, problems: &Problems, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let pair = |a: AnyElement, b: AnyElement| ui::row().items_stretch().gap_3().child(div().flex_1().min_w_0().child(a)).child(div().flex_1().min_w_0().child(b));
-        let start = pair(
-            ui::Field::new("Start Date", cx).child(ui::DatePicker::date("event-start-date", &w.start_date, problems.start.is_some(), window, cx)).into_any_element(),
-            ui::Field::new("Start Time", cx).child(ui::DatePicker::time("event-start-time", &w.start_time, problems.start.is_some(), window, cx)).into_any_element(),
-        );
-        let end = (w.entity_type == ScheduledEvent::EXTERNAL).then(|| {
-            pair(
-                ui::Field::new("End Date", cx).child(ui::DatePicker::date("event-end-date", &w.end_date, problems.end.is_some(), window, cx)).into_any_element(),
-                ui::Field::new("End Time", cx).child(ui::DatePicker::time("event-end-time", &w.end_time, problems.end.is_some(), window, cx)).into_any_element(),
-            )
-        });
-        ui::col()
-            .gap_3p5()
-            .child(start)
-            .children(problems.start.map(|p| ui::FieldError::new(p, cx)))
-            .children(end)
-            .children(problems.end.map(|p| ui::FieldError::new(p, cx)))
-            .into_any_element()
-    }
-
-    // "Cover Image": Upload Cover Image, or the picked or current cover with Change Image and Remove Image.
-    pub(super) fn wizard_cover(&self, w: &Wizard, cx: &mut Context<Self>) -> AnyElement {
-        let kept = w.editing.as_deref().and_then(|id| self.scheduled_event(&w.guild_id, id)).and_then(|e| e.image.clone());
-        let preview = ScheduledEvent { id: w.editing.clone().unwrap_or_default(), image: wizard_image(&w.cover, kept), ..Default::default() };
-        let hint = ui::FieldDescription::new("We recommend an image that's at least 800px wide and 320px tall.", None, cx);
-        let field = ui::Field::new("Cover Image", cx);
-        let Some(source) = cover_source(&preview) else {
-            let upload = ui::Button::new("event-cover-upload").variant(ui::ButtonVariant::Secondary).child(Icon::new(Glyph::Upload).size(ui::ICON_MD)).child("Upload Cover Image").on_click(cx.listener(|this, _, _, cx| this.pick_cover(cx)));
-            return field.child(ui::row().items_stretch().child(upload)).child(hint).into_any_element();
-        };
-        let change = ui::Button::new("event-cover-change").variant(ui::ButtonVariant::Secondary).child("Change Image").on_click(cx.listener(|this, _, _, cx| this.pick_cover(cx)));
-        let remove = ui::Button::new("event-cover-remove").variant(ui::ButtonVariant::Ghost).child("Remove Image").on_click(cx.listener(|this, _, _, cx| this.set_wizard(cx, |w| w.cover = Cover::Removed)));
-        field
-            .child(ui::media(source, ui::all(ui::RADIUS_MD)).w_full().h(px(WIZARD_COVER_HEIGHT)))
-            .child(ui::row().items_stretch().gap_2().child(change).child(remove))
-            .child(hint)
-            .into_any_element()
-    }
-
-    pub(super) fn wizard_review(&self, w: &Wizard, cx: &mut Context<Self>) -> AnyElement {
-        let (start, end) = self.wizard_times(cx);
-        let external = w.entity_type == ScheduledEvent::EXTERNAL;
-        let kept = w.editing.as_deref().and_then(|id| self.scheduled_event(&w.guild_id, id)).and_then(|e| e.image.clone());
-        let preview = ScheduledEvent {
-            id: w.editing.clone().unwrap_or_else(|| "preview".into()),
-            image: wizard_image(&w.cover, kept),
-            guild_id: w.guild_id.clone(),
-            channel_id: if external { None } else { w.channel_id.clone() },
-            creator_id: self.me.as_ref().map(|m| m.id.clone()),
-            creator: self.me.clone(),
-            name: w.topic.read(cx).value().trim().to_owned(),
-            description: Some(w.description.read(cx).value().trim().to_owned()).filter(|d| !d.is_empty()),
-            start: start.map(|s| s.to_rfc3339()).unwrap_or_default(),
-            end: if external { end.map(|e| e.to_rfc3339()) } else { None },
-            status: ScheduledEvent::SCHEDULED,
-            entity_type: w.entity_type,
-            location: external.then(|| w.location.read(cx).value().trim().to_owned()),
-            recurrence: start.and_then(|s| w.frequency.rule(s, s.with_timezone(&Local).date_naive())),
-            ..Default::default()
-        };
-        let channel = self.event_place(&preview);
-        let note = match external {
-            true => div().child("This event will auto start when it's time."),
-            false => ui::row().items_stretch().flex_wrap().gap_1().child("When it's time, visit").child(div().font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child(format!("#{channel}"))).child("to start the event!"),
-        };
-        ui::col().gap_3().child(self.event_card(&preview, &Local::now(), false, cx)).child(note.text_size(ui::TEXT_SM).text_color(palette::muted(cx))).into_any_element()
     }
 }
 
@@ -668,74 +499,5 @@ pub(super) fn when_column(when: &When, repeat: Option<String>, ink: Hsla, cx: &g
         .text_color(muted)
         .child(line)
         .children(repeat.map(|r| ui::row().gap_1().text_size(ui::TEXT_XS).line_height(ui::LINE_DETAIL).child(Icon::new(Glyph::Repeat).size(px(COUNT_ICON))).child(r)))
-        .into_any_element()
-}
-
-// `.cm-stepper`: Location, Event Info, Review; done steps take a tick, the current one the accent.
-// lint-allow(custom-component): ui::Tabs switches between views; this is a numbered progress of steps done, current and next
-pub(super) fn stepper(step: Step, cx: &gpui_kit::App) -> AnyElement {
-    let at = match step {
-        Step::Location => 0,
-        Step::Info => 1,
-        _ => 2,
-    };
-    let items = ["Location", "Event Info", "Review"].into_iter().enumerate().map(|(i, label)| {
-        let (done, current) = (i < at, i == at);
-        let mark = ui::row()
-            .size_5()
-            .flex_none()
-            .rounded_full()
-            .justify_center()
-            .text_size(ui::TEXT_XXS)
-            .map(|d| match (done, current) {
-                (true, _) => d.bg(palette::selected(cx)).text_color(palette::strong(cx)).child(Icon::new(Glyph::Checkmark).size(ui::ICON_XS)),
-                (_, true) => d.bg(palette::accent()).text_color(palette::on_accent()).child((i + 1).to_string()),
-                _ => d.border(px(STEP_LINE)).border_color(palette::line_strong(cx)).child((i + 1).to_string()),
-            });
-        let ink = if current { palette::strong(cx) } else if done { palette::muted(cx) } else { palette::faint(cx) };
-        ui::row()
-            .gap_1p5()
-            .text_size(ui::TEXT_XS)
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(ink)
-            .when(i > 0, |d| d.child(ui::Separator::new().color(palette::line_strong(cx)).w_5()))
-            .child(mark)
-            .child(label)
-    });
-    ui::row().gap_2().children(items).into_any_element()
-}
-
-pub(super) fn wizard_foot(w: &Wizard, ok: bool, cx: &mut Context<Waffle>) -> AnyElement {
-    let primary = match (w.step, &w.editing) {
-        _ if w.occurrence.is_some() => "Save Event",
-        (Step::Review, Some(_)) => "Save Event",
-        (Step::Review, None) => "Create Event",
-        _ => "Next",
-    };
-    let occurrence = w.occurrence.is_some();
-    let review = w.step == Step::Review || occurrence;
-    let busy = w.busy.then_some(if w.editing.is_some() { "Saving…" } else { "Creating…" });
-    ui::row()
-        .gap_2()
-        .when(w.step != Step::Location && !occurrence, |d| d.child(ui::Button::new("event-wizard-back").variant(ui::ButtonVariant::Secondary).child("Back").on_click(cx.listener(|this, _, _, cx| this.wizard_step(false, cx)))))
-        .child(div().flex_1())
-        .child(ui::Button::new("event-wizard-cancel").variant(ui::ButtonVariant::Secondary).child("Cancel").on_click(cx.listener(|this, _, _, cx| this.close_event_layer(cx))))
-        .child(ui::Button::new("event-wizard-next").disabled(!ok || w.busy).loading(busy).child(primary).on_click(cx.listener(move |this, _, _, cx| match review {
-            true => this.wizard_submit(cx),
-            false => this.wizard_step(true, cx),
-        })))
-        .into_any_element()
-}
-
-pub(super) fn wizard_success(w: &Wizard, cx: &mut Context<Waffle>) -> AnyElement {
-    let link = w.link.clone().unwrap_or_default();
-    let field = ui::Input::frame(cx)
-        .pr_1()
-        .child(ui::line(link.clone()).flex_1().text_size(ui::TEXT_SM))
-        .child(ui::Button::new("event-link-copy").child("Copy").on_click(cx.listener(move |this, _, _, cx| this.copy_event_link(link.clone(), cx))));
-    ui::col()
-        .gap_3()
-        .child(div().text_color(palette::muted(cx)).child("Copy the event link below to invite people to your event. This also acts as a server invite link."))
-        .child(field)
         .into_any_element()
 }
