@@ -94,7 +94,6 @@ pub use audio::{Device, input_devices, output_devices};
 pub use camera::cameras;
 #[allow(unused_imports)] // the voice_join example builds this module without the app
 pub use self::{audio::set_raw_input, device_share::key as device_key, dsp::{NoiseSuppression, recent}, mic_switch::switched_off as mic_switched_off};
-pub use stream_rate::StreamDetail;
 pub use video::VideoFrame;
 
 const SERVER_TIMEOUT: Duration = Duration::from_secs(10);
@@ -278,13 +277,11 @@ pub struct GoLiveOptions {
     pub fps: u32,
     // Send the shared app's / system's sound.
     pub audio: bool,
-    // How many bits the picture gets.
-    pub detail: StreamDetail,
 }
 
 impl Default for GoLiveOptions {
     fn default() -> Self {
-        Self { resolution: 720, fps: 30, audio: true, detail: StreamDetail::default() }
+        Self { resolution: 720, fps: 30, audio: true }
     }
 }
 

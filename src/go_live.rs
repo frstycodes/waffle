@@ -369,10 +369,14 @@ impl Waffle {
             .child(self.share_tabs(picker, window, cx))
             .child(self.share_sources(picker, cx))
             .children(self.device_sound(picker, cx))
-            .child(self.share_quality(picker, cx))
-            .child(self.share_audio(window, cx))
-            .children(self.go_live_can_notify().then(|| self.share_notify(picker, cx)))
-            .child(self.share_hide_preview(cx))
+            .child(
+                ui::col()
+                    .gap_2()
+                    .child(self.share_quality(picker, cx))
+                    .child(self.share_audio(window, cx))
+                    .children(self.go_live_can_notify().then(|| self.share_notify(picker, cx)))
+                    .child(self.share_hide_preview(cx)),
+            )
             .child(self.share_footer(cx));
         let backdrop = div().id("share-backdrop").absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
             this.close_share_picker(cx);
@@ -472,11 +476,8 @@ impl Waffle {
             (Some(_), Some(label)) => format!("Viewers hear {label}, not your other apps"),
             (Some(_), None) => "Viewers hear this app, not your other apps".to_owned(),
         };
-        ui::pressable(ui::row().id("stream-audio"), 1.)
-            .py_2p5()
-            .gap_3()
+        ui::pressable(options::option_row("Share audio", Some(what.into()), cx).id("stream-audio"), 1.)
             .cursor_pointer()
-            .child(div().flex_1().min_w_0().child(div().font_weight(FontWeight::NORMAL).text_color(palette::strong(cx)).child("Share audio")).child(ui::line(what).text_size(ui::TEXT_XS).text_color(palette::muted(cx))))
             .child(ui::Switch::new("stream-audio-switch").checked(self.prefs.stream_audio))
             .on_click(cx.listener(|this, _, _, cx| this.update_prefs(cx, |p| p.stream_audio = !p.stream_audio)))
     }
@@ -484,22 +485,16 @@ impl Waffle {
     // Whether others see a picture of the stream before they watch; the account's own setting.
     fn share_hide_preview(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let shown = self.account_settings.stream_previews;
-        ui::pressable(ui::row().id("stream-hide-preview"), 1.)
-            .py_2p5()
-            .gap_3()
+        ui::pressable(options::option_row("Hide stream preview", None, cx).id("stream-hide-preview"), 1.)
             .cursor_pointer()
-            .child(div().flex_1().min_w_0().child(div().font_weight(FontWeight::NORMAL).text_color(palette::strong(cx)).child("Hide stream preview")))
             .child(ui::Switch::new("stream-hide-preview-switch").checked(!shown))
             .on_click(cx.listener(move |this, _, _, cx| this.set_stream_previews(!shown, cx)))
     }
 
     // Whether friends hear about the stream: only in servers where Discord sends that.
     fn share_notify(&self, picker: &SharePicker, cx: &mut Context<Self>) -> impl IntoElement {
-        ui::pressable(ui::row().id("stream-notify"), 1.)
-            .py_2p5()
-            .gap_3()
+        ui::pressable(options::option_row("Notify my friends in the server", None, cx).id("stream-notify"), 1.)
             .cursor_pointer()
-            .child(div().flex_1().min_w_0().child(div().font_weight(FontWeight::NORMAL).text_color(palette::strong(cx)).child("Notify my friends in the server")))
             .child(ui::Switch::new("stream-notify-switch").checked(picker.notify_friends))
             .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(picker) = &mut this.share_picker {

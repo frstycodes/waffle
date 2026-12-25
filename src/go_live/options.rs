@@ -1,9 +1,6 @@
-// What goes out: Discord's two presets, or Custom's own resolution, frame rate and bitrate.
+// What goes out: Discord's two presets, or Custom's own resolution and frame rate.
 use super::*;
-use crate::{
-    call::{CLEARER, SMOOTHER, quality_label},
-    voice::StreamDetail,
-};
+use crate::call::{CLEARER, SMOOTHER, quality_label};
 
 const RESOLUTIONS: [(u32, &str); 5] = [(480, "480p"), (720, "720p"), (1080, "1080p"), (1440, "1440p"), (0, "Source")];
 const RATES: [(u32, &str); 4] = [(5, "5 fps"), (15, "15 fps"), (30, "30 fps"), (60, "60 fps")];
@@ -18,6 +15,14 @@ fn preset(quality: (u32, u32), custom: bool) -> usize {
         CLEARER => 1,
         _ => CUSTOM,
     }
+}
+
+// One option of the window: its name and what it does at the left edge; the caller adds its control, which ends at
+// the right one.
+pub(super) fn option_row(name: &'static str, caption: Option<SharedString>, cx: &gpui_kit::App) -> Div {
+    let name = div().font_weight(FontWeight::NORMAL).text_color(palette::strong(cx)).child(name);
+    let caption = caption.map(|text| ui::line(text).text_size(ui::TEXT_XS).text_color(palette::muted(cx)));
+    ui::row().min_h_8().gap_3().child(ui::col().flex_1().child(name).children(caption))
 }
 
 impl Waffle {
@@ -35,24 +40,19 @@ impl Waffle {
                 cx.notify(); // lint-allow(global-notify): the picker is an overlay, which only follows the app
             });
         });
-        let label = |text: &'static str| div().text_size(ui::TEXT_XS).font_weight(FontWeight::MEDIUM).text_color(palette::muted(cx)).child(text);
-        let field = |text: &'static str, control: ui::Tabs| ui::col().min_h_0().flex_grow(1.).gap_1p5().child(label(text)).child(control);
-        let head = ui::col().gap_1p5().child(ui::row().justify_between().gap_3().child(label("Stream Quality")).child(presets));
+        let caption = (chosen != CUSTOM).then(|| quality_label(quality.0, quality.1).into());
+        let head = ui::col().gap_2().child(option_row("Stream Quality", caption, cx).child(presets));
         if chosen != CUSTOM {
-            return head.child(div().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child(quality_label(quality.0, quality.1)));
+            return head;
         }
-        let (this, that, own) = (cx.weak_entity(), cx.weak_entity(), cx.weak_entity());
+        let (this, that) = (cx.weak_entity(), cx.weak_entity());
         let resolutions = ui::Tabs::new("share-resolution").labels(&RESOLUTIONS.map(|(_, l)| l)).value(RESOLUTIONS.iter().position(|(v, _)| *v == quality.0).unwrap_or(2)).on_value_change(move |i, _, cx| {
             this.update(cx, |this, cx| this.update_prefs(cx, |p| p.stream_resolution = RESOLUTIONS[i].0)).ok();
         });
         let rates = ui::Tabs::new("share-rate").labels(&RATES.map(|(_, l)| l)).value(RATES.iter().position(|(v, _)| *v == quality.1).unwrap_or(2)).on_value_change(move |i, _, cx| {
             that.update(cx, |this, cx| this.update_prefs(cx, |p| p.stream_fps = RATES[i].0)).ok();
         });
-        let all = StreamDetail::ALL;
-        let details = ui::Tabs::new("share-detail").labels(&all.map(|d| d.label())).value(all.iter().position(|d| *d == self.prefs.stream_detail).unwrap_or(0)).on_value_change(move |i, _, cx| {
-            own.update(cx, |this, cx| this.update_prefs(cx, |p| p.stream_detail = all[i])).ok();
-        });
-        head.gap_3().child(ui::row().items_stretch().flex_wrap().gap_x_3().gap_y_3().child(field("Resolution", resolutions)).child(field("Frame rate", rates)).child(field("Bitrate", details)))
+        head.child(option_row("Resolution", None, cx).child(resolutions)).child(option_row("Frame rate", None, cx).child(rates))
     }
 }
 

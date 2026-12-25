@@ -263,7 +263,6 @@ pub struct Prefs {
     // Go Live quality: height (0 = source), frame rate, and whether the source's sound goes too.
     pub stream_resolution: u32,
     pub stream_fps: u32,
-    pub stream_detail: voice::StreamDetail,
     pub stream_audio: bool,
     // What we last went live with: preselected in the picker, reused by the Toggle Screen Share keybind.
     pub last_share: Option<crate::go_live::LastShare>,
@@ -438,7 +437,6 @@ impl Default for Prefs {
             call_previews_off: Vec::new(),
             stream_resolution: 720,
             stream_fps: 30,
-            stream_detail: Default::default(),
             stream_audio: true,
             last_share: None,
             keybinds_version: KEYBINDS_VERSION,

@@ -656,7 +656,7 @@ impl Waffle {
         cx.notify();
     }
     pub(crate) fn stream_options(&self) -> voice::GoLiveOptions {
-        voice::GoLiveOptions { resolution: self.prefs.stream_resolution, fps: self.prefs.stream_fps, audio: self.prefs.stream_audio, detail: self.prefs.stream_detail }
+        voice::GoLiveOptions { resolution: self.prefs.stream_resolution, fps: self.prefs.stream_fps, audio: self.prefs.stream_audio }
     }
     // Starts our Go Live of `source` with the current quality prefs.
     fn go_live(&mut self, source: voice::ShareSource, cx: &mut Context<Self>) -> bool {

@@ -310,16 +310,6 @@ impl Waffle {
         entries.push(Entry::Separator);
         entries.push(label("Frame Rate"));
         entries.extend(RATES.iter().map(|&value| item(format!("{value} FPS"), move |this, _, cx| this.set_stream_quality(None, Some(value), cx)).radio_button(fps == value).entry()));
-        entries.push(Entry::Separator);
-        entries.push(label("Bitrate"));
-        entries.extend(crate::voice::StreamDetail::ALL.map(|detail| {
-            item(detail.label(), move |this, _, cx| {
-                this.update_prefs(cx, |p| p.stream_detail = detail);
-                this.apply_stream_options();
-            })
-            .radio_button(self.prefs.stream_detail == detail)
-            .entry()
-        }));
         entries
     }
 

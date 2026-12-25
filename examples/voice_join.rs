@@ -121,7 +121,7 @@ fn main() -> Result<(), String> {
                         };
                         if let Some(rest) = key.strip_prefix("glo ") {
                             let mut parts = rest.split_whitespace().filter_map(|p| p.parse().ok());
-                            let options = voice::GoLiveOptions { resolution: parts.next().unwrap_or(720), fps: parts.next().unwrap_or(30), audio: true, ..Default::default() };
+                            let options = voice::GoLiveOptions { resolution: parts.next().unwrap_or(720), fps: parts.next().unwrap_or(30), audio: true };
                             let main = voice::screens().ok().and_then(|s| s.first().map(|s| s.id)).unwrap_or_default();
                             let source = voice::ShareSource::Screen(main);
                             match live {
