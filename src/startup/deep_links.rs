@@ -55,7 +55,7 @@ pub(crate) fn start(cx: &mut App) {
     let Some(mut inbox) = INBOX.lock().ok().and_then(|mut slot| slot.take()) else { return };
     #[cfg(target_os = "windows")]
     if !cfg!(debug_assertions) {
-        cx.background_spawn(async { crate::setup::claim_links() }).detach(); // lint-allow(detached-task): a few registry calls, then it ends
+        cx.background_executor().spawn(async { crate::setup::claim_links() }).detach(); // lint-allow(detached-task): a few registry calls, then it ends
     }
     cx.spawn(async move |cx| {
         while let Some(mut link) = inbox.next().await {

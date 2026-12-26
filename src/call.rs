@@ -34,9 +34,9 @@ mod header;
 use dock::*;
 pub(crate) use console::ConsoleAccount;
 pub(crate) use stream_menu::{CLEARER, SMOOTHER};
-pub(crate) use dock::VoicePopover;
+pub(crate) use dock::{DEGRADED, VoicePopover};
 #[cfg(debug_assertions)]
-pub(crate) use dock::{DEGRADED, SILENT_MIC};
+pub(crate) use dock::SILENT_MIC;
 mod warning_line;
 pub(crate) use previews::avatar_color;
 pub(crate) use layouts::StageUi;
