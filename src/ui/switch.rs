@@ -1,4 +1,4 @@
-// shadcn/ui's Switch: a wide pill with a capsule knob, honey when on (iOS-style).
+// shadcn/ui's Switch, as iOS draws it: a wide pill with a long capsule knob, the accent when on.
 use std::{sync::atomic::{AtomicBool, Ordering}, time::Duration};
 
 use gpui_kit::{
@@ -10,6 +10,11 @@ use gpui_kit::{
 use super::{DUR_POP, control, hover_fade, mix, shadow, stretch};
 use super::Icon;
 use crate::{icons::Glyph, motion, palette};
+
+// The system switch's proportions (54 by 24 with a 32 by 20 knob, 2 in from the edge), a step smaller.
+const TRACK: (f32, f32) = (50., 22.);
+const KNOB: (f32, f32) = (30., 18.);
+const INSET: f32 = 2.;
 
 // Settings › Accessibility's switch indicators, read while laying out.
 static SWITCH_ICONS: AtomicBool = AtomicBool::new(false);
@@ -91,18 +96,19 @@ pub(super) fn track<E: Styled + ParentElement>(base: E, id: &ElementId, on: bool
     let swell = transition(control::part(id, "swell"), if pressed { 1. } else { 0. }, spring(), window, cx);
     let fill = transition(control::part(id, "fill"), if on { 1. } else { 0. }, Transition::new(DUR_POP).easing(motion::ease_out()), window, cx);
     let glass = hover_fade(control::part(id, "glass"), pressed, window, cx);
-    let knob = stretch(div().absolute().top(px(2.)).left(px(2.)).w(px(22.)).h(px(20.)).translate_x(px(14. * travel)), 1. + 0.18 * swell, 1. + 0.25 * swell)
+    let knob = stretch(div().absolute().top(px(INSET)).left(px(INSET)).w(px(KNOB.0)).h(px(KNOB.1)).translate_x(px((TRACK.0 - KNOB.0 - 2. * INSET) * travel)), 1. + 0.25 * swell, 1. + 0.4 * swell)
         .rounded_full()
         .bg(mix(gpui_kit::white(), gpui_kit::white().opacity(0.42), glass))
         .shadow(knob_glass(glass))
         .when(SWITCH_ICONS.load(Ordering::Relaxed), |k| k.flex().items_center().justify_center().child(switch_indicator(fill > 0.5)));
-    base.w(px(40.)).h(px(24.)).flex_none().relative().rounded_full().bg(mix(palette::track(cx), palette::accent(), fill.clamp(0., 1.))).child(knob)
+    // Off is a wash, so it stands out from whatever it's on, a hovered row too.
+    base.w(px(TRACK.0)).h(px(TRACK.1)).flex_none().relative().rounded_full().bg(mix(palette::line_strong(cx), palette::accent_mark(), fill.clamp(0., 1.))).child(knob)
 }
 
 // "Show on/off indicators": a tick or a cross in the knob, which is white in both themes.
 fn switch_indicator(on: bool) -> Icon {
     let (glyph, alpha) = if on { (Glyph::Checkmark, 1.) } else { (Glyph::X, 0.6) };
-    Icon::new(glyph).size(px(12.)).text_color(palette::on_accent().opacity(alpha))
+    Icon::new(glyph).size(px(12.)).text_color(palette::on_accent_mark().opacity(alpha))
 }
 
 // The knob's shadows, from resting (`t` 0) to pressed glass (`t` 1): a lit inner rim and a deeper drop.
@@ -114,12 +120,12 @@ fn knob_glass(t: f32) -> Vec<BoxShadow> {
     vec![
         shadow(white.opacity(0.7 * t), 0., 0., 0., t, true),
         shadow(white.opacity(0.9 * t), 0., t, t, 0., true),
-        shadow(black.opacity(0.22 + 0.03 * t), 0., 2. + 2. * t, 6. + 6. * t, 0., false),
+        shadow(black.opacity(0.12 + 0.13 * t), 0., 1. + 3. * t, 3. + 9. * t, 0., false),
     ]
 }
 
 fn knob_shadow() -> Vec<BoxShadow> {
     let black = gpui_kit::black();
-    vec![shadow(black.opacity(0.22), 0., 2., 6., 0., false), shadow(black.opacity(0.06), 0., 0., 0., 0.5, false)]
+    vec![shadow(black.opacity(0.12), 0., 1., 3., 0., false)]
 }
 

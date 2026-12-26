@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 use gpui_kit::{
     App, Hsla, Window,
@@ -6,26 +6,23 @@ use gpui_kit::{
     rgb,
 };
 
-// Waffle's colours, ported from the design system (design/tokens.css, Graphite neutrals). The OKLCH
-// tokens there are converted to sRGB here; keep the two in step.
+use crate::coat::Coat;
+
+mod tokens;
+use tokens::{Tokens, look};
+
+// Waffle's colours. The coat the user wears (`crate::coat`) gives each mode its surfaces, inks and accent; the rest
+// of a mode's roles are derived from those in `dye`. design/tokens.css mirrors the default coat; keep the two in step.
 //
-// Honey is the one accent: primary actions, current selection and focus. It is light, so what sits on
-// it is dark (ON_ACCENT, 7.8:1), never white. What asks for you (counts, LIVE, Do Not Disturb) is a true
-// red, oklch(0.58 0.21 25), and danger is crimson, so Delete never looks like the primary action.
-// GAP: idle and warning are a yellow close to honey; elevated-mode banners can read as the accent.
-const ACCENT: u32 = 0xEFA831;
-const ACCENT_HOVER: u32 = 0xE29A1D;
-const ACCENT_PRESS: u32 = 0xD68D0A;
-const ON_ACCENT: u32 = 0x2A1C00;
-// The mark's honey. On light surfaces it deepens (LOGO_ON_LIGHT, 3.2:1) so the mark still holds.
-const LOGO: u32 = 0xEFA831;
-const LOGO_ON_LIGHT: u32 = 0xBF7D06;
+// The accent comes in two: `accent` is a fill with words on it (`on_accent`), light in most coats, and `accent_mark`
+// is the accent drawn on its own (a switch, a ring, a tab's line), dark enough to read on a light page. What asks for
+// you (counts, LIVE, Do Not Disturb) is a true red, and danger is crimson, so Delete never looks like the primary
+// action.
 const DANGER: u32 = 0xC21F3A;
 const DANGER_HOVER: u32 = 0xA8172F;
 const SUCCESS: u32 = 0x00753E;
 const SUCCESS_HOVER: u32 = 0x00662F;
-const ALERT: u32 = 0xDB2B33;
-const DND: u32 = ALERT;
+const DND: u32 = 0xDB2B33;
 const OFFLINE: u32 = 0x83868C;
 // Discord's presence marks (its GREEN_NEW_38, YELLOW_NEW_30, RED_NEW_46, NEUTRAL_34, Twitch purple).
 const PRESENCE_ONLINE: u32 = 0x45A366;
@@ -33,151 +30,48 @@ const PRESENCE_IDLE: u32 = 0xFFC04E;
 const PRESENCE_DND: u32 = 0xDA3E44;
 const PRESENCE_OFFLINE: u32 = 0x84858D;
 const PRESENCE_STREAMING: u32 = 0x9147FF;
-// Graphite's cast, for the few neutrals computed from OKLCH rather than listed below.
+// The cast of the few neutrals no coat colours.
 const NEUTRAL_HUE: f32 = 260.;
 const NEUTRAL_CHROMA: f32 = 0.004;
 
-// One theme's colours by role.
-struct Tokens {
-    // Surfaces, deepest to highest: server rail, sidebar, page, raised (inputs, cards), overlay (menus).
-    rail: u32,
-    sidebar: u32,
-    page: u32,
-    raised: u32,
-    group: u32,
-    overlay: u32,
-    strong: u32,
-    text: u32,
-    muted: u32,
-    faint: u32,
-    accent_ink: u32,
-    danger_ink: u32,
-    online: u32,
-    online_ink: u32,
-    streaming_ink: u32,
-    idle: u32,
-    info_ink: u32,
-    warning_ink: u32,
-    // Web links in messages: a soft blue, apart from the honey accent that marks actions and selection.
-    link: u32,
-    // The unfilled part of sliders, progress and switches; opaque so overlapping pieces never double up.
-    track: u32,
-    // Translucent fills over any surface: white in the dark theme, ink in the light one.
-    ink_wash: u32,
-    hover: f32,
-    press: f32,
-    selected: f32,
-    line: f32,
-    line_strong: f32,
-    // The accent tint, a touch deeper on light so it still reads on white.
-    accent_soft: (u32, f32),
-    shade: u32,
-    shimmer: (u32, f32),
-    seg_track: (u32, f32),
-    seg_thumb: (u32, f32),
-}
-
-const DARK: Tokens = Tokens {
-    rail: 0x0A0B0D,
-    sidebar: 0x111213,
-    page: 0x17181A,
-    raised: 0x202224,
-    group: 0x25272A,
-    overlay: 0x26282A,
-    strong: 0xF3F5F8,
-    text: 0xD4D8DD,
-    muted: 0xA0A5AC,
-    faint: 0x8B8F97,
-    accent_ink: 0xF6B84D,
-    danger_ink: 0xFF7A8C,
-    online: 0x3EC87D,
-    online_ink: 0x59D38C,
-    streaming_ink: 0xA98BFF,
-    idle: 0xF2B036,
-    info_ink: 0x65B4E9,
-    warning_ink: 0xF3B94C,
-    link: 0x6AABF1,
-    track: 0x33353A,
-    ink_wash: 0xFFFFFF,
-    hover: 0.05,
-    press: 0.09,
-    selected: 0.08,
-    line: 0.08,
-    line_strong: 0.14,
-    accent_soft: (0xEFA831, 0.16),
-    shade: 0x000000,
-    shimmer: (0xFFFFFF, 0.06),
-    seg_track: (0x000000, 0.3),
-    seg_thumb: (0xFFFFFF, 0.15),
-};
-
-const LIGHT: Tokens = Tokens {
-    rail: 0xDEE0E3,
-    sidebar: 0xECEEF0,
-    page: 0xF8F9FB,
-    raised: 0xFDFDFE,
-    // Darker than the page, not lighter: a borderless group one step lighter than F8F9FB can't be seen.
-    group: 0xF0F1F3,
-    overlay: 0xFEFEFF,
-    strong: 0x14161A,
-    text: 0x2B2E32,
-    muted: 0x55585E,
-    faint: 0x5D6166,
-    accent_ink: 0x8A5601,
-    danger_ink: 0xB0182F,
-    online: 0x00A159,
-    online_ink: 0x00723B,
-    streaming_ink: 0x7C3AED,
-    idle: 0xDA950B,
-    info_ink: 0x0068A7,
-    warning_ink: 0x975800,
-    link: 0x1F6BBF,
-    track: 0xD1D4DA,
-    ink_wash: 0x2B2E32,
-    hover: 0.06,
-    press: 0.1,
-    selected: 0.09,
-    line: 0.1,
-    line_strong: 0.18,
-    accent_soft: (0xEFA831, 0.14),
-    shade: 0x2B2E32,
-    shimmer: (0xFFFFFF, 0.6),
-    seg_track: (0x2B2E32, 0.1),
-    seg_thumb: (0xFFFFFF, 1.),
-};
-
-// High contrast (Discord's "bold colors and sharp contrast"): secondary text steps up a rung (muted takes
-// the text colour, faint takes muted), hairlines take the strong line, and fills and strong lines deepen.
-const HIGH_CONTRAST_FILL: f32 = 1.75;
-const DARK_HC: Tokens = high_contrast(DARK);
-const LIGHT_HC: Tokens = high_contrast(LIGHT);
-
-const fn high_contrast(t: Tokens) -> Tokens {
-    Tokens {
-        muted: t.text,
-        faint: t.muted,
-        hover: t.hover * HIGH_CONTRAST_FILL,
-        press: t.press * HIGH_CONTRAST_FILL,
-        selected: t.selected * HIGH_CONTRAST_FILL,
-        line: t.line_strong,
-        line_strong: t.line_strong * 1.5,
-        ..t
-    }
-}
-
 fn tokens(cx: &App) -> &'static Tokens {
-    match (cx.theme().is_dark(), HIGH_CONTRAST.load(Ordering::Relaxed)) {
-        (true, false) => &DARK,
-        (false, false) => &LIGHT,
-        (true, true) => &DARK_HC,
-        (false, true) => &LIGHT_HC,
-    }
+    look(coat(), cx.theme().is_dark(), HIGH_CONTRAST.load(Ordering::Relaxed))
+}
+
+// The tokens on screen, for colours asked for without an App: `apply` keeps the mode.
+fn now() -> &'static Tokens {
+    look(coat(), DARK.load(Ordering::Relaxed), HIGH_CONTRAST.load(Ordering::Relaxed))
+}
+
+// The coat's dark tokens, for what stays dark in both themes (a call, a picture).
+fn night_tokens() -> &'static Tokens {
+    look(coat(), true, false)
+}
+
+fn day_tokens() -> &'static Tokens {
+    look(coat(), false, false)
+}
+
+// The coat being worn.
+pub fn coat() -> Coat {
+    WORN.load()
 }
 
 // Settings › Accessibility's look, read by every colour built here (atomics: `hex` runs without an App).
 static SATURATION: AtomicU32 = AtomicU32::new(1f32.to_bits());
 static DESATURATE_USER_COLORS: AtomicBool = AtomicBool::new(false);
 static HIGH_CONTRAST: AtomicBool = AtomicBool::new(false);
+static DARK: AtomicBool = AtomicBool::new(true);
+static WORN: Worn = Worn(AtomicU8::new(Coat::Ball as u8));
+
+struct Worn(AtomicU8);
+
+impl Worn {
+    fn load(&self) -> Coat {
+        let worn = self.0.load(Ordering::Relaxed);
+        Coat::ALL.into_iter().find(|coat| *coat as u8 == worn).unwrap_or_default()
+    }
+}
 
 // Stores the prefs' look; true when it changed, so the caller re-applies the theme (`apply`).
 pub fn set_look(prefs: &crate::settings::Prefs) -> bool {
@@ -186,8 +80,18 @@ pub fn set_look(prefs: &crate::settings::Prefs) -> bool {
         SATURATION.swap(saturation, Ordering::Relaxed) != saturation,
         DESATURATE_USER_COLORS.swap(prefs.desaturate_user_colors, Ordering::Relaxed) != prefs.desaturate_user_colors,
         HIGH_CONTRAST.swap(prefs.high_contrast, Ordering::Relaxed) != prefs.high_contrast,
+        WORN.0.swap(worn(prefs) as u8, Ordering::Relaxed) != worn(prefs) as u8,
     ];
     changed.contains(&true)
+}
+
+// Debug builds' `WAFFLE_COAT` (demo scenes, screenshots) over the pref.
+fn worn(prefs: &crate::settings::Prefs) -> Coat {
+    #[cfg(debug_assertions)]
+    if let Some(coat) = std::env::var("WAFFLE_COAT").ok().and_then(|key| Coat::named(&key)) {
+        return coat;
+    }
+    prefs.coat
 }
 
 fn saturation() -> f32 {
@@ -249,6 +153,11 @@ pub fn media_badge() -> Hsla {
 // Windows 11's caption red, not the app's danger tone: Close should look like every other window's.
 pub fn window_close_hover() -> Hsla {
     rgb(0xC42B1C).into()
+}
+
+// macOS's close, minimise and zoom buttons, for a picture of a window.
+pub fn window_lights() -> [Hsla; 3] {
+    [0xFF5F57, 0xFEBC2E, 0x28C840].map(|light| rgb(light).into())
 }
 
 pub fn sync(window: &mut Window, cx: &mut App) {
@@ -346,6 +255,7 @@ fn highlight_theme(dark: bool) -> std::sync::Arc<gpui_kit::component::highlighte
 }
 
 pub fn apply(cx: &mut App) {
+    DARK.store(cx.theme().is_dark(), Ordering::Relaxed);
     let t = tokens(cx);
     // `update`, not `global_mut`: gpui-component's own widgets paint from `theme.tokens`, which only
     // `update` reconciles with the colours set here.
@@ -375,10 +285,10 @@ pub fn apply(cx: &mut App) {
         theme.list_hover = hex(t.ink_wash).opacity(t.hover);
         theme.primary = accent();
         theme.primary_hover = accent_hover();
-        theme.primary_active = hex(ACCENT_PRESS);
+        theme.primary_active = accent_press();
         theme.primary_foreground = on_accent();
-        theme.ring = hex(t.accent_ink);
-        theme.selection = accent().opacity(0.3);
+        theme.ring = accent_mark();
+        theme.selection = accent().opacity(if theme.is_dark() { 0.3 } else { 0.45 });
         theme.link = hex(t.link);
         theme.link_hover = theme.link;
         theme.danger = danger();
@@ -397,35 +307,53 @@ pub fn apply(cx: &mut App) {
     crate::ui::ScrollArea::install_look(cx);
 }
 
+// The accent as a fill, with `on_accent` on it.
 pub fn accent() -> Hsla {
-    hex(ACCENT)
+    hex(now().accent)
 }
 
+// The accent with nothing on it, over a surface: a switch, a slider, a ring, a tab's line.
+pub fn accent_mark() -> Hsla {
+    hex(now().accent_mark)
+}
+
+// A tick or a knob on `accent_mark`.
+pub fn on_accent_mark() -> Hsla {
+    hex(now().on_accent_mark)
+}
+
+// The dog on what stays dark in both themes: a call, a picture.
 pub fn logo() -> Hsla {
-    hex(LOGO)
+    hex(night_tokens().dog)
 }
 
-// The mark on the current theme's surfaces: honey on dark, a deeper honey on light.
+// The dog on the current theme's surfaces.
 pub fn logo_ink(cx: &App) -> Hsla {
-    if cx.theme().mode.is_dark() { logo() } else { logo_on_light() }
+    hex(tokens(cx).dog)
 }
 
-// The mark on a surface that's light whatever the theme (the sign-in QR card).
+// The dog on a surface that's light whatever the theme (the sign-in QR card).
 pub fn logo_on_light() -> Hsla {
-    hex(LOGO_ON_LIGHT)
+    hex(day_tokens().dog)
+}
+
+// The app icon's ground and the dog on it, the same in both themes.
+pub fn icon_inks() -> (Hsla, Hsla) {
+    let dyed = coat().dyed();
+    (hex(dyed.tile), hex(dyed.light.dog))
 }
 
 // Text and icons on an accent fill.
 pub fn on_accent() -> Hsla {
-    hex(ON_ACCENT)
+    hex(now().on_accent)
 }
 
 pub fn accent_hover() -> Hsla {
-    hex(ACCENT_HOVER)
+    hex(now().accent_hover)
 }
 
 pub fn accent_press() -> Hsla {
-    hex(ACCENT_PRESS)
+    hex(now().accent_press)
 }
 
 // The accent as a tint: mention rows, your own reactions, selected chips, the focus ring.
@@ -466,7 +394,12 @@ pub fn scrim(cx: &App) -> Hsla {
 
 // The chat wallpaper's ink: a faint step off the page, just enough to read as texture behind text.
 pub fn wallpaper_ink(cx: &App) -> Hsla {
-    if cx.theme().is_dark() { oklch(1., 0., 0.).opacity(0.035) } else { oklch(0.3, NEUTRAL_CHROMA, NEUTRAL_HUE).opacity(0.05) }
+    if cx.theme().is_dark() { strong(cx).opacity(0.028) } else { strong(cx).opacity(0.035) }
+}
+
+// The same pattern on a picker's swatch, where it has to be told from its neighbours at a glance.
+pub fn wallpaper_swatch_ink(cx: &App) -> Hsla {
+    if cx.theme().is_dark() { strong(cx).opacity(0.14) } else { strong(cx).opacity(0.16) }
 }
 
 // The skeleton's sweep.
@@ -481,6 +414,11 @@ pub fn shimmer(cx: &App) -> Hsla {
 pub mod winter {
     use super::{Hsla, hex};
 
+    // Candlelight, whatever coat the app wears.
+    pub fn gold() -> Hsla {
+        hex(0xEFA831)
+    }
+
     pub fn bulbs() -> [Hsla; 4] {
         [hex(0xE5243B), hex(0xFFC75A), hex(0x2FA35F), hex(0xFFE9BF)]
     }
@@ -490,9 +428,9 @@ pub mod winter {
         hex(0x1F4D35)
     }
 
-    // Honey's deeper tone, the mark's on light.
+    // Candlelight's deeper tone.
     pub fn amber() -> Hsla {
-        hex(super::LOGO_ON_LIGHT)
+        hex(0xBF7D06)
     }
 
     pub fn ember() -> Hsla {
@@ -506,53 +444,58 @@ pub mod winter {
 }
 
 pub mod stage {
-    use super::{DARK, DND, Hsla, LIGHT, hex};
+    use super::{DND, Hsla, day_tokens, hex, night_tokens};
 
     // The stage is black, as video players are: a picture's letterbox bars and the stage around it are one.
     pub fn bg() -> Hsla {
-        hex(DARK.shade)
+        hex(night_tokens().shade)
     }
 
     pub fn overlay() -> Hsla {
-        hex(DARK.overlay)
+        hex(night_tokens().overlay)
     }
 
     pub fn ended() -> Hsla {
-        hex(DARK.sidebar)
+        hex(night_tokens().sidebar)
     }
 
     // The control bar's groups: opaque, a step up from the stage, so they hold over any picture.
     pub fn dock() -> Hsla {
-        hex(DARK.page)
+        hex(night_tokens().page)
+    }
+
+    // The accent as text, a mark or an edge on the stage.
+    pub fn accent() -> Hsla {
+        hex(night_tokens().accent_mark)
     }
 
     pub fn strong() -> Hsla {
-        hex(DARK.strong)
+        hex(night_tokens().strong)
     }
 
     pub fn text() -> Hsla {
-        hex(DARK.text)
+        hex(night_tokens().text)
     }
 
     pub fn muted() -> Hsla {
-        hex(DARK.muted)
+        hex(night_tokens().muted)
     }
 
     pub fn faint() -> Hsla {
-        hex(DARK.faint)
+        hex(night_tokens().faint)
     }
 
     pub fn online() -> Hsla {
-        hex(DARK.online)
+        hex(night_tokens().online)
     }
 
     pub fn idle() -> Hsla {
-        hex(DARK.idle)
+        hex(night_tokens().idle)
     }
 
     // Translucent white: hover .05, press .09, selected .08, line .08, strong line .14.
     pub fn wash(alpha: f32) -> Hsla {
-        hex(DARK.ink_wash).opacity(alpha)
+        hex(night_tokens().ink_wash).opacity(alpha)
     }
 
     // Off states (muted, camera off) are soft coral, apart from the red that leaves.
@@ -571,16 +514,16 @@ pub mod stage {
     }
 
     pub fn muted_ink() -> Hsla {
-        hex(DARK.danger_ink)
+        hex(night_tokens().danger_ink)
     }
 
     // On states (camera on) are a light fill with dark ink.
     pub fn on(hover: bool) -> Hsla {
-        hex(if hover { DARK.text } else { DARK.strong })
+        hex(if hover { night_tokens().text } else { night_tokens().strong })
     }
 
     pub fn on_ink() -> Hsla {
-        hex(LIGHT.strong)
+        hex(day_tokens().strong)
     }
 }
 
@@ -613,7 +556,7 @@ pub fn success_hover() -> Hsla {
 
 // Counts, unread marks and LIVE: what asks for you.
 pub fn alert() -> Hsla {
-    hex(ALERT)
+    hex(now().alert)
 }
 
 // The surface ramp, deepest first.
@@ -734,7 +677,7 @@ pub fn boost_ink(cx: &App) -> Hsla {
 
 // Green on a tooltip, whose surface is the other theme's (`ui::tip` inverts the page).
 pub fn positive_ink_inverted(cx: &App) -> Hsla {
-    hex(if cx.theme().is_dark() { LIGHT.online_ink } else { DARK.online_ink })
+    hex(if cx.theme().is_dark() { day_tokens().online_ink } else { night_tokens().online_ink })
 }
 
 pub fn danger_ink(cx: &App) -> Hsla {
@@ -777,8 +720,8 @@ pub fn presence(mark: crate::discord::Mark) -> Hsla {
 pub fn status(status: crate::discord::Status) -> Hsla {
     use crate::discord::Status;
     hex(match status {
-        Status::Online => DARK.online,
-        Status::Idle => DARK.idle,
+        Status::Online => night_tokens().online,
+        Status::Idle => night_tokens().idle,
         Status::Dnd => DND,
         Status::Offline => OFFLINE,
     })
@@ -829,7 +772,7 @@ fn from_oklch(l: f32, c: f32, h: f32) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{tokens::WARDROBE, *};
 
     fn luminance(value: u32) -> f32 {
         let channel = |shift: u32| {
@@ -844,6 +787,10 @@ mod tests {
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
 
+    fn every_look() -> impl Iterator<Item = &'static Tokens> {
+        WARDROBE.iter().flat_map(|w| [&w.dark, &w.light, &w.dark_hc, &w.light_hc])
+    }
+
     // `top` at `alpha` composited over `bottom`.
     fn over(top: u32, alpha: f32, bottom: u32) -> u32 {
         [16, 8, 0].iter().fold(0, |acc, shift| {
@@ -854,7 +801,7 @@ mod tests {
 
     #[test]
     fn text_meets_aa_on_every_surface() {
-        for t in [&DARK, &LIGHT, &DARK_HC, &LIGHT_HC] {
+        for t in every_look() {
             let selected_row = over(t.ink_wash, t.selected, t.sidebar);
             let surfaces = [t.rail, t.sidebar, t.page, t.raised, t.group, t.overlay, selected_row];
             for ink in [t.text, t.strong, t.muted, t.faint] {
@@ -870,13 +817,27 @@ mod tests {
                 }
             }
         }
-        for fill in [ALERT, DANGER, SUCCESS] {
+        for fill in [DANGER, SUCCESS, DND].into_iter().chain(every_look().map(|t| t.alert)) {
             assert!(contrast(0xFFFFFF, fill) >= 4.5, "white on {fill:06X}");
         }
-        for fill in [ACCENT, ACCENT_HOVER, ACCENT_PRESS] {
-            assert!(contrast(ON_ACCENT, fill) >= 4.5, "{ON_ACCENT:06X} on {fill:06X}");
+    }
+
+    #[test]
+    fn the_accent_reads_in_every_coat() {
+        for t in every_look() {
+            for fill in [t.accent, t.accent_hover, t.accent_press] {
+                assert!(contrast(t.on_accent, fill) >= 4.5, "{:06X} on {fill:06X}", t.on_accent);
+            }
+            for surface in [t.sidebar, t.page, t.raised, t.group] {
+                assert!(contrast(t.accent_mark, surface) >= 3., "the mark {:06X} on {surface:06X}", t.accent_mark);
+                assert!(contrast(t.dog, surface) >= 4.5, "the dog {:06X} on {surface:06X}", t.dog);
+            }
+            assert!(contrast(t.on_accent_mark, t.accent_mark) >= 3., "a tick on {:06X}", t.accent_mark);
+            for surface in [t.sidebar, t.page] {
+                let tint = over(t.accent_soft.0, t.accent_soft.1, surface);
+                assert!(contrast(t.accent_ink, tint) >= 4.5, "{:06X} on the tint {tint:06X}", t.accent_ink);
+            }
         }
-        assert!(contrast(LOGO_ON_LIGHT, LIGHT.page) >= 3., "the mark on a light page");
     }
 
     // A surface set apart by tone alone (no hairline, no shadow) must read apart from what it sits on, or it
@@ -885,7 +846,7 @@ mod tests {
     #[test]
     fn surfaces_set_apart_by_tone_read_apart() {
         const APART: f32 = 1.05;
-        for t in [&DARK, &LIGHT, &DARK_HC, &LIGHT_HC] {
+        for t in every_look() {
             let nested = [("group on page", t.group, t.page), ("group on raised", t.group, t.raised), ("page on sidebar", t.page, t.sidebar)];
             for (name, top, under) in nested {
                 let ratio = contrast(top, under);
@@ -894,14 +855,16 @@ mod tests {
         }
     }
 
-    // Graphite is the only neutral: a near-grey with a warm cast (the old ink-and-bone or plum ramps)
-    // anywhere in src/ fails here. The waffle's stick colours are the mark's own material, so they stay.
+    // Neutrals come from the coat being worn: a near-grey with a warm cast (the old ink-and-bone or plum ramps)
+    // anywhere else in src/ fails here. Belly rub and Raincoat are warm on purpose, so coat.rs is left out.
     #[test]
     fn no_warm_neutrals_in_src() {
-        const MARK_STICKS: [u32; 3] = [0x8C7A6A, 0xC9A27A, 0xC79A6B];
         let mut warm = Vec::new();
         for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
             let path = entry.unwrap().path();
+            if path.ends_with("coat.rs") {
+                continue;
+            }
             let Ok(source) = std::fs::read_to_string(&path) else { continue };
             for (i, line) in source.lines().enumerate() {
                 for hex in line.split("0x").skip(1).filter_map(|rest| rest.get(..6)) {
@@ -909,7 +872,7 @@ mod tests {
                     let (_, chroma, hue) = to_oklch(value);
                     let hue = hue.to_degrees().rem_euclid(360.);
                     let is_warm = (0.005..=0.045).contains(&chroma) && !(110. ..290.).contains(&hue);
-                    if is_warm && !MARK_STICKS.contains(&value) {
+                    if is_warm {
                         warm.push(format!("{}:{}: 0x{hex}", path.display(), i + 1));
                     }
                 }
@@ -920,7 +883,7 @@ mod tests {
 
     #[test]
     fn code_colours_meet_aa_where_code_sits() {
-        for (t, colours) in [(&DARK, &SYNTAX_DARK), (&LIGHT, &SYNTAX_LIGHT)] {
+        for (t, colours) in WARDROBE.iter().flat_map(|w| [(&w.dark, &SYNTAX_DARK), (&w.light, &SYNTAX_LIGHT)]) {
             for (name, ink) in colours {
                 for surface in [t.raised, t.page] {
                     let ratio = contrast(*ink, surface);
@@ -949,17 +912,17 @@ mod tests {
 
     #[test]
     fn desaturating_keeps_hue_and_lightness() {
-        let honey: Hsla = rgb(ACCENT).into();
-        let grey = desaturate(honey, 0.);
-        assert_eq!((grey.h, grey.l, grey.s), (honey.h, honey.l, 0.));
-        let soft = desaturate(honey, 0.3);
-        assert!((soft.s - honey.s * 0.3).abs() < 1e-6 && soft.h == honey.h && soft.l == honey.l);
-        assert_eq!(desaturate(honey, 1.), honey);
+        let gold: Hsla = rgb(0xEFA831).into();
+        let grey = desaturate(gold, 0.);
+        assert_eq!((grey.h, grey.l, grey.s), (gold.h, gold.l, 0.));
+        let soft = desaturate(gold, 0.3);
+        assert!((soft.s - gold.s * 0.3).abs() < 1e-6 && soft.h == gold.h && soft.l == gold.l);
+        assert_eq!(desaturate(gold, 1.), gold);
     }
 
     #[test]
     fn high_contrast_steps_secondary_text_up() {
-        for (t, hc) in [(&DARK, &DARK_HC), (&LIGHT, &LIGHT_HC)] {
+        for (t, hc) in WARDROBE.iter().flat_map(|w| [(&w.dark, &w.dark_hc), (&w.light, &w.light_hc)]) {
             assert!(contrast(hc.muted, t.sidebar) > contrast(t.muted, t.sidebar));
             assert!(contrast(hc.faint, t.sidebar) > contrast(t.faint, t.sidebar));
             assert!(hc.line == t.line_strong && hc.selected > t.selected);
@@ -974,10 +937,10 @@ mod tests {
                 let l = if dark { l.clamp(0.72, 0.92) } else { l.clamp(0.30, 0.45) };
                 from_oklch(l, c.min(0.16), h)
             };
-            for surface in [DARK.page, DARK.sidebar] {
+            for surface in WARDROBE.iter().flat_map(|w| [w.dark.page, w.dark.sidebar]) {
                 assert!(contrast(ink(true), surface) >= 4.5, "role {role:06X} on dark {surface:06X}");
             }
-            for surface in [LIGHT.page, LIGHT.sidebar] {
+            for surface in WARDROBE.iter().flat_map(|w| [w.light.page, w.light.sidebar]) {
                 assert!(contrast(ink(false), surface) >= 4.5, "role {role:06X} on light {surface:06X}");
             }
         }

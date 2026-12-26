@@ -91,7 +91,7 @@ const FORWARD_WIDTH: f32 = 520.;
 
 impl Waffle {
     pub fn render_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The header and side panel sit on the chrome (the sidebar's fill, or the window's glass); the feed is a frame on it.
+        // The header and side panel sit on the chrome (the sidebar's fill, or the window's backdrop); the feed is a frame on it.
         let (main, page) = (ui::col().min_h_0().relative().flex_1().h_full().bg(crate::material::sidebar_fill(cx)), palette::surface(Level::Page, cx));
         let Some(channel) = self.channel.clone() else {
             return main.bg(page).child(empty_state("idle", Mood::Idle, "No channel open", "Pick a server on the left, then a channel to start reading.", cx)).child(crate::layout::title_drag_band());
@@ -118,7 +118,7 @@ impl Waffle {
         let gate = self.composer_gate(&channel, window, cx);
         let composer = match gate.or_else(|| self.follow_blocker(&channel, cx)) {
             Some(blocker) => blocker,
-            None => self.render_composer(window, cx).into_any_element(),
+            None => self.render_composer(cx).into_any_element(),
         };
         // The feed and composer are the frame on the chrome (ui::SidebarInset), down to the window's foot.
         let chat = ui::SidebarInset::new(cx)
@@ -336,14 +336,9 @@ impl Waffle {
         if !self.unread(channel_id) {
             return None;
         }
-        let feed = self.feeds.get(channel_id)?;
-        // What you sent yourself is never news to you.
-        let me = self.my_id();
-        let fresh: Vec<&Message> = feed.messages.iter().filter(|m| crate::order(&m.id) > read && m.author.id != me).collect();
-        let first = fresh.first()?;
-        // Not every unread is loaded while the oldest loaded one is still unread: Discord's count then reads "N+".
-        let estimated = feed.has_more && feed.messages.first().is_some_and(|m| crate::order(&m.id) > read);
-        let label = unread_label(fresh.len(), estimated, &first.timestamp);
+        let (count, estimated, first) = fresh(self.feeds.get(channel_id)?, read, self.my_id());
+        let first = first?;
+        let label = unread_label(count, estimated, &first.timestamp);
         let tint = ui::mix(palette::surface(Level::Page, cx), palette::accent(), 0.16);
         let press = palette::accent().opacity(0.14);
         // lint-allow(custom-button): ui::Button has no scope that washes the accent over a tinted bar
@@ -396,6 +391,8 @@ impl Waffle {
         // A pointer copy: the feed is copy-on-write, so this frame shares it rather than cloning every message.
         let messages = feed.messages.clone();
         let ctx = self.row_context(&messages, Some(channel), feed.has_more, feed_width::content_width(&self.list), cx);
+        // What the dog on the unread line carries.
+        let unread = self.unread_marker.map(|read| fresh(feed, read, self.my_id())).map(|(count, estimated, _)| unread_badge(count, estimated)).unwrap_or_default();
         let folds = self.folds(&messages, cx);
         self.refold(&channel.id, &messages, &folds);
         let arrivals = self.arrivals.clone();
@@ -428,7 +425,7 @@ impl Waffle {
                     .children(loading)
                     .children(start)
                     .when(new_day, |d| d.child(day_divider(&message.timestamp, cx)))
-                    .when(first_unread, |d| d.child(unread_line(if starts_group { crate::chat::row::group_gap(&ctx) } else { 0. })))
+                    .when(first_unread, |d| d.child(unread_line(unread.clone(), if starts_group { crate::chat::row::group_gap(&ctx) } else { 0. })))
                     .child(row)
                     .into_any_element(),
             };

@@ -193,6 +193,41 @@ pub fn stop_clip(key: String) {
     request(Request::StopClip(key));
 }
 
+// A sound a picture keeps time with: when it was first heard, and how loud it should be now.
+#[derive(Default)]
+pub struct Score {
+    started: std::sync::OnceLock<Instant>,
+    muted: AtomicBool,
+    over: AtomicBool,
+}
+
+impl Score {
+    // None until the audio device has asked for its first sample.
+    pub fn started(&self) -> Option<Instant> {
+        self.started.get().copied()
+    }
+
+    pub fn mute(&self, on: bool) {
+        self.muted.store(on, Ordering::Relaxed);
+    }
+
+    // Fades it out and ends it.
+    pub fn end(&self) {
+        self.over.store(true, Ordering::Relaxed);
+    }
+}
+
+// How often a score's level is looked at, and how much of the way to a new one it goes each time.
+const SCORE_STEP: Duration = Duration::from_millis(5);
+const SCORE_FADE: f32 = 0.1;
+
+// Plays a score from `from` into it.
+pub fn play_score(bytes: &'static [u8], from: Duration, muted: bool) -> Arc<Score> {
+    let score = Arc::new(Score { muted: AtomicBool::new(muted), ..Default::default() });
+    request(Request::Score { bytes, from, score: score.clone() });
+    score
+}
+
 // How long a clip plays: from its header when it says, else by decoding it.
 pub fn clip_length(bytes: &bytes::Bytes) -> Option<Duration> {
     let source = clip_source(bytes.clone())?;
@@ -262,6 +297,7 @@ enum Request {
     // A cue sent with a stop flag loops until the flag is set; the last field is its playback speed.
     Cue(Cue, Option<Arc<AtomicBool>>, f32),
     Clip { key: String, bytes: bytes::Bytes, volume: f32 },
+    Score { bytes: &'static [u8], from: Duration, score: Arc<Score> },
     StopClips,
     StopClip(String),
 }
@@ -295,6 +331,20 @@ fn request(request: Request) {
                             old.store(true, Ordering::Relaxed);
                         }
                         sink.mixer().add(sound.amplify(volume).stoppable().periodic_access(Duration::from_millis(20), stopper(stop)));
+                    }
+                    Request::Score { bytes, from, score } => {
+                        let Some(sound) = clip_source(bytes::Bytes::from_static(bytes)) else { continue };
+                        let mut level = f32::from(!score.muted.load(Ordering::Relaxed));
+                        sink.mixer().add(sound.skip_duration(from).amplify(level).stoppable().periodic_access(SCORE_STEP, move |s| {
+                            score.started.get_or_init(Instant::now);
+                            let over = score.over.load(Ordering::Relaxed);
+                            let to = f32::from(!(over || score.muted.load(Ordering::Relaxed)));
+                            level += (to - level) * SCORE_FADE;
+                            s.inner_mut().set_factor(level);
+                            if over && level < 0.001 {
+                                s.stop();
+                            }
+                        }));
                     }
                     Request::StopClip(key) => {
                         if let Some(stop) = clips.remove(&key) {

@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 
 use crate::{
     Waffle,
-    activity_frame::{ActivityFrame, FrameEvent},
     discord::{self, ActivityInstance, OAuthRequest, ShelfApp, User},
     mascot,
     part::Column,
@@ -25,8 +24,11 @@ use crate::{
 pub(crate) const TIP_ROOM: f32 = 36.;
 
 mod bridge;
+mod frame;
 mod invite;
 mod views;
+
+use frame::{ActivityFrame, FrameEvent};
 use bridge::{Consent, PendingAsk};
 pub(crate) use invite::{ChatCards, activity_message_card};
 pub(crate) use views::{PANEL_ROW, PANEL_ROW_GAP, who_is_playing};

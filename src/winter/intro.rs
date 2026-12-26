@@ -157,6 +157,10 @@ impl Render for Intro {
 impl Waffle {
     // What greets the main window as it opens: the winter welcome once a season, and this version's notes.
     pub(crate) fn greet(&mut self, cx: &mut Context<Self>) {
+        // The setup greets again once it's over.
+        if self.first_launch.is_some() || self.first_run.is_some() {
+            return;
+        }
         self.open_whats_new(cx);
         let season = super::season(chrono::Local::now().date_naive());
         if super::active() && self.prefs.winter_intro_seen != Some(season) {
@@ -394,7 +398,7 @@ impl Scene {
 
     // Gold and snow kicked up from the reindeer's heels: sparks left along its path, floating up and back as they fade.
     fn trail(&self) -> impl Iterator<Item = Div> + '_ {
-        let colors = [palette::accent(), palette::winter::ember(), palette::winter::snow()];
+        let colors = [palette::winter::gold(), palette::winter::ember(), palette::winter::snow()];
         (0..TRAIL).filter(|_| !self.still).filter_map(move |i| {
             let born = LEAP + i as f32 / TRAIL as f32 * DASH;
             let age = self.t - born;
@@ -415,7 +419,7 @@ impl Scene {
     fn landing(&self) -> Vec<Div> {
         let (cx, cy) = self.mark_centre();
         let bloom = self.ease(LAND, 0.3) * (1. - 0.5 * self.ease(LAND + 0.3, 1.2)) * self.presence();
-        let mut out = vec![glow(palette::accent(), cx, cy, MARK * 1.2, 0.4 * bloom, 0.4)];
+        let mut out = vec![glow(palette::winter::gold(), cx, cy, MARK * 1.2, 0.4 * bloom, 0.4)];
         if self.still {
             return out;
         }
@@ -437,7 +441,7 @@ impl Scene {
                     .blend_additive(),
             );
         }
-        let colors = [palette::accent(), palette::winter::ember(), palette::winter::snow()];
+        let colors = [palette::winter::gold(), palette::winter::ember(), palette::winter::snow()];
         out.extend((0..SPARKS).filter_map(|i| {
             let x = span(self.t, LAND + 0.1 * noise(i, 1), LAND + 0.1 * noise(i, 1) + 1.);
             if x <= 0. || x >= 1. {
@@ -505,18 +509,18 @@ fn glow(color: Hsla, x: f32, y: f32, size: f32, alpha: f32, soft: f32) -> Div {
     dot(color.opacity(alpha), x, y, size, size).blur(px(size * soft)).blend_additive()
 }
 
-// The rim: bright and broken, warm light from cherry to honey with gaps between, as Alibi's reds are.
+// The rim: bright and broken, warm light from cherry to gold with gaps between, as Alibi's reds are.
 fn rim_stops() -> Vec<EdgeStop> {
-    let ([red, ..], honey, ember, amber) = (palette::winter::bulbs(), palette::accent(), palette::winter::ember(), palette::winter::amber());
+    let ([red, ..], gold, ember, amber) = (palette::winter::bulbs(), palette::winter::gold(), palette::winter::ember(), palette::winter::amber());
     let stop = |color, strength, at| EdgeStop { color, strength, at };
-    vec![stop(honey, 1., 0.), stop(ember, 0.8, 0.12), stop(ember, 0., 0.24), stop(red, 0.9, 0.42), stop(amber, 0.6, 0.58), stop(amber, 0., 0.7), stop(ember, 0.85, 0.86), stop(honey, 1., 1.)]
+    vec![stop(gold, 1., 0.), stop(ember, 0.8, 0.12), stop(ember, 0., 0.24), stop(red, 0.9, 0.42), stop(amber, 0.6, 0.58), stop(amber, 0., 0.7), stop(ember, 0.85, 0.86), stop(gold, 1., 1.)]
 }
 
 // The pools: fewer, wider.
 fn pool_stops() -> Vec<EdgeStop> {
-    let ([red, ..], honey, amber) = (palette::winter::bulbs(), palette::accent(), palette::winter::amber());
+    let ([red, ..], gold, amber) = (palette::winter::bulbs(), palette::winter::gold(), palette::winter::amber());
     let stop = |color, strength, at| EdgeStop { color, strength, at };
-    vec![stop(red, 0.9, 0.), stop(red, 0., 0.2), stop(honey, 1., 0.38), stop(honey, 0., 0.56), stop(amber, 0.8, 0.74), stop(red, 0.9, 1.)]
+    vec![stop(red, 0.9, 0.), stop(red, 0., 0.2), stop(gold, 1., 0.38), stop(gold, 0., 0.56), stop(amber, 0.8, 0.74), stop(red, 0.9, 1.)]
 }
 
 // A hard-edged oval `w` by `h` centred on (x, y): a flake, a bulb's glass, its cap.

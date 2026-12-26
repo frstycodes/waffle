@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Waffle, a light Discord client for Mac and Windows</title>
+<meta name="description" content="Waffle is a native Discord client for Mac and Windows, written in Rust. No browser inside, and a fraction of the memory.">
+<meta name="theme-color" content="#93D0EA">
+<meta property="og:title" content="Waffle. Long dog, light app.">
+<meta property="og:description" content="A native Discord client for Mac and Windows, with no browser inside.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://trywaffle.dev/">
+<meta property="og:image" content="https://trywaffle.dev/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A small dachshund sits on a flowery hill by a chalet, under snowy peaks and a tennis ball sun. Long dog. Light app.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.png" type="image/png" sizes="64x64">
+<link rel="apple-touch-icon" href="touch.png">
+<link rel="preload" href="fonts/Figtree-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<!-- TODO before launch: serve Bagel Fat One (OFL) from fonts/ like Figtree. -->
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&display=swap">
+<link rel="stylesheet" href="site.css">
+<script type="module" src="js/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#memory">Skip to the page</a>
+
+<canvas class="dog" aria-hidden="true"></canvas>
+<header class="hero ball" id="top">
+  <div class="field" aria-hidden="true"></div>
+  <nav class="wrap">
+    <a class="name" href="#top" aria-label="Waffle, back to the top"></a>
+    <span></span>
+    <a class="quiet" href="https://github.com/frstycodes/waffle"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#gh"/></svg>GitHub</a>
+    <a class="btn small" href="#get">Download</a>
+  </nav>
+  <div class="wrap front-copy">
+    <h1><span>Long dog.</span> <span>Light app.</span></h1>
+    <p>Waffle is a Discord client for Mac and Windows. It’s written in Rust, with no browser inside, so it stays out of your computer’s way.</p>
+    <div class="get" data-get></div>
+  </div>
+  <div class="ledge"></div>
+</header>
+
+<main>
+<section class="fir" id="memory">
+  <div class="wrap">
+    <div class="split">
+      <h2>Count the balls.</h2>
+      <p>Each one is 10 MB of memory. Same Mac, both windows open, both apps doing nothing. Go on, bat them about.</p>
+    </div>
+    <div class="switch">
+      <div class="seg" role="radiogroup" aria-label="What both apps are doing" data-states></div>
+      <div class="run" data-run="in"></div>
+    </div>
+    <div class="court under" role="img" aria-label=""><canvas></canvas></div>
+    <div class="scores" aria-hidden="true">
+      <div class="score" data-side="discord"><span>Discord</span><b></b></div>
+      <div class="score" data-side="waffle"><span>Waffle</span><b></b></div>
+    </div>
+    <div class="run" data-run="floor"></div>
+    <div class="why">
+      <p class="call" aria-live="polite"><b></b> <span></span></p>
+      <div>
+        <h3>Where did the balls go?</h3>
+        <p>Discord’s app is a web page that brings its own copy of Chrome’s engine along. Waffle doesn’t have one. It draws every pixel itself, straight on your graphics card, with the same framework as the Zed editor.</p>
+      </div>
+    </div>
+  </div>
+  <div class="place" data-place="woods" aria-hidden="true"></div>
+</section>
+
+<section id="coats">
+  <div class="flood"></div>
+  <div class="wrap">
+    <div class="split">
+      <h2>Pick a coat.</h2>
+      <p>Eight sets of colours, each one mixed twice: once for daylight and once for the middle of the night. Your Dock icon changes to match.</p>
+    </div>
+    <div class="coats" role="radiogroup" aria-label="Colours"></div>
+    <div class="run" data-run="coat"></div>
+    <div class="win" role="img" aria-label="Waffle’s window: a server called Night Shift, five people in the Kitchen voice channel, and a chat about swimming in a lake on Saturday"></div>
+    <div class="seg time" role="radiogroup" aria-label="Time of day"><button type="button" role="radio" value="light">Day</button><button type="button" role="radio" value="dark">Night</button></div>
+    <div class="odd"><p>Five more icons for the Dock, for no reason at all.</p><div><img src="icons/blueprint-light.png" width="256" height="256" alt="Blueprint" loading="lazy"><img src="icons/pixel-light.png" width="256" height="256" alt="8-bit" loading="lazy"><img src="icons/groovy-light.png" width="256" height="256" alt="Groovy" loading="lazy"><img src="icons/neon-light.png" width="256" height="256" alt="Neon" loading="lazy"><img src="icons/balloon-light.png" width="256" height="256" alt="Balloon" loading="lazy"></div></div>
+  </div>
+  <div class="place" data-place="line" aria-hidden="true"></div>
+</section>
+
+<section class="pale" id="only">
+  <div class="wrap">
+    <article class="only">
+      <div><h2>Slept through 212 messages?</h2><p>Waffle folds the chatter and leaves what was for you: mentions, replies, the message everyone reacted to. Nothing gets summarised or made up. It’s the real messages, minus the noise.</p></div>
+      <div class="skim" role="img" aria-label="A channel with 212 unread messages folded down to three that matter">
+        <div class="fold"><b>94</b> messages from Bo, Sol and 5 others</div>
+        <div class="kept"><small>Replied to you</small><img class="face" src="pics/mira.svg" alt=""><p><b>Mira</b> Keys are under the blue pot. Don’t let the cat out.</p></div>
+        <div class="fold"><b>71</b> messages from Mira, Jun and 3 others</div>
+        <div class="kept"><small>Took off</small><img class="face" src="pics/pilar.svg" alt=""><p><b>Pilar</b> We got the house!</p><em>38</em></div>
+        <div class="fold"><b>44</b> messages from Ode and Tam</div>
+        <div class="kept"><small>Mentioned you</small><img class="face" src="pics/jun.svg" alt=""><p><b>Jun</b> <mark>@You</mark> are you driving on Saturday?</p></div>
+      </div>
+    </article>
+    <div class="run" data-run="turn"></div>
+    <article class="carry">
+      <div class="split"><h2>Too big for Discord? <span>Waffle carries it.</span></h2><p>Files over your upload limit go from your computer to theirs, encrypted all the way, with no upload site to visit first. You both need Waffle, and yours has to stay open until they have it.</p></div>
+      <div class="pair" role="img" aria-label="The dog carrying a 4.2 GB video from your computer to Wren’s">
+        <div class="pc under"><i><b>You</b></i></div><div class="pc under"><i><b>Wren</b></i></div>
+        <svg class="file" viewBox="0 0 92 112" aria-hidden="true"><path fill="#FBFDF0" stroke="#15321F" stroke-width="5" stroke-linejoin="round" d="M13 4h42l33 33v62a9 9 0 0 1-9 9H13a9 9 0 0 1-9-9V13a9 9 0 0 1 9-9z"/><path fill="#15321F" d="M55 4v24a9 9 0 0 0 9 9h24zM32 52v36a4 4 0 0 0 6.200 3.300l28-18a4 4 0 0 0 0-6.600l-28-18A4 4 0 0 0 32 52z"/></svg>
+      </div>
+    </article>
+    <article class="ate">
+      <h2>Things the dog ate.</h2>
+      <ul><li>Gift button</li><li>Shop tab</li><li>Quests</li><li>Nitro pop-ups</li></ul>
+      <p>None of these made it into Waffle. A red badge only ever means somebody wants you.</p>
+    </article>
+    <div class="run" data-run="on"></div>
+  </div>
+  <div class="place" data-place="birches" aria-hidden="true"></div>
+</section>
+
+<section class="fir" id="questions">
+  <div class="wrap ask">
+    <h2>Fair questions.</h2>
+    <div>
+      <details open><summary>Is it allowed?</summary><p>Discord’s terms don’t allow third-party clients, so using one carries some risk to your account. Waffle is a personal project. Use it knowing that.</p></details>
+      <details><summary>Does Waffle see my password?</summary><p>No. You sign in by scanning a QR code with the Discord app on your phone, so there’s no password to see.</p></details>
+      <details><summary>Mac or Windows?</summary><p>Both. Every release comes out for Apple silicon Macs, Intel Macs and Windows together, and each copy updates itself. Macs need macOS 14 or later.</p></details>
+      <details><summary>How were the numbers measured?</summary><p>By hand, on one Mac with the window open and nothing going on, read from the system’s own monitor: Discord in November 2026, Waffle in December 2026. Yours will differ with your servers and what’s on screen. A benchmark anyone can run is still to come.</p></details>
+      <details><summary>What does it cost?</summary><p>Nothing. The source is on <a href="https://github.com/frstycodes/waffle">GitHub</a>.</p></details>
+    </div>
+  </div>
+  <div class="place" data-place="night" aria-hidden="true"></div>
+</section>
+</main>
+
+<footer class="ball end" id="get">
+  <div class="wrap">
+    <h2><span>Take the</span> <span>dog home.</span></h2>
+    <div class="get" data-get></div>
+    <p class="fine" data-note>Every download has a checksum beside it on the <a href="https://github.com/frstycodes/waffle/releases/latest">release page</a>.</p>
+  </div>
+  <div class="run last" data-run="end"></div>
+  <div class="place" data-place="home" aria-hidden="true"></div>
+  <div class="ground">
+    <div class="wrap">
+      <p class="long" aria-live="off"></p>
+      <ul><li><a href="https://github.com/frstycodes/waffle">Source</a></li><li><a href="https://github.com/frstycodes/waffle/releases">Changelog</a></li><li><a href="https://github.com/frstycodes/waffle/issues/new">Report a bug</a></li></ul>
+      <p class="legal">Not made by or affiliated with Discord Inc. Discord is a trademark of Discord Inc. Apple and Windows logos belong to their owners.</p>
+    </div>
+  </div>
+</footer>
+<canvas class="ground-felt" aria-hidden="true"></canvas>
+
+<svg width="0" height="0" class="defs" aria-hidden="true">
+<symbol id="apple" viewBox="0 0 24 24"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></symbol>
+<symbol id="win" viewBox="0 0 24 24"><path d="M2 2h9.5v9.5H2zM12.5 2H22v9.5h-9.5zM2 12.5h9.5V22H2zM12.5 12.5H22V22h-9.5z"/></symbol>
+<symbol id="gh" viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></symbol>
+</svg>
+</body>
+</html>

@@ -49,7 +49,6 @@ impl Waffle {
             Some(Load::Failed(error)) => guide_failed(guild.id.clone(), error.clone(), cx).into_any_element(),
             _ => guide_skeleton(cx).into_any_element(),
         };
-        let scroll = self.join.guide.scroll.clone();
         let header = ui::row()
             .occlude()
             .h(px(crate::layout::HEADER_HEIGHT))
@@ -72,7 +71,7 @@ impl Waffle {
             .bg(crate::material::sidebar_fill(cx))
             .text_color(palette::text(cx))
             .text_size(ui::TEXT_SM)
-            .child(ui::hard_edge(move || ui::scrolled(&scroll), cx).child(header))
+            .child(ui::hard_edge().child(header))
             .children(self.voice_notice_bar(cx))
             .child(ui::SidebarInset::beside(ui::SidebarInset::new(cx).child(ui::ScrollArea::new(div().id("guide-page").pt_2().px_6().pb_8().child(column), &self.join.guide.scroll).flex_1().min_h_0()), None))
             .into_any_element()

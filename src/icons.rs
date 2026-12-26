@@ -11,18 +11,15 @@ pub use drawing::{Drawing, Posed};
 pub use glyph::Glyph;
 use glyph::SHOWN;
 
-// Waffle's own mark: a tilted waffle with honey dripping off its edge, one colour, tinted where it's drawn.
-// Written by tools/app_icons.py from design/waffle.html.
+// Waffle's logo, the long dog, one colour, tinted where it's drawn. design/rebrand/dogs.js draws it, and
+// `mascot::dog` is the same dog able to move.
 pub const MARK: &str = "brand/waffle-mark.svg";
-// The unread line's "New" sticker (design/squiggle-line.html) as two layers the app tints and stacks: the pill,
-// and the word outlined, both tilted in the art itself. 48x26; written by tools/new_sticker.py.
-pub const NEW_STICKER: &str = "shapes/new-sticker.svg";
-pub const NEW_STICKER_WORD: &str = "shapes/new-sticker-word.svg";
+// The name in Waffle's own letters, 304.5 by 89.5.
+pub const NAME: &str = "brand/waffle-name.svg";
 
-const BRAND: [(&str, &[u8]); 11] = [
+const BRAND: [(&str, &[u8]); 8] = [
     (MARK, include_bytes!("../assets/brand/waffle-mark.svg")),
-    (NEW_STICKER, include_bytes!("../assets/icons/new-sticker.svg")),
-    (NEW_STICKER_WORD, include_bytes!("../assets/icons/new-sticker-word.svg")),
+    (NAME, include_bytes!("../assets/brand/waffle-name.svg")),
     // Stand-in art for the demo's profile scene, which stays offline.
     ("demo/decoration.png", include_bytes!("../assets/demo/decoration.png")),
     ("demo/banner.png", include_bytes!("../assets/demo/banner.png")),
@@ -30,8 +27,6 @@ const BRAND: [(&str, &[u8]); 11] = [
     ("demo/frame-top.png", include_bytes!("../assets/demo/frame-top.png")),
     ("demo/frame-rail.png", include_bytes!("../assets/demo/frame-rail.png")),
     ("demo/effect.png", include_bytes!("../assets/demo/effect.png")),
-    (crate::voice_status::ART, include_bytes!("../assets/illustrations/voice-status.png")),
-    (crate::whats_new::ART, include_bytes!("../assets/illustrations/whats-new.png")),
 ];
 
 // Services' marks for profile connections, plus Discord's own, from Simple Icons 13.21.0 (CC0,
@@ -94,7 +89,10 @@ impl AssetSource for Assets {
         if let Some(i) = SHOWN.iter().position(|(p, ..)| *p == path) {
             return Ok(Some(Cow::Owned(Glyph::ALL[i].svg().into_bytes())));
         }
-        match BRAND.iter().chain(BRAND_MARKS.iter()).chain(crate::app_icon::BRAND_ICONS.iter()).chain(crate::illustration::ASSETS.iter()).chain(crate::chat::code_lang::ICONS.iter()).chain(crate::winter::ASSETS.iter()).chain(crate::wallpaper::ASSETS.iter()).find(|(p, _)| *p == path) {
+        if let Some(picture) = crate::illustration::load(path) {
+            return Ok(Some(Cow::Owned(picture)));
+        }
+        match BRAND.iter().chain(BRAND_MARKS.iter()).chain(crate::settings::first_run::PICTURES.iter()).chain(crate::app_icon::BRAND_ICONS.iter()).chain(crate::chat::code_lang::ICONS.iter()).chain(crate::winter::ASSETS.iter()).chain(crate::wallpaper::ASSETS.iter()).find(|(p, _)| *p == path) {
             Some((_, bytes)) => Ok(Some(Cow::Borrowed(bytes))),
             None => gpui_kit::assets::Assets.load(path),
         }
@@ -103,7 +101,7 @@ impl AssetSource for Assets {
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
         let mut paths = gpui_kit::assets::Assets.list(path)?;
         paths.extend(SHOWN.iter().map(|(p, ..)| *p).filter(|p| p.starts_with(path)).map(SharedString::from));
-        paths.extend(BRAND.iter().chain(BRAND_MARKS.iter()).chain(crate::app_icon::BRAND_ICONS.iter()).chain(crate::illustration::ASSETS.iter()).chain(crate::chat::code_lang::ICONS.iter()).chain(crate::winter::ASSETS.iter()).chain(crate::wallpaper::ASSETS.iter()).map(|(p, _)| *p).filter(|p| p.starts_with(path)).map(SharedString::from));
+        paths.extend(BRAND.iter().chain(BRAND_MARKS.iter()).chain(crate::settings::first_run::PICTURES.iter()).chain(crate::app_icon::BRAND_ICONS.iter()).chain(crate::chat::code_lang::ICONS.iter()).chain(crate::winter::ASSETS.iter()).chain(crate::wallpaper::ASSETS.iter()).map(|(p, _)| *p).filter(|p| p.starts_with(path)).map(SharedString::from));
         Ok(paths)
     }
 }

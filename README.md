@@ -143,6 +143,16 @@ gh secret set UPDATE_SIGNING_KEY < ~/waffle-update.key
 Keep `~/waffle-update.key` somewhere safe, such as a password manager, and never commit it. Installed apps accept no
 other key: without it they can't update themselves again.
 
+Once the release is out, the same run deploys `site/` to trywaffle.dev. It needs a Cloudflare API token (the "Edit
+Cloudflare Workers" template, limited to the account and the trywaffle.dev zone) and the account's id; each command asks for its value:
+
+```sh
+gh secret set CLOUDFLARE_API_TOKEN
+gh secret set CLOUDFLARE_ACCOUNT_ID
+```
+
+Without them the release still goes out and the website step says it was skipped.
+
 Running copies older than the tag download theirs on next launch and restart into it.
 
 ## Where things are

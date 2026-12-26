@@ -248,7 +248,7 @@ impl Waffle {
             let tip = SharedString::from(format!("Ban up to {} at a time", api::BULK_BAN_MAX));
             if too_many { ban.tooltip(move |window, cx| ui::Tooltip::new(tip.clone()).build(window, cx)) } else { ban }
         });
-        let clear = ui::Button::new("ss-bulk-clear").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Clear selection").on_click(cx.listener(|this, _, _, cx| this.clear_member_selection(cx)));
+        let clear = ui::Button::new("ss-bulk-clear").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Clear selection").on_click(cx.listener(|this, _, _, cx| this.clear_member_selection(cx)));
         let bar = ui::Popover::bar("ss-bulk", cx)
             .child(ui::line(format!("{count} selected")).flex_1().font_weight(FontWeight::SEMIBOLD).text_color(crate::palette::strong(cx)))
             .child(ui::row().items_stretch().flex_none().gap_2().children(role).children(timeout).children(kick).children(ban).child(clear));

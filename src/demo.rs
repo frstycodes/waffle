@@ -1,5 +1,5 @@
 // Worst-case fixture data for checking each screen without a Discord account (debug builds only):
-// WAFFLE_DEMO=chat | chat-solo | thread-panel | chat-compact | chat-large-text | busy | message-focus | message-focus-menu | message-focus-delete | message-menu-theirs | user-menu-voice | user-menu-voice-denied | mention | mention-tab | mention-enter | reactors | reactions-dialog | text-files | text-expanded | text-viewer | link-previews | activity | activity-all | rail-dms | rail-dms-live | gallery | viewer | viewer-video | pins | header-search | search | search-from | search-date | search-results | search-filters | search-dm | search-dm-results | profile | profile-plain | profile-popout | profile-popout-worst | profile-full | profile-full-plain | profile-full-friends | profile-full-servers | profile-full-empty | profile-full-note | profile-full-worst | profile-dm | emoji | switcher | settings | voice-settings | voice-settings-camera | voice-settings-camera-test | keybinds | keyboard-combos | appearance | appearance-scrolled | settings-accessibility | notifications | content-social | chat-settings | settings-contrast | settings-search | status | status-custom | status-durations | status-editor | stickers | stickers-chat | accounts | unread | emoji-suggest | emoji-accept | notify-bell | desktop-notification | jump | inbox | inbox-unreads | notification-settings | notification-settings-muted | inbox-mark-read | mark-unread | home | add-friend | create-channel | create-channel-private | create-channel-community | create-channel-stage | create-server | create-server-template | create-server-customize | create-server-join | create-server-limit | invite | invite-sent | invite-settings | invite-vanity | invite-paused | advanced | zoom | home-presence | folder | stream-card | call-streams | call-streams-ended | call-streams-focus | call-streams-strip | call-streams-full | voice-elsewhere | call-incoming | call-banner | call-joinable | call-dm | call-dm-camera | sidebar-resize | sidebar-voice | sidebar-voice-error | sidebar-voice-solid | sidebar-voice-fullscreen | dm-empty | group-empty | group-start | login | scanned | failed | empty | update-ready | updates | updates-downloading | updates-ready | channel-settings | channel-settings-search | channel-settings-perms | channel-settings-voice | channel-settings-voice-perms | channel-settings-invites | channel-settings-dirty | channel-settings-forum | channel-settings-member-add | load | server-settings | server-settings-engagement | server-settings-roles | server-settings-role | server-settings-role-perms | server-settings-audit | server-settings-bans | server-settings-automod | server-settings-automod-edit | server-settings-welcome | server-settings-community | server-settings-invites | server-settings-dirty | attachments | attachments-drop | forwarded | forward-dialog | poll | poll-creator | app-replies | components | components-users | components-v2 | command-picker | command-picker-search | command-options | command-options-loading | command-options-failed | command-options-empty | command-options-tab | command-options-errors | app-modal | app-modal-error | drafts | friends-empty | friends-all-empty | friends-pending-empty | friends-blocked-empty | pins-empty | search-empty | inbox-empty | inbox-unreads-empty | forum-empty | load-failed | invite | invite-plain | invite-invalid | onboarding | onboarding-question | onboarding-dropdown | onboarding-rules | onboarding-required | onboarding-plain | rules | rules-dialog | rules-error | rules-long | roles | roles-browse | roles-list | guide | guide-done | guide-channel | guide-next | call-streams-failed | call-streams-reconnecting | call-streams-issues | call-streams-hidden | call-activity | inbox-saved | games | stage | stage-audience | stage-requests | stage-invited | stage-waiting | stage-start | stage-start-dialog | stage-edit | stage-end | stage-full | requests | requests-spam | requests-empty | request-open | active-now | active-now-empty | group-dm | group-picker | group-edit | group-leave | profile-stranger | profile-editor | profile-editor-server | activity-privacy | embed-suppress | system-messages | system-messages-open | chat-media-settings | voice-messages | sidebar-voice-chat | call-previews | call-previews-unread | call-chat | soundboard | soundboard-effect | voice-status | voice-status-set | voice-status-dialog | voice-status-dialog-long | updating (the launch splash alone). | send-options | tts | blocked-messages | blocked-messages-shown | guard-slowmode | guard-slowmode-counting | guard-slowmode-queued | guard-immune | guard-no-permission | guard-timeout | guard-blocked-dm | catch-up | catch-up-quiet | catch-up-jump
+// WAFFLE_DEMO=chat | chat-solo | thread-panel | chat-compact | chat-large-text | busy | message-focus | message-focus-menu | message-focus-delete | message-menu-theirs | user-menu-voice | user-menu-voice-denied | mention | mention-tab | mention-enter | reactors | reactions-dialog | text-files | text-expanded | text-viewer | link-previews | activity | activity-all | rail-dms | rail-dms-live | gallery | viewer | viewer-video | pins | header-search | search | search-from | search-date | search-results | search-filters | search-dm | search-dm-results | profile | profile-plain | profile-popout | profile-popout-worst | profile-full | profile-full-plain | profile-full-friends | profile-full-servers | profile-full-empty | profile-full-note | profile-full-worst | profile-dm | emoji | switcher | settings | voice-settings | voice-settings-camera | voice-settings-camera-test | keybinds | keyboard-combos | appearance | appearance-scrolled | settings-accessibility | notifications | content-social | chat-settings | settings-contrast | settings-saturation | settings-search | status | status-custom | status-durations | status-editor | stickers | stickers-chat | accounts | unread | emoji-suggest | emoji-accept | notify-bell | desktop-notification | jump | inbox | inbox-unreads | notification-settings | notification-settings-muted | inbox-mark-read | mark-unread | home | add-friend | create-channel | create-channel-private | create-channel-community | create-channel-stage | create-server | create-server-template | create-server-customize | create-server-join | create-server-limit | invite | invite-sent | invite-settings | invite-vanity | invite-paused | advanced | zoom | home-presence | folder | stream-card | call-streams | call-streams-ended | call-streams-focus | call-streams-strip | call-streams-full | voice-elsewhere | call-incoming | call-banner | call-joinable | call-dm | call-dm-camera | sidebar-voice | sidebar-voice-error | sidebar-voice-fullscreen | dm-empty | group-empty | group-start | login | scanned | failed | empty | update-ready | updates | updates-downloading | updates-ready | channel-settings | channel-settings-search | channel-settings-perms | channel-settings-voice | channel-settings-voice-perms | channel-settings-invites | channel-settings-dirty | channel-settings-forum | channel-settings-member-add | load | server-settings | server-settings-engagement | server-settings-roles | server-settings-role | server-settings-role-perms | server-settings-audit | server-settings-bans | server-settings-automod | server-settings-automod-edit | server-settings-welcome | server-settings-community | server-settings-invites | server-settings-dirty | attachments | attachments-drop | forwarded | forward-dialog | poll | poll-creator | app-replies | components | components-users | components-v2 | command-picker | command-picker-search | command-options | command-options-loading | command-options-failed | command-options-empty | command-options-tab | command-options-errors | app-modal | app-modal-error | drafts | friends-empty | friends-all-empty | friends-pending-empty | friends-blocked-empty | pins-empty | search-empty | inbox-empty | inbox-unreads-empty | forum-empty | load-failed | invite | invite-plain | invite-invalid | onboarding | onboarding-question | onboarding-dropdown | onboarding-rules | onboarding-required | onboarding-plain | rules | rules-dialog | rules-error | rules-long | roles | roles-browse | roles-list | guide | guide-done | guide-channel | guide-next | call-streams-failed | call-streams-reconnecting | call-streams-issues | call-streams-hidden | call-activity | inbox-saved | games | stage | stage-audience | stage-requests | stage-invited | stage-waiting | stage-start | stage-start-dialog | stage-edit | stage-end | stage-full | requests | requests-spam | requests-empty | request-open | active-now | active-now-empty | group-dm | group-picker | group-edit | group-leave | profile-stranger | profile-editor | profile-editor-server | activity-privacy | embed-suppress | system-messages | system-messages-open | chat-media-settings | voice-messages | sidebar-voice-chat | call-previews | call-previews-unread | call-chat | soundboard | soundboard-effect | voice-status | voice-status-set | voice-status-dialog | voice-status-dialog-long | updating | launching (the launch splash alone) | website | website-narrow (what the site's screenshots show). | send-options | tts | blocked-messages | blocked-messages-shown | guard-slowmode | guard-slowmode-counting | guard-slowmode-queued | guard-immune | guard-no-permission | guard-timeout | guard-blocked-dm | catch-up | catch-up-quiet | catch-up-jump
 use gpui_kit::{
     Context, Window,
     component::input::{InlineToken, InputContent},
@@ -32,6 +32,7 @@ mod scenes_activity;
 mod scenes_profile;
 mod scenes_overlay;
 mod scenes_p2p;
+mod website;
 
 use chat_feed::*;
 use fixtures::*;
@@ -47,10 +48,23 @@ use scenes_people::*;
 use scenes_activity::*;
 use scenes_profile::*;
 
-// The launch splash mid-download, without the main window.
-pub fn updating_splash(cx: &mut gpui_kit::App) {
-    crate::splash::open("Installing 0.5.0…", cx);
+// The launch splash alone: `launching` signs in and lands after a moment, `updating` runs for as long as it's open.
+pub fn splash(landing: bool, cx: &mut gpui_kit::App) {
+    let Some(splash) = crate::boot::splash::open(if landing { "Signing in…" } else { "Installing 0.5.0…" }, cx) else { return };
+    #[cfg(feature = "shots")]
+    crate::shots::schedule(splash.into(), cx);
+    if landing {
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(SIGN_IN).await;
+            splash.update(cx, |splash, _, _| splash.land()).ok();
+        })
+        // lint-allow(detached-task): one timer, then it ends
+        .detach();
+    }
 }
+
+// How long the `launching` scene signs in for.
+const SIGN_IN: std::time::Duration = std::time::Duration::from_millis(1600);
 
 pub fn load(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Context<Waffle>) {
     // Fixture drafts stay in memory, away from the real drafts file.
@@ -61,6 +75,22 @@ pub fn load(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Cont
         "login" => return waffle.status = Status::SignedOut(Login::qr("https://discord.com/ra/demo-fingerprint-0123456789abcdef")),
         "scanned" => return waffle.status = Status::SignedOut(Login::Scanned(Box::new(me))),
         "failed" => return waffle.status = Status::SignedOut(Login::Failed("Invalid ticket".into())),
+        "login-password" | "login-refused" | "login-code" => {
+            waffle.sign_in_with_password(window, cx);
+            if let Status::SignedOut(Login::Password(form)) = &waffle.status {
+                form.clone().update(cx, |form, cx| form.demo(scene, window, cx));
+            }
+            return;
+        }
+        _ if scene.starts_with("setup-") => return website::setup_scene(waffle, scene, cx),
+        _ if scene.starts_with("first-launch") => return website::first_launch_scene(waffle, scene, cx),
+        "website" | "website-narrow" => return website::website_scene(waffle, scene == "website-narrow", window, cx),
+        // hCaptcha's published test key: a checkbox that always passes, for an answer nobody waits on.
+        "captcha" => {
+            waffle.sign_in_with_password(window, cx);
+            waffle.demo_captcha(cx);
+            return;
+        }
         // Sign-in offering a newer build: downloading and downloaded after a failed sign-in, and ready on the code screen.
         "failed-update" | "failed-update-ready" | "login-update-ready" => {
             use crate::updater::{Staged, Status as Update};

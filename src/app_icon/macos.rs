@@ -3,13 +3,24 @@ use objc2::{
     runtime::{AnyClass, AnyObject},
 };
 
-// The running app's Dock tile.
-pub fn set_dock_icon(png: &[u8]) {
-    // SAFETY: plain AppKit messages on the main thread; a nil image is checked before use.
+// The `.app` this runs from, if it runs from one.
+fn bundle() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let bundle = exe.parent()?.parent()?.parent()?;
+    bundle.extension().is_some_and(|ext| ext == "app").then(|| bundle.to_path_buf())
+}
+
+pub fn bundled() -> bool {
+    bundle().is_some()
+}
+
+// The running app's Dock tile. `None` is the bundle's own icon, which macOS lights, darkens and tints itself.
+pub fn set_dock_icon(png: Option<&[u8]>) {
+    // SAFETY: plain AppKit messages on the main thread; a nil image restores the bundle's icon.
     unsafe {
         let Some(app_class) = AnyClass::get(c"NSApplication") else { return };
-        let image = image(png);
-        if image.is_null() {
+        let image = png.map_or(std::ptr::null_mut(), |png| image(png));
+        if png.is_some() && image.is_null() {
             return;
         }
         let app: *mut AnyObject = msg_send![app_class, sharedApplication];
@@ -18,13 +29,10 @@ pub fn set_dock_icon(png: &[u8]) {
 }
 
 // The bundle's own icon, which Finder and the Dock show while Waffle isn't running. `None` removes the
-// custom icon, back to the AppIcon.icns built in. Only when running from a `.app`; an update swaps in a
+// custom icon, back to the one built in. Only when running from a `.app`; an update swaps in a
 // fresh bundle, so this runs again on every launch.
 pub fn set_bundle_icon(png: Option<&'static [u8]>) {
-    let Some(bundle) = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.parent()?.to_path_buf())) else { return };
-    if bundle.extension().is_none_or(|ext| ext != "app") {
-        return;
-    }
+    let Some(bundle) = bundle() else { return };
     let Some(path) = bundle.to_str().map(str::to_owned) else { return };
     // NSWorkspace writes an `Icon\r` file into the bundle, so keep it off the main thread.
     let _ = std::thread::Builder::new().name("bundle-icon".into()).spawn(move || {

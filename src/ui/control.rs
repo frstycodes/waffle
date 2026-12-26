@@ -74,6 +74,8 @@ pub struct Control {
     busy: bool,
     plays: IconPlay,
     ring: Option<Hsla>,
+    // The focus ring's ink on a button wearing its own solid fill, where the accent could vanish.
+    focus: Option<Hsla>,
     // How far a kind that holds still shrinks while held (a card that presses in).
     shrink: Option<f32>,
 }
@@ -91,17 +93,17 @@ pub(super) fn button_control(id: ElementId, base: Stateful<Div>, variant: Button
         ButtonSize::Square(n) => (Kind::Icon, Size::Exact(n as u8)),
     };
     // A ghost icon button rests in the muted ink and strengthens on hover.
-    let ghost_icon = kind == Kind::Icon && variant == ButtonVariant::Ghost && scope == ButtonScope::Page;
-    let look = match (scope.look(), ghost_icon) {
-        (Some(look), _) => look,
-        (None, true) => Look { ink: palette::muted(cx), ink_hover: palette::strong(cx), ..variant.look(cx) },
-        (None, false) => variant.look(cx),
-    };
+    let ghost_icon = kind == Kind::Icon && variant == ButtonVariant::Ghost;
+    let look = scope.look().unwrap_or_else(|| match ghost_icon {
+        true => Look { ink: palette::muted(cx), ink_hover: palette::strong(cx), ..variant.look(cx) },
+        false => variant.look(cx),
+    });
     let mut control = Control::new(id, kind, look);
     control.base = base;
     control.glyph = glyph;
     control.size = size;
     control.disabled = disabled;
+    control.focus = matches!(scope, ButtonScope::Themed { rest, .. } if rest.a >= 1.).then_some(look.ink);
     let control = match tooltip {
         Some(text) => control.tooltip(move |window: &mut Window, cx: &mut App| super::Tooltip::new(text.clone()).build(window, cx)),
         None => control,
@@ -226,7 +228,7 @@ impl Control {
     // The chosen card of a set (an option, an agreement): the accent tint and a half-accent edge.
     pub fn selected(mut self, on: bool, cx: &App) -> Self {
         if on {
-            let (soft, ink, edge) = (palette::accent_soft(cx), palette::accent_ink(cx), palette::accent().opacity(0.55));
+            let (soft, ink, edge) = (palette::accent_soft(cx), palette::accent_ink(cx), palette::accent_mark().opacity(0.55));
             self.look = Look { rest: soft, hover: soft, press: soft, ink, ink_hover: ink, edge: Some((edge, edge)) };
         }
         self
@@ -243,7 +245,7 @@ pub(super) fn toggle_control(id: ElementId, base: Stateful<Div>, on: bool, cx: &
 fn chip_look(id: ElementId, on: bool, cx: &App) -> Control {
     let look = if on {
         let soft = palette::accent_soft(cx);
-        let edge = palette::accent().opacity(0.5);
+        let edge = palette::accent_mark().opacity(0.5);
         Look { rest: soft, hover: soft, press: soft, ink: palette::accent_ink(cx), ink_hover: palette::accent_ink(cx), edge: Some((edge, edge)) }
     } else {
         let edge = palette::line_strong(cx);
@@ -252,9 +254,13 @@ fn chip_look(id: ElementId, on: bool, cx: &App) -> Control {
     Control::new(id, Kind::Chip, look)
 }
 
+// A swatch lighter than this takes a dark tick.
+const PALE: f32 = 0.55;
+
 // A colour choice (role colours): a filled square, ringed and ticked when chosen. `ring` is the surface behind it.
 pub fn swatch(id: impl Into<ElementId>, color: Hsla, on: bool, ring: Hsla) -> Control {
-    let look = Look { rest: color, hover: color, press: color, ink: gpui_kit::white(), ink_hover: gpui_kit::white(), edge: None };
+    let ink = if color.l > PALE { gpui_kit::black().opacity(0.8) } else { gpui_kit::white() };
+    let look = Look { rest: color, hover: color, press: color, ink, ink_hover: ink, edge: None };
     let mut control = Control::new(id, Kind::Swatch, look);
     control.ring = on.then_some(ring);
     control.when(on, |c| c.child(Icon::new(Glyph::Checkmark).size(px(16.))))
@@ -279,7 +285,7 @@ pub(super) fn icon_control(id: impl Into<ElementId>, cx: &App) -> Control {
 // A field-shaped trigger (dropdowns): the page fill, an edge that firms on hover and takes the accent while open.
 pub(super) fn field_trigger(id: impl Into<ElementId>, open: bool, cx: &App) -> Control {
     let page = palette::surface(palette::Level::Page, cx);
-    let edge = if open { (palette::accent(), palette::accent()) } else { (palette::line_strong(cx), palette::faint(cx).opacity(0.6)) };
+    let edge = if open { (palette::accent_mark(), palette::accent_mark()) } else { (palette::line_strong(cx), palette::faint(cx).opacity(0.6)) };
     let ink = palette::strong(cx);
     Control::new(id, Kind::Field, Look { rest: page, hover: page, press: page, ink, ink_hover: ink, edge: Some(edge) }).w_full().justify_start()
 }
@@ -306,7 +312,7 @@ pub(super) fn tab_option(id: impl Into<ElementId>, kind: TabKind, on: bool, glyp
 impl Control {
     fn new(id: impl Into<ElementId>, kind: Kind, look: Look) -> Self {
         let id = id.into();
-        Self { base: div().id(id.clone()), id, children: Vec::new(), kind, size: Size::Medium, look, glyph: None, disabled: false, highlighted: false, loading: None, busy: false, plays: if kind == Kind::Row { IconPlay::Once } else { IconPlay::Always }, ring: None, shrink: None }
+        Self { base: div().id(id.clone()), id, children: Vec::new(), kind, size: Size::Medium, look, glyph: None, disabled: false, highlighted: false, loading: None, busy: false, plays: if kind == Kind::Row { IconPlay::Once } else { IconPlay::Always }, ring: None, focus: None, shrink: None }
     }
 
     fn base_style(mut self, f: impl FnOnce(Stateful<Div>) -> Stateful<Div>) -> Self {
@@ -570,7 +576,11 @@ impl RenderOnce for Control {
             .when(caller.text.color.is_none(), |b| b.text_color(ink))
             .when_some(look.edge, |b, (rest, hover)| b.border_1().border_color(mix(rest, hover, t)))
             .when_some(self.ring, |b, ring| b.shadow(halo(ring, look.rest)))
-            .when(!self.disabled, |b| focus_stop(b.cursor_pointer(), if look.rest.a < 1. { Ring::Inside } else { Ring::Outside }))
+            .when(!self.disabled, |b| focus_stop(b.cursor_pointer(), match self.focus {
+                Some(ink) => Ring::Inks([look.rest, ink]),
+                None if look.rest.a < 1. => Ring::Inside,
+                None => Ring::Outside,
+            }))
             .when(self.disabled && !faint_row, |b| b.opacity(0.45));
         let base = base.child(hit_area(&self.id, &pointer, self.disabled, self.plays, window)).when_some(self.glyph, |b, glyph| b.child(Icon::new(glyph).size(px(icon))));
         let bars = super::bars(part(&self.id, "busy"), ink, 12.);
@@ -594,13 +604,22 @@ fn press_scale(id: &ElementId, pressed: bool, to: f32, curve: Easing, window: &m
 // Any element with an id that shrinks to `to` while held, eased like a Control's press (gpui's `.active`
 // style swaps in one frame). Keeps the caller's builder chain: `.child`, `.on_click`, `.hover`, layout.
 pub fn pressable(base: Stateful<Div>, to: f32) -> Pressable {
-    Pressable { base, to }
+    Pressable { base, to, ring: Ring::Inside }
 }
 
 #[derive(IntoElement)]
 pub struct Pressable {
     base: Stateful<Div>,
     to: f32,
+    ring: Ring,
+}
+
+impl Pressable {
+    // The focus ring in two inks, `[outer, inner]`, for an element lying over two colours that would each hide one.
+    pub fn focus_inks(mut self, inks: [Hsla; 2]) -> Self {
+        self.ring = Ring::Inks(inks);
+        self
+    }
 }
 
 impl RenderOnce for Pressable {
@@ -610,7 +629,7 @@ impl RenderOnce for Pressable {
         let (pressed, icons) = pointer.read_with(cx, |p, _| (p.pressed, p.icons.clone()));
         let scale = press_scale(&id, pressed, self.to, motion::ease_out(), window, cx);
         let positioned = self.base.style().position.is_some();
-        let base = focus_stop(self.base, Ring::Inside).when(!positioned, |b| b.relative()).when(scale < 1., |b| b.scale(scale)).child(hit_area(&id, &pointer, false, IconPlay::Always, window));
+        let base = focus_stop(self.base, self.ring).when(!positioned, |b| b.relative()).when(scale < 1., |b| b.scale(scale)).child(hit_area(&id, &pointer, false, IconPlay::Always, window));
         icons_follow(icons, base).into_any_element()
     }
 }
@@ -684,6 +703,8 @@ pub fn tab_stop<E: InteractiveElement>(element: E) -> E {
 enum Ring {
     Outside,
     Inside,
+    // Inside, as two bands: the outer ink, then the inner.
+    Inks([Hsla; 2]),
 }
 
 fn focus_stop<E: InteractiveElement>(element: E, ring: Ring) -> E {
@@ -693,9 +714,14 @@ fn focus_stop<E: InteractiveElement>(element: E, ring: Ring) -> E {
 // shadcn's `ring-[3px] ring-ring/50`, shown only when focus came from the keyboard. Inside, it is the
 // ring at full strength and 2px, as a 50% band inside reads as a fill.
 fn focus_ring(ring: Ring) -> Vec<BoxShadow> {
+    let band = super::FOCUS_RING - super::HAIRLINE;
     let (color, spread, inset) = match ring {
+        Ring::Inks([outer, inner]) => {
+            let shadow = |color, spread| BoxShadow { color, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: spread, inset: true };
+            return vec![shadow(inner, band * 2.), shadow(outer, band)];
+        }
         Ring::Outside => (super::theme::ring().opacity(0.5), super::FOCUS_RING, false),
-        Ring::Inside => (super::theme::ring(), super::FOCUS_RING - super::HAIRLINE, true),
+        Ring::Inside => (super::theme::ring(), band, true),
     };
     vec![BoxShadow { color, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: spread, inset }]
 }

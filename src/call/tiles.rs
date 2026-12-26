@@ -364,12 +364,12 @@ pub(super) fn effect_area(size: TileSize) -> (f32, f32) {
 }
 
 // Speaking: 2px of green with a 1px dark line inside it (neutral when they're muted for you).
-// A soundboard sound gets honey instead, the colour the picker marks a playing sound with, so it never reads as
+// A soundboard sound gets the accent instead, the colour the picker marks a playing sound with, so it never reads as
 // someone talking; it outranks the green while it plays.
 pub(super) fn tile_ring(sounding: bool, local_muted: bool, radius: f32) -> Div {
     // The stage is always dark, so the dark theme's green.
     let color = match (sounding, local_muted) {
-        (true, _) => palette::accent(),
+        (true, _) => palette::stage::accent(),
         (false, true) => stage::wash(0.42),
         (false, false) => palette::status(crate::discord::Status::Online),
     };

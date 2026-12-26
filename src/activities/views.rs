@@ -539,7 +539,7 @@ impl Waffle {
                 .gap_2p5()
                 .child(ui::server_tile(app.and_then(|a| a.icon.as_deref()), &name, AVATAR_XL, cx))
                 .child(ui::col().min_h_0().flex_1().child(ui::line(name).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(palette::strong(cx))).child(ui::line(elapsed).text_size(TEXT_XS).text_color(palette::muted(cx))))
-                .child(ui::Button::new("panel-leave-activity").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::DoorExit).tooltip_text("Leave Activity").flex_none().on_click(cx.listener(|this, _, _, cx| this.leave_with_rejoin(cx))))
+                .child(ui::Button::new("panel-leave-activity").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::DoorExit).tooltip_text("Leave Activity").flex_none().on_click(cx.listener(|this, _, _, cx| this.leave_with_rejoin(cx))))
                 .into_any_element(),
         )
     }

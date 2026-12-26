@@ -1,7 +1,7 @@
-// shadcn/ui's colour variables over Waffle's palette (design/tokens.css has the same aliases). Honey is
+// shadcn/ui's colour variables over Waffle's palette (design/tokens.css has the same aliases). The coat's accent is
 // `primary`. Surface levels: Page → background, Raised → card, Overlay → popover, Sidebar → sidebar; Rail has
 // no shadcn name and stays `palette::Level::Rail`. shadcn's `accent` is the hover fill, which collides with
-// Waffle's honey `palette::accent`, so it is `accent_wash` here.
+// Waffle's `palette::accent`, so it is `accent_wash` here.
 use gpui_kit::{App, Hsla};
 
 use super::RADIUS_MD;
@@ -45,13 +45,13 @@ pub fn popover_foreground(cx: &App) -> Hsla {
     palette::text(cx)
 }
 
-// shadcn's `--primary`: the honey action fill.
+// shadcn's `--primary`: the action fill.
 // Keywords: primary, shadcn, theme token, colour role, css variable
 pub fn primary() -> Hsla {
     palette::accent()
 }
 
-// shadcn's `--primary-foreground`: the ink on the honey fill.
+// shadcn's `--primary-foreground`: the ink on it.
 // Keywords: primary foreground, shadcn, theme token, colour role, css variable
 pub fn primary_foreground() -> Hsla {
     palette::on_accent()
@@ -81,7 +81,7 @@ pub fn muted_foreground(cx: &App) -> Hsla {
     palette::muted(cx)
 }
 
-// shadcn's `--accent-wash`: the hover wash (shadcn calls it accent; honey is primary here).
+// shadcn's `--accent-wash`: the hover wash (shadcn calls it accent; the coat's accent is primary here).
 // Keywords: accent wash, shadcn, theme token, colour role, css variable
 pub fn accent_wash(cx: &App) -> Hsla {
     palette::hover(cx)
@@ -120,7 +120,7 @@ pub fn input(cx: &App) -> Hsla {
 // shadcn's `--ring`: the focus ring.
 // Keywords: ring, shadcn, theme token, colour role, css variable
 pub fn ring() -> Hsla {
-    palette::accent()
+    palette::accent_mark()
 }
 
 pub mod sidebar {
@@ -144,7 +144,7 @@ pub mod sidebar {
         palette::text(cx)
     }
 
-    // shadcn's `--primary`: the honey action fill.
+    // shadcn's `--primary`: the action fill.
 
     // Keywords: primary, shadcn, theme token, colour role, css variable
 
@@ -152,7 +152,7 @@ pub mod sidebar {
         palette::accent()
     }
 
-    // shadcn's `--primary-foreground`: the ink on the honey fill.
+    // shadcn's `--primary-foreground`: the ink on it.
 
     // Keywords: primary foreground, shadcn, theme token, colour role, css variable
 
@@ -181,6 +181,6 @@ pub mod sidebar {
     // Keywords: ring, shadcn, theme token, colour role, css variable
 
     pub fn ring() -> Hsla {
-        palette::accent()
+        palette::accent_mark()
     }
 }

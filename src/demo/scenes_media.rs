@@ -103,6 +103,9 @@ pub(super) fn demo_item(n: usize) -> Media {
 // Serves the viewer scene's media without the network: a clip from testdata, and for pictures and
 // posters a made-up gradient at whatever size the URL asks the proxy for.
 pub(super) fn demo_media(url: &str) -> Option<bytes::Bytes> {
+    if let Some(picture) = website::picture(url) {
+        return Some(picture);
+    }
     let rest = url.split("/attachments/demo/").nth(1)?;
     let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
     if let Some(&(_, secs)) = DEMO_AUDIO.iter().find(|(name, _)| *name == path) {

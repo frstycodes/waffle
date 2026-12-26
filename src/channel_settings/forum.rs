@@ -138,8 +138,8 @@ impl Waffle {
         let (edit_id, remove_id) = (id.clone(), id.clone());
         let name = if tag.name.trim().is_empty() { "Untitled tag".to_owned() } else { tag.name.clone() };
         let detail = tag.moderated.then_some("Only moderators can apply it");
-        let edit = ui::Button::new(SharedString::from(format!("cs-tag-edit-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Pen).tooltip_text("Edit tag").on_click(cx.listener(move |this, _, window, cx| this.toggle_tag_editor(&edit_id, window, cx)));
-        let remove = ui::Button::new(SharedString::from(format!("cs-tag-remove-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text("Remove tag").on_click(cx.listener(move |this, _, _, cx| {
+        let edit = ui::Button::new(SharedString::from(format!("cs-tag-edit-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Pen).tooltip_text("Edit tag").on_click(cx.listener(move |this, _, window, cx| this.toggle_tag_editor(&edit_id, window, cx)));
+        let remove = ui::Button::new(SharedString::from(format!("cs-tag-remove-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text("Remove tag").on_click(cx.listener(move |this, _, _, cx| {
             let id = remove_id.clone();
             if let Some(v) = this.channel_settings.as_mut()
                 && v.forum.editing.as_ref().is_some_and(|e| e.id == id)

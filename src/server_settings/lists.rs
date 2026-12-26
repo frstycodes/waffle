@@ -427,7 +427,7 @@ impl Waffle {
     pub(super) fn ss_delete_control(&self, ask_id: &str, label: &str, call: api::Call, page: Page, cx: &mut Context<Self>) -> AnyElement {
         let ask = ask_id.to_owned();
         if !self.asking(ask_id) {
-            return ui::Button::new(SharedString::from(format!("ss-{ask_id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text(format!("Delete {label}")).on_click(cx.listener(move |this, _, _, cx| this.ask(ask.clone(), cx))).into_any_element();
+            return ui::Button::new(SharedString::from(format!("ss-{ask_id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text(format!("Delete {label}")).on_click(cx.listener(move |this, _, _, cx| this.ask(ask.clone(), cx))).into_any_element();
         }
         let keep = ui::Button::new(SharedString::from(format!("ss-keep-{ask_id}"))).variant(ui::ButtonVariant::Secondary).child("Keep").on_click(cx.listener(move |this, _, _, cx| this.ask(ask.clone(), cx)));
         let call = std::cell::Cell::new(Some(call));

@@ -337,11 +337,11 @@ fn ns_override_row(row: &OverrideRow, line: bool, guild_muted: bool, _window: &m
     });
     let (mute_id, is_muted) = (id.clone(), row.muted);
     let mute_tip = if is_muted { format!("Unmute {name}") } else { format!("Mute {name}") };
-    let mute = ui::Button::new(SharedString::from(format!("ns-override-mute-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(if is_muted { Glyph::BellSlash } else { Glyph::Bell }).tooltip_text(mute_tip.clone())
+    let mute = ui::Button::new(SharedString::from(format!("ns-override-mute-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(if is_muted { Glyph::BellSlash } else { Glyph::Bell }).tooltip_text(mute_tip.clone())
         .toggled(is_muted)
         .aria_label(mute_tip)
         .on_click(cx.listener(move |this, _, _, cx| this.patch_open_override(&mute_id, json!({ "muted": !is_muted }), cx)));
-    let remove = ui::Button::new(SharedString::from(format!("ns-override-remove-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Remove override")
+    let remove = ui::Button::new(SharedString::from(format!("ns-override-remove-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Remove override")
         .aria_label(format!("Remove notification override for {name}"))
         .on_click(cx.listener(move |this, _, _, cx| this.remove_override(&id, cx)));
     ui::Item::setting(SharedString::from(format!("ns-override-{}", row.channel.id)), line, cx)

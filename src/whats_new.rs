@@ -6,10 +6,9 @@ use gpui_kit::{App, AnyElement, Context, FontWeight, Hsla, Window, div, img, pre
 use crate::{Waffle, overlays::backdrop, palette, ui, updater::CURRENT};
 
 const NOTES: &str = include_str!("../assets/whats-new.md");
-pub(crate) const ART: &str = "illustrations/whats-new.png";
 const WIDTH: f32 = ui::DIALOG_MD;
 const HERO_HEIGHT: f32 = 200.;
-const ART_WIDTH: f32 = 320.;
+const ART_WIDTH: f32 = 280.;
 const RELEASES: &str = "https://github.com/frstycodes/waffle/releases";
 
 // One heading of the notes and its lines.
@@ -51,7 +50,7 @@ impl Waffle {
             .items_center()
             .justify_center()
             .bg(gpui_kit::linear_gradient(180., gpui_kit::linear_color_stop(palette::accent_soft(cx), 0.), gpui_kit::linear_color_stop(palette::accent_soft(cx).opacity(0.), 1.)))
-            .child(img(ART).w(px(ART_WIDTH)).h(px(ART_WIDTH * 640. / 1024.)))
+            .child(img(crate::illustration::Illustration::WhatsNew.path(cx)).w(px(ART_WIDTH)).h(px(ART_WIDTH * crate::illustration::SHAPE)))
             .child(div().absolute().top_3().right_3().child(ui::Button::close("whats-new-close").on_click(cx.listener(|this, _, _, cx| this.close_whats_new(cx)))));
         let heading = ui::col()
             .items_center()

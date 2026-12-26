@@ -21,7 +21,7 @@ mod windows;
 // The installer window's size.
 const WINDOW_WIDTH: f32 = 380.;
 const WINDOW_HEIGHT: f32 = 440.;
-const ART: f32 = 200.;
+const ART: f32 = 260.;
 const TRACK: f32 = 220.;
 // How often the window reads the copy's progress.
 const POLL: Duration = Duration::from_millis(50);
@@ -179,7 +179,7 @@ impl Render for Setup {
                 .items_center()
                 // lint-allow(titlebar-clearance): the setup window opens with titlebar: None, so no caption buttons or traffic lights share its top; its own close button ends this row.
                 .child(ui::row().id("setup-drag").w_full().justify_end().window_control_area(WindowControlArea::Drag).child(ui::Button::close("setup-close").on_click(|_, _, cx| cx.quit())))
-                .child(img(Illustration::InstallerWaffle.path()).size(px(ART)).flex_none().opacity(if failed { 0.45 } else { 1. }))
+                .child(img(Illustration::Installer.path(cx)).w(px(ART)).h(px(ART * crate::illustration::SHAPE)).flex_none().opacity(if failed { 0.45 } else { 1. }))
                 .child(
                     ui::col()
                         .w_full()

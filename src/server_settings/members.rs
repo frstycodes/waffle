@@ -639,7 +639,7 @@ impl Waffle {
         let gated = !self.can_mod_view(&guild_id);
         let user_id = id.clone();
         // Settings cover the window, so they close first; unsaved changes keep them open and Mod View shut.
-        let mod_view = ui::Button::new(SharedString::from(format!("ss-modview-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Shield).tooltip_text("Open Mod View").disabled(gated).on_click(cx.listener(move |this, _, window, cx| {
+        let mod_view = ui::Button::new(SharedString::from(format!("ss-modview-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::Shield).tooltip_text("Open Mod View").disabled(gated).on_click(cx.listener(move |this, _, window, cx| {
             this.close_server_settings(false, cx);
             if this.server_settings.is_none() {
                 this.open_mod_view(guild_id.clone(), user_id.clone(), window, cx);
@@ -651,7 +651,7 @@ impl Waffle {
         }
         let open = self.server_settings.as_ref().is_some_and(|v| v.lists.members.pop == Some(Pop::Row(id.clone())));
         let pop = Pop::Row(id.clone());
-        let more = ui::Button::new(SharedString::from(format!("ss-member-more-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::MoreVertical).tooltip_text("More options").on_click(cx.listener(move |this, _, _, cx| this.member_pop(Some(pop.clone()), cx)));
+        let more = ui::Button::new(SharedString::from(format!("ss-member-more-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::MoreVertical).tooltip_text("More options").on_click(cx.listener(move |this, _, _, cx| this.member_pop(Some(pop.clone()), cx)));
         let menu = open.then(|| ui::DropdownMenu::menu(SharedString::from(format!("ss-member-menu-{id}")), 24., Align::End, self.member_menu_rows(member, powers, cx), self.member_dismiss(cx), cx));
         cell = cell.child(div().relative().child(more).children(menu));
         cell.into_any_element()
@@ -710,8 +710,8 @@ impl Waffle {
             };
             ui::Select::options("ss-member-page-size-menu", &options, &size.to_string(), 30., pick, self.member_dismiss(cx), cx)
         });
-        let prev = ui::Button::new("ss-member-prev").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::ChevronLeft).tooltip_text("Previous page").disabled(page == 0).on_click(cx.listener(move |this, _, _, cx| this.show_members_page(page.saturating_sub(1), cx)));
-        let next = ui::Button::new("ss-member-next").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::ChevronRight).tooltip_text("Next page").disabled(((page + 1) * size) as u64 >= total).on_click(cx.listener(move |this, _, _, cx| this.show_members_page(page + 1, cx)));
+        let prev = ui::Button::new("ss-member-prev").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::ChevronLeft).tooltip_text("Previous page").disabled(page == 0).on_click(cx.listener(move |this, _, _, cx| this.show_members_page(page.saturating_sub(1), cx)));
+        let next = ui::Button::new("ss-member-next").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::ChevronRight).tooltip_text("Next page").disabled(((page + 1) * size) as u64 >= total).on_click(cx.listener(move |this, _, _, cx| this.show_members_page(page + 1, cx)));
         ui::row()
             .gap_2()
             .px_1()

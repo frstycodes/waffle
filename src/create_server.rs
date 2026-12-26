@@ -1,7 +1,6 @@
 // Add a Server, Discord's dialog: Create My Own or a template, the intent question, name and icon, or Join a Server.
 use std::{collections::HashSet, path::PathBuf};
 
-use futures::channel::mpsc;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
     component::{
@@ -263,7 +262,7 @@ impl Waffle {
         let body = guild_body(&name, form.icon.as_ref().map(|i| i.data.as_str()), form.template.map(|i| &TEMPLATES[i]));
         form.busy = true;
         form.error = None;
-        let captcha = captcha_opener(cx);
+        let captcha = self.captcha_opener(cx);
         cx.spawn(async move |this, cx| {
             let created = client.call_with_captcha(Method::POST, "/guilds".into(), Some(body), captcha).await;
             let created = created.map_err(String::from).and_then(|guild| guild["id"].as_str().map(str::to_owned).ok_or_else(|| "Discord didn't send the new server back".to_owned()));
@@ -299,7 +298,7 @@ impl Waffle {
         };
         self.redraw_overlays(cx);
         let Some((code, client)) = join else { return };
-        let captcha = captcha_opener(cx);
+        let captcha = self.captcha_opener(cx);
         cx.spawn(async move |this, cx| {
             let joined = client.join_invite(&code, captcha).await.map_err(|e| join_error(&e));
             this.update(cx, |this, cx| this.finish_create_server(joined, cx)).ok();
@@ -630,18 +629,6 @@ fn invite_example(i: usize, example: &'static str, invite: &Entity<InputState>, 
             }
             this.redraw_overlays(cx);
         }))
-}
-
-// A captcha Discord asks for opens in the browser, as `join_invite` does.
-fn captcha_opener(cx: &mut Context<Waffle>) -> mpsc::UnboundedSender<String> {
-    let (captcha_url, mut captcha_urls) = mpsc::unbounded::<String>();
-    cx.spawn(async move |_, cx| {
-        while let Some(url) = futures::StreamExt::next(&mut captcha_urls).await {
-            cx.update(|cx: &mut App| cx.open_url(&url));
-        }
-    })
-    .detach(); // lint-allow(detached-task): ends itself when the captcha channel closes with its request, and holds no entity
-    captcha_url
 }
 
 // Discord's rule: the trimmed input's segment after the last `/` is the code.

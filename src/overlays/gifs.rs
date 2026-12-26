@@ -124,7 +124,7 @@ impl Waffle {
             (Some(Ok(gifs)), true) => self.gif_results(gifs, cx),
         };
         let back = picker.trending.then(|| {
-            ui::row().gap_1().pb_1p5().child(ui::Button::new("gif-trending-back").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::ArrowLeft).tooltip_text("Back").on_click(cx.listener(|this, _, _, cx| this.close_trending_gifs(cx)))).child(ui::section_label(crate::discord::TRENDING, ui::Heading::Strong, cx))
+            ui::row().gap_1().pb_1p5().child(ui::Button::new("gif-trending-back").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::ArrowLeft).tooltip_text("Back").on_click(cx.listener(|this, _, _, cx| this.close_trending_gifs(cx)))).child(ui::section_label(crate::discord::TRENDING, ui::Heading::Strong, cx))
         });
         vec![
             div().p_2p5().child(ui::InputGroup::search("gif-search", &self.gif_search, cx)).into_any_element(),

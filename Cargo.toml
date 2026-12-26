@@ -119,7 +119,7 @@ embed-resource = "3"
 mach2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSRunningApplication", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "NSGraphics", "NSWorkspace", "NSSpellChecker", "objc2-core-foundation"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSString", "NSProcessInfo", "NSBundle", "NSError", "NSURL", "NSDictionary", "NSValue"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSString", "NSBundle", "NSError", "NSURL", "NSDictionary", "NSValue"] }
 # Desktop notifications posted as Waffle's own bundle, with clicks routed back to the app.
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "bitflags", "UNUserNotificationCenter", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger"] }
 block2 = "0.6"
@@ -137,7 +137,7 @@ screencapturekit = { version = "11", features = ["macos_14_0"] }
 security-framework = "3"
 # Process footprint for the memory report (proc_pid_rusage) and game detection (libproc, sysctl).
 libc = "0.2"
-# The sidebar's native material: the window's NSView, to put an NSVisualEffectView under it.
+# The window's NSView, to place an activity's web view in it and for the AppKit calls gpui doesn't offer.
 raw-window-handle = "0.6"
 
 # Full debug info made each worktree's target/ tens of GB. Backtraces keep file:line; a debugger

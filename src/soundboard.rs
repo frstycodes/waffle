@@ -22,7 +22,6 @@ use crate::{
     icons::Glyph,
     overlays::backdrop,
     palette,
-    settings::Fill,
     ui::{self, RADIUS_SM, Squircle},
 };
 

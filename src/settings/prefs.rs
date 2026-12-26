@@ -10,6 +10,7 @@ pub enum ThemePref {
 
 // Discord's choices and ranges (docs/discord-settings-re.md).
 pub const CHAT_FONT_SIZES: [u8; 7] = [12, 14, 15, 16, 18, 20, 24];
+pub const CHAT_FONT_DEFAULT: u8 = 16;
 pub const GROUP_SPACINGS: [u8; 5] = [0, 4, 8, 16, 24];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -71,8 +72,6 @@ pub const MONO_FONT: &str = "Roboto Mono";
 pub struct Prefs {
     pub theme: ThemePref,
     pub p2p: crate::p2p::app::P2pPrefs,
-    // macOS's Liquid Glass behind the sidebar, where the system has it.
-    pub native_sidebar: bool,
     // Windows 11's backdrop behind the chrome: Mica, Mica Alt or none.
     pub backdrop: crate::material::Backdrop,
     // Waffle winter's snow and decorations, from 1 December to 6 January.
@@ -93,6 +92,8 @@ pub struct Prefs {
     // Space between message groups, one of `GROUP_SPACINGS`; None follows the display (16 cozy, 0 compact).
     pub group_spacing: Option<u8>,
     pub ui_density: Density,
+    // The last first launch that played to the end of signing in (`first_launch::CURRENT`).
+    pub first_launch_seen: u8,
     // 0..=1, in 0.05 steps. Leaves images, video and user colours alone unless `desaturate_user_colors`.
     pub saturation: f32,
     pub desaturate_user_colors: bool,
@@ -113,6 +114,7 @@ pub struct Prefs {
     pub compact_avatars: bool,
     pub spoilers: Spoilers,
     pub send_button: bool,
+    pub coat: crate::coat::Coat,
     pub app_icon: crate::app_icon::AppIcon,
     pub input_device: Option<String>,
     pub output_device: Option<String>,
@@ -253,18 +255,18 @@ impl Default for Prefs {
         Self {
             theme: ThemePref::System,
             p2p: Default::default(),
-            native_sidebar: true,
             backdrop: crate::material::Backdrop::Mica,
             winter_look: true,
-            chat_wallpaper: crate::wallpaper::Wallpaper::Breakfast,
+            chat_wallpaper: crate::wallpaper::Wallpaper::Dogs,
             winter_wallpaper: None,
             ui_font: UI_FONT.into(),
             mono_font: MONO_FONT.into(),
             reduce_motion: false,
             reduce_motion_sync: true,
-            chat_font_size: 16,
+            chat_font_size: CHAT_FONT_DEFAULT,
             group_spacing: None,
             ui_density: Density::Default,
+            first_launch_seen: 0,
             saturation: 1.,
             desaturate_user_colors: false,
             high_contrast: false,
@@ -278,6 +280,7 @@ impl Default for Prefs {
             compact_avatars: false,
             spoilers: Spoilers::OnClick,
             send_button: false,
+            coat: crate::coat::Coat::default(),
             app_icon: crate::app_icon::AppIcon::default(),
             input_device: None,
             output_device: None,
@@ -404,6 +407,10 @@ impl Prefs {
     }
 
     pub(crate) fn save(&self) {
+        // A demo's accounts are fixtures, which would replace the real ones.
+        if cfg!(debug_assertions) && std::env::var_os("WAFFLE_DEMO").is_some() {
+            return;
+        }
         let Some(path) = prefs_file() else { return };
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);

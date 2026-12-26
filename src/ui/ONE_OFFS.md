@@ -15,8 +15,31 @@ _Spacing: gpui's scale (gap_2, p_1p5, mt_3 … see ui/tokens.rs). Sizes: a ui to
 - `src/chat/row_motion.rs` — the opening slot's height, from the row's measured height
 - `src/demo.rs` — fixture coordinates for where a demo menu opens, not layout
 - `src/drag.rs` — the slide's distance is computed from the animation's progress.
+- `src/first_launch/greeter.rs` — where the throw has got to
+- `src/first_launch/greeter.rs` — where the throw has got to
+- `src/first_launch/intro.rs` — on its way from the whole window to the sign-in's panel
+- `src/first_launch/intro.rs` — on its way from the whole window to the sign-in's panel
+- `src/first_launch/scene.rs` — as wide as the dog is drawn large
 - `src/login.rs` — the rise's distance is computed from the animation's progress.
+- `src/login/frame.rs` — how much of the way up is left
+- `src/login/frame.rs` — the title's lead grows with the window's height
 - `src/settings/accessibility.rs` — the gap before a group is the user's message-spacing setting, a size computed from data
+- `src/settings/first_run/arrivals.rs` — below the panel's own top edge, wherever the platform puts that
+- `src/settings/first_run/arrivals.rs` — centred under the preview, and how far under the window's edge it still is
+- `src/settings/first_run/arrivals.rs` — how far off the window's edge it still is
+- `src/settings/first_run/arrivals.rs` — the hop's height at this moment
+- `src/settings/first_run/dive.rs` — a seat on the dog's back, worked out from the window's size
+- `src/settings/first_run/dive.rs` — a seat on the dog's back, worked out from the window's size
+- `src/settings/first_run/dive.rs` — a share of the window's height
+- `src/settings/first_run/dive.rs` — between two places worked out from the window's size
+- `src/settings/first_run/dive.rs` — between two places worked out from the window's size
+- `src/settings/first_run/dive.rs` — from the dog's back down to the middle of its side
+- `src/settings/first_run/dive.rs` — under the face, which is placed from the window's height
+- `src/settings/first_run/preview.rs` — AppKit's own size and place, not the design system's
+- `src/settings/first_run/preview.rs` — the preview slides by how far the step has moved it
+- `src/settings/first_run/preview.rs` — where the face stands on the card, not a mark: ui::badged needs the face it covers for
+- `src/settings/first_run/preview.rs` — worked out from the window's size
+- `src/settings/first_run/preview.rs` — worked out from the window's size
 - `src/settings/profile_preview.rs` — the avatar overlaps the banner by half its size plus its ring, offsets computed from those consts
 - `src/settings/profiles.rs` — the slide-in distance is computed from the animation progress
 - `src/toast.rs` — the composer's measured height, so the toast never covers what is being typed
@@ -37,8 +60,11 @@ _Floating surface: ui::Popover::floating / ui::Popover::floating_at. They occlud
 - `src/activity_feed/popout.rs` — placed beside the card, inside the pinned backdrop when there is one; floating_at can't take the backdrop.
 - `src/announcements.rs` — placed inside the overlay backdrop, which already occludes; the card occludes itself.
 - `src/audio_player/view.rs` — rises from its bottom-left at the parent's position, which floating/floating_at can't express; the card occludes itself.
+- `src/captcha/dialog.rs` — ui::Popover::floating places a card; this is ui::Dialog's own scrim, lifted over a dialog that may have asked
 - `src/chat.rs` — hangs at absolute offsets from the field, not anchored; the card occludes itself.
 - `src/drag.rs` — a drag ghost must not occlude the drop targets under it.
+- `src/first_launch.rs` — ui::Popover::floating places a card; this is the whole window
+- `src/first_launch/intro.rs` — ui::Popover::floating places a card; this is the whole window, over the sign-in screen it turns into
 - `src/layout.rs` — a transparent full-window layer must not occlude; each overlay in it occludes itself
 - `src/layout.rs` — ui::Popover::floating draws a card; this is an empty layer over the whole window that only takes the hover while an edge is held
 - `src/layout.rs` — ui::Popover::floating places a card; the winter welcome is a full-window view that occludes itself, deferred over the dialogs
@@ -46,6 +72,9 @@ _Floating surface: ui::Popover::floating / ui::Popover::floating_at. They occlud
 - `src/profile.rs` — placed inside the overlay backdrop, with a measured top margin floating_at can't take.
 - `src/role_popout.rs` — placed inside the overlay backdrop, with a measured top margin floating_at can't take.
 - `src/search_results.rs` — hangs at absolute offsets under the header, not anchored; the card occludes itself.
+- `src/settings/first_run.rs` — ui::Popover::floating places a card; this is the whole window
+- `src/settings/first_run.rs` — ui::Popover::floating places a card; this is the whole window
+- `src/settings/first_run/dive.rs` — ui::Popover::floating places a card; this is the whole window, and it lets the app under it have the pointer once it's leaving
 - `src/user_panel.rs` — ui::Popover::floating hangs its content below the parent's top-left; this callout sits above the mic
 
 ## global-notify
@@ -106,6 +135,8 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/call_previews.rs` — the call preview cards are an overlay, which only follows the app
 - `src/call_previews.rs` — the call preview cards are an overlay, which only follows the app
 - `src/call_previews.rs` — the call preview cards are an overlay, which only follows the app
+- `src/captcha/dialog.rs` — the dialog is drawn over the whole window, sign-in screen included
+- `src/captcha/dialog.rs` — the dialog is drawn over the whole window, sign-in screen included
 - `src/channel_menu.rs` — mute and notification settings show in the rail, the channel list and the chat
 - `src/channel_menu.rs` — mute and notification settings show in the rail, the channel list and the chat
 - `src/channel_menu/folder_settings.rs` — notifies the FolderSettings entity, which draws only the open dialog's fields
@@ -168,6 +199,15 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/favorites.rs` — favorites show in the rail's tile, the channel list and the feed
 - `src/favorites.rs` — favorites show in the rail's tile, the channel list and the feed
 - `src/favorites.rs` — opening Favorites changes the rail's selection, the channel list and the main column
+- `src/first_launch.rs` — the accounts fill the window; no column is drawn under them
+- `src/first_launch.rs` — the first launch fills the window; no column is drawn under it
+- `src/first_launch.rs` — the first launch fills the window; no column is drawn under it
+- `src/first_launch.rs` — the first launch fills the window; no column is drawn under it
+- `src/first_launch.rs` — the setup starts coming up over the whole window
+- `src/first_launch.rs` — the setup takes the whole window over
+- `src/first_launch/accounts.rs` — the accounts fill the window; no column is drawn under them
+- `src/first_launch/accounts.rs` — the accounts fill the window; no column is drawn under them
+- `src/first_launch/accounts.rs` — the accounts fill the window; no column is drawn under them
 - `src/forum.rs` — notifies the measured width's own entity, not Waffle
 - `src/forum/composer.rs` — notifies the measured height's own entity, not Waffle
 - `src/forum/tags.rs` — a post's tags draw in the forum list and the open post's header, in two columns
@@ -185,6 +225,8 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/gateway.rs` — account settings (developer mode and the rest) change menus and rows in every column
 - `src/gateway.rs` — connecting changes the status every column and the splash draw
 - `src/gateway.rs` — starting a sign-in swaps the whole window to the login screen
+- `src/gateway.rs` — the dog beside the form is drawn by the sign-in screen, which is the whole window
+- `src/gateway.rs` — the form replaces the sign-in screen's phone half, which replaces every column
 - `src/gateway.rs` — voice rows and call tiles draw in the sidebar, the main column and the call window
 - `src/go_live.rs` — the error and what our Go Live shows are drawn in the dock and the call stage, outside the columns
 - `src/go_live.rs` — the share picker is an overlay, which only follows the app
@@ -367,6 +409,12 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/settings.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/access.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
+- `src/settings/first_run.rs` — the last screen fills the window; no column is drawn under it
+- `src/settings/first_run.rs` — the setup fills the window; no column is drawn under it
+- `src/settings/first_run/dive.rs` — the setup fills the window; no column is drawn under it
+- `src/settings/first_run/dive.rs` — the setup is gone and the whole app shows
+- `src/settings/first_run/dive.rs` — the whole app starts showing under the setup
+- `src/settings/first_run/stand_in.rs` — the preview is this Waffle's two columns, and a setting changes both
 - `src/settings/games.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/p2p.rs` — the settings page is drawn in Waffle's own render_root, not a column, and this lands once per measurement
 - `src/settings/profile.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
@@ -517,17 +565,15 @@ _Floating or raised surface: ui::PopoverContent, ui::Popover, ui::Sonner, ui::Di
 - `src/call/dock.rs` — ui::PopoverContent::new lacks the stage-scoped quality card (stage colours, not palette)
 - `src/call_previews.rs` — ui::PopoverContent::new rings and shadows in the app's overlay colours, and this card is the call stage's own dark overlay
 - `src/chat/attachments.rs` — ui::toolbar occludes the wheel too, and this bar must let the feed scroll under it; it also rides above its row's edge
-- `src/chat/composer.rs` — ui::PopoverContent::new is a floating menu surface; the composer is a raised card in the flow of the chat
 - `src/chat/media.rs` — ui::PopoverContent::new sits in the flow; this popout hangs absolutely over a gallery tile and sizes itself
 - `src/design_system/pip_stack.rs` — the stage stands in for the app window behind the stack; ui::Card would add its own padding and fill rules
 - `src/drag.rs` — ui::PopoverContent::new has a fixed fill and shadow; this one's fill and shadow fade with the lift.
 - `src/joining/rules.rs` — ui::PopoverContent::new is a floating menu surface; this bar is a raised card matching the composer
-- `src/login.rs` — ui::PopoverContent::new is the theme's overlay fill; the code sits on white in both themes so phones can read it.
-- `src/login.rs` — ui::badged marks a corner with a count or a status; this is the 32px phone chip, ringed by a hairline.
+- `src/login/phone.rs` — ui::PopoverContent::new is the theme's overlay fill; the code sits on white in both themes so phones can read it.
+- `src/login/phone.rs` — ui::badged marks a corner with a count or a status; this is the 32px phone chip, ringed by a hairline.
 - `src/profile/parts.rs` — ui::PopoverContent::new is a flat overlay fill; this card is the user's gradient inside a gradient border.
 - `src/settings/profiles.rs` — ui::badged places marks on a face's corner but can't reveal one on hover, and ui::Button has no corner placement
 - `src/soundboard/picker.rs` — ui::PopoverContent::new lacks an in-picker popover card anchored under the speaker
-- `src/splash.rs` — ui::PopoverContent::new is the overlay fill with a drop shadow; the splash is a raised fill with an inset hairline in a borderless window.
 
 ## custom-divider
 
@@ -580,10 +626,13 @@ _A mark on a face's or control's corner: ui::badged with a Spot (it places the m
 - `src/design_system/timings.rs` — ui::badged places marks on faces; this is a motion demo's track and moving block
 - `src/dm_call.rs` — ui::badged marks a face's corner, and this is a picture inset in a video's corner
 - `src/drag.rs` — ui::Badge is a static label and ui::badged marks a face's corner; this chip hangs off the ghost's right edge.
+- `src/first_launch/intro.rs` — ui::badged marks a corner; this is the window's whole colour shrinking into the sign-in's panel
 - `src/go_live.rs` — ui::speaking_ring is a shadow ring that would paint over the still from above, and this one springs out from its edge
 - `src/group_dm.rs` — ui::badged marks a face's corner with a count or a status; this is the Edit pen, a 28px button ringed in the dialog's surface.
-- `src/login.rs` — ui::badged marks a corner with a count or a status; this is the 32px phone chip, ringed by a hairline.
+- `src/login/phone.rs` — ui::badged marks a corner with a count or a status; this is the 32px phone chip, ringed by a hairline.
 - `src/pip/card.rs` — ui::pip_shaped takes this as its picture layer; it fills the card as the letterbox ground, it marks no corner
+- `src/settings/first_run/arrivals.rs` — ui::badged marks a face with a ring in its surface's colour; the system draws a Dock badge with none
+- `src/settings/first_run/preview.rs` — where the face stands on the card, not a mark: ui::badged needs the face it covers for
 - `src/settings/meter.rs` — ui::badged marks a face's corner, this is a ring around a whole control, which it can't wrap
 - `src/settings/profiles.rs` — ui::badged places marks on a face's corner but can't reveal one on hover, and ui::Button has no corner placement
 - `src/sidebar/channels.rs` — ui::badged marks a face's corner; this action sits at the end of a category head's row
@@ -665,7 +714,6 @@ _Space between siblings is the parent's gap (gap_*, gap_x_*, gap_y_*) on a ui::r
 - `src/settings.rs` — the avatar rides up over the banner, which only a negative margin does
 - `src/settings/accessibility.rs` — media aligns under the text, past the time column and avatar; no sibling gap does that
 - `src/settings/accessibility.rs` — the gap before a group is the user's message-spacing setting, a size computed from data
-- `src/settings/app_icon.rs` — an optical nudge that tucks the Default note up under its name, tighter than the tile's gap
 - `src/settings/meter.rs` — the handle's centre sits on the threshold, so it shifts back half its width, which no gap or padding can do
 - `src/settings/profile_preview.rs` — the avatar overlaps the banner by half its size plus its ring, offsets computed from those consts
 - `src/sidebar/rail.rs` — cancels the rail's own gap above the first slot, as each slot carries the gap above it; padding can't be negative.
@@ -688,6 +736,7 @@ _A function named like a component (a split, a joined pair of controls is ui::Bu
 - `src/call/header.rs` — ui::Button lacks a stage tone with a corner badge; this wraps it for the call header
 - `src/call/tiles.rs` — ui::Empty::new lacks a compact stage tile with a close action
 - `src/call/tiles.rs` — ui::Empty::new lacks a compact stage tile with a close action
+- `src/chat/composer.rs` — ui::Card is a pressable card padded round its content; this one holds a text field and takes the user panel's height
 - `src/chat/markdown.rs` — ui::Badge is a 20px block, and a mention must run inside a line of text at its size
 - `src/chat/markdown.rs` — ui::Badge is a 20px block, and a veil must run inside a line of text at its size
 - `src/command_picker/render.rs` — ui::server_tile lacks a section rail tile with a selected bar
@@ -703,9 +752,11 @@ _A function named like a component (a split, a joined pair of controls is ui::Bu
 - `src/gif.rs` — ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
 - `src/gif.rs` — ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
 - `src/joining/guide.rs` — ui::ItemMedia::icon only holds a glyph, not an emoji's image or text
-- `src/login.rs` — ui::Card::interactive is a clickable raised card; this is the sign-in QR code painted on white in both themes.
+- `src/login/phone.rs` — ui::Card::interactive is a clickable raised card; this is the sign-in QR code painted on white in both themes.
 - `src/profile/actions.rs` — ui::Input::new is the settings field frame; this one wears the card's themed fill.
 - `src/profile/connections.rs` — ui::Toggle is a palette-toned filter that toggles; this chip wears the card's themed ink and opens the account.
+- `src/settings/app_icon.rs` — ui::RadioGroupItem is a dot and a line of text; this option is an app icon with its name under it
+- `src/settings/look.rs` — ui::RadioGroupItem is a dot and a line of text; this option is a picture with its name under it
 - `src/sidebar/tiles.rs` — ui::server_tile sets initials on the selected fill; the rail's letters sit on the lifted raised tone.
 - `src/soundboard/picker.rs` — ui::Card::interactive lacks a sound tile with a lock and a favourite toggle
 - `src/video.rs` — ui::media is an image, not a player; this wraps a cached VideoPlayer entity and builds no design-system piece itself
@@ -787,6 +838,13 @@ _A notify in a pointer-move, hover or scroll handler, or a timer loop, runs doze
 - `src/forum/composer.rs` — ticks once a second only while a post slowmode runs down, redrawing the dialog's clock, and stops when it ends
 - `src/ui/elapsed.rs` — the label is whole seconds, so it changes on every tick; the view is just this text.
 
+## waffle-notify
+
+_A function handed Waffle (Entity, WeakEntity or Context<Waffle>) that notifies it redraws every column, as global-notify does inside impl Waffle: check the old value first and call this.redraw(Column::X, cx) for state one column draws (CLAUDE.md, Rendering)._
+
+- `src/gateway.rs` — the dog beside the form is drawn by the sign-in screen, which is the whole window
+- `src/login.rs` — the other way in replaces the whole sign-in screen
+
 ## full-refresh
 
 _An app-wide redraw past every cache: window.refresh() re-renders every view, cached columns included. Notify the view whose drawing changed (cx.notify() on its entity, or self.redraw(Column::X, cx))._
@@ -830,11 +888,11 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/activities/bridge.rs` — a one-shot request that ends when it returns, holding a WeakEntity
 - `src/activities/bridge.rs` — a one-shot send that ends when the request returns, holding a WeakEntity
 - `src/activities/bridge.rs` — a one-shot upload that ends when the request returns, holding a WeakEntity
+- `src/activities/frame.rs` — a one-shot turn of the main thread that ends when it runs, holding no entity
 - `src/activities/invite.rs` — a one-shot icon load that ends when it returns, holding a WeakEntity
 - `src/activity_feed/popout.rs` — ends when the send returns, and holds only a WeakEntity.
 - `src/activity_feed/popout.rs` — the subscription lives as long as the field, dropped with the popout.
 - `src/activity_feed/popout.rs` — two requests that end when they return, holding only a WeakEntity.
-- `src/activity_frame.rs` — a one-shot turn of the main thread that ends when it runs, holding no entity
 - `src/activity_launcher.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
 - `src/announcements.rs` — ends itself once its request resolves, and holds only a weak handle
 - `src/announcements.rs` — ends itself once its request resolves, and holds only a weak handle
@@ -853,7 +911,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/ban.rs` — the observation ends with the dialog that owns the field
 - `src/boot.rs` — observes Waffle itself, so it ends with it
 - `src/boot.rs` — observes Waffle's own members store, so it ends with Waffle
-- `src/boot.rs` — one SPLASH_LIMIT timer, then it ends
+- `src/boot.rs` — one splash::LIMIT timer, then it ends
 - `src/boot.rs` — the activation observer ends with the window
 - `src/boot.rs` — the appearance observer ends with the window
 - `src/boot.rs` — the focus observer ends with the feed's focus handle
@@ -872,13 +930,15 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/boot.rs` — the subscription ends with the sticker search it watches
 - `src/boot.rs` — the subscription ends with the switcher input it watches
 - `src/boot.rs` — the visibility observer ends with the window
-- `src/boot.rs` — two SPLASH_BEAT timers, then it ends
+- `src/boot.rs` — two timers, under two seconds, then it ends
 - `src/call/previews.rs` — a one-shot colour fetch holding a WeakEntity; it ends when the response lands
 - `src/call/previews.rs` — a one-shot fetch holding a WeakEntity; it ends when the response lands or the update fails
 - `src/call/previews.rs` — the preview loop holds a WeakEntity and returns when the generation changes or the share ends
 - `src/call_controls.rs` — observes the main Waffle entity and ends when it is dropped
 - `src/call_previews.rs` — ends after its one timer fires, holding a WeakEntity
 - `src/call_previews.rs` — ends after its one timer fires, holding a WeakEntity
+- `src/captcha/dialog.rs` — ends when the request that holds the sender does
+- `src/captcha/dialog.rs` — the subscription ends with the dialog
 - `src/channel_menu.rs` — ends when Discord answers the request, and holds only a WeakEntity.
 - `src/channel_menu/thread.rs` — ends when Discord answers the request, and holds only a WeakEntity.
 - `src/channel_menu/thread_form.rs` — ends when Discord answers the request, and holds only a WeakEntity.
@@ -908,14 +968,13 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/create_server.rs` — ends itself once its request or file prompt resolves, and holds only a weak handle
 - `src/create_server.rs` — ends itself once its request or file prompt resolves, and holds only a weak handle
 - `src/create_server.rs` — ends itself once its request or file prompt resolves, and holds only a weak handle
-- `src/create_server.rs` — ends itself when the captcha channel closes with its request, and holds no entity
 - `src/create_server/template.rs` — ends itself once its request resolves, and holds only a weak handle
 - `src/create_server/template.rs` — ends itself once its request resolves, and holds only a weak handle
+- `src/demo.rs` — one timer, then it ends
 - `src/demo/catch_up_feed.rs` — a demo script of three timed steps, then it ends
 - `src/demo/scenes_apps.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_apps.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_calls.rs` — one demo timer, then it ends
-- `src/demo/scenes_calls.rs` — the loop returns once the view is gone and the update fails
 - `src/demo/scenes_calls.rs` — the loop returns once the view is gone and the update fails
 - `src/demo/scenes_calls.rs` — the loop returns once the view is gone and the update fails
 - `src/demo/scenes_chat.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
@@ -928,6 +987,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/demo/scenes_panels.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_panels.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_people.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
+- `src/demo/website.rs` — one timer, then it ends
 - `src/design_system/flows.rs` — ends itself after its timer and holds only a weak handle
 - `src/dm_call.rs` — ends after its one timer fires, holding a WeakEntity
 - `src/events/manage.rs` — ends itself once its request resolves, and holds only a weak handle
@@ -939,6 +999,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/events/wizard.rs` — the subscription ends when the input, held in the wizard, drops; the wizard is drawn by the Overlays view, which re-renders only with the app
 - `src/events/wizard.rs` — the subscription ends when the input, held in the wizard, drops; the wizard is drawn by the Overlays view, which re-renders only with the app
 - `src/favorites.rs` — ends when the settings request returns, and holds only a WeakEntity.
+- `src/first_launch.rs` — one timer of a few seconds, then it ends
 - `src/forum.rs` — ends itself once its request or timer resolves, and holds only a weak handle
 - `src/forum.rs` — ends itself once its request or timer resolves, and holds only a weak handle
 - `src/forum.rs` — ends itself once its request or timer resolves, and holds only a weak handle
@@ -956,6 +1017,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/games.rs` — ends when the window is gone, holding a WeakEntity
 - `src/gateway.rs` — one REST check of the token, then it ends
 - `src/gateway.rs` — one TYPING_TTL timer, then it ends
+- `src/gateway.rs` — the subscription ends with the form, which leaves with the sign-in screen
 - `src/gif.rs` — one fetch: ends when the request returns, or when the tile is dropped
 - `src/gif.rs` — the tick loop ends when tick says stop or the tile is dropped
 - `src/go_live.rs` — a one-shot lookup that ends when it returns, holding a WeakEntity
@@ -972,7 +1034,6 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/home.rs` — a one-shot fetch that ends when the request returns, holding a WeakEntity
 - `src/home.rs` — a one-shot request that ends when it returns, holding a WeakEntity
 - `src/home.rs` — a one-shot sync that ends when the request returns, holding a WeakEntity
-- `src/home.rs` — ends when the captcha channel closes with the request, holding no entity
 - `src/interactions.rs` — a one-shot timer: ends after MODAL_TIMEOUT, or when Waffle is dropped
 - `src/interactions.rs` — a one-shot timer: ends after the deferred wait, or when Waffle is dropped
 - `src/interactions.rs` — one interaction request: ends when it succeeds or is refused, or when Waffle is dropped
@@ -985,7 +1046,6 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/launch.rs` — one read, applied once through a WeakEntity, then done
 - `src/launch.rs` — the quit hook lives as long as the app, which is what it's for
 - `src/layout.rs` — ends when the updater's status stream closes or the app is gone, holding a WeakEntity
-- `src/link_preview.rs` — ends when the captcha channel closes, which is when the join request finishes
 - `src/link_preview.rs` — one fetch: ends when the request returns, or when Waffle is dropped
 - `src/link_preview.rs` — one join request: ends when it returns, or when Waffle is dropped
 - `src/menu.rs` — ends itself after the one grace timer, and holds only a WeakEntity.
@@ -1084,6 +1144,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/settings.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings/access.rs` — one fetch: ends when the request returns, or when Waffle is dropped (update fails)
 - `src/settings/advanced.rs` — ends after the one save-dialog answer and copy, and only updates the view if it is still alive
+- `src/settings/first_run/dive.rs` — one timer of under two seconds, then it ends
+- `src/settings/first_run/stand_in.rs` — the observer ends with the preview it keeps up to date
 - `src/settings/profile.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings/profile.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings/profile.rs` — the subscription ends with the entity it watches, which the view owns
@@ -1166,6 +1228,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/discord/pacing.rs` — one entry per server opened, cleared on every READY
 - `src/discord/pacing.rs` — one small lock per channel written in this run
 - `src/drafts.rs` — one pick per option of one typed command, 25 at most (Discord's cap)
+- `src/first_launch.rs` — five accounts at most (accounts::MAX)
 - `src/forum.rs` — bounded by the posts loaded from one forum, 25 per page of scrolling
 - `src/forum.rs` — bounded by the posts loaded from one forum, 25 per page of scrolling
 - `src/forum.rs` — bounded by the posts loaded from one forum, 25 per page of scrolling
@@ -1248,8 +1311,11 @@ _A title-line header (a WindowControlArea::Drag) shares the window's top with Wi
 
 - `src/call/feed_popout.rs` — the whole picture drags this small window; its one control, Windows' close, occludes it, and macOS's traffic lights float over the picture by design
 - `src/connection_notice.rs` — ends at window_controls::WIDTH from the right; the traffic lights are native and draw over it
+- `src/first_launch/intro.rs` — a picture that only drags the window; its buttons are at the foot
 - `src/layout.rs` — a bare drag band under the caption buttons, which occlude it; nothing in it to cover
-- `src/login.rs` — the whole screen drags; its content is centred, clear of both window corners
+- `src/login/frame.rs` — a picture that only drags the window; `panel` keeps it below the caption buttons
+- `src/login/frame.rs` — the left column's own header, under the traffic lights and far from the caption buttons
+- `src/settings/first_run/dive.rs` — a strip that only drags; everything on this screen starts far below it
 - `src/setup.rs` — the setup window opens with titlebar: None, so no caption buttons or traffic lights share its top; its own close button ends this row.
 
 ## raw-scroll
