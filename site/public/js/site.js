@@ -9,7 +9,7 @@ import { flutter } from "./flutter.js";
 import { places } from "./places.js";
 import { ball, felt } from "./ball.js";
 import { count } from "./count.js";
-import { BALL, MEASURED, STATES } from "./numbers.js";
+import { BALL, STATES } from "./numbers.js";
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches, root = document.documentElement;
@@ -17,7 +17,6 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (
 const seen = (el, f, opt = { threshold: .4 }) => { const o = new IntersectionObserver(es => es.some(e => e.isIntersecting) && (o.disconnect(), f()), opt); o.observe(el); };
 
 $(".name").innerHTML = word(34);
-$("[data-measured]").textContent = MEASURED;
 root.style.setProperty("--squiggle", `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 8'%3E%3Cpath d='M0 4q5-6 10 0t10 0' fill='none' stroke='%23000' stroke-width='2'/%3E%3C/svg%3E")`);
 for (const [name, a, b] of [["--felt", "#B7C81E", "#F3F98F"], ["--felt-fir", "#0C2315", "#234A30"], ["--felt-any", "#00000022", "#ffffff40"]]) felt(a, b).toBlob(f => root.style.setProperty(name, `url(${URL.createObjectURL(f)})`));
 
@@ -45,6 +44,7 @@ let state = STATES[0];
 // The figures count up with the balls, ten megabytes at a time.
 const tell = (side, n, done) => { const full = side ? span(state.waffle) : `${state.discord}${state.more ? "+" : ""} MB`; scores[side].textContent = done ? full : `${n * BALL} MB`; };
 const css = k => parseFloat(getComputedStyle(root).getPropertyValue(k));
+states.hidden = STATES.length < 2;
 const balls = count(court, { still, tell, wall: () => css("--u") * THICK, mid: () => css("--mid") / 100 });
 states.innerHTML = STATES.map(s => `<button type="button" role="radio" value="${s.id}">${s.name}</button>`).join("");
 choices(states, id => {
