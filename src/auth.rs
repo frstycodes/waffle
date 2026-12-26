@@ -49,6 +49,32 @@ pub fn store_token(user_id: &str, token: &str) {
     }
 }
 
+// Saves the token as this build's own, over an entry another build saved, and says whether it reads back. That entry
+// is deleted unread: only the build that saved it may read it, and trying shows the password prompt.
+pub fn replace_token(user_id: &str, token: &str) -> bool {
+    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    if let Some(slot) = slot(user_id) {
+        let _ = security_framework::passwords::delete_generic_password(KEYRING_SERVICE, &slot);
+    }
+    store_token(user_id, token);
+    own_token(user_id).as_deref() == Some(token)
+}
+
+// The token, if the Keychain lets this build read it. Debug builds' files and other systems have nothing to hand over.
+pub fn own_token(user_id: &str) -> Option<String> {
+    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    return keyring::Entry::new(KEYRING_SERVICE, &slot(user_id)?).ok()?.get_password().ok();
+    #[cfg(not(all(target_os = "macos", not(debug_assertions))))]
+    return slot(user_id).and(None);
+}
+
+// Runs `work` with the Keychain refusing where it would have shown its password prompt.
+pub fn without_prompts<T>(work: impl FnOnce() -> T) -> T {
+    #[cfg(target_os = "macos")]
+    let _quiet = security_framework::os::macos::keychain::SecKeychain::disable_user_interaction();
+    work()
+}
+
 pub fn forget_token(user_id: &str) {
     if let Some(slot) = slot(user_id) {
         delete(&slot);

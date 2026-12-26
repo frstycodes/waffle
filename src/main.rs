@@ -211,8 +211,8 @@ static ALLOCATOR: memory::Counting = memory::Counting;
 static ALLOCATOR: dhat::Alloc = dhat::Alloc;
 
 fn main() {
-    // Run as the setup .exe, or with --uninstall, Waffle installs or removes itself instead.
-    if setup::run_instead() {
+    // Run as the setup .exe, with --uninstall or by an update, Waffle does that job instead.
+    if updater::adopt_instead() || setup::run_instead() {
         return;
     }
     #[cfg(target_os = "windows")]

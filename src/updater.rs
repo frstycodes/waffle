@@ -23,7 +23,10 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
+mod handover;
 mod signature;
+
+pub use handover::adopt_instead;
 
 const LATEST: &str = "https://api.github.com/repos/frstycodes/waffle/releases/latest";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
@@ -398,8 +401,12 @@ fn sha256_file(path: &Path) -> std::io::Result<Vec<u8>> {
 // file goes either way: one that failed to install would only fail again, and the next check refetches.
 pub fn install(staged: &Staged) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let sign_ins = handover::sign_ins();
     let result = platform::put_in_place(&exe, &staged.path);
     std::fs::remove_file(&staged.path).ok();
+    if result.is_ok() {
+        handover::hand_over(&exe, &sign_ins);
+    }
     result
 }
 
