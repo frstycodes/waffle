@@ -12999,7 +12999,7 @@ dependencies = [
 
 [[package]]
 name = "waffle"
-version = "0.44.1"
+version = "0.45.0"
 dependencies = [
  "aes-gcm 0.10.3",
  "anyhow",
