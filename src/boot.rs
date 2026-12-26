@@ -2,11 +2,14 @@
 
 use crate::*;
 
+pub mod splash;
+
 // Pins left below the viewport when the next page is asked for.
 const PINS_PREFETCH: usize = 5;
 // How far past the viewport the feed and the pins list lay out rows, so scrolling doesn't pop them in.
 const FEED_OVERDRAW: f32 = 600.;
 const PINS_OVERDRAW: f32 = 500.;
+const SPLASH_BEAT: Duration = Duration::from_millis(320);
 
 impl Waffle {
     pub(crate) fn new(window: &mut Window, splash: Option<gpui_kit::WindowHandle<splash::Splash>>, cx: &mut Context<Self>) -> Self {
@@ -40,6 +43,11 @@ impl Waffle {
         #[allow(unused_mut)]
         let mut waffle = Self::build(window, splash, cx);
         layout::apply_zoom(window, waffle.prefs.zoom, cx);
+        // Esc closing a focused popup (search, ⌘K) leaves nothing focused, and app keys only reach the root
+        // through the focus path, so take focus back.
+        // lint-allow(detached-task): the focus observer ends with the window
+        cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx)).detach();
+        Self::open_clicked_notifications(window, cx);
         let main = restart::Main(cx.entity().downgrade());
         cx.set_global(main);
         crate::call_controls::watch(cx);
@@ -58,20 +66,21 @@ impl Waffle {
         waffle.start_hotkeys(cx);
         waffle.start_store(window, cx);
         match accounts::startup_token(&waffle.prefs) {
+            _ if first_launch::due(&waffle.prefs) => waffle.begin_first_launch(cx),
             Some(token) => waffle.connect(token, cx),
             None => waffle.sign_in(cx),
         }
         if waffle.splash.is_some() {
             cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(SPLASH_LIMIT).await;
+                cx.background_executor().timer(splash::LIMIT).await;
                 this.update(cx, |this, cx| this.finish_splash(cx)).ok();
             })
-            // lint-allow(detached-task): one SPLASH_LIMIT timer, then it ends
+            // lint-allow(detached-task): one splash::LIMIT timer, then it ends
             .detach();
         }
         waffle
     }
-    // Everything one signed-in session owns; switching accounts builds it afresh.
+    // Everything one signed-in session owns; switching accounts builds it afresh, and the setup's preview builds one of its own.
     pub(crate) fn build(window: &mut Window, splash: Option<gpui_kit::WindowHandle<splash::Splash>>, cx: &mut Context<Self>) -> Self {
         let composer = cx.new(|cx| {
             let mut state = ComposerState::new(window, cx).placeholder("Message").submit_on_enter(true);
@@ -91,10 +100,6 @@ impl Waffle {
         cx.subscribe_in(&emoji_search, window, Self::on_emoji_search).detach();
         let soundboard = soundboard::Soundboard::new(window, cx);
         let feed_focus = cx.focus_handle();
-        // Esc closing a focused popup (search, ⌘K) leaves nothing focused, and app keys only reach the root
-        // through the focus path, so take focus back.
-        // lint-allow(detached-task): the focus observer ends with the window
-        cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx)).detach();
         let switcher_input = cx.new(|cx| SearchState::new(window, cx).placeholder("Where would you like to go?"));
         let gif_search = cx.new(|cx| SearchState::new(window, cx).placeholder("Search Tenor"));
         // lint-allow(detached-task): the subscription ends with the GIF search it watches
@@ -289,6 +294,9 @@ impl Waffle {
             active_now_ticking: Rc::default(),
             auth_retried: false,
             share_picker: None,
+            first_run: None,
+            first_launch: None,
+            captcha: None,
             share_choice: None,
             share_choice_label: None,
             stream_viewers: HashMap::new(),
@@ -439,28 +447,30 @@ impl Waffle {
                 weak.update(cx, |this, cx| this.load_more_pins(cx)).ok();
             }
         });
-        Self::open_clicked_notifications(window, cx);
         waffle.apply_prefs();
         waffle
     }
-    pub(crate) fn splash_stage(&mut self, step: usize, stage: &'static str, cx: &mut Context<Self>) {
+    pub(crate) fn splash_stage(&mut self, stage: &'static str, cx: &mut Context<Self>) {
         if let Some(splash) = self.splash {
-            splash.update(cx, |splash, _, cx| splash.set(step, stage, cx)).ok();
+            splash.update(cx, |splash, _, cx| splash.set(stage, cx)).ok();
         }
     }
-    // Servers are in: say so, then open Waffle a beat later so the step registers.
+    // Servers are in: the dog jumps into the logo, then Waffle opens.
     pub(crate) fn splash_ready(&mut self, cx: &mut Context<Self>) {
         if self.splash.is_none() {
             return self.greet(cx);
         }
-        self.splash_stage(1, "Loading your servers…", cx);
+        self.splash_stage("Loading your servers…", cx);
+        if let Some(splash) = self.splash {
+            splash.update(cx, |splash, _, _| splash.land()).ok();
+        }
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SPLASH_BEAT).await;
-            this.update(cx, |this, cx| this.splash_stage(2, "Opening Waffle…", cx)).ok();
-            cx.background_executor().timer(SPLASH_BEAT).await;
+            this.update(cx, |this, cx| this.splash_stage("Opening Waffle…", cx)).ok();
+            cx.background_executor().timer((mascot::LANDING + splash::REST).saturating_sub(SPLASH_BEAT)).await;
             this.update(cx, |this, cx| this.finish_splash(cx)).ok();
         })
-        // lint-allow(detached-task): two SPLASH_BEAT timers, then it ends
+        // lint-allow(detached-task): two timers, under two seconds, then it ends
         .detach();
     }
     // Closes the launch window and brings the main window forward, after this update finishes

@@ -54,7 +54,7 @@ impl Waffle {
             None => channel,
         };
         let target = hook.clone();
-        let edit = ui::Button::new(SharedString::from(format!("ss-hook-edit-{}", hook.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Pen).tooltip_text(format!("Edit {}", hook.name)).on_click(cx.listener(move |this, _, window, cx| this.toggle_hook_edit(&target, window, cx)));
+        let edit = ui::Button::new(SharedString::from(format!("ss-hook-edit-{}", hook.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Pen).tooltip_text(format!("Edit {}", hook.name)).on_click(cx.listener(move |this, _, window, cx| this.toggle_hook_edit(&target, window, cx)));
         let row = ui::Item::setting(SharedString::from(format!("ss-hook-{}", hook.id)), line, cx).child(ui::settings_text(hook.name.clone(), Some(detail), cx)).children(copy).child(edit).child(remove).into_any_element();
         let mut out = vec![row];
         if editing {

@@ -493,7 +493,7 @@ impl Waffle {
         let new_post = page.can_post.then(|| self.new_post_button("forum-new-post", &forum.id, cx));
         let guidelines = (page.can_post && guidelines_text(forum).is_some()).then(|| {
             let id = forum.id.clone();
-            ui::Button::new("forum-guidelines").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::BookOpen).tooltip_text("Post Guidelines").on_click(cx.listener(move |this, _, window, cx| this.open_guidelines(id.clone(), window, cx)))
+            ui::Button::new("forum-guidelines").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::BookOpen).tooltip_text("Post Guidelines").on_click(cx.listener(move |this, _, window, cx| this.open_guidelines(id.clone(), window, cx)))
         });
         ui::col()
             .flex_none()

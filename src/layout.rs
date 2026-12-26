@@ -31,8 +31,6 @@ pub const PANEL_WIDTH: f32 = 264.;
 // all round.
 pub const PANEL_HEIGHT: f32 = 54.;
 const UPDATE_HEIGHT: f32 = 42.;
-// Whether the channel list was scrolled under its header at the last Nav render.
-static CHANNELS_SCROLLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 const CHANNELS_RANGE: (f32, f32) = (200., 440.);
 pub(crate) const PANEL_RANGE: (f32, f32) = (200., 380.);
 const SETTINGS_RANGE: (f32, f32) = (200., 360.);
@@ -59,9 +57,11 @@ impl Waffle {
         self.settle_carry(cx);
         // A message select whose menu closed sends its picks (Discord's send on close).
         self.settle_select(cx);
-        // First, so every fill below knows whether it sits on the native material this frame.
+        // First, so every fill below knows whether it sits on the window's backdrop this frame.
+        crate::material::sync_backdrop(window, cx.theme().is_dark(), self.prefs.backdrop);
+        crate::material::sync_appearance(window, cx.theme().is_dark(), self.prefs.theme);
+        crate::window_controls::hold(window, self.intro_playing());
         let sidebar_width = if self.settings_open() { self.settings_width } else { RAIL_WIDTH + self.channels_width };
-        crate::material::sync_sidebar_material(window, sidebar_width, cx.theme().is_dark(), &self.prefs);
         let theme = cx.theme().clone();
         let root = ui::col()
             .id("waffle")
@@ -90,14 +90,22 @@ impl Waffle {
             });
         let root = self.listen_shortcuts(root, cx).children(crate::perf::wheel_probe());
         self.restore_last_channel(window, cx);
+        if let Some(page) = self.render_first_launch(window, cx) {
+            return root.child(page).children(self.captcha.clone()).children(crate::window_controls::render(window, cx)).into_any_element();
+        }
         if let Status::SignedOut(login) = &self.status {
             let login = login.clone();
             let back = self.prefs.account.as_ref().and_then(|id| self.prefs.accounts.iter().find(|a| &a.id == id)).cloned();
             return root
                 .bg(theme.background)
-                .child(login::render(&login, back, &self.updates.status, window, cx))
+                .child(login::render(&login, login::Look::plain(back, cx), &self.updates.status, window, cx))
+                .children(self.captcha.clone())
                 .children(crate::window_controls::render(window, cx))
                 .into_any_element();
+        }
+        let first_run = self.render_first_run(window, cx);
+        if self.first_run_covers() {
+            return root.children(first_run).children(crate::window_controls::render(window, cx)).into_any_element();
         }
         if let Some(video) = crate::video::fullscreen(cx) {
             return root.child(video).into_any_element();
@@ -114,7 +122,7 @@ impl Waffle {
             return root.child(call).children(self.call_window(cx)).child(offline).child(over_the_game(layer)).into_any_element();
         }
         // A settings view covers the whole window and its nav takes the sidebar's place, so the app under it
-        // isn't drawn: over the native material its own sidebar would show through the settings nav.
+        // isn't drawn: over the window's backdrop its own sidebar would show through the settings nav.
         let body = ui::row().items_stretch().relative().flex_1().min_h_0();
         let body = if self.settings_open() {
             body
@@ -167,6 +175,8 @@ impl Waffle {
             .children(crate::window_controls::render(window, cx))
             .children(self.render_landing(window, cx))
             .children(inline)
+            .children(first_run)
+            .children(self.captcha.clone())
             // lint-allow(raw-floating): ui::Popover::floating places a card; the winter welcome is a full-window view that occludes itself, deferred over the dialogs
             .children(self.winter_intro.clone().map(|intro| gpui_kit::deferred(intro).with_priority(4)))
             .into_any_element()
@@ -219,7 +229,7 @@ impl Waffle {
             .hover(move |s| s.bg(ink.opacity(0.12)))
             .child("Reconnect")
             .on_click(cx.listener(|this, _, _, cx| this.reconnect_voice(cx)));
-        let close = ui::Button::new("voice-notice-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(crate::icons::Glyph::X).tooltip_text("Dismiss")
+        let close = ui::Button::new("voice-notice-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(crate::icons::Glyph::X).tooltip_text("Dismiss")
             .text_color(ink)
             .hover(move |s| s.bg(ink.opacity(0.12)))
             .on_click(cx.listener(|this, _, _, cx| {
@@ -322,6 +332,7 @@ impl Waffle {
             || self.clip_dialog.is_some()
             || self.notification_settings.is_some()
             || self.open_composer().is_some()
+            || self.captcha.is_some()
     }
 
     // The open dialog, at most one.
@@ -355,12 +366,6 @@ impl Waffle {
 
     // The rail and the channel list, with the user area floating across the foot of both.
     pub(crate) fn render_nav(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The hairline under the headers runs across the rail and the channel list; the rail replays from its cache while
-        // the list scrolls, so it is told when the list's side of it changes.
-        let scrolled = ui::scrolled(&self.channels_scroll);
-        if CHANNELS_SCROLLED.swap(scrolled, std::sync::atomic::Ordering::Relaxed) != scrolled {
-            self.redraw(Column::Rail, cx);
-        }
         let user_panel = self.me.clone().map(|me| self.user_panel(me, window, cx));
         ui::col()
             .relative()
@@ -431,9 +436,9 @@ impl Waffle {
 
 /// A collectible nameplate behind the user panel, as Discord draws it there: the palette colour as a
 /// left-to-right tint (10% → 40%) on `surface` laid solid, as Discord's sits on the panel's own base (over
-/// the glass it read washed out), and the art at 40%, `height: 100%; width: auto` pinned to the right edge,
+/// a clear one it reads washed out), and the art at 40%, `height: 100%; width: auto` pinned to the right edge,
 /// so the art's own transparent edge is the fade. `corners` are the radii of the shape it fills (top-left,
-/// top-right, bottom-right, bottom-left); every layer rounds itself, since over the glass nothing behind
+/// top-right, bottom-right, bottom-left); every layer rounds itself, since over a clear base nothing behind
 /// can paint the corners off.
 pub fn nameplate(plate: &discord::Nameplate, surface: Hsla, corners: [f32; 4], dark: bool, animate: bool) -> AnyElement {
     let tint = nameplate_tint(plate, dark);
@@ -571,7 +576,7 @@ fn history_step(keystroke: &gpui_kit::Keystroke) -> Option<bool> {
 }
 
 // What draws over the app (dialogs, settings, the viewer, menus, toasts), as one deferred layer after it: an
-// activity's webview sits between the app and its deferred draws (activity_frame.rs), so these show over the game.
+// activity's webview sits between the app and its deferred draws (activities/frame.rs), so these show over the game.
 fn over_the_game(layer: impl Iterator<Item = AnyElement>) -> gpui_kit::Deferred {
     // lint-allow(raw-floating): a transparent full-window layer must not occlude; each overlay in it occludes itself
     gpui_kit::deferred(div().absolute().inset_0().children(layer))

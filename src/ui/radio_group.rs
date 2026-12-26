@@ -59,7 +59,7 @@ impl Styled for RadioGroupItem {
 // The chosen band leaves an 8px hole at any size: 6px at 20, 5px at 18, as the design's two radios.
 fn radio_ring(base: Div, band: f32, size: f32, line: Hsla) -> Div {
     let on_width = (size - 8.) / 2.;
-    let color = mix(line, palette::accent(), band.clamp(0., 1.));
+    let color = mix(line, palette::accent_mark(), band.clamp(0., 1.));
     base.size(px(size)).flex_none().rounded_full().border(px((1.5 + (on_width - 1.5) * band).max(1.))).border_color(color)
 }
 

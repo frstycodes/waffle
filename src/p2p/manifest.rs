@@ -1,9 +1,25 @@
-// The link a Waffle P2P message carries: `https://waffle.frsty.dev/p2p#v1.<base64url JSON>`. The details sit after
+// The link a Waffle P2P message carries: `https://trywaffle.dev/p2p#v1.<base64url JSON>`. The details sit after
 // `#`, which browsers never send to a server, so the key never reaches the site or its link preview.
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 
-pub const LINK_PREFIX: &str = "https://waffle.frsty.dev/p2p#v1.";
+const PAGE: &str = "https://trywaffle.dev/p2p";
+// Links up to 0.44.1 carry the site's first address. They stay in people's messages, so they still have to open.
+const OLD_PAGE: &str = "https://waffle.frsty.dev/p2p";
+const VERSION: &str = "#v1.";
+
+pub fn has_link(text: &str) -> bool {
+    link_payloads(text).next().is_some()
+}
+
+pub fn is_link_page(url: &str) -> bool {
+    url.starts_with(PAGE) || url.starts_with(OLD_PAGE)
+}
+
+// What follows each link's `#v1.`, in the text's order.
+fn link_payloads(text: &str) -> impl Iterator<Item = &str> {
+    text.match_indices(VERSION).filter(|(at, _)| [PAGE, OLD_PAGE].iter().any(|page| text[..*at].ends_with(page))).map(|(at, _)| &text[at + VERSION.len()..])
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Manifest {
@@ -35,12 +51,12 @@ pub struct VideoShape {
 impl Manifest {
     pub fn link(&self) -> String {
         let json = serde_json::to_vec(self).expect("a manifest always serializes");
-        format!("{LINK_PREFIX}{}", URL_SAFE_NO_PAD.encode(json))
+        format!("{PAGE}{VERSION}{}", URL_SAFE_NO_PAD.encode(json))
     }
 
     /// Every manifest linked in a message's text, in order.
     pub fn find_all(text: &str) -> Vec<Manifest> {
-        text.match_indices(LINK_PREFIX).filter_map(|(at, _)| parse(&text[at + LINK_PREFIX.len()..])).collect()
+        link_payloads(text).filter_map(parse).collect()
     }
 }
 
@@ -90,13 +106,23 @@ mod tests {
     }
 
     #[test]
+    fn links_from_the_old_address_still_open_in_order() {
+        let (first, second) = (sample(), Manifest { name: "second.mp4".into(), ..sample() });
+        let old = first.link().replace(PAGE, OLD_PAGE);
+        assert!(old.starts_with("https://waffle.frsty.dev/p2p#v1."), "{old}");
+        let text = format!("{old} then {}", second.link());
+        assert!(has_link(&old) && is_link_page(&old));
+        assert_eq!(Manifest::find_all(&text), vec![first, second]);
+    }
+
+    #[test]
     fn the_link_fits_a_message_with_room_to_spare() {
         assert!(sample().link().len() < 500, "{}", sample().link().len());
     }
 
     #[test]
     fn a_broken_or_foreign_link_is_ignored() {
-        assert!(Manifest::find_all("https://waffle.frsty.dev/p2p#v1.not-json").is_empty());
+        assert!(Manifest::find_all("https://trywaffle.dev/p2p#v1.not-json").is_empty());
         assert!(Manifest::find_all("https://example.com/p2p#v1.e30").is_empty());
         let cut = &sample().link()[..60];
         assert!(Manifest::find_all(cut).is_empty());

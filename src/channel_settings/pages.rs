@@ -34,22 +34,22 @@ impl Waffle {
             let bitrate = props.bitrate.clamp(8_000, cap);
             let fraction = (bitrate - 8_000) as f32 / (cap - 8_000) as f32;
             let bitrate_row = ui::Item::setting("cs-bitrate", false, cx)
-                .flex_col()
+                .flex_nowrap().flex_col()
                 .items_stretch()
                 .gap_3()
                 .child(ui::row().items_start().gap_4().child(ui::settings_text("Bitrate", Some("Higher sounds better and costs slow connections more"), cx)).child(value_text(format!("{} kbps", bitrate / 1000), cx)))
-                .child(self.range("cs-bitrate".into(), fraction, crate::settings::Fill::Accent, move |this, f, cx| {
+                .child(self.range("cs-bitrate".into(), fraction, None, move |this, f, cx| {
                     let kbps = (8. + f.clamp(0., 1.) * (cap - 8_000) as f32 / 1000.).round() as u32;
                     this.edit_draft(cx, |d| d.props.bitrate = kbps * 1000);
                 }, cx));
             let limit_max = if channel.raw_type == 13 { 10_000 } else { 99 };
             let limit = props.user_limit.min(limit_max);
             let limit_row = ui::Item::setting("cs-limit", true, cx)
-                .flex_col()
+                .flex_nowrap().flex_col()
                 .items_stretch()
                 .gap_3()
                 .child(ui::row().items_start().gap_4().child(ui::settings_text("User limit", Some("Members with Move members can still join"), cx)).child(value_text(if limit == 0 { "No limit".into() } else { limit.to_string() }, cx)))
-                .child(self.range("cs-limit".into(), limit as f32 / limit_max as f32, crate::settings::Fill::Accent, move |this, f, cx| {
+                .child(self.range("cs-limit".into(), limit as f32 / limit_max as f32, None, move |this, f, cx| {
                     let n = (f.clamp(0., 1.) * limit_max as f32).round() as u32;
                     this.edit_draft(cx, |d| d.props.user_limit = n);
                 }, cx));
@@ -269,7 +269,7 @@ impl Waffle {
                 .child(ui::ItemMedia::icon(Glyph::AppWindow, palette::selected(cx), palette::strong(cx)).flex_none())
                 .child(ui::settings_text(hook.name.clone(), hook.by.as_ref().map(|by| format!("Made by {by}")), cx))
                 .children(copy)
-                .child(ui::Button::new(SharedString::from(format!("cs-hook-del-{}", hook.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text(format!("Delete {}", hook.name)).on_click(cx.listener(move |this, _, _, cx| {
+                .child(ui::Button::new(SharedString::from(format!("cs-hook-del-{}", hook.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text(format!("Delete {}", hook.name)).on_click(cx.listener(move |this, _, _, cx| {
                     let id = id.clone();
                     this.rest(Method::DELETE, format!("/webhooks/{id}"), None, move |this, cx| {
                         if let Some(Load::Ready(list)) = this.channel_settings.as_mut().map(|v| &mut v.webhooks) {

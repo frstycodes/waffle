@@ -1,4 +1,4 @@
-// A dragged edge lit like a filament: near-white where the pointer holds it, honey along the line, fading out
+// A dragged edge lit like a filament: near-white where the pointer holds it, the accent along the line, fading out
 // along its length and round a squircled corner, so it never stops short.
 use std::f32::consts::FRAC_PI_2;
 
@@ -98,7 +98,7 @@ struct Fades(u32);
 impl Global for Fades {}
 
 fn overlay(light: EdgeLight, radius: f32, any_side: bool) -> AnyElement {
-    let accent = palette::accent();
+    let accent = palette::accent_mark();
     let ink = Ink { line: accent, hot: mix(accent, gpui_kit::white(), 0.85) };
     let (from, fade) = match light.phase {
         Glow::Hover => (GlowFrom::Hover, None),

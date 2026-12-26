@@ -20,7 +20,7 @@ pub(super) fn audience_row(count: usize, cx: &App) -> Div {
 // of it, as Discord's does, and while their soundboard sound plays the ring takes the accent, as their call
 // tile does.
 pub(super) fn speaking_avatar(user_id: &str, avatar: &str, decoration: Option<&str>, talking: bool, sounding: bool, cx: &App) -> Div {
-    let ring = if sounding { Some(palette::accent()) } else { talking.then(|| palette::status_in(crate::discord::Status::Online, cx)) };
+    let ring = if sounding { Some(palette::accent_mark()) } else { talking.then(|| palette::status_in(crate::discord::Status::Online, cx)) };
     let mark = ring.map(|color| ui::speaking_ring(VOICE_AVATAR, color));
     let face = crate::profile::speaking_face(&format!("voice-{user_id}"), avatar, decoration, VOICE_AVATAR, talking, None, palette::surface(palette::Level::Sidebar, cx));
     div().relative().flex_none().size(px(VOICE_AVATAR)).child(face).children(mark)

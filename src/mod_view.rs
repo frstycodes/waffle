@@ -294,8 +294,8 @@ impl Waffle {
             Page::Permissions => "All granted permissions",
             Page::AuditLog => "Moderator action log",
         };
-        let back = (view.page != Page::Info).then(|| ui::Button::new("mod-view-back").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::ChevronLeft).tooltip_text("Back").occlude().on_click(cx.listener(|this, _, _, cx| this.set_mod_view_page(Page::Info, cx))));
-        let refresh = (view.page == Page::Info).then(|| ui::Button::new("mod-view-refresh").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Retry).tooltip_text("Refresh").occlude().on_click(cx.listener(|this, _, _, cx| this.refresh_mod_view(cx))));
+        let back = (view.page != Page::Info).then(|| ui::Button::new("mod-view-back").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::ChevronLeft).tooltip_text("Back").occlude().on_click(cx.listener(|this, _, _, cx| this.set_mod_view_page(Page::Info, cx))));
+        let refresh = (view.page == Page::Info).then(|| ui::Button::new("mod-view-refresh").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Retry).tooltip_text("Refresh").occlude().on_click(cx.listener(|this, _, _, cx| this.refresh_mod_view(cx))));
         self.panel_head(title.into(), back, refresh.into_iter().collect(), true, cx)
     }
 
@@ -352,25 +352,25 @@ impl Waffle {
         let name = user.name.clone();
         let message = {
             let u = u.clone();
-            ui::Button::new("mod-view-message").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::ChatRound).tooltip_text("Message").disabled(is_me).on_click(cx.listener(move |this, _, window, cx| this.message_user(u.clone(), window, cx)))
+            ui::Button::new("mod-view-message").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::ChatRound).tooltip_text("Message").disabled(is_me).on_click(cx.listener(move |this, _, window, cx| this.message_user(u.clone(), window, cx)))
         };
         let kick = {
             let (g, u, name) = (g.clone(), u.clone(), name.clone());
             let can = member && self.can_manage(&g, &u, perm::KICK_MEMBERS, cx);
-            ui::Button::new("mod-view-kick").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::DoorOpen).tooltip_text("Kick").disabled(!can).on_click(cx.listener(move |this, _, _, cx| this.ask_kick(g.clone(), u.clone(), name.clone(), cx)))
+            ui::Button::new("mod-view-kick").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::DoorOpen).tooltip_text("Kick").disabled(!can).on_click(cx.listener(move |this, _, _, cx| this.ask_kick(g.clone(), u.clone(), name.clone(), cx)))
         };
         let ban = {
             let (g, u, name) = (g.clone(), u.clone(), name.clone());
             let can = !user.bot && self.can_manage(&g, &u, perm::BAN_MEMBERS, cx);
-            ui::Button::new("mod-view-ban").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Gavel).tooltip_text("Ban").disabled(!can).on_click(cx.listener(move |this, _, window, cx| this.ask_ban(g.clone(), u.clone(), name.clone(), window, cx)))
+            ui::Button::new("mod-view-ban").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Gavel).tooltip_text("Ban").disabled(!can).on_click(cx.listener(move |this, _, window, cx| this.ask_ban(g.clone(), u.clone(), name.clone(), window, cx)))
         };
         let can_timeout = member && self.can_timeout(&g, &u, cx);
         let timeout = match timed_out {
-            true => ui::Button::new("mod-view-timeout").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Timer).tooltip_text("Remove timeout").disabled(!can_timeout).on_click(cx.listener({
+            true => ui::Button::new("mod-view-timeout").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Timer).tooltip_text("Remove timeout").disabled(!can_timeout).on_click(cx.listener({
                 let (g, u) = (g.clone(), u.clone());
                 move |this, _, _, cx| this.set_timeout(g.clone(), u.clone(), None, cx)
             })),
-            false => ui::Button::new("mod-view-timeout").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Timer).tooltip_text("Timeout").disabled(!can_timeout).on_click(cx.listener({
+            false => ui::Button::new("mod-view-timeout").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Timer).tooltip_text("Timeout").disabled(!can_timeout).on_click(cx.listener({
                 let (g, u) = (g.clone(), u.clone());
                 move |this, event: &ClickEvent, _, cx| {
                     let entries = this.timeout_entries(&g, &u);
@@ -378,7 +378,7 @@ impl Waffle {
                 }
             })),
         };
-        let copy = ui::Button::new("mod-view-copy-id").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Id).tooltip_text("Copy ID").on_click(cx.listener(move |this, _, _, cx| this.copy_text(u.clone(), cx)));
+        let copy = ui::Button::new("mod-view-copy-id").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Id).tooltip_text("Copy ID").on_click(cx.listener(move |this, _, _, cx| this.copy_text(u.clone(), cx)));
         ui::row().items_stretch().gap_1().px_1().child(message).child(kick).child(ban).child(timeout).child(copy)
     }
 
@@ -449,7 +449,7 @@ impl Waffle {
         }).collect::<Vec<_>>();
         let add = manage.then(|| {
             let (g, u) = (view.guild_id.clone(), view.user_id.clone());
-            ui::Button::new("mod-view-add-role").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Plus).tooltip_text("Add role").on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+            ui::Button::new("mod-view-add-role").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::Plus).tooltip_text("Add role").on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 let (g, u) = (g.clone(), u.clone());
                 this.open_live_menu(event.position(), move |this, cx| this.guilds.iter().find(|x| x.id == g).map(|guild| this.role_entries(guild, &u, cx)).unwrap_or_default(), cx);
             }))

@@ -108,7 +108,7 @@ impl Waffle {
     pub(super) fn pin_drop_zone(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.dm_board.dragged()?;
         let aimed = self.dm_board.hint().is_some_and(|h| h.list == PINNED);
-        let (accent, wash) = (palette::accent(), palette::accent_soft(cx));
+        let (accent, wash) = (palette::accent_mark(), palette::accent_soft(cx));
         let zone = ui::drop_zone(false, Glyph::Pin, "Drop here to pin", cx).id("dm-pin-zone").when(aimed, |z| z.border_color(accent).bg(wash));
         Some(Board::head::<_, DmDrag, _>(zone, dm_board, PINNED, cx).into_any_element())
     }

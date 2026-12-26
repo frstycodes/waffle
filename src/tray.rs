@@ -251,8 +251,7 @@ pub fn set_icon(png: &[u8]) {
 
 // An app icon's 512px PNG scaled down for the notification area.
 fn icon(png: &[u8]) -> Option<Icon> {
-    let image = image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?.to_rgba8();
-    let small = image::imageops::resize(&image, ICON_PX, ICON_PX, image::imageops::FilterType::Lanczos3);
+    let small = crate::app_icon::tile_at(png, ICON_PX)?;
     Icon::from_rgba(small.into_raw(), ICON_PX, ICON_PX).ok()
 }
 

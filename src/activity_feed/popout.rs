@@ -272,7 +272,7 @@ impl Waffle {
                 ui::Input::new("feed-popout-reply", Input::new(&input).appearance(false), &focus).into_any_element()
             }
             None => ui::Button::new("feed-popout-reply")
-                .variant(ui::ButtonVariant::Outline)
+                .variant(ui::ButtonVariant::Secondary)
                 .w_full()
                 .justify_start()
                 .child(ui::line(placeholder))

@@ -266,29 +266,11 @@ impl Waffle {
     }
 
     // .mslider: the label and its percentage over the slider; click or drag anywhere on it.
-    pub(super) fn call_menu_slider(&self, key: SharedString, label: &'static str, fraction: f32, ink: &Inks, on_set: impl Fn(&mut Waffle, f32, &mut Context<Waffle>) + Clone + 'static, cx: &mut Context<Self>) -> Div {
-        let bounds = self.slider_bounds.clone();
-        let record = bounds.clone();
-        let (down_key, move_key, record_key) = (key.clone(), key.clone(), key.clone());
-        let set = move |this: &mut Waffle, key: &SharedString, x: Pixels, cx: &mut Context<Waffle>| {
-            let Some(b) = bounds.borrow().get(key).copied() else { return };
-            on_set(this, ((x - b.left()) / b.size.width).clamp(0., 1.), cx);
-        };
-        let set_drag = set.clone();
-        let slider = div()
-            .id(SharedString::from(format!("menu-slider-{key}")))
-            .relative()
-            .w_full()
-            .cursor_pointer()
-            .child(gpui_kit::canvas(move |b, _, _| { record.borrow_mut().insert(record_key.clone(), b); }, |_, _, _, _| {}).absolute().size_full())
-            .child(ui::Slider::track(fraction))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, cx| set(this, &down_key, e.position.x, cx)))
-            .on_drag(MenuSliderDrag(key.clone()), |drag, _, _, cx| cx.new(|_| drag.clone()))
-            .on_drag_move::<MenuSliderDrag>(cx.listener(move |this, e: &gpui_kit::DragMoveEvent<MenuSliderDrag>, _, cx| {
-                if e.drag(cx).0 == move_key {
-                    set_drag(this, &move_key, e.event.position.x, cx);
-                }
-            }));
+    pub(super) fn call_menu_slider(&self, key: SharedString, label: &'static str, fraction: f32, ink: &Inks, on_set: impl Fn(&mut Waffle, f32, &mut Context<Waffle>) + 'static, cx: &mut Context<Self>) -> Div {
+        let this = cx.weak_entity();
+        let slider = ui::Slider::new(SharedString::from(format!("menu-slider-{key}"))).value(fraction).colors(ink.muted, ink.line_strong, ink.strong).on_value_change(move |f, _, cx| {
+            this.update(cx, |this, cx| on_set(this, f, cx)).ok();
+        });
         ui::col()
             .px_2p5()
             .pt_1p5()

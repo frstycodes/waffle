@@ -104,7 +104,7 @@ impl Waffle {
             .child(div().text_color(palette::muted(cx)).child(Icon::new(Glyph::Calendar).size(ui::ICON_XL)))
             .child(ui::line(title).flex_1().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)))
             .children(create)
-            .child(ui::Button::new("events-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_event_layer(cx))));
+            .child(ui::Button::new("events-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_event_layer(cx))));
         let now = Local::now();
         let body: AnyElement = match events.is_empty() {
             true => self.events_empty(guild, cx),
@@ -253,7 +253,7 @@ impl Waffle {
         if more {
             let (g, e) = ids();
             out.push(
-                ui::Button::new(key("more")).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::MoreVertical).tooltip_text("More event options")
+                ui::Button::new(key("more")).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::MoreVertical).tooltip_text("More event options")
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         this.open_event_menu(g.clone(), e.clone(), window, cx);
@@ -341,7 +341,7 @@ impl Waffle {
             .items_start()
             .gap_3()
             .child(div().flex_1().min_w_0().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child(event.name.clone()))
-            .child(ui::Button::new("event-details-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_event_layer(cx))));
+            .child(ui::Button::new("event-details-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_event_layer(cx))));
         let items = [ui::Tab::new("Event Info"), ui::Tab::new(format!("{} Interested", event.interested))];
         let this = cx.entity().downgrade();
         let tabs = ui::Tabs::new("event-details-tabs").variant(ui::TabsVariant::Line).tabs(&items).value(details.tab).on_value_change(move |i, _, cx| {
@@ -395,7 +395,7 @@ impl Waffle {
             let (g, e, r) = (event.guild_id.clone(), event.id.clone(), o.recurrence_id.clone());
             let start = o.start.with_timezone(&Local);
             let interested = !o.canceled && self.occurrence_interested(event, &o.recurrence_id);
-            let more = ui::Button::new(SharedString::from(format!("event-occurrence-more-{}", o.recurrence_id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::MoreVertical).tooltip_text("More event options").on_click(cx.listener(move |this, _, window, cx| {
+            let more = ui::Button::new(SharedString::from(format!("event-occurrence-more-{}", o.recurrence_id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::MoreVertical).tooltip_text("More event options").on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.open_occurrence_menu(g.clone(), e.clone(), r.clone(), window, cx);
             }));
@@ -484,7 +484,7 @@ impl Waffle {
                     .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child(title))
                     .children(subtitle.map(|s| div().text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child(s))),
             )
-            .child(ui::Button::new("event-wizard-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_event_layer(cx))));
+            .child(ui::Button::new("event-wizard-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_event_layer(cx))));
         let problems = self.wizard_problems(cx);
         let step = match (w.step, w.occurrence.is_some()) {
             (_, true) => self.wizard_times_fields(w, &problems, window, cx),

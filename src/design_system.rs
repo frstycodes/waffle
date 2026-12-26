@@ -61,7 +61,7 @@ const TOGGLE_SLOT: f32 = 22.;
 // The skeleton's block placeholder.
 const SKELETON_BLOCK: (f32, f32) = (240., 140.);
 // An illustration's size on the empty-state board.
-const ART_SIZE: (f32, f32) = (200., 150.);
+const ART_SIZE: (f32, f32) = (200., 200. * crate::illustration::SHAPE);
 // A lede's widest line, a surface swatch's height and the demo menus' width.
 const LEDE_WIDTH: f32 = 520.;
 const SWATCH_HEIGHT: f32 = 92.;

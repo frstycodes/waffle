@@ -8,7 +8,7 @@ fn variant(title: &'static str, lede_text: &'static str, content: Div, cx: &App)
 
 pub(super) fn tooltip_frames(cx: &App) -> Vec<Frame> {
     let button = |id: &'static str, text: &'static str, _cx: &App| ui::Button::new(id).variant(ui::ButtonVariant::Secondary).child("Hover me").tooltip(move |window, cx| ui::Tooltip::new(text).build(window, cx));
-    let content = row().gap_4().child(button("tt-short", "Mute", cx)).child(button("tt-long", "Turn off your microphone so nobody in Lounge can hear you", cx)).child(ui::Button::new("tt-icon").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Settings).tooltip_text("User settings"));
+    let content = row().gap_4().child(button("tt-short", "Mute", cx)).child(button("tt-long", "Turn off your microphone so nobody in Lounge can hear you", cx)).child(ui::Button::new("tt-icon").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Settings).tooltip_text("User settings"));
     let titled = ui::Button::new("tt-titled").variant(ui::ButtonVariant::Secondary).child("Titled").tooltip(ui::Tooltip::titled(":100:", "Click to react with :100:"));
     vec![
         variant("Tooltip / Content", "A one-line label in the design's look. Every icon button carries one; text that was cut off shows its full value in one.", content, cx),
@@ -92,6 +92,6 @@ pub(super) fn empty_state_frames(cx: &App) -> Vec<Frame> {
         .gap_4()
         .child(card(ui::Empty::new("empty-idle", Mood::Idle, "No one's around", "None of your friends are online. Invite someone to play.", cx).child(div().pt_2().child(ui::Button::new("e-add").child("Add friend")))))
         .child(card(ui::Empty::new("empty-wait", Mood::Waiting, "Loading messages…", "Fetching the last 50 messages in #general.", cx)));
-    let art = row().gap_4().children(crate::illustration::Illustration::ALL.map(|art| card(div().child(gpui_kit::img(art.path()).w(px(ART_SIZE.0)).h(px(ART_SIZE.1))))));
+    let art = row().gap_4().children(crate::illustration::Illustration::ALL.map(|art| card(div().child(gpui_kit::img(art.path(cx)).w(px(ART_SIZE.0)).h(px(ART_SIZE.1))))));
     vec![variant("Empty state / Art", "Orient, then one action. The mascot's mood for small spaces, an illustration where Discord leads with one.", ui::col().gap_6().child(moods).child(art), cx)]
 }

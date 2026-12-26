@@ -253,8 +253,6 @@ pub(crate) fn suggest_lead(lead: &crate::SuggestLead, cx: &App) -> AnyElement {
 // A placeholder name bar's width and the bars' corner.
 const SKELETON_NAME: f32 = 120.;
 const SKELETON_RADIUS: f32 = 6.;
-// The "New" sticker's art, tilt included (tools/new_sticker.py).
-const STICKER_SIZE: (f32, f32) = (48., 26.);
 // Space either side of the unread line, before the gap the next message brings.
 const UNREAD_PAD: f32 = 8.;
 
@@ -284,20 +282,13 @@ pub(super) fn skeleton(_cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-// One accent line where unread starts, ending in a New badge.
-// The unread line (design/squiggle-line.html): a fine red wave either side of a tilted "New" sticker, each
-// wave growing from the sticker so both meet it flat. `gap_below` is the space the next row adds above itself (a
-// new group's gap), added on top so the line sits midway between the two messages.
-pub(super) fn unread_line(gap_below: f32) -> AnyElement {
+// The unread line: a fine red wave either side of a red dog long enough to carry "18 new", each wave growing from the
+// dog so both meet it flat. `gap_below` is the space the next row adds above itself (a new group's gap), added on top so
+// the line sits midway between the two messages.
+pub(super) fn unread_line(label: SharedString, gap_below: f32) -> AnyElement {
     let wave = |from| ui::Separator::new().wavy(from).color(palette::alert()).flex_1();
-    let row = ui::row().w_full().px_4().gap_3().child(wave(ui::WaveFrom::End)).child(new_sticker()).child(wave(ui::WaveFrom::Start));
+    let row = ui::row().w_full().px_4().gap_2().child(wave(ui::WaveFrom::End)).child(crate::mascot::marks::UnreadDog::new(label)).child(wave(ui::WaveFrom::Start));
     div().pt(px(UNREAD_PAD + gap_below)).pb(px(UNREAD_PAD)).child(row).into_any_element()
-}
-
-// "New" on a red pill, tilted like a sticker slapped on the line: the pill and the word, stacked.
-fn new_sticker() -> Div {
-    let layer = |path, color| gpui_kit::svg().path(path).absolute().inset_0().size_full().text_color(color);
-    div().relative().flex_none().w(px(STICKER_SIZE.0)).h(px(STICKER_SIZE.1)).child(layer(crate::icons::NEW_STICKER, palette::alert())).child(layer(crate::icons::NEW_STICKER_WORD, gpui_kit::white()))
 }
 
 // Between dates, inside the feed's gutters, never edge to edge.
@@ -366,6 +357,25 @@ pub(super) fn stamp_on(time: chrono::DateTime<Local>, today: chrono::NaiveDate) 
 }
 
 // "9:41 PM", or "21:41".
+// What's unread in a feed after `read`: how many, whether there may be more than are loaded (Discord's count then reads
+// "N+": the oldest loaded message is still unread), and the first. What you sent yourself is never news to you.
+pub(super) fn fresh<'a>(feed: &'a crate::Feed, read: u64, me: &str) -> (usize, bool, Option<&'a Message>) {
+    let mut unread = feed.messages.iter().filter(|m| crate::order(&m.id) > read && m.author.id != me);
+    let first = unread.next();
+    let estimated = feed.has_more && feed.messages.first().is_some_and(|m| crate::order(&m.id) > read);
+    (first.is_some() as usize + unread.count(), estimated, first)
+}
+
+// "3 new", "50+ new", "99+ new"; a long unread line would stretch the dog across the column.
+pub(super) fn unread_badge(count: usize, estimated: bool) -> SharedString {
+    match (count, estimated) {
+        (100.., _) => "99+ new".into(),
+        (0, _) => "New".into(),
+        (n, true) => format!("{n}+ new").into(),
+        (n, false) => format!("{n} new").into(),
+    }
+}
+
 // Discord's bar text: "21 new messages since 4:08 PM", "50+ new messages since…" when not all are loaded,
 // and " on November 3, 2026" after the time when the first unread is from another day.
 pub(super) fn unread_label(count: usize, estimated: bool, since: &str) -> String {

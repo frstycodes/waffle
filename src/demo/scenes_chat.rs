@@ -269,6 +269,11 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         }
         "threads-browser" => waffle.open_threads_panel(cx),
         "settings-accessibility" => waffle.open_settings(crate::settings::Page::Accessibility, window, cx),
+        // Its colour group in view, with the saturation row that carries the longest description.
+        "settings-saturation" => {
+            waffle.open_settings(crate::settings::Page::Accessibility, window, cx);
+            waffle.demo_jump("saturation", window, cx);
+        }
         // The nav scrolled up under its header strip, where the traffic lights sit.
         "appearance-scrolled" => {
             waffle.open_settings(crate::settings::Page::Appearance, window, cx);

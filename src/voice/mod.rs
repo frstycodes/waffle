@@ -674,15 +674,13 @@ impl Shared {
     }
 }
 
-// `guild_id` is None for DM / group calls. Safe to call from any thread; the work runs on
-// `crate::discord::runtime()`.
-pub fn join(
+fn shared_state(
     user_id: String,
     guild_id: Option<String>,
     channel_id: String,
     gateway: GatewayHandle,
     settings: VoiceSettings,
-) -> (VoiceSession, mpsc::UnboundedReceiver<VoiceEvent>) {
+) -> (Arc<Shared>, mpsc::UnboundedReceiver<VoiceEvent>) {
     let (events, rx) = mpsc::unbounded();
     let shared = Arc::new(Shared {
         gateway,
@@ -723,6 +721,25 @@ pub fn join(
         cameras_off: Mutex::default(),
         unseen_streams: Mutex::default(),
     });
+    (shared, rx)
+}
+
+// A session that never connects, opens a device or tells anyone: the call in the setup's preview.
+pub fn pretend(user_id: String, guild_id: Option<String>, channel_id: String) -> VoiceSession {
+    let (shared, _) = shared_state(user_id, guild_id, channel_id, GatewayHandle::new().0, VoiceSettings::default());
+    VoiceSession { shared, awake: Mutex::default(), _leave: oneshot::channel().0 }
+}
+
+// `guild_id` is None for DM / group calls. Safe to call from any thread; the work runs on
+// `crate::discord::runtime()`.
+pub fn join(
+    user_id: String,
+    guild_id: Option<String>,
+    channel_id: String,
+    gateway: GatewayHandle,
+    settings: VoiceSettings,
+) -> (VoiceSession, mpsc::UnboundedReceiver<VoiceEvent>) {
+    let (shared, rx) = shared_state(user_id, guild_id, channel_id, gateway, settings);
     if ATTENUATION_SUPPORTED {
         let weak = Arc::downgrade(&shared);
         let _ = thread::Builder::new().name("waffle-attenuation".into()).spawn(move || duck_other_apps(&weak));

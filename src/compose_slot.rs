@@ -77,7 +77,7 @@ impl Waffle {
     }
 
     // Draws one composer: the other slot is swapped in for the drawing and back out after it.
-    pub(crate) fn draw_composer(&mut self, thread: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn draw_composer(&mut self, thread: bool, cx: &mut Context<Self>) -> AnyElement {
         if !thread {
             self.settle_compose();
         }
@@ -90,7 +90,7 @@ impl Waffle {
         if swapped {
             self.swap_compose();
         }
-        let composer = self.composer_view(thread, height, window, cx);
+        let composer = self.composer_view(thread, height, cx);
         if swapped {
             self.swap_compose();
         }

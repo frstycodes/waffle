@@ -56,7 +56,7 @@ pub(crate) fn confirm_title(title: impl Into<SharedString>, warn: bool, cx: &App
 // The field with its focus ring, which it holds while its dialog is open: the dialog focuses it on open.
 pub(super) fn field(cx: &App) -> Div {
     let ring = ui::shadow(palette::accent_soft(cx), 0., 0., 0., 3., false);
-    ui::Input::frame(cx).border_color(palette::accent()).shadow(vec![ring])
+    ui::Input::frame(cx).border_color(palette::accent_mark()).shadow(vec![ring])
 }
 
 impl Waffle {

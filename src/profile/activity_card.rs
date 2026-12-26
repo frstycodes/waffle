@@ -12,7 +12,7 @@ impl Waffle {
     pub(super) fn activity_card(&self, card: &ProfileCard, at: usize, rich: &RichPresence, fit: Fit, ink: Ink, cx: &mut Context<Self>) -> Div {
         let (user, menu_rich) = (card.user.clone(), rich.clone());
         let more = (!card.user.bot && !self.activity_menu(&card.user, rich).is_empty()).then(|| {
-            ui::Button::new(("profile-activity-more", at)).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(Glyph::More).tooltip_text("More")
+            ui::Button::new(("profile-activity-more", at)).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(Glyph::More).tooltip_text("More")
                 .on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| this.open_activity_menu(user.clone(), menu_rich.clone(), event.position(), cx)))
         });
         let toolbar = self.interaction_toolbar(card, Source::Activity(rich.name.clone()), ACTIVITY_GROUP, ink, cx);

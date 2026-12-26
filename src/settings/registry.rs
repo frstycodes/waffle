@@ -173,10 +173,12 @@ pub static SETTINGS: &[Setting] = &[
     s("friends-mutual-friends", ContentSocial, "Who can send you a friend request", "Friends of friends", None, &["friend request", "mutual friends"], Switch(Toggle::FriendsMutualFriends)),
     s("friends-mutual-guilds", ContentSocial, "Who can send you a friend request", "Server members", None, &["friend request", "mutual servers"], Switch(Toggle::FriendsMutualGuilds)),
     // Appearance
-    s("theme", Appearance, "Theme", "Theme", Some("Light, dark or midnight"), &["dark", "light", "midnight", "mode", "colour", "color", "night"], Custom),
+    s("theme", Appearance, "Theme", "Theme", Some("Light, dark or whatever your system uses"), &["dark", "light", "midnight", "mode", "night"], Custom),
+    s("coat", Appearance, "Colour", "Colour", Some("Eight colours for all of Waffle"), &["colour", "color", "accent", "palette", "theme", "tennis ball", "puddle", "tongue", "raincoat"], Custom),
     on_row(s("winter-look", Appearance, "Christmas", "Winter edition", Some("Hats, a reindeer and friends on the composer, and the Christmas wallpaper, from 1 December to 6 January"), &["christmas", "holiday", "winter", "xmas", "festive", "snow", "reindeer", "decorations", "season"], Custom), "row-set-winter-look"),
     on_row(s("winter-sounds", Appearance, "Christmas", "Winter sounds", Some("Sleigh bells and fairy dust on Waffle's sounds"), &["christmas", "holiday", "winter", "xmas", "festive", "sleigh bells", "jingle", "sound pack", "soundpack"], Custom), "row-set-winter-sounds"),
-    s("native-sidebar", Appearance, "Sidebar", "Sidebar material", Some("Mica, Mica Alt or Liquid Glass behind the sidebar"), &["mica", "mica alt", "backdrop", "liquid glass", "glass", "translucent", "transparent", "vibrancy", "blur", "wallpaper"], Custom),
+    #[cfg(target_os = "windows")]
+    s("native-sidebar", Appearance, "Sidebar", "Sidebar material", Some("Mica or Mica Alt behind the sidebar"), &["mica", "mica alt", "backdrop", "glass", "translucent", "transparent", "vibrancy", "blur", "wallpaper"], Custom),
     s("ui-font", Appearance, "Text", "Interface font", Some("Menus, messages and everything else"), &["font", "typeface", "text", "figtree", "type"], Custom),
     s("mono-font", Appearance, "Text", "Code font", Some("Code blocks and inline code"), &["font", "monospace", "mono", "code", "roboto mono", "typeface"], Custom),
     s("chat-wallpaper", Appearance, "Chat wallpaper", "Chat wallpaper", Some("A faint texture behind your messages"), &["wallpaper", "background", "texture", "pattern", "doodles", "theme"], Custom),

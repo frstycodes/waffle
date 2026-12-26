@@ -33,7 +33,7 @@ impl Waffle {
             mentions: dm_mentions,
             muted: false,
             media: None,
-            face: Face::Home,
+            face: Face::Home { greeting: self.hovered.as_deref() == Some("dms") },
             guild_id: None,
             badge_scale: 1.,
             open: 0.,
@@ -99,7 +99,7 @@ impl Waffle {
             .on_click(cx.listener(|this, _, _, cx| this.open_inbox(cx)));
         // Under the traffic lights a strip sits above the tiles, a hard edge they scroll up to (ui::hard_edge).
         let lights = crate::layout::traffic_lights_shown(window);
-        let strip = lights.then(|| ui::hard_edge(self.sidebar_scrolled(window), cx).h(px(crate::layout::HEADER_HEIGHT)).window_control_area(gpui_kit::WindowControlArea::Drag));
+        let strip = lights.then(|| ui::hard_edge().h(px(crate::layout::HEADER_HEIGHT)).window_control_area(gpui_kit::WindowControlArea::Drag));
         ui::col()
             .w(px(RAIL_WIDTH))
             .h_full()
@@ -109,14 +109,6 @@ impl Waffle {
             .child(div().relative().flex_1().min_h_0().w_full().child(self.render_rail(window, cx)))
             .child(div().flex_none().pt(px(rail_gap())).pb_2().child(ui::icon_area("rail-inbox", inbox)))
             .child(div().flex_none().h(self.user_panel_clearance()))
-    }
-
-    // Whether the rail or the channel list has scrolled under its header: one hairline then runs across both. Without
-    // the traffic lights the rail has no strip to scroll under, so only the channel list counts.
-    pub(super) fn sidebar_scrolled(&self, window: &Window) -> impl Fn() -> bool + 'static {
-        let rail = crate::layout::traffic_lights_shown(window).then(|| self.rail_scroll.clone());
-        let channels = self.channels_scroll.clone();
-        move || rail.as_ref().is_some_and(ui::scrolled) || ui::scrolled(&channels)
     }
 
     // DMs that want you, under Home as Discord stacks them: unread ones, newest first, and the one
