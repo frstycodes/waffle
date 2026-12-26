@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Waffle, the long dog</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@800&family=Bagel+Fat+One&family=Gasoek+One&family=Onest:wght@400..700&family=Schibsted+Grotesk:wght@400..700&family=Figtree:wght@400..700&family=Anybody:wdth,wght@125,850&family=Hanken+Grotesk:wght@400..700&family=Sofia+Sans:wght@400..700&family=Sofia+Sans+Extra+Condensed:wght@800&family=Golos+Text:wght@400..700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<nav class="bar"><div class="seg" id="dirs" role="group" aria-label="Direction"></div><div class="seg" id="views" role="group" aria-label="Screen"></div><button id="theme" class="ib" aria-label="Switch between light and dark" title="Light or dark"></button></nav>
+<div id="stage"></div>
+<script>
+// python's http.server refuses connections past a backlog of five, which fails the module graph and leaves a blank page.
+const again = () => { const k = "retry", n = +sessionStorage.getItem(k) || 0; if (n < 8) { sessionStorage.setItem(k, n + 1); setTimeout(() => location.reload(), 80); } };
+addEventListener("load", () => { if (document.querySelector("#stage > *")) sessionStorage.removeItem("retry"); });
+</script>
+<script src="../icon-set.js" onerror="again()"></script>
+<script type="module" src="app.js" onerror="again()"></script>
+</body>
+</html>

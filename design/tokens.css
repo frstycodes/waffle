@@ -1,17 +1,11 @@
 /* Waffle design tokens: the source of truth `src/palette.rs` and `src/ui.rs` are ported from.
    Themes: [data-theme=dark|light] on <html>, following the system when unset.
-   Neutrals: Graphite, a faint cool cast (hue 260, chroma 0.004) in both themes. */
+   Colours are the default coat's, Tennis ball; the other seven are in `src/coat.rs`, and `src/palette/tokens.rs` works
+   the roles out from a coat (its test keeps this file in step). */
 
 :root {
   --n-h: 260;
   --n-c: 0.004;
-
-  /* Brand */
-  --logo: #efa831;
-  --accent: #efa831;
-  --accent-hover: #e29a1d;
-  --accent-press: #d68d0a;
-  --on-accent: #2a1c00;
 
   /* Type */
   --font-ui: "Figtree", system-ui, sans-serif;
@@ -90,10 +84,6 @@
   --scrollbar-inset: 3px;
 
   /* Status: hue never alone, always with a shape (dot, moon, bar, minus) */
-  --online: oklch(0.74 0.16 155);
-  --idle: oklch(0.80 0.15 78);
-  /* What asks for you: counts, LIVE, Do Not Disturb. A true red, so it never reads as the accent. */
-  --alert: oklch(0.58 0.21 25);
   --dnd: var(--alert);
   --offline: oklch(0.62 0.01 var(--n-h));
   --danger: #c21f3a;
@@ -106,34 +96,42 @@
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg-rail: oklch(0.150 var(--n-c) var(--n-h));
-  --bg-sidebar: oklch(0.180 var(--n-c) var(--n-h));
-  --bg-page: oklch(0.210 var(--n-c) var(--n-h));
-  --bg-raised: oklch(0.250 calc(var(--n-c) * 1.2) var(--n-h));
-  --bg-group: oklch(0.260 calc(var(--n-c) * 1.2) var(--n-h));
-  --bg-overlay: oklch(0.275 calc(var(--n-c) * 1.2) var(--n-h));
+  --bg-rail: #0b0c0d;
+  --bg-sidebar: #111213;
+  --bg-page: #17181a;
+  --bg-raised: #1f2023;
+  --bg-group: #25272a;
+  --bg-overlay: #292b2e;
+  --text-strong: #f3f5f8;
+  --text: #e9ebef;
+  --text-muted: #a0a5ac;
+  --text-faint: #92979d;
+  --logo: #d8e555;
+  --accent: #d8e555;
+  --accent-hover: #e3f072;
+  --accent-press: #cdd947;
+  --on-accent: #102d1a;
+  --accent-mark: #d8e555;
+  --accent-ink: #dde96b;
+  --link: #7abefd;
+  --alert: #db313d;
+  --danger-ink: #f98284;
+  --online: #3ec873;
+  --online-ink: #59d38c;
+  --idle: #f2b036;
+  --track-rest: #36393c;
   --hover: oklch(1 0 0 / 0.05);
   --press: oklch(1 0 0 / 0.09);
   --selected: oklch(1 0 0 / 0.08);
   --line: oklch(1 0 0 / 0.08);
   --line-strong: oklch(1 0 0 / 0.14);
-  --text-strong: oklch(0.97 0.004 var(--n-h));
-  --text: oklch(0.88 0.008 var(--n-h));
-  --text-muted: oklch(0.72 0.012 var(--n-h));
-  --text-faint: oklch(0.65 0.012 var(--n-h));
-  --accent-ink: #f6b84d;
-  --link: #6aabf1;
-  --accent-soft: oklch(0.78 0.15 75 / 0.16);
-  --danger-ink: #ff7a8c;
-  --online-ink: oklch(0.78 0.15 155);
+  --accent-soft: rgb(from var(--accent) r g b / 0.16);
   --streaming-ink: #a98bff;
   --info-ink: oklch(0.74 0.11 240);
   --warning-ink: oklch(0.82 0.14 80);
   --shimmer: oklch(1 0 0 / 0.06);
-  --track-rest: oklch(0.33 0.008 var(--n-h));
   --seg-track: oklch(0 0 0 / 0.3);
   --seg-thumb: oklch(1 0 0 / 0.15);
-  --seg-shadow: 0 1px 3px oklch(0 0 0 / 0.4), inset 0 0.5px 0 oklch(1 0 0 / 0.14);
   --shadow-pop: 0 12px 32px oklch(0 0 0 / 0.45), 0 0 0 1px var(--line-strong);
   --scrim: oklch(0.08 var(--n-c) var(--n-h) / 0.7);
   --wallpaper-ink: oklch(1 0 0 / 0.035);
@@ -141,37 +139,42 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg-rail: oklch(0.905 calc(var(--n-c) * 1.2) var(--n-h));
-  --bg-sidebar: oklch(0.948 var(--n-c) var(--n-h));
-  --bg-page: oklch(0.982 calc(var(--n-c) * 0.6) var(--n-h));
-  --bg-raised: oklch(0.995 calc(var(--n-c) * 0.3) var(--n-h));
-  --bg-group: oklch(0.960 calc(var(--n-c) * 0.8) var(--n-h));
-  --bg-overlay: oklch(0.998 calc(var(--n-c) * 0.2) var(--n-h));
+  --bg-rail: #dddfe1;
+  --bg-sidebar: #eceef0;
+  --bg-page: #f8f9fb;
+  --bg-raised: #fefeff;
+  --bg-group: #f0f1f3;
+  --bg-overlay: #fefeff;
+  --text-strong: #14161a;
+  --text: #1c1e22;
+  --text-muted: #55585e;
+  --text-faint: #585b61;
+  --logo: #15321f;
+  --accent: #dbe512;
+  --accent-hover: #d0d90c;
+  --accent-press: #ccd500;
+  --on-accent: #15321f;
+  --accent-mark: #5c8900;
+  --accent-ink: #355c0a;
+  --link: #1161bb;
+  --alert: #d72c3a;
+  --danger-ink: #be222d;
+  --online: #129953;
+  --online-ink: #00723b;
+  --idle: #da950b;
+  --track-rest: #d2d3d5;
   --hover: oklch(0.3 0.008 var(--n-h) / 0.06);
   --press: oklch(0.3 0.008 var(--n-h) / 0.1);
   --selected: oklch(0.3 0.008 var(--n-h) / 0.09);
   --line: oklch(0.3 0.008 var(--n-h) / 0.1);
   --line-strong: oklch(0.3 0.008 var(--n-h) / 0.18);
-  --text-strong: oklch(0.20 0.009 var(--n-h));
-  --text: oklch(0.30 0.009 var(--n-h));
-  --text-muted: oklch(0.46 0.009 var(--n-h));
-  --text-faint: oklch(0.49 0.009 var(--n-h));
-  --accent-ink: #8a5601;
-  --link: #1f6bbf;
-  --logo: #bf7d06;
-  --accent-soft: oklch(0.7 0.15 75 / 0.14);
-  --danger-ink: #b0182f;
-  --online-ink: oklch(0.48 0.13 155);
+  --accent-soft: rgb(from var(--accent) r g b / 0.30);
   --streaming-ink: #7c3aed;
   --info-ink: oklch(0.50 0.13 245);
   --warning-ink: oklch(0.52 0.12 65);
   --shimmer: oklch(1 0 0 / 0.6);
-  --track-rest: oklch(0.87 0.009 var(--n-h));
   --seg-track: oklch(0.3 0.008 var(--n-h) / 0.1);
   --seg-thumb: oklch(1 0 0);
-  --seg-shadow: 0 1px 3px oklch(0.3 0.008 var(--n-h) / 0.2), 0 0 0 0.5px oklch(0.3 0.008 var(--n-h) / 0.1);
-  --online: oklch(0.62 0.16 155);
-  --idle: oklch(0.72 0.15 75);
   --shadow-pop: 0 12px 32px oklch(0.3 0.008 var(--n-h) / 0.16), 0 0 0 1px var(--line-strong);
   --scrim: oklch(0.2 var(--n-c) var(--n-h) / 0.4);
   --wallpaper-ink: oklch(0.3 var(--n-c) var(--n-h) / 0.05);
@@ -180,43 +183,48 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
     color-scheme: light;
-    --bg-rail: oklch(0.905 calc(var(--n-c) * 1.2) var(--n-h));
-    --bg-sidebar: oklch(0.948 var(--n-c) var(--n-h));
-    --bg-page: oklch(0.982 calc(var(--n-c) * 0.6) var(--n-h));
-    --bg-raised: oklch(0.995 calc(var(--n-c) * 0.3) var(--n-h));
-    --bg-group: oklch(0.960 calc(var(--n-c) * 0.8) var(--n-h));
-    --bg-overlay: oklch(0.998 calc(var(--n-c) * 0.2) var(--n-h));
+    --bg-rail: #dddfe1;
+    --bg-sidebar: #eceef0;
+    --bg-page: #f8f9fb;
+    --bg-raised: #fefeff;
+    --bg-group: #f0f1f3;
+    --bg-overlay: #fefeff;
+    --text-strong: #14161a;
+    --text: #1c1e22;
+    --text-muted: #55585e;
+    --text-faint: #585b61;
+    --logo: #15321f;
+    --accent: #dbe512;
+    --accent-hover: #d0d90c;
+    --accent-press: #ccd500;
+    --on-accent: #15321f;
+    --accent-mark: #5c8900;
+    --accent-ink: #355c0a;
+    --link: #1161bb;
+    --alert: #d72c3a;
+    --danger-ink: #be222d;
+    --online: #129953;
+    --online-ink: #00723b;
+    --idle: #da950b;
+    --track-rest: #d2d3d5;
     --hover: oklch(0.3 0.008 var(--n-h) / 0.06);
     --press: oklch(0.3 0.008 var(--n-h) / 0.1);
     --selected: oklch(0.3 0.008 var(--n-h) / 0.09);
     --line: oklch(0.3 0.008 var(--n-h) / 0.1);
     --line-strong: oklch(0.3 0.008 var(--n-h) / 0.18);
-    --text-strong: oklch(0.20 0.009 var(--n-h));
-    --text: oklch(0.30 0.009 var(--n-h));
-    --text-muted: oklch(0.46 0.009 var(--n-h));
-    --text-faint: oklch(0.49 0.009 var(--n-h));
-    --accent-ink: #8a5601;
-    --link: #1f6bbf;
-    --logo: #bf7d06;
-    --accent-soft: oklch(0.7 0.15 75 / 0.14);
-    --danger-ink: #b0182f;
-    --online-ink: oklch(0.48 0.13 155);
+    --accent-soft: rgb(from var(--accent) r g b / 0.30);
     --streaming-ink: #7c3aed;
     --info-ink: oklch(0.50 0.13 245);
     --warning-ink: oklch(0.52 0.12 65);
     --shimmer: oklch(1 0 0 / 0.6);
-    --track-rest: oklch(0.87 0.009 var(--n-h));
     --seg-track: oklch(0.3 0.008 var(--n-h) / 0.1);
     --seg-thumb: oklch(1 0 0);
-    --seg-shadow: 0 1px 3px oklch(0.3 0.008 var(--n-h) / 0.2), 0 0 0 0.5px oklch(0.3 0.008 var(--n-h) / 0.1);
-    --online: oklch(0.62 0.16 155);
-    --idle: oklch(0.72 0.15 75);
     --shadow-pop: 0 12px 32px oklch(0.3 0.008 var(--n-h) / 0.16), 0 0 0 1px var(--line-strong);
     --scrim: oklch(0.2 var(--n-c) var(--n-h) / 0.4);
   }
 }
 
-/* shadcn/ui's variable set, as aliases of the roles above (src/ui/theme.rs mirrors this). Honey is --primary.
+/* shadcn/ui's variable set, as aliases of the roles above (src/ui/theme.rs mirrors this). The coat's fill is --primary.
    Surface levels: Page → background, Raised → card, Overlay → popover, Sidebar → sidebar; Rail has no
    shadcn name and stays --bg-rail. Group (settings groups) stays --bg-group, which is --muted. */
 :root {
@@ -232,7 +240,7 @@
   --secondary-foreground: var(--text-strong);
   --muted: var(--bg-group);
   --muted-foreground: var(--text-muted);
-  --accent-wash: var(--hover); /* shadcn's --accent: the hover fill. Named apart because --accent is honey here. */
+  --accent-wash: var(--hover); /* shadcn's --accent: the hover fill. Named apart because --accent is the coat's fill here. */
   --accent-wash-foreground: var(--text-strong);
   --destructive: var(--danger);
   --destructive-foreground: #fff;

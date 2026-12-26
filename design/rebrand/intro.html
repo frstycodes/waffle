@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Waffle's first launch</title>
+<style>
+@font-face { font-family: Figtree; src: url(/assets/fonts/Figtree-Regular.ttf); font-weight: 400 } @font-face { font-family: Figtree; src: url(/assets/fonts/Figtree-SemiBold.ttf); font-weight: 600 }
+:root { color-scheme: light; --page: #E4E5E8; --raise: #F8F9FB; --ink: #14161A; --mute: #55585E; --hover: #EEEFF2; --line: #15321f26; --fill: #DBE512; --fill2: #D0D90C; --onfill: #15321F }
+:root[data-theme=dark] { color-scheme: dark; --page: #0B0C0D; --raise: #1E1F21; --ink: #F3F5F8; --mute: #A0A5AC; --hover: #2C2D2F; --line: #ffffff1f; --fill: #D8E555; --fill2: #E3F072; --onfill: #102D1A }
+* { box-sizing: border-box } body { margin: 0; min-height: 100vh; background: var(--page); color: var(--ink); font: 400 14px/1.45 Figtree, system-ui, sans-serif; padding: 20px 24px 40px }
+main { width: min(1200px, 100%, calc((100vh - 190px) * 1.577)); min-width: min(100%, 560px); margin: auto; display: grid; gap: 16px }
+.window { position: relative; aspect-ratio: 1200 / 761; border-radius: 1.4%/2.2%; overflow: hidden; box-shadow: 0 0 0 1px var(--line), 0 24px 60px -20px #0006; background: #0D1F14 }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block } #wave { pointer-events: none } #wave[hidden] { display: block; opacity: 0 }
+button { font: inherit; font-weight: 600; color: var(--ink); background: var(--raise); border: 0; border-radius: 10px; height: 32px; padding: 0 12px; cursor: pointer; white-space: nowrap; transition: background .15s, scale .12s } button:hover { background: var(--hover) } button:active { scale: .97 }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px } .main { background: var(--fill); color: var(--onfill) } .main:hover { background: var(--fill2) }
+.over { position: absolute; right: 2%; bottom: 3%; display: flex; gap: 8px; transition: opacity .2s } .over button { background: #00000059; color: #fff } .over button:hover { background: #00000085 } .over[hidden] { display: flex; opacity: 0; pointer-events: none }
+.start { position: absolute; inset: 0; display: grid; place-items: center; background: #0D1F14 } .start[hidden] { display: none } .start button { height: 44px; padding: 0 20px; font-size: 16px }
+.bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap } .bar input { flex: 1; min-width: 160px; accent-color: var(--fill); height: 24px } time { font-variant-numeric: tabular-nums; color: var(--mute); width: 92px; text-align: right }
+h2 { font-size: 16px; margin: 12px 0 0 } p { margin: 0; color: var(--mute) } .cues { display: flex; flex-wrap: wrap; gap: 8px } .coat { width: 32px; padding: 0; border-radius: 11px; box-shadow: inset 0 0 0 1px #0000001a }
+button[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--mute) }
+</style>
+</head>
+<body>
+<main>
+  <div class="window" id="window"><canvas id="view"></canvas><canvas id="wave" hidden></canvas>
+    <div class="over" id="over" hidden><button id="mute">Mute</button><button id="skip">Skip intro</button></div>
+    <div class="start" id="start"><button class="main" id="go">Play the first launch</button></div></div>
+  <div class="bar"><button class="main" id="play">Replay</button><input id="scrub" type="range" min="0" step="0.001" value="0" aria-label="Moment"><time id="time"></time><button id="slow" aria-pressed="false">Slow motion</button><button id="still" aria-pressed="false">Reduced motion</button><button id="theme">Dark</button></div>
+  <h2>Whose bark</h2>
+  <div class="cues" id="dogs"></div>
+  <h2>After the intro</h2>
+  <div class="cues" id="cues"></div><p id="say">Press one to hear it.</p>
+</main>
+<script type="module">
+import { draw, ready, LENGTH, BEATS, B, W, H, boopAt } from "./intro.js";
+import { CUES, DOGS, heard } from "./intro-sound.js";
+import { PALETTES } from "./palettes.js";
+import { ripple } from "./intro-wave.js";
+const $ = id => document.getElementById(id), view = $("view"), c = view.getContext("2d", { alpha: false }), D = 2;
+view.width = W * D; view.height = H * D; ready();
+const shots = Object.fromEntries(await Promise.all(["light", "dark"].map(async t => { const i = new Image(); i.src = `intro-${t}.png`; await i.decode(); return [t, i]; })));
+let theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light", still = matchMedia("(prefers-reduced-motion: reduce)").matches, slow = false, muted = false, t = 0, playing = false, ac, gain, song, node, from = 0, began = 0;
+const wave = ripple($("wave"), view), end = () => still ? 2.4 : LENGTH;
+const show = at => {
+  t = Math.max(0, Math.min(end(), at)); c.setTransform(D, 0, 0, D, 0, 0); draw(c, t, { theme, shot: shots[theme], still });
+  const since = t - BEATS.boop * B; if (since > -.3 && since <= 0) wave(0, boopAt); $("wave").hidden = still || !(since > 0 && since < 1.5) || !wave(since, boopAt);
+  $("scrub").value = t; $("time").textContent = `${t.toFixed(1)} / ${end().toFixed(1)} s`; $("over").hidden = !playing || t > BEATS.settle * B || t < .5;
+};
+let dog = "dachshund"; const parts = () => still ? ["calm", `calm-bark-${dog}`] : ["intro", `bark-${dog}`], sound = async () => { ac ??= new AudioContext({ sampleRate: 48000 }); if (!gain) { gain = ac.createGain(); gain.gain.value = muted ? 0 : 1; gain.connect(ac.destination); } if (ac.state !== "running") await ac.resume(); return Promise.all(parts().map(heard)); };
+const hush = () => { if (!node) return; const [ns, g] = node; g.gain.setTargetAtTime(0, ac.currentTime, .05); ns.forEach(n => n.stop(ac.currentTime + .4)); node = null; };
+const stop = () => { playing = false; hush(); $("play").textContent = t >= end() - .01 ? "Replay" : "Play"; $("over").hidden = true; };
+async function play(at = t) {
+  $("start").hidden = true; song = await sound(); hush(); from = at >= end() - .01 ? 0 : at; playing = true; $("play").textContent = "Pause";
+  if (slow) { began = performance.now(); } else { const g = ac.createGain(); g.connect(gain); began = ac.currentTime + .06; node = [song.map(b => { const n = ac.createBufferSource(); n.buffer = b; n.connect(g); n.start(began, from); return n; }), g]; }
+  const id = play.id = Symbol(); requestAnimationFrame(function tick() { if (!playing || play.id !== id) return; const late = ac.outputLatency || 0, now = slow ? (performance.now() - began) / 4000 : Math.max(0, ac.currentTime - began - late); show(from + now); if (t >= end() - .001) return stop(); requestAnimationFrame(tick); });
+}
+const toggle = () => playing ? stop() : play();
+$("go").onclick = $("play").onclick = toggle; $("skip").onclick = () => play(BEATS.settle * B); $("mute").onclick = () => { muted = !muted; if (gain) gain.gain.setTargetAtTime(muted ? 0 : 1, ac.currentTime, .02); $("mute").textContent = muted ? "Unmute" : "Mute"; };
+$("scrub").oninput = e => { stop(); $("start").hidden = true; show(+e.target.value); $("play").textContent = "Play"; };
+$("slow").onclick = () => { slow = !slow; $("slow").setAttribute("aria-pressed", slow); if (playing) play(t); };
+const setStill = v => { still = v; $("still").setAttribute("aria-pressed", v); $("scrub").max = end(); if (playing) stop(); show(0); $("play").textContent = "Play"; }; $("still").onclick = () => setStill(!still);
+const setTheme = v => { theme = v; document.documentElement.dataset.theme = v; $("theme").textContent = v === "dark" ? "Light" : "Dark"; show(t); }; $("theme").onclick = () => setTheme(theme === "dark" ? "light" : "dark");
+addEventListener("keydown", e => { if (e.target.closest?.("button, input")) return; if (e.code === "Space") { e.preventDefault(); toggle(); } if (e.key === "Escape" && playing) play(BEATS.settle * B); });
+const coats = Object.values(PALETTES);
+const one = async id => { await sound(); const n = ac.createBufferSource(); n.buffer = await heard(id); n.connect(gain); n.start(); };
+for (const [id, name] of Object.entries(DOGS)) { const b = document.createElement("button"); b.textContent = name; b.setAttribute("aria-pressed", id === dog); b.onclick = async () => { if (playing) stop(); dog = id; for (const x of $("dogs").children) x.setAttribute("aria-pressed", x === b); await one(`calm-bark-${id}`); }; $("dogs").append(b); }
+for (const [id, cue] of Object.entries(CUES)) { const b = document.createElement("button"), label = cue.label ?? coats[cue.coat].name; if (cue.coat === undefined) b.textContent = label; else { b.className = "coat"; b.style.background = coats[cue.coat].inks[0]; b.setAttribute("aria-label", label); b.title = label; }
+  b.onclick = async () => { await one(id === "hello" && dog !== "dachshund" ? `hello-${dog}` : id); $("say").textContent = `${label}: ${cue.say ?? "each colour has its own marimba bar, up one scale."}`; }; $("cues").append(b); }
+setTheme(theme); setStill(still); wave(0, boopAt); [...parts(), "calm", ...Object.keys(CUES)].forEach(heard);
+window.intro = { show: at => { stop(); $("start").hidden = true; show(at); }, play };
+</script>
+</body>
+</html>

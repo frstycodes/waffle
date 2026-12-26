@@ -1,0 +1,30 @@
+// Every palette is drawn twice, once for day and once for night: no colour here is worked out from the other mode.
+// side, page, raise: the three surfaces. ink, mute: text. fill, fill2, onfill: a button, its hover, its label. tint: the
+// chosen row, a mention. aink: accent text. mark: switches, sliders, focus. dog, thing: a picture's two colours.
+// on: who's here. alert: what needs you. oops: an error in words. link: links in messages.
+export const PALETTES = {
+  ball: { name: "Tennis ball", says: ["Ball", "Fir"], inks: ["#DDEB3C", "#15321F"],
+    light: { side: "#ECEEF0", page: "#F8F9FB", raise: "#F0F1F3", ink: "#14161A", mute: "#55585E", fill: "#DBE512", fill2: "#D0D90C", onfill: "#15321F", tint: "#EFF3B5", aink: "#355C0A", mark: "#5C8900", dog: "#15321F", thing: "#DDEB3C", on: "#129953", alert: "#D72C3A", oops: "#BE222D", link: "#1161BB" },
+    dark: { side: "#111213", page: "#17181A", raise: "#25272A", ink: "#F3F5F8", mute: "#A0A5AC", fill: "#D8E555", fill2: "#E3F072", onfill: "#102D1A", tint: "#363923", aink: "#DDE96B", mark: "#D8E555", dog: "#D8E555", thing: "#337E40", on: "#3EC873", alert: "#DB313D", oops: "#F98284", link: "#7ABEFD" } },
+  puddle: { name: "Puddle", says: ["Sky", "Deep end"], inks: ["#7CC4FF", "#0A2A4A"],
+    light: { side: "#E9EBEE", page: "#FCFDFE", raise: "#F0F2F4", ink: "#181C21", mute: "#51575E", fill: "#50B1FE", fill2: "#42A5F6", onfill: "#0A2A4A", tint: "#CAE9FF", aink: "#0E599D", mark: "#177DD1", dog: "#0A2A4A", thing: "#7CC4FF", on: "#129953", alert: "#D72C3A", oops: "#BE222D", link: "#1161BB" },
+    dark: { side: "#0F1114", page: "#171A1D", raise: "#22262B", ink: "#ECEFF1", mute: "#A3A8AE", fill: "#7CC2FD", fill2: "#98D0FE", onfill: "#052545", tint: "#1A3957", aink: "#93CFFE", mark: "#7CC2FD", dog: "#7CC2FD", thing: "#2A6BAE", on: "#3EC873", alert: "#DB313D", oops: "#F98284", link: "#7ABEFD" } },
+  tongue: { name: "Tongue", says: ["Tongue", "Bottle"], inks: ["#FF9DC0", "#15382A"],
+    light: { side: "#E8ECEA", page: "#FCFDFC", raise: "#EFF3F1", ink: "#171E1A", mute: "#505955", fill: "#FD80B1", fill2: "#F571A6", onfill: "#15382A", tint: "#FFD9E6", aink: "#A72262", mark: "#D93E85", dog: "#15382A", thing: "#FF9DC0", on: "#129953", alert: "#D72C3A", oops: "#BE222D", link: "#1161BB" },
+    dark: { side: "#0F1210", page: "#171B19", raise: "#222825", ink: "#ECEFEE", mute: "#A2AAA6", fill: "#FC9CBF", fill2: "#FEB3CD", onfill: "#0F3225", tint: "#542738", aink: "#FFB6CE", mark: "#FC9CBF", dog: "#FC9CBF", thing: "#2B7D5C", on: "#3EC873", alert: "#DB313D", oops: "#F98284", link: "#7ABEFD" } },
+  potato: { name: "Sweet potato", says: ["Orange", "Midnight"], inks: ["#FF872F", "#1E1F51"],
+    light: { side: "#EAEBEF", page: "#FCFDFE", raise: "#F1F2F4", ink: "#1A1B21", mute: "#54565F", fill: "#FF882A", fill2: "#F7791A", onfill: "#1E1F51", tint: "#FFE5C9", aink: "#A03D00", mark: "#DA5801", dog: "#1E1F51", thing: "#FF872F", on: "#129953", alert: "#D72C3A", oops: "#BE222D", link: "#1161BB" },
+    dark: { side: "#101114", page: "#19191D", raise: "#24262B", ink: "#EDEEF1", mute: "#A6A7AE", fill: "#FB984A", fill2: "#FEAC65", onfill: "#1A1A4B", tint: "#512C14", aink: "#FBBA7B", mark: "#FB984A", dog: "#FB984A", thing: "#565FB2", on: "#3EC873", alert: "#DB313D", oops: "#F98284", link: "#7ABEFD" } },
+  bath: { name: "Bath time", says: ["Bubble", "Chocolate lab"], inks: ["#97E9C5", "#451F0D"],
+    light: { side: "#E8ECEA", page: "#FCFDFC", raise: "#EFF3F1", ink: "#171E1A", mute: "#505955", fill: "#60E0A8", fill2: "#53D49D", onfill: "#451F0D", tint: "#CAF8E2", aink: "#046546", mark: "#048E5C", dog: "#451F0D", thing: "#97E9C5", on: "#129953", alert: "#D72C3A", oops: "#BE222D", link: "#1161BB" },
+    dark: { side: "#0F1210", page: "#171B19", raise: "#222825", ink: "#ECEFEE", mute: "#A2AAA6", fill: "#8EE5BF", fill2: "#A5EDCD", onfill: "#401A08", tint: "#123E30", aink: "#9EEBC9", mark: "#8EE5BF", dog: "#8EE5BF", thing: "#A3623B", on: "#3EC873", alert: "#DB313D", oops: "#F98284", link: "#7ABEFD" } },
+  coat: { name: "Raincoat", says: ["Raincoat", "Plum"], inks: ["#FEDB1D", "#4D0E32"],
+    light: { side: "#EDEAEC", page: "#FEFCFD", raise: "#F4F1F3", ink: "#1F1A1E", mute: "#5C545A", fill: "#FFD60F", fill2: "#F7CB01", onfill: "#4D0E32", tint: "#FCF0B2", aink: "#8F2361", mark: "#AE2C77", dog: "#4D0E32", thing: "#FEDB1D", on: "#129953", alert: "#D72C3A", oops: "#BE222D", link: "#1161BB" },
+    dark: { side: "#131012", page: "#1C181B", raise: "#292428", ink: "#F0EDEF", mute: "#ACA5AA", fill: "#F8DA51", fill2: "#FCE87C", onfill: "#47072D", tint: "#44380F", aink: "#F7DE6E", mark: "#F8DA51", dog: "#F8DA51", thing: "#AA437E", on: "#3EC873", alert: "#DB313D", oops: "#F98284", link: "#7ABEFD" } },
+  belly: { name: "Belly rub", says: ["Belly", "Cherry"], inks: ["#FEC2A3", "#610722"],
+    light: { side: "#EEEAEA", page: "#FEFCFC", raise: "#F4F1F1", ink: "#211A1A", mute: "#5E5455", fill: "#FE9E79", fill2: "#F7906C", onfill: "#610722", tint: "#FFDCCB", aink: "#952345", mark: "#B5355D", dog: "#610722", thing: "#FEC2A3", on: "#129953", alert: "#D72C3A", oops: "#BE222D", link: "#1161BB" },
+    dark: { side: "#141010", page: "#1D1819", raise: "#2B2425", ink: "#F1EDEE", mute: "#AEA5A6", fill: "#FCBE9C", fill2: "#FECDB0", onfill: "#5A001C", tint: "#4F3025", aink: "#FDC9AD", mark: "#FCBE9C", dog: "#FCBE9C", thing: "#B03D5B", on: "#3EC873", alert: "#DB313D", oops: "#F98284", link: "#7ABEFD" } },
+  grass: { name: "Long grass", says: ["Grass", "Dusk"], inks: ["#7ADE52", "#241A54"],
+    light: { side: "#EAEBEE", page: "#FCFDFE", raise: "#F1F1F4", ink: "#1A1B21", mute: "#55565F", fill: "#6FD84E", fill2: "#62CC49", onfill: "#241A54", tint: "#D6F9CB", aink: "#1F6A11", mark: "#369426", dog: "#241A54", thing: "#7ADE52", on: "#129953", alert: "#D72C3A", oops: "#BE222D", link: "#1161BB" },
+    dark: { side: "#111114", page: "#19191D", raise: "#25252B", ink: "#EEEEF1", mute: "#A6A7AE", fill: "#88DE68", fill2: "#9FE880", onfill: "#20154F", tint: "#233F1D", aink: "#A8EA8C", mark: "#88DE68", dog: "#88DE68", thing: "#625DB9", on: "#3EC873", alert: "#DB313D", oops: "#F98284", link: "#7ABEFD" } },
+};

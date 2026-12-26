@@ -4,7 +4,7 @@ These rules bind every session. Hand-written UI values and app-wide redraws are 
 
 ## shadcn names
 
-`crate::ui` mirrors shadcn/ui, so what a model knows of shadcn is what it should write. A component is the shadcn name (`Button`, `Badge`, `Toggle`, `Separator`, `Kbd`, `Skeleton`, `Progress`, `Switch`, `Checkbox`, `RadioGroupItem`, `Slider`, `Tabs`, `ToggleGroup`, `Tooltip`, `Input`, `Textarea`, `InputGroup`, `Select`, `Field`, `Dialog`, `Alert`, `Sonner`, `Empty`, `Popover`, `HoverCard`, `DropdownMenu`, `Card`, `Item`, `Avatar`, `ScrollArea`, `Spinner`, `Table`) with shadcn's props as builder methods: `.variant()`, `.size()`, `.checked()`, `.pressed()`, `.value()`, `.on_value_change()`, `.disabled()`, `.open()`. Variants and sizes are enums with one `match` that says what each looks like (`ButtonVariant::look`), as cva does; where a surface has its own ink (media, art, the call stage) it is a scope (`ButtonScope`), never a lookalike. Colours are `ui::theme` (`background`, `foreground`, `card`, `popover`, `primary`, `secondary`, `muted`, `accent_wash`, `destructive`, `border`, `input`, `ring`, `sidebar::*`; shadcn's `accent` is `accent_wash` because honey is `primary`), mirrored in `design/tokens.css`. Shadcn has no name for Waffle's server tile, presence mark, role chip or speaking ring: they stay domain wrappers around the primitive.
+`crate::ui` mirrors shadcn/ui, so what a model knows of shadcn is what it should write. A component is the shadcn name (`Button`, `Badge`, `Toggle`, `Separator`, `Kbd`, `Skeleton`, `Progress`, `Switch`, `Checkbox`, `RadioGroupItem`, `Slider`, `Tabs`, `ToggleGroup`, `Tooltip`, `Input`, `Textarea`, `InputGroup`, `Select`, `Field`, `Dialog`, `Alert`, `Sonner`, `Empty`, `Popover`, `HoverCard`, `DropdownMenu`, `Card`, `Item`, `Avatar`, `ScrollArea`, `Spinner`, `Table`) with shadcn's props as builder methods: `.variant()`, `.size()`, `.checked()`, `.pressed()`, `.value()`, `.on_value_change()`, `.disabled()`, `.open()`. Variants and sizes are enums with one `match` that says what each looks like (`ButtonVariant::look`), as cva does; where a surface has its own ink (media, art, the call stage) it is a scope (`ButtonScope`), never a lookalike. Colours are `ui::theme` (`background`, `foreground`, `card`, `popover`, `primary`, `secondary`, `muted`, `accent_wash`, `destructive`, `border`, `input`, `ring`, `sidebar::*`; shadcn's `accent` is `accent_wash` because the coat's accent is `primary`), mirrored in `design/tokens.css`. Shadcn has no name for Waffle's server tile, presence mark, role chip or speaking ring: they stay domain wrappers around the primitive.
 
 Several names (`Field::new`, `Dialog::new`, `Alert::new`, `Item::new`, …) are façades: the shadcn name over the builder the design system already had, kept as private functions inside `src/ui/`. Reach for the façade; a new component goes in `src/ui/<shadcn_name>.rs` the same way.
 
@@ -50,13 +50,14 @@ gpui hit-tests every hitbox under the pointer, front to back, until one occludes
 - Hover-to-open surfaces keep themselves open with their own `on_hover`, since occluding takes the hover from the row under them.
 - Check before calling it done: hover and click the surface's edges and its body over something interactive; nothing behind may light up or respond.
 
-## Illustrations: Discord-style spot art, Waffle's own
+## Illustrations: the dog, drawn in code
 
-Where Discord leads a dialog, empty state or first-run screen with a spot illustration (the voice status dialog's teapot, "No one's around to play with Wumpus"), Waffle does too, with its own art.
+Where Discord leads a dialog, empty state or first-run screen with a spot illustration (the voice status dialog's teapot, "No one's around to play with Wumpus"), Waffle does too, with its own art: always the logo's dog in one small scene.
 
-- Generate with Codex's image tool (`codex exec -s workspace-write --image=<reference.png> - < prompt.txt`; `--image` before the prompt swallows it). Save transparent PNGs to `assets/illustrations/<feature>.png`, prompt beside it as `<feature>.prompt.txt` so the art can be redrawn.
-- One look across the set: polished stylised 3D-ish objects, soft light, three-quarter view, breakfast and café things from Waffle's world. Honey `#EFA831` and amber `#BF7D06` lead, cream and graphite `#1d1f24` support; no purple or blue, no text, no logos, no background tile. Reuse an existing illustration as the reference image so new ones match.
-- Every piece reads on both the dark and the light surface; check both before shipping.
+- `design/rebrand/art.js` draws every picture and `design/rebrand/export-pictures.mjs` writes them to `assets/pictures/<feature>.svg`, with the inks left open so a picture takes the coat being worn (`src/illustration.rs`, `ui::Illustration`). Never a raster, a 3D render or generated art.
+- One look across the set: the logo's own dog, flat, in a coat's two colours plus paper; one subject, one idea, clear at a glance at 240px wide. No text, no background tile. The still logo itself (`assets/brand/waffle-mark.svg`, `mascot::dog`'s rest pose) is never redrawn.
+- Anything that waits is the dog running (`mascot::loader`); nothing else spins in its place.
+- Every piece reads on both the dark and the light surface, in the first and last coat; check them before shipping.
 - Layout follows Discord's: art centred above the title, title a playful question or line, one muted subtitle. Copy stays Discord's.
 
 ## Rendering: redraw only what changed

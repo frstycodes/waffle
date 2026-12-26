@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Waffle's first launch, for everyone</title>
+<link rel="stylesheet" href="launch.css">
+</head>
+<body>
+<main>
+  <div class="frame" id="frame"><div class="stage" id="stage">
+    <canvas id="view"></canvas><canvas id="wave"></canvas>
+    <section class="screen" id="screen" aria-label="Waffle">
+      <div class="panel" id="panel"></div>
+      <div class="left" id="left"><header><img class="name" id="name" alt="waffle"><span id="end"></span></header><div class="scroll" id="scroll"><div id="body" tabindex="-1"></div></div><footer id="foot"></footer></div>
+      <div class="preview" id="preview"><img id="previewShot" alt=""></div>
+      <svg class="dog" id="dog" aria-hidden="true"><path fill-rule="evenodd"/></svg>
+      <img class="face flying" id="flyer" alt="" hidden>
+      <div class="still" id="still" hidden><img id="stillShot" alt=""><div id="spots"></div></div>
+    </section>
+    <div class="over" id="over" hidden><button id="mute">Mute</button><button id="skip">Skip intro</button></div>
+    <div class="start" id="start"><button class="main" id="go">Play the first launch</button></div>
+  </div></div>
+  <div class="bar"><span>Who's opening it</span><div class="seg" id="who"></div></div>
+  <div class="bar"><button id="replay">Replay from the start</button><button id="jump">Go to sign-in</button><span class="gap"></span><button id="size" aria-pressed="false">Smallest window</button><button id="slow" aria-pressed="false">Slow motion</button><button id="calm" aria-pressed="false">Reduced motion</button><button id="hush" aria-pressed="false">Mute</button><button id="theme">Dark</button></div>
+  <p id="say" role="status"></p>
+</main>
+<script type="module" src="launch.js"></script>
+</body>
+</html>

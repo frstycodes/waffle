@@ -57,13 +57,13 @@
 .field .err i { font-size: 14px; }
 
 /* Switch: a wide pill with a capsule knob that turns to glass and swells while pressed, then springs across.
-   GAP: modelled on iOS 26's Liquid Glass switch; iOS 27's exact metrics not checked. */
-.switch { --travel: 14px; position: relative; width: 40px; height: 24px; border-radius: 99px; background: var(--track-rest); transition: background var(--dur-pop) var(--ease-out); flex: none; }
-.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 22px; height: 20px; border-radius: 99px; background: #fff; box-shadow: 0 2px 6px oklch(0 0 0 / 0.22), 0 0 0 0.5px oklch(0 0 0 / 0.06); transition: transform 300ms var(--ease-spring), background var(--dur-hover), box-shadow var(--dur-hover); }
+   The system switch's proportions (54 by 24, a 32 by 20 knob), a step smaller. */
+.switch { --travel: 16px; position: relative; width: 50px; height: 22px; border-radius: 99px; background: var(--line-strong); transition: background var(--dur-pop) var(--ease-out); flex: none; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 30px; height: 18px; border-radius: 99px; background: #fff; box-shadow: 0 1px 3px oklch(0 0 0 / 0.12); transition: transform 300ms var(--ease-spring), background var(--dur-hover), box-shadow var(--dur-hover); }
 .switch[aria-checked="true"] { background: var(--accent); }
 .switch[aria-checked="true"]::after { transform: translateX(var(--travel)); }
-.switch:active::after, .choice:active .switch::after { transform: scale(1.18, 1.25); background: oklch(1 0 0 / 0.42); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.7), inset 0 1px 1px oklch(1 0 0 / 0.9), 0 4px 12px oklch(0 0 0 / 0.25); backdrop-filter: blur(2px) saturate(180%); }
-.switch[aria-checked="true"]:active::after, .choice:active .switch[aria-checked="true"]::after { transform: translateX(var(--travel)) scale(1.18, 1.25); }
+.switch:active::after, .choice:active .switch::after { transform: scale(1.25, 1.4); background: oklch(1 0 0 / 0.42); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.7), inset 0 1px 1px oklch(1 0 0 / 0.9), 0 4px 12px oklch(0 0 0 / 0.25); backdrop-filter: blur(2px) saturate(180%); }
+.switch[aria-checked="true"]:active::after, .choice:active .switch[aria-checked="true"]::after { transform: translateX(var(--travel)) scale(1.25, 1.4); }
 .check { width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--line-strong); display: grid; place-items: center; color: transparent; transition: background var(--dur-hover), border-color var(--dur-hover), transform var(--dur-press); flex: none; }
 .check i { font-size: 13px; opacity: 0; transform: scale(0.5); transition: opacity var(--dur-hover), transform var(--dur-pop) var(--ease-spring); }
 .check[aria-checked="true"] i { opacity: 1; transform: none; }
@@ -82,27 +82,29 @@
 .choice > div { flex: 1; min-width: 0; }
 /* Segmented: a recessed track and one raised thumb that slides between options (site.js sets --x and --w). */
 .seg { position: relative; display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--radius-md); background: var(--seg-track); }
-.seg::before { content: ""; position: absolute; top: 3px; bottom: 3px; left: 0; width: var(--w, 0); transform: translateX(var(--x, 0)); border-radius: calc(var(--radius-md) - 3px); background: var(--seg-thumb); box-shadow: var(--seg-shadow); opacity: 0; }
+.seg::before { content: ""; position: absolute; top: 3px; bottom: 3px; left: 0; width: var(--w, 0); transform: translateX(var(--x, 0)); border-radius: calc(var(--radius-md) - 3px); background: var(--seg-thumb); opacity: 0; }
 .seg.is-placed::before { opacity: 1; }
 .seg.is-sliding::before { transition: transform 280ms var(--ease-spring), width 280ms var(--ease-spring); }
 .seg button { position: relative; z-index: 1; height: 28px; padding: 0 12px; border-radius: calc(var(--radius-md) - 3px); font-weight: var(--weight-semibold); color: var(--text-muted); transition: color var(--dur-hover), transform var(--dur-press) var(--ease-out); }
 .seg button:hover { color: var(--text-strong); }
 .seg button:active { transform: scale(0.96); }
 .seg button[aria-pressed="true"] { color: var(--text-strong); }
-.seg:not(.is-placed) button[aria-pressed="true"] { background: var(--seg-thumb); box-shadow: var(--seg-shadow); }
-/* Slider: done and remaining never touch; a tall narrow thumb sits in its own gap. site.js wraps each
-   .range in .slider and sets --p (0..1). Segment ends facing the thumb get small corners, like dough
-   pressed to a wall; the outer ends stay round. */
-.slider { --tw: 6px; --gap: 4px; --track: 6px; --inner: 2.5px; --at: calc((100% - var(--tw)) * var(--p, 0.5)); position: relative; display: flex; align-items: center; flex: 1; min-width: 0; }
-.slider::before, .slider::after { content: ""; position: absolute; top: 50%; height: var(--track); translate: 0 -50%; pointer-events: none; }
-.slider::before { left: 0; width: max(0px, calc(var(--at) - var(--gap))); background: var(--accent); border-radius: calc(var(--track) / 2) var(--inner) var(--inner) calc(var(--track) / 2); }
+.seg:not(.is-placed) button[aria-pressed="true"] { background: var(--seg-thumb); }
+/* Slider: a thin neutral track at rest; under the pointer it splits, the done part takes the accent and a narrow
+   thumb comes out. `.solid` keeps the accent, the gap and a tall thumb out. site.js wraps each .range in .slider
+   and sets --p (0..1). Done and remaining never touch once it's open; the ends facing the thumb get small corners. */
+.slider { --tw: 4px; --th: 14px; --gap: 4px; --track: 4px; --inner: 2px; --done: var(--accent-mark); --thumb: var(--text-strong); --at: calc((100% - var(--tw)) * var(--p, 0.5)); position: relative; display: flex; align-items: center; flex: 1; min-width: 0; }
+.slider.solid { --tw: 6px; --th: 24px; --track: 6px; --inner: 2.5px; --thumb: var(--accent-mark); }
+.slider:not(.solid, :hover, :focus-within) { --tw: 0px; --th: 0px; --gap: 0px; --done: var(--text-muted); }
+.slider::before, .slider::after { content: ""; position: absolute; top: 50%; height: var(--track); translate: 0 -50%; pointer-events: none; transition: background var(--dur-press) var(--ease-out), width var(--dur-press) var(--ease-out), left var(--dur-press) var(--ease-out); }
+.slider::before { left: 0; width: max(0px, calc(var(--at) - var(--gap))); background: var(--done); border-radius: calc(var(--track) / 2) var(--inner) var(--inner) calc(var(--track) / 2); }
 .slider::after { right: 0; left: min(100%, calc(var(--at) + var(--tw) + var(--gap))); background: var(--line-strong); border-radius: var(--inner) calc(var(--track) / 2) calc(var(--track) / 2) var(--inner); }
 .slider:has(.range:disabled) { opacity: 0.45; }
-.range { --tw: 6px; position: relative; z-index: 1; -webkit-appearance: none; appearance: none; width: 100%; height: 24px; margin: 0; background: none; cursor: pointer; }
-.range::-webkit-slider-runnable-track { height: 24px; background: none; }
-.range::-webkit-slider-thumb { -webkit-appearance: none; width: var(--tw); height: 24px; border-radius: 3px; background: var(--accent); transition: transform var(--dur-press) var(--ease-out); }
-.range:hover::-webkit-slider-thumb { transform: scaleY(1.08); }
-.range:active::-webkit-slider-thumb { transform: scaleX(0.66); }
+.range { position: relative; z-index: 1; -webkit-appearance: none; appearance: none; width: 100%; height: 24px; margin: 0; background: none; cursor: pointer; }
+.range::-webkit-slider-runnable-track { height: 24px; background: none; display: flex; align-items: center; }
+.range::-webkit-slider-thumb { -webkit-appearance: none; width: var(--tw); height: var(--th); border-radius: calc(var(--tw) / 2); background: var(--thumb); transition: transform var(--dur-press) var(--ease-out), height var(--dur-press) var(--ease-out); }
+.solid .range:hover::-webkit-slider-thumb { transform: scaleY(1.08); }
+.solid .range:active::-webkit-slider-thumb { transform: scaleX(0.66); }
 .range:focus-visible { outline: none; }
 .range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--bg-page), 0 0 0 4px var(--accent-ink); }
 .range:disabled { cursor: not-allowed; }
