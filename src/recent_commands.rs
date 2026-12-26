@@ -202,7 +202,7 @@ fn usage_map(proto: &[u8]) -> Option<HashMap<String, Usage>> {
     Some(map)
 }
 
-fn item_usage(proto: &[u8]) -> Option<Usage> {
+pub(crate) fn item_usage(proto: &[u8]) -> Option<Usage> {
     let mut usage = Usage::default();
     for (field, value) in fields(proto)? {
         match (field, value) {
@@ -222,13 +222,14 @@ fn item_usage(proto: &[u8]) -> Option<Usage> {
     Some(usage)
 }
 
-enum Field<'a> {
+pub(crate) enum Field<'a> {
     Varint(u64),
     Bytes(&'a [u8]),
-    Fixed,
+    // Fixed-width, little-endian.
+    Fixed(&'a [u8]),
 }
 
-fn fields(mut proto: &[u8]) -> Option<Vec<(u64, Field<'_>)>> {
+pub(crate) fn fields(mut proto: &[u8]) -> Option<Vec<(u64, Field<'_>)>> {
     let mut out = Vec::new();
     while !proto.is_empty() {
         let tag = varint(&mut proto)?;
@@ -250,8 +251,9 @@ fn fields(mut proto: &[u8]) -> Option<Vec<(u64, Field<'_>)>> {
 }
 
 fn skip<'a>(proto: &mut &'a [u8], n: usize) -> Option<Field<'a>> {
-    *proto = proto.get(n..)?;
-    Some(Field::Fixed)
+    let (value, rest) = (proto.get(..n)?, proto.get(n..)?);
+    *proto = rest;
+    Some(Field::Fixed(value))
 }
 
 fn varint(proto: &mut &[u8]) -> Option<u64> {

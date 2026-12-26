@@ -180,7 +180,7 @@ impl Waffle {
                     .on_click(cx.listener(|this, _, window, cx| this.submit_new_post(window, cx))),
             );
         let reopen = (!composer.guidelines && guidelines_text(forum).is_some())
-            .then(|| ui::Button::new("new-post-guidelines").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::BookOpen).tooltip_text("Post Guidelines").on_click(cx.listener(|this, _, _, cx| this.change_composer(|c| c.guidelines = true, cx))));
+            .then(|| ui::Button::new("new-post-guidelines").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::BookOpen).tooltip_text("Post Guidelines").on_click(cx.listener(|this, _, _, cx| this.change_composer(|c| c.guidelines = true, cx))));
         let head = ui::row()
             .items_start()
             .gap_1()
@@ -192,7 +192,7 @@ impl Waffle {
                     .child(ui::line(format!("in {}", forum.name)).text_size(ui::TEXT_SM).text_color(muted)),
             )
             .children(reopen)
-            .child(ui::Button::new("new-post-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_new_post(cx))));
+            .child(ui::Button::new("new-post-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_new_post(cx))));
         let body = ui::DialogContent::new()
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
@@ -235,7 +235,7 @@ impl Waffle {
             .enumerate()
             .map(|(i, file)| {
                 let path = file.path.clone();
-                let remove = ui::Button::new(SharedString::from(format!("new-post-file-remove-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Remove")
+                let remove = ui::Button::new(SharedString::from(format!("new-post-file-remove-{i}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Remove")
                     .on_click(cx.listener(move |this, _, _, cx| this.change_composer(|c| c.files.retain(|f| f.path != path), cx)));
                 file_chip(file, cx).child(remove).into_any_element()
             })
@@ -273,12 +273,12 @@ impl Waffle {
         let topic = guidelines_text(forum)?;
         let edit = self.can_in(&forum.id, perm::MANAGE_CHANNELS).then(|| {
             let (channel, guild_id) = (forum.clone(), self.guild_id.clone().unwrap_or_default());
-            ui::Button::new("new-post-guidelines-edit").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Pen).tooltip_text("Edit Post Guidelines").on_click(cx.listener(move |this, _, window, cx| {
+            ui::Button::new("new-post-guidelines-edit").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Pen).tooltip_text("Edit Post Guidelines").on_click(cx.listener(move |this, _, window, cx| {
                 this.close_new_post(cx);
                 this.open_channel_settings(channel.clone(), guild_id.clone(), window, cx);
             }))
         });
-        let close = ui::Button::new("new-post-guidelines-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.change_composer(|c| c.guidelines = false, cx)));
+        let close = ui::Button::new("new-post-guidelines-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.change_composer(|c| c.guidelines = false, cx)));
         let measured = window.use_keyed_state(SharedString::from(format!("new-post-guidelines-{}", forum.id)), cx, |_, _| 0f32);
         let overflows = *measured.read(cx) > GUIDELINES_HEIGHT;
         let measure = measured.clone();

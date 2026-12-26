@@ -38,7 +38,7 @@ pub(super) fn space(cx: &App) -> impl IntoElement {
             .text_color(palette::faint(cx))
             .font_family(cx.theme().mono_font_family.clone())
             .child(div().w(px(STEP_LABEL)).child(format!("{name} · {n}")))
-            .child(div().w(px(n * 3.)).h_3().squircle(3.).bg(palette::accent().opacity(0.8)))
+            .child(div().w(px(n * 3.)).h_3().squircle(3.).bg(palette::accent_mark().opacity(0.8)))
     };
     let tile = |name: &'static str, radius: f32, use_: &'static str| {
         ui::col()

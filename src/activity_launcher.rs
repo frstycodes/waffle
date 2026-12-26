@@ -369,7 +369,7 @@ impl Waffle {
                     .px_2()
                     .pt_2()
                     .gap_1()
-                    .child(ui::Button::new("launcher-back").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::ChevronLeft).tooltip_text("Back").on_click(cx.listener(|this, _, _, cx| this.open_detail(None, cx))))
+                    .child(ui::Button::new("launcher-back").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::ChevronLeft).tooltip_text("Back").on_click(cx.listener(|this, _, _, cx| this.open_detail(None, cx))))
                     .child(ui::line(app.name.clone()).flex_1().text_size(TEXT_MD).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(palette::strong(cx))),
             )
             .child(

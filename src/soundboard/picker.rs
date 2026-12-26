@@ -8,7 +8,7 @@ impl Waffle {
     pub(super) fn picker_content(&self, picker: &Picker, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let sections = self.sound_sections(cx);
         let muted = self.prefs.soundboard_volume <= 0.;
-        let volume = ui::Button::new("soundboard-volume").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Square(28.)).icon(if muted { Glyph::VolumeOff } else { Glyph::VolumeHigh }).tooltip_text("Control volume")
+        let volume = ui::Button::new("soundboard-volume").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Square(28.)).icon(if muted { Glyph::VolumeOff } else { Glyph::VolumeHigh }).tooltip_text("Control volume")
             .toggled(picker.volume_open)
             .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(picker) = &mut this.soundboard.picker {
@@ -62,7 +62,7 @@ impl Waffle {
     // "Soundboard Volume" under the search field's speaker: the same value as Settings › Voice & Video.
     pub(super) fn volume_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let value = format!("{}%", perceptual(self.prefs.soundboard_volume).round() as i32);
-        let slider = self.range("soundboard-picker-volume".into(), slider_fraction(self.prefs.soundboard_volume), Fill::Accent, |this, f, cx| this.update_prefs(cx, |p| p.soundboard_volume = amplitude(f * 100.)), cx);
+        let slider = self.range("soundboard-picker-volume".into(), slider_fraction(self.prefs.soundboard_volume), None, |this, f, cx| this.update_prefs(cx, |p| p.soundboard_volume = amplitude(f * 100.)), cx);
         ui::col() // lint-allow(custom-mark, custom-surface): ui::PopoverContent::new lacks an in-picker popover card anchored under the speaker
             .id("soundboard-volume-card")
             .occlude()
@@ -110,7 +110,7 @@ impl Waffle {
         let overlay = palette::surface(palette::Level::Overlay, cx);
         let strong = palette::strong(cx);
         let (rest, hover) = (ui::mix(overlay, strong, 0.08), ui::mix(overlay, strong, 0.14));
-        let edge = if self.soundboard.is_playing(&sound.id) { palette::accent() } else { gpui_kit::transparent_black() };
+        let edge = if self.soundboard.is_playing(&sound.id) { palette::accent_mark() } else { gpui_kit::transparent_black() };
         let tile = ui::row() // lint-allow(custom-badge): ui::badged lacks a sound tile with a lock mark and a name
             .id(group.clone())
             .group(group.clone())

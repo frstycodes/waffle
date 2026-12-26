@@ -93,7 +93,7 @@ impl Waffle {
                 ui::row().items_stretch().gap_2().text_size(ui::TEXT_SM).child(div().w(px(DETAIL_LABEL_WIDTH)).flex_none().text_color(palette::muted(cx)).child(d.label)).child(div().flex_1().min_w_0().child(change))
             }))
         });
-        let row = ui::Item::setting(SharedString::from(format!("ss-audit-{}", e.id)), line, cx).flex_col().items_stretch().child(head).children(body);
+        let row = ui::Item::setting(SharedString::from(format!("ss-audit-{}", e.id)), line, cx).flex_nowrap().flex_col().items_stretch().child(head).children(body);
         ui::settings_choice(row, cx)
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(l) = this.lists()

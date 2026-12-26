@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     auto::AutoDownload,
     card,
-    manifest::{LINK_PREFIX, Manifest},
+    manifest::{self, Manifest},
     transfer::{self, Phase, Transfer},
 };
 use crate::{
@@ -49,7 +49,7 @@ pub fn share_text(manifest: &Manifest) -> String {
 
 /// A message Waffle posted for a share: its card replaces the text.
 pub fn is_share_text(content: &str) -> bool {
-    content.contains(LINK_PREFIX) && content.contains(SHARED_WITH)
+    manifest::has_link(content) && content.contains(SHARED_WITH)
 }
 
 /// A share message whose card replaces its text: one its own sender posted. A link naming someone else as the
@@ -61,7 +61,7 @@ pub fn is_share_message(message: &Message) -> bool {
 // The links in `message` that its author posted as their own. Discord vouches for the author; the link's
 // `sender_id` is whatever the poster wrote, so one that doesn't match is someone passing off a file as another's.
 fn posted_links(message: &Message) -> Vec<Manifest> {
-    if !message.content.contains(LINK_PREFIX) {
+    if !manifest::has_link(&message.content) {
         return Vec::new();
     }
     Manifest::find_all(&message.content).into_iter().filter(|m| m.sender_id == message.author.id).collect()
@@ -83,7 +83,7 @@ pub fn share_link(message: &Message) -> Option<String> {
 }
 
 pub fn is_share_url(url: &str) -> bool {
-    url.starts_with(LINK_PREFIX.trim_end_matches("#v1."))
+    manifest::is_link_page(url)
 }
 
 /// A card for every Waffle P2P link in `message`. A link first drawn here may start downloading on its own,
@@ -309,7 +309,8 @@ mod tests {
         assert!(text.starts_with("**big\\*day.mov** (3.0 GB), shared with Waffle P2P: https://"), "{text}");
         assert!(is_share_text(&text));
         assert_eq!(Manifest::find_all(&text), vec![manifest]);
-        assert!(!is_share_text("look https://waffle.frsty.dev/p2p"));
+        assert!(!is_share_text("look https://trywaffle.dev/p2p"));
+        assert!(is_share_url("https://trywaffle.dev/p2p#v1.abc"));
         assert!(is_share_url("https://waffle.frsty.dev/p2p#v1.abc"));
     }
 

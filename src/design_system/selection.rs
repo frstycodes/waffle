@@ -94,7 +94,7 @@ impl DesignSystem {
                 .ok();
             }
         });
-        let quiet = ui::Slider::new("volume-quiet").variant(ui::SliderVariant::Quiet).value(self.volume).on_value_change(move |v, _, cx| {
+        let solid = ui::Slider::new("volume-solid").variant(ui::SliderVariant::Solid).value(self.volume).on_value_change(move |v, _, cx| {
             this.update(cx, |this, cx| {
                 this.volume = v;
                 cx.notify();
@@ -103,8 +103,8 @@ impl DesignSystem {
         });
         vec![
             variant("Slider / Range", "Two handles over the content behind them, as Clip Video trims a strip of frames; the nearer handle follows a press.", ui::col().w_80().h_16().child(range), cx),
-            variant("Slider / State", "Press anywhere on the track to jump there, drag to follow, arrows step 1%.", ui::col().child(field), cx),
-            variant("Slider / Quiet", "A secondary level: thin and neutral until the pointer is on it.", ui::col().w_80().child(quiet), cx),
+            variant("Slider / State", "Thin and neutral until the pointer is on it. Press anywhere on the track to jump there, drag to follow, arrows step it.", ui::col().child(field), cx),
+            variant("Slider / Solid", "The accent and its tall thumb always out, for a level that is the point of its screen.", ui::col().w_80().child(solid), cx),
         ]
     }
 

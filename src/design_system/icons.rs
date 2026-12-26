@@ -27,7 +27,7 @@ pub(super) fn icons(window: &mut Window, cx: &mut App) -> impl IntoElement {
         let shown = window.use_keyed_state(("icon-state", i), cx, |_, _| 0_usize);
         let (glyph, more) = (states[*shown.read(cx) % states.len()], states.len() > 1);
         ui::Button::new(("icon-tile", i))
-            .variant(ui::ButtonVariant::Ghost)
+            .variant(ui::ButtonVariant::Secondary)
             .size(ui::ButtonSize::Square(TILE))
             .tooltip_text(format!("{glyph:?}"))
             .child(Icon::new(glyph).size(ui::ICON_XL))
@@ -42,5 +42,5 @@ pub(super) fn icons(window: &mut Window, cx: &mut App) -> impl IntoElement {
 
 pub(super) fn illustrations(cx: &App) -> impl IntoElement {
     let card = |el: Div| div().squircle(ui::RADIUS_LG).bg(palette::surface(Level::Page, cx)).child(el);
-    section("Illustration / Art", "Polished stylised objects from Waffle's breakfast-and-café world; every piece reads on both surfaces.", cx).child(board(cx).child(row().gap_4().children(crate::illustration::Illustration::ALL.map(|art| card(div().child(gpui_kit::img(art.path()).w(px(ART_SIZE.0)).h(px(ART_SIZE.1))))))))
+    section("Illustration / Art", "The logo's dog in a small scene, in the coat's two colours, drawn for both themes.", cx).child(board(cx).child(row().flex_wrap().gap_4().children(crate::illustration::Illustration::ALL.map(|art| card(div().child(gpui_kit::img(art.path(cx)).w(px(ART_SIZE.0)).h(px(ART_SIZE.1))))))))
 }

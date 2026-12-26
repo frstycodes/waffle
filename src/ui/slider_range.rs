@@ -90,7 +90,7 @@ impl RenderOnce for SliderRange {
             }
         };
         let set = Rc::new(set);
-        let (accent, dim) = (palette::accent(), palette::scrim(cx));
+        let (accent, dim) = (palette::accent_mark(), palette::scrim(cx));
         let handle = |at: f32, left: bool| {
             div()
                 .absolute()
@@ -105,7 +105,7 @@ impl RenderOnce for SliderRange {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(div().w(px(2.)).h(px(14.)).rounded_full().bg(palette::on_accent()))
+                .child(div().w(px(2.)).h(px(14.)).rounded_full().bg(palette::on_accent_mark()))
         };
         let drag_id = self.id.clone();
         div()

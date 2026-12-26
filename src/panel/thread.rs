@@ -45,12 +45,12 @@ impl Waffle {
             return self.request_pane_head(pane, cx);
         }
         let (thread, guild_id) = (pane.thread.clone(), self.guild_id.clone().unwrap_or_default());
-        let more = ui::Button::new("thread-pane-more").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).child(pane_glyph(Glyph::More)).tooltip_text("More").occlude()
+        let more = ui::Button::new("thread-pane-more").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).child(pane_glyph(Glyph::More)).tooltip_text("More").occlude()
             .on_mouse_down(gpui_kit::MouseButton::Left, cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| this.open_thread_menu(thread.clone(), guild_id.clone(), e.position, cx)));
         let full = pane.thread.clone();
-        let expand = ui::Button::new("thread-pane-full").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).child(pane_glyph(Glyph::Fullscreen)).tooltip_text("Open in Full View").occlude()
+        let expand = ui::Button::new("thread-pane-full").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).child(pane_glyph(Glyph::Fullscreen)).tooltip_text("Open in Full View").occlude()
             .on_click(cx.listener(move |this, _, window, cx| this.open_channel(full.clone(), window, cx)));
-        let close = ui::Button::new("thread-pane-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).child(pane_glyph(Glyph::X)).tooltip_text("Close").occlude()
+        let close = ui::Button::new("thread-pane-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).child(pane_glyph(Glyph::X)).tooltip_text("Close").occlude()
             .on_click(cx.listener(|this, _, _, cx| this.close_panel(cx)));
         self.panel_frame(cx)
             .child(Icon::new(Glyph::Thread).size(ui::ICON_LG).flex_none().text_color(palette::muted(cx)))

@@ -71,7 +71,7 @@ impl GameOverlay {
         };
         let (accept_id, decline_id) = (channel_id.clone(), channel_id);
         let decline = ui::Button::new("overlay-call-decline")
-            .variant(ui::ButtonVariant::Ghost)
+            .variant(ui::ButtonVariant::Secondary)
             .size(ui::ButtonSize::IconSm)
             .icon(Glyph::CallEnd)
             .tooltip_text("Decline")

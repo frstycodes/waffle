@@ -386,8 +386,7 @@ a.fname:hover { text-decoration: underline; }
 .typing b { color: var(--text-strong); font-weight: var(--weight-semibold); }
 
 /* Composer */
-.composer { margin: 0 16px; display: flex; align-items: flex-end; gap: 4px; min-height: 48px; padding: 7px 6px; border-radius: var(--radius-lg); background: var(--bg-raised); border: 1px solid var(--line); transition: border-color var(--dur-hover); }
-.composer:focus-within { border-color: var(--line-strong); }
+.composer { margin: 0 16px; display: flex; align-items: flex-end; gap: 4px; min-height: 48px; padding: 7px 6px; border-radius: var(--radius-lg); background: var(--bg-group); }
 .composer input, .composer textarea { flex: 1; min-width: 0; height: 32px; padding: 4px 6px; background: none; border: 0; outline: 0; font: inherit; font-size: var(--text-md); line-height: 24px; color: var(--text-strong); }
 .composer textarea { height: auto; min-height: 32px; max-height: 240px; resize: none; field-sizing: content; }
 .composer input::placeholder, .composer textarea::placeholder { color: var(--text-faint); }
@@ -424,7 +423,6 @@ a.fname:hover { text-decoration: underline; }
 .chint { display: none; flex: none; align-items: center; gap: 6px; height: 32px; padding: 0 6px; color: var(--text-faint); font-size: var(--text-xs); white-space: nowrap; }
 .chint .kbd i { font-size: 12px; }
 .composer:is(:focus-within, .is-focus):has(textarea:placeholder-shown) .chint { display: inline-flex; }
-.composer.is-focus { border-color: var(--line-strong); }
 @media (max-width: 560px) { .chint { display: none !important; } }
 .composer.recording { align-items: center; }
 .composer.recording .waveform { flex: 1; height: 24px; justify-content: flex-end; }
@@ -432,8 +430,7 @@ a.fname:hover { text-decoration: underline; }
 .rec-time { flex: none; color: var(--text-strong); font-size: var(--text-sm); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; padding: 0 4px; }
 
 /* Composer with bars on top: one surface, one hairline between its parts */
-.composer-box { margin: 0 16px; border-radius: var(--radius-lg); background: var(--bg-raised); border: 1px solid var(--line); transition: border-color var(--dur-hover); }
-.composer-box:focus-within { border-color: var(--line-strong); }
+.composer-box { margin: 0 16px; border-radius: var(--radius-lg); background: var(--bg-group); }
 .composer-box .composer { margin: 0; border: 0; border-radius: 0; background: none; }
 .cbar { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 6px 4px 14px; border-bottom: 1px solid var(--line); color: var(--text-muted); font-size: var(--text-sm); min-width: 0; }
 .cbar > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

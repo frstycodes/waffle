@@ -9,7 +9,7 @@ mod servers;
 
 impl Waffle {
     pub(crate) fn connect(&mut self, token: String, cx: &mut Context<Self>) {
-        self.splash_stage(0, "Signing in…", cx);
+        self.splash_stage("Signing in…", cx);
         let (client, mut events) = discord::connect(token.clone());
         self.token = Some(token);
         self.client = Some(client);
@@ -32,8 +32,7 @@ impl Waffle {
         let (Some(client), Some(token)) = (self.client.clone(), self.token.clone()) else { return self.sign_in(cx) };
         // A second 4004 before any READY: the token reads fine over REST but the gateway still refuses it.
         if std::mem::replace(&mut self.auth_retried, true) {
-            self.forget_rejected_account();
-            return self.sign_in(cx);
+            return self.token_refused(cx);
         }
         self.status = Status::Reconnecting;
         cx.spawn(async move |this, cx| {
@@ -41,8 +40,7 @@ impl Waffle {
             this.update(cx, |this, cx| match refused {
                 true => {
                     eprintln!("gateway: token refused (4004 and REST 401), signing out");
-                    this.forget_rejected_account();
-                    this.sign_in(cx);
+                    this.token_refused(cx);
                 }
                 false => {
                     eprintln!("gateway: 4004 but the token still works, reconnecting");
@@ -54,7 +52,15 @@ impl Waffle {
         // lint-allow(detached-task): one REST check of the token, then it ends
         .detach();
     }
+    // The first launch keeps the account and asks to sign it in again; anywhere else it's forgotten.
+    fn token_refused(&mut self, cx: &mut Context<Self>) {
+        if !self.first_launch_refused(cx) {
+            self.forget_rejected_account();
+            self.sign_in(cx);
+        }
+    }
     pub(crate) fn sign_in(&mut self, cx: &mut Context<Self>) {
+        self.first_launch_came_back(cx);
         // Signing in happens in the main window, so the splash steps aside.
         self.finish_splash(cx);
         self.client = None;
@@ -79,14 +85,36 @@ impl Waffle {
         // lint-allow(global-notify): starting a sign-in swaps the whole window to the login screen
         cx.notify();
     }
+    fn signed_in(&mut self, token: String, cx: &mut Context<Self>) {
+        self.first_launch_signed_in(cx);
+        self.connect(token, cx)
+    }
+    // The other way in: Discord's code stops being fetched, and the form takes its place.
+    pub(crate) fn sign_in_with_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._session = None;
+        self.settle_first_launch();
+        let (captchas, words) = (self.captcha_opener(cx), self.sign_in_words());
+        let form = cx.new(|cx| login::Form::new(captchas, words, window, cx));
+        cx.subscribe(&form, |this, _, event: &login::FormEvent, cx| match event {
+            login::FormEvent::SignedIn(token) => this.signed_in(token.clone(), cx),
+            login::FormEvent::UsePhone => this.sign_in(cx),
+            // lint-allow(global-notify, waffle-notify): the dog beside the form is drawn by the sign-in screen, which is the whole window
+            login::FormEvent::LookAway => cx.notify(),
+        })
+        // lint-allow(detached-task): the subscription ends with the form, which leaves with the sign-in screen
+        .detach();
+        self.status = Status::SignedOut(Login::Password(form));
+        // lint-allow(global-notify): the form replaces the sign-in screen's phone half, which replaces every column
+        cx.notify();
+    }
     pub(crate) fn on_auth(&mut self, event: auth::AuthEvent, cx: &mut Context<Self>) {
         let login = match event {
-            auth::AuthEvent::SignedIn(token) => return self.connect(token, cx),
+            auth::AuthEvent::SignedIn(token) => return self.signed_in(token, cx),
             auth::AuthEvent::Qr(url) => Login::qr(&url),
             auth::AuthEvent::Scanned(user) => Login::Scanned(user),
-            auth::AuthEvent::Captcha(url) => {
-                cx.open_url(&url);
-                Login::Captcha(url.into())
+            auth::AuthEvent::Captcha(page) => {
+                _ = self.captcha_opener(cx).unbounded_send(page);
+                Login::Checking
             }
             auth::AuthEvent::Failed(error) => {
                 // A failed sign-in may be ours to fix, and a build that can't sign in can't be updated from inside:
@@ -205,6 +233,7 @@ impl Waffle {
                 self.status = Status::Online;
                 self.load_activity_feed(cx);
                 self.splash_ready(cx);
+                self.first_launch_ready(cx);
                 self.rejoin_after_restart(cx);
                 self.load_favorites(cx);
                 self.reconcile_ready(cx);
@@ -509,7 +538,7 @@ impl Waffle {
                 self.stream_paused.remove(&key);
             }
             Event::Disconnected(_) => {
-                self.splash_stage(0, "Reconnecting…", cx);
+                self.splash_stage("Reconnecting…", cx);
                 self.status = Status::Reconnecting;
                 self.connection_lost(cx);
             }

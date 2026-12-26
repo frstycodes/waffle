@@ -7,7 +7,7 @@ use gpui_kit::{
 use serde_json::json;
 
 use super::{
-    CHAT_FONT_SIZES, Density, Fill, GROUP_SPACINGS, Page, RoleStyle, Section, numbered,
+    CHAT_FONT_DEFAULT, CHAT_FONT_SIZES, Density, GROUP_SPACINGS, Page, RoleStyle, Section, numbered,
     registry::{self, Setting, Toggle},
     stack_row,
 };
@@ -63,8 +63,9 @@ impl Waffle {
         let size = self.prefs.chat_font_size;
         let at = nearest(CHAT_FONT_SIZES.map(f32::from), f32::from(size));
         let slider = self.stepped("chat-font-size", CHAT_FONT_SIZES.len(), at, |this, i, cx| this.update_prefs(cx, |p| p.chat_font_size = CHAT_FONT_SIZES[i]), cx);
+        let sizes = marks(CHAT_FONT_SIZES.iter().enumerate().map(|(i, &size)| (if size == CHAT_FONT_DEFAULT { "Default".into() } else { format!("{size}px").into() }, i == at)), cx);
         let card = ui::Card::new(cx)
-            .child(slider_row(setting("chat-font-size"), None, format!("{size}px"), slider, value_marks(&CHAT_FONT_SIZES, "px", at, cx), false, cx))
+            .child(slider_row(setting("chat-font-size"), None, format!("{size}px"), slider, sizes, false, cx))
             .child(self.registry_row(setting("underline-links"), true, window, cx))
             .child(self.registry_row(setting("display-name-styles"), true, window, cx));
         ui::settings_group("Text readability", cx).child(card)
@@ -172,20 +173,15 @@ impl Waffle {
 
     // A slider that snaps to `stops` evenly spaced stops; `on_stop` runs once the stop under the pointer
     // differs from `at`, so a drag saves once per stop it crosses.
-    fn stepped(&self, key: &'static str, stops: usize, at: usize, on_stop: impl Fn(&mut Waffle, usize, &mut Context<Waffle>) + Clone + 'static, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn stepped(&self, key: &'static str, stops: usize, at: usize, on_stop: impl Fn(&mut Waffle, usize, &mut Context<Waffle>) + Clone + 'static, cx: &mut Context<Self>) -> AnyElement {
         let last = (stops - 1) as f32;
-        self.range(
-            key.into(),
-            at as f32 / last,
-            Fill::Accent,
-            move |this, f, cx| {
-                let stop = (f.clamp(0., 1.) * last).round() as usize;
-                if stop != at {
-                    on_stop(this, stop, cx);
-                }
-            },
-            cx,
-        )
+        let set = move |this: &mut Waffle, f: f32, cx: &mut Context<Waffle>| {
+            let stop = (f * last).round() as usize;
+            if stop != at {
+                on_stop(this, stop, cx);
+            }
+        };
+        self.range(key.into(), at as f32 / last, Some(1. / last), set, cx)
     }
 
     // Discord's preview over the page: three sample messages drawn the way the settings below would

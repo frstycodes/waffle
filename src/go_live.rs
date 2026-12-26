@@ -555,7 +555,7 @@ fn place_ring(ring: Div, gap: Hsla, grow: f32, alpha: f32) -> Div {
     let offset = 1. - 5. * grow;
     // lint-allow(custom-mark): ui::speaking_ring is a shadow ring that would paint over the still from above, and this one springs out from its edge
     let edge = |inset: f32, color: Hsla| div().absolute().top(px(inset)).left(px(inset)).right(px(inset)).bottom(px(inset)).squircle(ui::RADIUS_MD - inset).border_2().border_color(color);
-    ring.opacity(alpha).child(edge(offset, palette::accent())).child(edge(offset + 2., gap))
+    ring.opacity(alpha).child(edge(offset, palette::accent_mark())).child(edge(offset + 2., gap))
 }
 
 #[cfg(test)]

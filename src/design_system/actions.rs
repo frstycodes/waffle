@@ -27,7 +27,6 @@ impl DesignSystem {
                 .child(ui::Button::new("v-default").child("Default"))
                 .child(ui::Button::new("v-secondary").variant(ui::ButtonVariant::Secondary).child("Secondary"))
                 .child(ui::Button::new("v-destructive").variant(ui::ButtonVariant::Destructive).child("Destructive"))
-                .child(ui::Button::new("v-outline").variant(ui::ButtonVariant::Outline).child("Outline"))
                 .child(ui::Button::new("v-ghost").variant(ui::ButtonVariant::Ghost).child("Ghost"))
                 .child(ui::Button::new("v-link").variant(ui::ButtonVariant::Link).child("Link"))
                 .child(ui::Button::new("v-toolbar").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).tooltip_text("Toolbar").child(glyph(Glyph::Bell)))
@@ -38,7 +37,7 @@ impl DesignSystem {
                 .child(ui::Button::new("s-sm").size(ui::ButtonSize::Sm).child("Small"))
                 .child(ui::Button::new("s-default").child("Default"))
                 .child(ui::Button::new("s-lg").size(ui::ButtonSize::Lg).child("Large"))
-                .child(ui::Button::new("s-icon").size(ui::ButtonSize::IconSm).variant(ui::ButtonVariant::Outline).child(glyph(Glyph::Bell)))
+                .child(ui::Button::new("s-icon").size(ui::ButtonSize::IconSm).variant(ui::ButtonVariant::Secondary).child(glyph(Glyph::Bell)))
                 .child(ui::Button::new("s-off").disabled(true).child("Disabled")),
         );
         let over_art = group("Scope: Art, Media", cx).child(
@@ -64,7 +63,7 @@ impl DesignSystem {
                 .child(note("Loading keeps the width and shows the wave", cx)),
         );
         let matrix = {
-            let variants = [("Default", ui::ButtonVariant::Default), ("Secondary", ui::ButtonVariant::Secondary), ("Destructive", ui::ButtonVariant::Destructive), ("Outline", ui::ButtonVariant::Outline), ("Ghost", ui::ButtonVariant::Ghost), ("Link", ui::ButtonVariant::Link), ("Toolbar", ui::ButtonVariant::Toolbar), ("Plain", ui::ButtonVariant::Plain)];
+            let variants = [("Default", ui::ButtonVariant::Default), ("Secondary", ui::ButtonVariant::Secondary), ("Destructive", ui::ButtonVariant::Destructive), ("Ghost", ui::ButtonVariant::Ghost), ("Link", ui::ButtonVariant::Link), ("Toolbar", ui::ButtonVariant::Toolbar), ("Plain", ui::ButtonVariant::Plain)];
             let head = row().gap_4().child(div().w_24().flex_none()).children(["Default", "Hover", "Disabled", "Loading"].map(|s| div().w_32().flex_none().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(s)));
             ui::col().gap_2().child(head).children(variants.map(|(name, variant)| {
                 let id = |state: &'static str| gpui_kit::SharedString::from(format!("m-{name}-{state}"));
@@ -89,25 +88,25 @@ impl DesignSystem {
     pub(super) fn icon_button_frames(&self, cx: &mut Context<Self>) -> Vec<Frame> {
         let sizes = group("Size", cx).child(
             row()
-                .child(ui::Button::new("i-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Close"))
-                .child(ui::Button::new("i-pin").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Pin).tooltip_text("Pin"))
-                .child(ui::Button::new("i-settings").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconLg).icon(Glyph::Settings).tooltip_text("Settings"))
+                .child(ui::Button::new("i-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Close"))
+                .child(ui::Button::new("i-pin").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Pin).tooltip_text("Pin"))
+                .child(ui::Button::new("i-settings").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconLg).icon(Glyph::Settings).tooltip_text("Settings"))
                 .child(note("Small 24 · Medium 32 · Large 40", cx)),
         );
         let states = group("State: Toggled, Off, Succeeded, Disabled", cx).child(
             row()
-                .child(ui::Button::new("i-members").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Users).tooltip_text("Member list").toggled(self.members).on_click(cx.listener(|this, _, _, cx| {
+                .child(ui::Button::new("i-members").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Users).tooltip_text("Member list").toggled(self.members).on_click(cx.listener(|this, _, _, cx| {
                     this.members = !this.members;
                     cx.notify();
                 })))
-                .child(ui::Button::new("i-unmute").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::MicOff).tooltip_text("Unmute").off(true))
-                .child(ui::Button::new("i-copied").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Checkmark).tooltip_text("Copied").succeeded(true))
-                .child(ui::Button::new("i-disabled").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text("Delete").disabled(true))
+                .child(ui::Button::new("i-unmute").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::MicOff).tooltip_text("Unmute").off(true))
+                .child(ui::Button::new("i-copied").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Checkmark).tooltip_text("Copied").succeeded(true))
+                .child(ui::Button::new("i-disabled").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text("Delete").disabled(true))
                 .child(note("Pressed is the selected fill · off-states are coral", cx)),
         );
         let shapes = group("Shape: Round, on the stage and the rail", cx).child(
             row()
-                .child(div().p_2().bg(palette::stage::bg()).child(ui::Button::new("i-stage").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).scope(ui::ButtonScope::Stage).icon(Glyph::Settings).tooltip_text("Settings").round()))
+                .child(div().p_2().bg(palette::stage::bg()).child(ui::Button::new("i-stage").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).scope(ui::ButtonScope::Stage).icon(Glyph::Settings).tooltip_text("Settings").round()))
                 .child(ui::Button::new("i-rail").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Square(44.)).icon(Glyph::Plus).tooltip_text("Add a server")),
         );
         vec![variant("Button / Icon size", "Every icon button has a tooltip: hover one.", ui::col().gap_6().child(sizes).child(shapes), cx), state("Button / Icon state", "", ui::col().child(states), cx)]

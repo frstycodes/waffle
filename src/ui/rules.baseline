@@ -1,7 +1,7 @@
 # Left from before the rules (tools/ui_lint.py). Only ever lower: `python3 tools/ui_lint.py --update`.
 src/active_now/sections.rs	render-scan	1
+src/activities/frame.rs	full-refresh	1
 src/activity_feed/header.rs	unreachable-click	1
-src/activity_frame.rs	full-refresh	1
 src/announcements.rs	per-item-permission	2
 src/announcements.rs	render-scan	1
 src/announcements/views.rs	unreachable-click	2
@@ -26,7 +26,7 @@ src/create_channel.rs	unreachable-click	1
 src/create_server.rs	unreachable-click	2
 src/create_server/template.rs	raw-scroll	2
 src/demo/scenes_calls.rs	full-refresh	1
-src/demo/scenes_calls.rs	waffle-notify	2
+src/demo/scenes_calls.rs	waffle-notify	1
 src/demo/scenes_chat.rs	full-refresh	1
 src/demo/scenes_chat.rs	waffle-notify	3
 src/demo/scenes_files.rs	waffle-notify	1

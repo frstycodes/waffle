@@ -76,5 +76,5 @@ pub fn pip_title(text: impl Into<SharedString>) -> Div {
 pub fn pip_button(id: impl Into<ElementId>, glyph: Glyph, tip: impl Into<SharedString>) -> Button {
     let clear = gpui_kit::transparent_black();
     let scope = ButtonScope::Themed { rest: clear, hover: clear, ink: gpui_kit::white().opacity(0.85), ink_hover: gpui_kit::white() };
-    Button::new(id).variant(ButtonVariant::Ghost).size(ButtonSize::IconLg).scope(scope).icon(glyph).tooltip_text(tip.into())
+    Button::new(id).variant(ButtonVariant::Secondary).size(ButtonSize::IconLg).scope(scope).icon(glyph).tooltip_text(tip.into())
 }

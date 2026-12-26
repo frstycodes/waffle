@@ -226,6 +226,7 @@ impl Waffle {
         let Some(client) = self.client.clone() else { return };
         cx.spawn(async move |this, cx| {
             let Ok(settings) = client.settings_proto(crate::frecency_sync::SETTINGS_TYPE).await else { return };
+            this.update(cx, |this, cx| this.note_frequent_places(&settings, cx)).ok();
             let Some(uses) = crate::frecency_sync::decode(&settings) else { return };
             this.update(cx, |this, cx| {
                 let remote: Vec<_> = uses
@@ -365,7 +366,7 @@ impl Waffle {
             .text_color(palette::text(cx))
             .text_size(ui::TEXT_SM)
             // The main view's header: a hard edge, never a hairline.
-            .child(ui::hard_edge(|| false, cx).child(header))
+            .child(ui::hard_edge().child(header))
             .children(self.voice_notice_bar(cx))
             .child(ui::SidebarInset::beside(
                 ui::SidebarInset::new(cx).id("inbox-page").flex_1().min_h_0().overflow_y_scrollbar().pt_4().px_4().pb_6().child(
@@ -405,7 +406,7 @@ impl Waffle {
             })
             .ok();
         });
-        let new_group = ui::Button::new("new-group-dm").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::ThreadNew).tooltip_text("New Group DM").occlude().on_click(cx.listener(|this, _, window, cx| this.open_group_picker(None, window, cx)));
+        let new_group = ui::Button::new("new-group-dm").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::ThreadNew).tooltip_text("New Group DM").occlude().on_click(cx.listener(|this, _, window, cx| this.open_group_picker(None, window, cx)));
         let header = ui::row()
             .occlude()
             .h(px(crate::layout::HEADER_HEIGHT))
@@ -467,7 +468,7 @@ impl Waffle {
             .bg(crate::material::sidebar_fill(cx))
             .text_color(palette::text(cx))
             .text_size(ui::TEXT_SM)
-            .child(ui::hard_edge(|| false, cx).child(header))
+            .child(ui::hard_edge().child(header))
             .children(self.voice_notice_bar(cx))
             .child(ui::SidebarInset::beside(
                 ui::SidebarInset::new(cx).child(div().id("friends-list").flex_1().min_h_0().overflow_y_scrollbar().pt_4().px_4().pb_6().child(body)),
@@ -559,20 +560,13 @@ impl Waffle {
         // Discord caps a friend request's note at 120 characters (docs.discord.food, Relationships).
         let note: String = self.add_friend_note.read(cx).value().trim().chars().take(120).collect();
         let Some(client) = self.client.clone() else { return };
-        // Discord may want a captcha for a friend request: its page opens in the browser, as for an invite.
-        let (captcha_url, mut captcha_urls) = futures::channel::mpsc::unbounded::<String>();
-        cx.spawn(async move |_, cx| {
-            while let Some(url) = futures::StreamExt::next(&mut captcha_urls).await {
-                cx.update(|cx: &mut App| cx.open_url(&url));
-            }
-        })
-        .detach(); // lint-allow(detached-task): ends when the captcha channel closes with the request, holding no entity
+        let captchas = self.captcha_opener(cx);
         cx.spawn(async move |this, cx| {
             let mut body = json!({ "username": username, "discriminator": null });
             if !note.is_empty() {
                 body["note"] = json!(note);
             }
-            let result = client.call_with_captcha(Method::POST, "/users/@me/relationships".into(), Some(body), captcha_url).await;
+            let result = client.call_with_captcha(Method::POST, "/users/@me/relationships".into(), Some(body), captchas).await;
             this.update(cx, |this, cx| {
                 this.add_friend_result = Some(match result {
                     Ok(_) => Ok(format!("Success! Your friend request to {username} was sent.").into()),
@@ -661,11 +655,11 @@ fn add_friend_error(error: &ApiError, username: &str) -> String {
     }
 }
 
-// A friend row's action (.friend .acts .iconbtn): a raised 36px tile with a hairline; `tone` is the
+// A friend row's action (.friend .acts .iconbtn): a soft tile; `tone` is the
 // ink it hovers to (accept green, ignore coral).
 fn friend_action(id: (&'static str, &str), glyph: Glyph, tooltip: &'static str, tone: Option<Hsla>, cx: &App) -> ui::Button {
     let ink = tone.unwrap_or(palette::strong(cx));
-    ui::Button::new(SharedString::from(format!("{}-{}", id.0, id.1))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tooltip).bordered().hover(move |s| s.text_color(ink))
+    ui::Button::new(SharedString::from(format!("{}-{}", id.0, id.1))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tooltip).hover(move |s| s.text_color(ink))
 }
 
 #[cfg(test)]

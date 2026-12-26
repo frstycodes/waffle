@@ -173,7 +173,7 @@ impl Waffle {
         }
         // The members need no header: the channel header spans the panel. The search keeps its query with a way
         // back to the members, and Mod View its own head.
-        let thread_composer = matches!(self.right_panel, RightPanel::Thread(_)).then(|| self.draw_composer(true, window, cx));
+        let thread_composer = matches!(self.right_panel, RightPanel::Thread(_)).then(|| self.draw_composer(true, cx));
         let (head, body, foot): (Option<Div>, AnyElement, Option<AnyElement>) = match &self.right_panel {
             RightPanel::Members if self.guild_id.is_none() => (None, self.group_member_list(cx), self.group_invite_foot(cx)),
             RightPanel::Members => (None, self.member_list(window, cx), None),
@@ -190,7 +190,6 @@ impl Waffle {
         let thread_open = matches!(self.right_panel, RightPanel::Thread(_));
         let own_scroll = thread_open || (matches!(self.right_panel, RightPanel::Pins) && matches!(self.pins, Some(Some(Ok(ref list))) if !list.is_empty()));
         let line = palette::line(cx);
-        let scroll = self.panel_scroll.clone();
         // Lists (members, pins, search) sit on the chrome under the conversation's header. A thread is a
         // conversation of its own, so it's a frame like the chat's, with the chrome showing around it.
         let column = match thread_open {
@@ -200,8 +199,8 @@ impl Waffle {
         let column = column
                 .text_color(palette::text(cx))
                 .text_size(ui::TEXT_SM)
-                // The list stops under the head, a hard edge with a hairline once it has scrolled.
-                .children(head.map(|head| ui::hard_edge(move || ui::scrolled(&scroll), cx).child(head)))
+                // The list stops under the head, a hard edge.
+                .children(head.map(|head| ui::hard_edge().child(head)))
                 .child(match own_scroll {
                     true => div().flex_1().min_h_0().px_2().child(body).into_any_element(),
                     false => ui::ScrollArea::new(ui::col().id("right-panel").size_full().pt_2().px_2().pb_2().gap_0p5().child(body), &self.panel_scroll).flex_1().min_h_0().into_any_element(),
@@ -241,7 +240,7 @@ impl Waffle {
     }
 
     fn back_button(&self, cx: &mut Context<Self>) -> ui::Button {
-        ui::Button::new("close-panel").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Back to members").occlude().on_click(cx.listener(|this, _, _, cx| {
+        ui::Button::new("close-panel").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Back to members").occlude().on_click(cx.listener(|this, _, _, cx| {
             this.right_panel = RightPanel::Members;
             cx.notify(); // lint-allow(global-notify): the panel's width and header follow which panel is open
         }))

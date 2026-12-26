@@ -50,7 +50,7 @@ impl DialogHeader {
 impl RenderOnce for DialogHeader {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let (strong, muted) = (palette::strong(cx), palette::muted(cx));
-        let close = self.on_close.map(|on_close| Button::new(ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), "close".into())).variant(ButtonVariant::Ghost).size(ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(on_close));
+        let close = self.on_close.map(|on_close| Button::new(ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), "close".into())).variant(ButtonVariant::Secondary).size(ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(on_close));
         row()
             .items_start()
             .gap_3()

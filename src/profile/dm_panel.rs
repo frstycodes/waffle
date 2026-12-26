@@ -47,7 +47,7 @@ impl Waffle {
         let fit = FrameFit::of(profile.frame.as_ref().filter(|_| f32::from(window.viewport_size().height) >= super::Surface::Panel.frame_min()), column_width);
         let dressing = self.dressing(&card, super::Surface::Panel, fit.width, hovered, window, cx);
         let panel = ui::col().relative().min_h_0().id("dm-profile-panel").group(super::CARD_GROUP).flex_1().squircle(ui::RADIUS_LG).on_hover(on_hover);
-        // A themed profile keeps its own wash; a plain one sits straight on the chrome, glass included.
+        // A themed profile keeps its own wash; a plain one sits straight on the chrome, the window's backdrop included.
         let panel = match ink.border {
             Some(_) => panel.bg(ink.wash()),
             None => panel,

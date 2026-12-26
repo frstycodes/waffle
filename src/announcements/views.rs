@@ -89,7 +89,7 @@ pub(crate) fn publish_bump(message: &Message, mine: bool, newsroom: &Newsroom, t
             publish.update(cx, |this, cx| this.open_publish(msg.clone(), cx)).ok();
         }))
         .child(div().flex_1())
-        .child(ui::Button::new(SharedString::from(format!("bump-dismiss-{}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Dismiss").on_click(move |_, _, cx| {
+        .child(ui::Button::new(SharedString::from(format!("bump-dismiss-{}", message.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Dismiss").on_click(move |_, _, cx| {
             cx.stop_propagation();
             dismiss.update(cx, |this, cx| this.dismiss_publish_bump(&id, cx)).ok();
         }));

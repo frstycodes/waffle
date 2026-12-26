@@ -27,7 +27,7 @@ impl Waffle {
         let floats = self.call_chat_floats(window);
         let drawer = (reveal > 0.001 && on_call_channel).then(|| {
             let width = self.call_chat_width(window);
-            let panel = self.call_chat_drawer(&call_channel, window, cx);
+            let panel = self.call_chat_drawer(&call_channel, cx);
             if floats {
                 return self.floating_chat(panel, width, reveal, window, cx);
             }
@@ -47,10 +47,10 @@ impl Waffle {
         gpui_kit::base::spring("call-chat-reveal", target, gpui_kit::base::Spring::new(ui::DUR_PANEL), window, cx)
     }
 
-    pub(super) fn call_chat_drawer(&mut self, channel: &discord::Channel, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn call_chat_drawer(&mut self, channel: &discord::Channel, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let messages = self.render_messages(0., cx).into_any_element();
-        let composer = self.render_composer(window, cx).into_any_element();
+        let composer = self.render_composer(cx).into_any_element();
         ui::col()
             .relative()
             .size_full()
@@ -69,7 +69,7 @@ impl Waffle {
                     .border_color(theme.sidebar_border)
                     .child(Icon::new(Glyph::VolumeHigh).size(ui::ICON_XL).text_color(theme.muted_foreground))
                     .child(ui::line(channel.name.clone()).flex_1().font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)))
-                    .child(ui::Button::new("call-chat-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close Chat").occlude().on_click(cx.listener(|this, _, _, cx| {
+                    .child(ui::Button::new("call-chat-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close Chat").occlude().on_click(cx.listener(|this, _, _, cx| {
                         this.call_chat = false;
                         cx.notify(); // lint-allow(global-notify): closing the call chat reshapes the stage (main) and the columns beside it
                     })))

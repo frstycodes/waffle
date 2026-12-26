@@ -243,7 +243,7 @@ impl Waffle {
         let create = self.channel.clone().filter(|c| self.can_create_thread(c)).map(|channel| {
             ui::Button::new("threads-create").variant(ui::ButtonVariant::Default).size(ui::ButtonSize::Sm).child("Create").on_click(cx.listener(move |this, _, window, cx| this.open_create_thread(channel.clone(), window, cx)))
         });
-        let close = ui::Button::new("close-side-list").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).child(super::thread::pane_glyph(Glyph::X)).tooltip_text("Close").occlude().on_click(cx.listener(|this, _, _, cx| this.close_panel(cx)));
+        let close = ui::Button::new("close-side-list").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).child(super::thread::pane_glyph(Glyph::X)).tooltip_text("Close").occlude().on_click(cx.listener(|this, _, _, cx| this.close_panel(cx)));
         Some(
             self.panel_frame(cx)
                 .child(Icon::new(Glyph::Thread).size(ui::ICON_LG).flex_none().text_color(palette::muted(cx)))

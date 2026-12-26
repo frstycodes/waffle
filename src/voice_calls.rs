@@ -13,6 +13,9 @@ const HIDDEN_CUT: Duration = Duration::from_secs(30);
 const GO_LIVE_NOTIFY_FROM: u32 = 31;
 const GO_LIVE_NOTIFY_UP_TO: u32 = 50;
 
+// The least time between two frames of your own camera.
+const SELF_VIEW_INTERVAL: Duration = Duration::from_millis(66);
+
 impl Waffle {
     pub(crate) fn set_talk_key(&mut self, down: bool) {
         if self.talk_key_down == down {

@@ -14,7 +14,8 @@ pub(super) const TRIP: Duration = Duration::from_millis(260);
 
 #[derive(Clone)]
 pub(crate) enum Face {
-    Home,
+    // The logo's dog, whose ear flaps as the pointer arrives.
+    Home { greeting: bool },
     Favorites,
     // A DM on the rail: the person's avatar, round like every person, or a group's.
     Person(crate::discord::DmFace),
@@ -109,6 +110,9 @@ pub(super) fn mini(guild: &Guild) -> Mini {
     Mini { icon: guild.icon.clone(), letters: initials(&guild.name) }
 }
 
+// How much of its tile the logo takes: as big as the app icon's reads beside the servers' own icons.
+const HOME_MARK: f32 = 0.68;
+
 // A tile's face at `size`. `open` trades a folder's minis for the folder glyph.
 pub(crate) fn render_face(face: Face, size: f32, radius: f32, selected: bool, open: f32, cx: &App) -> AnyElement {
     let tile = || ui::row().size(px(size)).flex_none().squircle(radius).justify_center();
@@ -116,9 +120,9 @@ pub(crate) fn render_face(face: Face, size: f32, radius: f32, selected: bool, op
         Face::Icon(url) => img(url).size(px(size)).flex_none().squircle(radius).into_any_element(),
         Face::Person(face) => ui::dm_face(&face, size, crate::material::sidebar_fill(cx)),
         Face::Letters(label) => letters_tile(&label, size, radius, cx).into_any_element(),
-        Face::Home => tile()
+        Face::Home { greeting } => tile()
             .bg(if selected { palette::accent() } else { crate::material::lifted(palette::surface(palette::Level::Raised, cx), cx) })
-            .child(svg().path(crate::icons::MARK).size(px(size / 2.)).text_color(if selected { palette::on_accent() } else { palette::logo_ink(cx) }))
+            .child(crate::mascot::greeting("home-mark", size * HOME_MARK, if selected { palette::on_accent() } else { palette::logo_ink(cx) }, greeting, cx))
             .into_any_element(),
         Face::Favorites => tile()
             .bg(if selected { palette::accent() } else { crate::material::lifted(palette::surface(palette::Level::Raised, cx), cx) })
@@ -250,7 +254,7 @@ pub(super) fn media_mark(media: Media, cx: &App) -> (Icon, ui::MarkFill) {
 // Going onto a tile (making or joining a folder): a ring around it. Reordering shows as the rail making room.
 pub(super) fn combine_ring_mark() -> Div {
     // lint-allow(custom-mark): ui::badged marks a face's corner; this ring surrounds the whole tile.
-    div().absolute().left(px(TILE_X - 4.)).top_neg_1().size(px(TILE + 8.)).squircle(ui::RADIUS_LG + 4.).border_2().border_color(palette::accent())
+    div().absolute().left(px(TILE_X - 4.)).top_neg_1().size(px(TILE + 8.)).squircle(ui::RADIUS_LG + 4.).border_2().border_color(palette::accent_mark())
 }
 
 // The rail's own sortable list, and a folder's.

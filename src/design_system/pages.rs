@@ -32,14 +32,14 @@ macro_rules! pages {
 }
 
 pages! {
-    Colour, Foundations, "Color", "Roles as surface and foreground pairs with measured contrast, then the palette. Graphite neutrals and one honey, light and dark.", [("Surface", "Rail · Sidebar · Page · Raised · Overlay"), ("Ink", "Strong · Default · Muted · Faint · Accent · Danger"), ("Status", "Online · Idle · Dnd · Offline")];
+    Colour, Foundations, "Color", "Roles as surface and foreground pairs with measured contrast, then the palette. Eight coats, each with its own surfaces and one accent, light and dark.", [("Surface", "Rail · Sidebar · Page · Raised · Overlay"), ("Ink", "Strong · Default · Muted · Faint · Accent · Danger"), ("Status", "Online · Idle · Dnd · Offline")];
     Type, Foundations, "Typography", "One interface family and a mono for code, on a fixed scale.", [("Size", "XXS · XS · SM · MD · LG · XL"), ("Weight", "Normal · Medium · Semibold")];
     Space, Foundations, "Spacing, radius and elevation", "The spacing scale, the radius ladder and the elevation tiers, each naming what uses it.", [("Radius", "XS · SM · MD · LG · XL"), ("Icon", "XS · SM · MD · LG · XL"), ("Avatar", "XS · SM · MD · LG · XL")];
     Motion, Foundations, "Motion", "Six timings: press, hover, pop, spring, panel, move.", [("Timing", "Press · Hover · Pop · Spring · Panel · Move")];
     Icons, Foundations, "Icons", "Waffle's own family; icons on buttons have their own hover motion, everyday marks hold still, and states morph.", [("Motion", "Hover · State")];
     Illustrations, Foundations, "Illustrations", "Spot art that heads dialogs, empty states and first-run, in Waffle's own style.", [("Art", "Every illustration in assets/illustrations")];
 
-    Button, Actions, "Button", "A text button for a verb and its object.", [("Variant", "Default · Secondary · Destructive · Outline · Ghost · Link · Toolbar · Plain"), ("Scope", "Page · Media · Art · Stage · Success"), ("Size", "Sm 24 · Default 32 · Lg 40 · IconXs 24 · IconSm 32 · IconLg 40 · Square n"), ("State", "Rest · Hover · Pressed · Focus · Disabled · Loading · Toggled")];
+    Button, Actions, "Button", "A text button for a verb and its object.", [("Variant", "Default · Secondary · Destructive · Ghost · Link · Toolbar · Plain"), ("Scope", "Page · Media · Art · Stage · Success"), ("Size", "Sm 24 · Default 32 · Lg 40 · IconXs 24 · IconSm 32 · IconLg 40 · Square n"), ("State", "Rest · Hover · Pressed · Focus · Disabled · Loading · Toggled")];
     ButtonGroup, Actions, "Button group", "A main action and its options chevron, joined.", [("Tone", "Primary · Secondary")];
     Toggle, Actions, "Toggle", "A two-state button for a filter or option; pressed takes the accent tint.", [("State", "Off · Pressed · Removable"), ("Lead", "None · Icon · Custom")];
     Kbd, Actions, "Kbd", "A key you could press, alone or in a shortcut.", [("Kind", "Keycap · Glyph · Translucent · Key hint")];
@@ -51,11 +51,11 @@ pages! {
     Select, Inputs, "Select", "A field that opens a menu of choices.", [("State", "Closed · Open · Disabled"), ("Lead", "None · Icon")];
     Checkbox, Inputs, "Checkbox", "Pick many; a parent shows mixed.", [("State", "Off · On · Mixed"), ("Layout", "Bare · Pick row")];
     RadioGroup, Inputs, "Radio group", "Pick one of a set.", [("State", "Off · On"), ("Layout", "Bare · Pick row")];
-    Switch, Inputs, "Switch", "A setting that applies at once, honey when on.", [("State", "Off · On · Pressed"), ("Layout", "Bare · Toggle row with detail")];
+    Switch, Inputs, "Switch", "A setting that applies at once, the accent when on.", [("State", "Off · On · Pressed"), ("Layout", "Bare · Toggle row with detail")];
     Slider, Inputs, "Slider", "A 0 to 1 value, dragged or stepped by arrow keys.", [("State", "Rest · Hover · Held · Focus")];
     InputOTP, Inputs, "Input OTP", "One digit of a verification code.", [("State", "Empty · Filled · Focused")];
 
-    SidebarInset, Navigation, "Sidebar inset", "The main view as a frame on the app's chrome, squircled on top and running to the window's foot.", [("Surface", "Solid chrome · Over glass")];
+    SidebarInset, Navigation, "Sidebar inset", "The main view as a frame on the app's chrome, squircled on top and running to the window's foot.", [("Surface", "Solid chrome · Over Mica")];
     Sheet, Navigation, "Sheet", "A side panel that slides in over the view's right edge when there's no room to set it beside.", [("State", "Open")];
     Tabs, Navigation, "Tabs", "The segmented track and the underline strip switch a view or a value in place.", [("Style", "Underline · Pills"), ("Count", "None · Number")];
 

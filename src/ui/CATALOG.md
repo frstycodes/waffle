@@ -8,8 +8,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::Squircle` — Rounds an element with the design's soft squircle.
 - `ui::set_density`
 - `ui::density_pad` — UI density, the space between the server, channel and member lists: `default` is the Default density's padding or gap, about a quarter less 
-- `ui::scrolled` — Whether a list has scrolled down from its top.
-- `ui::hard_edge` — A header with a hard edge over the list below it: a faint hairline along that edge shows once the list has scrolled under it.
+- `ui::hard_edge` — A header over a list that stops at its edge: no line between them, whether or not the list has scrolled.
 - `ui::truncating` — A one-line label that truncates with an ellipsis and, when it does, shows its full text in a tooltip.
 - `ui::role_chip` — A role: its colour as a dot and a light tint of the capsule.
 - `ui::pill` — The role chip's capsule, for a lead mark other than a colour dot (a permission's shield).
@@ -56,7 +55,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 ## src/ui/button.rs
 
-- `ui::ButtonVariant` — What a button is for, as shadcn's cva variants: default, secondary, destructive, outline, ghost, link.
+- `ui::ButtonVariant` — What a button is for, as shadcn's cva variants: default, secondary, destructive, ghost, link.
 - `ui::ButtonSize` — A button's size on the shared control scale: sm 24, default 32, lg 40, and the same three as icon squares.
 - `ui::ButtonScope` — Where the button sits.
 - `ui::Button` — A text button for a verb and its object, in shadcn's variants and sizes; callers add the label and `.on_click`.
@@ -117,6 +116,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::name_hue` — The design's avatar hue: a stable hash of the name onto the colour wheel.
 - `ui::gap` — The gap `spread` wide around a round mark or an overlapping avatar, separating it from what's under it.
 - `ui::server_tile` — A server's icon as a squircle tile at `size`, or its initials on the selected fill when it has none.
+- `ui::initials_tile` — A server without an icon: its initials in `ink` on a tile of `fill`, for a surface with its own colours.
 - `ui::app_tile` — An app's icon as a server tile, or without one its initial on the monogram gradient, hued by `id` so an app keeps its colour whatever it's c
 - `ui::MarkFill` — What an icon mark is filled with.
 - `ui::Spot` — Where on a face a mark sits.
@@ -285,7 +285,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 ## src/ui/sidebar_inset.rs
 
-- `ui::SidebarInset` — The main view as a card on the app's chrome (the sidebar's fill, or the window's glass): squircled on top, running to the window's foot, set
+- `ui::SidebarInset` — The main view as a card on the app's chrome (the sidebar's fill, or the window's backdrop): squircled on top, running to the window's foot, 
 
 ## src/ui/signal_bars.rs
 
@@ -297,8 +297,8 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 ## src/ui/slider.rs
 
-- `ui::SliderVariant` — A slider's look: the full accent control, or a quiet one that shows its accent only under the pointer.
-- `ui::Slider` — A slider whose thumb grows on hover and narrows while held; `.on_value_change` hears every move.
+- `ui::SliderVariant` — A slider's look: the quiet one that shows its accent only under the pointer, or the solid accent control.
+- `ui::Slider` — A slider that opens up under the pointer; `.on_value_change` hears every move, and `.step` is what an arrow key moves it by.
 
 ## src/ui/sonner.rs
 
@@ -331,7 +331,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 ## src/ui/tabs.rs
 
 - `ui::Tab` — One option in a strip: its label, with an optional lead glyph and trailing count.
-- `ui::TabsVariant` — How tabs look: the recessed segmented track, or the underline strip.
+- `ui::TabsVariant` — How tabs look: the segmented track, or the underline strip.
 - `ui::Tabs` — shadcn/ui's Tabs: `Tabs::new(id).tabs(&[Tab::new("Overview")]).value(0).on_value_change(|i, window, cx| ..)`.
 - `ui::ToggleGroup` — shadcn/ui's ToggleGroup, single choice: pill options that filter a list inside one view.
 
@@ -364,6 +364,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 ## src/palette.rs
 
+- `palette::coat` — The coat being worn.
 - `palette::set_look` — Stores the prefs' look; true when it changed, so the caller re-applies the theme (`apply`).
 - `palette::data_color` — A colour given as data (a role, an embed, a profile theme, a folder, a nameplate, a theme preview), exactly as given: the saturation setting
 - `palette::stream_ground` — A stream's tile before its first frame: a deep ground under a teal-to-magenta glow, in both themes.
@@ -374,13 +375,17 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `palette::qr_ink` — The QR code's modules: dark on white in both themes, or phones can't read it: oklch(0.22 0.004 260).
 - `palette::media_badge` — A call's media badge on the rail while not connected: dark under white ink in both themes, as Discord draws it.
 - `palette::window_close_hover` — Windows 11's caption red, not the app's danger tone: Close should look like every other window's.
+- `palette::window_lights` — macOS's close, minimise and zoom buttons, for a picture of a window.
 - `palette::sync`
 - `palette::theme_override` — Debug builds' `WAFFLE_THEME` (demo scenes, screenshots): a fixed look, dark or not, whatever the pref says.
 - `palette::apply`
-- `palette::accent`
-- `palette::logo`
-- `palette::logo_ink` — The mark on the current theme's surfaces: honey on dark, a deeper honey on light.
-- `palette::logo_on_light` — The mark on a surface that's light whatever the theme (the sign-in QR card).
+- `palette::accent` — The accent as a fill, with `on_accent` on it.
+- `palette::accent_mark` — The accent with nothing on it, over a surface: a switch, a slider, a ring, a tab's line.
+- `palette::on_accent_mark` — A tick or a knob on `accent_mark`.
+- `palette::logo` — The dog on what stays dark in both themes: a call, a picture.
+- `palette::logo_ink` — The dog on the current theme's surfaces.
+- `palette::logo_on_light` — The dog on a surface that's light whatever the theme (the sign-in QR card).
+- `palette::icon_inks` — The app icon's ground and the dog on it, the same in both themes.
 - `palette::on_accent` — Text and icons on an accent fill.
 - `palette::accent_hover`
 - `palette::accent_press`
@@ -392,6 +397,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `palette::shade` — What drop shadows are made of, at full strength: black on dark, Graphite's near-black on light.
 - `palette::scrim` — What dims the app behind a dialog (tokens.css --scrim): a deep Graphite veil on dark, a lighter one on light.
 - `palette::wallpaper_ink` — The chat wallpaper's ink: a faint step off the page, just enough to read as texture behind text.
+- `palette::wallpaper_swatch_ink` — The same pattern on a picker's swatch, where it has to be told from its neighbours at a glance.
 - `palette::shimmer` — The skeleton's sweep.
 - `palette::oklch` — An OKLCH colour (hue in degrees), for colours the design computes: avatar gradients, role dots, swatches.
 - `palette::picture_oklch` — An OKLCH colour standing in for a picture (an avatar's monogram), which keeps its colour at any saturation.

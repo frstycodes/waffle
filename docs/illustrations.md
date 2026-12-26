@@ -1,9 +1,10 @@
 # Illustrations
 
-Where Waffle leads a screen with spot art, as Discord does. Each piece is `assets/illustrations/<name>.png`, drawn by
-Codex from `<name>.prompt.txt` beside it with the voice status art as the style reference, scaled to 480px wide.
-`ui::empty_state` takes either the mascot (`Mood`) or an `Illustration`; the enum and its asset table live in
-`src/illustration.rs`. Discord's Wumpus becomes Waffle in the copy. Every row has a `WAFFLE_DEMO` scene.
+Where Waffle leads a screen with spot art, as Discord does: the logo's dog in a small scene. `design/rebrand/art.js`
+draws each piece and `design/rebrand/export-pictures.mjs` writes it to `assets/pictures/<name>.svg` with its inks left
+open; `src/illustration.rs` holds the enum and fills in the colours of the coat being worn (`assets/pictures/inks.tsv`).
+`ui::empty_state` takes either the mascot (`Mood`) or an `Illustration`. Discord's Wumpus becomes Waffle in the copy.
+Every row has a `WAFFLE_DEMO` scene.
 
 | Place | Where | Discord's copy | Art | Demo |
 | --- | --- | --- | --- | --- |
@@ -27,7 +28,6 @@ Not here: the voice channel status dialog (`voice-status`), owned by the voice c
 
 ## Style
 
-Polished stylised 3D-ish objects, soft light, three-quarter view, breakfast and café things from Waffle's world.
-Honey `#EFA831` and amber `#BF7D06` lead, cream and graphite `#1d1f24` support; no purple or blue, no text, no logos,
-no background tile. Readable on dark `#25272b` and light `#fcfcfd`. Art centred above a playful title and one muted
-subtitle, at 200x150 in `ui::empty_state`.
+Flat, in a coat's two colours plus paper, with the same dog as the logo: one subject and one idea, clear at a glance at
+240px wide. No text, no background tile, no raster art. Check it in light and dark. Art centred above a playful title and
+one muted subtitle.

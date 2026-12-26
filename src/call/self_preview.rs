@@ -44,7 +44,7 @@ impl Waffle {
         let body: AnyElement = match folded {
             true => {
                 let avatar = self.me.as_ref().map(|m| m.avatar.clone()).unwrap_or_default();
-                ui::Button::new("self-preview-open").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Square(ui::AVATAR_XL)).child(ui::Avatar::new(avatar, ui::AVATAR_XL)).tooltip_text("Show Your Camera").on_click(cx.listener(|this, _, _, cx| this.fold_self_preview(false, cx))).into_any_element()
+                ui::Button::new("self-preview-open").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Square(ui::AVATAR_XL)).child(ui::Avatar::new(avatar, ui::AVATAR_XL)).tooltip_text("Show Your Camera").on_click(cx.listener(|this, _, _, cx| this.fold_self_preview(false, cx))).into_any_element()
             }
             false => {
                 let fold = bare_button("self-preview-fold".into(), Glyph::Minus, "Minimize").on_click(cx.listener(|this, _, _, cx| {

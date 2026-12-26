@@ -19,7 +19,6 @@ use crate::{
     discord::{Emoji, Status},
     icons::Glyph,
     palette,
-    settings::Fill,
     ui::{self, RADIUS_SM, SURFACE_INSET, Squircle},
 };
 
@@ -602,7 +601,7 @@ impl Waffle {
                     .child(label)
                     .child(div().text_color(palette::muted(cx)).child(format!("{:.0}%", value * scale * 100.))),
             )
-            .child(self.range(key, value, Fill::Accent, move |this, f, cx| on_set(this, f.clamp(0., 1.), cx), cx))
+            .child(self.range(key, value, None, move |this, f, cx| on_set(this, f, cx), cx))
     }
 
     fn menu_row(&self, item: &Item, path: Vec<usize>, sub_open: bool, keyboard: bool, lead_slot: bool, cx: &mut Context<Self>) -> ui::Control {

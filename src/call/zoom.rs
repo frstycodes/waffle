@@ -212,7 +212,7 @@ fn zoom_scope() -> ui::ButtonScope {
 }
 
 fn bare_zoom_button(id: SharedString, glyph: Glyph, tip: &'static str) -> ui::Button {
-    ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).scope(zoom_scope()).icon(glyph).tooltip_text(tip)
+    ui::Button::new(id).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).scope(zoom_scope()).icon(glyph).tooltip_text(tip)
 }
 
 #[cfg(test)]

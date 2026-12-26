@@ -3,7 +3,7 @@
 use gpui_kit::{Context, Div, Focusable as _, ParentElement, StatefulInteractiveElement as _, Styled, Window, component::{input::Input}, div, prelude::*, px};
 use serde_json::{Value, json};
 
-use super::{CreateServer, Step, back_button, captcha_opener, head, required_label, upload_tile};
+use super::{CreateServer, Step, back_button, head, required_label, upload_tile};
 use crate::ui::Icon;
 use crate::{Waffle, discord::Method, icons::Glyph, palette, ui};
 
@@ -112,7 +112,7 @@ impl Waffle {
         let (code, body) = (preview.code.clone(), json!({ "name": name, "icon": form.icon.as_ref().map(|i| i.data.as_str()) }));
         form.busy = true;
         form.error = None;
-        let captcha = captcha_opener(cx);
+        let captcha = self.captcha_opener(cx);
         cx.spawn(async move |this, cx| {
             let created = client.call_with_captcha(Method::POST, format!("/guilds/templates/{code}"), Some(body), captcha).await;
             let created = created.map_err(String::from).and_then(|guild| guild["id"].as_str().map(str::to_owned).ok_or_else(|| "Discord didn't send the new server back".to_owned()));

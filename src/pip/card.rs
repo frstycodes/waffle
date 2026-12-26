@@ -154,7 +154,7 @@ fn picture(c: &Card) -> AnyElement {
         .into_any_element()
 }
 
-// Whose and what: ours is the honey "You" badge, anyone else's their face and name; the glyph says camera or screen.
+// Whose and what: ours is the accent "You" badge, anyone else's their face and name; the glyph says camera or screen.
 fn whose(c: &Card) -> AnyElement {
     if c.feed.own() {
         return ui::Badge::new("You").icon(c.feed.glyph()).into_any_element();

@@ -1,0 +1,59 @@
+@font-face { font-family: Figtree; src: url(/assets/fonts/Figtree-Regular.ttf); font-weight: 400 } @font-face { font-family: Figtree; src: url(/assets/fonts/Figtree-Medium.ttf); font-weight: 500 }
+@font-face { font-family: Figtree; src: url(/assets/fonts/Figtree-SemiBold.ttf); font-weight: 600 } @font-face { font-family: Figtree; src: url(/assets/fonts/Figtree-Bold.ttf); font-weight: 700 }
+:root { color-scheme: light; --desk: #DADCDF; --page: #F8F9FB; --group: #F0F1F3; --group2: #E2E4E7; --press: #DADCDE; --ink: #14161A; --mute: #55585E; --logo: #15321F; --fill: #DBE512; --fill2: #D0D90C; --onfill: #15321F; --mark: #5C8900; --warn: #8A4B00; --danger: #C21F3A; --danger2: #A8172F; --line: #15321f26; --track: #E2E3E6; --thumb: #FEFEFF; --field: #F8F9FB; --edge: #15321f33; --lime: #DDEB3C; --dog: #15321F; --link: #1161BB }
+:root[data-theme=dark] { color-scheme: dark; --desk: #070709; --page: #17181A; --group: #25272A; --group2: #303234; --press: #3B3C3E; --ink: #F3F5F8; --mute: #A0A5AC; --logo: #D8E555; --fill: #D8E555; --fill2: #E3F072; --onfill: #102D1A; --mark: #D8E555; --warn: #F2B95A; --line: #ffffff1f; --track: #111213; --thumb: #363739; --field: #161819; --edge: #ffffff2b; --link: #7ABEFD }
+* { box-sizing: border-box } [hidden] { display: none !important }
+body { margin: 0; min-height: 100vh; background: var(--desk); color: var(--ink); font: 400 14px/1.45 Figtree, system-ui, sans-serif; padding: 20px 24px 32px }
+main { margin: auto; display: grid; gap: 12px; justify-content: center }
+.frame { position: relative; overflow: hidden; border-radius: 14px; box-shadow: 0 0 0 1px var(--line), 0 24px 60px -20px #0006; background: #0D1F14 }
+.stage { position: absolute; inset: 0 auto auto 0; transform-origin: 0 0; overflow: hidden }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block } #wave { pointer-events: none; opacity: 0; z-index: 5 } #view.gone { opacity: 0; pointer-events: none }
+
+button { font: inherit; font-weight: 600; color: var(--ink); background: var(--group); border: 0; border-radius: 14px; corner-shape: superellipse(1.4); height: 32px; padding: 0 12px; cursor: pointer; white-space: nowrap; transition: background .15s, transform .12s cubic-bezier(.23,1,.32,1) }
+button:hover { background: var(--group2) } button:active { transform: scale(.97) } button:focus-visible, input:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px }
+.main { background: var(--fill); color: var(--onfill) } .main:hover { background: var(--fill2) } .big { height: 40px; padding: 0 18px } .wide { width: 100% }
+.ghost { background: none } .danger { background: var(--danger); color: #fff } .danger:hover { background: var(--danger2) }
+.bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap } .bar > button { background: var(--page) } .bar > button:hover { background: var(--group) } .bar > span { color: var(--mute); margin: 0 4px 0 2px } .gap { flex: 1 } .bar > button[aria-pressed=true] { box-shadow: inset 0 0 0 1.5px var(--mute) }
+#say { margin: 0; color: var(--mute); min-height: 21px } 
+.seg { display: flex; padding: 3px; gap: 2px; border-radius: 14px; corner-shape: superellipse(1.4); background: var(--track) } .seg button { height: 28px; border-radius: 11px; background: none; color: var(--mute) } .seg button:hover { color: var(--ink) } .seg button[aria-pressed=true] { background: var(--thumb); color: var(--ink); box-shadow: 0 1px 3px #0003, 0 0 0 .5px var(--line) }
+main > .bar .seg { background: var(--group2) }
+
+.start { position: absolute; inset: 0; z-index: 9; display: grid; place-items: center; background: #0D1F14 } .start button { height: 44px; padding: 0 20px; font-size: 16px }
+.over { position: absolute; right: 24px; bottom: 24px; z-index: 8; display: flex; gap: 8px } .over button { background: #00000059; color: #fff } .over button:hover { background: #00000085 }
+.screen { position: absolute; inset: 0; z-index: 2 } .screen.blank { visibility: hidden } .screen.under .panel, .screen.under .dog, .screen.under .name { visibility: hidden } .screen.on { background: var(--page) }
+
+/* src/login/frame.rs: the column, its header, a title that starts lower in a taller window, and the foot. */
+.left { position: absolute; inset: 0 auto 0 0; width: var(--col); padding: var(--top) 24px var(--bottom); display: flex; flex-direction: column; gap: 8px }
+.left header { height: 40px; flex: none; padding: 0 12px; display: flex; align-items: center; justify-content: space-between } .name { width: 102px; height: 30px; display: block }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: var(--lead) 12px 8px; --a: 0; --z: 0; mask: linear-gradient(#000 0 0) top/100% calc(100% - 48px) no-repeat, linear-gradient(rgb(0 0 0 / calc(1 - var(--a))), #000) top/100% 24px no-repeat, linear-gradient(#000, rgb(0 0 0 / calc(1 - var(--z)))) bottom/100% 24px no-repeat; mask: linear-gradient(rgb(0 0 0 / calc(1 - var(--a))), #000 24px calc(100% - 24px), rgb(0 0 0 / calc(1 - var(--z)))) }
+#body { outline: 0 } .left footer { flex: none; padding: 0 12px; font-size: 12px; color: var(--mute); display: flex; gap: 6px; align-items: center } .left footer .ic { width: 14px; height: 14px }
+h1 { font-size: 28px; line-height: 1.2; font-weight: 700; margin: 0; overflow-wrap: anywhere } .why { font-size: 15px; line-height: 22px; color: var(--mute); margin: 6px 0 24px }
+.ic { display: block; flex: none; width: 18px; height: 18px; background: currentColor; mask: var(--i) center/contain no-repeat }
+.face { display: block; flex: none; border-radius: 50%; object-fit: cover; background: #5865F2 }
+
+/* One account is a row: who it is, and at its end the way to log it out. */
+.accounts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px }
+.account { position: relative; height: 64px; border-radius: 20px; corner-shape: superellipse(1.4); background: var(--group); transition: background .15s, opacity .2s, height .22s cubic-bezier(.23,1,.32,1), margin .22s cubic-bezier(.23,1,.32,1) }
+.account .pick { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; corner-shape: inherit; background: none; display: flex; align-items: center; gap: 12px; padding: 0 56px 0 10px; text-align: left; font-weight: 400 } .account:has(.pick:hover) { background: var(--group2) } .account:has(.pick:active) { background: var(--press) } .account .pick:active { transform: none }
+.pick .face, .seat { width: 44px; height: 44px } .seat { position: relative; flex: none; display: block } .seat::before { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--edge); opacity: 0; transition: opacity .2s } .away .seat::before { opacity: 1 } .away .seat .face { visibility: hidden }
+.who { min-width: 0; display: grid } .who b { font-weight: 600; font-size: 15px; line-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .who small { font-size: 13px; line-height: 18px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis } .who small.warn { color: var(--warn) }
+.account .out { position: absolute; right: 12px; top: 16px; width: 32px; padding: 0; background: none; color: var(--mute); display: grid; place-items: center; border-radius: 11px } .account .out:hover { background: var(--press); color: var(--ink) }
+.asking { position: absolute; inset: 0; padding: 0 12px 0 16px; display: flex; align-items: center; gap: 8px } .asking span { flex: 1; min-width: 0; display: flex; font-weight: 500 } .asking i { font-style: normal; white-space: pre } .asking i.n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.asking button:not(.danger) { background: var(--group2) } .asking button:not(.danger):hover { background: var(--press) }
+.gone.account { height: 0; opacity: 0; margin-bottom: -8px; overflow: hidden }
+.add { width: 100%; height: 64px; border-radius: 20px; background: none; display: flex; align-items: center; gap: 12px; padding: 0 10px; text-align: left; margin-top: 8px; font-size: 15px } .add:hover { background: var(--group) } .add:active { background: var(--group2); transform: none }
+.add .plus { width: 44px; height: 44px; border-radius: 50%; background: var(--group); display: grid; place-items: center; flex: none; transition: background .15s } .add:hover .plus { background: var(--group2) } .full { color: var(--mute); font-size: 13px; margin: 16px 0 0; padding: 0 2px }
+.picked .account:not(.away), .picked .add, .picked .full { opacity: .4; pointer-events: none } .picked .out { visibility: hidden } .picked .pick { pointer-events: none } .add { transition: background .15s, opacity .2s }
+
+/* One account only: the face leads, and there's one thing to press. */
+.solo .seat { width: 88px; height: 88px; margin-bottom: 20px } .solo .seat .face { width: 88px; height: 88px } .solo .stack { display: grid; gap: 8px } .solo.picked .ghost { opacity: .4; pointer-events: none } .solo .main[aria-busy=true] { pointer-events: none }
+
+.tabs { display: flex; padding: 3px; border-radius: 14px; corner-shape: superellipse(1.4); background: var(--track) } .tabs button { flex: 1; height: 26px; border-radius: 11px; background: none; color: var(--mute) } .tabs button[aria-selected=true] { background: var(--thumb); color: var(--ink); box-shadow: 0 1px 3px #0003 }
+.phone { display: flex; gap: 20px; align-items: center; padding-top: 24px } .qr { width: 162px; height: 162px; flex: none; border-radius: 28px; corner-shape: superellipse(1.4); padding: 0; background: #fff; position: relative; box-shadow: 0 0 0 1px var(--edge) } .qr::before { content: ""; position: absolute; inset: 12px; background: url(launch/login-light.jpg) -47px -313px / 1200px 760px } .qr:hover { background-color: #fff }
+.phone ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px } .phone li { display: flex; gap: 8px; line-height: 20px } .phone li b { font-weight: 600 } .phone li > i { font: 700 12px/20px Figtree; width: 20px; height: 20px; flex: none; text-align: center; border-radius: 8px; background: var(--group) }
+.fields { display: grid; gap: 16px; padding-top: 20px } .fields label { display: grid; gap: 6px; font-size: 13px; color: var(--mute) } .fields input { font: inherit; font-size: 14px; color: var(--ink); height: 40px; border-radius: 14px; corner-shape: superellipse(1.4); border: 1px solid var(--edge); background: var(--field); padding: 0 12px } .fields div { display: flex; justify-content: flex-end }
+
+.panel { position: absolute; background: var(--lime); border-radius: 28px; corner-shape: superellipse(1.4) } .dog { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: var(--dog); z-index: 3 } .flying { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; will-change: transform }
+.preview { position: absolute; overflow: hidden; border-radius: 20px; corner-shape: superellipse(1.4); visibility: hidden; z-index: 2; box-shadow: 0 18px 40px -12px #15321f66 } .preview img { position: absolute; max-width: none }
+.still { position: absolute; inset: 0; z-index: 6 } .still img { position: absolute; inset: 0; width: 100%; height: 100% } #spots button { position: absolute; opacity: 0; padding: 0 } #spots button:focus-visible { opacity: 1; background: none; color: transparent }
+.rise { animation: rise .5s cubic-bezier(.23,1,.32,1) both; animation-delay: calc(var(--n, 0) * 70ms) } @keyframes rise { from { opacity: 0; transform: translateY(18px) } } .calm .rise { animation: none } .waits .rise { animation-play-state: paused }

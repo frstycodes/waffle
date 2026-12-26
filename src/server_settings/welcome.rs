@@ -149,11 +149,11 @@ impl Waffle {
             None => "This channel is no longer in Welcome Screen because it does not exist or is not viewable by @everyone".to_owned(),
         };
         let step = |id: &'static str, glyph: Glyph, label: &'static str, by: isize, disabled: bool, cx: &mut Context<Self>| {
-            ui::Button::new(SharedString::from(format!("{id}-{index}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(label).disabled(disabled).on_click(cx.listener(move |this, _, _, cx| this.move_welcome_channel(index, by, cx)))
+            ui::Button::new(SharedString::from(format!("{id}-{index}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(label).disabled(disabled).on_click(cx.listener(move |this, _, _, cx| this.move_welcome_channel(index, by, cx)))
         };
         let up = step("ss-welcome-up", Glyph::ArrowUp, "Move up", -1, index == 0, cx);
         let down = step("ss-welcome-down", Glyph::ArrowDown, "Move down", 1, index + 1 >= count, cx);
-        let remove = ui::Button::new(SharedString::from(format!("ss-welcome-remove-{index}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text("Remove Channel").on_click(cx.listener(move |this, _, _, cx| this.remove_welcome_channel(index, cx)));
+        let remove = ui::Button::new(SharedString::from(format!("ss-welcome-remove-{index}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text("Remove Channel").on_click(cx.listener(move |this, _, _, cx| this.remove_welcome_channel(index, cx)));
         ui::Item::setting(SharedString::from(format!("ss-welcome-{}", channel.channel_id)), index > 0, cx)
             .child(self.welcome_emoji(channel, cx))
             .child(ui::settings_text(channel.description.clone(), Some(detail), cx))

@@ -397,7 +397,7 @@ impl Waffle {
     fn note_button(&self, card: &ProfileCard, profile: &Profile, ink: Ink, cx: &mut Context<Self>) -> ui::Button {
         let label = if profile.note.is_some() { "Edit Note (only visible to you)" } else { "Add Note (only visible to you)" };
         let (user, current) = (card.user.clone(), profile.note.clone().unwrap_or_default());
-        ui::Button::new("profile-note").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(Glyph::Note).tooltip_text(label)
+        ui::Button::new("profile-note").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(Glyph::Note).tooltip_text(label)
             .opacity(0.)
             .group_hover(CARD_GROUP, |s| s.opacity(1.))
             .on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, window, cx| {
@@ -515,7 +515,7 @@ impl Waffle {
         let toolbar = self.interaction_toolbar(card, Source::Status(text.clone()), BUBBLE_GROUP, ink, cx).map(|t| t.absolute().top_neg_4().right_neg_2());
         let chevron = long.then(|| {
             let (glyph, tip) = if card.status_expanded { (Glyph::ChevronUp, "Collapse custom status") } else { (Glyph::ChevronDown, "Expand custom status") };
-            ui::Button::new("profile-status-expand").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).scope(ui::ButtonScope::Themed { rest: ui::mix(ink.top, ink.strong, 0.08), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(glyph).tooltip_text(tip)
+            ui::Button::new("profile-status-expand").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).scope(ui::ButtonScope::Themed { rest: ui::mix(ink.top, ink.strong, 0.08), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(glyph).tooltip_text(tip)
                 .size_6()
                 .rounded_full()
                 .absolute()
