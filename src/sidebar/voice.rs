@@ -34,8 +34,41 @@ pub(crate) enum VoiceMark {
     ServerDeafened,
     Live,
     Camera,
+    // Muted by you, for you alone.
+    MutedForMe,
     Muted,
     Deafened,
+}
+
+// The limit a voice row shows, and whether cameras set the terms; None without one.
+fn capacity_limit(user_limit: u32, video_cap: u32, video: bool) -> Option<(u32, bool)> {
+    let capped = video && video_cap > 0;
+    match (user_limit, capped) {
+        (0, false) => None,
+        (0, true) => Some((video_cap, true)),
+        (n, true) => Some((n.min(video_cap), true)),
+        (n, false) => Some((n, false)),
+    }
+}
+
+impl VoiceMark {
+    // What Discord calls the mark under the pointer; camera and LIVE say themselves.
+    fn tip(self) -> Option<&'static str> {
+        Some(match self {
+            VoiceMark::ServerMuted => "Server Muted",
+            VoiceMark::ServerDeafened => "Server Deafened",
+            VoiceMark::MutedForMe => "Muted for me",
+            VoiceMark::Muted => "Muted",
+            VoiceMark::Deafened => "Deafened",
+            VoiceMark::Live | VoiceMark::Camera => return None,
+        })
+    }
+
+    // The mark's element, saying what it means under the pointer.
+    pub(crate) fn with_tip(self, user_id: &str, mark: Div) -> AnyElement {
+        let Some(tip) = self.tip() else { return mark.into_any_element() };
+        mark.id(SharedString::from(format!("mark-{tip}-{user_id}"))).tooltip(move |window, cx| ui::Tooltip::new(tip).build(window, cx)).into_any_element()
+    }
 }
 
 // Deafening yourself also mutes you, so a self-deafen shows both marks, as Discord's list does; a
@@ -63,30 +96,46 @@ pub(crate) fn voice_marks(state: &crate::discord::VoiceState) -> Vec<VoiceMark> 
     marks
 }
 
-pub(crate) fn voice_mark_for(state: &crate::discord::VoiceState, cx: &App) -> Option<AnyElement> {
-    let marks = voice_marks(state);
+// The same with your own mute of them, which outranks theirs and gives way to the server's.
+pub(crate) fn marks_with_mine(state: &crate::discord::VoiceState, local_muted: bool) -> Vec<VoiceMark> {
+    let mut marks = voice_marks(state);
+    if local_muted && !state.server_muted {
+        marks.retain(|m| *m != VoiceMark::Muted);
+        marks.insert(0, VoiceMark::MutedForMe);
+    }
+    marks
+}
+
+pub(crate) fn voice_mark_for(state: &crate::discord::VoiceState, local_muted: bool, cx: &App) -> Option<AnyElement> {
+    let marks = marks_with_mine(state, local_muted);
     if marks.is_empty() {
         return None;
     }
     let (faint, danger) = (palette::faint(cx), palette::danger_ink(cx));
     let mark = |icon: Icon, color: Hsla| ui::row().items_stretch().flex_none().text_color(color).child(icon.size(ui::ICON_MD)).into_any_element();
+    let tip = |m: VoiceMark, icon: Icon, color: Hsla| m.with_tip(&state.user_id, ui::row().flex_none().text_color(color).child(icon.size(ui::ICON_MD)));
     let elements = marks.into_iter().map(|m| match m {
-        VoiceMark::ServerMuted => mark(Icon::new(Glyph::MicOff), danger),
-        VoiceMark::ServerDeafened => mark(Icon::new(Glyph::HeadphonesOff), danger),
+        VoiceMark::ServerMuted => tip(m, Icon::new(Glyph::MicOff), danger),
+        VoiceMark::ServerDeafened => tip(m, Icon::new(Glyph::HeadphonesOff), danger),
         VoiceMark::Live => ui::Badge::live().h(px(LIVE_MARK_HEIGHT)).px_1p5().text_size(ui::TEXT_XXS).into_any_element(),
         VoiceMark::Camera => mark(Icon::new(Glyph::Video), faint),
-        VoiceMark::Muted => mark(Icon::new(Glyph::MicOff), faint),
-        VoiceMark::Deafened => mark(Icon::new(Glyph::HeadphonesOff), faint),
+        VoiceMark::MutedForMe => tip(m, Icon::new(Glyph::VolumeOff), faint),
+        VoiceMark::Muted => tip(m, Icon::new(Glyph::MicOff), faint),
+        VoiceMark::Deafened => tip(m, Icon::new(Glyph::HeadphonesOff), faint),
     });
     Some(ui::row().flex_none().gap_1().children(elements).into_any_element())
 }
 
 pub(super) const STREAM_CARD_WIDTH: f32 = 260.;
+// A way in that can't be taken.
+const CLOSED: f32 = 0.6;
 
 pub(super) struct Streamer<'a> {
     pub(super) id: &'a str,
     pub(super) name: &'a str,
     pub(super) avatar: &'a str,
+    // Their channel has no room for you.
+    pub(super) full: bool,
 }
 
 // The row and its card share one hover key, so moving from one onto the other keeps the card open.
@@ -137,6 +186,17 @@ pub(super) fn voice_row_click(in_call: Option<&str>, clicked: &str) -> VoiceRowC
 }
 
 impl Waffle {
+    // How full a voice channel with a limit is. A camera on brings in the server's video cap.
+    pub(super) fn voice_capacity(&self, channel: &Channel, guild: &Guild, cx: &App) -> Option<Div> {
+        if channel.kind != ChannelKind::Voice || channel.raw_type == crate::discord::STAGE_TYPE {
+            return None;
+        }
+        let present = || guild.voice_states.iter().filter(|v| v.channel_id.as_ref() == Some(&channel.id));
+        let limit = capacity_limit(channel.props.user_limit, guild.max_video_users, present().any(|v| v.camera));
+        let (limit, video) = limit?;
+        Some(ui::capacity(present().count() as u32, limit, video, cx))
+    }
+
     // .preview, the hover card on someone live: the stream's thumbnail under LIVE, with a way in
     // over it on hover, then what they share and how many watch. It grows toward its row from 96%
     // with a fade, passing 100% before it settles.
@@ -151,6 +211,7 @@ impl Waffle {
         let detail: Vec<String> = app.map(|_| streamer.name.to_owned()).into_iter().chain(watching).chain(live).collect();
         let who: Option<SharedString> = viewer_line(&viewer_names).map(Into::into);
         let hover_key = stream_hover_key(streamer.id);
+        let full = streamer.full;
         let (watch_id, watch_channel) = (streamer.id.to_owned(), channel.clone());
         let thumb_group = SharedString::from(format!("stream-thumb-{}", streamer.id));
         let thumb = div()
@@ -179,9 +240,16 @@ impl Waffle {
                     .justify_center()
                     .opacity(0.)
                     .group_hover(thumb_group, |s| s.opacity(1.))
-                    .child(crate::call::watch_button(if connected { "Watch stream" } else { "Join and watch" })),
+                    .child(crate::call::watch_button(match (streamer.full, connected) {
+                        (true, _) => "Channel is full",
+                        (false, true) => "Watch stream",
+                        (false, false) => "Join and watch",
+                    }).when(streamer.full, |b| b.opacity(CLOSED))),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
+                if full {
+                    return;
+                }
                 this.stream_card_hover = None;
                 match connected {
                     true => this.watch_stream(watch_id.clone(), cx),
@@ -314,10 +382,10 @@ impl Waffle {
             .iter()
             .filter(|v| v.channel_id.as_ref() == Some(&channel.id))
             .partition(|v| channel.raw_type != STAGE || v.on_stage() == OnStage::Speaker);
-        // Whoever is streaming leads the list; the rest keep their order (a stable sort).
-        present.sort_by_key(|v| !v.streaming);
+        // Whoever is streaming leads, then by the name shown.
+        present.sort_by_cached_key(|v| (!v.streaming, v.user.as_ref().map_or_else(|| self.user_name(&v.user_id, cx), |u| u.name.clone()).to_lowercase(), v.user_id.clone()));
         let avatar_of = |v: &crate::discord::VoiceState| v.user.as_ref().map(|u| u.avatar.clone()).unwrap_or_else(|| crate::discord::avatar_url(&v.user_id, None));
-        if self.hidden_voice_names.contains(&channel.id) && !present.is_empty() {
+        if self.prefs.hidden_voice_names.contains(&channel.id) && !present.is_empty() {
             let sidebar = crate::material::sidebar_fill(cx);
             return vec![ui::row().h(px(VOICE_ROW)).pl_8().child(ui::AvatarGroup::new(present.iter().map(|v| avatar_of(v)), VOICE_AVATAR, sidebar)).into_any_element()];
         }
@@ -337,10 +405,10 @@ impl Waffle {
             let card_open = self.hovered.as_deref() == Some(hover_key.as_str()) || self.stream_card_hover.as_deref() == Some(hover_key.as_str());
             let stream_card = (state.streaming && card_open).then(|| {
                 let stream_key = format!("guild:{}:{}:{}", guild.id, channel.id, state.user_id);
-                self.stream_card(Streamer { id: &state.user_id, name: &name, avatar: &avatar }, channel, &stream_key, connected, window, cx).into_any_element()
+                self.stream_card(Streamer { id: &state.user_id, name: &name, avatar: &avatar, full: crate::voice_gate::channel_full(guild, self.my_id(), channel) }, channel, &stream_key, connected, window, cx).into_any_element()
             });
             let stream_hover = cx.listener(move |this, hovered: &bool, window, cx| this.hover_stream_row(&hover_key, *hovered, window.mouse_position(), cx));
-            let end = voice_mark_for(state, cx);
+            let end = voice_mark_for(state, self.prefs.local_mutes.contains(&state.user_id) && me.as_deref() != Some(&state.user_id), cx);
             let game = self.activity_mark(&state.user_id, &channel.id).or_else(|| self.playing(&state.user_id, cx)).map(|game| {
                 div()
                     .id(SharedString::from(format!("voice-game-{}", state.user_id)))
@@ -349,7 +417,7 @@ impl Waffle {
                     .tooltip(move |window, cx| ui::Tooltip::new(game.label()).build(window, cx))
             });
             let key = SharedString::from(format!("voice-{}", state.user_id));
-            let tag = state.user.as_ref().and_then(|u| u.tag.as_ref()).map(|tag| crate::chat::guild_tag(tag).flex_none());
+            let tag = state.user.as_ref().and_then(|u| u.tag.as_ref()).map(|tag| crate::profile::tag_chip(tag, &format!("voice-{}", state.user_id), cx.weak_entity()));
             let carried = self.drag_motion.row(&key);
             let row = div().id(key.clone()).h(px(VOICE_ROW)).flex_none().squircle(ui::RADIUS_SM);
             let row = self.voice_drop_zone(row, key.clone(), channel, cx);
@@ -397,5 +465,28 @@ impl Waffle {
             rows.push(audience_row(audience.len(), cx).into_any_element());
         }
         rows
+    }
+}
+
+#[cfg(test)]
+mod capacity_tests {
+    use super::{VoiceMark, capacity_limit, marks_with_mine};
+    use crate::discord::VoiceState;
+
+    #[test]
+    fn your_mute_of_someone_shows_over_their_own() {
+        let quiet = VoiceState { muted: true, ..Default::default() };
+        assert_eq!(marks_with_mine(&quiet, true), [VoiceMark::MutedForMe]);
+        assert_eq!(marks_with_mine(&quiet, false), [VoiceMark::Muted]);
+        let held = VoiceState { muted: true, server_muted: true, ..Default::default() };
+        assert_eq!(marks_with_mine(&held, true), [VoiceMark::ServerMuted]);
+    }
+
+    #[test]
+    fn cameras_bring_in_the_server_cap() {
+        assert_eq!(capacity_limit(0, 25, false), None);
+        assert_eq!(capacity_limit(0, 25, true), Some((25, true)));
+        assert_eq!(capacity_limit(40, 25, true), Some((25, true)));
+        assert_eq!(capacity_limit(5, 25, false), Some((5, false)));
     }
 }

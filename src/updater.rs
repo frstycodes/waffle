@@ -151,7 +151,9 @@ impl Updates {
 
     // A check has finished once the status leaves Checking; download progress isn't one.
     pub fn apply(&mut self, status: Status, now: SystemTime) {
-        if self.status == Status::Checking && status != Status::Checking {
+        // Over a build that waits for its restart, a check reports only its end.
+        let quiet = matches!((&self.status, &status), (Status::Ready(_), Status::Ready(_)));
+        if quiet || self.status == Status::Checking && status != Status::Checking {
             self.checked_at = Some(now);
         }
         self.status = status;
@@ -223,7 +225,8 @@ pub fn watch(auto: bool) -> (Updater, UnboundedReceiver<Status>) {
             let update = match known.take() {
                 Some(update) if !plan.check => update,
                 _ => {
-                    if !send(Status::Checking) {
+                    let waiting = tidy(&dir, CURRENT);
+                    if waiting.is_none() && !send(Status::Checking) {
                         return;
                     }
                     match check(&client).await {
@@ -234,7 +237,9 @@ pub fn watch(auto: bool) -> (Updater, UnboundedReceiver<Status>) {
                         }
                         Err(e) => {
                             eprintln!("[updater] check failed: {e}");
-                            send(Status::CheckFailed);
+                            if !send(or_waiting(waiting, Status::CheckFailed)) {
+                                return;
+                            }
                             continue;
                         }
                     }
@@ -259,13 +264,18 @@ pub fn watch(auto: bool) -> (Updater, UnboundedReceiver<Status>) {
                 }
                 Err(e) => {
                     eprintln!("[updater] staging {} failed: {e}", update.version);
-                    send(Status::DownloadFailed(update.version.clone()));
+                    send(or_waiting(tidy(&dir, CURRENT), Status::DownloadFailed(update.version.clone())));
                     known = Some(update);
                 }
             }
         }
     });
     (updater, rx)
+}
+
+// A failure leaves the build already waiting for its restart on offer.
+fn or_waiting(staged: Option<Staged>, failed: Status) -> Status {
+    staged.map_or(failed, Status::Ready)
 }
 
 // ±1/6 of the wait, so clients that launched together don't all ask GitHub at once.
@@ -573,6 +583,15 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_waiting_build_outlives_a_failed_check() {
+        let staged = Staged { path: "1.2.3.zip".into(), version: "1.2.3".into() };
+        let mut updates = Updates { status: Status::Ready(staged.clone()), ..Default::default() };
+        updates.apply(or_waiting(Some(staged), Status::CheckFailed), SystemTime::UNIX_EPOCH);
+        assert!(updates.staged().is_some() && updates.checked_at.is_some());
+        assert_eq!(or_waiting(None, Status::CheckFailed), Status::CheckFailed);
     }
 
     #[test]

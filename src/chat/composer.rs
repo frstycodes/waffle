@@ -1,8 +1,19 @@
+use crate::settings::extras::BarButton;
 use crate::ui::Icon;
 use super::*;
 
+mod drop;
 mod emoticon;
+mod format_bar;
+mod party_invite;
+mod tray_keys;
+pub(crate) mod live_preview;
+mod staged_sticker;
+mod plus_menu;
+mod reply_bar;
 mod spell;
+pub(crate) mod suggestions;
+mod text_menu;
 mod tray_fit;
 use tray_fit::{p2p_switch, size_line};
 
@@ -19,57 +30,68 @@ const WELL_HEIGHT: f32 = 140.;
 const TRAY_CARD_WIDTH: f32 = 184.;
 // How far the emoticon chip rides above the composer's top edge.
 const POPUP_LIFT: f32 = 8.;
-// The popups above the composer: the lift off its top edge, Hold Up!'s side padding, the suggestion detail's
-// widest, and the list's tallest.
+// Hold Up!'s side padding.
 const HOLD_UP_PAD_X: f32 = 18.;
-const SUGGEST_DETAIL_MAX: f32 = 180.;
-const SUGGEST_MAX_H: f32 = 340.;
 
 impl Waffle {
-    pub(crate) fn render_composer(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        self.draw_composer(false, cx)
+    pub(crate) fn render_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.draw_composer(false, window, cx)
     }
 
     // The channel's composer, or the thread pane's (`thread`), which keeps the pane's 8px inset and leaves the
     // channel's jump and Server Guide bars to the channel.
-    pub(crate) fn composer_view(&mut self, thread: bool, height: Rc<std::cell::Cell<f32>>, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn composer_view(&mut self, thread: bool, height: Rc<std::cell::Cell<f32>>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let (strong, muted) = (palette::strong(cx), palette::muted(cx));
+        let focused = self.composer.read(cx).focus_handle(cx).is_focused(window);
         let open_picker = self.composer_picker();
         // The draft stays in `composer` underneath; the input row comes back when the guard lifts.
         let locked = self.locked_row(cx);
         let guide_bar = self.channel.clone().filter(|_| !thread).and_then(|channel| self.guide_action_bar(&channel, cx));
-        let catch_up = self.channel.clone().filter(|_| !thread).and_then(|channel| self.skim(cx).and_then(|skim| self.catch_up_bar(&skim, &channel.id, cx)));
+        // What opens over the composer, where the winter cast stands: the cast is drawn over the columns, so it steps
+        // aside for these, and for a new post's form, which fills the feed.
+        let (suggestions, command, emoticon, hold_up) = match locked.is_none() {
+            true => (self.autocomplete_popup(cx), self.command_popup(cx), self.emoticon_popup(cx), self.hold_up_popout(cx)),
+            false => (None, None, None, None),
+        };
+        let covered = suggestions.is_some() || command.is_some() || emoticon.is_some() || hold_up.is_some();
+        let cast = !thread && !covered && !self.composing_post();
+        let catch_up = self.channel.clone().filter(|_| !thread).and_then(|channel| self.skim(cx).and_then(|skim| self.catch_up_bar(&skim, &channel.id, cast, cx)));
         // The winter cast stands on whatever tops the stack over the composer: the catch-up banner (which marks itself),
         // else the Server Guide bar, else the card.
         let guide_bar = match catch_up.is_some() {
             true => guide_bar,
-            false => guide_bar.map(|bar| div().relative().child(bar).child(crate::winter::anchor()).into_any_element()),
+            false => guide_bar.map(|bar| div().relative().child(bar).children(cast.then(crate::winter::anchor)).into_any_element()),
         };
-        let card_anchor = (catch_up.is_none() && guide_bar.is_none()).then(crate::winter::anchor);
+        let card_anchor = (cast && catch_up.is_none() && guide_bar.is_none()).then(crate::winter::anchor);
+        let bar = self.prefs.extras.chat_bar;
         let row = composer_row()
-            .child(ui::Button::new("attach").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::PlusCircle).tooltip_text("Upload a file or create a poll").on_click(cx.listener(|this, _, window, cx| this.open_menu(window.mouse_position(), this.attach_entries(), cx))))
+            .children(self.plus_button(cx))
             // XSmall gives the editor 0/4px padding of its own; with these, the design's 4/6.
             .child(self.composer_editor(strong, cx))
             .children(self.slowmode_timer(cx))
-            .child(ui::Button::new("composer-apps").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Apps).tooltip_text("Apps").toggled(self.command_picker.is_open()).on_click(cx.listener(|this, _, window, cx| this.toggle_command_picker(window, cx))))
-            .children([(ComposerPicker::Gifs, "composer-gif", Glyph::Gif, "Open GIF picker"), (ComposerPicker::Stickers, "composer-sticker", Glyph::Sticker, "Open sticker picker"), (ComposerPicker::Emoji, "composer-emoji", Glyph::Emoji, "Select Emoji")].map(|(picker, id, glyph, label)| {
+            .child(ui::CharCount::new("composer-count", self.wire_length(cx), crate::discord::message_limit(self.my_account.premium_type)))
+            .children((bar.shows(BarButton::Apps) && !self.composing_post()).then(|| ui::Button::new("composer-apps").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Apps).tooltip_text("Apps").toggled(self.command_picker.is_open()).on_click(cx.listener(|this, _, window, cx| this.toggle_command_picker(window, cx)))))
+            .children([(BarButton::Gif, ComposerPicker::Gifs, "composer-gif", Glyph::Gif, "Open GIF picker"), (BarButton::Sticker, ComposerPicker::Stickers, "composer-sticker", Glyph::Sticker, "Open sticker picker"), (BarButton::Emoji, ComposerPicker::Emoji, "composer-emoji", Glyph::Emoji, "Select Emoji")].into_iter().filter(|b| bar.shows(b.0)).map(|(_, picker, id, glyph, label)| {
                 ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(label).toggled(open_picker == Some(picker)).on_click(cx.listener(move |this, _, window, cx| this.show_composer_picker(picker, window, cx)))
             }))
             // Not verified: the tooltip; Discord's chat box shows its button only when this setting is on.
             .when(self.prefs.send_button, |r| r.child(ui::Button::new("composer-send").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::PaperPlane).tooltip_text("Send Message").disabled(!self.has_draft).on_click(cx.listener(|this, _, window, cx| this.submit(false, window, cx)))))
-            .child(self.composer_activities_button(cx));
+            .children((!self.composing_post()).then(|| self.composer_activities_button(cx)));
         let card = composer_card(cx)
             .when(locked.is_none(), |card| {
-                card.children(self.autocomplete_popup(cx))
-                    .children(self.command_popup(cx))
-                    .children(self.emoticon_popup(cx))
-                    .children(self.hold_up_popout(cx))
+                card.children(suggestions)
+                    .children(command)
+                    .children(emoticon)
+                    .children(hold_up)
+                    .children(self.format_bar(focused, cx))
                     .children(self.request_bar(cx))
+                    .children(self.thread_bar(cx))
                     .children(self.queued_bar(cx))
+                    .children(self.schedule_bar(cx))
                     .children(self.composer_bar(cx))
-                    .children(self.attachment_tray(cx))
+                    .children(self.sticker_tray(cx)).children(self.attachment_tray(cx))
             })
-            .child(locked.unwrap_or_else(|| row.into_any_element()))
+            .child(locked.or_else(|| self.voice_note_row(cx)).unwrap_or_else(|| row.into_any_element()))
             .children(card_anchor);
         // Enter on a command that can't run yet.
         let shake = self.command_picker.shake;
@@ -80,7 +102,7 @@ impl Waffle {
         // The card's side inset, as padding of the box that holds it (outside the shake, which moves the card itself).
         let card = ui::col().map(|c| if thread { c.px_2() } else { c.px_4() }).child(card);
         let typers = self.typers();
-        let names: Vec<&str> = typers.iter().map(|t| t.name.as_str()).collect();
+        let names: Vec<&str> = typers.iter().map(|t| self.friend_nickname(&t.user_id).filter(|_| self.guild_id.is_none()).unwrap_or(&t.name)).collect();
         // A line just above the composer, out of the flow, so the box never moves when someone types. It has no fill of
         // its own: it sits on the feed's fade (feed_edge.rs), which keeps it readable over the messages.
         // Out of the way while suggestions, Hold Up! or the command picker are open, which rise over the same spot.
@@ -119,15 +141,15 @@ impl Waffle {
                     return cx.stop_propagation();
                 }
                 if this.autocomplete.is_some() {
-                    this.accept_suggestion(window, cx);
+                    this.accept_completion(window, cx);
                     return cx.stop_propagation();
                 }
-                if this.accept_emoticon(window, cx) {
+                if this.accept_emoticon(window, cx) || this.indent_composer(false, window, cx) {
                     cx.stop_propagation();
                 }
             }))
             .capture_action(cx.listener(|this, _: &gpui_kit::component::input::OutdentInline, window, cx| {
-                if this.on_command_tab(true, window, cx) {
+                if this.on_command_tab(true, window, cx) || this.indent_composer(true, window, cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -142,6 +164,11 @@ impl Waffle {
                     cx.stop_propagation();
                 }
             }))
+            .capture_action(cx.listener(|this, enter: &gpui_kit::component::input::Enter, window, cx| {
+                if enter.shift && this.put_find_link(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
             // Before the text field's own Paste, which drops anything that isn't text.
             .capture_action(cx.listener(|this, _: &gpui_kit::component::input::Paste, window, cx| {
                 if this.paste_files(window, cx) {
@@ -149,7 +176,7 @@ impl Waffle {
                 }
             }))
             .child(measure)
-            .children(self.jump_to_present(cx).filter(|_| !thread))
+            .children(self.jump_to_present(thread, cx))
             // Occludes: the composer sits over the foot of the chat column, which must not take the hover or the click under it.
             // A Server Guide to-do bar rides on top, inside the measured stack so the feed leaves room for it.
             .child(ui::col().relative().occlude().capture_any_mouse_down(cx.listener(move |this, _, _, cx| this.use_compose(thread, cx))).gap_2().children(catch_up).children(guide_bar).child(card).children(typing))
@@ -170,15 +197,17 @@ impl Waffle {
         let field = Textarea::new(&self.composer).context_menu(menu).appearance(false).with_size(Size::XSmall).text_size(ui::TEXT_MD).line_height(ui::LINE_LEAD).text_color(ink).token(composer_tokens(cx));
         // XSmall gives the editor 0/4px padding of its own; with these, the design's 4/6.
         // The option boxes paint after the field: they read where its text landed this frame.
-        div().relative().flex_1().min_w_0().child(field.py_1().px_0p5()).children(self.option_boxes(cx)).children(self.spelling_squiggles(cx)).into_any_element()
+        div().relative().flex_1().min_w_0().on_mouse_up(gpui_kit::MouseButton::Left, cx.listener(|this, _, _, cx| this.offer_format_bar(cx))).on_mouse_up_out(gpui_kit::MouseButton::Left, cx.listener(|this, _, _, cx| if !this.extras.format_bar && !this.composer.read(cx).selected_range().is_empty() { this.offer_format_bar(cx) })).on_scroll(cx.listener(|this, _, _, cx| if std::mem::take(&mut this.extras.format_bar) { this.redraw_main(cx) })).child(field.py_1().px_0p5()).children(self.option_boxes(cx)).children(self.spelling_squiggles(cx)).into_any_element()
     }
 
     // A mention badge's click: a person's profile at the click, a role's card at `beside` (just off the
     // badge's right edge), or the channel it names.
     pub(super) fn open_mention(&mut self, url: &str, at: gpui_kit::Point<Pixels>, beside: gpui_kit::Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = url.strip_prefix("waffle://user/") {
-            let Some(user) = self.known_users(cx).into_iter().find(|u| u.id == id) else { return };
-            return self.open_profile(user, at, cx);
+            return match self.known_users(cx).into_iter().find(|u| u.id == id) {
+                Some(user) => self.open_profile(user, at, cx),
+                None => self.open_unknown_profile(id.to_owned(), at, cx),
+            };
         }
         if let Some(id) = url.strip_prefix("waffle://role/") {
             return self.open_role_popout(Some(id.to_owned()), beside, cx);
@@ -186,8 +215,19 @@ impl Waffle {
         if url == "waffle://everyone" {
             return self.open_role_popout(None, beside, cx);
         }
+        if let Some((id, name)) = url.strip_prefix("waffle://command/").and_then(|c| c.split_once('/')) {
+            return self.compose_command(id, &name.replace('+', " "), window, cx);
+        }
+        if let Some(page) = url.strip_prefix("waffle://page/").and_then(wire::Page::parse) {
+            return self.open_named_page(page, cx);
+        }
+        if let Some(place) = url.strip_prefix("waffle://message/") {
+            return self.open_link(&format!("https://discord.com/channels/{place}"), window, cx);
+        }
         let Some(id) = url.strip_prefix("waffle://channel/") else { return };
-        let Some(guild) = self.guild() else { return };
+        let Some(guild) = self.guild().filter(|g| g.channels.iter().chain(&g.threads).any(|c| c.id == id)) else {
+            return self.open_channel_elsewhere(id, window, cx);
+        };
         if let Some(channel) = guild.channels.iter().find(|c| c.id == id).cloned() {
             self.open_channel(channel, window, cx);
         } else if let Some(thread) = guild.threads.iter().find(|t| t.id == id).cloned() {
@@ -197,7 +237,8 @@ impl Waffle {
 
     // Right-clicking a mention: a user's member menu, as on their name; a channel's or role's own menu.
     pub(super) fn open_mention_menu(&mut self, url: &str, at: gpui_kit::Point<Pixels>, cx: &mut Context<Self>) {
-        if let Some(id) = url.strip_prefix("waffle://channel/").map(str::to_owned) {
+        let channel = url.strip_prefix("waffle://channel/").or_else(|| url.strip_prefix("waffle://message/")?.split('/').nth(1));
+        if let Some(id) = channel.map(str::to_owned) {
             return self.open_live_menu(at, move |this, _| this.channel_mention_menu(&id), cx);
         }
         if let Some(id) = url.strip_prefix("waffle://role/").map(str::to_owned) {
@@ -214,15 +255,22 @@ impl Waffle {
         self.open_author_menu(user, at, cx);
     }
 
-    pub(super) fn shows_jump_to_present(&self) -> bool {
-        self.scrolled_up && self.list.item_count() > 0
+    // The thread pane offers it only from the past: its list says nothing of how far it is scrolled.
+    fn shows_jump_to_present(&self, thread: bool) -> bool {
+        match thread {
+            true => self.thread_pane().and_then(|p| self.feeds.get(&p.thread.id)).is_some_and(|f| f.has_newer),
+            false => self.scrolled_up && self.list.item_count() > 0,
+        }
     }
 
-    // A small capsule 12px above the composer, out of the flow, so it never opens a gap.
-    pub(super) fn jump_to_present(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        if !self.shows_jump_to_present() {
+    // A small capsule 12px above the composer, out of the flow, so it never opens a gap. While newer messages aren't
+    // loaded it says so first.
+    fn jump_to_present(&self, thread: bool, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        if !self.shows_jump_to_present(thread) {
             return None;
         }
+        let older = (thread || self.in_old_window()).then(|| ui::line("You're Viewing Older Messages").font_weight(FontWeight::NORMAL).text_color(palette::muted(cx)));
+        let shelf = if thread { 0. } else { crate::winter::shelf() };
         let overlay = palette::surface(Level::Overlay, cx);
         let hover = ui::mix(overlay, palette::strong(cx), 0.06);
         // Occludes what's under it, or a click would land on the message behind as well.
@@ -242,58 +290,19 @@ impl Waffle {
             .font_weight(FontWeight::MEDIUM)
             .text_color(palette::strong(cx))
             .hover(move |s| s.bg(hover))
-            .child(Icon::new(Glyph::ArrowDown).size(ui::ICON_MD))
+            .children(older)
+            .child(Icon::new(Glyph::ArrowDown).size(ui::ICON_MD).flex_none())
             .child("Jump To Present")
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.glide(crate::glide::Glide::End, cx);
+            .on_click(cx.listener(move |this, _, _, cx| match thread {
+                true => this.return_pane_to_present(cx),
+                false => this.glide(crate::glide::Glide::End, cx),
             }));
-        Some(ui::row().items_stretch().absolute().left_0().right_0().top(px(JUMP_TOP - crate::winter::shelf())).justify_center().child(capsule).with_animation(
+        Some(ui::row().items_stretch().absolute().left_0().right_0().top(px(JUMP_TOP - shelf)).justify_center().child(capsule).with_animation(
             "jump-to-present-in",
             Animation::new(ui::DUR_POP).with_easing(gpui_kit::ease_out_quint()),
             // lint-allow(raw-margin, raw-px): the entrance slides 8px as it fades, a margin computed from the animation's progress
             |d, t| d.opacity(t).mt(px((1. - t) * 8.)),
         ))
-    }
-
-    // The reply or edit bar at the top of the composer.
-    pub(super) fn composer_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let strong = palette::strong(cx);
-        let label = match (&self.replying, &self.editing) {
-            (Some(reply), _) => emphasised(&[("Replying to ".into(), false), (self.member_name(&reply.author, cx), true)], strong),
-            (_, Some(_)) => emphasised(&[("Editing message".into(), true)], strong),
-            _ => return None,
-        };
-        let bar = bar_row(cx).child(bar_label(label));
-        let bar = match self.replying.is_some() {
-            true => bar.child(ui::icon_area("reply-ping", self.ping_mention(cx))),
-            false => bar.child(ui::key_hint(ui::Kbd::new("Esc"), "Cancel", cx)).child(ui::key_hint(ui::Kbd::new("Enter"), "Save", cx)),
-        };
-        Some(bar.child(ui::Button::new("cancel-compose").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Cancel").on_click(cx.listener(|this, _, window, cx| this.cancel_compose(window, cx)))))
-    }
-
-    // Whether the reply notifies its author; it remembers your last choice.
-    pub(super) fn ping_mention(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let on = self.reply_ping;
-        let hover = palette::hover(cx);
-        // lint-allow(custom-button): ui::Button's Ghost variant is 30px at its smallest, this one sits in a 28px bar and takes the accent ink when on
-        ui::row()
-            .id("reply-ping")
-            .h_7()
-            .px_2()
-            .gap_1()
-            .squircle(RADIUS_XS)
-            .cursor_pointer()
-            .text_size(ui::TEXT_XS)
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(if on { palette::accent_ink(cx) } else { palette::faint(cx) })
-            .hover(move |s| s.bg(hover))
-            .child(Icon::new(Glyph::AtBold).size(ui::ICON_MD))
-            .child(if on { "On" } else { "Off" })
-            .tooltip(ui::Tooltip::text("Mention the author of this message"))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.reply_ping = !this.reply_ping;
-                this.redraw(crate::part::Column::Main, cx);
-            }))
     }
 
     // Files waiting to send, as cards in a borderless well inside the composer (design: direction A): the
@@ -363,8 +372,8 @@ impl Waffle {
                 .child(ui::Button::new(SharedString::from(format!("modify-file-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Pen).tooltip_text("Modify Attachment").on_click(cx.listener(move |this, _, window, cx| this.open_modify_pending(i, window, cx))))
                 .child(ui::Button::new(SharedString::from(format!("remove-file-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Remove Attachment").on_click(cx.listener(move |this, _, _, cx| this.remove_file(i, cx))))
         });
-        ui::col()
-            .id(SharedString::from(format!("tray-card-{i}")))
+        ui::pressable(ui::col().id(SharedString::from(format!("tray-card-{i}"))).track_focus(&self.tray_focus(i, cx)), 1.)
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| this.on_tray_key(i, event, window, cx)))
             .relative()
             .w(px(TRAY_CARD_WIDTH))
             .flex_none()
@@ -379,35 +388,7 @@ impl Waffle {
             .into_any_element()
     }
 
-    // While files are dragged over the chat: the whole pane says where they'll go, and takes the drop
-    // anywhere, the composer included. Invisible otherwise; its hitbox blocks nothing beneath.
-    pub(super) fn drop_zone(&self, channel: &Channel, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let limit = format_size(self.upload_limit());
-        let accent = palette::accent_ink(cx);
-        let card = ui::col()
-            .size_full()
-            .items_center()
-            .justify_center()
-            .gap_2()
-            .squircle(RADIUS_LG)
-            .bg(palette::surface(Level::Raised, cx).opacity(0.92))
-            .border_2()
-            .border_color(accent)
-            .child(div().text_color(accent).child(Icon::new(Glyph::Upload).size_10()))
-            .child(div().text_size(ui::TEXT_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child(format!("Drop to upload to {}", crate::channel_mention(channel))))
-            .child(div().text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child(format!("Up to {} files, {limit} each", crate::discord::MAX_FILES)));
-        div()
-            .id("drop-zone")
-            .absolute()
-            .inset_0()
-            .p_3()
-            .opacity(if cfg!(debug_assertions) && std::env::var("WAFFLE_DEMO").as_deref() == Ok("attachments-drop") { 1. } else { 0. })
-            .drag_over::<gpui_kit::ExternalPaths>(|style, _, _, _| style.opacity(1.))
-            .on_drop(cx.listener(|this, paths: &gpui_kit::ExternalPaths, window, cx| this.add_files(paths.paths().to_vec(), window, cx)))
-            .child(card)
-    }
-
-    // Arrows drive the suggestion list (Tab and Enter accept elsewhere); Esc cancels a reply or edit; Up in an empty box edits your last message.
+    // Arrows drive the suggestion list (Tab and Enter accept elsewhere); Esc cancels a reply, then clears the files; Up in an empty box edits your last message.
     pub(super) fn on_composer_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
         // Discord's slash lists also move on Ctrl-P / Ctrl-N.
@@ -421,8 +402,17 @@ impl Waffle {
         }
         let modifiers = event.keystroke.modifiers;
         let secondary = if cfg!(target_os = "macos") { modifiers.platform } else { modifiers.control };
-        if let Some(mark) = crate::composer::format_mark(key).filter(|_| secondary && !modifiers.alt && !modifiers.shift) {
-            self.format_composer(mark, window, cx);
+        if let Some(mark) = crate::composer::format_mark(key, modifiers.shift).filter(|_| secondary && !modifiers.alt) {
+            crate::composer::toggle_format(&self.composer.clone(), mark, window, cx);
+            return cx.stop_propagation();
+        }
+        let combo = crate::feed_keys::combo(&event.keystroke);
+        if (combo == crate::voice_message::RECORD_KEY || combo == "alt+r") && self.start_voice_note(window, cx) {
+            return cx.stop_propagation();
+        }
+        // The box itself knows only Shift+Enter.
+        if combo == "alt+enter" && !self.command_typed(cx) && self.composer.focus_handle(cx).is_focused(window) {
+            crate::composer::lines::break_line(&self.composer.clone(), window, cx);
             return cx.stop_propagation();
         }
         if self.autocomplete.is_some() {
@@ -436,8 +426,9 @@ impl Waffle {
         }
         match key {
             "escape" if self.hold_up.is_some() => self.hold_up = None,
-            "escape" if self.replying.is_some() || self.editing.is_some() => self.cancel_compose(window, cx),
-            "up" if !self.has_draft && self.edit_last(window, cx) => {}
+            "escape" if self.replying.is_some() => self.cancel_reply(cx),
+            "escape" if !self.pending_files.is_empty() => self.clear_files(cx),
+            "up" if self.enter_tray(window, cx) || (!self.has_draft && self.edit_last(window, cx)) => {}
             _ => return,
         }
         cx.stop_propagation();
@@ -447,11 +438,12 @@ impl Waffle {
     pub(super) fn hold_up_popout(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let hold_up = self.hold_up.as_ref()?;
         let (strong, muted) = (palette::strong(cx), palette::muted(cx));
-        let body = emphasised(&[("By using ".into(), false), (hold_up.mention.into(), true), (hold_up.after_mention(), false)], strong);
+        let body = emphasised(&hold_up.parts(), strong);
+        let ping = matches!(hold_up, crate::send_options::HoldUp::Mention { .. });
         let edit = ui::Button::new("hold-up-edit").variant(ui::ButtonVariant::Secondary).gap_2().child("Edit Message").child(ui::Kbd::new("Esc")).on_click(cx.listener(|this, _, window, cx| {
             this.hold_up = None;
             this.composer.update(cx, |state, cx| state.focus(window, cx));
-            this.redraw(crate::part::Column::Main, cx);
+            this.redraw_main(cx);
         }));
         let send = ui::Button::new("hold-up-send").gap_2().child("Send Now").child(ui::Kbd::new("Enter")).on_click(cx.listener(|this, _, window, cx| this.submit(true, window, cx)));
         Some(
@@ -463,92 +455,23 @@ impl Waffle {
                 .text_color(palette::text(cx))
                 .child(
                     ui::row().gap_2().text_size(ui::TEXT_MD).font_weight(FontWeight::SEMIBOLD).text_color(strong)
-                        .child(div().text_color(palette::accent_ink(cx)).child(Icon::new(Glyph::Megaphone).size(ui::ICON_XL)))
+                        .child(div().text_color(palette::accent_ink(cx)).child(Icon::new(if ping { Glyph::Megaphone } else { Glyph::Shield }).size(ui::ICON_XL)))
                         .child("Hold Up!"),
                 )
                 .child(div().line_height(ui::LINE_SM).child(body))
-                .child(ui::row().gap_1p5().text_size(ui::TEXT_XS).text_color(muted).child(Icon::new(Glyph::Info).size(ui::ICON_SM)).child("Maybe try mentioning a role or individual users instead?"))
+                .children(ping.then(|| ui::row().gap_1p5().text_size(ui::TEXT_XS).text_color(muted).child(Icon::new(Glyph::Info).size(ui::ICON_SM)).child("Maybe try mentioning a role or individual users instead?")))
                 .child(ui::row().items_stretch().flex_wrap().gap_2().child(edit).child(send)),
                 "hold-up",
             ),
         )
     }
 
-    // Suggestions above the composer: its width, 8px above it, rising from it.
-    pub(super) fn autocomplete_popup(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let auto = self.autocomplete.as_ref()?;
-        let (strong, muted) = (palette::strong(cx), palette::muted(cx));
-        let heading: SharedString = match auto.token.chars().next() {
-            Some('#') => "Text Channels".into(),
-            Some(':') => format!("Emoji matching {}", auto.token).into(),
-            _ => "Members".into(),
-        };
-        let rows = auto.items.iter().enumerate().map(|(i, item)| {
-            let lead = suggest_lead(&item.lead, cx);
-            let upsell = matches!(item.lead, crate::SuggestLead::Upsell(_));
-            let detail = item.detail.clone().map(|d| ui::line(d).flex_none().max_w(px(SUGGEST_DETAIL_MAX)).text_size(ui::TEXT_XS).text_color(muted));
-            ui::DropdownMenuItem::new(SharedString::from(format!("suggest-{i}")), cx)
-                .highlighted(i == auto.selected)
-                .min_h_10()
-                .squircle(RADIUS_LG)
-                .child(lead)
-                .child(ui::line(item.label.clone()).flex_1().font_weight(FontWeight::MEDIUM).text_color(if upsell { muted } else { strong }))
-                .children(detail)
-                .when(!upsell, |r| {
-                    r.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {
-                        if let Some(auto) = &mut this.autocomplete {
-                            auto.selected = i;
-                        }
-                        this.accept_suggestion(window, cx);
-                    }))
-                })
-        });
-        // msg-pop: it grows from 95% at its bottom centre as it fades in.
-        Some(
-            ui::PopoverContent::rising(
-                ui::PopoverContent::above("autocomplete", cx)
-                .p_1p5()
-                .gap_0p5()
-                .max_h(px(SUGGEST_MAX_H))
-                .child(div().flex_none().pt_1p5().px_2p5().pb_1().text_size(ui::TEXT_XS).font_weight(FontWeight::MEDIUM).text_color(muted).child(heading))
-                // The rows scroll inside the popup's height rather than spilling out over the composer.
-                .child(ui::ScrollArea::faded(ui::col().id("autocomplete-list").flex_1().gap_0p5().children(rows), &self.autocomplete_scroll, ui::theme::popover(cx)).flex_1()),
-                "autocomplete",
-            ),
-        )
-    }
-}
-
-// Discord's text box menu (its desktop app's), drawn as Waffle's menu instead of the OS one: Cut and Copy
-// with a selection, then Paste, under the spelling suggestions when the click is on a misspelled word. AI rewrites and
-// Paste as Plain Text need what Waffle lacks.
-fn text_box_entries(selected: bool) -> Vec<crate::menu::Entry> {
-    use crate::menu::item;
-    use gpui_kit::component::input::{Copy, Cut, Paste};
-    let mut out = Vec::new();
-    if selected {
-        out.push(item("Cut", |this, window, cx| this.composer_action(&Cut, window, cx)).shortcut("secondary+x").entry());
-        out.push(item("Copy", |this, window, cx| this.composer_action(&Copy, window, cx)).shortcut("secondary+c").entry());
-    }
-    out.push(item("Paste", |this, window, cx| this.composer_action(&Paste, window, cx)).shortcut("secondary+v").entry());
-    out
 }
 
 impl Waffle {
-    pub(crate) fn open_text_box_menu(&mut self, at: gpui_kit::Point<Pixels>, cx: &mut Context<Self>) {
-        let selected = self.composer.read(cx).selected_text().len() > 0;
-        let mut entries = self.spelling_entries(at, cx);
-        entries.extend(text_box_entries(selected));
-        self.open_menu(at, entries, cx);
-    }
-
-    fn composer_action(&mut self, action: &dyn gpui_kit::Action, window: &mut Window, cx: &mut Context<Self>) {
-        let focus = self.composer.read(cx).focus_handle(cx);
-        focus.focus(window, cx);
-        // Deferred: a menu row runs inside Waffle's update, and the composer's own capture listeners
-        // (Paste's) update Waffle again, which gpui panics on.
-        let action = action.boxed_clone();
-        window.defer(cx, move |window, cx| focus.dispatch_action(action.as_ref(), window, cx));
+    // The draft's length as Discord counts it: mentions and emoji by the marks they're sent as.
+    fn wire_length(&self, cx: &App) -> usize {
+        crate::completion::wire_text(&self.composer.read(cx).content()).chars().count()
     }
 }
 
@@ -557,7 +480,7 @@ impl Waffle {
 impl Waffle {
     fn channel_mention_menu(&self, id: &str) -> Vec<crate::menu::Entry> {
         use crate::menu::{Entry, item};
-        let Some((guild, channel)) = self.guilds.iter().find_map(|g| g.channels.iter().find(|c| c.id == id).map(|c| (g, c))) else { return Vec::new() };
+        let Some((guild, channel)) = self.guilds.iter().find_map(|g| g.channels.iter().chain(&g.threads).find(|c| c.id == id).map(|c| (g, c))) else { return Vec::new() };
         let mut out = Vec::new();
         if self.can_mention_here() {
             let (raw, shown) = (format!("<#{id}>"), format!("#{}", channel.name));
@@ -565,10 +488,10 @@ impl Waffle {
             out.push(Entry::Separator);
         }
         let link = format!("https://discord.com/channels/{}/{id}", guild.id);
-        out.push(item("Copy link", move |this, _, cx| this.copy_text(link.clone(), cx)).icon(Glyph::Link).entry());
+        out.push(item("Copy Link", move |this, _, cx| this.copy_link(link.clone(), cx)).icon(Glyph::Link).entry());
         if self.developer_mode {
             let id = id.to_owned();
-            out.push(item("Copy channel ID", move |this, _, cx| this.copy_text(id.clone(), cx)).icon(Glyph::Id).entry());
+            out.push(item("Copy Channel ID", move |this, _, cx| this.copy_text(id.clone(), cx)).icon(Glyph::Id).entry());
         }
         out
     }
@@ -595,7 +518,7 @@ impl Waffle {
         }
         if self.developer_mode {
             let id = id.to_owned();
-            out.push(item("Copy role ID", move |this, _, cx| this.copy_text(id.clone(), cx)).icon(Glyph::Id).entry());
+            out.push(item("Copy Role ID", move |this, _, cx| this.copy_text(id.clone(), cx)).icon(Glyph::Id).entry());
         }
         out
     }

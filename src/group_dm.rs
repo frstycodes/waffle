@@ -1,31 +1,31 @@
 // Group DMs (docs/discord-group-dms-re.md, design/explore-dm-social.html §1): Discord's one recipient picker
 // in its three flavours (New Message, Add to DM, Invite to Group DM), Edit Group, Leave Group, and the
-// owner's member actions. Friends only; 10 members including you, drawn as a ten-segment meter.
-//
-// GAP: no icon in the new-group form, and no non-friends through invites.
+// owner's member actions. 10 members including you, drawn as a ten-segment meter.
+mod edit;
 mod invite;
+mod invites;
+mod picker;
 
-use std::path::PathBuf;
+pub(crate) use edit::{EditGroup, IconEdit};
 
 use gpui_kit::{
-    AnyElement, Context, Entity, Focusable, FontWeight, SharedString, Subscription, Window,
+    AnyElement, Context, Entity, EntityId, Focusable, FontWeight, SharedString, Subscription, Window,
     component::{
         input::{Input, InputEvent, InputState as SearchState},
     },
-    div, img,
+    div,
     prelude::*,
     px,
 };
 use crate::ui::Icon;
 use crate::discord::Method;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::{
     Waffle,
     chat::emphasised,
     discord::{Channel, Relation, User},
     icons::Glyph,
-    layout::avatar_with_status,
     overlays::backdrop,
     palette,
     ui::{self, Check},
@@ -34,11 +34,9 @@ use crate::{
 // Members a group DM may hold, you included (Discord's getGroupDMRecipientLimit without Nitro or staff).
 pub(crate) const LIMIT: usize = 10;
 const NAME_MAX: usize = 100;
-const ICON_MAX_BYTES: u64 = 8 * 1024 * 1024;
 const WIDTH: f32 = 440.;
 const LIST_HEIGHT: f32 = 288.;
 const ROW_AVATAR: f32 = 32.;
-const EDIT_ICON: f32 = 80.;
 // The gap between the segments of the member-limit bar.
 const SEGMENT_GAP: f32 = 3.;
 
@@ -46,6 +44,7 @@ pub(crate) enum GroupDialog {
     Picker(Box<Picker>),
     Edit(Box<EditGroup>),
     Leave(LeaveGroup),
+    Invites(invites::InviteList),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,28 +64,12 @@ pub(crate) struct Picker {
     search: Entity<SearchState>,
     name: Entity<SearchState>,
     picked: Vec<User>,
+    // The new group's icon.
+    icon: IconEdit,
     invite: invite::Link,
     error: Option<SharedString>,
     busy: bool,
     _subscriptions: [Subscription; 2],
-}
-
-pub(crate) struct EditGroup {
-    channel_id: String,
-    name: Entity<SearchState>,
-    // The custom name as it was; empty when the group shows its members' names.
-    was_named: String,
-    icon: IconEdit,
-    error: Option<SharedString>,
-    busy: bool,
-    _subscription: Subscription,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum IconEdit {
-    Keep,
-    Set { path: PathBuf, uri: String },
-    Remove,
 }
 
 pub(crate) struct LeaveGroup {
@@ -125,7 +108,7 @@ impl Waffle {
         ];
         search.update(cx, |state, cx| state.focus(window, cx));
         self.menu = None;
-        self.group_dialog = Some(GroupDialog::Picker(Box::new(Picker { flavour, channel, search, name, picked: Vec::new(), invite: invite::Link::default(), error: None, busy: false, _subscriptions })));
+        self.group_dialog = Some(GroupDialog::Picker(Box::new(Picker { flavour, channel, search, name, picked: Vec::new(), icon: IconEdit::Keep, invite: invite::Link::default(), error: None, busy: false, _subscriptions })));
         if flavour == Flavour::Invite {
             self.make_group_invite(cx);
         }
@@ -154,14 +137,6 @@ impl Waffle {
     // You and everyone already in the DM or group it adds to.
     fn picker_members(picker: &Picker) -> usize {
         1 + picker.channel.as_ref().map_or(0, |c| c.recipients.len())
-    }
-
-    // Friends whose names hold the query, by name.
-    fn pickable_friends(&self, query: &str) -> Vec<User> {
-        let query = query.to_lowercase();
-        let mut friends: Vec<User> = self.relationships.iter().filter(|r| r.kind == Relation::Friend && r.user.name.to_lowercase().contains(&query)).map(|r| r.user.clone()).collect();
-        friends.sort_by_key(|u| u.name.to_lowercase());
-        friends
     }
 
     pub(crate) fn toggle_group_pick(&mut self, user: User, window: &mut Window, cx: &mut Context<Self>) {
@@ -200,13 +175,16 @@ impl Waffle {
             (Flavour::Invite, Some(group)) => {
                 let members = group.recipients.iter().map(|u| u.id.clone()).chain(picks.iter().cloned()).collect();
                 let group_id = group.id.clone();
-                self.confirm_new_group(members, Some(group.id), move |this, _, cx| this.add_to_group(group_id.clone(), picks.clone(), cx), window, cx);
+                let (friends, strangers) = self.split_picks(&picker.picked);
+                self.confirm_new_group(members, Some(group.id), move |this, _, cx| this.add_to_group(group_id.clone(), friends.clone(), strangers.clone(), cx), window, cx);
             }
             (flavour, dm) => {
                 let mut recipients: Vec<String> = dm.filter(|_| flavour == Flavour::AddToDm).and_then(|d| d.recipient).map(|r| r.id).into_iter().collect();
                 recipients.extend(picks);
+                let (_, strangers) = self.split_picks(&picker.picked);
+                let icon = picker.icon.clone();
                 let name = (flavour == Flavour::New).then_some(name).filter(|n| !n.is_empty());
-                self.confirm_new_group(recipients.clone(), None, move |this, window, cx| this.create_group(recipients.clone(), name.clone(), window, cx), window, cx);
+                self.confirm_new_group(recipients.clone(), None, move |this, window, cx| this.create_group(recipients.clone(), strangers.clone(), edit::edit_patch("", name.as_deref().unwrap_or_default(), &icon), window, cx), window, cx);
             }
         }
         self.redraw_overlays(cx);
@@ -226,38 +204,54 @@ impl Waffle {
         }
     }
 
-    fn picker_failed(&mut self, error: String, cx: &mut Context<Self>) {
-        if let Some(picker) = self.picker_mut() {
-            picker.busy = false;
-            picker.error = Some(error.into());
+    // `dialog` is the picker that asked (its search field): a refusal that outlives it is a toast instead.
+    fn picker_failed(&mut self, dialog: Option<EntityId>, error: String, cx: &mut Context<Self>) {
+        match self.picker_mut().filter(|p| Some(p.search.entity_id()) == dialog) {
+            Some(picker) => (picker.busy, picker.error) = (false, Some(error.into())),
+            None => self.show_failure(error, cx),
         }
         self.redraw_overlays(cx);
     }
 
     // A new group, named if a name was given, then opened.
-    fn create_group(&mut self, recipients: Vec<String>, name: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    fn create_group(&mut self, mut recipients: Vec<String>, strangers: Vec<User>, look: Option<serde_json::Value>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else { return };
-        if let Some(picker) = self.picker_mut() {
-            picker.busy = true;
-        }
+        recipients.retain(|id| !strangers.iter().any(|s| &s.id == id));
+        let dialog = self.picker_mut().map(|p| {
+            p.busy = true;
+            p.search.entity_id()
+        });
         cx.spawn_in(window, async move |this, cx| {
             let created = client.open_private(&recipients).await;
             let mut group = match created {
                 Ok(group) => group,
                 Err(error) => {
-                    this.update(cx, |this, cx| this.picker_failed(error, cx)).ok();
+                    this.update(cx, |this, cx| this.picker_failed(dialog, error, cx)).ok();
                     return;
                 }
             };
-            // The group exists by now: a rename that fails leaves it under its members' names.
-            if let Some(name) = name
-                && client.call(Method::PATCH, format!("/channels/{}", group.id), Some(json!({ "name": name }))).await.is_ok()
-            {
-                group.name = name;
+            // The group exists by now: a name or icon that's refused leaves it under its members' names, and says so.
+            let mut trouble = None;
+            if let Some(look) = look {
+                match client.call(Method::PATCH, format!("/channels/{}", group.id), Some(look.clone())).await {
+                    Ok(saved) => {
+                        group.name = look["name"].as_str().map_or(group.name, str::to_owned);
+                        group.icon = saved["icon"].as_str().map(str::to_owned).or(group.icon);
+                    }
+                    Err(error) => trouble = Some(error),
+                }
             }
+            let missed = picker::invite_strangers(&client, &group.id, &strangers).await;
+            let trouble = trouble.or_else(|| (!missed.is_empty()).then(|| picker::missed_text(&missed)));
             this.update_in(cx, |this, window, cx| {
-                this.group_dialog = None;
+                if let Some(trouble) = trouble {
+                    this.show_failure(trouble, cx);
+                }
                 this.upsert_dm(group.clone(), cx);
+                if !this.picker().is_some_and(|p| Some(p.search.entity_id()) == dialog) {
+                    return;
+                }
+                this.group_dialog = None;
                 this.guild_id = None;
                 this.open_channel(group, window, cx);
             })
@@ -268,91 +262,34 @@ impl Waffle {
     }
 
     // One PUT per person, in turn, as Discord's client does; the first refusal stops the rest and shows.
-    fn add_to_group(&mut self, channel_id: String, picks: Vec<String>, cx: &mut Context<Self>) {
+    fn add_to_group(&mut self, channel_id: String, friends: Vec<User>, strangers: Vec<User>, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else { return };
-        if let Some(picker) = self.picker_mut() {
-            picker.busy = true;
-        }
+        let dialog = self.picker_mut().map(|p| {
+            p.busy = true;
+            p.search.entity_id()
+        });
         cx.spawn(async move |this, cx| {
-            for user_id in picks {
+            for User { id: user_id, name, .. } in friends {
                 if let Err(error) = client.call(Method::PUT, format!("/channels/{channel_id}/recipients/{user_id}"), None).await {
-                    this.update(cx, |this, cx| this.picker_failed(error, cx)).ok();
+                    this.update(cx, |this, cx| this.picker_failed(dialog, error, cx)).ok();
                     return;
                 }
+                this.update(cx, |this, cx| this.show_toast(format!("Added {name} to group"), cx)).ok();
             }
-            this.update(cx, |this, cx| this.close_group_dialog(cx)).ok();
+            let missed = picker::invite_strangers(&client, &channel_id, &strangers).await;
+            this.update(cx, |this, cx| {
+                match strangers.is_empty() {
+                    _ if !missed.is_empty() => this.show_failure(picker::missed_text(&missed), cx),
+                    false => this.show_toast("Invites sent", cx),
+                    true => {}
+                }
+                if this.picker().is_some_and(|p| Some(p.search.entity_id()) == dialog) {
+                    this.close_group_dialog(cx);
+                }
+            })
+            .ok();
         })
         // lint-allow(detached-task): ends after the last person is added (or the first refusal), and holds only a WeakEntity.
-        .detach();
-    }
-
-    // Edit Group: the name (its members' names as the placeholder) and the icon; Save sends only what changed.
-    pub(crate) fn open_edit_group(&mut self, channel_id: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(group) = self.dms.iter().chain(self.channel.iter()).find(|c| c.id == channel_id) else { return };
-        let auto = auto_name(group);
-        // GAP: a channel keeps only its shown name, so a custom name spelled exactly like the auto name reads as none.
-        let was_named = if group.name == auto { String::new() } else { group.name.clone() };
-        let name = cx.new(|cx| SearchState::new(window, cx).placeholder(auto).validate(|text, _| text.chars().count() <= NAME_MAX));
-        name.update(cx, |state, cx| {
-            state.set_value(was_named.clone(), window, cx);
-            state.focus(window, cx);
-        });
-        let _subscription = cx.subscribe_in(&name, window, |this, _, event: &InputEvent, _, cx| match event {
-            InputEvent::PressEnter { .. } => this.save_edit_group(cx),
-            _ => this.redraw_overlays(cx),
-        });
-        self.menu = None;
-        self.group_dialog = Some(GroupDialog::Edit(Box::new(EditGroup { channel_id, name, was_named, icon: IconEdit::Keep, error: None, busy: false, _subscription })));
-        self.redraw_overlays(cx);
-    }
-
-    fn edit_mut(&mut self) -> Option<&mut EditGroup> {
-        match &mut self.group_dialog {
-            Some(GroupDialog::Edit(e)) => Some(e),
-            _ => None,
-        }
-    }
-
-    fn pick_group_icon(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else { return };
-            let Some(path) = paths.into_iter().next() else { return };
-            let picked = icon_data(&path);
-            this.update(cx, |this, cx| {
-                let Some(edit) = this.edit_mut() else { return };
-                match picked {
-                    Ok(uri) => (edit.icon, edit.error) = (IconEdit::Set { path, uri }, None),
-                    Err(error) => edit.error = Some(error.into()),
-                }
-                this.redraw_overlays(cx);
-            })
-            .ok();
-        })
-        // lint-allow(detached-task): ends when the file dialog closes, and holds only a WeakEntity.
-        .detach();
-    }
-
-    fn save_edit_group(&mut self, cx: &mut Context<Self>) {
-        let Some(edit) = self.edit_mut() else { return };
-        let Some(patch) = edit_patch(&edit.was_named, edit.name.read(cx).value().trim(), &edit.icon).filter(|_| !edit.busy) else { return };
-        edit.busy = true;
-        let id = edit.channel_id.clone();
-        let Some(client) = self.client.clone() else { return };
-        cx.spawn(async move |this, cx| {
-            let result = client.call(Method::PATCH, format!("/channels/{id}"), Some(patch)).await;
-            this.update(cx, |this, cx| match result {
-                Ok(_) => this.close_group_dialog(cx),
-                Err(error) => {
-                    if let Some(edit) = this.edit_mut() {
-                        (edit.busy, edit.error) = (false, Some(error.into()));
-                    }
-                    this.redraw_overlays(cx);
-                }
-            })
-            .ok();
-        })
-        // lint-allow(detached-task): ends when Discord answers the save, and holds only a WeakEntity.
         .detach();
     }
 
@@ -368,16 +305,26 @@ impl Waffle {
     // Gone from the list at once, as Discord dispatches its CHANNEL_DELETE before the request.
     fn leave_group(&mut self, cx: &mut Context<Self>) {
         let Some(GroupDialog::Leave(leave)) = self.group_dialog.take() else { return };
-        self.dms.retain(|d| d.id != leave.channel_id);
+        let at = self.dms.iter().position(|d| d.id == leave.channel_id);
+        let group = at.map(|at| (at, self.dms.remove(at)));
         if self.channel.as_ref().is_some_and(|c| c.id == leave.channel_id) {
             self.open_home(cx);
         }
-        self.rest(Method::DELETE, format!("/channels/{}?silent={}", leave.channel_id, leave.silent), None, |_, _| {}, cx);
+        self.redraw(crate::part::Column::Nav, cx);
+        self.redraw_overlays(cx);
+        let put_back = move |this: &mut Waffle, cx: &mut Context<Waffle>| {
+            if let Some((at, group)) = group {
+                this.put_dm_back(group, at, cx);
+            }
+        };
+        self.rest_optimistic(Method::DELETE, format!("/channels/{}?silent={}", leave.channel_id, leave.silent), None, |_, _| {}, put_back, cx);
     }
 
     // The member leaves through the gateway's CHANNEL_RECIPIENT_REMOVE; Discord asks nothing first.
     pub(crate) fn remove_from_group(&mut self, channel_id: String, user_id: String, cx: &mut Context<Self>) {
-        self.rest(Method::DELETE, format!("/channels/{channel_id}/recipients/{user_id}"), None, |_, _| {}, cx);
+        let name = self.name_of(&user_id, cx);
+        let done = move |this: &mut Waffle, cx: &mut Context<Waffle>| this.show_toast(format!("Removed {name} from group"), cx);
+        self.rest(Method::DELETE, format!("/channels/{channel_id}/recipients/{user_id}"), None, done, cx);
     }
 
     pub(crate) fn ask_make_group_owner(&mut self, channel_id: String, user: User, cx: &mut Context<Self>) {
@@ -395,14 +342,15 @@ impl Waffle {
 
     pub(crate) fn group_overlay(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (id, body) = match self.group_dialog.as_ref()? {
-            GroupDialog::Picker(picker) => ("group-picker", self.picker_body(picker, window, cx)),
+            GroupDialog::Picker(picker) => ("group-picker", self.picker_body(picker, cx)),
             GroupDialog::Edit(edit) => ("group-edit", self.edit_body(edit, cx)),
             GroupDialog::Leave(leave) => ("group-leave", leave_body(leave, window, cx)),
+            GroupDialog::Invites(list) => ("group-invites", self.group_invites_body(list, cx)),
         };
         Some(ui::Dialog::modal(backdrop("group-backdrop", cx), ui::Dialog::new(id, WIDTH, body, window, cx), cx))
     }
 
-    fn picker_body(&self, picker: &Picker, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
+    fn picker_body(&self, picker: &Picker, cx: &mut Context<Self>) -> gpui_kit::Div {
         let members = Self::picker_members(picker);
         let picked = picker.picked.len();
         let friends = self.pickable_friends("");
@@ -418,26 +366,11 @@ impl Waffle {
         if let Some(stranger) = stranger {
             return body.child(self.stranger_footer(stranger, cx));
         }
-        let query = picker.search.read(cx).value().trim().to_owned();
-        let shown = self.pickable_friends(&query);
-        let left = remaining(members, picked);
-        let in_already: Vec<&str> = picker.channel.iter().flat_map(|c| c.recipients.iter().map(|u| u.id.as_str())).collect();
-        let rows: Vec<AnyElement> = shown
-            .iter()
-            .map(|user| {
-                let state = match () {
-                    _ if in_already.contains(&user.id.as_str()) => RowState::Member,
-                    _ if picker.picked.iter().any(|p| p.id == user.id) => RowState::Picked,
-                    _ if left == 0 => RowState::Full,
-                    _ => RowState::Open,
-                };
-                self.friend_pick_row(user, state, window, cx)
-            })
-            .collect();
+        let rows = self.picker_rows(picker, members, cx);
         let list = match (rows.is_empty(), friends.is_empty()) {
             (false, _) => ui::ScrollArea::fading("group-picker-list", ui::col().gap_0p5().max_h(px(LIST_HEIGHT)).children(rows), ui::theme::popover(cx)).into_any_element(),
-            (true, false) => div().py_4().text_color(palette::muted(cx)).child("No results found.").into_any_element(),
-            (true, true) => div().into_any_element(),
+            (true, true) if picker.search.read(cx).value().trim().is_empty() => div().into_any_element(),
+            (true, _) => self.picker_no_results(picker, cx),
         };
         let add = (picker.flavour == Flavour::Invite).then(|| {
             ui::Button::new("group-picker-add")
@@ -450,7 +383,8 @@ impl Waffle {
         let to = ui::row().items_start().gap_2().child(div().flex_1().min_w_0().child(self.to_field(picker, cx))).children(add);
         let name = (picker.flavour == Flavour::New && picked > 1).then(|| {
             let focus = picker.name.read(cx).focus_handle(cx);
-            ui::Field::new("Group Name (optional)", cx).child(ui::Input::new("group-picker-name", Input::new(&picker.name).appearance(false), &focus))
+            let field = ui::Field::new("Group Name (optional)", cx).child(ui::Input::new("group-picker-name", Input::new(&picker.name).appearance(false), &focus));
+            ui::row().items_end().gap_3().child(self.new_group_icon(picker, cx)).child(div().flex_1().min_w_0().child(field))
         });
         let footer = (picker.flavour != Flavour::Invite).then(|| {
             let create = ui::Button::new("group-picker-create")
@@ -463,135 +397,13 @@ impl Waffle {
         body.child(to)
             .child(member_meter(members, picked, cx))
             .child(list)
+            .children(self.stranger_note(picker, cx))
             .children(name)
             .children(picker.error.clone().map(|e| ui::FieldError::new(e, cx)))
             .children(self.invite_footer(members, cx))
             .children(footer)
     }
 
-    // "To:", a removable chip per pick, then the search.
-    fn to_field(&self, picker: &Picker, cx: &mut Context<Self>) -> gpui_kit::Div {
-        let chips: Vec<AnyElement> = picker
-            .picked
-            .iter()
-            .map(|user| {
-                let chip_user = user.clone();
-                ui::Toggle::new(SharedString::from(format!("group-chip-{}", user.id))).pressed(true).child(user.name.clone())
-                    .child(Icon::new(Glyph::X).size(ui::ICON_SM))
-                    .on_click(cx.listener(move |this, _, window, cx| this.toggle_group_pick(chip_user.clone(), window, cx)))
-                    .into_any_element()
-            })
-            .collect();
-        ui::Input::frame(cx)
-            .h_auto()
-            .min_h_10()
-            .py_1()
-            .flex_wrap()
-            .gap_1p5()
-            .child(div().font_weight(FontWeight::SEMIBOLD).text_color(palette::muted(cx)).child("To:"))
-            .children(chips)
-            .child(div().flex_1().min_w_24().child(Input::new(&picker.search).appearance(false)))
-    }
-
-    fn friend_pick_row(&self, user: &User, state: RowState, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let surface = palette::surface(palette::Level::Raised, cx);
-        let check = if matches!(state, RowState::Picked | RowState::Member) { Check::On } else { Check::Off };
-        let detail = (state == RowState::Member).then(|| div().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child("Already in the group"));
-        let text = ui::col().min_h_0().flex_1().child(ui::line(user.name.clone()).text_color(palette::strong(cx))).children(detail);
-        let row = ui::DropdownMenuItem::new(SharedString::from(format!("group-pick-{}", user.id)), cx)
-            .disabled(matches!(state, RowState::Member | RowState::Full))
-            .child(avatar_with_status(&user.avatar, ROW_AVATAR, self.presences.read(cx).get(&user.id).map(|p| p.mark()), surface))
-            .child(text)
-            .child(ui::Checkbox::new(SharedString::from(format!("group-pick-check-{}", user.id))).checked(check));
-        if matches!(state, RowState::Member | RowState::Full) {
-            return row.into_any_element();
-        }
-        let user = user.clone();
-        row.on_click(cx.listener(move |this, _, window, cx| this.toggle_group_pick(user.clone(), window, cx))).into_any_element()
-    }
-
-    // A 1:1 DM with someone who isn't a friend: no group until they are.
-    fn stranger_footer(&self, stranger: User, cx: &mut Context<Self>) -> gpui_kit::Div {
-        let sent = self.relation(&stranger.id) == Some(Relation::Outgoing);
-        let request = ui::Button::new("group-picker-befriend")
-            .disabled(sent)
-            .child(if sent { "Friend Request Sent" } else { "Send Friend Request" })
-            .on_click(cx.listener(move |this, _, _, cx| this.befriend(stranger.clone(), cx)));
-        ui::row().items_stretch().justify_end().gap_2().child(cancel_button("group-picker-cancel", cx)).child(request)
-    }
-
-    fn edit_body(&self, edit: &EditGroup, cx: &mut Context<Self>) -> gpui_kit::Div {
-        let group = self.dms.iter().chain(self.channel.iter()).find(|c| c.id == edit.channel_id);
-        let has_icon = match &edit.icon {
-            IconEdit::Keep => group.is_some_and(|g| g.icon.is_some()),
-            IconEdit::Set { .. } => true,
-            IconEdit::Remove => false,
-        };
-        let surface = palette::surface(palette::Level::Raised, cx);
-        let face: AnyElement = match (&edit.icon, group) {
-            (IconEdit::Set { path, .. }, _) => img(path.clone()).size(px(EDIT_ICON)).rounded_full().into_any_element(),
-            (IconEdit::Remove, Some(group)) => ui::dm_face(&Channel { icon: None, ..group.clone() }.face(), EDIT_ICON, surface),
-            (IconEdit::Keep, Some(group)) => ui::dm_face(&group.face(), EDIT_ICON, surface),
-            (_, None) => div().size(px(EDIT_ICON)).into_any_element(),
-        };
-        // lint-allow(custom-mark): ui::badged marks a face's corner with a count or a status; this is the Edit pen, a 28px button ringed in the dialog's surface.
-        let pen = ui::row()
-            .absolute()
-            .right_0()
-            .bottom_0()
-            .size_7()
-            .rounded_full()
-            .border_2()
-            .border_color(surface)
-            .bg(palette::surface(palette::Level::Overlay, cx))
-            .text_color(palette::strong(cx))
-            .justify_center()
-            .child(Icon::new(Glyph::Pen).size(ui::ICON_SM));
-        let icon = div()
-            .id("group-edit-icon")
-            .relative()
-            .flex_none()
-            .cursor_pointer()
-            .child(face)
-            .child(pen)
-            .tooltip(ui::Tooltip::text("Edit Group Icon"))
-            .on_click(cx.listener(|this, _, _, cx| this.pick_group_icon(cx)));
-        let remove = has_icon.then(|| {
-            ui::Button::new("group-edit-remove-icon").variant(ui::ButtonVariant::Ghost).danger().child("Remove Icon").on_click(cx.listener(|this, _, _, cx| {
-                if let Some(edit) = this.edit_mut() {
-                    edit.icon = IconEdit::Remove;
-                }
-                this.redraw_overlays(cx);
-            }))
-        });
-        let typed = edit.name.read(cx).value().trim().to_owned();
-        let focus = edit.name.read(cx).focus_handle(cx);
-        let name = ui::Field::new("Group Name", cx)
-            .child(ui::Input::new("group-edit-name", Input::new(&edit.name).appearance(false), &focus))
-            .child(ui::FieldDescription::new("", Some(ui::FieldDescription::count(typed.chars().count(), NAME_MAX)), cx));
-        let changed = edit_patch(&edit.was_named, &typed, &edit.icon).is_some();
-        let save = ui::Button::new("group-edit-save")
-            .disabled(!changed)
-            .loading(edit.busy.then_some("Saving"))
-            .child("Save")
-            .on_click(cx.listener(|this, _, _, cx| this.save_edit_group(cx)));
-        ui::DialogContent::new()
-            .child(dialog_head("Edit Group", None, cx))
-            .child(ui::row().gap_4().child(icon).children(remove))
-            .child(name)
-            .children(edit.error.clone().map(|e| ui::FieldError::new(e, cx)))
-            .child(ui::row().items_stretch().justify_end().gap_2().child(cancel_button("group-edit-cancel", cx)).child(save))
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum RowState {
-    Open,
-    Picked,
-    // Already in the group: ticked, not pickable.
-    Member,
-    // Nothing picked here and no room left.
-    Full,
 }
 
 fn leave_body(leave: &LeaveGroup, _window: &mut Window, cx: &mut Context<Waffle>) -> gpui_kit::Div {
@@ -611,7 +423,7 @@ fn leave_body(leave: &LeaveGroup, _window: &mut Window, cx: &mut Context<Waffle>
             if let Some(GroupDialog::Leave(leave)) = this.group_dialog.as_mut() {
                 leave.silent = !leave.silent;
             }
-            cx.notify();
+            this.redraw_overlays(cx);
         }),
     );
     let confirm = ui::Button::new("group-leave-confirm").variant(ui::ButtonVariant::Destructive).child("Leave Group").on_click(cx.listener(|this, _, _, cx| this.leave_group(cx)));
@@ -620,7 +432,7 @@ fn leave_body(leave: &LeaveGroup, _window: &mut Window, cx: &mut Context<Waffle>
         .child(div().text_color(muted).child(emphasised(&warning, strong)))
         .children(owner)
         .child(silent)
-        .child(ui::row().items_stretch().justify_end().gap_2().child(cancel_button("group-leave-cancel", cx)).child(confirm))
+        .child(ui::row().items_stretch().justify_end().gap_2().child(cancel_button("group-leave-cancel", cx).autofocus(true)).child(confirm))
 }
 
 fn dialog_head(title: impl Into<SharedString>, subtitle: Option<SharedString>, cx: &mut Context<Waffle>) -> gpui_kit::Div {
@@ -682,14 +494,6 @@ fn auto_name(group: &Channel) -> String {
     group.recipients.iter().map(|u| u.name.as_str()).collect::<Vec<_>>().join(", ")
 }
 
-fn icon_data(path: &std::path::Path) -> Result<String, String> {
-    let size = std::fs::metadata(path).map_err(|e| format!("Couldn't read that file: {e}"))?.len();
-    if size > ICON_MAX_BYTES {
-        return Err("Icons can be up to 8 MB".into());
-    }
-    crate::settings::profile::image_data_uri(path).map(|(uri, _)| uri)
-}
-
 pub(crate) fn remaining(members: usize, picked: usize) -> usize {
     LIMIT.saturating_sub(members + picked)
 }
@@ -729,20 +533,6 @@ pub(crate) fn create_label(flavour: Flavour, picked: usize) -> &'static str {
     }
 }
 
-// The PATCH body for what changed, None when nothing did.
-pub(crate) fn edit_patch(was_named: &str, name: &str, icon: &IconEdit) -> Option<Value> {
-    let mut patch = serde_json::Map::new();
-    if name != was_named {
-        // Not verified: that an empty name clears a custom one (Discord's "removed the custom group name").
-        patch.insert("name".into(), json!(name));
-    }
-    match icon {
-        IconEdit::Keep => {}
-        IconEdit::Set { uri, .. } => _ = patch.insert("icon".into(), json!(uri)),
-        IconEdit::Remove => _ = patch.insert("icon".into(), Value::Null),
-    }
-    (!patch.is_empty()).then_some(Value::Object(patch))
-}
 
 #[cfg(test)]
 mod tests {
@@ -799,14 +589,5 @@ mod tests {
         assert_eq!(ids(existing_groups(&dms, &members, None)), ["2", "1"]);
         assert_eq!(ids(existing_groups(&dms, &members, Some("2"))), ["1"]);
         assert!(existing_groups(&dms, &["a".to_owned()], None).is_empty());
-    }
-
-    #[test]
-    fn edit_sends_only_what_changed() {
-        assert_eq!(edit_patch("road trip", "road trip", &IconEdit::Keep), None);
-        assert_eq!(edit_patch("", "road trip", &IconEdit::Keep), Some(json!({ "name": "road trip" })));
-        assert_eq!(edit_patch("road trip", "road trip", &IconEdit::Remove), Some(json!({ "icon": null })));
-        let set = IconEdit::Set { path: "a.png".into(), uri: "data:image/png;base64,AA==".into() };
-        assert_eq!(edit_patch("a", "b", &set), Some(json!({ "name": "b", "icon": "data:image/png;base64,AA==" })));
     }
 }

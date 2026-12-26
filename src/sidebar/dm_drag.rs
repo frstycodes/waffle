@@ -14,10 +14,10 @@ use crate::{
     ui,
 };
 
-const PINNED: &str = "dm-pinned";
+pub(super) const PINNED: &str = "dm-pinned";
 const REST: &str = "dm-rest";
 
-fn dm_board(waffle: &mut Waffle) -> &mut Board {
+pub(super) fn dm_board(waffle: &mut Waffle) -> &mut Board {
     &mut waffle.dm_board
 }
 

@@ -22,18 +22,25 @@ pub fn make_room(entries: &[Entry], incoming: u64, limit: u64) -> Option<Vec<Str
     if incoming > limit {
         return None;
     }
+    let evicted = trim(entries, limit - incoming);
+    let left: u64 = entries.iter().filter(|e| !evicted.contains(&e.id)).map(|e| e.bytes).sum();
+    (left + incoming <= limit).then_some(evicted)
+}
+
+/// The ids to evict, oldest first, to come down to `limit`, or as near it as what's kept allows.
+pub fn trim(entries: &[Entry], limit: u64) -> Vec<String> {
     let mut used: u64 = entries.iter().map(|e| e.bytes).sum();
-    let mut evictable: Vec<&Entry> = entries.iter().filter(|e| !e.kept).collect();
+    let mut evictable: Vec<&Entry> = entries.iter().filter(|e| !e.kept && e.bytes > 0).collect();
     evictable.sort_by_key(|e| e.last_used);
     let mut out = Vec::new();
     for entry in evictable {
-        if used + incoming <= limit {
+        if used <= limit {
             break;
         }
         used -= entry.bytes;
         out.push(entry.id.clone());
     }
-    (used + incoming <= limit).then_some(out)
+    out
 }
 
 #[cfg(test)]
@@ -66,6 +73,13 @@ mod tests {
         assert_eq!(more, 1 << 30);
         assert_eq!(make_room(&cache, more, 20 << 30), Some(vec![]));
         assert_eq!(still_to_come(&cache, "b", 16 << 30), 16 << 30);
+    }
+
+    #[test]
+    fn trimming_frees_what_it_can_past_your_own_shares() {
+        let cache = [entry("mine", 15, 1, true), entry("a", 3, 2, false), entry("b", 3, 3, false)];
+        assert_eq!(trim(&cache, 10 << 30), ["a", "b"]);
+        assert_eq!(make_room(&cache, 0, 10 << 30), None);
     }
 
     #[test]

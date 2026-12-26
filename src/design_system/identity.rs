@@ -6,12 +6,14 @@ use crate::discord::Mark;
 // The rail's tile size, which the badge offsets are drawn for.
 const TILE: f32 = 44.;
 const MORPH_STEP: Duration = Duration::from_millis(1200);
-const MORPH_MARKS: [(Mark, &str); 7] = [
+const MORPH_MARKS: [(Mark, &str); 9] = [
     (Mark::Status(Status::Online), "Online"),
     (Mark::Status(Status::Idle), "Idle"),
     (Mark::Status(Status::Dnd), "Do not disturb"),
     (Mark::Status(Status::Offline), "Offline"),
     (Mark::Mobile, "Mobile"),
+    (Mark::Vr, "VR"),
+    (Mark::Console, "Console"),
     (Mark::Streaming, "Streaming"),
     (Mark::Typing, "Typing"),
 ];
@@ -149,6 +151,8 @@ pub(super) fn list_row_frames(cx: &App) -> Vec<Frame> {
     let stamped = ui::col()
         .w_96()
         .child(ui::Item::new("ds-row-stamp", "Mira", cx).height(ui::RowHeight::Fit).top().lead(ui::AvatarFallback::new("Mira", ui::AVATAR_SM)).stamp("12:04").body(div().text_color(palette::text(cx)).child("Two lines of the message, wrapping under the name.")))
+        .child(ui::Item::new("ds-row-ago", "Feed card's time", cx).height(ui::RowHeight::Dense).stamp(ui::ago(10 * 86_400_000)))
+        .child(ui::Item::new("ds-row-month", "Forum post's time", cx).height(ui::RowHeight::Dense).stamp(ui::ago_within_month(40 * 86_400_000)))
         .child(ui::Item::new("ds-row-ink", "Playing now", cx).height(ui::RowHeight::Dense).title_ink(palette::accent_ink(cx)));
     vec![variant("List row / Height", "Lead, name, a muted line, trailing actions; it fills on hover.", ui::col().gap_6().child(rows).child(stamped), cx)]
 }

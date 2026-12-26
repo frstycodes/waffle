@@ -6,7 +6,8 @@ use super::{Party, app_key, now_ms, subtitle, title};
 use crate::ui::Icon;
 use crate::{
     Waffle,
-    discord::{ActivityKind, RichPresence, User},
+    discord::{ActivityKind, RichPresence, User, perm},
+    game_invites::{Joining, joining},
     icons::Glyph,
     menu::{Entry, item, label},
     palette,
@@ -75,10 +76,14 @@ impl Waffle {
             .icon(ui::Spot::BottomRight, Icon::new(Glyph::VolumeHigh).size(px(SPEAKER)), ui::MarkFill::Surface);
         let occupants: Vec<ui::Entry> = party.occupants.iter().map(|id| ui::Entry::person(self.user_avatar(id, cx), self.user_name(id, cx))).collect();
         let joined = self.call.as_ref().is_some_and(|c| c.channel.id == channel.id);
+        let me = self.my_id();
+        let full = channel.props.user_limit > 0 && party.occupants.len() >= channel.props.user_limit as usize && !guild.can(me, perm::MOVE_MEMBERS);
+        let shut = guild.channel_permissions(me, &channel) & perm::CONNECT == 0;
         // Waffle's own: Discord joins from the menu or the channel's name; a button says it plainly.
         let join = ui::Button::new(SharedString::from(format!("active-now-join-{channel_id}"))).variant(ui::ButtonVariant::Secondary)
-            
-            .disabled(joined)
+            .disabled(joined || full || shut)
+            .when(full && !joined, |b| b.tooltip_text("This channel is full"))
+            .when(shut && !joined, |b| b.tooltip_text("You don't have permission to join this channel"))
             .child(if joined { "Joined" } else { "Join" })
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
@@ -124,14 +129,40 @@ impl Waffle {
         }
         if holders.len() > 1 {
             let count = format!("{} People", holders.len());
-            return ui::row().gap_3().child(self.game_art(rich, ART, cx)).child(two_lines(rich.name.clone(), Some(count), cx)).children(faces).into_any_element();
+            return ui::row().gap_3().child(self.game_art(rich, ART, cx)).child(two_lines(rich.name.clone(), Some(count), cx)).children(faces).children(self.party_ask(&holders, rich, cx)).into_any_element();
         }
         let elapsed = rich.started.map(|start| format!("{} elapsed", crate::call::clock(((now_ms() - start).max(0) / 1000) as u64)));
         let lines = ui::col()
             .flex_1()
             .child(ui::line(rich.details.clone().unwrap_or_else(|| rich.name.clone())).text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(palette::text(cx)))
             .children([rich.state.clone(), elapsed].into_iter().flatten().map(|t| ui::line(t).text_size(ui::TEXT_XS).text_color(palette::muted(cx))));
-        ui::row().items_start().gap_3().child(self.game_art(rich, ART, cx)).child(lines).into_any_element()
+        ui::row().items_start().gap_3().child(self.game_art(rich, ART, cx)).child(lines).children(self.party_ask(&holders, rich, cx)).into_any_element()
+    }
+
+    // Ask to Join, sent to the first of them whose party is open, or Joined once you share it.
+    fn party_ask(&self, holders: &[&User], rich: &RichPresence, cx: &mut Context<Self>) -> Option<ui::Button> {
+        let mine = self.activities_of(self.my_id(), cx);
+        let theirs: Vec<(String, RichPresence, Joining)> = holders
+            .iter()
+            .filter(|user| user.id != self.my_id())
+            .filter_map(|user| {
+                let game = self.activities_of(&user.id, cx).into_iter().find(|a| app_key(a) == app_key(rich))?;
+                let state = joining(&game, &mine)?;
+                Some((user.id.clone(), game, state))
+            })
+            .collect();
+        let (id, game, state) = theirs.iter().find(|(_, _, state)| *state == Joining::Joined).or(theirs.first())?.clone();
+        let joined = state == Joining::Joined;
+        Some(
+            ui::Button::new(SharedString::from(format!("active-now-ask-{id}-{}", app_key(rich))))
+                .variant(ui::ButtonVariant::Secondary)
+                .disabled(joined)
+                .child(if joined { "Joined" } else { "Ask to Join" })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.ask_to_join(id.clone(), &game, window, cx);
+                })),
+        )
     }
 
     // The activity's image, else its app's icon; nothing to show draws Discord's grey controller tile.
@@ -143,12 +174,35 @@ impl Waffle {
         }
     }
 
+    // Opens someone's Go Live, joining its channel first when you aren't in it.
+    pub(crate) fn watch_entry(&self, label: impl Into<SharedString>, streamer: String, channel: crate::discord::Channel) -> Entry {
+        item(label, move |this, window, cx| {
+            match this.call.as_ref().is_some_and(|c| c.channel.id == channel.id && c.connected) {
+                true => this.watch_stream(streamer.clone(), cx),
+                false => this.watch_on_connect = Some(streamer.clone()),
+            }
+            this.show_call(channel.clone(), window, cx);
+        })
+        .icon(Glyph::Stream)
+        .entry()
+    }
+
+    // The voice channel someone is live in, when you could join them there.
+    pub(crate) fn live_in(&self, user_id: &str) -> Option<crate::discord::Channel> {
+        self.guilds.iter().find_map(|g| {
+            let state = g.voice_states.iter().find(|v| v.user_id == user_id && v.streaming)?;
+            let channel = g.channel(state.channel_id.as_deref()?)?;
+            (g.can_view(self.my_id(), channel) && self.can_in(&channel.id, perm::CONNECT)).then(|| channel.clone())
+        })
+    }
+
     // Discord's card menu: Message for one person, the voice channel's and stream's ways in, Spotify's, then who.
     fn party_menu(&self, party: &Party, cx: &gpui_kit::App) -> Vec<Entry> {
         let mut entries = Vec::new();
         if let [one] = party.members.as_slice() {
             let id = one.id.clone();
             entries.push(item("Message", move |this, window, cx| this.message_user(id.clone(), window, cx)).icon(Glyph::ChatRound).entry());
+            entries.extend(self.play_entries(one, cx));
         }
         let channel = party.voice.as_ref().and_then(|(g, c)| Some((g.clone(), self.guilds.iter().find(|x| &x.id == g)?.channels.iter().find(|x| &x.id == c)?.clone())));
         if let Some((guild_id, channel)) = channel {
@@ -157,18 +211,21 @@ impl Waffle {
             entries.push(item("Join Channel", move |this, _, cx| this.join_voice_in(Some(join_guild.clone()), join_channel.clone(), cx)).icon(Glyph::VolumeHigh).entry());
             entries.push(item("Go to Server", move |this, window, cx| this.open_guild(Some(guild_id.clone()), window, cx)).entry());
             for id in &party.streamers {
-                let (watch, watch_channel) = (id.clone(), channel.clone());
-                entries.push(item(format!("Watch {}'s Stream", self.user_name(id, cx)), move |this, window, cx| {
-                    this.watch_on_connect = Some(watch.clone());
-                    this.show_call(watch_channel.clone(), window, cx);
-                }).icon(Glyph::Stream).entry());
+                entries.push(self.watch_entry(format!("Watch {}'s Stream", self.user_name(id, cx)), id.clone(), channel.clone()));
             }
         }
         if let Some(track) = party.activities.iter().find(|a| is_spotify(a)).and_then(|a| a.sync_id.clone()) {
             entries.push(Entry::Separator);
-            entries.push(item("Play on Spotify", move |_, _, cx| cx.open_url(&format!("https://open.spotify.com/track/{track}"))).icon(Glyph::Play).entry());
-            // GAP: listening along needs Spotify's player connection, which Waffle doesn't make yet.
-            entries.push(item("Listen Along", |_, _, _| {}).icon(Glyph::Headphones).disabled().entry());
+            entries.push(item("Play on Spotify", move |this, _, cx| this.open_song(&track, cx)).icon(Glyph::Play).entry());
+            if let Some(user) = party.members.first().map(|m| m.id.clone()).filter(|id| *id != self.my_id()) {
+                let label = if self.listening_along(&user) { "Stop Listening Along" } else { "Listen Along" };
+                let blocked = self.listen_along_blocked().filter(|_| !self.listening_along(&user));
+                let along = item(label, move |this, _, cx| this.toggle_listen_along(user.clone(), cx)).icon(Glyph::Headphones);
+                entries.push(match blocked {
+                    Some(why) => along.hint(why).disabled(),
+                    None => along,
+                }.entry());
+            }
         }
         entries.push(Entry::Separator);
         entries.push(label(if party.members.len() == 1 { "1 Person".to_owned() } else { format!("{} People", party.members.len()) }));

@@ -2,12 +2,17 @@
 
 use crate::*;
 
+mod pins_refresh;
+mod step;
+
 // Where the open channel's pins list stands: the `before` of its next page (None on the last) and whether that page is on its way.
 #[derive(Default)]
 pub(crate) struct PinsPage {
     channel_id: String,
     next: Option<String>,
     loading: bool,
+    // Someone pinned or unpinned while the list was open.
+    refresh: Option<Task<()>>,
 }
 
 impl Waffle {
@@ -25,6 +30,7 @@ impl Waffle {
         }
     }
     pub(crate) fn open_guild(&mut self, guild_id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let left = self.here();
         self.guild_id = guild_id.clone();
         self.favorites_open = None;
         self.guild_page = None;
@@ -41,15 +47,20 @@ impl Waffle {
             .and_then(|id| channels.iter().find(|c| c.id == id).cloned())
             .or_else(|| channels.into_iter().find(|c| matches!(c.kind, ChannelKind::Text | ChannelKind::Dm)));
         match target {
-            Some(channel) => self.open_channel(channel, window, cx),
+            Some(channel) => self.open_channel_from(left, channel, window, cx),
             None => {
                 self.channel = None;
+                self.stop_preview_elsewhere(cx);
                 // lint-allow(global-notify): an empty server changes the channel list, the feed and the panel together
                 cx.notify();
             }
         }
     }
     pub(crate) fn open_channel(&mut self, channel: Channel, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_channel_from(self.here(), channel, window, cx);
+    }
+    // `left`: the place Back returns to.
+    fn open_channel_from(&mut self, left: home::Stop, channel: Channel, window: &mut Window, cx: &mut Context<Self>) {
         self.inbox_page = false;
         self.requests_page = None;
         self.held_unread = None;
@@ -67,10 +78,11 @@ impl Waffle {
             self.right_panel = RightPanel::Members;
         }
         if self.channel.as_ref().is_none_or(|c| c.id != channel.id) {
-            self.history.visit(self.here());
+            self.history.visit(left);
         }
         self.show_channel(channel, window, cx);
         self.follow_side_list(cx);
+        self.restore_side_thread(window, cx);
     }
     /// Back/forward, like a browser's history of channels and Friends.
     pub(crate) fn navigate(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -79,20 +91,32 @@ impl Waffle {
             Some(channel) => {
                 self.guild_id = stop.guild_id;
                 self.show_channel(channel, window, cx);
+                self.follow_side_list(cx);
+                self.restore_side_thread(window, cx);
             }
             None => self.show_no_channel(stop.guild_id, cx),
         }
     }
     pub(crate) fn show_channel(&mut self, channel: Channel, window: &mut Window, cx: &mut Context<Self>) {
+        self.stop_preview_elsewhere(cx);
         self.call_view = false;
+        self.leave_compose(cx);
         self.announcement_channel_opened(&channel, cx);
-        let placeholder = format!("Message {}", channel_mention(&channel));
+        let placeholder = match channel.kind {
+            ChannelKind::Forum => "Enter a message...".to_owned(),
+            ChannelKind::Thread => self.thread_placeholder(&channel),
+            _ => format!("Message {}", channel_mention(&channel)),
+        };
         self.composer.update(cx, |state, cx| state.set_placeholder(placeholder, window, cx));
         self.last_channel.insert(self.guild_id.clone(), channel.id.clone());
+        self.places.visit(&channel.id, self.guild_id.as_deref());
         home::save_last_channel(self.my_id(), self.guild_id.as_deref(), &channel.id);
         let id = channel.id.clone();
-        if let (Some(client), Some(guild_id)) = (&self.client, &self.guild_id) {
-            client.request_member_list(guild_id, &id);
+        self.follow_members(&channel);
+        self.show_member_list(&channel, cx);
+        let mut left_past = false;
+        if let Some(previous) = self.channel.as_ref().map(|c| c.id.clone()).filter(|p| *p != id) {
+            left_past = self.close_window(&previous);
         }
         // The channel we're leaving keeps what arrived while it was open.
         if let Some(previous) = self.channel.as_ref().filter(|c| c.id != id).and_then(|c| self.feeds.get(&c.id).map(|f| (c.id.clone(), f)))
@@ -102,13 +126,11 @@ impl Waffle {
         }
         self.warm_feed(&id);
         self.load_dm_profile(&channel, cx);
-        // Before the reset: the draft keeps the command typed into it.
-        self.stash_draft(cx);
         self.command_picker.reset();
         self.clear_failed_interactions();
         let mut left = None;
         if let Some(previous) = self.channel.as_ref().map(|c| c.id.clone()).filter(|p| *p != id) {
-            match self.scroll_anchor() {
+            match self.scroll_anchor().filter(|_| !left_past) {
                 Some(anchor) => self.scroll_anchors.insert(previous.clone(), anchor),
                 None => self.scroll_anchors.remove(&previous),
             };
@@ -116,6 +138,8 @@ impl Waffle {
         }
         let is_forum = channel.kind == ChannelKind::Forum;
         self.channel = Some(channel);
+        self.pending_files = self.drafts.take_files(&id);
+        self.drafts.tray_of = Some(id.clone());
         if let Some(left) = left.filter(|id| !self.feed_on_screen(id))
             && let Some(feed) = self.feeds.get_mut(&left)
         {
@@ -135,9 +159,9 @@ impl Waffle {
         self.unread_marker = self.unread(&id).then(|| self.read_states.get(&id).map(|r| r.last_read)).flatten();
         self.reset_catch_up();
         if self.channel.as_ref().is_some_and(|c| c.kind == ChannelKind::Forum) {
-            if !self.forums.contains_key(&id) {
-                self.load_forum(id, cx);
-            }
+            self.open_forum(id, cx);
+            self.unread_scroll_pending = false;
+            self.ack_open(cx);
             // lint-allow(global-notify): opening a forum changes the channel list, the feed and the panel together
             return cx.notify();
         }
@@ -164,6 +188,10 @@ impl Waffle {
     // The message at the top of the open feed and how far into it, while scrolled up from the newest.
     pub(crate) fn scroll_anchor(&self) -> Option<(String, gpui_kit::Pixels)> {
         if !self.scrolled_up {
+            return None;
+        }
+        // An old window (a jump) isn't kept, so neither is the place in it.
+        if self.in_old_window() {
             return None;
         }
         let top = self.list.logical_scroll_top();
@@ -197,27 +225,29 @@ impl Waffle {
         self.fetch_latest(channel_id, cx);
     }
     pub(crate) fn fetch_latest(&mut self, channel_id: &str, cx: &mut Context<Self>) {
+        if crate::discord::is_unmade(channel_id) {
+            return;
+        }
         let Some(client) = self.client.clone() else { return };
         let feed = self.feeds.entry(channel_id.to_owned()).or_default();
-        if feed.fetching {
+        if feed.fetching || feed.has_newer {
             return;
         }
         feed.fetching = true;
         let id = channel_id.to_owned();
         cx.spawn(async move |this, cx| {
-            let result = client.messages(&id, None, None).await;
+            let result = client.messages(&id, discord::Page::Latest).await;
             this.update(cx, |this, cx| this.merge_latest(&id, result, cx)).ok();
         })
         // lint-allow(detached-task): one request for the latest messages, then it ends
         .detach();
     }
-    // Asks for the open channel's messages again after a failed load.
-    pub(crate) fn retry_feed(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.channel.as_ref().map(|c| c.id.clone()) else { return };
-        if let Some(feed) = self.feeds.get_mut(&id) {
+    // Asks for a channel's messages again after a failed load.
+    pub(crate) fn retry_feed(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(feed) = self.feeds.get_mut(id) {
             feed.error = None;
         }
-        self.fetch_latest(&id, cx);
+        self.fetch_latest(id, cx);
         self.redraw_main(cx);
     }
     pub(crate) fn merge_latest(&mut self, channel_id: &str, result: Result<Vec<Message>, String>, cx: &mut Context<Self>) {
@@ -230,6 +260,7 @@ impl Waffle {
             Ok(fetched) => fetched,
             Err(error) => {
                 feed.error = Some(error.into());
+                self.resume_jump(channel_id, cx);
                 return self.redraw_main(cx);
             }
         };
@@ -269,59 +300,8 @@ impl Waffle {
             self.read_back(cx);
         }
         self.request_missing_roles(authors, cx);
-        if self.pending_jump.as_ref().is_some_and(|(channel, _)| channel == channel_id)
-            && let Some((_, message_id)) = self.pending_jump.take()
-        {
-            self.jump_to(message_id, cx);
-        }
+        self.resume_jump(channel_id, cx);
         self.redraw_main(cx);
-    }
-    pub(crate) fn load_older(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.channel.as_ref().map(|c| c.id.clone()) else { return };
-        self.load_older_in(id, cx);
-    }
-    // The next page of `channel_id`'s history, kept in place in whichever list draws it: the feed's or the thread pane's.
-    pub(crate) fn load_older_in(&mut self, channel_id: String, cx: &mut Context<Self>) {
-        let Some(client) = self.client.clone() else { return };
-        let Some(feed) = self.feeds.get_mut(&channel_id) else { return };
-        if !feed.has_more || feed.loading_older || !feed.loaded {
-            return;
-        }
-        let Some(oldest) = feed.messages.first().map(|m| m.id.clone()) else { return };
-        feed.loading_older = true;
-        cx.spawn(async move |this, cx| {
-            let result = client.messages(&channel_id, Some(&oldest), None).await;
-            this.update(cx, |this, cx| {
-                let list = this.list_showing(&channel_id);
-                let Some(feed) = this.feeds.get_mut(&channel_id) else { return };
-                feed.loading_older = false;
-                let Ok(older) = result else { return };
-                feed.has_more = older.len() == 50;
-                let added = older.len();
-                let authors: Vec<String> = older.iter().map(|m| m.author.id.clone()).collect();
-                Arc::make_mut(&mut feed.messages).splice(0..0, older);
-                // The old first message loses the placeholders drawn above it, so it's measured again; the
-                // reader stays on the same message, or carries on into the new history from the placeholders.
-                if let Some(list) = list {
-                    let top = list.logical_scroll_top();
-                    list.splice(0..0, added);
-                    list.remeasure_items(added..(added + 1).min(feed.messages.len()));
-                    if added > 0 || top.item_ix == 0 {
-                        list.scroll_to(crate::chat::anchor_after_older(top, added));
-                    }
-                }
-                if added > 0 {
-                    this.refresh_viewer(cx);
-                }
-                this.request_missing_roles(authors, cx);
-                this.read_back(cx);
-                this.redraw_main(cx);
-                this.redraw(part::Column::Panel, cx);
-            })
-            .ok();
-        })
-        // lint-allow(detached-task): one request for older messages, then it ends
-        .detach();
     }
     // History from REST carries no member roles; ask the gateway for the authors we can't colour yet.
     // History from REST names authors by their account; once their member entries arrive, show
@@ -338,7 +318,8 @@ impl Waffle {
             }
         }
     }
-    pub(crate) fn request_missing_roles(&mut self, authors: Vec<String>, cx: &gpui_kit::App) {
+    pub(crate) fn request_missing_roles(&mut self, authors: Vec<String>, cx: &mut Context<Self>) {
+        self.look_up_mentions(cx);
         if let Some(guild_id) = self.guild_id.clone() {
             self.apply_members(&guild_id, cx);
         }
@@ -355,53 +336,10 @@ impl Waffle {
             client.request_members(guild_id, chunk.to_vec());
         }
     }
-    /// Scrolls to the replied-to message and flashes it; loads the history around it first if needed.
-    pub(crate) fn jump_to(&mut self, message_id: String, cx: &mut Context<Self>) {
-        let Some(channel) = self.channel.clone() else { return };
-        // A channel just opened is still fetching its newest page, which lands after this and resets the
-        // list to the bottom: wait for it (`merge_latest` runs the jump).
-        if self.feeds.get(&channel.id).is_some_and(|f| f.fetching) {
-            self.pending_jump = Some((channel.id.clone(), message_id));
-            return;
-        }
-        let position = self.feeds.get(&channel.id).and_then(|f| f.messages.iter().position(|m| m.id == message_id));
-        if let Some(ix) = position {
-            self.flash = Some(message_id.clone());
-            // Glides there and settles it in the middle of the view (glide.rs).
-            self.glide(crate::glide::Glide::Item(ix), cx);
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(chat::JUMP_FLASH).await;
-                this.update(cx, |this, cx| {
-                    if this.flash.as_ref() == Some(&message_id) {
-                        this.flash = None;
-                    }
-                    this.redraw_main(cx);
-                })
-                .ok();
-            })
-            // lint-allow(detached-task): one JUMP_FLASH timer, then it ends
-            .detach();
-            return self.redraw_main(cx);
-        }
-        let Some(client) = self.client.clone() else { return };
-        cx.spawn(async move |this, cx| {
-            let Ok(around) = client.messages(&channel.id, None, Some(&message_id)).await else { return };
-            this.update(cx, |this, cx| {
-                let feed = this.feeds.entry(channel.id.clone()).or_default();
-                feed.messages = Arc::new(around);
-                feed.has_more = true;
-                this.list.reset(feed.messages.len());
-                this.jump_to(message_id, cx);
-            })
-            .ok();
-        })
-        // lint-allow(detached-task): one request for the messages around the target, then it ends
-        .detach();
-    }
     // Reads the open channel up to its newest message, only while that message is in view and the window
     // has focus (Discord's auto-read).
     pub(crate) fn ack_open(&mut self, cx: &mut Context<Self>) {
-        if self.scrolled_up || !self.window_active || self.unread_scroll_pending {
+        if self.scrolled_up || !self.window_active || self.unread_scroll_pending || self.in_old_window() {
             return;
         }
         let (Some(client), Some(channel)) = (self.client.clone(), self.channel.as_ref()) else { return };
@@ -442,6 +380,7 @@ impl Waffle {
     fn ack_if_newest_shown(&mut self, cx: &mut Context<Self>) {
         let Some(newest) = self.list.item_count().checked_sub(1) else { return };
         let Some(below) = self.list.item_is_below_viewport(newest) else { return };
+        let below = below || self.in_old_window();
         // A jump to the first unread moves the list without a scroll event, so this is also where it learns it's away.
         if self.scrolled_up != below {
             self.scrolled_up = below;
@@ -451,6 +390,7 @@ impl Waffle {
     }
     pub(crate) fn open_pins(&mut self, cx: &mut Context<Self>) {
         let (Some(client), Some(channel)) = (self.client.clone(), self.channel.clone()) else { return };
+        self.see_pins(&channel.id, cx);
         self.pins = Some(None);
         self.pins_page = PinsPage { channel_id: channel.id.clone(), ..Default::default() };
         self.pins_list.reset(0);
@@ -459,7 +399,8 @@ impl Waffle {
         cx.spawn(async move |this, cx| {
             let result = client.pins(&channel.id, None).await;
             this.update(cx, |this, cx| {
-                if this.pins.is_some() {
+                // Another channel's pins may have been opened meanwhile.
+                if this.pins.is_some() && this.pins_page.channel_id == channel.id {
                     this.pins_page.next = result.as_ref().ok().and_then(|(_, next)| next.clone());
                     this.pins = Some(Some(result.map(|(pins, _)| pins).map_err(Into::into)));
                 }
@@ -498,17 +439,5 @@ impl Waffle {
         })
         // lint-allow(detached-task): one request for a page of pins, then it ends
         .detach();
-    }
-    /// Alt+↑/↓: the previous or next text channel in the sidebar's order, as in Discord.
-    pub(crate) fn step_channel(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
-        let order: Vec<Channel> = match self.guild() {
-            Some(guild) => self.sidebar_sections(guild).into_iter().flat_map(|(_, c)| c).filter(|c| c.kind == ChannelKind::Text).collect(),
-            None => self.dm_order(),
-        };
-        let current = self.channel.as_ref().and_then(|c| order.iter().position(|o| o.id == c.id)).unwrap_or(0) as isize;
-        let next = (current + delta).clamp(0, order.len() as isize - 1);
-        if let Some(channel) = order.get(next as usize).cloned() {
-            self.open_channel(channel, window, cx);
-        }
     }
 }

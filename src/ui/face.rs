@@ -4,7 +4,7 @@
 use gpui_kit::{AnyElement, ElementId, App, Div, FontWeight, Hsla, Img, IntoElement, ParentElement, RenderOnce, Styled, Window, div, img, linear_color_stop, linear_gradient, prelude::FluentBuilder as _, px};
 
 use super::{
-    RADIUS_LG, Squircle, Badge,
+    RADIUS_LG, Squircle, Badge, BadgeVariant,
     status_mark::{ringed_status, status_mark, status_metrics},
 };
 use super::Icon;
@@ -282,13 +282,13 @@ impl Badged {
 
     // A count at the bottom-right, red as counts are; nothing for zero.
     pub fn count(self, count: u32) -> Self {
-        self.count_scaled(count, 1.)
+        self.count_scaled(count, BadgeVariant::Destructive, 1.)
     }
 
-    // The same, grown in to `scale`.
-    pub fn count_scaled(self, count: u32, scale: f32) -> Self {
+    // The same in another colour, grown in to `scale`.
+    pub fn count_scaled(self, count: u32, variant: BadgeVariant, scale: f32) -> Self {
         match count > 0 && scale > 0.01 {
-            true => self.mark(Spot::BottomRight, avatar_badge(Badge::count(count)).scale(scale)),
+            true => self.mark(Spot::BottomRight, avatar_badge(Badge::count(count).variant(variant)).scale(scale)),
             false => self,
         }
     }

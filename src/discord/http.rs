@@ -1,11 +1,5 @@
 use super::*;
 
-#[derive(Clone, Debug, Default)]
-pub struct SearchPage {
-    pub messages: Vec<Message>,
-    pub total: u32,
-}
-
 // Native GPUI ships no HTTP client (only its web build has one), so `img(url)` loads nothing
 // until the app installs one. GET-only: it serves avatars, icons and attachments from the CDN.
 #[derive(Default)]
@@ -78,11 +72,18 @@ pub fn demo_media(url: &str) -> Option<bytes::Bytes> {
 //
 // Only a GET gives up on a silent server: a message or an upload may have got through all the same.
 pub async fn send(req: transport::Request) -> Result<Value, String> {
-    let method = req.try_clone().and_then(|r| r.build().ok()).map(|r| r.method().clone());
-    let get = method == Some(transport::Method::GET);
-    let idempotent = method.is_some_and(|m| matches!(m, transport::Method::GET | transport::Method::PUT | transport::Method::DELETE | transport::Method::HEAD));
+    send_or_refusal(req).await.map_err(|e| e.text)
+}
+
+// As `send`, keeping what Discord said beside its text.
+pub(super) async fn send_or_refusal(req: transport::Request) -> Result<Value, SendError> {
+    // A streamed upload has nothing left to send again, whatever its method.
+    let streamed = req.try_clone().is_none();
+    let get = req.method() == transport::Method::GET && !streamed;
+    let idempotent = !streamed && matches!(*req.method(), transport::Method::GET | transport::Method::PUT | transport::Method::DELETE | transport::Method::HEAD);
     let mut req = req;
     let mut retries = 0;
+    let mut answers = 0;
     loop {
         // None for a streamed body (uploads): those aren't retried.
         let again = req.try_clone();
@@ -93,9 +94,10 @@ pub async fn send(req: transport::Request) -> Result<Value, String> {
             let header_wait = res.headers().get(transport::header::RETRY_AFTER).and_then(|v| v.to_str().ok()?.parse::<f64>().ok());
             Ok::<_, String>((status, url, header_wait, res.bytes().await.map_err(|e| e.to_string())))
         };
-        let (status, url, header_wait, body) = match get {
-            true => tokio::time::timeout(GET_WAIT, exchange).await.map_err(|_| "Discord didn't answer".to_owned())??,
-            false => exchange.await?,
+        let wait = if get { Some(GET_WAIT) } else { (!streamed).then_some(WRITE_WAIT) };
+        let (status, url, header_wait, body) = match wait {
+            Some(wait) => tokio::time::timeout(wait, exchange).await.map_err(|_| SendError::from("Discord didn't answer".to_owned()))??,
+            None => exchange.await?,
         };
         let body = body.and_then(|bytes| parse_body(&bytes, get));
         if status.is_success() {
@@ -107,10 +109,17 @@ pub async fn send(req: transport::Request) -> Result<Value, String> {
                     retries += 1;
                     continue;
                 }
-                (body, _) => return body,
+                (body, _) => return body.map_err(SendError::from),
             }
         }
         let body = body.unwrap_or(Value::Null);
+        // A code or a captcha: ask, and go again with the answer.
+        if let (Some(asked), Some(next)) = (challenge::asked(status.as_u16(), &body).filter(|_| answers < MAX_ANSWERS), again.as_ref().and_then(|r| r.try_clone())) {
+            let headers = challenge::answer(asked, &body).await?;
+            req = headers.into_iter().fold(next, |req, (name, value)| req.header(name, value));
+            answers += 1;
+            continue;
+        }
         if let (Some(wait), Some(next)) = (retry_wait(status.as_u16(), &body, header_wait, idempotent, retries), again) {
             eprintln!("http: {status} {url}, retrying in {wait:?}");
             tokio::time::sleep(wait).await;
@@ -119,11 +128,15 @@ pub async fn send(req: transport::Request) -> Result<Value, String> {
             continue;
         }
         eprintln!("http: {status} {url} (code {}): {body}", body["code"]);
-        return Err(error_text(status.as_u16(), &body));
+        return Err(SendError::of(status.as_u16(), &body));
     }
 }
 
+const MAX_ANSWERS: u32 = 2;
 const GET_WAIT: Duration = Duration::from_secs(30);
+// For a write: a connection that died while the Mac slept would hold the channel's later messages for good. Long enough for a
+// picture sent as base64; streamed uploads have no limit.
+const WRITE_WAIT: Duration = Duration::from_secs(60);
 
 fn parse_body(bytes: &[u8], strict: bool) -> Result<Value, String> {
     match serde_json::from_slice(bytes) {
@@ -239,7 +252,7 @@ pub(super) fn first_form_error(errors: &Value) -> Option<&Value> {
     errors.as_object()?.iter().filter(|(key, _)| *key != "_errors").find_map(|(_, inner)| inner.is_object().then(|| first_form_error(inner)).flatten())
 }
 
-pub(super) const SESSION_EXPIRED: &str = "Your session has expired. Sign in again.";
+pub const SESSION_EXPIRED: &str = "Your session has expired. Sign in again.";
 
 // A failed call as Discord answered it: the HTTP status (0 when no answer came), its JSON error code, and
 // the text `error_text` words it as. For callers that word errors themselves (Add Friend).
@@ -262,11 +275,30 @@ impl From<ApiError> for String {
     }
 }
 
+const UNAUTHORIZED: u64 = 40001;
+
+// "45 seconds", "1 minute", "3 hours", rounded up.
+pub(super) fn wait_words(secs: f64) -> String {
+    let secs = secs.ceil().max(1.) as u64;
+    let (n, unit) = match secs {
+        0..=59 => (secs, "second"),
+        60..=3599 => (secs.div_ceil(60), "minute"),
+        _ => (secs.div_ceil(3600), "hour"),
+    };
+    format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
+}
+
 pub(super) fn error_text(status: u16, body: &Value) -> String {
     match status {
-        401 => SESSION_EXPIRED.to_owned(),
+        _ if let Some(blocked) = Blocked::of(body) => blocked.text().to_owned(),
+        // A 401 with a code of its own (a second factor) refuses the action, not the token.
+        401 if matches!(body["code"].as_u64(), None | Some(0 | UNAUTHORIZED)) => SESSION_EXPIRED.to_owned(),
         _ if let Some(why) = body["code"].as_u64().and_then(launch_error) => why.to_owned(),
         // 40002 (verify your account), 50035 (invalid form) and the rest read as Discord words them.
+        429 => match body["retry_after"].as_f64().filter(|secs| *secs > 0.) {
+            Some(secs) => format!("You are being rate limited. Try again in {}", wait_words(secs)),
+            None => "You are being rate limited.".to_owned(),
+        },
         _ => api_error(body).unwrap_or_else(|| transport::StatusCode::from_u16(status).map_or_else(|_| status.to_string(), |s| s.to_string())),
     }
 }
@@ -474,11 +506,75 @@ pub struct Invite {
     pub splash: Option<String>,
     // The invite lets you pick a server nickname before joining (Discord's `is_nickname_changeable`).
     pub nickname_changeable: bool,
+    pub kind: InviteTarget,
+    // The voice or stage channel it opens on.
+    pub channel: Option<String>,
+    // The game it asks you to play.
+    pub app: Option<String>,
+    pub banner: Option<String>,
+    pub description: Option<String>,
+}
+
+// What an invite asks you into.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum InviteTarget {
+    #[default]
+    Server,
+    Voice,
+    Stage,
+    Stream,
+    Play,
+    Group,
+    Friend,
+}
+
+fn invite_kind(v: &Value) -> InviteTarget {
+    match (v["target_type"].as_u64(), v["channel"]["type"].as_u64()) {
+        (Some(1), _) => InviteTarget::Stream,
+        (Some(2), _) => InviteTarget::Play,
+        (_, Some(2)) => InviteTarget::Voice,
+        (_, Some(13)) => InviteTarget::Stage,
+        _ => InviteTarget::Server,
+    }
+}
+
+// Any invite as its card shows it: a server's, or one into a group DM or a friendship, which have no server.
+pub fn parse_invite_card(v: &Value) -> Option<Invite> {
+    if v["guild"].is_object() {
+        return parse_invite(v);
+    }
+    let from = v["inviter"].is_object().then(|| parse_user(&v["inviter"]));
+    let members = v["approximate_member_count"].as_u64();
+    if v["channel"]["type"].as_u64() == Some(3) {
+        let group = parse_dm(&v["channel"], &Value::Null)?;
+        let name = if group.name.is_empty() { from.map(|u| format!("{}'s Group", u.name)).unwrap_or_else(|| "Group DM".into()) } else { group.name };
+        return Some(Invite { kind: InviteTarget::Group, name, icon: group.icon, members, ..Default::default() });
+    }
+    let from = from.filter(|_| !v["channel"].is_object())?;
+    Some(Invite { kind: InviteTarget::Friend, name: from.name, icon: Some(from.avatar), ..Default::default() })
 }
 
 // A server's invite splash on the CDN, wide enough for a full-window background.
 pub fn splash_url(guild_id: &str, hash: &str) -> String {
     format!("{CDN}/splashes/{guild_id}/{hash}.jpg?size=2048")
+}
+
+// What accepting an invite put you in.
+#[derive(Clone, Debug)]
+pub enum Accepted {
+    Server(String),
+    Group(Box<Channel>),
+    Friend,
+}
+
+impl Accepted {
+    pub(super) fn parse(body: &Value) -> Option<Self> {
+        match (joined_guild(body), body["channel"]["type"].as_u64()) {
+            (Some(guild), _) => Some(Accepted::Server(guild)),
+            (None, Some(3)) => parse_dm(&body["channel"], &Value::Null).map(|c| Accepted::Group(Box::new(c))),
+            _ => body["inviter"].is_object().then_some(Accepted::Friend),
+        }
+    }
 }
 
 // The server a joined invite was to; a group DM invite has none.
@@ -499,6 +595,11 @@ pub fn parse_invite(v: &Value) -> Option<Invite> {
         features: strings(&guild["features"]),
         splash: guild["splash"].as_str().map(|hash| splash_url(id, hash)),
         nickname_changeable: v["is_nickname_changeable"].as_bool().unwrap_or(false),
+        kind: invite_kind(v),
+        channel: v["channel"]["name"].as_str().map(str::to_owned),
+        app: v["target_application"]["name"].as_str().map(str::to_owned),
+        banner: guild["banner"].as_str().map(|hash| format!("{CDN}/banners/{id}/{hash}.webp?size=512")),
+        description: guild["description"].as_str().filter(|d| !d.trim().is_empty()).map(str::to_owned),
     })
 }
 

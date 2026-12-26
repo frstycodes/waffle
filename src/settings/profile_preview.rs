@@ -1,6 +1,5 @@
 // The Profiles page's preview: your popout built from the same pieces as the real one, fed the draft.
 use crate::ui;
-use std::path::PathBuf;
 
 use gpui_kit::{App, Div, IntoElement, ParentElement, Styled, div, img, prelude::FluentBuilder, px};
 
@@ -13,7 +12,7 @@ use crate::{
 // A picked file shows before it's uploaded; everything else is an address.
 pub(super) enum PreviewAvatar {
     Url(String),
-    File(PathBuf),
+    File(crate::crop_dialog::Picked),
 }
 
 pub(super) fn profile_preview(user: &User, profile: &Profile, avatar: PreviewAvatar, status: Option<Mark>, cx: &App) -> Div {
@@ -22,7 +21,7 @@ pub(super) fn profile_preview(user: &User, profile: &Profile, avatar: PreviewAva
     let (banner, _) = banner(profile, ink, radius, false, crate::profile::BANNER, cx);
     let face = match avatar {
         PreviewAvatar::Url(url) => decorated_avatar(&url, user.decoration.as_deref(), AVATAR, status, ink.top).into_any_element(),
-        PreviewAvatar::File(path) => img(path).size(px(AVATAR)).flex_none().rounded_full().into_any_element(),
+        PreviewAvatar::File(picture) => img(picture).size(px(AVATAR)).flex_none().rounded_full().into_any_element(),
     };
     let header = ui::col()
         .flex_none()

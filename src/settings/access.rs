@@ -1,5 +1,5 @@
-// Devices and Authorized Apps: what is signed in to the account and which apps it authorised, each with the
-// way to take that access away. Both lists come from Discord when the page opens.
+// Devices: what is signed in to the account, with the way to log it out. Also what every page whose list comes
+// from Discord shares: asking as the page opens, and showing it load or fail.
 use chrono::{DateTime, Utc};
 use gpui_kit::{Context, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, div};
 use serde_json::json;
@@ -8,7 +8,7 @@ use super::{Page, Section};
 use crate::ui::Icon;
 use crate::{
     Waffle,
-    discord::{AuthSession, AuthorizedApp, Method, parse_auth_sessions, parse_authorized_apps},
+    discord::{AccountList, AuthSession, AuthorizedApp, Method, parse_auth_sessions, parse_authorized_apps},
     icons::Glyph,
     palette, ui,
 };
@@ -25,25 +25,82 @@ pub(super) enum Fetched<T> {
 #[derive(Default)]
 pub(super) struct Access {
     sessions: Fetched<Vec<AuthSession>>,
-    apps: Fetched<Vec<AuthorizedApp>>,
+    pub(super) apps: Fetched<Vec<AuthorizedApp>>,
+    pub(super) connections: Fetched<Vec<super::connections::Linked>>,
+    // Each kind of email or data use, and whether it's on.
+    pub(super) emails: Fetched<Vec<(String, bool)>>,
+    pub(super) consents: Fetched<Vec<(String, bool)>>,
+    // One standing, once it's here.
+    pub(super) standing: Fetched<Vec<super::standing::Standing>>,
 }
 
 const DEVICES_INTRO: &str = "Here are all the devices that are currently logged in with your Discord account. You can log out of each one individually or all other devices. If you see an entry you don't recognize, log out of that device and change your Discord account password immediately.";
-const APPS_INTRO: &str = "Enhance your Discord experience by authorizing and integrating third-party services";
-// More scopes than this read as a count, since a bot can hold dozens.
-const SCOPES_LISTED: usize = 3;
 
 impl Waffle {
     // The page opening is what asks Discord: the lists are never kept between visits.
     pub(super) fn load_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        if page == Page::Advanced {
+            self.load_crash_logs(cx);
+        }
+        // The first look at the devices is what a later login is new against.
+        if page == Page::Devices && !self.prefs.extras.known_sessions.contains_key(self.my_id()) {
+            self.sessions_changed(cx);
+        }
         let Some(client) = self.client.clone() else { return };
         match page {
             Page::Devices => self.fetch_list(client, "/auth/sessions", |a| &mut a.sessions, parse_auth_sessions, cx),
             Page::AuthorizedApps => self.fetch_list(client, "/oauth2/tokens", |a| &mut a.apps, parse_authorized_apps, cx),
+            Page::Connections => self.fetch_list(client, "/users/@me/connections", |a| &mut a.connections, super::connections::parse_linked, cx),
+            Page::Account => self.fetch_list(client, "/safety-hub/@me", |a| &mut a.standing, super::standing::parse_standing, cx),
+            Page::Notifications => self.fetch_list(client, "/users/@me/email-settings", |a| &mut a.emails, super::emails::parse_emails, cx),
+            Page::ContentSocial => self.fetch_list(client, "/users/@me/consent", |a| &mut a.consents, super::privacy::parse_consents, cx),
             // The entrance sound's choices are the soundboard's: servers' sounds come once asked for.
             Page::VoiceVideo => self.fetch_soundboard(cx),
             _ => {}
         }
+    }
+
+    // Discord says only that a list changed: the page showing it asks again.
+    pub(crate) fn account_list_changed(&mut self, list: AccountList, cx: &mut Context<Self>) {
+        if matches!(list, AccountList::Devices) {
+            self.sessions_changed(cx);
+        }
+        let page = match list {
+            AccountList::Devices => Page::Devices,
+            AccountList::Apps => Page::AuthorizedApps,
+            AccountList::Connections => {
+                let mine = format!("{}-", self.my_id());
+                self.profiles.changed(|key| key.starts_with(&mine));
+                self.recheck_linked_roles(cx);
+                Page::Connections
+            }
+        };
+        if self.settings.as_ref().is_some_and(|s| s.page == page) {
+            self.load_page(page, cx);
+        }
+    }
+
+    // What Discord would answer, for the scenes: an account with something on every list.
+    #[cfg(debug_assertions)]
+    pub(crate) fn demo_account_lists(&mut self) {
+        let Some(view) = &mut self.settings else { return };
+        let day = |days: i64| (Utc::now() + chrono::Duration::days(days)).to_rfc3339();
+        let link = |kind: &str, name: &str, revoked: bool| json!({ "type": kind, "id": name, "name": name, "revoked": revoked, "visibility": 1, "metadata_visibility": 0, "show_activity": true, "metadata": match kind {
+            "steam" => json!({ "created_at": day(-900), "game_count": 312 }),
+            "bluesky" => json!({}),
+            _ => json!({ "created_at": day(-900) }),
+        } });
+        let app = |id: u64, name: &str, scopes: serde_json::Value| json!({ "id": id.to_string(), "scopes": scopes, "disclosures": [1, 2], "application": { "id": id.to_string(), "name": name, "flags": 1u64 << 27, "bot": { "id": id.to_string(), "username": name, "bot": true }, "description": "Keeps the kettle on.", "terms_of_service_url": "https://example.com/terms", "privacy_policy_url": "https://example.com/privacy" } });
+        let standing = json!({ "account_standing": { "state": 200 }, "classifications": [{ "id": "1", "description": "Spam", "max_expiration_time": day(40) }, { "id": "2", "description": "Harassment", "max_expiration_time": day(-200) }] });
+        view.access = Access {
+            connections: Fetched::Ready(super::connections::parse_linked(&json!([link("spotify", "kiwi", false), link("steam", "a very long account name that has to be cut before the button", false), link("bluesky", "kiwi.bsky.social", false), link("github", "kiwi-dev", true)]))),
+            standing: Fetched::Ready(super::standing::parse_standing(&standing)),
+            emails: Fetched::Ready(super::emails::parse_emails(&json!({ "categories": { "communication": true, "social": true, "tips": false } }))),
+            consents: Fetched::Ready(super::privacy::parse_consents(&json!({ "usage_statistics": { "consented": true }, "personalization": { "consented": false } }))),
+            apps: Fetched::Ready(parse_authorized_apps(&json!([app(1_400_000_000_000_000_001, "Night Bot", json!(["identify", "email", "guilds", "bot"])), app(1_300_000_000_000_000_002, "Kettle", json!(["identify", "sdk.social_layer"]))]))),
+            ..Default::default()
+        };
+        view.open_apps.insert("1400000000000000001".to_owned());
     }
 
     fn fetch_list<T: 'static>(&mut self, client: crate::discord::Client, path: &'static str, slot: fn(&mut Access) -> &mut Fetched<Vec<T>>, parse: fn(&serde_json::Value) -> Vec<T>, cx: &mut Context<Self>) {
@@ -90,10 +147,14 @@ impl Waffle {
             for (i, session) in others.iter().enumerate() {
                 card = card.child(session_row(session, i > 0, now, cx).child(self.log_out_button(session, cx)));
             }
-            out = out.child(ui::settings_group("Other Devices", cx).child(card));
+            // Without knowing which one is this computer, none is "other" and logging out all would take it too.
+            if current.is_empty() {
+                return out.child(ui::settings_group("Devices", cx).child(card)).into_any_element();
+            }
+            out = out.child(ui::settings_group(format!("Other Devices \u{b7} {}", others.len()), cx).child(card));
             out = out.child(self.log_out_all(&others, cx));
         }
-        out.into_any_element()
+        out.child(ui::settings_caption("Some older devices may not be shown here. To log them out, please change your password.", cx)).into_any_element()
     }
 
     fn log_out_button(&self, session: &AuthSession, cx: &mut Context<Self>) -> ui::Button {
@@ -104,7 +165,10 @@ impl Waffle {
     // The same call as one device's, with every other hash in it.
     fn log_out_all(&self, others: &[&AuthSession], cx: &mut Context<Self>) -> gpui_kit::Div {
         let hashes: Vec<String> = others.iter().map(|s| s.id_hash.clone()).collect();
-        let button = ui::Button::new("log-out-all").variant(ui::ButtonVariant::Destructive).size(ui::ButtonSize::Sm).child("Log Out All Known Devices").on_click(cx.listener(move |this, _, _, cx| this.log_out_sessions(hashes.clone(), cx)));
+        let button = ui::Button::new("log-out-all").variant(ui::ButtonVariant::Destructive).size(ui::ButtonSize::Sm).child("Log Out All Known Devices").on_click(cx.listener(move |this, _, _, cx| {
+            let hashes = hashes.clone();
+            this.confirm("Log out of all known devices", "You'll have to log back in on all logged out devices.", "Log Out", move |this, _, cx| this.log_out_sessions(hashes.clone(), cx), cx);
+        }));
         ui::Card::new(cx).child(ui::Item::setting("log-out-all-row", false, cx).child(ui::settings_text("Log out of all known devices", Some("You'll have to log back in on all logged out devices."), cx)).child(button))
     }
 
@@ -122,61 +186,13 @@ impl Waffle {
             cx,
         );
     }
-
-    pub(super) fn authorized_apps_page(&self, cx: &mut Context<Self>) -> Vec<Section> {
-        let Some(view) = &self.settings else { return Vec::new() };
-        let is_empty = matches!(&view.access.apps, Fetched::Ready(apps) if apps.is_empty());
-        let body = match &view.access.apps {
-            Fetched::Loading => loading("apps", cx),
-            Fetched::Failed(error) => failed("apps", "your authorized apps", error, Page::AuthorizedApps, cx),
-            Fetched::Ready(_) if is_empty => ui::Empty::new("authorized-apps-empty", crate::illustration::Illustration::InboxEmpty, "No Authorized Apps", APPS_INTRO, cx).into_any_element(),
-            Fetched::Ready(apps) => self.apps_list(apps, cx),
-        };
-        vec![Section::keyed("Authorized Apps", ui::col().gap_4().children((!is_empty).then(|| ui::settings_caption(APPS_INTRO, cx))).child(body))]
-    }
-
-    fn apps_list(&self, apps: &[AuthorizedApp], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let mut newest: Vec<&AuthorizedApp> = apps.iter().collect();
-        // lint-allow(render-work): a person's authorized apps, a few dozen at most
-        newest.sort_by_key(|a| std::cmp::Reverse(a.token_id.parse::<u64>().unwrap_or(0)));
-        let mut card = ui::Card::new(cx);
-        for (i, app) in newest.into_iter().enumerate() {
-            let (token, name) = (app.token_id.clone(), app.name.clone());
-            let deauthorize = ui::Button::new(SharedString::from(format!("deauthorize-{token}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Deauthorize").on_click(cx.listener(move |this, _, _, cx| this.ask_deauthorize(token.clone(), name.clone(), cx)));
-            let icon = app.icon.as_deref().map(|hash| crate::discord::app_icon_url(&app.app_id, hash));
-            let row = ui::Item::setting(SharedString::from(format!("app-{}", app.token_id)), i > 0, cx)
-                .child(div().flex_none().child(ui::app_tile(icon.as_deref(), &app.name, &app.app_id, ui::AVATAR_LG, cx)))
-                .child(ui::settings_text(app.name.clone(), Some(app_detail(app)), cx))
-                .child(deauthorize);
-            card = card.child(row);
-        }
-        card.into_any_element()
-    }
-
-    fn ask_deauthorize(&mut self, token_id: String, name: String, cx: &mut Context<Self>) {
-        let body = format!("This action will remove the link between your Discord account and {name}");
-        self.confirm("Deauthorize Application", body, "Deauthorize", move |this, _, cx| {
-            let gone = token_id.clone();
-            this.rest(
-                Method::DELETE,
-                format!("/oauth2/tokens/{token_id}"),
-                None,
-                move |this, _| {
-                    if let Some(Fetched::Ready(list)) = this.settings.as_mut().map(|v| &mut v.access.apps) {
-                        list.retain(|a| a.token_id != gone);
-                    }
-                },
-                cx,
-            );
-        }, cx);
-    }
 }
 
-fn loading(id: &'static str, _cx: &mut Context<Waffle>) -> gpui_kit::AnyElement {
+pub(super) fn loading(id: &'static str, _cx: &mut Context<Waffle>) -> gpui_kit::AnyElement {
     ui::Skeleton::rows(id, 3, true).into_any_element()
 }
 
-fn failed(id: &'static str, what: &str, error: &str, page: Page, cx: &mut Context<Waffle>) -> gpui_kit::AnyElement {
+pub(super) fn failed(id: &'static str, what: &str, error: &str, page: Page, cx: &mut Context<Waffle>) -> gpui_kit::AnyElement {
     let retry = ui::Button::new(SharedString::from(format!("{id}-retry"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Try again").on_click(cx.listener(move |this, _, _, cx| this.load_page(page, cx)));
     ui::Card::new(cx).child(ui::Item::setting(SharedString::from(format!("{id}-failed")), false, cx).child(ui::settings_text(format!("Couldn't load {what}"), Some(error.to_owned()), cx)).child(retry)).into_any_element()
 }
@@ -195,59 +211,6 @@ fn session_row(session: &AuthSession, line: bool, now: DateTime<Utc>, cx: &mut C
     ui::Item::setting(SharedString::from(format!("session-{}", session.id_hash)), line, cx).child(lead).child(ui::settings_text(title, (!detail.is_empty()).then(|| detail.join(" · ")), cx))
 }
 
-fn app_detail(app: &AuthorizedApp) -> String {
-    let labels: Vec<&str> = app.scopes.iter().map(|s| scope_label(s)).collect();
-    let permissions = match labels.len() {
-        0 => None,
-        n if n > SCOPES_LISTED => Some(format!("{n} permissions enabled")),
-        _ => Some(labels.join(" · ")),
-    };
-    let date = app.authorized_at().map(|at| format!("Authorized on {}", at.format("%b %-d, %Y")));
-    permissions.into_iter().chain(date).collect::<Vec<_>>().join(" · ")
-}
-
-// Discord's wording for the OAuth scopes apps ask for; one it hasn't a line for shows as its own name.
-fn scope_label(scope: &str) -> &str {
-    match scope {
-        "identify" => "Access your username, avatar, and banner",
-        "identify.premium" => "Access your Nitro status",
-        "openid" => "Access your profile information",
-        "email" => "Access your email address",
-        "bot" => "Add a bot to a server",
-        "connections" => "Access your third-party connections",
-        "messages.read" => "Read all messages",
-        "guilds" => "Know what servers you're in",
-        "guilds.join" => "Join servers for you",
-        "guilds.members.read" => "Read your member info (nickname, avatar, roles, etc...) for servers you belong to",
-        "guilds.channels.read" => "Read the channel list for servers you belong to and some channel info (name, type, sort order, etc...)",
-        "gdm.join" => "Join group DMs for you",
-        "rpc" => "Interface with your Discord client",
-        "rpc.notifications.read" => "Listen to notifications over your Discord client",
-        "rpc.voice.read" => "Read your voice settings and listen for voice events",
-        "rpc.voice.write" => "Alter your voice settings and use soundboard",
-        "rpc.video.read" => "Read your video state",
-        "rpc.video.write" => "Alter your video settings and start video",
-        "rpc.screenshare.read" => "Read your screenshare state",
-        "rpc.screenshare.write" => "Alter your screenshare settings and start screenshare",
-        "rpc.activities.write" => "Set your current activity",
-        "applications.commands" => "Create commands",
-        "applications.commands.update" => "Update commands",
-        "applications.builds.upload" => "Upload and manage builds",
-        "applications.builds.read" => "Read build information",
-        "applications.entitlements" => "Manage entitlements",
-        "activities.read" => "Access your Active Now activities",
-        "activities.write" => "Update your current activity",
-        "activities.invites.write" => "Send activity invites",
-        "relationships.read" => "See your friends, pending friend requests, and blocked users",
-        "voice" => "Connect to voice on your behalf and see others who are in any voice channel or call",
-        "dm_channels.read" => "See information about the DMs and GDMs you are in",
-        "role_connections.write" => "Update your connection and metadata for this application",
-        "presences.read" => "See who is online",
-        "presences.write" => "Set your online status and current activity",
-        other => other,
-    }
-}
-
 // Moment's "from now", which Discord shows: under an hour is its own line, then hours, days, months, years.
 fn last_active(now: DateTime<Utc>, at: DateTime<Utc>) -> String {
     let hours = (now - at).num_hours().max(0);
@@ -256,8 +219,8 @@ fn last_active(now: DateTime<Utc>, at: DateTime<Utc>) -> String {
         0 => "less than an hour ago".to_owned(),
         1..22 => if hours == 1 { "an hour ago".to_owned() } else { format!("{hours} hours ago") },
         22..624 => ago(((hours + 12) / 24).max(1), "day"),
-        624..8000 => ago(hours / 730, "month"),
-        _ => ago(hours / 8766, "year"),
+        624..8000 => ago((hours / 730).max(1), "month"),
+        _ => ago((hours / 8766).max(1), "year"),
     }
 }
 
@@ -281,14 +244,7 @@ mod tests {
         assert_eq!(said(30), "a day ago");
         assert_eq!(said(72), "3 days ago");
         assert_eq!(said(24 * 40), "a month ago");
+        assert_eq!((said(700), said(8100)), ("a month ago".to_owned(), "a year ago".to_owned()));
         assert_eq!(said(24 * 800), "2 years ago");
-    }
-
-    #[test]
-    fn many_permissions_read_as_a_count() {
-        let app = |scopes: &[&str]| AuthorizedApp { token_id: "1".into(), app_id: "2".into(), name: "A".into(), icon: None, description: None, terms_url: None, privacy_url: None, scopes: scopes.iter().map(|s| s.to_string()).collect() };
-        assert!(app_detail(&app(&["identify", "email"])).starts_with("Access your username, avatar, and banner · Access your email address"));
-        assert!(app_detail(&app(&["identify", "email", "guilds", "bot"])).starts_with("4 permissions enabled"));
-        assert!(app_detail(&app(&["made.up"])).starts_with("made.up"));
     }
 }

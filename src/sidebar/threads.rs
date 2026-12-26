@@ -19,7 +19,9 @@ impl Waffle {
             .enumerate()
             .map(|(i, thread)| {
                 let selected = open.as_ref() == Some(&thread.id);
-                let unread = self.unread(&thread.id);
+                let muted = thread.thread.as_ref().is_some_and(|m| m.is_muted());
+                let unread = self.unread(&thread.id) && !muted;
+                let tally = self.mentions(&thread.id);
                 let target = thread.clone();
                 let (menu_thread, guild_id) = (thread.clone(), guild.id.clone());
                 // The first branch starts just below its parent, never touching the parent's fill.
@@ -27,7 +29,7 @@ impl Waffle {
                 // lint-allow(custom-mark): ui::Separator draws straight rules; this is an elbow that joins the thread to its channel.
                 let branch = div().absolute().left_4().top(px(-gap)).w_3().h(px(THREAD_HEIGHT / 2. + gap)).border_l(px(THICK_LINE)).border_b(px(THICK_LINE)).rounded_bl_lg().border_color(line);
                 let trunk = (i + 1 < count).then(|| div().absolute().left_4().top(px(THREAD_HEIGHT / 2. - 8.)).bottom_0().w(px(THICK_LINE)).bg(line));
-                let state = RowState { selected, unread, muted: false, strong: false };
+                let state = RowState { selected, unread, muted, strong: false };
                 let row = channel_row(SharedString::from(format!("thread-{}", thread.id)), format!("thread-{}", thread.id).into(), state, cx)
                     .h(px(THREAD_HEIGHT))
                     .pl(px(THREAD_INDENT))
@@ -35,9 +37,10 @@ impl Waffle {
                     .children(trunk)
                     .child(ui::truncating(format!("thread-name-{}", thread.id), thread.name.clone()).flex_1())
                     .children((thread.raw_type == 12).then(|| Icon::new(Glyph::HashtagLock).size(ui::ICON_SM).flex_none().text_color(palette::faint(cx))))
-                    .on_click(cx.listener(move |this, _, window, cx| this.open_channel(target.clone(), window, cx)))
+                    .children(tally.badge())
+                    .on_click(cx.listener(move |this, _, window, cx| this.follow_thread_full(target.clone(), window, cx)))
                     .on_mouse_down(gpui_kit::MouseButton::Right, cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| this.open_thread_menu(menu_thread.clone(), guild_id.clone(), e.position, cx)));
-                ChannelRow { keep: selected || unread, element: ui::icon_area(SharedString::from(format!("thread-icons-{}", thread.id)), row).into_any_element() }
+                ChannelRow { keep: selected || unread || tally.total() > 0, element: ui::icon_area(SharedString::from(format!("thread-icons-{}", thread.id)), row).into_any_element() }
             })
             .collect()
     }
@@ -50,15 +53,20 @@ impl Waffle {
         }
     }
 
-    // The threads you've joined, and the one you have open.
-    fn listed_threads<'a>(&self, channel: &Channel, guild: &'a Guild) -> Vec<&'a Channel> {
+    // The threads you've joined that are still active, last joined first, under the one you have open when you haven't
+    // joined that. A muted channel lists only what still wants you, unless you're in it.
+    pub(crate) fn listed_threads<'a>(&self, channel: &Channel, guild: &'a Guild) -> Vec<&'a Channel> {
         let open = self.channel.as_ref().map(|c| c.id.as_str());
-        guild
-            .threads
-            .iter()
-            .filter(|t| t.parent_id.as_ref() == Some(&channel.id))
-            .filter(|t| open == Some(t.id.as_str()) || t.thread.as_ref().is_some_and(|m| m.joined && !m.archived))
-            .collect()
+        let under = || guild.threads.iter().filter(|t| t.parent_id.as_ref() == Some(&channel.id));
+        let shown = under().find(|t| open == Some(t.id.as_str()));
+        let quiet = shown.is_none() && open != Some(channel.id.as_str()) && self.row_muted(channel, guild);
+        let wanted = |t: &&Channel| !quiet || self.mention_count(&t.id) > 0 || t.thread.as_ref().is_some_and(|m| !m.is_muted());
+        let mut threads: Vec<&Channel> = under().filter(|t| self.thread_listed(t)).filter(wanted).collect();
+        threads.sort_by_key(|t| std::cmp::Reverse(t.thread.as_ref().and_then(|m| m.joined_at)));
+        if let Some(shown) = shown.filter(|s| !threads.iter().any(|t| t.id == s.id)) {
+            threads.insert(0, shown);
+        }
+        threads
     }
 
     // The chevron beside a channel with threads listed under it: down while they show, right once folded.

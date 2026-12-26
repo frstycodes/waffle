@@ -5,7 +5,7 @@ pub(super) async fn run(shared: Arc<Shared>, leave: oneshot::Receiver<()>) {
         Some((session_id, dispatches)) => (dispatches, Some(session_id)),
         None => {
             let dispatches = shared.gateway.dispatches.subscribe();
-            shared.send_voice_state(true);
+            shared.send_voice_state();
             (dispatches, None)
         }
     };
@@ -17,14 +17,13 @@ pub(super) async fn run(shared: Arc<Shared>, leave: oneshot::Receiver<()>) {
     // A superseded session's call already lives on in the next one: a leave or a Disconnected
     // from it would end that call.
     if shared.superseded.load(Ordering::Acquire) {
+        shared.end(false);
         return shared.gateway.hand_over(dispatches);
     }
     // 4006 is how the voice server drops us when another client of ours joins; its voice state can
     // reach us after the close, so a 4006 doesn't send the leave either.
     let elsewhere = shared.taken_elsewhere.load(Ordering::Acquire);
-    if !elsewhere && !reason.ends_with("(4006)") {
-        shared.send_voice_state(false);
-    }
+    shared.end(!elsewhere && !reason.ends_with("(4006)"));
     let reason = if elsewhere { ANOTHER_LOCATION.to_owned() } else { reason };
     shared.emit(VoiceEvent::Stage(Stage::Disconnected));
     shared.emit(VoiceEvent::Disconnected(reason));
@@ -52,7 +51,7 @@ pub(super) async fn join_voice(shared: &Arc<Shared>, dispatches: &mut broadcast:
         };
         // A fresh main-gateway session: our voice state went with the old one, so it goes out again.
         if shared.session_id.lock().is_ok_and(|id| id.is_none()) {
-            shared.send_voice_state(true);
+            shared.send_voice_state();
             target = await_target(shared, dispatches, None).await?;
             continue;
         }
@@ -126,6 +125,11 @@ pub(super) fn voice_dispatch(shared: &Shared, kind: &str, d: &Value) -> Option<S
         return None;
     }
     let user_id = d["user_id"].as_str()?;
+    // Every server's voice states come through here, and someone can be in voice in another one with a second
+    // client: that says nothing about our call. A DM call's have no guild, as ours then hasn't.
+    if user_id != shared.user_id && d["guild_id"].as_str() != shared.guild_id.as_deref() {
+        return None;
+    }
     let in_channel = d["channel_id"].as_str() == Some(&shared.channel_id);
     if user_id == shared.user_id && taken_elsewhere(shared.session_id.lock().ok().and_then(|id| id.clone()).as_deref(), shared.guild_id.as_deref(), d) {
         shared.taken_elsewhere.store(true, Ordering::Release);
@@ -229,7 +233,7 @@ pub(super) async fn await_voice_server(shared: &Shared, dispatches: &mut broadca
             // Our voice state went with the old session: send it again from this one.
             "READY" => {
                 (session_id, server) = (None, None);
-                shared.send_voice_state(true);
+                shared.send_voice_state();
             }
             "VOICE_STATE_UPDATE" if ours && for_us && d["channel_id"].is_null() && session_id.is_some() && d["session_id"].as_str() == session_id.as_deref() => {
                 return Err("Removed from the voice channel".into());
@@ -307,7 +311,8 @@ pub(super) async fn connect_stream(
         .await
         .map_err(|_| "Stream server did not respond".to_owned())??;
     if role.broadcasts() {
-        shared.gateway.send(22, json!({ "stream_key": key, "paused": false }));
+        shared.stream_paused.store(false, Ordering::Relaxed);
+        shared.send_stream_paused(false);
     }
     shared.emit(VoiceEvent::StreamCreated { user_id: streamer.to_owned() });
     let mut target = Target { server_id: rtc.server_id, dave_channel: rtc.channel_id, session_id, server, role, streamer: streamer.to_owned() };
@@ -381,7 +386,7 @@ pub(super) async fn await_stream_server(key: &str, dispatches: &mut broadcast::R
                 }
             }
             "STREAM_SERVER_UPDATE" => server = parse_server(&d).or(server),
-            "STREAM_DELETE" => return Err(d["reason"].as_str().unwrap_or("Stream unavailable").to_owned()),
+            "STREAM_DELETE" => return Err(delete_reason(&d)),
             _ => {}
         }
         if let (Some(rtc), Some(server)) = (&rtc, &server) {
@@ -418,6 +423,17 @@ impl From<String> for Ended {
     }
 }
 
+// A source that can't be captured ends the stream: another connection wouldn't find it either, and we'd be live
+// with nothing to show meanwhile.
+impl From<media::StartError> for Ended {
+    fn from(error: media::StartError) -> Self {
+        match error {
+            media::StartError::Capture(error) => Ended::Dispatch(error),
+            media::StartError::Media(error) => Ended::Lost(error),
+        }
+    }
+}
+
 impl From<&str> for Ended {
     fn from(lost: &str) -> Self {
         Ended::Lost(lost.to_owned())
@@ -447,6 +463,9 @@ async fn connection(
     backoff: &mut Backoff,
 ) -> Result<std::convert::Infallible, Ended> {
     let is_voice = target.role == Role::Voice;
+    if is_voice {
+        shared.start_connection();
+    }
     let stage = |stage| {
         if is_voice {
             shared.emit(VoiceEvent::Stage(stage));
@@ -461,6 +480,9 @@ async fn connection(
     let my_id: u64 = shared.user_id.parse().map_err(|_| "Invalid user id".to_owned())?;
     let channel: u64 = target.dave_channel.parse().map_err(|_| "Invalid channel id".to_owned())?;
     let mut dave = dave::Dave::new(my_id, channel, out.clone())?;
+    if target.role != Role::Broadcast {
+        shared.remember_codes(&target, dave.session());
+    }
     let mut media: Option<media::Media> = None;
     let users = media::Users::default();
     let counters = Arc::new(media::Counters::default());
@@ -703,6 +725,7 @@ async fn connection(
                         video_loss: Default::default(),
                         audio_sent: Default::default(),
                         rtt: Default::default(),
+                        video_out: Default::default(),
                         connection: media::connection_id(),
                     },
                     users.clone(),
@@ -824,9 +847,9 @@ pub(super) enum VideoKind {
 // Op 12 tells the SFU and viewers which SSRC carries our video and its limits. Shape follows
 // what official clients send — Not verified.
 pub(super) fn announce_video(ssrcs: &Ssrcs, kind: VideoKind, active: bool) -> Value {
-    let (kind, (width, height), fps) = match kind {
-        VideoKind::Camera => ("video", media::CAMERA_SIZE, media::CAMERA_FPS),
-        VideoKind::Screen(options) => ("screen", media::go_live_size(options.resolution), options.fps),
+    let (kind, (width, height), fps, bitrate) = match kind {
+        VideoKind::Camera => ("video", media::CAMERA_SIZE, media::CAMERA_FPS, media::video_bitrate(media::CAMERA_SIZE.0, media::CAMERA_SIZE.1, media::CAMERA_FPS)),
+        VideoKind::Screen(options) => ("screen", media::go_live_size(options.resolution), options.fps, options.bitrate()),
     };
     json!({ "op": 12, "d": {
         "audio_ssrc": ssrcs.audio,
@@ -834,7 +857,7 @@ pub(super) fn announce_video(ssrcs: &Ssrcs, kind: VideoKind, active: bool) -> Va
         "rtx_ssrc": if active { ssrcs.rtx } else { 0 },
         "streams": [{
             "type": kind, "rid": "100", "ssrc": ssrcs.video, "rtx_ssrc": ssrcs.rtx, "active": active, "quality": 100,
-            "max_bitrate": media::video_bitrate(width, height, fps), "max_framerate": fps,
+            "max_bitrate": bitrate, "max_framerate": fps,
             "max_resolution": { "type": "fixed", "width": width, "height": height },
         }],
     }})

@@ -39,7 +39,7 @@ fn website_ready() -> Ready {
     general.topic = Some("Plans, dinners and whoever is up late".into());
     let unread = |id: &str, name: &str| Channel { last_message_id: Some("900".into()), ..channel(id, name, ChannelKind::Text, Some("text")) };
     let in_kitchen = |user: User| VoiceState { guild_id: Some(NIGHT.into()), channel_id: Some("kitchen".into()), user_id: user.id.clone(), user: Some(user), ..Default::default() };
-    let everyone = Role { id: NIGHT.into(), name: "@everyone".into(), color: 0, position: 0, permissions: 0, managed: false, icon: None };
+    let everyone = Role { id: NIGHT.into(), name: "@everyone".into(), color: 0, position: 0, permissions: 0, ..Default::default() };
     let guild = |id: &str, name: &str, icon: &str, channels: Vec<Channel>| Guild {
         id: id.into(),
         name: name.into(),
@@ -80,7 +80,7 @@ fn website_ready() -> Ready {
             guild("5", "Film Dev", "camera", vec![channel("film", "general", ChannelKind::Text, None)]),
         ],
         read_states,
-        relationships: [mira, tam, ode].map(|user| Relationship { user, kind: Relation::Friend, since: None }).into(),
+        relationships: [mira, tam, ode].map(|user| Relationship { user, kind: Relation::Friend, ..Default::default() }).into(),
         ..ready(you)
     }
 }
@@ -95,7 +95,7 @@ fn website_messages() -> Vec<Message> {
     };
     let mut lake = said(201, &mira, (21, 15), "Found the lake we were talking about. Forty minutes by train, and you can swim from the far side. Saturday?");
     lake.media = vec![Media { url: drawn("lake"), width: 840., height: 420., kind: MediaKind::Image, ..Default::default() }];
-    lake.reactions = vec![Reaction { emoji: Emoji::unicode("🏊"), count: 4, me: true }, Reaction { emoji: Emoji::unicode("🌅"), count: 2, me: false }];
+    lake.reactions = vec![Reaction { emoji: Emoji::unicode("🏊"), count: 4, me: true, burst_count: 0 }, Reaction { emoji: Emoji::unicode("🌅"), count: 2, me: false, burst_count: 0 }];
     vec![
         lake,
         said(218, &jun, (22, 31), "Saturday works. I can bring the big blanket"),

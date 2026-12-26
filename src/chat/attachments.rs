@@ -10,6 +10,8 @@ const REACTION_PAD: f32 = 6.;
 const REACTION_HEIGHT: f32 = 26.;
 const REACTION_ADD_PAD: f32 = 6.;
 const COPY_BUTTON: f32 = 28.;
+// Between the hover bar and the menu its More button drops beside it.
+const MENU_GAP: f32 = 8.;
 const ACTIONS_LIFT: f32 = 18.;
 
 // Audio plays in place; text files read in place (the fetch starts here, when the row first renders);
@@ -26,7 +28,7 @@ pub(super) fn files(message: &Message, ctx: &Rc<RowContext>, cx: &mut App) -> Ve
             let text_files = ctx.text_files.borrow();
             let state = text_files.files.get(&file.url);
             if !readable || matches!(state, Some(crate::text_file::TextFile::Unreadable)) {
-                return file_card(message, file, cx);
+                return file_card(message, file, Some(ctx), cx);
             }
             if state.is_none() {
                 let (this, url) = (ctx.this.clone(), file.url.clone());
@@ -35,7 +37,7 @@ pub(super) fn files(message: &Message, ctx: &Rc<RowContext>, cx: &mut App) -> Ve
                 });
             }
             let copied = ctx.copied.as_deref() == Some(file.url.as_str());
-            crate::text_file::inline(format!("text-{}-{}", message.id, file.name), file, state, text_files.view(file), copied, ctx.this.clone(), cx).into_any_element()
+            crate::text_file::inline(format!("text-{}-{}", message.id, file.url), file, state, text_files.view(file), copied, ctx.this.clone(), cx).into_any_element()
         })
         .collect()
 }
@@ -104,7 +106,7 @@ pub(super) fn file_picture(picture: Option<std::sync::Arc<gpui_kit::RenderImage>
     .into_any_element()
 }
 
-pub(crate) fn file_card(message: &Message, file: &crate::discord::File, cx: &App) -> AnyElement {
+pub(crate) fn file_card(message: &Message, file: &crate::discord::File, ctx: Option<&RowContext>, cx: &App) -> AnyElement {
     let (strong, faint, muted) = (palette::strong(cx), palette::faint(cx), palette::muted(cx));
     let (open, download) = (file.url.clone(), file.url.clone());
     let card = ui::row()
@@ -116,6 +118,7 @@ pub(crate) fn file_card(message: &Message, file: &crate::discord::File, cx: &App
         .bg(palette::surface(Level::Sidebar, cx))
         .border_1()
         .border_color(palette::line(cx))
+        .on_mouse_down(gpui_kit::MouseButton::Right, crate::message_menu::point_at_file(file.clone()))
         .when(message.state != SendState::Sent, |d| d.opacity(0.6))
         .child(ui::row().items_stretch().w_10().flex_none().justify_center().text_color(muted).child(Icon::new(Glyph::File).size_9()))
         .child(
@@ -123,7 +126,7 @@ pub(crate) fn file_card(message: &Message, file: &crate::discord::File, cx: &App
                 .flex_1()
                 .child(
                     ui::line(file.name.clone())
-                        .id(SharedString::from(format!("file-{}-{}", message.id, file.name)))
+                        .id(SharedString::from(format!("file-{}-{}", message.id, file.url)))
                         .cursor_pointer()
                         .text_size(ui::TEXT_SM)
                         .font_weight(FontWeight::MEDIUM)
@@ -134,7 +137,8 @@ pub(crate) fn file_card(message: &Message, file: &crate::discord::File, cx: &App
                 // A Components V2 file that matches no attachment comes without a size.
                 .child(ui::row().gap_1p5().text_size(ui::TEXT_XS).text_color(faint).when(file.size > 0, |d| d.child(format_size(file.size))).when(file.spoiler, |d| d.child(ui::Badge::new("Spoiler").variant(ui::BadgeVariant::Accent)))),
         )
-        .child(ui::Button::new(SharedString::from(format!("download-{}-{}", message.id, file.name))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Download).tooltip_text("Download").on_click(move |_, _, cx| { cx.stop_propagation(); cx.open_url(&download) }));
+        .children(ctx.and_then(|ctx| super::media::remove_button(message, &file.id, ctx, cx)))
+        .child(ui::Button::new(SharedString::from(format!("download-{}-{}", message.id, file.url))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Download).tooltip_text("Download").on_click(move |_, _, cx| { cx.stop_propagation(); cx.open_url(&download) }));
     div().pt(px(ACCESSORY_GAP)).child(card).into_any_element()
 }
 
@@ -151,7 +155,7 @@ pub(super) fn copy_button(code: String, copied: bool, this: WeakEntity<Waffle>, 
 }
 
 // One click adds or removes yours; yours carry the accent, the rest stay neutral. Add stays last.
-pub(super) fn reactions(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> Option<AnyElement> {
+pub(crate) fn reactions(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> Option<AnyElement> {
     if message.reactions.is_empty() {
         return None;
     }
@@ -159,10 +163,10 @@ pub(super) fn reactions(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> Op
         let (this, msg, emoji) = (ctx.this.clone(), message.clone(), r.emoji.clone());
         let (hover_this, hover_msg, hover_emoji) = (ctx.this.clone(), message.clone(), r.emoji.clone());
         let card = crate::reactions::ReactorsCard::new(ctx.this.clone(), message, r);
-        reaction_pill(SharedString::from(format!("react-{}-{}", message.id, r.emoji.name)), r.me, cx)
+        reaction_pill(SharedString::from(format!("react-{}-{}", message.id, r.emoji.id.as_deref().unwrap_or(&r.emoji.name))), r.me, cx)
             .px(px(REACTION_PAD))
             .child(emoji_face(&shown_emoji(&r.emoji, ctx.media.emoji), 20., 18.))
-            .child(ui::RollingNumber::new(SharedString::from(format!("react-count-{}-{}", message.id, r.emoji.name)), i64::from(r.count)))
+            .child(ui::RollingNumber::new(SharedString::from(format!("react-count-{}-{}", message.id, r.emoji.id.as_deref().unwrap_or(&r.emoji.name))), i64::from(r.count)))
             .on_hover(move |hovered, _, cx| {
                 if *hovered {
                     hover_this.update(cx, |this, cx| this.load_reactors(&hover_msg.channel_id, &hover_msg.id, &hover_emoji, cx)).ok();
@@ -175,14 +179,14 @@ pub(super) fn reactions(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> Op
             })
     });
     let (this, msg) = (ctx.this.clone(), message.clone());
-    let add = reaction_pill(SharedString::from(format!("react-add-{}", message.id)), false, cx)
+    let add = ctx.facts.react.then(|| reaction_pill(SharedString::from(format!("react-add-{}", message.id)), false, cx)
         .px(px(REACTION_ADD_PAD))
         .child(Icon::new(Glyph::EmojiAdd).size(ui::ICON_LG))
         .tooltip(ui::Tooltip::text("Add Reaction"))
         .on_click(move |_, window, cx| { cx.stop_propagation();
             this.update(cx, |this, cx| this.open_emoji_picker(EmojiTarget::Reaction(Box::new(msg.clone())), window, cx)).ok();
-        });
-    Some(div().pt(px(REACTIONS_GAP)).child(ui::row().items_stretch().flex_wrap().gap(px(ACCESSORY_GAP)).children(pills).child(add)).into_any_element())
+        }));
+    Some(div().pt(px(REACTIONS_GAP)).child(ui::row().items_stretch().flex_wrap().gap(px(ACCESSORY_GAP)).children(pills).children(add)).into_any_element())
 }
 
 // A custom emoji's picture, or a unicode one drawn as text.
@@ -217,6 +221,8 @@ pub(super) fn actions(message: &Message, mine: bool, ctx: &Rc<RowContext>, cx: &
     let sep = || ui::Separator::new().orientation(ui::Orientation::Vertical).bg(line);
     let sent = message.state == SendState::Sent;
     let facts = crate::message_menu::Facts { mine, saved: ctx.saved_ids.contains(&message.id), ..ctx.facts };
+    let bounds = Rc::new(std::cell::Cell::new(None::<gpui_kit::Bounds<Pixels>>));
+    let measured = bounds.clone();
     // lint-allow(custom-mark, custom-surface): ui::toolbar occludes the wheel too, and this bar must let the feed scroll under it; it also rides above its row's edge
     let mut bar = ui::row()
         .id(SharedString::from(format!("actions-{}", message.id)))
@@ -232,13 +238,15 @@ pub(super) fn actions(message: &Message, mine: bool, ctx: &Rc<RowContext>, cx: &
         .gap_0p5()
         .squircle(RADIUS_MD)
         .bg(palette::surface(Level::Overlay, cx))
-        .shadow(ui::shadow_pop(cx));
+        .shadow(ui::shadow_pop(cx))
+        .child(gpui_kit::canvas(move |b, _, _| measured.set(Some(b)), |_, _, _, _| {}).absolute().size_full());
     // One button per action, doing what its menu row does; held Shift skips the confirms, as Discord's.
     let action = |action: A, cx: &App| {
         let (glyph, tip) = match action {
             A::Edit => (Glyph::Pen, "Edit"),
             A::Reply => (Glyph::Reply, "Reply"),
             A::Forward => (Glyph::Forward, "Forward"),
+            A::Thread if message.thread.is_some() => (Glyph::Thread, "View Thread"),
             A::Thread => (Glyph::ThreadNew, "Create Thread"),
             A::React => (Glyph::Emoji, "Add Reaction"),
             A::CopyText => (Glyph::Copy, "Copy Text"),
@@ -247,6 +255,7 @@ pub(super) fn actions(message: &Message, mine: bool, ctx: &Rc<RowContext>, cx: &
             A::MarkUnread => (Glyph::Envelope, "Mark Unread"),
             A::Save if facts.saved => (Glyph::Bookmark, "Remove Bookmark"),
             A::Save => (Glyph::Bookmark, "Bookmark Message"),
+            A::Speak => (Glyph::VolumeHigh, "Speak Message"),
             A::Delete => (Glyph::Trash, "Delete"),
             A::CopyId => (Glyph::Id, "Copy Message ID"),
         };
@@ -278,14 +287,21 @@ pub(super) fn actions(message: &Message, mine: bool, ctx: &Rc<RowContext>, cx: &
         let (this, msg) = (ctx.this.clone(), message.clone());
         let link = ui::Button::new(SharedString::from(format!("link-{}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).quiet().icon(Glyph::Link).tooltip_text("Copy Message Link").on_click(move |_, _, cx| {
             cx.stop_propagation();
-            this.update(cx, |this, cx| this.copy_text(this.message_link(&msg), cx)).ok();
+            this.update(cx, |this, cx| this.copy_link(this.message_link(&msg), cx)).ok();
         });
         bar = bar
             .children(offer(A::CopyId).map(|a| action(a, cx)))
             .child(link)
+            .children((facts.configure && message.kind == crate::message_menu::JOIN).then(|| {
+                let (this, channel_id) = (ctx.this.clone(), message.channel_id.clone());
+                ui::Button::new(SharedString::from(format!("configure-{}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).quiet().icon(Glyph::Settings).tooltip_text("Configure").on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    this.update(cx, |this, cx| this.configure_greeting(&channel_id, window, cx)).ok();
+                })
+            }))
             .children([A::MarkUnread, A::Save, A::Pin, A::Thread, A::Reply, A::React, A::Edit, A::Forward, A::Delete].into_iter().filter_map(offer).map(|a| action(a, cx)));
     } else {
-        for quick in ctx.quick_reactions.iter().cloned() {
+        for quick in ctx.quick_reactions.iter().filter(|_| offer(A::React).is_some()).cloned() {
             let (this, msg, emoji) = (ctx.this.clone(), message.clone(), quick.clone());
             let face = emoji_face(&quick, 20., 18.);
             let name = crate::message_menu::shortcode(&quick);
@@ -307,18 +323,25 @@ pub(super) fn actions(message: &Message, mine: bool, ctx: &Rc<RowContext>, cx: &
                     }),
             );
         }
-        // Discord's order: Reply on others' messages, Edit on yours, and Create Thread only where Forward isn't offered.
+        // Discord's order: Reply on others' messages, Edit on yours, and Create Thread only where Forward isn't offered. A
+        // thread already made always has its button.
         let forward = offer(A::Forward);
         let reply = offer(A::Reply).filter(|_| !mine);
-        let thread = offer(A::Thread).filter(|_| forward.is_none());
+        let thread = offer(A::Thread).filter(|_| forward.is_none() || message.thread.is_some());
         bar = bar.child(sep()).children([offer(A::React), reply, offer(A::Edit), forward, thread].into_iter().flatten().map(|a| action(a, cx)));
         bar = bar.children(crate::announcements::publish_button(message, mine, &ctx.announce, ctx.this.clone(), cx));
     }
     if !ctx.shift && sent {
         let (this, msg) = (ctx.this.clone(), message.clone());
         bar = bar.child(ui::Button::new(SharedString::from(format!("more-{}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).quiet().icon(Glyph::MoreVertical).tooltip_text("More").on_click(move |event, _, cx| { cx.stop_propagation();
-            let at = event.position();
-            this.update(cx, |this, cx| this.open_message_menu(msg.clone(), at, cx)).ok();
+            // To the bar's left, so the bar stays in reach; the pointer's place where that would leave the window.
+            let beside = bounds.get().map(|b| gpui_kit::point(b.left() - px(crate::menu::WIDTH + MENU_GAP), b.top())).filter(|at| at.x > Pixels::ZERO);
+            let at = beside.unwrap_or(event.position());
+            this.update(cx, |this, cx| {
+                this.bar_menu = Some((msg.id.clone(), at));
+                this.open_message_menu(msg.clone(), at, cx)
+            })
+            .ok();
         }));
     }
     // GAP: not `deferred`: inside the chat list a deferred bar never painted. It overlaps only the message

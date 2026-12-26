@@ -17,6 +17,8 @@ use crate::{illustration::Illustration, palette::Level, ui::prelude::*};
 
 #[cfg(target_os = "windows")]
 mod windows;
+#[cfg(target_os = "windows")]
+pub(crate) use windows::claim_links;
 
 // The installer window's size.
 const WINDOW_WIDTH: f32 = 380.;
@@ -30,8 +32,9 @@ const LINGER: Duration = Duration::from_millis(900);
 
 // Runs the installer or the uninstaller when this launch is one; false for an ordinary launch.
 pub fn run_instead() -> bool {
+    // A link from another app can't bring a switch of its own along.
     #[cfg(target_os = "windows")]
-    if std::env::args().any(|arg| arg == "--uninstall") {
+    if std::env::args().nth(1).as_deref() == Some("--uninstall") {
         windows::uninstall();
         return true;
     }

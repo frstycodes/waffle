@@ -1,69 +1,39 @@
-// The emoji picker: its sections, rail, grid and the pick.
-use crate::ui::Icon;
+// The emoji picker: where it opens and what a pick does. Its sections are in emoji/sections.rs, its body in emoji/grid.rs.
 use super::*;
 
+mod folds;
+mod grid;
+mod keys;
+mod lines;
+mod sections;
 mod skin_tone;
+
+pub(crate) use sections::SectionLead;
 
 // How far in from a message row's right edge a reaction's picker sits: under Discord's hover bar.
 const REACTION_PICKER_INSET: f32 = 16.;
 
-pub(super) struct EmojiSection {
-    pub(super) lead: SectionLead,
-    pub(super) name: SharedString,
-    // What the foot says an emoji from here is.
-    pub(super) source: SharedString,
-    pub(super) items: Vec<Emoji>,
-}
-
-// Recent and the Unicode groups are marked by an icon, a server's own emoji by its icon.
-pub(super) enum SectionLead {
-    Glyph(Glyph),
-    Server { icon: Option<String>, name: String },
-}
-
-impl SectionLead {
-    pub(super) fn render(&self, cx: &App) -> AnyElement {
-        match self {
-            SectionLead::Glyph(glyph) => Icon::new(*glyph).size(ui::ICON_LG).into_any_element(),
-            SectionLead::Server { icon, name } => ui::server_tile(icon.as_deref(), name, 24., cx),
-        }
-    }
-
-    pub(super) fn small(&self, cx: &App) -> AnyElement {
-        match self {
-            SectionLead::Glyph(glyph) => Icon::new(*glyph).size(ui::ICON_SM).into_any_element(),
-            SectionLead::Server { icon, name } => ui::server_tile(icon.as_deref(), name, 16., cx),
-        }
-    }
-}
-
-// A Unicode group's name, and the icon that marks it in the picker's rail.
-pub(super) fn group_name(group: emojis::Group) -> (&'static str, Glyph) {
-    use emojis::Group::*;
-    match group {
-        SmileysAndEmotion => ("Smileys & Emotion", Glyph::Emoji),
-        PeopleAndBody => ("People", Glyph::HandWaving),
-        AnimalsAndNature => ("Nature", Glyph::Leaf),
-        FoodAndDrink => ("Food & Drink", Glyph::Hamburger),
-        TravelAndPlaces => ("Travel & Places", Glyph::Airplane),
-        Activities => ("Activities", Glyph::SoccerBall),
-        Objects => ("Objects", Glyph::Lightbulb),
-        Symbols => ("Symbols", Glyph::Heart),
-        Flags => ("Flags", Glyph::Flag),
-    }
-}
-
 impl Waffle {
     pub(crate) fn on_emoji_search(&mut self, _: &Entity<SearchState>, _: &InputEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.redraw_emoji_picker(cx);
+    }
+
+    // The picker drew something new: a search, or another cell picked.
+    fn redraw_emoji_picker(&mut self, cx: &mut Context<Self>) {
+        if self.emoji_picker.as_ref().is_some_and(EmojiTarget::over_settings) {
+            return cx.notify(); // lint-allow(global-notify): the picker over a settings window is drawn by the root
+        }
         self.redraw_overlays(cx);
     }
 
     pub(crate) fn open_emoji_picker(&mut self, target: EmojiTarget, window: &mut Window, cx: &mut Context<Self>) {
         let composer = matches!(target, EmojiTarget::Composer);
+        self.load_favorites(cx);
         self.emoji_picker = Some(target);
         self.popover_at = self.emoji_picker_at(window);
         self.emoji_search.update(cx, |state, cx| {
             state.set_value("", window, cx);
+            state.set_placeholder("Find the perfect emoji", window, cx);
             state.focus(window, cx);
         });
         self.redraw_overlays(cx);
@@ -71,6 +41,16 @@ impl Waffle {
         if composer {
             self.redraw(Column::Main, cx);
         }
+    }
+
+    pub(super) fn close_emoji_picker(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(target) = self.emoji_picker.take() else { return false };
+        // The message it was reacting to lets go of its hover bar.
+        if matches!(target, EmojiTarget::Reaction(_)) {
+            self.redraw_hover(Column::Main, cx);
+            self.redraw_hover(Column::Panel, cx);
+        }
+        true
     }
 
     // Where the picker's top-right corner goes. A reaction's opens on its message, inset from the row's right
@@ -97,6 +77,12 @@ impl Waffle {
         let Some(target) = self.emoji_picker.take() else { return };
         match target {
             EmojiTarget::Reaction(message) => self.toggle_reaction(&message, emoji, cx),
+            EmojiTarget::ForumTag => self.set_forum_tag_emoji(emoji),
+            EmojiTarget::ForumReaction => self.set_forum_reaction(emoji, cx),
+            EmojiTarget::ServerAsset => self.set_asset_emoji(emoji, cx),
+            EmojiTarget::RoleIcon => self.set_role_emoji(emoji, cx),
+            EmojiTarget::ServerTrait => self.set_trait_emoji(emoji, cx),
+            EmojiTarget::ChannelName => self.add_channel_name_emoji(&emoji, window, cx),
             EmojiTarget::PollAnswer(ix) => self.set_poll_emoji(ix, emoji),
             EmojiTarget::ProfileReaction => self.send_profile_reaction(emoji, cx),
             EmojiTarget::CustomStatus => {
@@ -117,16 +103,33 @@ impl Waffle {
                     });
                 }
             }
-            EmojiTarget::Composer => {
+            EmojiTarget::Bio(bio) => {
+                // Discord keeps an emoji in a bio as its `<:name:id>`, and the preview draws it.
+                let text = wire_tag(&emoji);
+                bio.update(cx, |state, cx| {
+                    state.insert(text, window, cx);
+                    state.focus(window, cx);
+                });
+            }
+            EmojiTarget::ProfileMessage(field) => {
                 let shown = self.shown_emoji(&emoji);
-                // insert, not set_value: that would drop the draft's mention chips and put the caret first.
-                self.composer.update(cx, |state, cx| {
-                    let end = state.value().len();
-                    state.set_selected_range(end..end, cx);
+                field.update(cx, |state, cx| {
                     state.insert(shown, window, cx);
                     state.focus(window, cx);
                 });
-                self.has_draft = true;
+            }
+            EmojiTarget::Edit => {
+                if window.modifiers().shift {
+                    self.emoji_picker = Some(EmojiTarget::Edit);
+                }
+                self.edit_emoji(&emoji, window, cx);
+            }
+            EmojiTarget::Composer => {
+                // Shift keeps the picker open for another.
+                if window.modifiers().shift {
+                    self.emoji_picker = Some(EmojiTarget::Composer);
+                }
+                self.compose_emoji(&emoji, window, cx);
             }
         }
         cx.notify(); // lint-allow(global-notify): a pick closes the picker and changes the chat's reactions, draft or poll
@@ -135,159 +138,68 @@ impl Waffle {
     // An emoji as a field shows it: itself, or `:name:` for a server's own, which `to_wire` turns back into
     // its `<:name:id>` when sent.
     pub(super) fn shown_emoji(&mut self, emoji: &Emoji) -> String {
-        let Some(id) = &emoji.id else { return emoji.name.clone() };
-        let shown = format!(":{}:", emoji.name);
-        let wire = format!("<{}:{}:{id}>", if emoji.animated { "a" } else { "" }, emoji.name);
+        if emoji.id.is_none() {
+            return emoji.name.clone();
+        }
+        let wire = wire_tag(emoji);
+        let taken = |shown: &String| self.mention_wire.get(shown).is_some_and(|w| *w != wire);
+        let shown = shown_name(&emoji.name, taken);
         self.mention_wire.insert(shown.clone(), wire);
         shown
     }
 
     // The emoji picker (messages.css `.picker`): search on top, categories down the left, the grid in
-    // the middle and the hovered emoji named at the foot. Recent first, then the server's own, then Unicode.
+    // the middle and the hovered emoji named at the foot. Your most used first, then the server's own, then Unicode.
     // For a reaction it opens beside its message, kept in the window; from the composer it's the
     // composer picker's Emoji tab.
     pub(super) fn emoji_overlay(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if matches!(self.emoji_picker.as_ref()?, EmojiTarget::Composer) {
+        if matches!(self.emoji_picker.as_ref()?, EmojiTarget::Composer) || self.emoji_picker.as_ref()?.over_settings() {
             return None;
         }
+        self.emoji_float(window, cx)
+    }
+
+    // The picker for a field in a settings window, drawn by the root over that window and its dialogs.
+    pub(crate) fn emoji_over_settings(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.emoji_picker.as_ref()?.over_settings().then(|| self.emoji_float(window, cx)).flatten()
+    }
+
+    fn emoji_float(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let picker = picker_frame("emoji-picker", PICKER_SIZE.1, cx).children(self.emoji_content(window, cx));
         Some(backdrop("emoji-backdrop", cx).child(ui::Popover::floating_at("emoji-float", self.popover_at, gpui_kit::Anchor::TopRight, ui::rise(picker.transform_origin(ui::corner(true, false)), "emoji-picker", Duration::ZERO))).into_any_element())
     }
+}
 
-    // Search, the category rail beside the grid, and the hovered emoji named at the foot.
-    pub(super) fn emoji_content(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let sections = self.emoji_sections(cx);
-                let scroll = window.use_keyed_state("emoji-scroll-handle", cx, |_, _| ScrollHandle::new()).read(cx).clone();
-        let hovered = window.use_keyed_state("emoji-hovered", cx, |_, _| None::<(Emoji, SharedString)>);
-        let preview = hovered.read(cx).clone().or_else(|| sections.first().and_then(|s| Some((s.items.first()?.clone(), s.source.clone()))));
-        let in_view = scroll.top_item();
-        let rail = ui::col()
-            .px_1p5()
-            .pb_1p5()
-            .items_center()
-            .gap_0p5()
-            .children(sections.iter().enumerate().flat_map(|(i, section)| {
-                let scroll = scroll.clone();
-                // A line sets the server's own emoji apart from the Unicode groups after them.
-                let after_server = i > 0 && matches!(sections[i - 1].lead, SectionLead::Server { .. }) && !matches!(section.lead, SectionLead::Server { .. });
-                let line = after_server.then(|| ui::col().py_1().items_center().flex_none().child(ui::Separator::new().w_full().w_5()).into_any_element());
-                let tab = ui::icon_slot(("emoji-cat", i), section.name.clone(), cx)
-                    .sized(36.)
-                    .toggled(i == in_view, cx)
-                    .child(section.lead.render(cx))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        scroll.scroll_to_top_of_item(i);
-                        this.redraw_overlays(cx);
-                    }));
-                line.into_iter().chain([tab.into_any_element()])
-            }));
-        let cell = |emoji: Emoji, source: SharedString, key: String| {
-            let face = match emoji.url() {
-                Some(url) => img(url).size_7().into_any_element(),
-                None => div().text_size(px(EMOJI_GLYPH)).line_height(px(EMOJI_GLYPH)).child(emoji.name.clone()).into_any_element(),
-            };
-            let (picked, shown) = (emoji.clone(), (emoji, source));
-            let hovered = hovered.clone();
-            // lint-allow(custom-button): ui::Button is a square taking a Glyph; an emoji cell is a ninth of the grid's width.
-            ui::row()
-                .id(SharedString::from(key))
-                .w(relative(1. / 9.))
-                .h_10()
-                .squircle(RADIUS_SM)
-                .justify_center()
-                .cursor_pointer()
-                .hover(|s| s.bg(palette::selected(cx)))
-                .child(face)
-                .on_hover(move |on: &bool, _, cx| {
-                    if *on {
-                        hovered.update(cx, |h, cx| {
-                            *h = Some(shown.clone());
-                            cx.notify(); // lint-allow(global-notify): notifies the hovered entry's own entity, not Waffle
-                        });
-                    }
-                })
-                .on_click(cx.listener(move |this, _, window, cx| this.pick_emoji(picked.clone(), window, cx)))
-        };
-        // lint-allow(unvirtualized-list): the Unicode groups hold under 2,000 emoji and a server adds a few hundred at most.
-        let grid = div()
-            .id("emoji-scroll")
-            .flex_1()
-            .px_2()
-            .pb_2()
-            .children(sections.into_iter().map(|section| {
-                // GAP: the section label sticks to the top of the grid in the design; gpui has no sticky.
-                ui::col()
-                    .pb_1()
-                    .child(
-                        ui::row()
-                            .gap_1p5()
-                            .py_1p5()
-                            .px_1()
-                            .text_size(ui::TEXT_XS)
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(palette::muted(cx))
-                            .child(section.lead.small(cx))
-                            .child(section.name.clone()),
-                    )
-                    .child(ui::row().items_stretch().flex_wrap().children(section.items.into_iter().enumerate().map(|(i, e)| cell(e, section.source.clone(), format!("emoji-{}-{i}", section.name)))))
-            }));
-        let foot = ui::row()
-            .min_h(px(EMOJI_FOOT_HEIGHT))
-            .flex_none()
-            .py_1p5()
-            .px_3()
-            .gap_2p5()
-            .border_t_1()
-            .border_color(palette::line(cx))
-            .children(preview.map(|(emoji, source)| {
-                let face = match emoji.url() {
-                    Some(url) => img(url).size_7().into_any_element(),
-                    None => div().text_size(ui::TEXT_XL).line_height(ui::LINE_XL).child(emoji.name.clone()).into_any_element(),
-                };
-                ui::row()
-                    .gap_2p5()
-                    .child(ui::row().items_stretch().w_8().flex_none().justify_center().child(face))
-                    .child(
-                        ui::col()
-                            .child(ui::line(crate::message_menu::shortcode(&emoji)).font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)))
-                            .child(div().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child(source)),
-                    )
-            }));
-        let mut content = self.emoji_head(window, cx);
-        content.extend([
-            ui::row().items_stretch().flex_1().min_h_0().child(rail).child(ui::row().items_stretch().flex_1().h_full().relative().child(grid).child(gpui_kit::component::scroll::Scrollbar::vertical(&scroll))).into_any_element(),
-            foot.into_any_element(),
-        ]);
-        content
+// An emoji as a message carries it: itself, or a server's own as `<:name:id>`.
+fn wire_tag(emoji: &Emoji) -> String {
+    emoji.id.as_ref().map_or_else(|| emoji.name.clone(), |id| format!("<{}:{}:{id}>", if emoji.animated { "a" } else { "" }, emoji.name))
+}
+
+// `:name:`, or `:name~1:` and so on once another server's emoji of that name is in use, as Discord writes them.
+fn shown_name(name: &str, taken: impl Fn(&String) -> bool) -> String {
+    let plain = format!(":{name}:");
+    if !taken(&plain) {
+        return plain;
+    }
+    (1..).map(|n| format!(":{name}~{n}:")).find(|shown| !taken(shown)).unwrap_or(plain)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Emoji, shown_name, wire_tag};
+
+    #[test]
+    fn an_emojis_tag_says_whether_it_moves() {
+        let own = |animated| Emoji { id: Some("42".into()), name: "blob".into(), animated };
+        assert_eq!(wire_tag(&own(true)), "<a:blob:42>");
+        assert_eq!(wire_tag(&own(false)), "<:blob:42>");
+        assert_eq!(wire_tag(&Emoji::unicode("👍")), "👍");
     }
 
-    // What the picker lists for the current search: recent (only before you search), the server's own, then Unicode by group.
-    pub(super) fn emoji_sections(&self, cx: &App) -> Vec<EmojiSection> {
-        let query = self.emoji_search.read(cx).value().to_lowercase();
-        let unicode: SharedString = "Unicode emoji".into();
-        let mut sections = Vec::new();
-        if query.is_empty() {
-            let recent = self.prefs.frequent_emojis(18, &crate::message_menu::QUICK_PAD);
-            sections.push(EmojiSection { lead: SectionLead::Glyph(Glyph::Recent), name: "Recently used".into(), source: unicode.clone(), items: recent });
-        }
-        if let Some(guild) = self.guild() {
-            let custom: Vec<Emoji> = guild.emojis.iter().filter(|e| query.is_empty() || e.name.to_lowercase().contains(&query)).cloned().collect();
-            if !custom.is_empty() {
-                let name: SharedString = guild.name.clone().into();
-                sections.push(EmojiSection { lead: SectionLead::Server { icon: guild.icon.clone(), name: guild.name.clone() }, name: name.clone(), source: name, items: custom });
-            }
-        }
-        for group in emojis::Group::iter() {
-            let items: Vec<Emoji> = group
-                .emojis()
-                .filter(|e| skin_tone::is_listed(e) && (query.is_empty() || e.name().contains(&query) || e.shortcodes().any(|s| s.contains(&query))))
-                .map(|e| Emoji::unicode(skin_tone::toned(e, self.prefs.emoji_skin_tone).as_str()))
-                .collect();
-            if !items.is_empty() {
-                let (name, glyph) = group_name(group);
-                sections.push(EmojiSection { lead: SectionLead::Glyph(glyph), name: name.into(), source: unicode.clone(), items });
-            }
-        }
-        sections
+    #[test]
+    fn same_named_emoji_keep_apart_in_a_draft() {
+        assert_eq!(shown_name("wave", |_| false), ":wave:");
+        assert_eq!(shown_name("wave", |s| s == ":wave:"), ":wave~1:");
+        assert_eq!(shown_name("wave", |s| s == ":wave:" || s == ":wave~1:"), ":wave~2:");
     }
 }

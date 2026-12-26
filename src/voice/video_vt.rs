@@ -28,6 +28,8 @@ use super::video::{KEYFRAME_INTERVAL, VideoFrame, nal_types};
 
 // How long one encode waits for the session to hand back the frame it was given.
 const OUTPUT_WAIT: Duration = Duration::from_millis(100);
+// This many waits with no answer: the session is stuck, not slow.
+const STALLED: u32 = 30;
 const NAL_LENGTH_LEN: usize = 4;
 const START_CODE: [u8; 4] = [0, 0, 0, 1];
 
@@ -48,7 +50,7 @@ pub struct VtEncoder {
     fps: u32,
     frame_index: i64,
     keyframe: bool,
-    units: Receiver<Output>,
+    units: Units,
     // The session's callback sends through this; freed once the session is invalidated.
     sender: *mut Sender<Output>,
 }
@@ -76,7 +78,7 @@ impl VtEncoder {
         };
         // SAFETY: `create` returned it with one retain, which this takes over.
         let session = unsafe { CFRetained::from_raw(session) };
-        let encoder = Self { session, name: "VideoToolbox".into(), width, height, fps, frame_index: 0, keyframe: false, units, sender };
+        let encoder = Self { session, name: "VideoToolbox".into(), width, height, fps, frame_index: 0, keyframe: false, units: Units::new(units), sender };
         // SAFETY: framework constants.
         unsafe {
             encoder.set(kVTCompressionPropertyKey_RealTime, CFBoolean::new(true))?;
@@ -127,6 +129,12 @@ impl VtEncoder {
     }
 
     fn encode_buffer(&mut self, buffer: &CVPixelBuffer) -> Output {
+        if let Some(late) = self.units.late() {
+            let unit = late?;
+            // A keyframe asked for since that frame went in is still to come, unless this is one.
+            self.keyframe &= !unit.as_ref().is_some_and(|unit| nal_types(unit).contains(&5));
+            return Ok(unit);
+        }
         // SAFETY: a framework constant.
         let options = self.keyframe.then(|| unsafe { dictionary(&[(kVTEncodeFrameOptionKey_ForceKeyFrame, CFBoolean::new(true))]) });
         // SAFETY: the session retains the buffer for as long as it reads it.
@@ -138,10 +146,49 @@ impl VtEncoder {
             return Err(format!("VTCompressionSessionEncodeFrame: {status}"));
         }
         self.frame_index += 1;
-        let unit = self.units.recv_timeout(OUTPUT_WAIT).unwrap_or(Ok(None))?;
+        let unit = self.units.next()?;
         // Rate control may skip even a forced frame; the next one is forced then.
         self.keyframe &= unit.is_none();
         Ok(unit)
+    }
+}
+
+// What the session hands back: one unit for every frame, in order. A frame that took longer than OUTPUT_WAIT is
+// waited for before the next goes in; otherwise each call would return the unit before its own from then on, and
+// the picture stay a frame late for good.
+struct Units {
+    ready: Receiver<Output>,
+    owed: bool,
+    stalls: u32,
+}
+
+impl Units {
+    fn new(ready: Receiver<Output>) -> Self {
+        Self { ready, owed: false, stalls: 0 }
+    }
+
+    // The frame just put in.
+    fn next(&mut self) -> Output {
+        self.owed = true;
+        self.wait()
+    }
+
+    // The frame before, if it's still owed: the one at hand is skipped for it.
+    fn late(&mut self) -> Option<Output> {
+        self.owed.then(|| self.wait())
+    }
+
+    fn wait(&mut self) -> Output {
+        match self.ready.recv_timeout(OUTPUT_WAIT) {
+            Ok(unit) => {
+                (self.owed, self.stalls) = (false, 0);
+                unit
+            }
+            Err(_) => {
+                self.stalls += 1;
+                if self.stalls >= STALLED { Err("the encoder stopped answering".into()) } else { Ok(None) }
+            }
+        }
     }
 }
 
@@ -246,6 +293,19 @@ mod tests {
         assert_eq!(start_codes(vec![0, 0, 0, 2, 9, 9, 0, 0, 0, 1, 7]), Some(vec![0, 0, 0, 1, 9, 9, 0, 0, 0, 1, 7]));
         assert_eq!(start_codes(vec![0, 0, 0, 5, 9]), None, "a length past the end is not a unit");
         assert_eq!(start_codes(vec![0, 0]), None);
+    }
+
+    #[test]
+    fn a_late_unit_is_waited_for_and_the_next_frame_is_on_time_again() {
+        let (session, ready) = channel();
+        let mut units = Units::new(ready);
+        assert!(units.late().is_none());
+        assert_eq!(units.next(), Ok(None), "still encoding");
+        session.send(Ok(Some(vec![1]))).unwrap();
+        assert_eq!(units.late(), Some(Ok(Some(vec![1]))));
+        assert!(units.late().is_none(), "nothing owed: the next frame goes in");
+        session.send(Ok(Some(vec![2]))).unwrap();
+        assert_eq!(units.next(), Ok(Some(vec![2])), "its own unit, not the one before");
     }
 
     // Skipped where there's no hardware encoder, as on a virtual machine.

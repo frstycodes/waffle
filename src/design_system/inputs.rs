@@ -33,7 +33,13 @@ impl DesignSystem {
             .max_w_96()
             .child(ui::Textarea::new("f-about", Textarea::new(about).appearance(false).px_0().text_size(ui::TEXT_MD), &about.read(cx).focus_handle(cx)))
             .child(ui::FieldDescription::new("Markdown and emoji work here", Some(ui::FieldDescription::count(0, 190)), cx));
-        vec![variant("Text area / State", "Grows from 88px; the count sits at the end of the hint line.", ui::col().child(area), cx)]
+        let counts = row().gap_6().children([(1800, "A tenth left"), (2000, "At the limit"), (2014, "Over it")].map(|(used, says)| {
+            ui::col().gap_1().child(note(says, cx)).child(ui::row().child(ui::CharCount::new(says, used, 2000)))
+        }));
+        vec![
+            variant("Text area / State", "Grows from 88px; the count sits at the end of the hint line.", ui::col().child(area), cx),
+            variant("Character count / State", "The characters left in a message box: nothing until a tenth of the limit is left, red past it. Its tooltip says it in words.", counts, cx),
+        ]
     }
 
     pub(super) fn select_frames(&self, cx: &mut Context<Self>) -> Vec<Frame> {
@@ -59,6 +65,53 @@ impl DesignSystem {
             row().gap_8().items_start().child(field).child(closed),
             cx,
         )]
+    }
+
+    pub(super) fn combobox_frames(&self, cx: &mut Context<Self>) -> Vec<Frame> {
+        let typed = self.fields.search.read(cx).value().to_lowercase();
+        let rows = ["general", "patch-notes", "clips", "looking-for-group", "server-announcements-and-everything-else-we-post"]
+            .into_iter()
+            .filter(|name| name.contains(typed.trim()))
+            .map(|name| {
+                ui::DropdownMenuItem::new(name, cx).child(ui::line(name)).on_click(cx.listener(|this, _, _, cx| {
+                    this.combo_open = false;
+                    cx.notify();
+                }))
+                .into_any_element()
+            })
+            .collect();
+        let trigger = ui::Select::new("f-combo", Some(Glyph::Hashtag), "Select a channel", self.combo_open, cx).on_click(cx.listener(|this, _, _, cx| {
+            this.combo_open = !this.combo_open;
+            cx.notify();
+        }));
+        let this = cx.weak_entity();
+        let close = move |_: &mut Window, cx: &mut App| {
+            this.update(cx, |this, cx| {
+                this.combo_open = false;
+                cx.notify();
+            })
+            .ok();
+        };
+        let list = self.combo_open.then(|| ui::Combobox::list("f-combo-list", &self.fields.search, rows, "No channels found", ui::CONTROL_MD, close));
+        let field = ui::Field::new("Channel", cx).w_80().child(div().relative().child(trigger).children(list));
+        vec![variant("Combobox / State", "Click the field; type to narrow the list, or type something it doesn't have.", field, cx)]
+    }
+
+    pub(super) fn cropper_frames(&self, cx: &mut Context<Self>) -> Vec<Frame> {
+        let [circle, wide] = &self.fields.croppers;
+        vec![
+            variant("Image cropper / Circle", "Drag the picture under the mask; the slider zooms, the buttons turn and reset.", div().child(ui::ImageCropper::new(circle)), cx),
+            variant("Image cropper / 16:9", "The same piece, cut to a banner.", div().child(ui::ImageCropper::new(wide)), cx),
+        ]
+    }
+
+    pub(super) fn confetti_frames(&self, cx: &mut Context<Self>) -> Vec<Frame> {
+        let again = ui::Button::new("f-confetti").child("Play").on_click(cx.listener(|this, _, _, cx| {
+            this.falls += 1;
+            cx.notify();
+        }));
+        let stage = ui::col().relative().w_96().h_48().items_center().justify_center().child(again).children((self.falls > 0).then(|| ui::Confetti::once(("f-confetti-fall", self.falls), cx)).flatten());
+        vec![variant("Confetti / State", "Press Play.", stage, cx)]
     }
 
     pub(super) fn stepper_frames(&self, cx: &mut Context<Self>) -> Vec<Frame> {

@@ -2,8 +2,15 @@ use super::*;
 
 pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Context<Waffle>) {
     match scene {
+        // The waves are Lottie: a hand-made one stands in for them.
+        "system-messages" => _ = crate::discord::DEMO_MEDIA.set(demo_media),
+        "system-messages-more" => {
+            let _ = crate::discord::DEMO_MEDIA.set(demo_media);
+            waffle.hovered_message = waffle.feeds.get("general").and_then(|f| f.messages.last()).map(|m| m.id.clone());
+        }
         // The run of four joins opened to each join's own line.
         "system-messages-open" => {
+            let _ = crate::discord::DEMO_MEDIA.set(demo_media);
             let first = waffle.feeds.get("general").and_then(|f| f.messages.iter().find(|m| m.kind == 7).map(|m| m.id.clone()));
             waffle.open_join_runs.extend(first);
         }
@@ -44,7 +51,7 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
                 let user = user(&(30_000_000 + n).to_string(), &format!("member {n}"));
                 ListItem::Member(Member { user, roles: Vec::new(), presence: Presence { status: Presence_::Offline, custom: None, activity: None, ..Default::default() }, boosting_since: None })
             }));
-            waffle.on_event(Event::MemberList { guild_id: "1".into(), groups: vec![("r1".into(), 2), ("online".into(), 3), ("offline".into(), 81)], ops: vec![ListOp::Sync { start: 0, items }] }, cx);
+            waffle.on_event(Event::MemberList { guild_id: "1".into(), id: String::new(), groups: vec![("r1".into(), 2), ("online".into(), 3), ("offline".into(), 81)], ops: vec![ListOp::Sync { start: 0, items }] }, cx);
         }
         // Compact display with its small avatars, and the send button.
         "chat-compact" => {
@@ -72,13 +79,13 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         // Vex is blocked and Dune ignored: Vex's three messages fold into one line, Dune's one into another,
         // and Wren's reply to Vex doesn't quote it. "-shown" opens Vex's run.
         "blocked-messages" | "blocked-messages-shown" => {
-            waffle.relationships.push(Relationship { user: user(VEX, "Vex"), kind: Relation::Blocked, since: None });
+            waffle.relationships.push(Relationship { user: user(VEX, "Vex"), kind: Relation::Blocked, since: None, ..Default::default() });
             waffle.ignored.insert(DUNE.into());
             if scene == "blocked-messages-shown" {
                 waffle.shown_folds.insert("302".into());
             }
         }
-        "gallery" => waffle.open_viewer(&avatar_url("3", None), window, cx),
+        "gallery" => waffle.open_viewer(&avatar_url("3", None), None, window, cx),
         // Twenty made-up pictures and clips on one message, the viewer open at the tenth.
         "viewer" | "viewer-video" => {
             let _ = crate::discord::DEMO_MEDIA.set(demo_media);
@@ -90,7 +97,7 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
                 feed.messages = std::sync::Arc::new(messages);
             }
             let open = demo_item(if scene == "viewer" { 9 } else { 19 }).url;
-            waffle.open_viewer(&open, window, cx);
+            waffle.open_viewer(&open, None, window, cx);
             // The last item is a clip: Space plays it, through the viewer's own keys.
             if scene == "viewer-video" {
                 cx.spawn_in(window, async move |this, cx| {
@@ -104,14 +111,14 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         // and links the 589 others to the dialog; 👀's fetch failed, so it falls back to the count. Hover a pill
         // on the newest message.
         "reactors" => {
-            let id = set_reactions(waffle, vec![Reaction { emoji: Emoji::unicode("🔥"), count: 592, me: true }, Reaction { emoji: Emoji::unicode("👀"), count: 1, me: false }]);
+            let id = set_reactions(waffle, vec![Reaction { emoji: Emoji::unicode("🔥"), count: 592, me: true, burst_count: 0 }, Reaction { emoji: Emoji::unicode("👀"), count: 1, me: false, burst_count: 0 }]);
             waffle.reactors.insert((id.clone(), Emoji::unicode("🔥").path()), crate::reactions::Reactors::loaded(reactors(4)));
             waffle.reactors.insert((id, Emoji::unicode("👀").path()), crate::reactions::Reactors::failed());
         }
         // The Reactions dialog on the newest message's most used reaction (yours), every reaction's people loaded.
         "reactions-dialog" => {
             let counts = [("💀", 592, true), ("😭", 132, false), ("✅", 119, false), ("❌", 115, false), ("🐈", 67, false), ("🍯", 61, true), ("7️⃣", 61, false)];
-            let reactions: Vec<Reaction> = counts.iter().map(|&(e, count, me)| Reaction { emoji: Emoji::unicode(e), count, me }).collect();
+            let reactions: Vec<Reaction> = counts.iter().map(|&(e, count, me)| Reaction { emoji: Emoji::unicode(e), count, me, burst_count: 0 }).collect();
             for (i, r) in reactions.iter().enumerate() {
                 let mut people = reactors(14 - i);
                 if r.me {
@@ -169,7 +176,44 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
                 profile.games.clear();
             }
         }
-        "emoji" => waffle.open_emoji_picker(crate::EmojiTarget::Composer, window, cx),
+        // `-search` opens on its first result, picked; `-none` finds nothing; `-developer` has a server emoji to right-click.
+        "emoji" | "emoji-search" | "emoji-none" | "emoji-developer" => {
+            waffle.developer_mode |= scene == "emoji-developer";
+            if let Some(guild) = waffle.guild_id.clone().and_then(|id| waffle.guilds.iter_mut().find(|g| g.id == id)).filter(|_| scene == "emoji-developer") {
+                guild.emojis.push(Emoji { id: Some("1".into()), name: "waffle_wave".into(), animated: false });
+            }
+            waffle.open_emoji_picker(crate::EmojiTarget::Composer, window, cx);
+            let query = match scene {
+                "emoji-search" => "heart",
+                "emoji-none" => "zzzz",
+                _ => "",
+            };
+            waffle.emoji_search.update(cx, |state, cx| state.set_value(query, window, cx));
+        }
+        "gifs-none" => {
+            waffle.open_gifs(window, cx);
+            waffle.gif_search.update(cx, |state, cx| state.set_value("zzzz", window, cx));
+            waffle.gif_picker = Some(crate::overlays::GifPicker { results: Some(Ok(Vec::new())), ..Default::default() });
+        }
+        // A submenu taller than the window: its card stops at the window's edges and scrolls.
+        "menu-tall" => {
+            let roles = (1..=60).map(|i| crate::menu::item(format!("Role {i}"), |_, _, _| {}).entry()).collect();
+            let entries = vec![crate::menu::item("Profile", |_, _, _| {}).entry(), crate::menu::submenu("Roles", roles).entry()];
+            waffle.open_menu(window.bounds().center() - window.bounds().origin, entries, cx);
+            waffle.open_submenus(vec![1]);
+        }
+        // Enter leaves, and the draft behind stays unsent.
+        "dialog-over-draft" | "dialog-plain" => {
+            waffle.composer.update(cx, |state, cx| {
+                state.set_value("half a thought", window, cx);
+                state.focus(window, cx);
+            });
+            waffle.confirm("Leave 'Night Shift'", "Are you sure you want to leave Night Shift? You won't be able to rejoin this server unless you are re-invited.", "Leave Server", |this, _, cx| this.show_toast("Left", cx), cx);
+            if scene == "dialog-plain" {
+                waffle.confirm("Join voice?", "You're about to join Lounge.", "Join", |this, _, cx| this.show_toast("Joined", cx), cx);
+                waffle.set_dialog_plain();
+            }
+        }
         "switcher" => waffle.open_switcher(window, cx),
         "keyboard-combos" => waffle.set_keyboard_combos(true, cx),
         "toast" => waffle.show_toast("Link copied to clipboard", cx),
@@ -201,7 +245,7 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
             waffle.open_poll_creator(window, cx);
             waffle.fill_poll_creator("Which map first tonight?", &[("Ashen Peaks", Some("🏔️")), ("Drowned Harbor", Some("🌊")), ("", None)], window, cx);
         }
-        // Sticker messages (an animated one, a Lottie one that can't play) and the picker on its Stickers tab.
+        // Sticker messages (an animated PNG, a Lottie, a Lottie that can't be read) and the picker on its Stickers tab.
         "stickers" | "stickers-chat" => {
             demo_stickers(waffle);
             if scene == "stickers" {
@@ -226,14 +270,15 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         }
         "accounts" => {
             waffle.prefs.accounts = vec![account(&me_user(), Presence_::Online), account(&user("8388608", "Bartholomew Featherstonehaugh-Wright"), Presence_::Dnd), account(&user("16777216", "juno.alt"), Presence_::Idle)];
+            waffle.prefs.accounts[2].signed_out = true;
             waffle.status_menu = true;
         }
         "settings" => waffle.open_settings(crate::settings::Page::Account, window, cx),
         "create-channel" => waffle.open_create_channel("1".into(), 0, Some("c0".into()), window, cx),
-        "create-channel-private" | "create-channel-community" | "create-channel-stage" => crate::create_channel::demo(waffle, scene, window, cx),
+        "create-channel-private" | "create-channel-community" | "create-channel-stage" | "create-category" => crate::create_channel::demo(waffle, scene, window, cx),
         "create-server" | "create-server-template" | "create-server-customize" | "create-server-join" | "create-server-limit" => crate::create_server::demo(waffle, scene, window, cx),
-        "invite" | "invite-sent" | "invite-settings" | "invite-vanity" | "invite-paused" => crate::invite::demo(waffle, scene, window, cx),
-        "events" | "events-create" | "events-occurrence" => demo_events(waffle, scene, window, cx),
+        "invite" | "ring-friends" | "invite-sent" | "invite-settings" | "invite-roles" | "invite-vanity" | "invite-paused" => crate::invite::demo(waffle, scene, window, cx),
+        "events" | "events-create" | "events-created" | "events-voice-end" | "events-occurrence" => demo_events(waffle, scene, window, cx),
         "zoom" => crate::layout::apply_zoom(window, 1.5, cx),
         "advanced" => {
             waffle.developer_mode = true;
@@ -327,7 +372,7 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
                     });
                     this.autocomplete = this.suggest("gg :smil", cx);
                     if accept {
-                        this.accept_suggestion(window, cx);
+                        this.accept_completion(window, cx);
                     }
                     cx.notify();
                 })

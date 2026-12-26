@@ -24,7 +24,7 @@ pub(super) async fn run_gateway(token: String, tx: mpsc::UnboundedSender<Event>,
                 return;
             }
             Err(GatewayError::Fatal(reason)) => {
-                let _ = tx.unbounded_send(Event::Disconnected(reason));
+                let _ = tx.unbounded_send(Event::Stopped(reason));
                 return;
             }
             Err(GatewayError::Dropped(reason)) => reason,
@@ -48,6 +48,8 @@ pub(super) async fn run_gateway(token: String, tx: mpsc::UnboundedSender<Event>,
 
 // Discord's client gives a connect this long to say hello, and a beat after a wake this long to be answered.
 const HELLO_WAIT: Duration = Duration::from_secs(30);
+// GUILD_SCHEDULED_EVENT_UPDATE's `notification_type` when the event began.
+const EVENT_START: u64 = 1;
 const WAKE_ACK_WAIT: Duration = Duration::from_secs(5);
 
 pub(super) struct Resume {
@@ -161,6 +163,7 @@ pub(super) async fn session(token: &str, tx: &mpsc::UnboundedSender<Event>, outb
             // Held until IDENTIFY or RESUME is out: anything earlier is answered with a 4003 close.
             Some(command) = outbound.commands.next(), if greeted => {
                 let command = match command["op"].as_u64() {
+                    op if super::read_only::holds_command(op) => None,
                     Some(3) => presence.offer(command, tokio::time::Instant::now()),
                     _ => Some(command),
                 };
@@ -168,7 +171,8 @@ pub(super) async fn session(token: &str, tx: &mpsc::UnboundedSender<Event>, outb
                     sink.send(WsMessage::Text(command.to_string())).await.map_err(|e| dropped(&e))?;
                 }
             }
-            Some(text) = outbound.voice_out.next(), if greeted => {
+            // Voice joins, leaves and streams: none of them only reads.
+            Some(text) = outbound.voice_out.next(), if greeted && !super::read_only::on() => {
                 sink.send(WsMessage::Text(text)).await.map_err(|e| dropped(&e))?;
             }
             frame = stream.next() => {
@@ -264,7 +268,7 @@ pub(super) async fn session(token: &str, tx: &mpsc::UnboundedSender<Event>, outb
     }
 }
 
-pub(super) fn status_wire(status: Status) -> &'static str {
+pub fn status_wire(status: Status) -> &'static str {
     match status {
         Status::Online => "online",
         Status::Idle => "idle",
@@ -289,11 +293,6 @@ pub(super) fn identify(token: &str) -> String {
     .to_string()
 }
 
-// Our own membership of a thread: we're in it, with these settings.
-fn thread_member(d: &Value) -> Option<Event> {
-    Some(Event::ThreadMember { id: d["id"].as_str()?.to_owned(), muted: d["muted"].as_bool(), flags: d["flags"].as_u64() })
-}
-
 pub(super) fn dispatch(kind: &str, d: &Value) -> Option<Event> {
     let s = |v: &Value| v.as_str().unwrap_or_default().to_owned();
     super::call_log::note(kind, d);
@@ -304,16 +303,16 @@ pub(super) fn dispatch(kind: &str, d: &Value) -> Option<Event> {
         "USER_SETTINGS_PROTO_UPDATE" if d["settings"]["type"].as_u64() == Some(1) => {
             Some(Event::SettingsProto { proto: s(&d["settings"]["proto"]), partial: d["partial"].as_bool().unwrap_or(false) })
         }
+        "USER_SETTINGS_PROTO_UPDATE" if d["settings"]["type"].as_u64() == Some(2) => {
+            Some(Event::Favorites { proto: s(&d["settings"]["proto"]), partial: d["partial"].as_bool().unwrap_or(false) })
+        }
         "GUILD_CREATE" => parse_guild(d).map(Event::GuildCreate),
-        // `unavailable`: an outage on Discord's side; the server comes back with a GUILD_CREATE.
-        "GUILD_DELETE" if d["unavailable"] == true => None,
-        "GUILD_DELETE" => Some(Event::GuildDelete(d["id"].as_str()?.to_owned())),
         "GUILD_UPDATE" => Some(Event::GuildChange { guild_id: d["id"].as_str()?.to_owned(), change: GuildChange::Settings(d.clone()) }),
         "GUILD_ROLE_CREATE" | "GUILD_ROLE_UPDATE" => Some(Event::GuildChange { guild_id: d["guild_id"].as_str()?.to_owned(), change: GuildChange::Role(parse_role(&d["role"])?) }),
         "GUILD_ROLE_DELETE" => Some(Event::GuildChange { guild_id: d["guild_id"].as_str()?.to_owned(), change: GuildChange::RoleDelete(d["role_id"].as_str()?.to_owned()) }),
         "GUILD_EMOJIS_UPDATE" => Some(Event::GuildChange { guild_id: d["guild_id"].as_str()?.to_owned(), change: GuildChange::Emojis { all: parse_emojis(&d["emojis"]), unavailable: unavailable_emojis(&d["emojis"]) } }),
         "GUILD_STICKERS_UPDATE" => Some(Event::GuildChange { guild_id: d["guild_id"].as_str()?.to_owned(), change: GuildChange::Stickers(parse_stickers(&d["stickers"])) }),
-        "USER_UPDATE" => Some(Event::MeUpdate(parse_user(d))),
+        "USER_UPDATE" => Some(Event::MeUpdate(Box::new(d.clone()))),
         "THREAD_CREATE" if d["newly_created"].as_bool() == Some(true) => {
             let guild_id = d["guild_id"].as_str()?.to_owned();
             let channel = parse_channel(d, &guild_id)?;
@@ -333,7 +332,12 @@ pub(super) fn dispatch(kind: &str, d: &Value) -> Option<Event> {
             parse_channel(d, &guild_id).map(|channel| Event::ChannelUpsert { guild_id, channel })
         }
         "CHANNEL_DELETE" | "THREAD_DELETE" => Some(Event::ChannelDelete { guild_id: d["guild_id"].as_str()?.to_owned(), id: d["id"].as_str()?.to_owned() }),
+        "GUILD_SCHEDULED_EVENT_UPDATE" if d["notification_type"].as_u64() == Some(EVENT_START) => {
+            let event = parse_scheduled_event(d)?;
+            Some(Event::Batch(vec![Event::ScheduledEvent(event.clone()), Event::ScheduledEventStarting { event, host_id: d["host_id"].as_str().map(str::to_owned) }]))
+        }
         "GUILD_SCHEDULED_EVENT_CREATE" | "GUILD_SCHEDULED_EVENT_UPDATE" => parse_scheduled_event(d).map(Event::ScheduledEvent),
+        "GUILD_FEATURE_ACK" if d["ack_type"].as_u64() == Some(GUILD_EVENT_READS) => Some(Event::GuildEventsAck { guild_id: d["resource_id"].as_str()?.to_owned(), event_id: snowflake(&d["entity_id"]) }),
         // Not verified: the exception payload carries `guild_id` and `event_id` beside the exception's own fields.
         "GUILD_SCHEDULED_EVENT_EXCEPTION_CREATE" | "GUILD_SCHEDULED_EVENT_EXCEPTION_UPDATE" | "GUILD_SCHEDULED_EVENT_EXCEPTION_DELETE" => {
             let exception = parse_event_exception(d)?;
@@ -345,12 +349,7 @@ pub(super) fn dispatch(kind: &str, d: &Value) -> Option<Event> {
             })
         }
         "GUILD_SCHEDULED_EVENT_DELETE" => Some(Event::ScheduledEventDelete { guild_id: d["guild_id"].as_str()?.to_owned(), id: d["id"].as_str()?.to_owned() }),
-        "GUILD_SCHEDULED_EVENT_USER_ADD" | "GUILD_SCHEDULED_EVENT_USER_REMOVE" => Some(Event::ScheduledEventUser {
-            guild_id: s(&d["guild_id"]),
-            event_id: s(&d["guild_scheduled_event_id"]),
-            user_id: s(&d["user_id"]),
-            added: kind == "GUILD_SCHEDULED_EVENT_USER_ADD",
-        }),
+        "GUILD_SCHEDULED_EVENT_USER_ADD" | "GUILD_SCHEDULED_EVENT_USER_REMOVE" => Some(Event::ScheduledEventUser(parse_event_answer(d, kind == "GUILD_SCHEDULED_EVENT_USER_ADD"))),
         "GUILD_MEMBER_UPDATE" => Some(Event::MemberUpdate {
             guild_id: d["guild_id"].as_str()?.to_owned(),
             user: parse_member_user(d, &d["user"], d["guild_id"].as_str()),
@@ -358,25 +357,23 @@ pub(super) fn dispatch(kind: &str, d: &Value) -> Option<Event> {
             timed_out_until: timeout_end(d),
             membership: Membership::parse(d),
         }),
-        "RELATIONSHIP_ADD" | "RELATIONSHIP_UPDATE" => {
-            let kind = match d["type"].as_u64()? {
-                1 => Relation::Friend,
-                2 => Relation::Blocked,
-                3 => Relation::Incoming,
-                4 => Relation::Outgoing,
-                _ => return None,
-            };
+        "RELATIONSHIP_ADD" => {
+            let Some(kind) = Relation::parse(d["type"].as_u64()?) else { return Some(Event::RelationshipPatch(d.clone())) };
             let user = if d["user"].is_object() { parse_user(&d["user"]) } else { User { id: d["id"].as_str()?.to_owned(), ..Default::default() } };
-            Some(Event::RelationshipChange { user_id: d["id"].as_str()?.to_owned(), relationship: Some(Relationship { user, kind, since: d["since"].as_str().map(str::to_owned) }) })
+            Some(Event::RelationshipChange { user_id: d["id"].as_str()?.to_owned(), relationship: Some(Relationship::parse(user, kind, d)) })
         }
+        "GENERIC_PUSH_NOTIFICATION_SENT" => {
+            let push = Push { title: s(&d["title"]), body: s(&d["body"]), icon: d["icon"].as_str().map(str::to_owned), route: s(&d["route"]), kind: s(&d["tracking_type"]) };
+            (!push.title.is_empty()).then(|| Event::Push(Box::new(push)))
+        }
+        "AUTH_SESSION_CHANGE" => Some(Event::AccountListChanged(AccountList::Devices)),
+        "OAUTH2_TOKEN_CREATE" | "OAUTH2_TOKEN_DELETE" | "OAUTH2_TOKEN_REVOKE" => Some(Event::AccountListChanged(AccountList::Apps)),
+        "USER_CONNECTIONS_UPDATE" => Some(Event::AccountListChanged(AccountList::Connections)),
+        "RELATIONSHIP_UPDATE" => Some(Event::RelationshipPatch(d.clone())),
+        "USER_NOTE_UPDATE" => Some(Event::NoteUpdate { user_id: d["id"].as_str()?.to_owned(), note: d["note"].as_str().filter(|n| !n.is_empty()).map(str::to_owned) }),
+        "RECENT_MENTION_DELETE" => Some(Event::MentionDelete { message_id: d["message_id"].as_str()?.to_owned() }),
         "RELATIONSHIP_REMOVE" => Some(Event::RelationshipChange { user_id: d["id"].as_str()?.to_owned(), relationship: None }),
-        "THREAD_MEMBER_UPDATE" => thread_member(d),
-        "THREAD_LIST_SYNC" => {
-            let guild_id = d["guild_id"].as_str()?.to_owned();
-            // Sent with many threads at once; each becomes an upsert below via Batch.
-            let threads = d["threads"].as_array().into_iter().flatten().filter_map(|t| parse_channel(t, &guild_id)).map(|channel| Event::ChannelUpsert { guild_id: guild_id.clone(), channel });
-            Some(Event::Batch(threads.chain(d["members"].as_array().into_iter().flatten().filter_map(thread_member)).collect()))
-        }
+        "THREAD_MEMBER_UPDATE" | "THREAD_MEMBERS_UPDATE" | "THREAD_MEMBER_LIST_UPDATE" | "THREAD_LIST_SYNC" => threads::thread_event(kind, d),
         "USER_GUILD_SETTINGS_UPDATE" => Some(Event::GuildSettings(parse_guild_settings(d))),
         "MESSAGE_CREATE" => parse_message(d).map(|m| Event::MessageCreate(Box::new(m))),
         "INTERACTION_CREATE" => Some(Event::InteractionCreate { nonce: d["nonce"].as_str()?.to_owned(), id: s(&d["id"]) }),
@@ -419,6 +416,7 @@ pub(super) fn dispatch(kind: &str, d: &Value) -> Option<Event> {
         "SESSIONS_REPLACE" => parse_sessions(d).map(Event::MyPresence),
         "GUILD_MEMBER_LIST_UPDATE" => Some(Event::MemberList {
             guild_id: s(&d["guild_id"]),
+            id: s(&d["id"]),
             // Group counts arrive here; the group items inside the list ops carry only ids.
             groups: d["groups"].as_array().into_iter().flatten().map(|g| (s(&g["id"]), g["count"].as_u64().unwrap_or(0) as u32)).collect(),
             ops: d["ops"].as_array().into_iter().flatten().filter_map(|op| parse_list_op(op, d["guild_id"].as_str())).collect(),
@@ -428,6 +426,9 @@ pub(super) fn dispatch(kind: &str, d: &Value) -> Option<Event> {
             members: d["members"].as_array().into_iter().flatten().map(|m| (parse_member_user(m, &m["user"], d["guild_id"].as_str()), strings(&m["roles"]))).collect(),
             facts: d["members"].as_array().into_iter().flatten().filter_map(MemberFacts::parse).collect(),
         }),
+        "CHANNEL_PINS_UPDATE" => Some(Event::PinsUpdate { channel_id: s(&d["channel_id"]), newest: moment(&d["last_pin_timestamp"]) }),
+        "NOTIFICATION_SETTINGS_UPDATE" => Some(Event::NotificationFlags(d["flags"].as_u64()?)),
+        "CHANNEL_PINS_ACK" => Some(Event::PinsAck { channel_id: s(&d["channel_id"]), seen: moment(&d["timestamp"]) }),
         "MESSAGE_ACK" => Some(Event::Ack {
             channel_id: s(&d["channel_id"]),
             message_id: snowflake(&d["message_id"]),
@@ -448,8 +449,7 @@ pub(super) fn dispatch(kind: &str, d: &Value) -> Option<Event> {
         "STREAM_CREATE" | "STREAM_UPDATE" => Some(Event::StreamUpdate { key: s(&d["stream_key"]), viewers: strings(&d["viewer_ids"]), paused: d["paused"].as_bool().unwrap_or(false) }),
         "STREAM_DELETE" => Some(Event::StreamDelete { key: s(&d["stream_key"]) }),
         "VOICE_SERVER_UPDATE" => Some(Event::VoiceServer(d.clone())),
-        "CALL_CREATE" | "CALL_UPDATE" => Some(Event::Call { channel_id: s(&d["channel_id"]), ringing: strings(&d["ringing"]) }),
-        "CALL_DELETE" => Some(Event::CallEnded { channel_id: s(&d["channel_id"]) }),
+        "CALL_DELETE" => Some(Event::CallEnded { channel_id: s(&d["channel_id"]), unavailable: d["unavailable"] == true }),
         "EMBEDDED_ACTIVITY_UPDATE_V2" => parse_activity_instance(d).map(Event::ActivityInstance),
         // Activities already running when we connected.
         "READY_SUPPLEMENTAL" => Some(Event::Batch(
@@ -467,6 +467,6 @@ pub(super) fn dispatch(kind: &str, d: &Value) -> Option<Event> {
             Some(Event::SoundboardSounds { guild_id: sound.guild_id.clone(), sounds: vec![sound], all: false })
         }
         "GUILD_SOUNDBOARD_SOUND_DELETE" => Some(Event::SoundboardSoundDelete { guild_id: id_string(&d["guild_id"])?, sound_id: id_string(&d["sound_id"])? }),
-        _ => None,
+        _ => extra_events::extra_event(kind, d),
     }
 }

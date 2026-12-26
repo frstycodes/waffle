@@ -1,10 +1,14 @@
 // The audit log as sentences: who did what to whom, each entry opening to the fields it changed.
 // Action types, options and change exceptions from discord-api-docs resources/audit-log (read 2026-11-18).
+mod changes;
+mod values;
+
+pub use changes::lines;
+
 use std::collections::HashMap;
 
 use serde_json::Value;
 
-use super::perms;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
@@ -35,6 +39,8 @@ pub struct Directory {
     pub webhooks: HashMap<String, String>,
     pub integrations: HashMap<String, String>,
     pub rules: HashMap<String, String>,
+    // The faces of those users.
+    pub faces: HashMap<String, String>,
 }
 
 pub struct Page {
@@ -50,7 +56,8 @@ pub fn parse(body: &Value) -> Page {
     };
     let plain = |v: &Value| v["name"].as_str().map(str::to_owned);
     let user = |v: &Value| v["global_name"].as_str().or(v["username"].as_str()).map(str::to_owned);
-    let names = Directory { users: map("users", &user), webhooks: map("webhooks", &plain), integrations: map("integrations", &plain), rules: map("auto_moderation_rules", &plain), channels: map("threads", &plain), ..Default::default() };
+    let face = |v: &Value| Some(crate::discord::avatar_url(v["id"].as_str()?, v["avatar"].as_str()));
+    let names = Directory { faces: map("users", &face), users: map("users", &user), webhooks: map("webhooks", &plain), integrations: map("integrations", &plain), rules: map("auto_moderation_rules", &plain), channels: map("threads", &plain), ..Default::default() };
     Page { entries, names }
 }
 
@@ -139,73 +146,73 @@ pub fn tone(action: u16) -> Tone {
 
 // The "Filter by action" list, in Discord's order.
 pub const ACTIONS: &[(u16, &str)] = &[
-    (1, "Update server"),
-    (10, "Create channel"),
-    (11, "Update channel"),
-    (12, "Delete channel"),
-    (13, "Create channel permission"),
-    (14, "Update channel permission"),
-    (15, "Delete channel permission"),
-    (20, "Kick member"),
-    (21, "Prune members"),
-    (22, "Ban member"),
-    (23, "Unban member"),
-    (24, "Update member"),
-    (25, "Update member roles"),
-    (26, "Move member"),
-    (27, "Disconnect member"),
-    (28, "Add bot"),
-    (30, "Create role"),
-    (31, "Update role"),
-    (32, "Delete role"),
-    (40, "Create invite"),
-    (41, "Update invite"),
-    (42, "Delete invite"),
-    (50, "Create webhook"),
-    (51, "Update webhook"),
-    (52, "Delete webhook"),
-    (60, "Create emoji"),
-    (61, "Update emoji"),
-    (62, "Delete emoji"),
-    (72, "Delete message"),
-    (73, "Bulk delete messages"),
-    (74, "Pin message"),
-    (75, "Unpin message"),
-    (80, "Add app"),
-    (81, "Update app"),
-    (82, "Remove app"),
-    (83, "Start stage"),
-    (84, "Update stage"),
-    (85, "End stage"),
-    (90, "Create sticker"),
-    (91, "Update sticker"),
-    (92, "Delete sticker"),
-    (100, "Create event"),
-    (101, "Update event"),
-    (102, "Cancel event"),
-    (110, "Create thread"),
-    (111, "Update thread"),
-    (112, "Delete thread"),
-    (121, "Update app command permissions"),
-    (130, "Create sound"),
-    (131, "Update sound"),
-    (132, "Delete sound"),
-    (140, "Create AutoMod rule"),
-    (141, "Update AutoMod rule"),
-    (142, "Delete AutoMod rule"),
-    (143, "AutoMod blocked a message"),
-    (144, "AutoMod flagged a message"),
-    (145, "AutoMod timed out a member"),
-    (146, "AutoMod quarantined a member"),
-    (163, "Create onboarding question"),
-    (164, "Update onboarding question"),
-    (165, "Delete onboarding question"),
-    (166, "Set up onboarding"),
-    (167, "Update onboarding"),
-    (190, "Set up server guide"),
-    (191, "Update server guide"),
-    (192, "Create voice channel status"),
-    (193, "Delete voice channel status"),
+    (1, "Update Server"),
+    (10, "Create Channel"),
+    (11, "Update Channel"),
+    (12, "Delete Channel"),
+    (13, "Create Channel Permissions"),
+    (14, "Update Channel Permissions"),
+    (15, "Delete Channel Permissions"),
+    (20, "Kick Member"),
+    (21, "Prune Members"),
+    (22, "Ban Member"),
+    (23, "Unban Member"),
+    (24, "Update Member"),
+    (25, "Update Member Roles"),
+    (26, "Move Member"),
+    (27, "Disconnect Member"),
+    (28, "Add Bot"),
+    (30, "Create Role"),
+    (31, "Update Role"),
+    (32, "Delete Role"),
+    (40, "Create Invite"),
+    (41, "Update Invite"),
+    (42, "Delete Invite"),
+    (50, "Create Webhook"),
+    (51, "Update Webhook"),
+    (52, "Delete Webhook"),
+    (60, "Create Emoji"),
+    (61, "Update Emoji"),
+    (62, "Delete Emoji"),
+    (72, "Delete Messages"),
+    (73, "Bulk Delete Messages"),
+    (74, "Pin Message"),
+    (75, "Unpin Message"),
+    (80, "Create Integration"),
+    (81, "Update Integration"),
+    (82, "Delete Integration"),
+    (83, "Start Stage"),
+    (84, "Update Stage"),
+    (85, "End Stage"),
+    (90, "Create Sticker"),
+    (91, "Update Sticker"),
+    (92, "Delete Sticker"),
+    (100, "Create Event"),
+    (101, "Update Event"),
+    (102, "Cancel Event"),
+    (110, "Create Thread"),
+    (111, "Update Thread"),
+    (112, "Delete Thread"),
+    (121, "Update Command Permissions"),
+    (130, "Create Soundboard Sound"),
+    (131, "Update Soundboard Sound"),
+    (132, "Delete Soundboard Sound"),
+    (140, "Create AutoMod Rule"),
+    (141, "Update AutoMod Rule"),
+    (142, "Cancel AutoMod Rule"),
+    (143, "AutoMod Block Message"),
+    (144, "AutoMod Flagged"),
+    (145, "AutoMod Timeout"),
+    (146, "AutoMod Quarantine"),
+    (163, "Create Customization Question"),
+    (164, "Update Customization Question"),
+    (165, "Delete Customization Question"),
+    (166, "Create Onboarding"),
+    (167, "Update Onboarding"),
+    (190, "Create Server Guide"),
+    (191, "Update Server Guide"),
+    (192, "Create Voice Channel Status"),
+    (193, "Delete Voice Channel Status"),
 ];
 
 impl Entry {
@@ -217,6 +224,26 @@ impl Entry {
     fn changed_name(&self) -> Option<String> {
         let c = self.change("name").or_else(|| self.change("code"))?;
         c.new.as_ref().or(c.old.as_ref())?.as_str().map(str::to_owned)
+    }
+
+    // Whose permission override in a channel this is about.
+    fn override_target(&self, d: &Directory) -> String {
+        if self.option("type") == Some("1") { d.user(self.option("id")) } else { d.role(self.option("id"), self.option("role_name").map(str::to_owned)) }
+    }
+
+    // Who a voice move or disconnect was for, and how many times: their name when it was one person,
+    // how many people when Discord counted them, else only how many moves.
+    fn moved(&self, d: &Directory) -> Vec<Seg> {
+        let times = |key: &str| self.option(key).and_then(|c| c.parse::<u64>().ok());
+        let actions = format!(" ({})", count(times("count").unwrap_or(1), "action", "actions"));
+        match (times("unique_count"), self.option("member_id").filter(|id| !id.is_empty())) {
+            (None | Some(0), _) => vec![Seg::Name(count(times("count").unwrap_or(1), "member", "members"))],
+            (Some(1), Some(id)) => vec![Seg::Name(d.user(Some(id))), Seg::Text(actions)],
+            (Some(n), _) => {
+                let more = if self.option("unique_overflow") == Some("1") { format!("{n}+ users") } else { count(n, "user", "users") };
+                vec![Seg::Name(more), Seg::Text(actions)]
+            }
+        }
     }
 
     fn option(&self, key: &str) -> Option<&str> {
@@ -262,7 +289,7 @@ pub fn sentence(e: &Entry, d: &Directory) -> Vec<Seg> {
         1 => vec![t(" updated the server")],
         10..=12 => vec![t(&verb(" created the channel ", " updated the channel ", " deleted the channel ")), n(d.channel(target, e.changed_name()))],
         13..=15 => {
-            let who = if e.option("type") == Some("1") { d.user(e.option("id")) } else { d.role(e.option("id"), e.option("role_name").map(str::to_owned)) };
+            let who = e.override_target(d);
             vec![t(&verb(" added permission overrides for ", " updated permission overrides for ", " removed permission overrides for ")), n(who), t(" in "), n(d.channel(target, None))]
         }
         16 => vec![t(" reordered channels")],
@@ -272,8 +299,19 @@ pub fn sentence(e: &Entry, d: &Directory) -> Vec<Seg> {
         23 => vec![t(" unbanned "), n(d.user(target))],
         24 => member_update(e, d.user(target)),
         25 => role_update(e, d.user(target)),
-        26 => vec![t(&format!(" moved {} to ", count(number("count"), "member", "members"))), n(channel_opt())],
-        27 => vec![t(&format!(" disconnected {} from voice", count(number("count"), "member", "members")))],
+        26 => {
+            let mut who = e.moved(d);
+            who.insert(1, t(" to "));
+            who.insert(2, n(channel_opt()));
+            who.insert(0, t(" moved "));
+            who
+        }
+        27 => {
+            let mut who = e.moved(d);
+            who.insert(1, t(" from voice"));
+            who.insert(0, t(" disconnected "));
+            who
+        }
         28 => vec![t(" added the bot "), n(d.user(target))],
         30..=32 => vec![t(&verb(" created the role ", " updated the role ", " deleted the role ")), n(d.role(target, e.changed_name()))],
         33 => vec![t(" reordered roles")],
@@ -338,125 +376,19 @@ fn member_update(e: &Entry, member: String) -> Vec<Seg> {
 }
 
 // `$add` / `$remove` carry the roles as [{ id, name }].
-fn role_names(e: &Entry, key: &str) -> Vec<String> {
-    e.change(key).and_then(|c| c.new.as_ref()).and_then(Value::as_array).into_iter().flatten().filter_map(|r| r["name"].as_str().map(str::to_owned)).collect()
+fn role_names(c: &Change) -> Vec<String> {
+    c.new.as_ref().and_then(Value::as_array).into_iter().flatten().filter_map(|r| r["name"].as_str().map(str::to_owned)).collect()
 }
 
 fn role_update(e: &Entry, member: String) -> Vec<Seg> {
     let t = |s: &str| Seg::Text(s.to_owned());
-    let (added, removed) = (role_names(e, "$add"), role_names(e, "$remove"));
+    let named = |key: &str| e.change(key).map(role_names).unwrap_or_default();
+    let (added, removed) = (named("$add"), named("$remove"));
     match (added.as_slice(), removed.as_slice()) {
         ([role], []) => vec![t(" gave "), Seg::Name(member), t(" the role "), Seg::Name(role.clone())],
         ([], [role]) => vec![t(" removed the role "), Seg::Name(role.clone()), t(" from "), Seg::Name(member)],
         _ => vec![t(" updated roles for "), Seg::Name(member)],
     }
-}
-
-// One changed field, ready to show: a label and its old and new values as text.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Detail {
-    pub label: String,
-    pub old: Option<String>,
-    pub new: Option<String>,
-}
-
-pub fn details(e: &Entry, d: &Directory) -> Vec<Detail> {
-    let mut out = Vec::new();
-    for c in &e.changes {
-        match c.key.as_str() {
-            "id" | "guild_id" => {}
-            "permissions" | "allow" | "deny" => {
-                let bits = |v: &Option<Value>| v.as_ref().and_then(|v| v.as_str().and_then(|s| s.parse().ok()).or(v.as_u64())).unwrap_or(0u64);
-                let (old, new) = (bits(&c.old), bits(&c.new));
-                let label = match c.key.as_str() {
-                    "allow" => "Allowed",
-                    "deny" => "Denied",
-                    _ => "Permissions",
-                };
-                if new & !old != 0 {
-                    out.push(Detail { label: format!("{label}: added"), old: None, new: Some(perms::names(new & !old).join(", ")) });
-                }
-                if old & !new != 0 {
-                    out.push(Detail { label: format!("{label}: removed"), old: Some(perms::names(old & !new).join(", ")), new: None });
-                }
-            }
-            "$add" | "$remove" => {
-                let names = role_names(e, &c.key).join(", ");
-                let added = c.key == "$add";
-                out.push(Detail { label: if added { "Roles added" } else { "Roles removed" }.into(), old: (!added).then(|| names.clone()), new: added.then_some(names) });
-            }
-            key => out.push(Detail { label: label(key), old: c.old.as_ref().and_then(|v| value(key, v, d)), new: c.new.as_ref().and_then(|v| value(key, v, d)) }),
-        }
-    }
-    if let Some(reason) = &e.reason {
-        out.push(Detail { label: "Reason".into(), old: None, new: Some(reason.clone()) });
-    }
-    out
-}
-
-fn label(key: &str) -> String {
-    let known = match key {
-        "name" => "Name",
-        "topic" => "Topic",
-        "nsfw" => "Age-restricted",
-        "rate_limit_per_user" => "Slowmode",
-        "color" => "Colour",
-        "colors" => "Colours",
-        "hoist" => "Shown separately",
-        "mentionable" => "Mentionable",
-        "nick" => "Nickname",
-        "afk_timeout" => "Inactive timeout",
-        "afk_channel_id" => "Inactive channel",
-        "system_channel_id" => "System messages channel",
-        "rules_channel_id" => "Rules channel",
-        "communication_disabled_until" => "Timed out until",
-        "verification_level" => "Verification level",
-        "explicit_content_filter" => "Media content filter",
-        "default_message_notifications" => "Default notifications",
-        "max_uses" => "Max uses",
-        "max_age" => "Expires after",
-        "bitrate" => "Bitrate",
-        "user_limit" => "User limit",
-        "position" => "Position",
-        "icon_hash" | "avatar_hash" => "Icon",
-        "banner_hash" => "Banner",
-        "vanity_url_code" => "Custom invite link",
-        "mute" => "Server muted",
-        "deaf" => "Server deafened",
-        _ => "",
-    };
-    if !known.is_empty() {
-        return known.into();
-    }
-    let words = key.replace('_', " ");
-    let mut chars = words.chars();
-    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
-}
-
-fn duration(seconds: u64) -> String {
-    match seconds {
-        0 => "Off".into(),
-        s if s % 3600 == 0 => count(s / 3600, "hour", "hours"),
-        s if s % 60 == 0 => count(s / 60, "minute", "minutes"),
-        s => count(s, "second", "seconds"),
-    }
-}
-
-fn value(key: &str, v: &Value, d: &Directory) -> Option<String> {
-    Some(match v {
-        Value::Null => return None,
-        Value::Bool(b) => if *b { "On" } else { "Off" }.into(),
-        Value::Number(num) => match (key, num.as_u64()) {
-            ("color", Some(c)) => format!("#{c:06X}"),
-            ("afk_timeout" | "rate_limit_per_user" | "max_age", Some(s)) => duration(s),
-            _ => num.to_string(),
-        },
-        Value::String(s) if key.ends_with("channel_id") => d.channel(Some(s), None),
-        Value::String(s) => s.clone(),
-        Value::Object(o) if key == "colors" => o.values().filter_map(Value::as_u64).map(|c| format!("#{c:06X}")).collect::<Vec<_>>().join(", "),
-        Value::Array(items) => items.iter().filter_map(|i| i["name"].as_str().or(i.as_str()).map(str::to_owned)).collect::<Vec<_>>().join(", "),
-        other => other.to_string(),
-    })
 }
 
 #[cfg(test)]
@@ -501,6 +433,8 @@ mod tests {
         assert_eq!(say(&entry(21, None, none.clone(), json!({ "delete_member_days": "7", "members_removed": "12" }))), "Mika pruned 12 members for 7 days of inactivity");
         assert_eq!(say(&entry(72, Some("u2"), none.clone(), json!({ "channel_id": "c1", "count": "1" }))), "Mika deleted 1 message by Oren in #general");
         assert_eq!(say(&entry(26, None, none.clone(), json!({ "channel_id": "c1", "count": "3" }))), "Mika moved 3 members to #general");
+        assert_eq!(say(&entry(26, None, none.clone(), json!({ "channel_id": "c1", "count": "2", "unique_count": "1", "member_id": "u2" }))), "Mika moved Oren to #general (2 actions)");
+        assert_eq!(say(&entry(27, None, none.clone(), json!({ "count": "9", "unique_count": "5", "unique_overflow": "1" }))), "Mika disconnected 5+ users from voice (9 actions)");
         assert_eq!(say(&entry(32, Some("rx"), json!([{ "key": "name", "old_value": "Helpers" }]), json!({}))), "Mika deleted the role Helpers");
         assert_eq!(say(&entry(42, None, json!([{ "key": "code", "old_value": "abc123" }]), json!({}))), "Mika deleted the invite abc123");
         assert_eq!(
@@ -524,33 +458,6 @@ mod tests {
         assert_eq!(say(&took), "Mika removed the role Moderators from Oren");
         let names: Vec<Seg> = sentence(&gave, &dir()).into_iter().filter(|s| matches!(s, Seg::Name(_))).collect();
         assert_eq!(names, vec![Seg::Name("Mika".into()), Seg::Name("Oren".into()), Seg::Name("Moderators".into())]);
-    }
-
-    #[test]
-    fn change_details() {
-        let e = Entry {
-            reason: Some("cleanup".into()),
-            ..entry(
-                31,
-                Some("r1"),
-                json!([
-                    { "key": "permissions", "old_value": "6", "new_value": "1099511627780" },
-                    { "key": "color", "old_value": 0, "new_value": 13125402 },
-                    { "key": "hoist", "old_value": false, "new_value": true },
-                ]),
-                json!({}),
-            )
-        };
-        let d = details(&e, &dir());
-        let row = |label: &str| d.iter().find(|r| r.label == label).cloned().unwrap();
-        assert_eq!(row("Permissions: added").new.as_deref(), Some("Timeout members"));
-        assert_eq!(row("Permissions: removed").old.as_deref(), Some("Kick, approve and reject members"));
-        assert_eq!((row("Colour").old, row("Colour").new), (Some("#000000".into()), Some("#C8471A".into())));
-        assert_eq!(row("Shown separately").new.as_deref(), Some("On"));
-        assert_eq!(row("Reason").new.as_deref(), Some("cleanup"));
-        let afk = details(&entry(1, None, json!([{ "key": "afk_timeout", "old_value": 300, "new_value": 3600 }, { "key": "system_channel_id", "new_value": "c1" }]), json!({})), &dir());
-        assert_eq!(afk[0], Detail { label: "Inactive timeout".into(), old: Some("5 minutes".into()), new: Some("1 hour".into()) });
-        assert_eq!(afk[1].new.as_deref(), Some("#general"));
     }
 
     #[test]

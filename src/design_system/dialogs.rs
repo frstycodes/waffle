@@ -26,7 +26,7 @@ impl DesignSystem {
                 .child(ui::dialog_header(("ds-dialog-head", i), "Invite friends to Night Shift").lead(ui::server_tile(None, "Night Shift", ui::AVATAR_LG, cx)).subtitle("# general").on_close(|_, _, _| {}))
                 .child(div().text_color(palette::muted(cx)).child("Friends who accept will join with the Members role."))
                 .child(row().justify_end().child(ui::Button::new(("ds-dialog-cancel", i)).variant(ui::ButtonVariant::Secondary).child("Cancel")).child(ui::Button::new(("ds-dialog-send", i)).child("Send invite")));
-            ui::col().gap_1().child(div().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(format!("{width}px"))).child(ui::Dialog::new(("ds-dialog", i), width, body, window, cx))
+            ui::col().gap_1().child(div().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(format!("{width}px"))).child(ui::Dialog::sample(("ds-dialog", i), width, body, window, cx))
         };
         ui::col()
             .child(
@@ -49,7 +49,7 @@ impl DesignSystem {
                     .child(div().text_size(ui::TEXT_SM).line_height(ui::LINE_SM).text_color(palette::muted(cx)).child(body))
                     .child(form.clone())
                     .child(ui::row().justify_end().gap_2().child(ui::Button::new(("ds-ban-cancel", i)).variant(ui::ButtonVariant::Secondary).child("Cancel")).child(ui::Button::new(("ds-ban-confirm", i)).variant(ui::ButtonVariant::Destructive).child(confirm)));
-                ui::col().gap_1().child(div().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(state)).child(ui::Dialog::new(("ds-ban", i), CONFIRM_WIDTH, content, window, cx)).into_any_element()
+                ui::col().gap_1().child(div().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(state)).child(ui::Dialog::sample(("ds-ban", i), CONFIRM_WIDTH, content, window, cx)).into_any_element()
             })
             .collect();
         section("Ban confirm", "The confirm dialog with a live form in it: a required reason, Other's box, then how much history to delete. A bulk ban won't go without a reason.", cx)

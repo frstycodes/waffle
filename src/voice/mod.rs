@@ -14,14 +14,23 @@ mod capture;
 #[path = "capture_windows.rs"]
 mod capture;
 mod dave;
+mod mic_switch;
+mod codes;
+mod stream_rate;
+mod device_share;
 mod display_awake;
 pub mod issues;
 mod dsp;
 mod feedback;
 mod taps;
 mod transport;
+mod voice_state;
+pub use voice_state::StartFlags;
+use voice_state::send_flags_soon;
 use transport::*;
 mod handoff;
+mod join;
+pub use join::{join, join_as, pretend};
 #[allow(unused_imports)] // the app reads these; the voice example that includes this module does not
 pub use transport::{ANOTHER_LOCATION, NEW_SESSION, STREAM_DELETE_ENDED, STREAM_DELETE_FULL, STREAM_DELETE_RATE_LIMITED, STREAM_DELETE_UNAUTHORIZED, STREAM_DELETE_UNAVAILABLE};
 pub(crate) use transport::debug;
@@ -34,6 +43,7 @@ mod fixtures;
 mod jitter;
 mod reconnect;
 mod resample;
+pub(crate) use resample::Resampler;
 mod wants;
 mod ladder;
 pub use wants::VideoWants;
@@ -69,8 +79,8 @@ mod gpu_frames;
 use std::{
     collections::{HashMap, VecDeque},
     sync::{
-        Arc, Mutex, Weak,
-        atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU64, Ordering},
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -84,7 +94,8 @@ use tokio_tungstenite::tungstenite::{self, Message as WsMessage};
 pub use attenuation::{Attenuation, SUPPORTED as ATTENUATION_SUPPORTED};
 pub use audio::{Device, input_devices, output_devices};
 pub use camera::cameras;
-pub use dsp::NoiseSuppression;
+#[allow(unused_imports)] // the voice_join example builds this module without the app
+pub use self::{audio::set_raw_input, device_share::key as device_key, dsp::{NoiseSuppression, recent}, mic_switch::switched_off as mic_switched_off};
 pub use video::VideoFrame;
 
 const SERVER_TIMEOUT: Duration = Duration::from_secs(10);
@@ -105,7 +116,7 @@ const LOSS_WINDOW: usize = 15;
 // What Opus takes, in bits a second (RFC 6716, 2.1.1; libopus's own upper limit).
 const OPUS_BITRATE_MIN: i32 = 6_000;
 const OPUS_BITRATE_MAX: i32 = 510_000;
-const DUCK_TICK: Duration = Duration::from_millis(20);
+const DUCK_RESTORE_WAIT: Duration = Duration::from_millis(500);
 // DSCP Expedited Forwarding in the IPv4 TOS byte: the "high packet priority" Quality of Service asks for.
 const QOS_TOS: u32 = 0xb8;
 
@@ -311,6 +322,8 @@ pub enum ShareSource {
     App(i32),
     // One window, by `ShareableWindow::id`.
     Window(u32),
+    // A camera or capture card and the audio device that goes with it, by `device_key`; `sound` 0 is none.
+    Device { camera: u32, sound: u32 },
 }
 
 // A window that can be shared, for the UI's picker. `pid` doubles as `ShareSource::App`.
@@ -488,20 +501,32 @@ struct Shared {
     flags_pending: AtomicBool,
     flags_sent: Mutex<Option<Instant>>,
     talk_key_held: AtomicBool,
+    // We speak as a Priority Speaker: others drop while we talk.
+    priority_held: AtomicBool,
     input_mode: Mutex<InputMode>,
     audio: Arc<audio::AudioSettings>,
+    dave_sessions: codes::Sessions,
+    // Bits a second our Go Live's picture sends; 0 while there is none.
+    stream_bitrate: AtomicU32,
     // Everything we play, from the voice connection and any stream we watch.
     mixer: Arc<audio::Mixer>,
     // Local per-user listening volume (0..=2) and mute, by user id.
     listening: Mutex<HashMap<String, (f32, bool)>>,
     // Per-streamer Go Live volume (0..=2), on top of their listening volume.
     stream_volume: Mutex<HashMap<String, f32>>,
+    // How far watched streams are turned down while people talk: 0..=100 percent, and where that ramp stands.
+    stream_attenuation: AtomicU8,
+    stream_ducking: Mutex<(attenuation::Ramp, Instant)>,
     // The open camera device, which outlives any one connection.
     camera_feed: Mutex<Option<held_camera::HeldCamera>>,
-    // The camera the user wants on (None = off); the voice connection follows it.
-    camera: Mutex<Option<String>>,
+    // The camera the user wants on; the voice connection follows it.
+    camera: Mutex<held_camera::CameraWant>,
+    // Why our camera turned itself off, until the app has shown it.
+    camera_failure: Mutex<Option<String>>,
     // What our Go Live shares; its connection follows changes.
     share: Mutex<Option<share::Share>>,
+    // Our Go Live is paused for its viewers (op 22), whichever connection said so.
+    stream_paused: AtomicBool,
     attenuation: Mutex<Attenuation>,
     qos: bool,
     // Who is speaking right now, for attenuation.
@@ -509,6 +534,10 @@ struct Shared {
     others_speaking: AtomicBool,
     // "No Audio Detected": 0 not known yet, 1 detected, 2 not detected.
     input_detected: AtomicU8,
+    // Held while a voice state goes out, so none can follow what ended its session.
+    state_gate: Mutex<()>,
+    // The session is over, and its leave has gone out if it was to.
+    ended: AtomicBool,
     // Set when another channel's join replaces this session: it must not send the leave, which
     // can reach Discord after that join and disconnect us from the new channel.
     superseded: AtomicBool,
@@ -537,42 +566,58 @@ pub fn user_volume_gain(volume: f32) -> f32 {
     audio::user_volume_gain(volume)
 }
 
-// Spamming mute or deafen sent an update per press, and Discord rate-limits the gateway (about 120
-// messages a minute): updates were dropped, the shown state went stale, and rejoining could fail. Presses
-// now coalesce into one update with the latest flags, at most one per `FLAGS_GAP`.
-const FLAGS_GAP: Duration = Duration::from_millis(500);
-
-fn send_flags_soon(shared: &Arc<Shared>) {
-    if shared.flags_pending.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    let shared = shared.clone();
-    crate::discord::runtime().spawn(async move {
-        let since = shared.flags_sent.lock().ok().and_then(|sent| *sent).map(|at| at.elapsed());
-        let wait = since.map_or(Duration::ZERO, |since| FLAGS_GAP.saturating_sub(since));
-        tokio::time::sleep(wait.max(Duration::from_millis(60))).await;
-        shared.flags_pending.store(false, Ordering::Release);
-        if let Ok(mut sent) = shared.flags_sent.lock() {
-            *sent = Some(Instant::now());
-        }
-        shared.send_voice_state(true);
-    });
-}
-
 impl Shared {
-    fn supersede(&self) {
-        self.superseded.store(true, Ordering::Release);
-    }
-
-    fn send_voice_state(&self, in_channel: bool) {
-        let camera_on = self.camera.lock().is_ok_and(|c| c.is_some());
-        self.gateway.send_voice_state(
-            self.guild_id.as_deref(),
-            in_channel.then_some(self.channel_id.as_str()),
-            self.muted.load(Ordering::Relaxed),
-            self.deafened.load(Ordering::Relaxed),
-            in_channel && camera_on,
-        );
+    fn new(user_id: String, guild_id: Option<String>, channel_id: String, gateway: GatewayHandle, settings: &VoiceSettings, start: StartFlags, events: mpsc::UnboundedSender<VoiceEvent>) -> Self {
+        let shared = Self {
+            gateway,
+            user_id,
+            guild_id,
+            channel_id,
+            events,
+            issues: Mutex::default(),
+            session_id: Mutex::new(None),
+            moved_server: Mutex::new(None),
+            muted: AtomicBool::new(start.muted),
+            deafened: AtomicBool::new(start.deafened),
+            server_muted: AtomicBool::new(false),
+            priority: Mutex::default(),
+            voice_bitrate: AtomicI32::new(media::BITRATE),
+            stream_region: Mutex::default(),
+            video_wants: Mutex::default(),
+            wants_changed: tokio::sync::Notify::new(),
+            flags_pending: AtomicBool::new(false),
+            flags_sent: Mutex::new(None),
+            talk_key_held: AtomicBool::new(false),
+            priority_held: AtomicBool::new(false),
+            input_mode: Mutex::new(settings.input_mode),
+            audio: Arc::new(settings.audio()),
+            mixer: Arc::default(),
+            listening: Mutex::new(HashMap::new()),
+            stream_volume: Mutex::new(HashMap::new()),
+            dave_sessions: Default::default(),
+            stream_bitrate: AtomicU32::new(0),
+            stream_attenuation: AtomicU8::new(0),
+            stream_ducking: Mutex::new((attenuation::Ramp::default(), Instant::now())),
+            camera_feed: Mutex::default(),
+            camera: Mutex::default(),
+            camera_failure: Mutex::default(),
+            share: Mutex::default(),
+            stream_paused: AtomicBool::new(false),
+            attenuation: Mutex::new(settings.attenuation),
+            qos: settings.qos,
+            self_speaking: AtomicBool::new(false),
+            others_speaking: AtomicBool::new(false),
+            input_detected: AtomicU8::new(0),
+            state_gate: Mutex::default(),
+            ended: AtomicBool::new(false),
+            superseded: AtomicBool::new(false),
+            taken_elsewhere: AtomicBool::new(false),
+            frames: Mutex::default(),
+            cameras_off: Mutex::default(),
+            unseen_streams: Mutex::default(),
+        };
+        shared.set_talk_key(start.talk_key_held);
+        shared
     }
 
     fn note_input(&self, detected: Option<bool>) {
@@ -615,7 +660,16 @@ impl Shared {
     // A watched Go Live plays at the streamer's local volume times its own stream volume. Deafen
     // silences the call's voices, not a stream the user chose to watch.
     fn stream_gain(&self, user_id: &str) -> f32 {
-        self.local_gain(user_id) * self.stream_volume.lock().ok().and_then(|v| v.get(user_id).copied()).unwrap_or(1.0)
+        self.local_gain(user_id) * self.stream_volume.lock().ok().and_then(|v| v.get(user_id).copied()).unwrap_or(1.0) * self.stream_duck()
+    }
+
+    // Discord's Stream Attenuation: the factor watched streams play at while others talk, ramped.
+    fn stream_duck(&self) -> f32 {
+        let wanted = Attenuation { strength: self.stream_attenuation.load(Ordering::Relaxed), when_self_speaks: false, when_others_speak: true };
+        let Ok(mut ducking) = self.stream_ducking.lock() else { return 1.0 };
+        let (ramp, at) = &mut *ducking;
+        let elapsed = std::mem::replace(at, Instant::now()).elapsed();
+        ramp.step(wanted.target(false, self.others_speaking.load(Ordering::Relaxed)), elapsed)
     }
 
     fn server_id(&self) -> &str {
@@ -629,9 +683,41 @@ impl Shared {
         }
     }
 
-    // Our Go Live paused (its app out of sight) or resumed: viewers see "Stream Paused" meanwhile.
-    fn set_stream_paused(&self, paused: bool) {
+    // Our Go Live paused (its app out of sight) or resumed: viewers see "Stream Paused" meanwhile. Kept here, not
+    // by a connection: one that ended paused leaves viewers so until the next says otherwise. Whether it changed.
+    fn pause_stream(&self, paused: bool) -> bool {
+        let changed = self.stream_paused.swap(paused, Ordering::Relaxed) != paused;
+        if changed {
+            self.send_stream_paused(paused);
+        }
+        changed
+    }
+
+    fn send_stream_paused(&self, paused: bool) {
         self.gateway.send(22, json!({ "stream_key": self.stream_key(&self.user_id), "paused": paused }));
+    }
+
+    // Anything but push to talk lets go of the talk key: its release goes unheard in the other mode, and coming
+    // back must not find the mic open.
+    fn set_input_mode(&self, mode: InputMode) {
+        if let Ok(mut current) = self.input_mode.lock() {
+            *current = mode;
+        }
+        if !matches!(mode, InputMode::PushToTalk { .. }) {
+            self.talk_key_held.store(false, Ordering::Relaxed);
+        }
+    }
+
+    fn set_talk_key(&self, held: bool) {
+        self.talk_key_held.store(held && matches!(self.input_mode(), InputMode::PushToTalk { .. }), Ordering::Relaxed);
+    }
+
+    // What the last voice connection said that a new one starts without: who a priority speaker was, since their
+    // stopping may have gone unheard.
+    fn start_connection(&self) {
+        if let Ok(mut priority) = self.priority.lock() {
+            priority.clear();
+        }
     }
 
     fn emit(&self, event: VoiceEvent) {
@@ -665,88 +751,18 @@ impl Shared {
 
     fn publish_frame(&self, user_id: &str, source: VideoSource, frame: Arc<VideoFrame>) {
         let Ok(mut frames) = self.frames.lock() else { return };
-        if source == VideoSource::Camera && self.cameras_off.lock().is_ok_and(|off| off.contains(user_id)) {
+        // Ours too: the device goes on for a moment after it's turned off.
+        let off = || match user_id == self.user_id {
+            true => self.camera_wanted().is_none(),
+            false => self.cameras_off.lock().is_ok_and(|off| off.contains(user_id)),
+        };
+        if source == VideoSource::Camera && off() {
             return;
         }
         if frames.insert((user_id.to_owned(), source), frame).is_none() {
             self.emit(VoiceEvent::StreamFrame { user_id: user_id.to_owned(), source });
         }
     }
-}
-
-fn shared_state(
-    user_id: String,
-    guild_id: Option<String>,
-    channel_id: String,
-    gateway: GatewayHandle,
-    settings: VoiceSettings,
-) -> (Arc<Shared>, mpsc::UnboundedReceiver<VoiceEvent>) {
-    let (events, rx) = mpsc::unbounded();
-    let shared = Arc::new(Shared {
-        gateway,
-        user_id,
-        guild_id,
-        channel_id,
-        events,
-        issues: Mutex::default(),
-        session_id: Mutex::new(None),
-        moved_server: Mutex::new(None),
-        muted: AtomicBool::new(false),
-        deafened: AtomicBool::new(false),
-        server_muted: AtomicBool::new(false),
-        priority: Mutex::default(),
-        voice_bitrate: AtomicI32::new(media::BITRATE),
-        stream_region: Mutex::default(),
-        video_wants: Mutex::default(),
-        wants_changed: tokio::sync::Notify::new(),
-        flags_pending: AtomicBool::new(false),
-        flags_sent: Mutex::new(None),
-        talk_key_held: AtomicBool::new(false),
-        input_mode: Mutex::new(settings.input_mode),
-        audio: Arc::new(settings.audio()),
-        mixer: Arc::default(),
-        listening: Mutex::new(HashMap::new()),
-        stream_volume: Mutex::new(HashMap::new()),
-        camera_feed: Mutex::default(),
-        camera: Mutex::new(None),
-        share: Mutex::default(),
-        attenuation: Mutex::new(settings.attenuation),
-        qos: settings.qos,
-        self_speaking: AtomicBool::new(false),
-        others_speaking: AtomicBool::new(false),
-        input_detected: AtomicU8::new(0),
-        superseded: AtomicBool::new(false),
-        taken_elsewhere: AtomicBool::new(false),
-        frames: Mutex::default(),
-        cameras_off: Mutex::default(),
-        unseen_streams: Mutex::default(),
-    });
-    (shared, rx)
-}
-
-// A session that never connects, opens a device or tells anyone: the call in the setup's preview.
-pub fn pretend(user_id: String, guild_id: Option<String>, channel_id: String) -> VoiceSession {
-    let (shared, _) = shared_state(user_id, guild_id, channel_id, GatewayHandle::new().0, VoiceSettings::default());
-    VoiceSession { shared, awake: Mutex::default(), _leave: oneshot::channel().0 }
-}
-
-// `guild_id` is None for DM / group calls. Safe to call from any thread; the work runs on
-// `crate::discord::runtime()`.
-pub fn join(
-    user_id: String,
-    guild_id: Option<String>,
-    channel_id: String,
-    gateway: GatewayHandle,
-    settings: VoiceSettings,
-) -> (VoiceSession, mpsc::UnboundedReceiver<VoiceEvent>) {
-    let (shared, rx) = shared_state(user_id, guild_id, channel_id, gateway, settings);
-    if ATTENUATION_SUPPORTED {
-        let weak = Arc::downgrade(&shared);
-        let _ = thread::Builder::new().name("waffle-attenuation".into()).spawn(move || duck_other_apps(&weak));
-    }
-    let (leave_tx, leave_rx) = oneshot::channel();
-    crate::discord::runtime().spawn(run(shared.clone(), leave_rx));
-    (VoiceSession { shared, awake: Mutex::default(), _leave: leave_tx }, rx)
 }
 
 impl VoiceSession {
@@ -837,14 +853,16 @@ impl VoiceSession {
     }
 
     pub fn set_input_mode(&self, mode: InputMode) {
-        if let Ok(mut current) = self.shared.input_mode.lock() {
-            *current = mode;
-        }
+        self.shared.set_input_mode(mode);
     }
 
     // The push-to-talk key; only matters in `InputMode::PushToTalk`.
     pub fn set_talk_key(&self, held: bool) {
-        self.shared.talk_key_held.store(held, Ordering::Relaxed);
+        self.shared.set_talk_key(held);
+    }
+
+    pub fn set_priority(&self, on: bool) {
+        self.shared.priority_held.store(on, Ordering::Relaxed);
     }
 
     pub fn set_echo_cancellation(&self, on: bool) {
@@ -870,24 +888,16 @@ impl VoiceSession {
         detected_from(self.shared.input_detected.load(Ordering::Relaxed))
     }
 
+    // Why the microphone (`input`) or the speaker isn't open, while it isn't, as a sentence to show; the call goes on
+    // and keeps trying. `VoiceEvent::Issue` with `issues::MICROPHONE_FAILED` or `SPEAKER_FAILED` says when it changed.
+    #[allow(dead_code, reason = "the call's event handler takes it over next")]
+    pub fn audio_failure(&self, input: bool) -> Option<String> {
+        self.shared.audio.failure(input)
+    }
+
     // True once the Advanced suppressor fell back to RNNoise because this CPU can't run it in real time.
     pub fn noise_suppression_degraded(&self) -> bool {
         self.shared.audio.processor.degraded()
-    }
-
-    // Camera id from `cameras()`; None turns the camera off. Our own frames come back as
-    // `StreamFrame { source: Camera }` with our user id.
-    pub fn set_camera(&self, id: Option<String>) -> Result<(), String> {
-        if let Some(id) = &id
-            && !cameras().iter().any(|c| &c.id == id)
-        {
-            return Err("That camera is not connected".into());
-        }
-        if let Ok(mut camera) = self.shared.camera.lock() {
-            *camera = id;
-        }
-        self.shared.send_voice_state(true);
-        Ok(())
     }
 
     // Watch `streamer_id`'s Go Live. Frames arrive as `StreamFrame { source: GoLive, .. }` on this
@@ -940,22 +950,26 @@ impl VoiceSession {
 // A camera's picture with no call: Discord's preview before the camera turns on. Dropping it closes the device.
 pub struct PreviewCamera(#[allow(dead_code, reason = "held only to keep the device open")] camera::CameraCapture);
 
-pub fn preview_camera(id: &str, on_frame: impl Fn(VideoFrame) + Send + Sync + 'static) -> Result<PreviewCamera, String> {
-    camera::start(id, media::CAMERA_SIZE, on_frame).map(PreviewCamera)
+// Opens camera `id`, or the first there is when it's gone or none was picked. Blocks while macOS asks for
+// permission and the device starts, so call it off the UI thread; `wanted` turning false meanwhile leaves the
+// device closed. An error, and what `on_end` gets when the camera stops by itself, is a sentence to show.
+pub fn preview_camera(id: Option<&str>, wanted: &dyn Fn() -> bool, on_frame: impl Fn(VideoFrame) + Send + Sync + 'static, on_end: impl Fn(String) + Send + Sync + 'static) -> Result<PreviewCamera, String> {
+    let id = camera::present(id, &cameras()).ok_or(camera::NO_CAMERA)?;
+    let opened = camera::start(&id, media::CAMERA_SIZE, wanted, on_frame, move |error| {
+        eprintln!("camera preview: {error}");
+        on_end(camera::plain(&error));
+    });
+    opened.map(PreviewCamera).map_err(|error| {
+        eprintln!("camera preview: {error}");
+        camera::plain(&error)
+    })
 }
 
-// Lowers other applications while someone speaks, until the session is gone.
-fn duck_other_apps(shared: &Weak<Shared>) {
-    let mut ducking = attenuation::Ducking::new();
-    let mut ramp = attenuation::Ramp::default();
-    let mut applied = 1.0;
-    while let Some(target) = shared.upgrade().map(|s| s.attenuation_target()) {
-        let factor = ramp.step(target, DUCK_TICK);
-        if factor != applied {
-            ducking.apply(factor);
-            applied = factor;
-        }
-        thread::sleep(DUCK_TICK);
+// Puts other apps' volume back before the app exits, which would end the threads that do it. Waits for them,
+// briefly: call it once, as the app quits.
+pub fn restore_other_apps() {
+    if ATTENUATION_SUPPORTED {
+        attenuation::DUCKERS.finish(DUCK_RESTORE_WAIT);
     }
 }
 
@@ -976,6 +990,34 @@ pub struct MicLevel {
     pub speaking: bool,
     // Discord's "isn't detecting any input from your mic": None until known.
     pub input_detected: Option<bool>,
+}
+
+// The microphone alone, for a voice message: each 20 ms of it, processed as a call's is, stereo at 48 kHz, for as long
+// as `each` says. Blocking; None is a stretch with no sound in.
+pub fn listen(settings: &VoiceSettings, mut each: impl FnMut(Option<&[f32]>) -> bool) -> Result<(), String> {
+    let settings = VoiceSettings { echo_cancellation: false, ..settings.clone() };
+    let audio = Arc::new(settings.audio());
+    let (engine, pcm) = audio::start(audio.clone(), Arc::new(audio::Mixer::default()), true, audio::FirstOpen::Required)?;
+    let mut pending: Vec<f32> = Vec::new();
+    let mut frame = [0f32; audio::FRAME_LEN];
+    loop {
+        match pcm.recv_timeout(Duration::from_millis(100)) {
+            Ok(chunk) => pending.extend(chunk),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if each(None) => continue,
+            Err(_) => break,
+        }
+        while pending.len() >= audio::FRAME_LEN {
+            frame.copy_from_slice(&pending[..audio::FRAME_LEN]);
+            pending.drain(..audio::FRAME_LEN);
+            audio.process_mic(&mut frame, dsp::MicUse::Sending);
+            if !each(Some(&frame)) {
+                drop(engine);
+                return Ok(());
+            }
+        }
+    }
+    drop(engine);
+    Ok(())
 }
 
 // Discord's "Let's Check": plays the processed mic back and reports its level. Drop to stop.
@@ -999,7 +1041,7 @@ pub fn mic_test(device: Option<String>, settings: &VoiceSettings) -> Result<(Mic
     let input_mode = settings.input_mode;
     let audio = Arc::new(settings.audio());
     let mixer = Arc::new(audio::Mixer::default());
-    let (engine, pcm) = audio::start(audio.clone(), mixer.clone(), true)?;
+    let (engine, pcm) = audio::start(audio.clone(), mixer.clone(), true, audio::FirstOpen::Required)?;
     let (levels_tx, levels) = mpsc::unbounded();
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
@@ -1053,48 +1095,16 @@ mod tests {
     }
 
     pub(super) fn shared() -> (Shared, mpsc::UnboundedReceiver<VoiceEvent>) {
-        let (gateway, _out) = GatewayHandle::new();
-        let (events, rx) = mpsc::unbounded();
-        let shared = Shared {
-            gateway,
-            user_id: "me".into(),
-            guild_id: Some("g".into()),
-            channel_id: "c".into(),
-            events,
-            issues: Mutex::default(),
-            session_id: Mutex::new(None),
-            moved_server: Mutex::new(None),
-            muted: AtomicBool::new(false),
-            deafened: AtomicBool::new(false),
-            server_muted: AtomicBool::new(false),
-            priority: Mutex::default(),
-            voice_bitrate: AtomicI32::new(media::BITRATE),
-        stream_region: Mutex::default(),
-            video_wants: Mutex::default(),
-            wants_changed: tokio::sync::Notify::new(),
-            flags_pending: AtomicBool::new(false),
-            flags_sent: Mutex::new(None),
-            talk_key_held: AtomicBool::new(false),
-            input_mode: Mutex::new(VoiceSettings::default().input_mode),
-            audio: Arc::new(VoiceSettings::default().audio()),
-            mixer: Arc::default(),
-            listening: Mutex::new(HashMap::new()),
-            stream_volume: Mutex::new(HashMap::new()),
-            camera_feed: Mutex::default(),
-        camera: Mutex::new(None),
-        share: Mutex::default(),
-            attenuation: Mutex::new(Attenuation { strength: 40, ..Attenuation::default() }),
-            qos: false,
-            self_speaking: AtomicBool::new(false),
-            others_speaking: AtomicBool::new(false),
-            input_detected: AtomicU8::new(0),
-            superseded: AtomicBool::new(false),
-            taken_elsewhere: AtomicBool::new(false),
-            frames: Mutex::default(),
-            cameras_off: Mutex::default(),
-            unseen_streams: Mutex::default(),
-        };
+        let (shared, rx, _) = shared_and_gateway();
         (shared, rx)
+    }
+
+    // And what the session sends the main gateway.
+    pub(super) fn shared_and_gateway() -> (Shared, mpsc::UnboundedReceiver<VoiceEvent>, mpsc::UnboundedReceiver<String>) {
+        let (gateway, out) = GatewayHandle::new();
+        let (events, rx) = mpsc::unbounded();
+        let settings = VoiceSettings { attenuation: Attenuation { strength: 40, ..Attenuation::default() }, ..Default::default() };
+        (Shared::new("me".into(), Some("g".into()), "c".into(), gateway, &settings, StartFlags::default(), events), rx, out)
     }
 
     #[test]
@@ -1115,10 +1125,48 @@ mod tests {
     #[test]
     fn voice_state_tracks_video_and_removal() {
         let (shared, mut rx) = shared();
-        assert_eq!(voice_dispatch(&shared, "VOICE_STATE_UPDATE", &json!({ "user_id": "u", "channel_id": "c", "self_stream": true })), None);
+        assert_eq!(voice_dispatch(&shared, "VOICE_STATE_UPDATE", &json!({ "guild_id": "g", "user_id": "u", "channel_id": "c", "self_stream": true })), None);
         let Ok(VoiceEvent::VideoState { user_id, streaming: true, camera: false }) = rx.try_recv() else { panic!() };
         assert_eq!(user_id, "u");
         assert!(voice_dispatch(&shared, "VOICE_STATE_UPDATE", &json!({ "user_id": "me", "channel_id": null })).is_some());
+    }
+
+    #[test]
+    fn a_voice_state_in_another_server_says_nothing_about_our_call() {
+        let (shared, mut rx) = shared();
+        let elsewhere = json!({ "guild_id": "g2", "user_id": "u", "channel_id": "x", "self_video": false });
+        assert_eq!(voice_dispatch(&shared, "VOICE_STATE_UPDATE", &elsewhere), None);
+        assert!(rx.try_recv().is_err());
+        assert!(shared.cameras_off.lock().unwrap().is_empty());
+        assert_eq!(voice_dispatch(&shared, "VOICE_STATE_UPDATE", &json!({ "guild_id": "g", "user_id": "u", "channel_id": null })), None);
+        assert!(matches!(rx.try_recv(), Ok(VoiceEvent::VideoState { camera: false, .. })), "one leaving ours does");
+    }
+
+    #[test]
+    fn a_priority_speaker_is_forgotten_with_the_connection() {
+        let (shared, _rx) = shared();
+        shared.priority.lock().unwrap().insert("p".into());
+        shared.start_connection();
+        assert_eq!(shared.listening_gain("u"), 1.0);
+    }
+
+    #[test]
+    fn a_stream_left_paused_is_resumed_by_the_next_connection() {
+        let (shared, _rx, mut out) = shared_and_gateway();
+        assert!(!shared.pause_stream(false), "nothing to say before anything paused");
+        assert!(shared.pause_stream(true));
+        assert!(shared.pause_stream(false));
+        let paused: Vec<Value> = std::iter::from_fn(|| out.try_recv().ok()).map(|sent| serde_json::from_str::<Value>(&sent).unwrap()["d"]["paused"].clone()).collect();
+        assert_eq!(paused, [true, false]);
+    }
+
+    #[test]
+    fn a_stream_the_server_drops_before_it_answers_is_unavailable() {
+        let (shared, _rx) = shared();
+        let mut dispatches = shared.gateway.dispatches.subscribe();
+        shared.gateway.dispatch("STREAM_DELETE", &json!({ "stream_key": "k", "unavailable": true }));
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        assert_eq!(runtime.block_on(await_stream_server("k", &mut dispatches)).err().as_deref(), Some(STREAM_DELETE_UNAVAILABLE));
     }
 
     #[test]
@@ -1126,10 +1174,10 @@ mod tests {
         let (shared, mut rx) = shared();
         let frame = || Arc::new(VideoFrame { width: 2, height: 2, bgra: vec![0; 16] });
         shared.publish_frame("u", VideoSource::Camera, frame());
-        let _ = voice_dispatch(&shared, "VOICE_STATE_UPDATE", &json!({ "user_id": "u", "channel_id": "c", "self_video": false }));
+        let _ = voice_dispatch(&shared, "VOICE_STATE_UPDATE", &json!({ "guild_id": "g", "user_id": "u", "channel_id": "c", "self_video": false }));
         shared.publish_frame("u", VideoSource::Camera, frame());
         assert!(shared.frames.lock().unwrap().is_empty(), "the pending frame went with the camera, and a late one never lands");
-        let _ = voice_dispatch(&shared, "VOICE_STATE_UPDATE", &json!({ "user_id": "u", "channel_id": "c", "self_video": true }));
+        let _ = voice_dispatch(&shared, "VOICE_STATE_UPDATE", &json!({ "guild_id": "g", "user_id": "u", "channel_id": "c", "self_video": true }));
         shared.publish_frame("u", VideoSource::Camera, frame());
         assert_eq!(shared.frames.lock().unwrap().len(), 1);
         while rx.try_recv().is_ok() {}
@@ -1223,6 +1271,11 @@ mod tests {
         assert_eq!(shared.listening_gain("p"), 1.0, "the priority speaker plays as set");
         assert!((shared.listening_gain("v") - 0.1).abs() < 1e-6, "everyone else is ducked to a tenth");
         assert_eq!(shared.stream_gain("v"), 1.0, "a watched stream keeps playing while deafened");
+        shared.stream_attenuation.store(60, Ordering::Relaxed);
+        assert_eq!(shared.stream_gain("v"), 1.0, "nobody talks");
+        shared.others_speaking.store(true, Ordering::Relaxed);
+        *shared.stream_ducking.lock().unwrap() = (attenuation::Ramp::default(), Instant::now() - Duration::from_secs(1));
+        assert!((shared.stream_gain("v") - 0.4).abs() < 0.001, "turned down while someone does");
         assert_eq!(shared.stream_gain("u"), 0.0, "a locally muted streamer's stream stays muted");
     }
 

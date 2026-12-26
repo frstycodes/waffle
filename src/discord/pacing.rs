@@ -14,6 +14,7 @@ const ACK_RETRIES: [Duration; 5] = [Duration::from_secs(5), Duration::from_secs(
 // How long a message waits for the one before it to be answered.
 const TURN_WAIT: Duration = Duration::from_secs(30);
 const CHANNELS_PER_GUILD: usize = 5;
+const THREADS_PER_GUILD: usize = 3;
 // Discord's presence commit: at most this many updates in this long.
 const PRESENCE_LIMIT: usize = 5;
 const PRESENCE_WINDOW: Duration = Duration::from_secs(20);
@@ -55,6 +56,12 @@ impl Client {
     // The open channel's member list (op 37, GUILD_SUBSCRIPTIONS_BULK), sent only when it changes.
     pub fn request_member_list(&self, guild_id: &str, channel_id: &str) {
         let Some(op) = self.subscriptions.lock().ok().and_then(|mut subs| subs.open(guild_id, channel_id)) else { return };
+        self.gateway(op);
+    }
+
+    // The open thread's own members (op 37), sent only when it changes.
+    pub fn request_thread_members(&self, guild_id: &str, thread_id: &str) {
+        let Some(op) = self.subscriptions.lock().ok().and_then(|mut subs| subs.open_thread(guild_id, thread_id)) else { return };
         self.gateway(op);
     }
 }
@@ -121,6 +128,20 @@ pub(super) struct Subscriptions(HashMap<String, Subscribed>); // lint-allow(unbo
 pub(super) struct Subscribed {
     features: bool,
     channels: VecDeque<String>,
+    // Threads whose member lists we follow, the newest last.
+    threads: VecDeque<String>,
+}
+
+impl Subscribed {
+    // What changed, with the once-per-server features on a server's first.
+    fn op(&mut self, guild_id: &str, mut entry: Value) -> Value {
+        if !std::mem::replace(&mut self.features, true) {
+            for feature in ["typing", "activities", "threads"] {
+                entry[feature] = true.into();
+            }
+        }
+        json!({ "op": 37, "d": { "subscriptions": { guild_id: entry } } })
+    }
 }
 
 impl Subscriptions {
@@ -142,13 +163,23 @@ impl Subscriptions {
             sub.channels.pop_front();
         }
         let channels: serde_json::Map<String, Value> = sub.channels.iter().map(|c| (c.clone(), json!([[0, 99]]))).collect();
-        let mut entry = json!({ "channels": channels });
-        if !std::mem::replace(&mut sub.features, true) {
-            for feature in ["typing", "activities", "threads"] {
-                entry[feature] = true.into();
-            }
+        Some(sub.op(guild_id, json!({ "channels": channels })))
+    }
+
+    // As `open`, for a thread's member list: Discord's client follows the last three.
+    pub(super) fn open_thread(&mut self, guild_id: &str, thread_id: &str) -> Option<Value> {
+        let sub = self.0.entry(guild_id.to_owned()).or_default();
+        if let Some(at) = sub.threads.iter().position(|t| t == thread_id) {
+            let thread = sub.threads.remove(at)?;
+            sub.threads.push_back(thread);
+            return None;
         }
-        Some(json!({ "op": 37, "d": { "subscriptions": { guild_id: entry } } }))
+        sub.threads.push_back(thread_id.to_owned());
+        if sub.threads.len() > THREADS_PER_GUILD {
+            sub.threads.pop_front();
+        }
+        let threads = json!({ "thread_member_lists": sub.threads });
+        Some(sub.op(guild_id, threads))
     }
 }
 
@@ -218,6 +249,19 @@ mod tests {
         assert!(!kept.contains(&"a".to_owned()), "the least recent drops out");
         subs.clear();
         assert!(subs.open("g", "b").is_some(), "a fresh session subscribes again");
+    }
+
+    #[test]
+    fn the_last_three_threads_members_are_followed() {
+        let mut subs = Subscriptions::default();
+        let first = subs.open_thread("g", "1").expect("a new thread subscribes");
+        assert_eq!(first["d"]["subscriptions"]["g"]["thread_member_lists"], json!(["1"]));
+        assert!(subs.open_thread("g", "1").is_none(), "unchanged");
+        for t in ["2", "3"] {
+            subs.open_thread("g", t);
+        }
+        let fourth = subs.open_thread("g", "4").expect("a new thread subscribes");
+        assert_eq!(fourth["d"]["subscriptions"]["g"]["thread_member_lists"], json!(["2", "3", "4"]));
     }
 
     // Sends start on gpui's executor, a thread with no tokio runtime of its own.

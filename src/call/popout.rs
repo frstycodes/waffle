@@ -1,12 +1,14 @@
 // The call stage in a window of its own, as Discord's Pop Out: the same stage, header and control bar, and the
 // menus they open; the main window shows where the call went and the way back. Closing the window pops it back in.
-use gpui_kit::{Entity, Render, Subscription, WeakEntity, WindowBounds, WindowOptions, image_cache};
+use gpui_kit::{Entity, Render, Subscription, WeakEntity, WindowOptions, image_cache};
 
 use super::*;
 use crate::{images::Images, ui};
 
 // The popped-out window opens at 16:9.
 const POPOUT_SIZE: (f32, f32) = (1280., 720.);
+// Room for the control bar and one menu.
+const POPOUT_MIN: (f32, f32) = (480., 320.);
 
 impl Waffle {
     // Pops the stage out into its own window, or back into the main one. The window opens and closes after the
@@ -19,9 +21,13 @@ impl Waffle {
         let Some(title) = self.call.as_ref().map(|c| c.channel.name.clone()) else { return };
         let waffle = cx.entity();
         cx.defer(move |cx| {
+            let place = waffle.read(cx).prefs.call_window_place.clone();
+            let (window_bounds, display_id) = crate::window_place::opening(place.as_ref(), gpui_kit::size(px(POPOUT_SIZE.0), px(POPOUT_SIZE.1)), POPOUT_MIN, cx);
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds::centered(None, gpui_kit::size(px(POPOUT_SIZE.0), px(POPOUT_SIZE.1)), cx))),
+                window_bounds: Some(window_bounds),
+                display_id,
                 titlebar: Some(gpui_kit::TitlebarOptions { title: Some(title.into()), ..Default::default() }),
+                window_min_size: Some(gpui_kit::size(px(POPOUT_MIN.0), px(POPOUT_MIN.1))),
                 focus: true,
                 // Video keeps its frame rate while another app is in front.
                 inactive_frame_interval: None,
@@ -29,9 +35,13 @@ impl Waffle {
             };
             let opened = cx.open_window(options, |window, cx| {
                 let back = waffle.downgrade();
-                window.on_window_should_close(cx, move |_, cx| {
+                window.on_window_should_close(cx, move |window, cx| {
+                    let place = crate::window_place::of(window, cx);
                     _ = back.update(cx, |this, cx| {
+                        this.prefs.call_window_place = Some(place);
+                        this.prefs.save();
                         this.stage_ui.popout = None;
+                        this.call_fullscreen = false;
                         this.redraw(Column::Main, cx);
                     });
                     true
@@ -40,6 +50,7 @@ impl Waffle {
             });
             if let Ok(handle) = opened {
                 waffle.update(cx, |this, cx| {
+                    this.stage_ui.popout_on_top = false;
                     this.stage_ui.popout = Some(handle.into());
                     this.redraw(Column::Main, cx);
                 });
@@ -64,12 +75,35 @@ impl Waffle {
         }
     }
 
+    // Keeps the popped-out stage above other apps, or lets it go behind them.
+    pub(super) fn toggle_popout_on_top(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.stage_ui.popout_on_top = !self.stage_ui.popout_on_top;
+        crate::window_level::set_on_top(window, self.stage_ui.popout_on_top);
+        self.redraw_popout_soon(cx);
+    }
+
+    // The same as `redraw_call_popout`, from a click in that window, which is busy until the click is done.
+    fn redraw_popout_soon(&self, cx: &mut Context<Self>) {
+        let Some(handle) = self.stage_ui.popout else { return };
+        cx.defer(move |cx| _ = handle.update(cx, |view, _, cx| cx.notify(view.entity_id())));
+    }
+
     // Closes the popped-out window (Pop In, or the call ending), after whatever click or event asked for it: the
     // window may be the one handling it.
     pub(crate) fn close_call_popout(&mut self, cx: &mut Context<Self>) {
         let Some(handle) = self.stage_ui.popout.take() else { return };
+        // Full screen belonged to the window that goes.
+        self.call_fullscreen = false;
+        let waffle = cx.weak_entity();
         cx.defer(move |cx| {
-            _ = handle.update(cx, |_, window, _| window.remove_window());
+            let place = handle.update(cx, |_, window, cx| {
+                window.remove_window();
+                crate::window_place::of(window, cx)
+            });
+            _ = waffle.update(cx, |this, _| {
+                this.prefs.call_window_place = place.ok().or(this.prefs.call_window_place.take());
+                this.prefs.save();
+            });
         });
         self.redraw(Column::Main, cx);
     }

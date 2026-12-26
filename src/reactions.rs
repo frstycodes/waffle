@@ -225,10 +225,9 @@ impl Waffle {
             this.update(cx, |this, cx| {
                 // Dropped or moved on while in flight: the reaction changed, so this page is stale.
                 let Some(entry) = this.reactors.get_mut(&key) else { return };
-                if !entry.loading || entry.users.last().map(|u| u.user.id.as_str()) != after.as_deref() {
-                    return;
+                if !std::mem::take(&mut entry.loading) || entry.users.last().map(|u| u.user.id.as_str()) != after.as_deref() {
+                    return this.redraw_overlays(cx);
                 }
-                entry.loading = false;
                 match result {
                     Ok(page) => {
                         entry.done = page.len() < PAGE;
@@ -406,7 +405,8 @@ impl Waffle {
                 let user = &reactor.user;
                 let mine = user.id == me;
                 let removable = mine || (manage && hovered == Some(user.id.as_str()));
-                let detail = if mine && !reactor.username.is_empty() { format!("{} · you", reactor.username) } else { reactor.username.clone() };
+                let handle = crate::streamer_mode::username(&reactor.username).into_owned();
+                let detail = if mine && !handle.is_empty() { format!("{handle} · you") } else { handle };
                 self.reactor_row(user, self.member_name(user, cx), detail, removable, cx)
             })
             .collect();
@@ -505,7 +505,7 @@ mod tests {
 
     #[test]
     fn the_twenty_first_kind_of_emoji_is_refused() {
-        let kind = |i: usize| Reaction { emoji: crate::discord::Emoji { id: None, name: format!("e{i}"), animated: false }, count: 1, me: false };
+        let kind = |i: usize| Reaction { emoji: crate::discord::Emoji { id: None, name: format!("e{i}"), animated: false }, count: 1, me: false, burst_count: 0 };
         let full: Vec<_> = (0..REACTIONS_MAX).map(kind).collect();
         assert!(reaction_limit_reached(&full, &kind(REACTIONS_MAX).emoji));
         assert!(!reaction_limit_reached(&full, &kind(3).emoji));
@@ -544,7 +544,7 @@ mod tests {
 
     #[test]
     fn rail_runs_by_count_and_you_lead_the_people() {
-        let reaction = |name: &str, count| Reaction { emoji: Emoji::unicode(name), count, me: false };
+        let reaction = |name: &str, count| Reaction { emoji: Emoji::unicode(name), count, me: false, burst_count: 0 };
         let reactions = [reaction("a", 2), reaction("b", 9), reaction("c", 2), reaction("d", 5)];
         assert_eq!(rail_order(&reactions).iter().map(|r| r.emoji.name.as_str()).collect::<Vec<_>>(), ["b", "d", "a", "c"]);
         let users = [user("1"), user("2"), user("me"), user("3")];

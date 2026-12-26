@@ -34,6 +34,10 @@ pub struct RulesView {
 }
 
 impl RulesView {
+    pub(super) fn is_for(&self, guild_id: &str) -> bool {
+        self.guild_id == guild_id
+    }
+
     fn new(guild_id: &str) -> Self {
         RulesView { guild_id: guild_id.to_owned(), agreed: false, nudged: false, submitting: false, refusal: None, done: false, rules_scroll: gpui_kit::ScrollHandle::new() }
     }
@@ -47,10 +51,10 @@ impl Waffle {
         if !gated(guild, me) {
             return None;
         }
-        // GAP: an application already sent (join request SUBMITTED or REJECTED) gets Discord's own bar text;
-        // Waffle doesn't track join requests yet, so it keeps the default one.
         let guild_id = guild.id.clone();
-        let complete = ui::Button::new("rules-complete").child("Complete").on_click(cx.listener(move |this, _, _, cx| this.open_rules(&guild_id, cx)));
+        let standing = self.join.requests.mine.iter().find(|r| r.guild_id == guild_id).map(|r| r.standing);
+        let (says, more, does) = super::application::bar_words(standing);
+        let act = ui::Button::new("rules-complete").when(more.is_some(), |b| b.variant(ui::ButtonVariant::Secondary)).child(does).on_click(cx.listener(move |this, _, _, cx| this.act_on_application(&guild_id, cx)));
         // The composer card's shape and glass (chat.rs render_composer), so swapping one for the other doesn't jump.
         // lint-allow(custom-badge, custom-surface): ui::PopoverContent::new is a floating menu surface; this bar is a raised card matching the composer
         let bar = ui::row()
@@ -69,8 +73,8 @@ impl Waffle {
             .text_size(ui::TEXT_SM)
             .text_color(palette::muted(cx))
             .child(Icon::new(Glyph::BookOpen).size(ui::ICON_XL))
-            .child(div().flex_1().min_w_0().child("You must complete a few more steps before you can talk."))
-            .child(complete);
+            .child(ui::col().flex_1().child(says).children(more.map(|more| div().text_size(ui::TEXT_XS).child(more))))
+            .child(act);
         Some(ui::col().absolute().left_0().right_0().bottom_0().px_4().child(self.composer_measure(cx)).child(bar).child(div().h_2()).into_any_element())
     }
 
@@ -91,7 +95,7 @@ impl Waffle {
         .inset_0()
     }
 
-    fn open_rules(&mut self, guild_id: &str, cx: &mut Context<Self>) {
+    pub(super) fn open_rules(&mut self, guild_id: &str, cx: &mut Context<Self>) {
         self.fetch_form(guild_id, cx);
         self.join.rules = Some(RulesView::new(guild_id));
         self.redraw_overlays(cx);
@@ -106,11 +110,8 @@ impl Waffle {
         }
         let guild = self.guilds.iter().find(|g| g.id == view.guild_id)?;
         let form = self.join.forms.get(&view.guild_id);
-        let applies = guild.has_feature(features::MANUAL_APPROVAL) || matches!(form, Some(Load::Ready(f)) if f.has_questions);
-        let body = ui::DialogContent::new().gap_5().child(rules_head(guild, applies, cx));
+        let body = ui::DialogContent::new().gap_5().child(rules_head(guild, cx));
         let body = match form {
-            // GAP: apply-to-join forms (questions beyond the rules) aren't filled in here yet; Discord takes them.
-            _ if applies => body.child(apply_in_discord(&guild.id, cx)),
             Some(Load::Ready(form)) => body.child(rules_list(form, &view.rules_scroll, cx)).child(agree_row(view, window, cx)).children(view.refusal.as_ref().map(|r| ui::Alert::new(Notice::Danger, Glyph::WarningCircle, r.title.clone(), r.detail.unwrap_or_default(), cx))).child(
                 ui::row().items_stretch().justify_end().child(ui::Button::new("rules-submit").loading(view.submitting.then_some("Submitting")).child("Submit").on_click(cx.listener(|this, _, _, cx| this.submit_rules(cx)))),
             ),
@@ -174,6 +175,12 @@ struct Refusal {
     detail: Option<&'static str>,
 }
 
+// The same in one line, for the application's form.
+pub(super) fn refused_words(error: &str) -> String {
+    let refusal = refusal(error);
+    refusal.detail.map_or(refusal.title, str::to_owned)
+}
+
 // Discord's words for a refused Submit. `error` is discord::send's text: Discord's message (with the first
 // field error after it), or the status line ("429 Too Many Requests") when the body had none.
 fn refusal(error: &str) -> Refusal {
@@ -197,12 +204,8 @@ fn changed_form(error: &str) -> bool {
 }
 
 // The server tile, Discord's title and subtitle, and the close button.
-fn rules_head(guild: &Guild, applies: bool, cx: &mut Context<Waffle>) -> impl IntoElement + use<> {
-    let (title, subtitle): (SharedString, &str) = if applies {
-        (format!("Answer a few questions to join {}", guild.name).into(), "The server admin will get back to you shortly after you submit.")
-    } else {
-        ("Before you can talk here...".into(), "You’ll need to complete the required steps below.")
-    };
+fn rules_head(guild: &Guild, cx: &mut Context<Waffle>) -> impl IntoElement + use<> {
+    let (title, subtitle) = ("Before you can talk here...", "You’ll need to complete the required steps below.");
     ui::row()
         .gap_3()
         .child(ui::server_tile(guild.icon.as_deref(), &guild.name, 48., cx))
@@ -215,7 +218,7 @@ fn rules_head(guild: &Guild, applies: bool, cx: &mut Context<Waffle>) -> impl In
         )
         .child(ui::Button::close("rules-close").on_click(cx.listener(|this, _, _, cx| {
             this.join.rules = None;
-            cx.notify();
+            this.redraw_overlays(cx);
         })))
 }
 
@@ -290,19 +293,6 @@ fn agree_row(view: &RulesView, _window: &mut Window, cx: &mut Context<Waffle>) -
             .child("Tick the box to agree to the rules first.")
     });
     ui::col().gap_2().child(row).children(warning)
-}
-
-// Apply to join: the questions are Discord's to show, so the dialog sends you there.
-fn apply_in_discord(guild_id: &str, cx: &mut Context<Waffle>) -> impl IntoElement + use<> {
-    let url = format!("https://discord.com/channels/{guild_id}");
-    ui::col()
-        .gap_5()
-        .child(ui::Alert::new(Notice::Info, Glyph::InfoFill, "This server asks a few questions Waffle can't show yet.", "Answer them in Discord to apply.", cx))
-        .child(
-            ui::row().items_stretch()
-                .justify_end()
-                .child(ui::Button::new("rules-open-discord").child(Icon::new(Glyph::Open).size(ui::ICON_MD)).child("Open in Discord").on_click(move |_, _, cx| cx.open_url(&url))),
-        )
 }
 
 fn load_failed(guild_id: &str, error: &str, cx: &mut Context<Waffle>) -> impl IntoElement + use<> {

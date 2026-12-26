@@ -7,12 +7,19 @@ use crate::ui::prelude::*;
 const PREVIEW_FACES: usize = 6;
 const PREVIEW_WIDTH: f32 = 280.;
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(super) struct ServerPreview {
     pub(super) name: SharedString,
+    pub(super) badge: Option<Glyph>,
+    // Speakers on a live stage, and how many listen.
+    pub(super) stage: Vec<ui::Entry>,
+    pub(super) listening: usize,
     pub(super) voice: Vec<ui::Entry>,
     pub(super) live: Vec<ui::Entry>,
-    pub(super) muted: bool,
+    pub(super) playing: Vec<ui::Entry>,
+    pub(super) notes: Vec<SharedString>,
+    // "Muted", or until when.
+    pub(super) muted: Option<SharedString>,
 }
 
 impl Render for ServerPreview {
@@ -31,10 +38,21 @@ impl Render for ServerPreview {
                 .max_w(px(PREVIEW_WIDTH))
                 .p_3()
                 .gap_2()
-                .child(ui::line(self.name.clone()).text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(strong))
+                .child(
+                    ui::row()
+                        .gap_1p5()
+                        .children(self.badge.map(|glyph| Icon::new(glyph).size(ui::ICON_SM).text_color(positive)))
+                        .child(ui::line(self.name.clone()).text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(strong)),
+                )
+                .children(self.notes.iter().map(|note| div().text_size(ui::TEXT_XS).text_color(muted).child(note.clone())))
+                .when(!self.stage.is_empty() || self.listening > 0, |c| {
+                    let audience = ui::row().flex_none().gap_1().text_size(ui::TEXT_XS).text_color(muted).child(Icon::new(Glyph::Headphones).size(ui::ICON_SM)).child(self.listening.to_string());
+                    c.child(row("server-preview-stage", "On stage", Glyph::Stage, positive, &self.stage).child(audience))
+                })
                 .when(!self.voice.is_empty(), |c| c.child(row("server-preview-voice", "In voice", Glyph::VolumeHigh, positive, &self.voice)))
                 .when(!self.live.is_empty(), |c| c.child(row("server-preview-live", "Live", Glyph::ShareScreen, streaming, &self.live)))
-                .when(self.muted, |c| c.child(div().text_size(ui::TEXT_XS).text_color(muted).child("Muted"))),
+                .when(!self.playing.is_empty(), |c| c.child(row("server-preview-playing", "In an activity", Glyph::Game, positive, &self.playing)))
+                .children(self.muted.clone().map(|line| div().text_size(ui::TEXT_XS).text_color(muted).child(line))),
         )
     }
 }

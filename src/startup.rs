@@ -2,6 +2,8 @@
 
 use crate::*;
 
+pub(crate) mod deep_links;
+
 // The main window's opening size and the smallest it can be resized to.
 const WINDOW_WIDTH: f32 = 1280.;
 const WINDOW_HEIGHT: f32 = 820.;
@@ -50,10 +52,12 @@ pub(crate) fn opening_size(default: (f32, f32)) -> gpui_kit::Size<gpui_kit::Pixe
 }
 
 pub(crate) fn open_main(splash: Option<gpui_kit::WindowHandle<boot::splash::Splash>>, cx: &mut gpui_kit::App) {
+    let (window_bounds, display_id) = window_place::main_opening(opening_size((WINDOW_WIDTH, WINDOW_HEIGHT)), (MIN_WIDTH, MIN_HEIGHT), cx);
     let options = WindowOptions {
         show: splash.is_none(),
         focus: splash.is_none() && !quiet_launch(),
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, opening_size((WINDOW_WIDTH, WINDOW_HEIGHT)), cx))),
+        window_bounds: Some(window_bounds),
+        display_id,
         window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
         titlebar: Some(TitlebarOptions { title: Some("Waffle".into()), appears_transparent: true, traffic_light_position: Some(layout::TRAFFIC_LIGHTS) }),
         window_background: material::window_background(),
@@ -96,6 +100,7 @@ pub(crate) fn open_main(splash: Option<gpui_kit::WindowHandle<boot::splash::Spla
     }
     background_watch(handle.0, cx);
     idle_sweep(cx);
+    deep_links::start(cx);
     #[cfg(feature = "shots")]
     crate::shots::schedule(handle.0, cx);
 }

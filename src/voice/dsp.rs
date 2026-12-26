@@ -29,6 +29,9 @@ use sonora::{
     config::{AdaptiveDigital, EchoCanceller, GainController2, MaxProcessingRate, Pipeline},
 };
 
+pub mod recent;
+use recent::Recent;
+
 use super::{
     audio::{FRAME_LEN, SAMPLE_RATE, SILENCE_DB, level_db},
     taps::Taps,
@@ -120,6 +123,7 @@ struct State {
     scaled: [f32; BLOCK],
     pcm: [i16; BLOCK],
     taps: Option<Taps>,
+    recent: Recent,
 }
 
 impl Processor {
@@ -145,6 +149,7 @@ impl Processor {
             scaled: [0.0; BLOCK],
             pcm: [0; BLOCK],
             taps: Taps::from_env(),
+            recent: Recent::default(),
         };
         Self { state: Mutex::new(state), degraded, render_tx, echo: AtomicBool::new(echo), noise: AtomicU8::new(noise as u8), gain: AtomicBool::new(gain) }
     }
@@ -258,6 +263,7 @@ impl State {
     // One 10 ms block of `self.mono` through the chain; false when nothing changed the audio.
     fn process(&mut self, echo: bool, noise: NoiseSuppression, gain: bool, mic_use: MicUse, block: &mut Block) -> bool {
         tap(&mut self.taps, "1-mic", &self.mono);
+        self.recent.record("1-mic", &self.mono);
         if (echo || noise == NoiseSuppression::Standard) && self.front.process_capture_f32(&[&self.mono], &mut [&mut self.out]).is_ok() {
             self.mono = self.out;
         }
@@ -277,6 +283,7 @@ impl State {
             self.mono = self.out;
         }
         tap(&mut self.taps, "4-agc", &self.mono);
+        self.recent.record("4-agc", &self.mono);
         self.mono.iter().zip(&mut self.pcm).for_each(|(s, dst)| *dst = (s * I16_SCALE).clamp(-I16_SCALE, I16_SCALE - 1.0) as i16);
         block.vad = self.vad.predict_48khz(&self.pcm).unwrap_or(false);
         echo || noise != NoiseSuppression::Off || gain

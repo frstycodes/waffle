@@ -31,14 +31,15 @@ pub(crate) enum ListRow {
 /// /tts is built in here, offered while the query is the start of it and it's allowed; none under an app
 /// filter, since the rail has no Built-In tile.
 /// GAP: Discord ranks built-ins by match tier with everything else; the typed list puts /tts last.
-pub(super) fn with_built_ins(mut rows: Vec<ListRow>, query: &str, filter: Option<usize>, tts_allowed: bool) -> Vec<ListRow> {
+pub(super) fn with_built_ins(mut rows: Vec<ListRow>, query: &str, filter: Option<usize>, tts_allowed: bool, headed: bool) -> Vec<ListRow> {
     if !tts_allowed || filter.is_some() || !send_options::offers_tts(&format!("/{query}")) {
         return rows;
     }
     let name = (!query.is_empty()).then_some(0..query.len());
-    if query.is_empty() {
+    // Under the other built-ins' header when the list ends with them.
+    if query.is_empty() && !headed {
         rows.push(ListRow::Header(Section::BuiltIn));
-    } else if rows.is_empty() {
+    } else if !query.is_empty() && rows.is_empty() {
         rows.push(ListRow::Header(Section::Matching));
     }
     rows.push(ListRow::Tts { name });
@@ -77,7 +78,8 @@ pub(super) fn plain_row(command: usize) -> ListRow {
 // Apps with commands, by app frecency score (highest first), then name.
 pub(super) fn app_order(index: &CommandIndex, ranks: &Ranks) -> Vec<usize> {
     let mut apps: Vec<usize> = (0..index.apps.len()).filter(|&a| index.commands.iter().any(|c| c.application_id == index.apps[a].id)).collect();
-    apps.sort_by(|&a, &b| ranks.app[b].total_cmp(&ranks.app[a]).then_with(|| index.apps[a].name.to_lowercase().cmp(&index.apps[b].name.to_lowercase())));
+    let built_in = |a: usize| index.apps[a].id == crate::builtin_commands::APP;
+    apps.sort_by(|&a, &b| built_in(a).cmp(&built_in(b)).then(ranks.app[b].total_cmp(&ranks.app[a])).then_with(|| index.apps[a].name.to_lowercase().cmp(&index.apps[b].name.to_lowercase())));
     apps
 }
 

@@ -20,7 +20,9 @@ use crate::{
     ui::{self, RADIUS_MD, Squircle},
 };
 
+mod alerts;
 mod automod;
+mod more;
 use automod::*;
 
 // Discord's USER_MESSAGE types: every other type is a system notice.
@@ -36,6 +38,8 @@ const POLL_TITLE_CHARS: usize = 50;
 const WORD_GAP: f32 = 4.;
 // Twice a message row's padding: stacked notices' icons crowded each other at Discord's 2px.
 const NOTICE_PAD: f32 = 4.;
+// The highest message type Waffle has words for or knows to be silent; anything past it says it can't be shown.
+const NEWEST_KIND: u8 = 68;
 
 // Discord's 13 welcome lines, around the joiner's name, picked by the message's timestamp.
 const JOIN_LINES: [(&str, &str); 13] = [
@@ -80,9 +84,11 @@ pub(crate) fn shape(message: &Message) -> Shape {
     }
     match message.kind {
         k if USER_KINDS.contains(&k) => Shape::Message,
-        1 | 2 | 4 | 5 | 7..=12 | 14..=18 | 27..=31 | 46 => Shape::Line,
+        1 | 2 | 4 | 5 | 7..=12 | 14..=18 | 27..=34 | 46 | 49 | 51..=54 | 65 | 67 => Shape::Line,
         24 | 36..=39 => Shape::AutoMod,
         21 => Shape::ThreadStarter,
+        // Says so in a line of its own.
+        k if k > NEWEST_KIND => Shape::Line,
         _ => Shape::Hidden,
     }
 }
@@ -101,7 +107,7 @@ pub(crate) fn snowflake_at(ms: i64) -> u64 {
     (u64::try_from(ms).unwrap_or(0).saturating_sub(DISCORD_EPOCH)) << 22
 }
 
-fn join_copy(message_id: &str) -> (&'static str, &'static str) {
+pub(crate) fn join_copy(message_id: &str) -> (&'static str, &'static str) {
     JOIN_LINES[(snowflake_ms(message_id) % JOIN_LINES.len() as u64) as usize]
 }
 
@@ -151,6 +157,11 @@ pub(crate) struct Facts {
     forum_post: bool,
     greet: bool,
     server_settings: Option<String>,
+    // A DM's other person.
+    friend: Option<User>,
+    // Whether we may act on a raid here, and lift a mention raid's restrictions.
+    guards: bool,
+    manages: bool,
     // Threads named by thread-created notices that we know, so their names open them.
     threads: HashMap<String, Channel>,
     // Channels named by AutoMod notices where we may delete the flagged message.
@@ -172,6 +183,9 @@ impl Waffle {
             forum_post: self.thread_parent(channel).is_some_and(|p| p.kind == ChannelKind::Forum),
             greet: guild.is_some() && !suppressed && !locked && self.can_in(&channel.id, perm::SEND_MESSAGES),
             server_settings: guild.filter(|g| self.can_open_server_settings(&g.id)).map(|g| g.id.clone()),
+            friend: channel.recipient.clone(),
+            guards: guild.is_some_and(|g| [perm::MANAGE_GUILD, perm::BAN_MEMBERS, perm::KICK_MEMBERS, perm::MODERATE_MEMBERS].into_iter().any(|bit| g.can(self.my_id(), bit))),
+            manages: guild.is_some_and(|g| g.can(self.my_id(), perm::MANAGE_GUILD)),
             threads: messages.iter().filter(|m| m.kind == 18).filter_map(|m| known(m.reference_channel.as_ref()?)).map(|t| (t.id.clone(), t)).collect(),
             moderated: messages.iter().filter(|m| m.kind == 24).filter_map(|m| automod_field(m, "channel_id")).filter(|c| self.can_in(c, perm::MANAGE_MESSAGES)).map(str::to_owned).collect(),
             open_runs: self.open_join_runs.clone(),
@@ -225,18 +239,25 @@ impl Waffle {
     }
 }
 
+// Whether the row at `ix` shows anything: not a type Discord draws nothing for, nor one folded into the line above.
+pub(crate) fn draws(messages: &[Message], ix: usize) -> bool {
+    match shape(&messages[ix]) {
+        Shape::Hidden => false,
+        Shape::Line => join_fold(messages, ix) != Fold::Tail && thread_fold(messages, ix) != Fold::Tail,
+        Shape::Message | Shape::AutoMod | Shape::ThreadStarter => true,
+    }
+}
+
 pub(crate) fn row(messages: &[Message], ix: usize, ctx: &Rc<RowContext>, cx: &mut App) -> AnyElement {
-    let message = &messages[ix];
-    let drawn = message.call.is_some() || message.pin_notice || !matches!(shape(message), Shape::Message | Shape::Hidden);
-    let tail = matches!(join_fold(messages, ix), Fold::Tail) || matches!(thread_fold(messages, ix), Fold::Tail);
-    if !drawn || (shape(message) == Shape::Line && tail) {
+    if !draws(messages, ix) {
         return nothing();
     }
     // Discord groups a run of system messages: the gap comes before the first only.
     let starts = ix == 0 || !is_notice(&messages[ix - 1]);
     // Padding, not margin: the list measures a row without its own margin but paints with it, so a margin here
     // overlaps the next row and pushes the last one into the fade above the composer.
-    div().when(starts, |d| d.pt(px(chat::group_gap(ctx)))).child(notice(messages, ix, ctx, cx)).into_any_element()
+    let drawn = notice(messages, ix, ctx, cx);
+    div().when(starts, |d| d.pt(px(chat::group_gap(ctx)))).child(chat::notice_frame(&messages[ix], drawn, ctx, cx)).into_any_element()
 }
 
 fn notice(messages: &[Message], ix: usize, ctx: &Rc<RowContext>, cx: &mut App) -> AnyElement {
@@ -335,8 +356,8 @@ impl Sentence {
 
 /// The one-line notice every system line shares: its icon in the avatar column, the sentence and its time,
 /// then anything that hangs under it (a button, a card).
-pub(crate) fn notice_line(id: &str, glyph: Glyph, ink: Hsla, sentence: Sentence, stamp: Option<String>, under: Vec<AnyElement>, cx: &App) -> AnyElement {
-    let row = ui::row().items_stretch()
+pub(crate) fn notice_line(id: &str, glyph: Glyph, ink: Hsla, sentence: Sentence, sent: Option<&str>, under: Vec<AnyElement>, cx: &App) -> AnyElement {
+    ui::row().items_stretch()
         .id(SharedString::from(format!("msg-{id}")))
         .w_full()
         .px(px(chat::GUTTER))
@@ -344,11 +365,13 @@ pub(crate) fn notice_line(id: &str, glyph: Glyph, ink: Hsla, sentence: Sentence,
         .gap(px(chat::GUTTER))
         .text_size(ui::TEXT_MD)
         .child(ui::row().w(px(AVATAR)).h(ui::LINE_LEAD).flex_none().justify_center().child(Icon::new(glyph).size(ui::ICON_LG).text_color(ink)))
-        .child(ui::col().min_h_0().flex_1().child(sentence_line(sentence, stamp, cx)).children(under));
-    chat::inset(row.into_any_element(), false)
+        .child(ui::col().min_h_0().flex_1().child(sentence_line(sentence, sent.map(|at| (at, chat::format_stamp(at))), cx)).children(under))
+        .into_any_element()
 }
 
-fn sentence_line(sentence: Sentence, stamp: Option<String>, cx: &App) -> Div {
+// `sent` is when it was sent and how that reads here.
+fn sentence_line(sentence: Sentence, sent: Option<(&str, String)>, cx: &App) -> Div {
+    let id = SharedString::from(format!("stamp-{}", sentence.key));
     ui::row()
         .flex_wrap()
         .gap_x(px(WORD_GAP))
@@ -356,7 +379,7 @@ fn sentence_line(sentence: Sentence, stamp: Option<String>, cx: &App) -> Div {
         .text_color(palette::muted(cx))
         .children(sentence.parts)
         // lint-allow(raw-margin): optical, sets the time 2px clear of the sentence beyond the row's word gap
-        .children(stamp.map(|s| div().ml_0p5().whitespace_nowrap().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(s)))
+        .children(sent.map(|(at, label)| chat::dated(div().id(id), at).ml_0p5().whitespace_nowrap().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(label)))
 }
 
 fn under_row(child: impl IntoElement) -> AnyElement {
@@ -383,12 +406,11 @@ fn line(message: &Message, ctx: &Rc<RowContext>, cx: &mut App) -> AnyElement {
             };
             (Glyph::ArrowLeft, danger, sentence)
         }
-        // GAP: Discord ends the group lines with an Edit Group link; Waffle has no group editor yet.
-        4 if facts.group && message.content.is_empty() => (Glyph::Pen, muted, s.text(" removed the custom group name.")),
-        4 if facts.group => (Glyph::Pen, muted, s.text(" changed the group name: ").strong(&message.content).text(".")),
+        4 if facts.group && message.content.is_empty() => (Glyph::Pen, muted, edit_group(message, s.text(" removed the custom group name. "), ctx)),
+        4 if facts.group => (Glyph::Pen, muted, edit_group(message, s.text(" changed the group name: ").strong(&message.content).text(". "), ctx)),
         4 if facts.forum_post => (Glyph::Pen, muted, s.text(" changed the post title: ").strong(&message.content)),
         4 => (Glyph::Pen, muted, s.text(" changed the channel name: ").strong(&message.content)),
-        5 => (Glyph::Pen, muted, s.text(" changed the group icon.")),
+        5 => (Glyph::Pen, muted, edit_group(message, s.text(" changed the group icon. "), ctx)),
         7 => return join_line(message, ctx, cx),
         8..=11 => (Glyph::Gem, palette::boost_ink(cx), boost_sentence(message, s, facts)),
         12 => (Glyph::ArrowRight, positive, s.text(" has added ").strong(&message.content).text(" to this channel. Its most important updates will show up here.")),
@@ -397,17 +419,27 @@ fn line(message: &Message, ctx: &Rc<RowContext>, cx: &mut App) -> AnyElement {
         27 => (Glyph::Stage, positive, s.text(" started ").strong(&message.content)),
         28 => (Glyph::Stage, muted, s.text(" ended ").strong(&message.content)),
         29 => (Glyph::Mic, muted, s.text(" is now a speaker.")),
-        // GAP: Discord offers Invite to Speak here to members who can mute others while the request is
-        // pending; approving it needs the stage's request state, which Waffle doesn't track yet.
-        30 => (Glyph::HandWaving, muted, s.text(" requested to speak.")),
+        30 => {
+            under = crate::stage_floor::request_button(message, ctx, cx).into_iter().chain(crate::components::stage_only(message, ctx, cx)).collect();
+            (Glyph::HandWaving, muted, s.text(" requested to speak."))
+        }
         31 => (Glyph::Stage, muted, s.text(" changed the Stage topic: ").strong(&message.content)),
         46 => {
             under = chat::poll_results(message, ctx, cx);
             (Glyph::Poll, muted, poll_sentence(message, s, ctx))
         }
-        _ => return nothing(),
+        _ => more::line(message, s, ctx, cx),
     };
-    notice_line(&message.id, glyph, ink, sentence, Some(chat::format_stamp(&message.timestamp)), under, cx)
+    notice_line(&message.id, glyph, ink, sentence, Some(&message.timestamp), under, cx)
+}
+
+fn edit_group(message: &Message, s: Sentence, ctx: &Rc<RowContext>) -> Sentence {
+    let (this, channel) = (ctx.this(), message.channel_id.clone());
+    let link = s.link("Edit Group").font_weight(FontWeight::MEDIUM).on_click(move |_, window, cx| {
+        cx.stop_propagation();
+        this.update(cx, |this, cx| this.open_edit_group(channel.clone(), window, cx)).ok();
+    });
+    s.part(link)
 }
 
 fn boost_sentence(message: &Message, s: Sentence, facts: &Facts) -> Sentence {
@@ -428,8 +460,8 @@ fn thread_sentence(message: &Message, s: Sentence, ctx: &Rc<RowContext>) -> Sent
     see_all_threads(s, ctx)
 }
 
-// A thread notice's name, opening the thread beside the channel.
-// GAP: a thread this client hasn't seen yet shows its name without opening; Discord loads it first.
+// A thread notice's name, opening the thread beside the channel; one not seen here yet (archived, or never
+// joined) is fetched first and opens in the channel's place.
 fn thread_name(message: &Message, s: Sentence, ctx: &Rc<RowContext>) -> Sentence {
     let thread = message.reference_channel.as_ref().and_then(|id| ctx.notices.threads.get(id)).cloned();
     let name = thread.as_ref().map_or_else(|| message.content.clone(), |t| t.name.clone());
@@ -442,7 +474,17 @@ fn thread_name(message: &Message, s: Sentence, ctx: &Rc<RowContext>) -> Sentence
             });
             s.part(link)
         }
-        None => s.strong(&name),
+        None => match message.reference_channel.clone() {
+            Some(id) => {
+                let this = ctx.this();
+                let link = s.link(name).on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    this.update(cx, |this, cx| this.open_unloaded(id.clone(), None, window, cx)).ok();
+                });
+                s.part(link)
+            }
+            None => s.strong(&name),
+        },
     }
 }
 
@@ -458,13 +500,13 @@ fn thread_run_line(run: &[Message], ctx: &Rc<RowContext>, cx: &mut App) -> AnyEl
             _ => s = s.text(", "),
         }
     }
-    let stamp = Some(chat::format_stamp(&run[run.len() - 1].timestamp));
-    notice_line(&first.id, Glyph::Thread, palette::muted(cx), see_all_threads(s, ctx), stamp, Vec::new(), cx)
+    let sent = Some(run[run.len() - 1].timestamp.as_str());
+    notice_line(&first.id, Glyph::Thread, palette::muted(cx), see_all_threads(s, ctx), sent, Vec::new(), cx)
 }
 
-// Where `ix` sits in a run of thread notices by one author: the run's first draws them all.
+// Where `ix` sits in a run of thread notices by one author on one day: the run's first draws them all.
 fn thread_fold(messages: &[Message], ix: usize) -> Fold {
-    let same = |a: &Message, b: &Message| a.kind == 18 && b.kind == 18 && a.author.id == b.author.id;
+    let same = |a: &Message, b: &Message| a.kind == 18 && b.kind == 18 && a.author.id == b.author.id && chat::day(&a.timestamp) == chat::day(&b.timestamp);
     if ix > 0 && same(&messages[ix - 1], &messages[ix]) {
         return Fold::Tail;
     }
@@ -483,11 +525,11 @@ fn see_all_threads(s: Sentence, ctx: &Rc<RowContext>) -> Sentence {
 
 fn poll_sentence(message: &Message, s: Sentence, ctx: &Rc<RowContext>) -> Sentence {
     let question = message.embeds.iter().find_map(|e| e.poll.as_ref()).map(|p| p.question.as_str()).unwrap_or_default();
-    let (this, target) = (ctx.this(), message.reply_to.clone());
-    let title = s.link(shorten(question, POLL_TITLE_CHARS)).on_click(move |_, _, cx| {
+    let (this, target, channel_id) = (ctx.this(), message.reply_to.clone(), message.channel_id.clone());
+    let title = s.link(shorten(question, POLL_TITLE_CHARS)).on_click(move |_, window, cx| {
         cx.stop_propagation();
         let Some(id) = target.clone() else { return };
-        this.update(cx, |this, cx| this.jump_to(id, cx)).ok();
+        this.update(cx, |this, cx| this.jump_from(&channel_id, id, window, cx)).ok();
     });
     s.text("'s poll ").part(title).text(" has closed.")
 }
@@ -531,12 +573,12 @@ fn discovery_line(message: &Message, ctx: &Rc<RowContext>, cx: &mut App) -> AnyE
             s.strong(&guild).text(" has failed Discovery activity requirements for 3 weeks in a row. If it fails for 1 more week, it will be removed from Discovery."),
         ),
     };
-    notice_line(&message.id, glyph, ink, sentence, Some(chat::format_stamp(&message.timestamp)), Vec::new(), cx)
+    notice_line(&message.id, glyph, ink, sentence, Some(&message.timestamp), Vec::new(), cx)
 }
 
 fn join_line(message: &Message, ctx: &Rc<RowContext>, cx: &mut App) -> AnyElement {
     let positive = palette::positive_ink(cx);
-    let stamp = Some(chat::format_stamp(&message.timestamp));
+    let stamp = Some(message.timestamp.as_str());
     if message.author.bot {
         return notice_line(&message.id, Glyph::ArrowRight, positive, bot_join_sentence(message, ctx, cx), stamp, Vec::new(), cx);
     }
@@ -566,10 +608,11 @@ fn wave_button(message: &Message, ctx: &Rc<RowContext>, _cx: &App) -> Option<Any
     if !ctx.notices.greet || message.author.bot {
         return None;
     }
+    // The very sticker the click sends.
+    let sticker = ctx.me.as_ref().map(|me| crate::stickers::picture(&wave_sticker(&me.id, &message.id), ui::ICON_XL.into(), ctx.plays_stickers(message)));
     let (this, join) = (ctx.this(), message.clone());
     let button = ui::Button::new(SharedString::from(format!("wave-{}", message.id))).variant(ui::ButtonVariant::Secondary)
-        
-        .child(Icon::new(Glyph::Sticker).size(ui::ICON_MD))
+        .children(sticker)
         .child("Wave to say hi!")
         .on_click(move |_, _, cx| {
             cx.stop_propagation();
@@ -595,12 +638,12 @@ fn fold_line(run: &[Message], ctx: &Rc<RowContext>, cx: &mut App) -> AnyElement 
         false => Vec::new(),
         true => vec![ui::col().pt_1().gap_0p5().children(run[2..].iter().map(|m| folded_join(m, ctx, cx))).into_any_element()],
     };
-    notice_line(&first.id, Glyph::ArrowRight, palette::positive_ink(cx), sentence, Some(chat::format_stamp(&first.timestamp)), under, cx)
+    notice_line(&first.id, Glyph::ArrowRight, palette::positive_ink(cx), sentence, Some(&first.timestamp), under, cx)
 }
 
 fn folded_join(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> AnyElement {
     let wave = wave_button(message, ctx, cx).map(|b| div().py_1().child(b));
-    ui::col().child(sentence_line(join_sentence(message, ctx, cx), Some(chat::clock(&message.timestamp)), cx)).children(wave).into_any_element()
+    ui::col().child(sentence_line(join_sentence(message, ctx, cx), Some((&message.timestamp, chat::clock(&message.timestamp))), cx)).children(wave).into_any_element()
 }
 
 // A thread's first item: the message it was started from, whole, with Jump to go back to it.
@@ -614,15 +657,15 @@ fn starter_row(message: &Message, ctx: &Rc<RowContext>, cx: &mut App) -> AnyElem
         cx.stop_propagation();
         this.update(cx, |this, cx| this.open_message(guild_id.clone(), &channel_id, id.clone(), window, cx)).ok();
     });
-    let row = div()
+    div()
         .id(SharedString::from(format!("msg-{}", message.id)))
         .relative()
         .w_full()
         .px(px(chat::GUTTER))
         .py(px(chat::ROW_PAD))
         .child(chat::starter_message(parent, ctx, cx))
-        .child(div().absolute().top_4().right_3().child(jump));
-    chat::inset(row.into_any_element(), false)
+        .child(div().absolute().top_4().right_3().child(jump))
+        .into_any_element()
 }
 
 #[cfg(test)]
@@ -654,6 +697,22 @@ mod tests {
     }
 
     #[test]
+    fn threads_on_different_days_stay_apart_under_their_own_dates() {
+        let feed = [message("1", 18, false, "2026-11-20T12:00:00Z"), message("2", 18, false, "2026-11-22T12:00:00Z")].map(|mut m| {
+            m.author.id = "starter".into();
+            m
+        });
+        assert_eq!([thread_fold(&feed, 0), thread_fold(&feed, 1)], [Fold::None, Fold::None]);
+    }
+
+    #[test]
+    fn rows_that_draw_nothing_are_known() {
+        let at = "2026-11-20T12:00:00Z";
+        let feed = [message("1", 7, false, at), message("2", 7, false, at), message("3", 7, false, at), message("4", 22, false, at), message("5", 0, false, at)];
+        assert_eq!((0..5).map(|i| draws(&feed, i)).collect::<Vec<_>>(), [true, false, false, false, true]);
+    }
+
+    #[test]
     fn three_joins_in_a_row_fold_and_two_do_not() {
         let at = "2026-11-20T12:00:00Z";
         let join = |id: &str| message(id, 7, false, at);
@@ -668,14 +727,15 @@ mod tests {
     }
 
     #[test]
-    fn unknown_system_types_draw_nothing() {
+    fn types_without_a_line_draw_nothing_and_new_ones_say_so() {
         let kind = |kind: u8| shape(&message("1", kind, false, ""));
         assert_eq!(kind(0), Shape::Message);
         assert_eq!(kind(19), Shape::Message);
         assert_eq!(kind(7), Shape::Line);
         assert_eq!(kind(24), Shape::AutoMod);
         assert_eq!(kind(21), Shape::ThreadStarter);
-        for hidden in [13, 22, 25, 40, 44, 55, 63, 99] {
+        assert_eq!(kind(NEWEST_KIND + 1), Shape::Line);
+        for hidden in [13, 22, 25, 40, 44, 55, 63] {
             assert_eq!(kind(hidden), Shape::Hidden, "type {hidden}");
             assert!(is_notice(&message("1", hidden, false, "")));
         }

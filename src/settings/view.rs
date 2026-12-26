@@ -6,9 +6,11 @@ use gpui_kit::{AnyElement, App, Context, InteractiveElement, IntoElement, KeyDow
 use serde_json::json;
 
 use super::{
-    ReactionNotifications, RoleStyle, Section, Spoilers,
+    RoleStyle, Section, Spoilers,
+    proto::picks::Pick,
     registry::{self, Choice, Control, Setting, Toggle},
 };
+use super::{ThemePref, extras::{BarButton, OfficialStyle, Own, PickerFormat}};
 use crate::ui::Icon;
 use crate::{
     Waffle,
@@ -38,7 +40,7 @@ impl Waffle {
             }
             let caption = match settings.first().map(|s| s.control) {
                 Some(Control::Choice(_)) => settings[0].caption,
-                Some(Control::Link(_)) => Some("These open Discord in your browser."),
+                Some(Control::Link(url)) if url.starts_with("https://discord.com") => Some("These open Discord in your browser."),
                 _ => None,
             };
             out.push(Section::keyed(group, ui::settings_group(group, cx).child(card).children(caption.map(|c| ui::settings_caption(c, cx)))));
@@ -86,10 +88,13 @@ impl Waffle {
         match toggle {
             Toggle::DesktopNotifications => self.prefs.desktop_notifications,
             Toggle::DockBadge => self.prefs.dock_badge,
-            Toggle::FriendOnlineNotifications => self.prefs.friend_online_notifications,
+            Toggle::TaskbarFlash => self.prefs.taskbar_flash,
+            Toggle::CloseToTray => self.prefs.close_to_tray,
+            Toggle::AllSoundsOff => self.prefs.all_sounds_off,
+            Toggle::Streamer(part) => *part.of(&mut self.prefs.streamer_mode.clone()),
+            Toggle::Notify(flag) => *flag.of(&mut account.clone()),
             Toggle::OpenAtLogin => self.prefs.open_at_login,
             Toggle::StartMinimized => self.prefs.start_minimized,
-            Toggle::Clock24 => self.prefs.clock_24h,
             Toggle::ImageDescriptions => self.prefs.show_image_descriptions,
             Toggle::AutoDownloadUpdates => self.prefs.auto_download_updates,
             Toggle::RenderEmbeds => account.render_embeds,
@@ -97,8 +102,15 @@ impl Waffle {
             Toggle::TtsCommand => self.prefs.tts_command,
             Toggle::DeveloperMode => account.developer_mode,
             Toggle::ShareActivity => account.show_current_game,
-            Toggle::DmsFromServerMembers => !account.default_guilds_restricted,
-            Toggle::MessageRequests => account.message_requests,
+            Toggle::Pick(pick) => account.pick(pick) != 0,
+            Toggle::PickOff(pick) => account.pick(pick) == 0,
+            Toggle::OnePingPerDm => self.prefs.extras.one_ping_per_dm,
+            Toggle::ReplyPings => self.prefs.extras.reply_pings,
+            Toggle::Bar(button) => *self.prefs.extras.chat_bar.clone().part(button),
+            Toggle::NewServerEveryone => self.prefs.extras.new_servers.suppress_everyone,
+            Toggle::NewServerRoles => self.prefs.extras.new_servers.suppress_roles,
+            Toggle::ContrastSync => self.prefs.extras.contrast_sync,
+            Toggle::Own(own) => *own.of(&mut self.prefs.extras.clone()),
             Toggle::FriendsAll => account.friends_all,
             Toggle::FriendsMutualFriends => account.friends_mutual_friends,
             Toggle::FriendsMutualGuilds => account.friends_mutual_guilds,
@@ -106,17 +118,19 @@ impl Waffle {
             Toggle::InlineAttachmentMedia => account.inline_attachment_media,
             // Compact shows it on whatever's stored; cozy always has avatars, as in Discord.
             Toggle::CompactAvatars => !account.message_display_compact || self.prefs.compact_avatars,
-            Toggle::ConvertEmoticons => account.convert_emoticons,
+            Toggle::ConvertEmoticons => account.pick(Pick::ConvertEmoticons) != 0,
             Toggle::SendButton => self.prefs.send_button,
+            Toggle::CleanLinks => self.prefs.clean_links,
             Toggle::UnderlineLinks => self.prefs.underline_links,
             Toggle::DisplayNameStyles => self.prefs.display_name_styles,
             Toggle::DesaturateUserColors => self.prefs.desaturate_user_colors,
-            Toggle::HighContrast => self.prefs.high_contrast,
+            Toggle::HighContrast => self.prefs.contrasts(),
             Toggle::SwitchIcons => self.prefs.switch_icons,
             Toggle::ShowFps => self.prefs.show_fps,
             Toggle::GameOverlay => self.prefs.game_overlay.enabled,
             Toggle::OverlayChatToasts => self.prefs.game_overlay.chat_toasts,
             Toggle::OverlayOnlyTalking => self.prefs.game_overlay.only_talking,
+            Toggle::OverlayNotice(notice) => *notice.of(&mut self.prefs.game_overlay.clone()),
             Toggle::ReduceMotion => self.prefs.reduces_motion(),
             Toggle::ReduceMotionSync => self.prefs.reduce_motion_sync,
             // Reduced motion turns these off without touching what's stored, as Discord does.
@@ -131,6 +145,10 @@ impl Waffle {
             Toggle::CompactAvatars if !self.account_settings.message_display_compact => Some("To hide avatars, go to Accessibility and select Compact under Chat message display."),
             Toggle::StartMinimized if !self.prefs.open_at_login => Some("Turn on Open Waffle first"),
             Toggle::ReduceMotion if self.prefs.reduce_motion_sync => Some("Following your computer's setting"),
+            Toggle::Bar(button) if button != BarButton::Apps && self.prefs.extras.chat_bar.format != PickerFormat::Flexible => Some("Choose Flexible under Expression picker format to use this."),
+            Toggle::Pick(Pick::DarkSidebar) if self.prefs.theme == ThemePref::Dark => Some("This only affects light themes."),
+            Toggle::Own(Own::ThemeSync) if self.prefs.theme == ThemePref::System => Some("Following your computer's setting"),
+            Toggle::HighContrast if self.prefs.extras.contrast_sync => Some("Following your computer's setting"),
             Toggle::GifAutoPlay | Toggle::AnimateEmoji if self.prefs.reduces_motion() => Some("This setting has been automatically disabled because of your reduced motion setting."),
             _ => None,
         }
@@ -146,7 +164,14 @@ impl Waffle {
                 self.update_prefs(cx, |p| p.dock_badge = on);
                 return self.update_badge();
             }
-            Toggle::FriendOnlineNotifications => return self.update_prefs(cx, |p| p.friend_online_notifications = on),
+            Toggle::TaskbarFlash => return self.update_prefs(cx, |p| p.taskbar_flash = on),
+            Toggle::CloseToTray => return self.update_prefs(cx, |p| p.close_to_tray = on),
+            Toggle::AllSoundsOff => return self.update_prefs(cx, |p| p.all_sounds_off = on),
+            Toggle::Streamer(part) => return self.update_prefs(cx, |p| *part.of(&mut p.streamer_mode) = on),
+            Toggle::Notify(flag) => {
+                *flag.of(account) = on;
+                return self.save_settings_proto(before, super::proto::flag(flag, on), cx);
+            }
             Toggle::OpenAtLogin | Toggle::StartMinimized => {
                 self.update_prefs(cx, |p| match toggle {
                     Toggle::OpenAtLogin => p.open_at_login = on,
@@ -154,7 +179,6 @@ impl Waffle {
                 });
                 return crate::autostart::apply(self.prefs.open_at_login, self.prefs.start_minimized);
             }
-            Toggle::Clock24 => return self.update_prefs(cx, |p| p.clock_24h = on),
             Toggle::ImageDescriptions => {
                 // Captions under single pictures change row heights.
                 self.list.remeasure();
@@ -164,15 +188,18 @@ impl Waffle {
             Toggle::AutoDownloadUpdates => return self.set_auto_download(on, cx),
             Toggle::CompactAvatars => return self.update_prefs(cx, |p| p.compact_avatars = on),
             Toggle::SendButton => return self.update_prefs(cx, |p| p.send_button = on),
+            Toggle::CleanLinks => return self.update_prefs(cx, |p| p.clean_links = on),
             Toggle::UnderlineLinks => return self.update_prefs(cx, |p| p.underline_links = on),
             Toggle::DisplayNameStyles => return self.update_prefs(cx, |p| p.display_name_styles = on),
             Toggle::DesaturateUserColors => return self.update_prefs(cx, |p| p.desaturate_user_colors = on),
             Toggle::HighContrast => return self.update_prefs(cx, |p| p.high_contrast = on),
+            Toggle::Own(own) => return self.update_prefs(cx, |p| *own.of(&mut p.extras) = on),
             Toggle::SwitchIcons => return self.update_prefs(cx, |p| p.switch_icons = on),
             Toggle::ShowFps => return self.update_prefs(cx, |p| p.show_fps = on),
             Toggle::GameOverlay => return self.update_prefs(cx, |p| p.game_overlay.enabled = on),
             Toggle::OverlayChatToasts => return self.update_prefs(cx, |p| p.game_overlay.chat_toasts = on),
             Toggle::OverlayOnlyTalking => return self.update_prefs(cx, |p| p.game_overlay.only_talking = on),
+            Toggle::OverlayNotice(notice) => return self.update_prefs(cx, |p| *notice.of(&mut p.game_overlay) = on),
             Toggle::ReduceMotion => return self.update_prefs(cx, |p| p.reduce_motion = on),
             // Turning sync off keeps what the computer had, as Discord copies the OS value.
             Toggle::ReduceMotionSync => {
@@ -191,10 +218,7 @@ impl Waffle {
                 account.inline_attachment_media = on;
                 json!({ "inline_attachment_media": on })
             }
-            Toggle::ConvertEmoticons => {
-                account.convert_emoticons = on;
-                json!({ "convert_emoticons": on })
-            }
+            Toggle::ConvertEmoticons => return self.save_pick(Pick::ConvertEmoticons, on.into(), cx),
             Toggle::GifAutoPlay => {
                 account.gif_auto_play = on;
                 json!({ "gif_auto_play": on })
@@ -221,13 +245,20 @@ impl Waffle {
                 self.publish_presence();
                 json!({ "show_current_game": on })
             }
-            Toggle::DmsFromServerMembers => {
-                account.default_guilds_restricted = !on;
-                json!({ "default_guilds_restricted": !on })
-            }
-            Toggle::MessageRequests => {
-                account.message_requests = on;
-                return self.save_settings_proto(before, super::proto::message_requests(on), cx);
+            Toggle::Pick(pick) | Toggle::PickOff(pick) => return self.save_pick(pick, (on == matches!(toggle, Toggle::Pick(_))).into(), cx),
+            Toggle::OnePingPerDm => return self.update_prefs(cx, |p| p.extras.one_ping_per_dm = on),
+            Toggle::ReplyPings => return self.update_prefs(cx, |p| p.extras.reply_pings = on),
+            Toggle::Bar(button) => return self.update_prefs(cx, |p| *p.extras.chat_bar.part(button) = on),
+            Toggle::NewServerEveryone => return self.update_prefs(cx, |p| p.extras.new_servers.suppress_everyone = on),
+            Toggle::NewServerRoles => return self.update_prefs(cx, |p| p.extras.new_servers.suppress_roles = on),
+            // Turning sync off keeps the contrast the computer had, as reduced motion does.
+            Toggle::ContrastSync => {
+                return self.update_prefs(cx, |p| {
+                    if !on {
+                        p.high_contrast = p.contrasts();
+                    }
+                    p.extras.contrast_sync = on;
+                });
             }
             // Everyone covers the other two, as in Discord: turning it on turns them on.
             Toggle::FriendsAll => {
@@ -252,10 +283,15 @@ impl Waffle {
 
     fn choice_value(&self, choice: Choice) -> u8 {
         match choice {
-            Choice::DmFilter => self.account_settings.explicit_content_filter,
+            Choice::ProfileVisibility => self.account_settings.pick(Pick::ProfileVisibility) as u8,
+            Choice::SearchScope => self.account_settings.search_all_dms.into(),
+            Choice::PickerFormat => self.prefs.extras.chat_bar.format as u8,
             Choice::Spoilers => self.prefs.spoilers as u8,
-            Choice::ReactionNotifications => self.prefs.reaction_notifications as u8,
+            Choice::ReactionNotifications => self.account_settings.reaction_notifications,
+            Choice::TimeFormat => self.account_settings.hour_cycle,
+            Choice::SpeakAll => self.prefs.speak_all,
             Choice::RoleStyle => self.prefs.role_style as u8,
+            Choice::OfficialMessages => self.prefs.extras.official_style as u8,
             Choice::StickerAnimation => self.account_settings.animate_stickers,
             // GAP: unset, Discord derives the filter from age and the explicit-content setting; we show its usual result.
             Choice::SpamFilter => match self.account_settings.dm_spam_filter {
@@ -270,21 +306,36 @@ impl Waffle {
     fn choose_setting(&mut self, choice: Choice, value: u8, cx: &mut Context<Self>) {
         let before = self.account_settings.clone();
         let patch = match choice {
-            Choice::DmFilter => {
-                self.account_settings.explicit_content_filter = value;
-                json!({ "explicit_content_filter": value })
+            Choice::ProfileVisibility => return self.choose_profile_visibility(value, cx),
+            Choice::SearchScope => {
+                self.account_settings.search_all_dms = value == 1;
+                return self.save_settings_proto(before, super::proto::search_all_dms(value == 1), cx);
+            }
+            Choice::PickerFormat => {
+                let format = [PickerFormat::Flexible, PickerFormat::Condensed, PickerFormat::Hidden][value.min(2) as usize];
+                return self.update_prefs(cx, |p| p.extras.chat_bar.format = format);
             }
             Choice::Spoilers => {
                 let spoilers = [Spoilers::OnClick, Spoilers::IfModerator, Spoilers::Always][value.min(2) as usize];
                 return self.update_prefs(cx, |p| p.spoilers = spoilers);
             }
             Choice::ReactionNotifications => {
-                let mode = [ReactionNotifications::Everywhere, ReactionNotifications::DmsOnly, ReactionNotifications::Never][value.min(2) as usize];
-                return self.update_prefs(cx, |p| p.reaction_notifications = mode);
+                self.account_settings.reaction_notifications = value;
+                return self.save_settings_proto(before, super::proto::reaction_notifications(value), cx);
             }
+            Choice::TimeFormat => {
+                // Times under every message change width.
+                self.list.remeasure();
+                return self.set_hour_cycle(value, cx);
+            }
+            Choice::SpeakAll => return self.update_prefs(cx, |p| p.speak_all = value),
             Choice::RoleStyle => {
                 let style = [RoleStyle::InNames, RoleStyle::NextToNames, RoleStyle::Hidden][value.min(2) as usize];
                 return self.update_prefs(cx, |p| p.role_style = style);
+            }
+            Choice::OfficialMessages => {
+                let style = [OfficialStyle::Default, OfficialStyle::NoTextColor, OfficialStyle::NoFill, OfficialStyle::Plain][value.min(3) as usize];
+                return self.update_prefs(cx, |p| p.extras.official_style = style);
             }
             Choice::StickerAnimation => {
                 self.account_settings.animate_stickers = value;
@@ -304,43 +355,6 @@ impl Waffle {
             }
         };
         self.save_account_settings(before, patch, cx);
-    }
-
-    // Shown at once, saved to Discord after; if Discord refuses, `before` (the settings ahead of the change)
-    // comes back with a toast.
-    pub(crate) fn save_account_settings(&mut self, before: crate::discord::AccountSettings, patch: serde_json::Value, cx: &mut Context<Self>) {
-        // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-        cx.notify();
-        let Some(client) = self.client.clone() else { return };
-        cx.spawn(async move |this, cx| {
-            if client.set_account_settings(patch).await.is_err() {
-                let _ = this.update(cx, |this, cx| {
-                    this.account_settings = before;
-                    this.set_developer_mode(this.account_settings.developer_mode);
-                    this.publish_presence();
-                    this.show_failure("Couldn't save that setting", cx);
-                });
-            }
-        })
-        // lint-allow(detached-task): a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
-        .detach();
-    }
-
-    // The same for a setting that lives only in the settings proto: `settings` is the base64 of the change.
-    pub(crate) fn save_settings_proto(&mut self, before: crate::discord::AccountSettings, settings: String, cx: &mut Context<Self>) {
-        // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-        cx.notify();
-        let Some(client) = self.client.clone() else { return };
-        cx.spawn(async move |this, cx| {
-            if client.call(crate::discord::Method::PATCH, "/users/@me/settings-proto/1".into(), Some(json!({ "settings": settings }))).await.is_err() {
-                let _ = this.update(cx, |this, cx| {
-                    this.account_settings = before;
-                    this.show_failure("Couldn't save that setting", cx);
-                });
-            }
-        })
-        // lint-allow(detached-task): a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
-        .detach();
     }
 
     // The search results that replace the nav while there's a query: title, then where it lives.
@@ -370,6 +384,13 @@ impl Waffle {
             .collect()
     }
 
+    /// A setting by its registry id, on its page and lit, from somewhere else in the app.
+    pub(crate) fn open_setting(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(setting) = registry::SETTINGS.iter().find(|s| s.id == id) else { return };
+        self.open_settings(setting.page, window, cx);
+        self.jump_to_setting(setting, window, cx);
+    }
+
     // Demo scenes open a setting by its registry id, as picking it in search does.
     #[cfg(debug_assertions)]
     pub(crate) fn demo_jump(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -378,10 +399,15 @@ impl Waffle {
         }
     }
 
+    #[cfg(debug_assertions)]
+    pub(crate) fn demo_setting(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_setting(id, window, cx);
+    }
+
     // Opens the setting's page scrolled to its group, and lights its row for a moment.
     pub(super) fn jump_to_setting(&mut self, setting: &'static Setting, window: &mut Window, cx: &mut Context<Self>) {
+        self.turn_to(setting.page, cx);
         let Some(view) = &mut self.settings else { return };
-        (view.page, view.section, view.select, view.recording, view.asking, view.result) = (setting.page, 0, None, None, None, 0);
         view.pending_jump = Some(setting.group);
         self.settings_search.update(cx, |state, cx| state.set_value("", window, cx));
         cx.set_global(ui::SettingsHighlight(Some(SharedString::from(setting.row_id()))));
@@ -405,7 +431,7 @@ impl Waffle {
     // ⌘F (Ctrl+F) focuses search; while it has a query, arrows move through results and Enter opens one.
     pub(super) fn settings_search_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
-        if key.key == "escape" && self.cancel_profile_edit(cx) {
+        if key.key == "escape" && (self.cancel_profile_edit(cx) || self.cancel_game_rename(cx)) {
             return cx.stop_propagation();
         }
         let focus = gpui_kit::Focusable::focus_handle(self.settings_search.read(cx), cx);

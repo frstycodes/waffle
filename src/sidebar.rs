@@ -26,16 +26,30 @@ use crate::{
 mod channels;
 mod dm_drag;
 mod dm_row;
+mod dm_wave;
+mod folds;
+mod list_keys;
+mod list_nav;
+mod more_threads;
+mod outage;
 mod preview;
 mod rail;
+mod server_header;
+mod server_notice;
 mod threads;
 mod tiles;
+mod unread_bars;
 mod voice;
 mod windowed;
 pub(crate) use voice::{VoiceMark, voice_mark_for, voice_marks};
 use preview::ServerPreview;
 // What the rest of the app reaches through `crate::sidebar`, and what the parts below share.
 pub(crate) use channels::*;
+pub(crate) use folds::FoldSave;
+pub(crate) use server_header::BannerPlay;
+pub(crate) use list_nav::{FileHover, reveal_offset};
+pub(crate) use windowed::keyed;
+pub(crate) use unread_bars::Mark;
 pub(crate) use tiles::*;
 use voice::*;
 
@@ -151,6 +165,7 @@ mod tests {
             my_roles: Vec::new(),
             premium_tier: 0,
             afk_channel_id: None,
+            afk_timeout: 0,
             features: vec!["COMMUNITY".into()],
             ..Default::default()
         }
@@ -245,6 +260,16 @@ mod tests {
 
         let all = channel_sections(&guild, "me", Some(&settings(0, &[])), |_| false, |_| false);
         assert!(!all.iter().any(|(s, _)| matches!(s, Section::ActiveNow)), "no Active Now with opt-in off");
+    }
+
+    #[test]
+    fn show_all_lists_the_empty_voice_channels_left_out() {
+        let mut guild = guild(vec![channel("busy", 2, 0, None), channel("empty", 2, 1, None), channel("added", 2, 2, None), channel("text", 0, 3, None)]);
+        guild.voice_states = vec![crate::discord::VoiceState { user_id: "a".into(), channel_id: Some("busy".into()), ..Default::default() }];
+        let opt_in = settings(guild_flag::OPT_IN_CHANNELS_ON, &[("added", channel_flag::OPT_IN_ENABLED)]);
+        let idle = |settings: &GuildSettings| idle_voice(&guild, "me", Some(settings)).into_iter().map(|c| c.id).collect::<Vec<_>>();
+        assert_eq!(idle(&opt_in), ["empty"]);
+        assert!(idle(&settings(0, &[])).is_empty(), "every channel is listed with opt-in off");
     }
 
     #[test]

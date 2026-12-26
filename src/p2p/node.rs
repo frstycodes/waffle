@@ -116,6 +116,8 @@ impl Node {
         anyhow::ensure!(share.peer_count() < MAX_PEERS, "enough peers");
         let conn = self.endpoint.connect(to, ALPN).await?;
         let (mut send, mut recv) = conn.open_bi().await?;
+        // Before the snapshot in the hello, so a piece landing in between is still announced.
+        let haves = share.haves.subscribe();
         let hello = Hello { root: share.root, proof: wire::proof(&conn, &share.key, Side::Dialer)?, user_id: self.user_id.clone(), have: share.have(), known: share.known() };
         hello.write(&mut send).await?;
         let theirs = Hello::read(&mut recv, |_| Some(share.count)).await?;
@@ -124,23 +126,23 @@ impl Node {
             anyhow::bail!("the peer couldn't prove it has this file's key");
         }
         let named = theirs.known.iter().copied().filter(|&id| id != self.id() && !share.connected_to(id)).collect();
-        tokio::spawn(session(share.clone(), conn, send, recv, theirs));
+        tokio::spawn(session(share.clone(), conn, (send, recv), haves, theirs));
         Ok(named)
     }
 
     async fn answer(self: Arc<Self>, conn: Connection, turn: tokio::sync::OwnedSemaphorePermit) -> anyhow::Result<()> {
         let greeted = tokio::time::timeout(HANDSHAKE, self.greet(&conn)).await;
         drop(turn);
-        let Ok(Ok((share, send, recv, theirs))) = greeted else {
+        let Ok(Ok((share, streams, haves, theirs))) = greeted else {
             conn.close(1u32.into(), b"no key");
             anyhow::bail!("the peer didn't prove it has the file's key in time");
         };
-        session(share, conn, send, recv, theirs).await;
+        session(share, conn, streams, haves, theirs).await;
         Ok(())
     }
 
     // The listener's half of the handshake: their hello, checked, then ours.
-    async fn greet(&self, conn: &Connection) -> anyhow::Result<(Arc<Share>, SendStream, RecvStream, Hello)> {
+    async fn greet(&self, conn: &Connection) -> anyhow::Result<(Arc<Share>, (SendStream, RecvStream), Haves, Hello)> {
         let (mut send, mut recv) = conn.accept_bi().await?;
         let mut asked = None;
         let theirs = Hello::read(&mut recv, |root| {
@@ -151,9 +153,11 @@ impl Node {
         let share = asked.ok_or_else(|| anyhow::anyhow!("asked for a file this side doesn't share"))?;
         anyhow::ensure!(wire::proof_holds(conn, &share.key, Side::Dialer, &theirs.proof), "the peer couldn't prove it has this file's key");
         anyhow::ensure!(share.peer_count() < MAX_PEERS, "enough peers");
+        // Before the snapshot in the hello, so a piece landing in between is still announced.
+        let haves = share.haves.subscribe();
         let hello = Hello { root: share.root, proof: wire::proof(conn, &share.key, Side::Listener)?, user_id: self.user_id.clone(), have: share.have(), known: share.known() };
         hello.write(&mut send).await?;
-        Ok((share, send, recv, theirs))
+        Ok((share, (send, recv), haves, theirs))
     }
 }
 
@@ -196,9 +200,8 @@ async fn accept_loop(node: Weak<Node>, endpoint: Endpoint) {
 
 // Both sides run the same thing once trusted: tell the peer about new pieces, hear about theirs, answer their
 // requests and send ours. Ends when the connection does.
-async fn session(share: Arc<Share>, conn: Connection, send: SendStream, recv: RecvStream, theirs: Hello) {
+async fn session(share: Arc<Share>, conn: Connection, (send, recv): (SendStream, RecvStream), haves: Haves, theirs: Hello) {
     let peer = share.add_peer(conn.remote_id(), theirs.user_id, theirs.have);
-    let haves = share.haves.subscribe();
     let fetch = async {
         if !fetch_hashes(&share, &conn).await {
             return;
@@ -226,7 +229,10 @@ async fn watch_path(share: &Share, conn: &Connection, peer: PeerKey) {
     std::future::pending::<()>().await;
 }
 
-async fn tell_haves(share: &Share, mut send: SendStream, mut haves: tokio::sync::broadcast::Receiver<u32>) {
+// The pieces this side gets from now on.
+type Haves = tokio::sync::broadcast::Receiver<u32>;
+
+async fn tell_haves(share: &Share, mut send: SendStream, mut haves: Haves) {
     loop {
         let indices = match haves.recv().await {
             Ok(i) => vec![i],

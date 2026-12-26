@@ -1,256 +1,110 @@
 # Waffle ↔ Discord parity
 
-What Waffle does, what it doesn't, and what to build next, measured against Discord's desktop client.
+What Waffle does, what it doesn't, and what is left to build, measured against Discord's desktop client: 1,202 items,
+down to single tooltips and toasts.
 
-Audited 2026-12-07 by reading `src/` feature by feature. Nothing was run, so "works" means the code is complete,
-not that it was checked against Discord side by side. Discord's behaviour for each gap is specified in
-[docs/discord-parity-gaps.md](docs/discord-parity-gaps.md) (cited as §1.6 etc.). That file's "Waffle has today" lines
-predate this audit and are often stale; this file wins.
+Audited 2026-12-24, then built and checked against the code on 2026-12-25. "Built" means the code is complete, compiles
+and passes the tests, and most of its screens were looked at in light and dark in offline demo scenes. It does not mean it was
+tried on a live account: [Built but not verified](#built-but-not-verified) lists what still needs that.
 
-Effort for what's left: **S** under half a day (UI only, or an endpoint Waffle already calls), **M** one to three
-days, **L** more, or new infrastructure.
+| Status | Means |
+|---|---|
+| have | Waffle already did this before the audit |
+| built | added in the December 2026 pass |
+| partial | works, with the gap named in its row |
+| missing | not there |
+| excluded | left out on purpose, with the reason in its row |
+| paid | needs Nitro, a boost or a purchase, so out of scope |
 
-## Where things stand
+| Area | Have | Built | Partial | Missing | Excluded | Paid |
+|---|---|---|---|---|---|---|
+| [Composer](docs/parity/composer.md) | 22 | 62 | 1 | 0 | 1 | 0 |
+| [Messages and media](docs/parity/messages.md) | 30 | 97 | 1 | 0 | 3 | 0 |
+| [Servers, channels and navigation](docs/parity/navigation.md) | 19 | 109 | 2 | 0 | 4 | 2 |
+| [Threads, forums, events and stages](docs/parity/threads.md) | 40 | 99 | 0 | 0 | 2 | 0 |
+| [DMs, friends, inbox and search](docs/parity/social.md) | 26 | 107 | 2 | 0 | 1 | 0 |
+| [Profiles and presence](docs/parity/profiles.md) | 29 | 95 | 2 | 1 | 3 | 0 |
+| [Voice, video and streaming](docs/parity/voice.md) | 27 | 57 | 0 | 1 | 6 | 0 |
+| [Server settings and moderation](docs/parity/server-admin.md) | 29 | 86 | 3 | 0 | 9 | 0 |
+| [Settings, notifications and keyboard](docs/parity/settings-user.md) | 14 | 62 | 2 | 3 | 4 | 0 |
+| [Errors, connection and everything between](docs/parity/edges.md) | 32 | 102 | 1 | 2 | 2 | 0 |
+| **Total** | 268 | 876 | 14 | 7 | 35 | 2 |
 
-| Area | State | Biggest gaps |
-|---|---|---|
-| Messaging and composer | Mostly works | Lottie, voice message recording, super reactions |
-| Navigation, servers, DMs | Mostly works | Forum Hide After Inactivity, Friends Since and friend wave |
-| Profiles and presence | Mostly works | Game profiles, Ask to Join, per-server banner |
-| Voice, video and calls | Mostly works | Camera and Go Live sending unverified, Streamer Mode, clips, attenuation off Windows |
-| Settings and the app | Mostly works | Account security links out, open at login, Windows taskbar badge, localisation |
-| Server settings and moderation | Mostly works | Require 2FA for moderation |
-| Linux | Missing | No build: capture, tray, key hook, game detection, updater all absent |
+[docs/discord-parity-gaps.md](docs/discord-parity-gaps.md) holds Discord's behaviour in more depth for the older items.
+[docs/better.md](docs/better.md) lists what people complain about in Discord and what Waffle does instead.
 
-## 1. Easy wins (S), most visible first
+## What's left
 
-Each is under half a day. Start at the top.
+| ID | Item | What is missing | Status |
+|---|---|---|---|
+| [CMP-57](docs/parity/composer.md) | Text box settings and sync | The switch is there and syncs. Waffle has no game suggestions, so it only changes your other Discord apps, and says so. | partial |
+| [MSG-56](docs/parity/messages.md) | System lines not drawn | Unknown kinds say the message type isn't supported. Names in kinds 52-54 need the join request, which has no known source; kind 49's link is a dead link in Discord too. | partial |
+| [NAV-102](docs/parity/navigation.md) | Favorites header | Star in the header and a voice hover card on the tile. No Thread Settings: what it opens is not known. | partial |
+| [NAV-113](docs/parity/navigation.md) | Notice: other voice trouble | Spotify auto-pause bar built (scene notice-spotify). Left out: the video background bar (Waffle has no video backgrounds) and the microphone mute-switch Support link (its address per microphone model has no data source). | partial |
+| [SOC-23](docs/parity/social.md) | Notifications: cleared when read | Read messages leave the notification centre on macOS; Windows and Linux code is written. Not verified: neither was compiled or run. | partial |
+| [SOC-108](docs/parity/social.md) | Active Now: Ask to Join | Ask to Join is on Active Now game cards and in their menu; it sends the request in your DM. Joining a running game directly needs the game's own local connection. | partial |
+| [PRF-33](docs/parity/profiles.md) | Account card from the user panel | Your card leads the status menu (NAV-106) and accounts are listed there with add and log out. No banner or bio in that card: a click opens the full one. | partial |
+| [PRF-42](docs/parity/profiles.md) | Join and Ask to Join from the user menu | Ask to Join and Invite to Join work through a message card; joining a running game itself needs that game's own local connection. | partial |
+| [PRF-92](docs/parity/profiles.md) | How others see your session | The session reads as web in others' eyes. How Waffle identifies itself is a decision, not a gap to fill quietly. | missing |
+| [VOX-50](docs/parity/voice.md) | Persistent verification codes | Same as SET-46. | missing |
+| [SRV-66](docs/parity/server-admin.md) | Server Profile page | Live preview card (icon, colour, counts, Est. date, description, games, traits) and Games with search, 20 at most, and Your Members Play. The search holds the games this computer's system can run, not every game. A banner image is still not offered there | partial |
+| [SRV-71](docs/parity/server-admin.md) | Roles: colour, style, icon | Colour picker (shades, hues, hex) for the main and second colour. Left: the eyedropper, which needs the system's own screen sampler | partial |
+| [SRV-93](docs/parity/server-admin.md) | Server Discovery inside the app | Search, categories, preview and Join. No Apps tab: apps open in the App Directory. | partial |
+| [SET-41](docs/parity/settings-user.md) | Idle in a voice channel | Moves you to the AFK channel, never disconnects you. That part is on purpose. | partial |
+| [SET-46](docs/parity/settings-user.md) | Voice end-to-end encryption: persistent codes | No saved verification codes or Verified Devices. The key format is not documented. | missing |
+| [SET-58](docs/parity/settings-user.md) | Composer display choices | The switch is there and syncs; Waffle has no game suggestions to show. | partial |
+| [SET-65](docs/parity/settings-user.md) | Clips | No clip recording or clip settings: a feature of its own, not started. | missing |
+| [SET-72](docs/parity/settings-user.md) | Application Test Mode | No Application Test Mode. | missing |
+| [EDG-73](docs/parity/edges.md) | Friend suggestions, notification centre, message summaries | Friend suggestions are live; there is no notification centre or message summaries. | partial |
+| [EDG-116](docs/parity/edges.md) | Drop text, a link or a browser image | Only files can be dropped. Text, links and browser images need a gpui change. | missing |
+| [EDG-118](docs/parity/edges.md) | Drag an image or link out | Nothing drags out of the app; needs a gpui change. | missing |
 
-### Bugs
-- [x] **Ban never deletes message history.** Every ban path (user menu, Mod View, member page, bulk ban) now opens
-  one confirm with Discord's reason and delete-history choices; the reason goes to the audit log. `src/ban.rs`
-- [x] **Drafts lose their reply target on restart.** The reply target is saved with the draft. `src/drafts.rs`
+Not in the lists because they are projects of their own: Linux (build, capture, tray, key hook, updater), screen
+reader support (waits on gpui exposing an accessibility tree), localisation, and native crash capture.
 
-### Messages and composer
-- [x] Message hover bar quick reactions: the tooltip names the emoji and flips to remove once you've reacted
-  ("Click to react with :x:" / "Click to remove :x:"), and emoji you can't use here are skipped. Ours says
-  "Click to react" on all three and can offer a locked server emoji. `src/chat/attachments.rs:285`, `src/chat.rs:502`
-- [x] End poll early: creator's End Poll, `POST /channels/{c}/polls/{m}/expire`. §1.5, `src/poll.rs`
-- [x] Emoji skin tones: the selector beside search. `src/overlays/emoji.rs:240` (GAP)
-- [x] Code block language label above the block. §1.14, `src/chat/attachments.rs:139` (GAP) Shipped as a file-type icon top right beside Copy, the name in its tooltip.
-- [x] Image attachments: file-size badge and hover Download button (file cards have both). `src/chat/attachments.rs:100`
-- [x] Apps button in the composer, opening the command picker. §1.6, `src/chat/composer.rs:34`
-- [x] GIF picker: Shift+click inserts the URL, right-click copies the link. §1.20, `src/gif.rs`
-- [x] Lock on emoji you can't use in `:` autocomplete. §1.2, `src/composer_emoji.rs` Shipped as one Nitro row in the suggestions.
-- [ ] Sticker "Join to use" reason and hover card for other servers' stickers. §1.1, `src/stickers.rs`
-- [ ] Forward picker: grey out places you can't post in, with Discord's reason. §1.4, `src/forward.rs`
-- [x] Reaction limit: block the 21st distinct emoji on a message. §1.11
-- [x] Reaction picker opens beside the message, not at the pointer. `src/overlays/emoji.rs:55`
-- [x] Pins list loads only the first 50. Page with `before`. `src/discord/client.rs:336`
-- [x] Emoticon conversion happens silently on send; offer it inline as Discord does. §1.2, `src/emoticons.rs:36` Tab swaps it.
-
-### Navigation, threads, DMs
-- [x] Edit Thread: name, slowmode, Hide After Inactivity (`PATCH` name, `rate_limit_per_user`,
-  `auto_archive_duration`). §2.8, `src/channel_menu/thread.rs`
-- [x] Thread menu: Mute Thread and Notification Settings work once you've joined; Discord disables them until then too. §2.8
-- [ ] Forum channel settings: Hide After Inactivity picker (1h, 24h, 3d, 1w). §2.9, `src/channel_settings/pages.rs:76`
-- [x] "+" beside the Direct Messages header, opening New Message. `src/sidebar/channels.rs:158`
-- [x] Duplicate group guard: "Confirm New Group" when a group with the same members exists. §2.3, `src/group_dm.rs:5`
-- [x] Folder Settings: colour picker (rename works). `src/channel_menu/server.rs:337`
-- [x] Bans page search covers only the loaded page. `src/server_settings/lists.rs:694`
-
-### Profiles
-- [x] Note button: not a gap. Discord's opens the full profile at its Note, as ours does.
-- [x] "Notify friends when you go live" switch: the setting is read but has no control. `src/settings/proto.rs:48`
-- [x] Role popout and @role card stop at 100 members: virtualise and show everyone cached. `src/role_popout.rs:22` (GAP)
-- [x] Legacy username toggle on Main Profile (`legacy_username`). `src/settings/profiles.rs`
-- [ ] Application identities in connections (`/users/{id}/application-identities`). `src/profile/connections.rs`
-- [ ] Verified recolour and tooltip for Twitter, Bluesky and Mastodon connections. `src/profile/connections.rs:44`
-- [ ] Registered games: Edit name and Report in the More menu. `src/settings/games.rs`
-
-### Voice and calls
-- [x] Per-user volume goes to 400% with a value readout, as Discord's. `src/user_menu.rs:222`
-- [x] Push-to-talk delays: not a gap. Discord has only the release delay (0 to 2000ms), which we have.
-- [x] Call tiles fall back to the banner colour before a hash of the user ID, as Discord. `src/call/tiles.rs:299`
-- [x] Connection details: Discord's card shows the average ping, not a median; ours now does too. `src/call/dock.rs:312`
-- [x] Soundboard picker: Discord's top sounds and sort by use. §4.2
-- [ ] Camera-on sound cue. `src/sounds.rs`
-
-### Settings and keyboard
-- [x] ⌘/Ctrl+, opens Settings. `src/app_keys.rs`
-- [x] ⌘/Ctrl+B, I, U wrap the selection in bold, italic, underline. §5.6, `src/chat/composer.rs`
-- [x] ⌘/Ctrl+Alt+← jumps to the call's channel, as Discord binds it beside ⌘/Ctrl+Alt+Shift+V (Discord has no Ctrl+Alt+@, and ⌘/Ctrl+Alt+→ already toggles the last server). §5.6, `src/shortcuts.rs`
-- [x] Keybinds: say which action a recorded combo already belongs to. §5.6, `src/settings.rs:856`
-
-### Server settings
-- [x] Rename emoji, stickers and soundboard sounds (`PATCH` each). `src/server_settings/api.rs:267`, `:282`, `:295`
-- [x] Webhooks: rename, move channel, change avatar. `src/server_settings/api.rs:335`
-- [x] Roles → Members: Add Members (the call exists, only undo uses it). `src/server_settings/roles.rs:515`
-- [x] Role editor: role icon (fields are parsed, not editable). `src/server_settings/api.rs:171`
-- [ ] Safety: Require 2FA for moderation (owner); the safety alerts channel is done. `src/server_settings/view.rs:570`
-- [x] Welcome screen: `GET`/`PATCH /guilds/{id}/welcome-screen`.
-- [x] Enable Community: let the owner pick the rules and updates channels instead of always creating them.
-  `src/server_settings/api.rs:130`
-
-## 2. Medium (M)
-
-### Messages and composer
-- [x] Code syntax highlighting by language tag. §1.14, `src/chat/markdown.rs:135` Already shipped.
-- [x] Spoilers: a grey veil that fades on click, not a run of █. `src/chat/markdown.rs:347` Text only; images keep their own veil.
-- [x] Poll voter list per answer. §1.5
-- [x] GIF picker opens on categories (Trending, Favourites, moods). `src/overlays.rs:361` No Favourites yet.
-- [x] Age-restricted channel gate (Continue / Nope). §1.10, `src/chat_guard.rs`
-- [x] Spellcheck in the composer. §1.20, `src/chat/composer.rs:523` macOS only (the system speller).
-- [x] Spotify and Twitter/Bluesky special embed cards. §1.15
-- [x] Rendered `.md` uploads with tables. §1.20, `src/text_file.rs` Tables not checked.
-- [ ] Text-box preview setting (emoji, mentions, markdown while typing). §5.5
-- [x] Message requests open in Discord's side panel, with a Not Spam confirm. §1.19, `src/requests.rs`
-- [x] Menu items not built: Translate, Bookmarks and Reminders. `src/message_menu.rs` Bookmarks and Reminders; Translate is staff-only.
-
-### Navigation, threads, DMs
-- [x] Threads open in a resizable split pane beside the channel. §2.8, `src/chat.rs:130`
-- [x] Threads browser: Joined, Active and Archived tabs, archived search. §2.8 Discord's sections, not tabs.
-- [x] Private threads (type 12, invitable flag). §2.8
-- [x] Group DM invite links. §2.3
-- [x] Create server from a template link, with preview. §2.5, `src/create_server.rs`
-- [x] Members page safety flags (new account, unusual DM activity). §2.16 Not a gap: already built.
-- [ ] Friends Since, friend wave, Remind Friends (2026 additions; confirm in Discord first). §2.4
-
-### Profiles
-- [x] Display-name style picker for your own name (font, effect, colours). §3.2 Nitro only.
-- [x] Decoration, nameplate, effect and frame pickers (owned collectibles). §3.2, `src/settings/profiles.rs:503`
-- [x] Per-server avatar, banner and bio editing. §3.2, `src/settings/profile_draft.rs:172` Banner left out.
-- [x] Server tag card: member counts and Join. §3.1, `src/profile/popovers.rs:120`
-- [ ] Ask to Join on activity cards. `src/profile/activity_card.rs:65`
-- [ ] Game Collection row: find the live data source (only demo data fills it). `src/discord/profile.rs:23` (GAP)
-
-### Voice and calls
-- [ ] Streamer Mode: hide personal info, mute sounds and notifications, turn on with OBS.
-- [ ] Attenuation (lower other apps while people talk) works on Windows only. `src/voice/attenuation.rs:67`
-- [ ] Voice channel status: render custom emoji and markdown, not `:name:`. §4.5, `src/voice_status.rs:4`
-- [ ] Pop out one stream instead of the whole stage. `src/call/popout.rs`
-- [x] Zoom and pan inside a stream tile. 100 to 400%, with Reset.
-- [x] Go Live bitrate presets. Dropped: the bitrate now adapts to packet loss.
-- [x] Entrance sounds. §4.2 One global sound.
-- [ ] Soundboard and voice-effect art: Discord's emoji animations, not procedural particles. `src/soundboard_fx.rs`
-- [ ] Activities pop-out window on Windows. `src/activity_frame.rs:330`
-- [ ] Game overlay on displays other than the primary, and chat scrollback. `src/game_overlay.rs:189`
-
-### Settings and the app
-- [ ] Open at login and start minimised (launch agent on macOS, Run key on Windows). §5.7
-- [ ] Windows taskbar badge (ITaskbarList3). §5.7, `src/notify.rs:236`
-- [ ] Text-to-speech on Windows (macOS uses `say`). `src/message_menu.rs:409`
-- [ ] Notifications: friend-online frequency and reaction notifications. §5.7
-- [x] Devices (sessions, log out all) and Authorized Apps natively instead of links. §5.2
-- [ ] Ash and Onyx themes. §5.3
-- [ ] Native crash capture (only Rust panics are saved). `src/crash.rs`
-
-### Server settings and moderation
-- [x] AutoMod: actions beyond Block, exempt roles and channels (the UI sends empty lists). `src/server_settings/api.rs:377`
-- [x] View Server As Role.
-- [x] Channel settings for forums: tags, default sort and layout, default reaction.
-- [x] Channel settings: add a member overwrite.
-
-## 3. Large (L) or new infrastructure
-
-- [ ] **Lottie player.** Unblocks most of Discord's own sticker packs, mute and deafen animations and soundboard
-  effects. `src/stickers.rs:184`
-- [ ] **Voice message recording** (playback works). §1.8
-- [ ] **Super reactions** (parse `burst` fields, animation, setting). §1.11
-- [ ] **Linux**: build and packaging, updater asset, tray, global key hook, game detection (`/proc`, S on its own),
-  Go Live capture, notifications check.
-- [ ] YouTube inline player (today: a still that opens the browser). §1.15, `src/chat/embeds.rs:291`
-- [ ] Videos other than H.264 (HEVC, VP9) play inline instead of in the browser.
-- [ ] Game profile pages and game stats widgets. §3.1
-- [ ] Listen Along (Spotify). §3.3
-- [ ] Camera background blur and replacement (needs a segmentation model). §4.6
-- [ ] Clips. §4.6
-- [ ] Remote stream frame rate in the quality label (engine doesn't report it). `src/call/header.rs:132`
-- [ ] Capture cards as a Go Live source. `src/go_live.rs:355`
-- [ ] Screen reader support (depends on gpui exposing an accessibility tree). §5.4
-- [ ] Localisation (English only). §5.7
-- [ ] Connections: native OAuth linking for Spotify, Steam and others.
-
-## 4. Decisions, not work
+## Decisions, not work
 
 These are deliberate. Change them only on purpose.
 
-- **Sign-in is QR only.** Email and password, 2FA challenge and token sign-in are absent (`src/login.rs:301`).
-  Adding password sign-in means also building the MFA step. §5.1
+- **Sign-in is QR only.** Email and password, 2FA challenge and token sign-in are absent (`src/login.rs`).
+  Adding password sign-in means also building the MFA step.
 - **Account security links out** to discord.com: password, email and phone, 2FA setup, billing, data request,
-  delete account. `src/settings/registry.rs:140`
+  delete account. `src/settings/registry.rs`
 - **Server settings link out** for server tag, rules screening, onboarding editing, insights and vanity URL: their
   routes are undocumented or closed to user accounts.
 - **Nothing can be bought**: Nitro, Shop, boosts and gifts, so the composer has no Gift button.
 - **No Back and Forward buttons**, in the title bar or anywhere else. History is the mouse's side buttons and
-  ⌘[ ⌘] only. §2.1
+  ⌘[ ⌘] only.
+- **Waffle never leaves a call for you.** Not after three minutes alone in a DM call, and not after five idle hours.
+- **One Join button on a DM call.** No Join With Video.
 - **No buttons in the title bar.** It is a slim strip only where the traffic lights show, carrying the server's
   name. Help is ⌘/Ctrl+Shift+H.
+- **A destructive confirm starts on Cancel**, and Enter acts on the focused button only. Discord's Enter runs the
+  destructive one.
 
-## 5. Built but not verified
+## More than Discord
 
-Code is complete; it needs a real run or a side-by-side with Discord before it counts.
+- Videos Discord hands to the browser play in Waffle: MKV, WebM, AVI and MPEG-TS, with H.264, HEVC, VP8,
+  VP9 and AV1 picture and AAC, Opus, MP3, FLAC, Vorbis and AC-3 sound, plus the subtitles inside the file.
+- Every sticker format draws: PNG, APNG, GIF and Lottie.
 
-- [ ] Sending a camera and going live: written from memory of what Discord's clients send. `src/voice/mod.rs:4`
-- [ ] Go Live from Windows (capture and Media Foundation encoder are wired, never run). `src/voice/capture_windows.rs`
-- [ ] Sound cues on Windows (rodio is not platform-gated, but untested).
+## Built but not verified
+
+Complete in code; each needs a real run before it counts.
+
+- [ ] Everything that writes to Discord: join requests, reminders, profile widgets, application commands' permissions,
+  linked roles, scheduled messages, MFA and captcha challenges. Demo scenes cover the screens, not Discord's answers.
+- [ ] Settings kept in sync with Discord's own clients, both ways.
+- [ ] Sending a camera and going live. `src/voice/mod.rs`
+- [ ] Go Live, HEVC decoding, idle detection, attenuation, the system speller and sound cues on Windows: written, never
+  compiled or run there.
 - [ ] DAVE in a channel that requires end-to-end encryption.
-- [ ] "Stage is full" notice fires at capacity. `src/stage_dialogs.rs:73`
+- [ ] "Stage is full" notice at capacity. `src/stage_dialogs.rs`
+- [ ] AV1 video on Macs without AV1 hardware: decoded on the CPU, so high resolutions may stutter.
 - [ ] Unread pill and unread channel text against Discord's #F2F3F5.
-- [ ] Member list group header spacing ("Council — 3").
-- [ ] Hover fills: Discord fades about 150ms (`src/chat.rs:4`), ours change instantly. Settle which is right.
+- [ ] Member list group header spacing ("Council · 3").
+- [ ] Hover fills: Discord fades about 150ms, ours change instantly. Settle which is right.
 - [ ] Mention pills, reply connector curve, rail pill timing: built to spec, not compared on screen.
-
-## 6. What works
-
-Built end to end in code. Gaps inside each area are listed above.
-
-**Messaging and composer.** Discord markdown (headings, lists, quotes, subtext, masked links, spoilers, timestamps),
-mention pills, edit with "(edited)", delete, pin, copy link, ID and text, Speak Message, typing indicator, Mark
-Unread with mention count, replies with the ping toggle, forwards (send to five places with a note; received
-cards with a jump to the source), reactions with who-reacted hover card and Reactions dialog, blocked and ignored
-message folds, per-channel drafts on disk, polls (create, vote, live results), stickers (picker, APNG), app
-commands (picker by frecency, option chips, autocomplete, ephemeral replies, modals with file upload), components
-v1 and v2, `@silent`, `/tts`, @everyone confirm, slowmode countdown, no-permission, timed-out and blocked-DM
-composer states, rules screening gate, voice message and audio playback, alt text and spoilers on upload, suppress
-embeds, message link previews, system messages, search with every filter and an autocomplete popover.
-
-**Navigation, servers and DMs.** Rail with folders and drag, Favorites, Inbox, Add a Server and Discover tiles;
-pinned channels and pinned DMs; history with mouse buttons and ⌘[ ⌘]; create server (templates, intent, join step)
-and create channel (all types, private step); invite dialog with friends and link settings; onboarding, Server
-Guide, Browse Channels; group DMs (create, add, edit, remove, transfer, leave); Friends (Online, All, Pending,
-Blocked, Add Friend with error copy), Active Now; threads (create, chips, popout, menu); forums and media channels
-(tags, sort, list and gallery, search, guidelines, New Post); announcements (publish, follow); scheduled events
-with recurrence, Interested and calendar export; notification settings dialog and channel bell; report flows; Mod
-View.
-
-**Profiles and presence.** Popout and full profile with badges, member since, friends since, roles with add-role,
-connections, frames, effects, display-name styles, nameplates, decorations animated on hover, stacked activity
-cards, recent activity, mutual friends and servers; profile editor with live preview, main and per-server tabs,
-avatar history, server tag, banner colour; status menu with timed presence and custom status; game detection on
-macOS and Windows with Add it! and per-server activity sharing; member list activity icons; role colours adjusted
-for light mode.
-
-**Voice, video and calls.** Voice with DAVE, Discord's connection stages and details popout; push-to-talk, voice
-activity, noise suppression (DeepFilterNet or WebRTC), echo cancellation, AGC, input profiles, mic test; camera
-receive, device picker and preview; Go Live picker with live thumbnails, resolution, frame rate and sound; call
-view with focus layout, speaking rings, hide non-video, side chat, popout and stacked PiP; DM and group calls with
-ringing; stage channels (audience, raise hand, requests, invite to speak, topic, end); soundboard (picker,
-favourites, preview, gating, per-user mute, volume); Activities in an embedded web view; text chat in voice
-channels with previews; voice channel status; in-game overlay on macOS and Windows; Discord's sound cues.
-
-**Settings and the app.** Discord's settings layout with every setting searchable; several accounts in the
-keyring; username change; Light, Dark and Midnight; fonts, app icon, sidebar material (macOS); chat text size,
-zoom, density, message display and spacing; saturation, high contrast, on/off icons, role colour modes, sticker
-and GIF animation, reduced motion following the OS; chat settings (embeds, reactions, media, 24-hour clock,
-spoilers, DM filter, emoticons); desktop notifications with Discord's rules, Dock badge, message sounds; keyboard
-combos dialog and global keybinds through a keyboard hook; built-in updater; crash log in developer mode.
-
-**Server settings and moderation.** Profile, system messages, widget, boost perks, emoji, stickers and soundboard
-upload and delete, member search with sort and paging, kick, ban and timeout, prune, roles (create, delete,
-reorder with undo, colours, permissions), invites with pause, followed channels, verification level and media
-filter, audit log with filters, bans with unban, server template, delete server; channel settings (overview,
-permissions with category sync, invites, webhooks).
 
 ## Reference: measured from Discord (2026-11-14)
 

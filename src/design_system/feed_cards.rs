@@ -20,6 +20,7 @@ fn frame(kind: Kind, title: &'static str, lede_text: &'static str, content: Div,
 
 pub(super) fn feed_card_frames(window: &mut Window, cx: &mut App) -> Vec<Frame> {
     let at = chrono::Utc::now().timestamp_millis();
+    let countdowns = row().gap_6().child(ui::Countdown::keyed("ds-countdown-hours", at + 5 * HOUR, window, cx)).child(ui::Countdown::keyed("ds-countdown-days", at + 75 * HOUR, window, cx)).child(ui::Countdown::keyed("ds-countdown-done", at, window, cx));
     let card = |id: &'static str, caption: &'static str, sample: Sample, window: &mut Window, cx: &mut App| sample.render(id, caption, at, window, cx);
     let kinds = row()
         .gap_6()
@@ -60,6 +61,7 @@ pub(super) fn feed_card_frames(window: &mut Window, cx: &mut App) -> Vec<Frame> 
         frame(Kind::Variants, "Feed card / Fact", "Each fact a played game can carry, in Discord's order after the time: party, voice, New Release, New Player, streak, Trending, Returning, Marathon.", facts, cx),
         frame(Kind::States, "Feed card / State", "The page fill and hairline, deepening under the pointer; the open profile's card keeps the selected fill.", states, cx),
         frame(Kind::Edges, "Feed card / Worst case", "Nothing pushes the art off: names and titles cut, facts past the art fold into +N, faces cap at three and +N names the others.", edges, cx),
+        frame(Kind::Variants, "Countdown / Length", "What's left, one second at a time: under a day, over a day, and done. An invite's Expires column.", countdowns, cx),
     ]
 }
 

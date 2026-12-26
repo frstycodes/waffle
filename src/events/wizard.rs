@@ -9,24 +9,35 @@ impl Waffle {
         let local = |iso: &str| parse_time(iso).map(|t| t.with_timezone(&Local));
         let start = event.as_ref().and_then(|e| local(&e.start)).unwrap_or_else(|| default_start(Local::now()));
         let end = event.as_ref().and_then(|e| e.end.as_deref()).and_then(local).unwrap_or(start + Duration::hours(1));
-        let input = |value: String, placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| {
-            let state = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let input = |value: String, placeholder: &'static str, most: usize, window: &mut Window, cx: &mut Context<Self>| {
+            let state = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).validate(move |text, _| text.chars().count() <= most));
             state.update(cx, |s, cx| s.set_value(value, window, cx));
             // lint-allow(detached-task, global-notify): the subscription ends when the input, held in the wizard, drops; the wizard is drawn by the Overlays view, which re-renders only with the app
             cx.subscribe(&state, |_, _, _: &InputEvent, cx| cx.notify()).detach();
             state
         };
-        let location = input(event.as_ref().and_then(|e| e.location.clone()).unwrap_or_default(), "Add a location, link, or something.", window, cx);
-        let topic = input(event.as_ref().map(|e| e.name.clone()).unwrap_or_default(), "What's your event?", window, cx);
+        let location = input(event.as_ref().and_then(|e| e.location.clone()).unwrap_or_default(), "Add a location, link, or something.", LOCATION_MAX, window, cx);
+        let topic = input(event.as_ref().map(|e| e.name.clone()).unwrap_or_default(), "What's your event?", TOPIC_MAX, window, cx);
         let (start_date, start_time) = (date_state(start, window, cx), time_state(start, window, cx));
         let (end_date, end_time) = (date_state(end, window, cx), time_state(end, window, cx));
         let description = cx.new(|cx| TextareaState::new(window, cx).placeholder("Tell people a little more about your event. Markdown, new lines, and links are supported."));
         description.update(cx, |s, cx| s.set_value(event.as_ref().and_then(|e| e.description.clone()).unwrap_or_default(), window, cx));
-        // lint-allow(detached-task, global-notify): the subscription ends when the input, held in the wizard, drops; the wizard is drawn by the Overlays view, which re-renders only with the app
-        cx.subscribe(&description, |_, _, _: &InputEvent, cx| cx.notify()).detach();
+        cx.subscribe_in(&description, window, |_, state, _: &InputEvent, window, cx| {
+            // A multi-line field takes no limit of its own.
+            let text = state.read(cx).value();
+            if text.chars().count() > DESCRIPTION_MAX {
+                let kept: String = text.chars().take(DESCRIPTION_MAX).collect();
+                state.update(cx, |s, cx| s.set_value(kept, window, cx));
+            }
+            cx.notify(); // lint-allow(global-notify): the wizard is drawn by the Overlays view, which re-renders only with the app
+        })
+        .detach(); // lint-allow(detached-task): the subscription ends when the input, held in the wizard, drops
         let first_channel = self.event_guild(&guild_id).and_then(|g| event_channels(g, self.my_id(), ScheduledEvent::VOICE).first().map(|c| c.0.clone()));
         let entity_type = event.as_ref().map_or(ScheduledEvent::VOICE, |e| e.entity_type);
+        self.events.forms += 1;
         self.events.wizard = Some(Wizard {
+            form: self.events.forms,
+            has_end: event.as_ref().is_some_and(|e| e.end.is_some()),
             guild_id,
             editing,
             started: event.as_ref().is_some_and(|e| e.status == ScheduledEvent::ACTIVE),
@@ -66,21 +77,32 @@ impl Waffle {
         pickers.3.update(cx, |s, cx| s.set_time(end.time(), window, cx));
     }
 
-    // Pick a cover, held as a data URI until the save goes out.
+    // Pick a cover and crop it, held as a data URI until the save goes out.
     pub(super) fn pick_cover(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else { return };
-            let Some(path) = paths.into_iter().next() else { return };
-            // Read off the UI thread: a cover can be several megabytes.
-            let read = cx.background_executor().spawn(async move {
-                let bytes = std::fs::read(&path).ok()?;
-                Some((crate::server_settings::api::image_data(crate::server_settings::view::mime_of(&path), &bytes), path))
-            });
-            let Some((data, path)) = read.await else { return };
-            this.update(cx, |this, cx| this.set_wizard(cx, |w| w.cover = Cover::Picked { path, data })).ok();
-        })
-        .detach(); // lint-allow(detached-task): ends itself once its request or file prompt resolves, and holds only a weak handle
+        let form = self.events.forms;
+        self.pick_cropped(
+            ui::CropMask::Ratio(COVER_SIZE.0 as f32 / COVER_SIZE.1 as f32),
+            COVER_SIZE,
+            move |this, cropped, cx| {
+                if this.events.wizard.as_ref().is_some_and(|w| w.form == form) {
+                    this.set_wizard(cx, |w| w.cover = Cover::Picked { path: cropped.path, data: cropped.data, cut: cropped.image });
+                }
+            },
+            cx,
+        );
+    }
+
+    // "Add end date and time" on a channel's event, an hour after its start; again takes it off.
+    pub(crate) fn toggle_event_end(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (start, _) = self.wizard_times(cx);
+        let Some(w) = self.events.wizard.as_mut() else { return };
+        w.has_end = !w.has_end;
+        if let Some(end) = start.filter(|_| w.has_end).map(|s| (s + Duration::hours(1)).with_timezone(&Local)) {
+            let (date, time) = (w.end_date.clone(), w.end_time.clone());
+            date.update(cx, |s, cx| s.set_date(end.date_naive(), window, cx));
+            time.update(cx, |s, cx| s.set_time(end.time(), window, cx));
+        }
+        self.redraw_overlays(cx);
     }
 
     // Demo scenes jump straight to a step with a topic typed.
@@ -93,6 +115,15 @@ impl Waffle {
         let (topic_state, location_state) = (wizard.topic.clone(), wizard.location.clone());
         topic_state.update(cx, |s, cx| s.set_value(topic.to_owned(), window, cx));
         location_state.update(cx, |s, cx| s.set_value(location.to_owned(), window, cx));
+    }
+
+    // The last step, with a link to share.
+    #[cfg(debug_assertions)]
+    pub(crate) fn demo_event_created(&mut self, cx: &mut Context<Self>) {
+        self.set_wizard(cx, |w| {
+            w.step = Step::Success;
+            w.link = Some("https://discord.com/events/1/2".into());
+        });
     }
 
     pub(super) fn wizard_times(&self, cx: &Context<Self>) -> (Option<DateTime<Utc>>, Option<DateTime<Utc>>) {
@@ -126,7 +157,7 @@ impl Waffle {
             Some(s) if s > now + horizon => Some("The start time is too far in the future."),
             _ => None,
         };
-        let end = match (external, start, end) {
+        let end = match (external || w.has_end, start, end) {
             (false, _, _) => None,
             (true, _, None) => Some("End date and time are required."),
             (true, Some(s), Some(e)) if e <= s => Some("The end time must be after the start time."),
@@ -162,6 +193,8 @@ impl Waffle {
         let series = editing_series.and_then(|(g, id)| self.scheduled_event(&g, &id).cloned()).filter(|e| e.recurrence.is_some());
         let schedule_changed = series.is_some_and(|e| {
             let (start, end) = self.wizard_times(cx);
+            let ends = e.entity_type == ScheduledEvent::EXTERNAL || self.events.wizard.as_ref().is_some_and(|w| w.has_end);
+            let end = end.filter(|_| ends);
             start.map(|s| s.to_rfc3339()) != parse_time(&e.start).map(|s| s.to_rfc3339()) || end.map(|s| s.to_rfc3339()) != e.end.as_deref().and_then(parse_time).map(|s| s.to_rfc3339())
         });
         if !schedule_changed {
@@ -179,17 +212,18 @@ impl Waffle {
         let Some(w) = self.events.wizard.as_ref() else { return };
         let Some(start) = start else { return };
         let external = w.entity_type == ScheduledEvent::EXTERNAL;
+        let kept = w.editing.as_deref().and_then(|id| self.scheduled_event(&w.guild_id, id));
         let description = w.description.read(cx).value().trim().to_owned();
         let mut body = json!({
             "name": w.topic.read(cx).value().trim(),
             "description": description,
             "privacy_level": PRIVATE,
             "scheduled_start_time": start.to_rfc3339(),
-            "scheduled_end_time": if external { end.map(|e| e.to_rfc3339()) } else { None },
+            "scheduled_end_time": end.filter(|_| external || w.has_end).map(|e| e.to_rfc3339()),
             "entity_type": w.entity_type,
             "channel_id": if external { None } else { w.channel_id.clone() },
             "entity_metadata": if external { json!({ "location": w.location.read(cx).value().trim() }) } else { Value::Null },
-            "recurrence_rule": w.frequency.rule(start, start.with_timezone(&Local).date_naive()),
+            "recurrence_rule": edited_rule(kept, w.frequency, start),
         });
         if let Some(image) = cover_field(&w.cover) {
             body["image"] = image;
@@ -198,7 +232,7 @@ impl Waffle {
             Some(id) => (Method::PATCH, format!("/guilds/{}/scheduled-events/{id}", w.guild_id)),
             None => (Method::POST, format!("/guilds/{}/scheduled-events", w.guild_id)),
         };
-        let editing = w.editing.is_some();
+        let (editing, form) = (w.editing.is_some(), w.form);
         let Some(client) = self.client.clone() else { return };
         if let Some(w) = self.events.wizard.as_mut() {
             w.busy = true;
@@ -207,22 +241,26 @@ impl Waffle {
         cx.spawn(async move |this, cx| {
             let result = client.call(method, path, Some(body)).await;
             this.update(cx, |this, cx| {
-                if let Some(w) = this.events.wizard.as_mut() {
+                // The save can answer after its wizard closed and another opened: that one is left as it is.
+                let mine = this.events.wizard.as_ref().is_some_and(|w| w.form == form);
+                if let Some(w) = this.events.wizard.as_mut().filter(|_| mine) {
                     w.busy = false;
                 }
                 match result.map(|v| discord::parse_scheduled_event(&v)) {
                     Ok(Some(event)) => {
                         let link = event_link(&event);
                         this.on_event(discord::Event::ScheduledEvent(event), cx);
-                        match (editing, this.events.wizard.as_mut()) {
-                            (false, Some(w)) => {
+                        match this.events.wizard.as_mut().filter(|_| mine) {
+                            Some(w) if !editing => {
                                 w.step = Step::Success;
                                 w.link = Some(link);
                             }
-                            _ => this.events.wizard = None,
+                            Some(_) => this.events.wizard = None,
+                            None => {}
                         }
                     }
-                    Ok(None) => this.events.wizard = None,
+                    Ok(None) if mine => this.events.wizard = None,
+                    Ok(None) => {}
                     Err(error) => this.show_toast(error, cx),
                 }
                 this.redraw_overlays(cx);
@@ -241,7 +279,7 @@ impl Waffle {
         let Some(w) = self.events.wizard.take() else { return };
         let (Some(start), Some(occurrence)) = (start, w.occurrence) else { return };
         let Some(event) = w.editing.and_then(|id| self.scheduled_event(&w.guild_id, &id).cloned()) else { return };
-        let end = if event.entity_type == ScheduledEvent::EXTERNAL { end } else { occurrence.end.map(|e| start + (e - occurrence.start)) };
+        let end = end.filter(|_| event.entity_type == ScheduledEvent::EXTERNAL || w.has_end);
         let (method, path, body) = exception_request(&event, &occurrence, start, end, false);
         self.send_exception(&event, occurrence.recurrence_id.clone(), (method, path, Some(body)), cx);
     }
@@ -289,18 +327,23 @@ impl Waffle {
     }
 }
 
-// The channels an event of `entity_type` can be held in: voice or stage channels you can see and join.
+// The channels you can make an event of `entity_type` in: voice or stage channels you can see, join and hold events in.
 pub(super) fn event_channels(guild: &Guild, me: &str, entity_type: u8) -> Vec<(String, String)> {
     let stage = entity_type == ScheduledEvent::STAGE;
     guild
         .channels
         .iter()
         .filter(|c| c.kind == discord::ChannelKind::Voice && is_stage(c) == stage)
-        .filter(|c| guild.channel_permissions(me, c) & (discord::VIEW_CHANNEL | perm::CONNECT) == discord::VIEW_CHANNEL | perm::CONNECT)
+        .filter(|c| holds_events(guild.channel_permissions(me, c)))
         .map(|c| (c.id.clone(), c.name.clone()))
         .collect()
 }
 
 pub(super) fn is_stage(channel: &discord::Channel) -> bool {
     channel.raw_type == STAGE_TYPE
+}
+
+fn holds_events(perms: u64) -> bool {
+    let needs = discord::VIEW_CHANNEL | perm::CONNECT | perm::CREATE_EVENTS;
+    perms & needs == needs
 }

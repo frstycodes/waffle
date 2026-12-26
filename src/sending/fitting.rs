@@ -50,7 +50,10 @@ impl Waffle {
         };
         file.fit = Fit::P2p;
         file.name = renamed(&file.name, &file.source);
-        file.path = file.source.clone();
+        if file.path != file.source {
+            attachments::discard(&file.path);
+            file.path = file.source.clone();
+        }
         self.redraw_main(cx);
     }
 
@@ -64,9 +67,14 @@ impl Waffle {
 
     // The tray offers Clip only once a file has settled, so one job runs per file at a time.
     fn start_fit(&mut self, source: &Path, range: Option<(f64, f64)>, limit: u64, cx: &mut Context<Self>) {
+        let Some(channel_id) = self.compose_channel().map(|c| c.id.clone()) else { return };
         let Some(file) = self.pending_files.iter_mut().find(|f| f.source == source) else {
             return;
         };
+        if file.path != file.source {
+            attachments::discard(&file.path);
+            file.path = file.source.clone();
+        }
         file.fit = Fit::Compressing { done: 0 };
         let (kind, name) = (file.kind(), file.name.clone());
         let done = Arc::new(AtomicU8::new(0));
@@ -74,13 +82,13 @@ impl Waffle {
             let (source, done) = (source.to_owned(), done.clone());
             async move { fit(&source, &name, kind, limit, range, &done) }
         });
-        let ticking = source.to_owned();
+        let (ticking, tray) = (source.to_owned(), channel_id.clone());
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(PROGRESS_TICK).await;
                 let now = done.load(Ordering::Relaxed);
                 let going = this.update(cx, |this, cx| {
-                    let Some(file) = this.pending_files.iter_mut().find(|f| f.source == ticking && f.fit.compressing()) else {
+                    let Some(file) = this.tray_mut(&tray).and_then(|files| files.iter_mut().find(|f| f.source == ticking && f.fit.compressing())) else {
                         return false;
                     };
                     if file.fit != (Fit::Compressing { done: now }) {
@@ -99,35 +107,46 @@ impl Waffle {
         let source = source.to_owned();
         cx.spawn(async move |this, cx| {
             let result = work.await;
-            this.update(cx, |this, cx| this.fitted(&source, result, limit, cx)).ok();
+            this.update(cx, |this, cx| this.fitted(&channel_id, &source, result, limit, cx)).ok();
         })
         // lint-allow(detached-task): one compression, then it ends; a file removed meanwhile is just not found
         .detach();
     }
 
-    fn fitted(&mut self, source: &Path, result: Result<Outcome, String>, limit: u64, cx: &mut Context<Self>) {
-        let Some(index) = self.pending_files.iter().position(|f| f.source == source && f.fit.compressing()) else {
+    // Into the tray of the channel it was attached in, which may not be the one open any more.
+    fn fitted(&mut self, channel_id: &str, source: &Path, result: Result<Outcome, String>, limit: u64, cx: &mut Context<Self>) {
+        let index = self.tray_mut(channel_id).and_then(|files| files.iter().position(|f| f.source == source && f.fit.compressing()));
+        let Some((index, files)) = index.and_then(|index| Some((index, self.tray_mut(channel_id)?))) else {
+            if let Ok(Outcome::Fitted { path, .. }) = &result {
+                attachments::discard(path);
+            }
             return;
         };
-        let file = &mut self.pending_files[index];
+        let file = &mut files[index];
         match result {
             Ok(Outcome::Fitted { path, size, from, look }) => {
                 file.fit = Fit::Compressed { from, look };
                 file.name = renamed(&file.name, &path);
                 file.size = size;
-                if let Some(preview) = self.file_previews.get(&file.path).cloned() {
-                    self.file_previews.insert(path.clone(), preview);
+                let was = std::mem::replace(&mut file.path, path.clone());
+                if let Some(preview) = self.file_previews.get(&was).cloned() {
+                    self.file_previews.insert(path, preview);
                 }
-                file.path = path;
             }
             Ok(Outcome::TooLong) => file.fit = Fit::TooLong,
             Err(reason) => {
-                let file = self.pending_files.remove(index);
+                let file = files.remove(index);
+                attachments::discard(&file.source);
                 let note = match file.kind() {
                     FileKind::Video => format!("{} couldn't be compressed: {reason}.", file.name),
                     _ => format!("{} is over your {} upload limit.", file.name, chat::format_size(limit)),
                 };
-                self.send_error = Some(note.into());
+                if self.compose_channel().is_some_and(|c| c.id == channel_id) {
+                    self.has_draft = !self.pending_files.is_empty() || !self.composer.read(cx).value().trim().is_empty();
+                    self.send_error = Some(note.into());
+                } else {
+                    self.show_toast(note, cx);
+                }
             }
         }
         self.redraw_main(cx);
@@ -155,11 +174,20 @@ fn fit_video(source: &Path, name: &str, limit: u64, range: Option<(f64, f64)>, f
     let dir = std::env::temp_dir().join(format!("waffle-fit-{}", crate::nonce()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let out = dir.join(format!("{stem}.mp4"));
-    transcode::transcode(source, &out, &plan, range, |f| done.store((f * 100.) as u8, Ordering::Relaxed))?;
-    let size = std::fs::metadata(&out).map_err(|e| e.to_string())?.len();
-    if size > limit {
-        return Err("it still came out over the limit".into());
-    }
+    let made = transcode::transcode(source, &out, &plan, range, |f| done.store((f * 100.) as u8, Ordering::Relaxed)).and_then(|_| {
+        let size = std::fs::metadata(&out).map_err(|e| e.to_string())?.len();
+        if size > limit {
+            return Err("it still came out over the limit".into());
+        }
+        Ok(size)
+    });
+    let size = match made {
+        Ok(size) => size,
+        Err(why) => {
+            attachments::discard(&out);
+            return Err(why);
+        }
+    };
     Ok(Outcome::Fitted { path: out, size, from, look: Some(Look { tier: plan.tier, short_side: plan.width.min(plan.height) }) })
 }
 

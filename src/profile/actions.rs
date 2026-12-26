@@ -1,23 +1,19 @@
 // What a profile lets you do in place, as Discord's does: remove and add roles, act on the friendship,
 // message them from the card, and set your own status from its bubble.
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, Div, FontWeight, MouseButton, MouseDownEvent, SharedString, Window,
-    component::{
-        input::{Input, InputEvent, InputState},
-    },
-    div, prelude::*, px,
+    AnyElement, ClickEvent, Context, Div, FontWeight, MouseButton, MouseDownEvent, SharedString, div, prelude::*, px,
 };
 use crate::ui::Icon;
 use crate::discord::Method;
 
-use super::{Ink, ProfileCard};
+use super::{BUBBLE_GROUP, Ink, ProfileCard, parts::{LONE_EMOJI, lone_emoji}};
 use crate::{
     Waffle,
     discord::{Profile, Relation, Role, User, perm},
     icons::Glyph,
     menu::{Entry, item},
     palette,
-    ui::{self, RADIUS_MD, RADIUS_XS, Squircle},
+    ui::{self, RADIUS_XS, Squircle},
 };
 
 // Discord folds the popout's roles to two rows of its 268px column, "+N" opening the rest in place. Chips
@@ -81,8 +77,27 @@ impl Waffle {
             let remove = cx.listener(move |this, _: &ClickEvent, _, cx| this.remove_profile_role(&guild, &user, &role_id, cx));
             ui::chip_remove(SharedString::from(format!("profile-role-remove-{}", role.id)), ink.muted, ink.strong, ui::REMOVE_GLYPH_SM, remove).tooltip(ui::Tooltip::text("Remove Role"))
         });
+        let mine = self.my_id() == card.user.id;
+        let leave = (remove.is_none() && role.linked && mine).then(|| {
+            let (guild, linked) = (guild_id.to_owned(), role.clone());
+            let leave = cx.listener(move |this, _: &ClickEvent, _, cx| this.leave_linked_role(&guild, &linked, cx));
+            ui::chip_remove(SharedString::from(format!("profile-role-leave-{}", role.id)), ink.muted, ink.strong, ui::REMOVE_GLYPH_SM, leave).tooltip(ui::Tooltip::text("Leave Linked Role"))
+        });
+        let mark = match role.linked {
+            true => Icon::new(Glyph::Link).size(ui::ICON_XS).flex_none().text_color(color).into_any_element(),
+            false => {
+                let end = role.third_color.or(role.second_color).map_or(color, palette::data_color);
+                crate::chat::role_dot(&[color, end]).into_any_element()
+            }
+        };
+        let icon = match (&role.icon, &role.unicode_emoji) {
+            (Some(url), _) => Some(gpui_kit::img(url.clone()).size(ui::ICON_SM).flex_none().into_any_element()),
+            (None, Some(emoji)) => Some(crate::menu::emoji_face(&crate::discord::Emoji::unicode(emoji), f32::from(ui::ICON_SM))),
+            (None, None) => None,
+        };
         let copy = self.developer_mode.then(|| role.id.clone());
-        let chip = ui::role_chip(role.name.clone(), color, cx).bg(ink.tile).text_color(ink.text).children(remove).id(group);
+        let name = ui::truncating(format!("profile-role-name-{}", role.id), role.name.clone());
+        let chip = ui::pill(cx).max_w_full().bg(ink.tile).text_color(ink.text).child(mark).children(icon).child(name).children(remove).children(leave).id(group);
         match copy {
             Some(role_id) => chip
                 .on_mouse_down(
@@ -119,6 +134,15 @@ impl Waffle {
         self.redraw_overlays(cx);
     }
 
+    // Giving up a role you earned by linking an account.
+    pub(crate) fn leave_linked_role(&mut self, guild_id: &str, role: &Role, cx: &mut Context<Self>) {
+        let me = self.my_id().to_owned();
+        self.seed_member_roles(guild_id, &me, cx);
+        let (g1, u1, r1, g2, u2, r2) = (guild_id.to_owned(), me.clone(), role.id.clone(), guild_id.to_owned(), me, role.id.clone());
+        self.rest_optimistic(Method::POST, format!("/guilds/{guild_id}/roles/{}/connections/unassign", role.id), None, move |this, cx| this.set_role(&g1, &u1, &r1, false, cx), move |this, cx| this.set_role(&g2, &u2, &r2, true, cx), cx);
+        self.redraw_overlays(cx);
+    }
+
     fn show_all_roles(&mut self, all: bool, cx: &mut Context<Self>) {
         if let Some(card) = self.profile_card.as_mut() {
             card.all_roles = all;
@@ -140,122 +164,75 @@ impl Waffle {
 
     fn friend_entries(&self, user: &User) -> Vec<Entry> {
         match self.relation(&user.id) {
-            Some(Relation::Friend) => vec![self.friend_action_item("Remove Friend", user, true)],
-            Some(Relation::Outgoing) => vec![self.friend_action_item("Cancel Friend Request", user, false)],
+            Some(Relation::Friend) => {
+                let remove = user.clone();
+                let remove = item("Remove Friend", move |this, _, cx| this.ask_remove_friend(&remove, cx)).icon(Glyph::UserMinus).danger().entry();
+                std::iter::once(remove).chain(self.keep_away_entries(user)).collect()
+            }
+            Some(Relation::Outgoing) => std::iter::once(self.drop_request_item("Cancel Friend Request", user)).chain(self.keep_away_entries(user)).collect(),
             Some(Relation::Incoming) => {
                 let friend = user.clone();
-                vec![item("Accept", move |this, _, cx| this.befriend(friend.clone(), cx)).icon(Glyph::GroupPlus).entry(), self.friend_action_item("Ignore", user, false)]
+                vec![item("Accept", move |this, _, cx| this.befriend(friend.clone(), cx)).icon(Glyph::GroupPlus).entry(), self.drop_request_item("Ignore", user)]
             }
             None | Some(Relation::Blocked) => Vec::new(),
         }
     }
 
-    // Removing a friend asks first, as the user menu does; cancelling or ignoring a request doesn't.
-    fn friend_action_item(&self, label: &'static str, user: &User, confirm: bool) -> Entry {
-        let (id, who) = (user.id.clone(), user.name.clone());
-        item(label, move |this, _, cx| {
-            if !confirm {
-                return this.drop_relation(&id, cx);
-            }
-            let id = id.clone();
-            this.confirm(format!("Remove '{who}'"), format!("Are you sure you want to remove {who} from your friends?"), "Remove Friend", move |this, _, cx| this.drop_relation(&id, cx), cx);
-        })
-        .icon(Glyph::UserMinus)
-        .danger()
-        .entry()
+    fn keep_away_entries(&self, user: &User) -> Vec<Entry> {
+        let (ignore, block) = (user.clone(), user.clone());
+        let ignore = (!self.ignored.contains(&user.id)).then(|| item("Ignore", move |this, _, cx| this.ask_ignore(ignore.clone(), cx)).entry());
+        ignore.into_iter().chain([item("Block", move |this, _, cx| this.ask_block(block.clone(), cx)).danger().entry()]).collect()
     }
 
-    // The popout's foot: "Message @name", a real field once clicked; Enter sends it to your DM with them.
-    // lint-allow(custom-component): ui::Input::new is the settings field frame; this one wears the card's themed fill.
-    pub(super) fn message_field(&self, card: &ProfileCard, ink: Ink, cx: &mut Context<Self>) -> Div {
-        let user = card.user.clone();
-        let content = match &card.message {
-            Some(input) => Input::new(input).appearance(false).text_size(ui::TEXT_SM).into_any_element(),
-            None => ui::line(format!("Message @{}", user.name)).text_size(ui::TEXT_SM).text_color(ink.muted).into_any_element(),
-        };
-        let field = ui::row()
-            .id("profile-message")
-            .h_11()
-            .px_3p5()
-            .gap_2()
-            .squircle(RADIUS_MD)
-            .bg(ink.tile)
-            .text_color(ink.strong)
-            .cursor_text()
-            .child(div().flex_1().min_w_0().child(content))
-            .child(Icon::new(Glyph::Emoji).size(ui::ICON_MD).flex_none().text_color(ink.muted))
-            .when(card.message.is_none(), |f| f.on_click(cx.listener(move |this, _, window, cx| this.start_profile_message(&user, window, cx))));
-        div().flex_none().px_4().pt_1().pb_3().child(field)
-    }
-
-    fn start_profile_message(&mut self, user: &User, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(format!("Message @{}", user.name)));
-        let user_id = user.id.clone();
-        cx.subscribe_in(&input, window, move |this, input, event: &InputEvent, window, cx| {
-            if !matches!(event, InputEvent::PressEnter { shift: false, .. }) {
-                return;
-            }
-            let text = input.read(cx).value().trim().to_owned();
-            if text.is_empty() {
-                return;
-            }
-            input.update(cx, |state, cx| state.set_value("", window, cx));
-            this.send_profile_message(user_id.clone(), text, cx);
-            // Discord's popout opens the conversation and closes once it has sent.
-            this.message_user(user_id.clone(), window, cx);
-        })
-        // lint-allow(detached-task): the subscription lives as long as the field, dropped with the card.
-        .detach();
-        input.update(cx, |state, cx| state.focus(window, cx));
-        if let Some(card) = self.profile_card.as_mut() {
-            card.message = Some(input);
-        }
-        self.redraw_overlays(cx);
-    }
-
-    // Sends to the DM with them, opening it first if there's none; the message lands there over the gateway.
-    pub(super) fn send_profile_message(&mut self, user_id: String, text: String, cx: &mut Context<Self>) {
-        let Some(client) = self.client.clone() else { return };
-        let known = self.dms.iter().find(|d| d.recipient.as_ref().is_some_and(|r| r.id == user_id)).map(|d| d.id.clone());
-        cx.spawn(async move |this, cx| {
-            let channel = match known {
-                Some(id) => id,
-                None => match client.open_dm(&user_id).await {
-                    Ok(dm) => {
-                        let id = dm.id.clone();
-                        this.update(cx, |this, _| if !this.dms.iter().any(|d| d.id == dm.id) { this.dms.insert(0, dm) }).ok();
-                        id
-                    }
-                    Err(_) => return,
-                },
-            };
-            // GAP: a failed send is dropped silently; Discord's popout shows nothing either (not verified).
-            let _ = client.send_message(&channel, &text, &crate::nonce(), None, false, Default::default()).await;
-        })
-        // lint-allow(detached-task): ends when the send returns, and holds only a WeakEntity.
-        .detach();
+    fn drop_request_item(&self, label: &'static str, user: &User) -> Entry {
+        let id = user.id.clone();
+        item(label, move |this, _, cx| this.drop_relation(&id, cx)).icon(Glyph::UserMinus).danger().entry()
     }
 
     // Your own bubble: your status opens the editor; without one, "Add Status" in its place, as Discord's.
     pub(super) fn own_status_bubble(&self, ink: Ink, cx: &mut Context<Self>) -> Div {
+        let emoji = self.status_emoji();
         let text = self.custom_status.as_ref().map(|_| self.status_line()).filter(|s| !s.is_empty());
-        let empty = text.is_none();
-        let content = div()
+        let lone = lone_emoji(emoji.as_ref(), text.as_deref().unwrap_or_default());
+        let empty = text.is_none() && emoji.is_none();
+        let words = div()
             .min_w_0()
             .line_clamp(2)
             .text_color(if empty { ink.muted } else { ink.text })
             .font_weight(if empty { FontWeight::MEDIUM } else { FontWeight::NORMAL })
             .child(text.unwrap_or_else(|| "Add Status".into()));
+        let content = match lone {
+            Some(emoji) => crate::menu::emoji_face(&emoji, LONE_EMOJI),
+            None => ui::row().items_start().gap_1().children(emoji.map(|e| div().flex_none().child(crate::menu::emoji_face(&e, f32::from(ui::ICON_MD))))).child(words).into_any_element(),
+        };
+        let toolbar = (!empty).then(|| self.own_status_toolbar(ink, cx).absolute().top_neg_4().right_neg_2());
         let fill = if ink.border.is_some() { ui::mix(ink.top, ink.strong, 0.08) } else { palette::surface(palette::Level::Raised, cx) };
-        ui::row().items_start().child(
-            ui::thought_bubble("profile-own-status", content, fill, palette::line(cx))
+        let bubble = ui::thought_bubble("profile-own-status", content, fill, palette::line(cx))
                 .max_w(px(OWN_BUBBLE_MAX))
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.profile_card = None;
                     this.open_status_editor(window, cx);
-                })),
-        )
+                }));
+        ui::row().items_start().child(div().relative().min_w_0().group(BUBBLE_GROUP).child(bubble).children(toolbar))
+    }
+
+    // Edit and Clear, over your own status while it is hovered.
+    fn own_status_toolbar(&self, ink: Ink, cx: &mut Context<Self>) -> Div {
+        let rest = ui::mix(ink.top, ink.strong, 0.06);
+        let button = |id: &'static str, glyph, tip: &'static str| {
+            ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest, hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(glyph).tooltip_text(tip)
+        };
+        let edit = button("profile-status-edit", Glyph::Pen, "Edit").on_click(cx.listener(|this, _, window, cx| {
+            cx.stop_propagation();
+            this.profile_card = None;
+            this.open_status_editor(window, cx);
+        }));
+        let clear = button("profile-status-clear", Glyph::Trash, "Clear").on_click(cx.listener(|this, _, _, cx| {
+            cx.stop_propagation();
+            this.set_custom_status(None, cx);
+        }));
+        ui::PopoverContent::scoped(rest, ink.tile, cx).flex_row().items_center().gap_0p5().opacity(0.).group_hover(BUBBLE_GROUP, |s| s.opacity(1.)).child(edit).child(clear)
     }
 }
 

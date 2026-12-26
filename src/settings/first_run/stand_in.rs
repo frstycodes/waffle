@@ -82,7 +82,7 @@ fn channel(id: &str, name: &str, kind: ChannelKind, parent: Option<&str>, positi
 }
 
 fn guild(id: &str, name: &str, icon: &str, owner: &str, channels: Vec<Channel>) -> Guild {
-    let role = |id: &str, color, position| Role { id: id.into(), name: id.into(), color, position, permissions: 0, managed: false, icon: None };
+    let role = |id: &str, color, position| Role { id: id.into(), name: id.into(), color, position, permissions: 0, ..Default::default() };
     let colours = PEOPLE.iter().map(|(id, _, color)| (*id, *color)).chain([YOURS]);
     let roles = std::iter::once(role(id, 0, 0)).chain(colours.zip(1..).map(|((id, color), position)| role(id, color, position))).collect();
     Guild { id: id.into(), name: name.into(), icon: Some(picture(icon)), channels, roles, owner_id: Some(owner.into()), ..Default::default() }
@@ -136,7 +136,7 @@ fn messages(you: &User) -> Vec<Message> {
         })
         .collect();
     said[0].media = vec![Media { url: picture("lake"), width: 840., height: 420., kind: MediaKind::Image, ..Default::default() }];
-    said[3].reactions = vec![Reaction { emoji: Emoji::unicode("\u{1F50C}"), count: 3, me: true }];
+    said[3].reactions = vec![Reaction { emoji: Emoji::unicode("\u{1F50C}"), count: 3, me: true, burst_count: 0 }];
     said
 }
 
@@ -254,6 +254,7 @@ impl Waffle {
             self_view: None,
             issues: Default::default(),
             _events: Task::ready(()),
+            _clock: Task::ready(()),
         });
     }
 }

@@ -3,11 +3,15 @@
 // `chat::readable`). A card fetches when its row first renders, which the chat list does only for rows in
 // view, and the last fetch shows at once afterwards (`query.rs`).
 mod guard;
+mod invite;
+pub(crate) use invite::established;
+mod leaving;
+mod place_cards;
+mod places;
 
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
-
     rc::Rc,
     time::Duration,
 };
@@ -15,23 +19,22 @@ use std::{
 use gpui_kit::{AnyElement, App, Context, FontWeight, SharedString, Stateful, WeakEntity, Window, div, img, prelude::*, px};
 
 use crate::ui::Icon;
+pub(crate) use place_cards::{AppPreview, EventPreview, TemplatePreview};
+use invite::{invalid_invite, invite_card};
+use places::Place;
 use crate::{
     Waffle,
-    discord::{Invite, MediaKind, Message, Status},
+    discord::{Invite, Method, MediaKind, Message},
     icons::Glyph,
     palette::{self, Level},
     query::Query,
     ui::{self, RADIUS_LG, RADIUS_MD, RADIUS_SM, Squircle},
 };
 
-// The mark in a dead invite's tile.
-const DEAD_ICON: f32 = 22.;
 
 // Previews for the first few Discord links in a message; any more stay plain links.
 const MAX_PREVIEWS: usize = 3;
 const MESSAGE_WIDTH: f32 = 432.;
-const INVITE_WIDTH: f32 = 400.;
-const INVITE_ICON: f32 = 48.;
 const THUMB: f32 = 64.;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,12 +43,22 @@ pub enum DiscordLink {
     Message { guild: String, channel: String, message: String },
     Channel { guild: String, channel: String },
     Invite(String),
+    // An invite that opens on one of its server's scheduled events (`?event=`).
+    InviteEvent { code: String, event: String },
+    Event { guild: String, event: String },
+    Template(String),
+    App(String),
+    Place(Place),
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Preview {
     Message(Box<Message>),
     Invite(Invite),
+    InviteEvent(Invite, EventPreview),
+    Event(EventPreview),
+    Template(TemplatePreview),
+    App(AppPreview),
     // Deleted, expired, or in a channel you can't read: a message link previews nothing, an invite shows
     // the invalid card.
     Unavailable,
@@ -64,7 +77,12 @@ pub(crate) fn markdown(id: impl Into<gpui_kit::ElementId>, text: impl Into<Share
     let text: SharedString = text.into();
     let written = text.clone();
     let text = guard::shallow(&text).map_or(text, SharedString::from);
-    gpui_kit::component::text::TextView::markdown(id, text).image_source(discord_image).on_link_click(move |url, _, window, cx| follow(&written, url, window, cx))
+    gpui_kit::component::text::TextView::markdown(id, text).image_source(discord_image).on_link_click(move |url, event, window, cx| {
+        // The view reports the right button too, which opens a menu and never the link.
+        if !event.is_right_click() {
+            follow(&written, url, window, cx)
+        }
+    })
 }
 
 // The app, for a link clicked in a view that isn't handed it (a bio, an event, a file preview).
@@ -81,7 +99,7 @@ pub(crate) fn follow(written: &str, url: &str, window: &mut Window, cx: &mut App
 }
 
 // The site a web link goes to, as the leave-site confirm trusts it.
-fn web_host(url: &str) -> Option<String> {
+pub(crate) fn web_host(url: &str) -> Option<String> {
     reqwest::Url::parse(url.trim_start()).ok().filter(|u| matches!(u.scheme(), "http" | "https"))?.host_str().map(str::to_owned)
 }
 
@@ -121,26 +139,52 @@ pub(crate) fn is_discord_cdn(url: &str) -> bool {
 
 // `https://discord.com/channels/…`, the ptb, canary and old discordapp hosts, and both invite forms.
 pub fn parse(url: &str) -> Option<DiscordLink> {
+    let url = web_form(url);
     let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
     let (host, path) = rest.split_once('/')?;
     let host = host.strip_prefix("www.").unwrap_or(host).to_ascii_lowercase();
-    let path = path.split(['?', '#']).next()?.trim_end_matches('/');
+    let path = path.split('#').next()?;
+    let (path, query) = path.split_once('?').unwrap_or((path, ""));
+    let path = path.trim_end_matches('/');
     let parts: Vec<&str> = path.split('/').collect();
-    let app = matches!(host.as_str(), "discord.com" | "ptb.discord.com" | "canary.discord.com" | "discordapp.com" | "ptb.discordapp.com" | "canary.discordapp.com");
+    let app = is_app_host(&host);
+    let invite = |code: &str| {
+        let event = places::param(query, "event").filter(|e| snowflake(e));
+        is_code(code).then(|| match event {
+            Some(event) => DiscordLink::InviteEvent { code: code.to_owned(), event },
+            None => DiscordLink::Invite(code.to_owned()),
+        })
+    };
     match (host.as_str(), parts.as_slice()) {
         ("discord.gg", [code]) => invite(code),
         (_, ["invite", code]) if app => invite(code),
         (_, ["channels", guild, channel, rest @ ..]) if app && (*guild == "@me" || snowflake(guild)) && snowflake(channel) => match rest {
             [] => Some(DiscordLink::Channel { guild: guild.to_string(), channel: channel.to_string() }),
             [message] if snowflake(message) => Some(DiscordLink::Message { guild: guild.to_string(), channel: channel.to_string(), message: message.to_string() }),
+            // A thread open beside its channel: the thread is where it leads.
+            ["threads", thread] if snowflake(thread) => Some(DiscordLink::Channel { guild: guild.to_string(), channel: thread.to_string() }),
+            ["threads", thread, message] if snowflake(thread) && snowflake(message) => Some(DiscordLink::Message { guild: guild.to_string(), channel: thread.to_string(), message: message.to_string() }),
             _ => None,
         },
-        _ => None,
+        (host, parts) => places::parse(host, parts, query),
     }
 }
 
-fn invite(code: &str) -> Option<DiscordLink> {
-    (!code.is_empty() && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')).then(|| DiscordLink::Invite(code.to_owned()))
+// Discord's own scheme (`discord://-/channels/…`) as the site's address for the same place.
+fn web_form(url: &str) -> std::borrow::Cow<'_, str> {
+    match url.strip_prefix("discord://").and_then(|rest| rest.split_once('/')) {
+        Some((host, path)) if matches!(host, "" | "-") || is_app_host(host) => format!("https://discord.com/{path}").into(),
+        _ => url.into(),
+    }
+}
+
+fn is_app_host(host: &str) -> bool {
+    matches!(host, "discord.com" | "ptb.discord.com" | "canary.discord.com" | "discordapp.com" | "ptb.discordapp.com" | "canary.discordapp.com")
+}
+
+// An invite's or a template's code.
+fn is_code(code: &str) -> bool {
+    !code.is_empty() && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 fn snowflake(s: &str) -> bool {
@@ -157,7 +201,7 @@ pub fn previewed(content: &str) -> Vec<DiscordLink> {
         }
         let url = word.trim_end_matches(['.', ',', '!', '?', ')', ';', ':', '*', '_', '~', '|']);
         let Some(link) = parse(url) else { continue };
-        if matches!(link, DiscordLink::Channel { .. }) || out.contains(&link) {
+        if matches!(link, DiscordLink::Channel { .. } | DiscordLink::Place(_)) || out.contains(&link) {
             continue;
         }
         out.push(link);
@@ -198,12 +242,16 @@ pub fn channel_chips(text: &str, names: &HashMap<String, String>) -> String {
 }
 
 impl DiscordLink {
-    // Its cache key; a channel link has nothing to fetch.
+    // Its cache key; a link to a channel or a page has nothing to fetch.
     pub fn key(&self) -> Option<String> {
         match self {
             Self::Message { channel, message, .. } => Some(format!("m-{channel}-{message}")),
             Self::Invite(code) => Some(format!("i-{code}")),
-            Self::Channel { .. } => None,
+            Self::InviteEvent { code, event } => Some(format!("ie-{code}-{event}")),
+            Self::Event { guild, event } => Some(format!("e-{guild}-{event}")),
+            Self::Template(code) => Some(format!("t-{code}")),
+            Self::App(id) => Some(format!("a-{id}")),
+            Self::Channel { .. } | Self::Place(_) => None,
         }
     }
 }
@@ -216,11 +264,23 @@ impl Waffle {
         if !self.link_previews.borrow_mut().should_fetch(&key) {
             return;
         }
+        // An event's own reply only has its channel's id.
+        let place = match &link {
+            DiscordLink::Event { guild, event } => self.guilds.iter().find(|g| &g.id == guild).and_then(|g| g.channel(g.events.iter().find(|e| &e.id == event)?.channel_id.as_deref()?)).map(|c| c.name.clone()),
+            _ => None,
+        };
         cx.spawn(async move |this, cx| {
             let fetched = match &link {
                 DiscordLink::Message { channel, message, .. } => client.linked_message(channel, message).await.map(|m| m.map_or(Preview::Unavailable, |m| Preview::Message(Box::new(m)))),
                 DiscordLink::Invite(code) => client.invite(code).await.map(|i| i.map_or(Preview::Unavailable, Preview::Invite)),
-                DiscordLink::Channel { .. } => return,
+                DiscordLink::InviteEvent { code, event } => client.call(Method::GET, format!("/invites/{code}?with_counts=true&guild_scheduled_event_id={event}"), None).await.map(|v| {
+                    let event = place_cards::event_preview(&v["guild_scheduled_event"], v["channel"]["name"].as_str());
+                    crate::discord::parse_invite(&v).map_or(Preview::Unavailable, |i| event.map_or(Preview::Invite(i.clone()), |e| Preview::InviteEvent(i, e)))
+                }),
+                DiscordLink::Event { guild, event } => client.call(Method::GET, format!("/guilds/{guild}/scheduled-events/{event}?with_user_count=true"), None).await.map(|v| place_cards::event_preview(&v, place.as_deref()).map_or(Preview::Unavailable, Preview::Event)),
+                DiscordLink::Template(code) => client.call(Method::GET, format!("/guilds/templates/{code}"), None).await.map(|v| place_cards::template_preview(&v).map_or(Preview::Unavailable, Preview::Template)),
+                DiscordLink::App(id) => client.call(Method::GET, format!("/applications/public?application_ids={id}"), None).await.map(|v| place_cards::app_preview(&v).map_or(Preview::Unavailable, Preview::App)),
+                DiscordLink::Channel { .. } | DiscordLink::Place(_) => return,
             };
             this.update(cx, |this, cx| {
                 let mut previews = this.link_previews.borrow_mut();
@@ -244,35 +304,43 @@ impl Waffle {
 
     // A link that doesn't show where it goes (a bot's button, words over an address, an embed's title)
     // goes through Discord's leaving-Discord confirm, unless its site was trusted there; a Discord
-    // link opens here, and anything that isn't a web link is dropped.
-    // GAP: nothing in Settings lists or removes a trusted site; they live in settings.json.
+    // link opens here, and anything that could run or mount something is dropped.
     pub(crate) fn open_link_button(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
-        if parse(&url).is_some() {
-            return self.open_link(&url, window, cx);
-        }
-        let Some(site) = web_host(&url) else { return };
-        if self.prefs.trusted_link_domains.contains(&site) {
-            return cx.open_url(&url);
-        }
-        let (visit, trusted) = (url.clone(), url.clone());
-        self.confirm("Leaving Discord", format!("This link is taking you to the following website\n\n{url}"), "Visit Site", move |_, _, cx| cx.open_url(&visit), cx);
-        self.set_dialog_also("Trust This Site", move |this, _, cx| {
-            this.prefs.trusted_link_domains.push(site.clone());
-            this.prefs.save();
-            cx.open_url(&trusted);
-        });
-        if let Some(dialog) = self.dialog.as_mut() {
-            dialog.danger = false;
+        match parse(&url) {
+            Some(link) => self.open_discord_link(link, &url, window, cx),
+            None => self.leave_for(url, cx),
         }
     }
 
     // A clicked link: a Discord one opens here, anything else in the browser.
     pub(crate) fn open_link(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(link) = parse(url) else { return open_web(url, cx) };
+        match parse(url) {
+            Some(link) => self.open_discord_link(link, url, window, cx),
+            None if web_host(url).is_some() => self.open_shown(url, cx),
+            None => self.leave_for(url.to_owned(), cx),
+        }
+    }
+
+    fn open_discord_link(&mut self, link: DiscordLink, url: &str, window: &mut Window, cx: &mut Context<Self>) {
         match link {
             DiscordLink::Message { guild, channel, message } => self.open_linked(guild, channel, Some(message), window, cx),
             DiscordLink::Channel { guild, channel } => self.open_linked(guild, channel, None, window, cx),
             DiscordLink::Invite(code) => self.open_invite(code, cx),
+            DiscordLink::InviteEvent { code, event } => {
+                let guild = self.guilds.iter().find(|g| g.events.iter().any(|e| e.id == event)).map(|g| g.id.clone());
+                match guild {
+                    Some(guild) => self.open_event_link(guild, event, cx),
+                    None => self.open_invite(code, cx),
+                }
+            }
+            DiscordLink::Event { guild, event } => self.open_event_link(guild, event, cx),
+            DiscordLink::Template(code) => self.preview_template(code, window, cx),
+            // An app's page, or a link that asks for more of your account than an install does, is the browser's.
+            DiscordLink::App(_) => match crate::add_app::Request::read(url) {
+                Some(request) => self.open_add_app(request, cx),
+                None => open_web(&web_form(url), cx),
+            },
+            DiscordLink::Place(place) => self.open_place(place, window, cx),
         }
     }
 
@@ -285,7 +353,10 @@ impl Waffle {
                 Some(g) => self.guilds.iter().find(|x| &x.id == g).and_then(|x| x.channels.iter().chain(&x.threads).find(|c| c.id == channel_id)).cloned(),
                 None => self.dms.iter().find(|c| c.id == channel_id).cloned(),
             };
-            let Some(channel) = channel else { return self.show_toast("You don't have access to that channel", cx) };
+            let Some(channel) = channel else { return self.open_unloaded(channel_id, message_id, window, cx) };
+            if guild_id.is_some() && !self.can_in(&channel.id, crate::discord::VIEW_CHANNEL) {
+                return self.no_access(cx);
+            }
             if self.guild_id != guild_id {
                 self.open_guild(guild_id, window, cx);
             }
@@ -303,12 +374,8 @@ impl Waffle {
         cx.spawn(async move |this, cx| {
             let joined = client.join_invite(&code, captchas).await;
             this.update(cx, |this, cx| match joined {
-                Ok(guild_id) => {
-                    this.join.just_joined.insert(guild_id.clone());
-                    this.apply_invite_settings(&guild_id, cx);
-                    this.open_joined_guild(guild_id, cx)
-                }
-                Err(error) => this.show_toast(error, cx),
+                Ok(accepted) => this.invite_accepted(accepted, cx),
+                Err(error) => this.join_refused(&code, &error, cx),
             })
             .ok();
         })
@@ -325,7 +392,13 @@ impl Waffle {
         let (this, main) = (cx.weak_entity(), self.main_window);
         // The main window's root is this view, so it can only be borrowed once this update ends.
         cx.defer(move |cx| {
-            main.update(cx, |_, window, cx| this.update(cx, |this, cx| this.open_guild(Some(guild_id), window, cx))).ok();
+            main.update(cx, |_, window, cx| {
+                this.update(cx, |this, cx| {
+                    this.open_guild(Some(guild_id.clone()), window, cx);
+                    this.open_joined_event(&guild_id, cx);
+                })
+            })
+            .ok();
         });
     }
 }
@@ -335,11 +408,16 @@ pub struct CardContext<'a> {
     pub this: WeakEntity<Waffle>,
     pub previews: &'a Previews,
     pub joined: &'a HashSet<String>,
+    // Events you're interested in.
+    pub followed_events: &'a HashSet<String>,
     // lint-allow(unbounded-growth): a borrow of the open server's channel names, which this struct never grows
     pub channel_names: &'a HashMap<String, String>,
     // The quoted message's text as one plain line, mentions and emoji resolved.
     pub quote: &'a dyn Fn(&str) -> String,
     pub stamp: fn(&str) -> String,
+    // Whose message carries the links, and whether it's ours.
+    pub from: &'a str,
+    pub mine: bool,
 }
 
 // A card for each previewed link in `content`: the preview, its skeleton while the first fetch runs, or
@@ -360,10 +438,19 @@ pub fn cards(owner: &str, content: &str, ctx: &CardContext, cx: &mut App) -> Vec
             });
             match (link, preview) {
                 (DiscordLink::Message { .. }, None) => Some(skeleton(id, false, cx)),
-                (DiscordLink::Invite(_), None) => Some(skeleton(id, true, cx)),
+                (_, None) => Some(skeleton(id, true, cx)),
+                (DiscordLink::InviteEvent { code, .. }, Some(Preview::InviteEvent(invite, event))) => {
+                    let joined = ctx.joined.contains(&invite.guild_id);
+                    Some(ui::col().child(place_cards::event_card(id.clone(), &event, joined, Some(&code), ctx, cx)).when(!joined, |d| d.child(invite_card(format!("{id}-invite"), &code, &invite, ctx, cx))).into_any_element())
+                }
+                (DiscordLink::InviteEvent { code, .. }, Some(Preview::Invite(invite))) => Some(invite_card(id, &code, &invite, ctx, cx)),
+                (DiscordLink::InviteEvent { .. }, Some(_)) => Some(invalid_invite(id, ctx, cx)),
+                (DiscordLink::Event { guild, .. }, Some(Preview::Event(event))) => Some(place_cards::event_card(id, &event, ctx.joined.contains(&guild), None, ctx, cx)),
+                (DiscordLink::Template(code), Some(Preview::Template(template))) => Some(place_cards::template_card(id, &code, &template, ctx, cx)),
+                (DiscordLink::App(app), Some(Preview::App(found))) => Some(place_cards::app_card(id, &app, &found, ctx, cx)),
                 (DiscordLink::Message { guild, channel, .. }, Some(Preview::Message(message))) => Some(message_card(id, &guild, &channel, &message, ctx, cx)),
                 (DiscordLink::Invite(code), Some(Preview::Invite(invite))) => Some(invite_card(id, &code, &invite, ctx, cx)),
-                (DiscordLink::Invite(_), Some(_)) => Some(invalid_invite(id, cx)),
+                (DiscordLink::Invite(_), Some(_)) => Some(invalid_invite(id, ctx, cx)),
                 _ => None,
             }
         })
@@ -438,66 +525,15 @@ fn message_card(id: String, guild: &str, channel: &str, message: &Message, ctx: 
         .into_any_element()
 }
 
-fn invite_card(id: String, code: &str, invite: &Invite, ctx: &CardContext, cx: &App) -> AnyElement {
-    let joined = ctx.joined.contains(&invite.guild_id);
-    let count = |n: Option<u64>, label: &'static str, dot: gpui_kit::Hsla| {
-        n.map(|n| ui::row().gap_1p5().child(div().size_2().rounded_full().bg(dot)).child(format!("{} {label}", grouped(n))))
-    };
-    let counts = ui::row().items_stretch()
-        .flex_wrap()
-        .gap_x_3()
-        .text_size(ui::TEXT_XS)
-        .text_color(palette::muted(cx))
-        .children(count(invite.online, "Online", palette::status_in(Status::Online, cx)))
-        .children(count(invite.members, "Members", palette::faint(cx)));
-    let icon = ui::server_tile(invite.icon.as_deref(), &invite.name, INVITE_ICON, cx);
-    let (this, guild_id, code) = (ctx.this.clone(), invite.guild_id.clone(), code.to_owned());
-    let action = match joined {
-        true => ui::Button::new(SharedString::from(format!("{id}-open"))).variant(ui::ButtonVariant::Secondary).child("Joined").on_click(move |_, window, cx| { cx.stop_propagation();
-            let guild_id = guild_id.clone();
-            this.update(cx, |this, cx| this.open_guild(Some(guild_id), window, cx)).ok();
-        }),
-        false => ui::Button::new(SharedString::from(format!("{id}-join"))).child("Join").on_click(move |_, _, cx| { cx.stop_propagation();
-            let code = code.clone();
-            this.update(cx, |this, cx| this.join_invite(code, cx)).ok();
-        }),
-    };
-    let name = ui::line(invite.name.clone()).text_size(ui::TEXT_MD).font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx));
-    let row = div().child(icon).child(ui::col().min_h_0().flex_1().gap_0p5().child(name).child(counts)).child(div().flex_none().child(action));
-    invite_frame(id, row, cx)
-}
-
-fn invalid_invite(id: String, cx: &App) -> AnyElement {
-    let tile = ui::row().size(px(INVITE_ICON)).flex_none().squircle(RADIUS_MD).bg(palette::selected(cx)).justify_center().text_color(palette::faint(cx)).child(Icon::new(Glyph::Prohibit).size(px(DEAD_ICON)));
-    let row = div().child(tile).child(
-            ui::col().min_h_0()
-                .flex_1()
-                .gap_0p5()
-                .child(div().text_size(ui::TEXT_MD).font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)).child("Invalid invite"))
-                .child(div().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child("It expired or was revoked. Ask for a new one.")),
-    );
-    invite_frame(id, row, cx)
-}
-
-// The invite card: its caption over one row of icon, name and action.
-fn invite_frame(id: String, row: gpui_kit::Div, cx: &App) -> AnyElement {
-    card(id, INVITE_WIDTH, cx)
-        .flex_col()
-        .gap_2p5()
-        .child(div().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child("Invite to join a server"))
-        .child(row.flex().items_center().gap_3())
-        .into_any_element()
-}
-
 // The card's real layout in bars, shimmering like the feed's skeleton.
 fn skeleton(id: String, invite: bool, cx: &App) -> AnyElement {
     let shimmer = |n: usize, radius: f32| ui::Skeleton::new(SharedString::from(format!("{id}-bar-{n}"))).radius(radius);
     let bar = |n: usize, w: f32, h: f32| shimmer(n, h / 2.).w(px(w)).max_w_full().h(px(h));
     match invite {
-        true => card(id.clone(), INVITE_WIDTH, cx).flex_col().gap_2p5().child(bar(0, 140., 10.)).child(
+        true => card(id.clone(), invite::WIDTH, cx).flex_col().gap_2p5().child(bar(0, 140., 10.)).child(
             ui::row()
                 .gap_3()
-                .child(shimmer(1, RADIUS_MD).size(px(INVITE_ICON)).flex_none())
+                .child(shimmer(1, RADIUS_MD).size(px(invite::ICON)).flex_none())
                 .child(ui::col().min_h_0().flex_1().gap_2().child(bar(2, 160., 14.)).child(bar(3, 180., 10.)))
                 .child(shimmer(4, RADIUS_SM).w_16().h_9().flex_none()),
         ),
@@ -576,11 +612,24 @@ mod tests {
     }
 
     #[test]
+    fn discord_s_own_scheme_opens_the_same_places() {
+        for url in ["discord://-/channels/1/22/333", "discord:///channels/1/22/333", "discord://discord.com/channels/1/22/333"] {
+            assert_eq!(parse(url), message("1"), "{url}");
+        }
+        assert_eq!(parse("discord://-/invite/waffle-hall"), Some(DiscordLink::Invite("waffle-hall".into())));
+        assert_eq!(parse("discord://-/settings/voice"), parse("https://discord.com/settings/voice"));
+        assert_eq!(parse("discord://evil.example/channels/1/22"), None);
+    }
+
+    #[test]
     fn channel_and_invite_links() {
         assert_eq!(parse("https://discord.com/channels/1/22"), Some(DiscordLink::Channel { guild: "1".into(), channel: "22".into() }));
-        for url in ["https://discord.gg/waffle-hall", "https://discord.com/invite/waffle-hall", "https://canary.discord.com/invite/waffle-hall/", "https://discord.gg/waffle-hall?event=4"] {
+        assert_eq!(parse("https://discord.com/channels/1/22/threads/33"), Some(DiscordLink::Channel { guild: "1".into(), channel: "33".into() }));
+        assert_eq!(parse("https://discord.com/channels/1/22/threads/33/44"), Some(DiscordLink::Message { guild: "1".into(), channel: "33".into(), message: "44".into() }));
+        for url in ["https://discord.gg/waffle-hall", "https://discord.com/invite/waffle-hall", "https://canary.discord.com/invite/waffle-hall/", "https://discord.gg/waffle-hall?event=x"] {
             assert_eq!(parse(url), Some(DiscordLink::Invite("waffle-hall".into())), "{url}");
         }
+        assert_eq!(parse("https://discord.gg/waffle-hall?event=4"), Some(DiscordLink::InviteEvent { code: "waffle-hall".into(), event: "4".into() }));
     }
 
     #[test]
@@ -588,13 +637,11 @@ mod tests {
         for url in [
             "https://discord.com/channels/1/22/333/4",
             "https://discord.com/channels/abc/22",
-            "https://discord.com/channels/1",
             "https://discord.com/invite/",
             "https://discord.gg/a/b",
             "https://discord.gg/bad%20code",
             "https://notdiscord.com/channels/1/22/333",
             "https://discord.com.evil.io/channels/1/22/333",
-            "https://discord.com/events/1/2",
             "discord.com/channels/1/22/333",
         ] {
             assert_eq!(parse(url), None, "{url}");

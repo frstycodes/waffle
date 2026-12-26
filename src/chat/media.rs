@@ -1,15 +1,38 @@
 use crate::ui::Icon;
 use super::*;
+use crate::sensitive::{Cover, Guard};
 
-// The blur over a spoiler picture, over a veiled one, and the alt popout's width.
+mod refresh;
+pub(super) use refresh::{fresh_link, is_attachment};
+
 // How much a spoiler or sensitive-media cover hides: without a blur, the dim alone has to keep the picture from reading.
 const VEIL: f32 = 0.92;
 const ALT_POPOUT_WIDTH: f32 = 260.;
+pub(super) const SENSITIVE: &str = "Sensitive content · Show";
 
 // gpui only advances an animated image's frames when the img has an id to keep its frame state under,
 // so every img that may hold a GIF (or animated WebP) gets one.
 pub(crate) fn animated_image(source: impl Into<gpui_kit::ImageSource>) -> Stateful<gpui_kit::Img> {
     img(source).id("animated")
+}
+
+// What stands where a picture that wouldn't load goes. A small tile clips the words and keeps the mark.
+pub(crate) fn or_broken<I: gpui_kit::StyledImage>(image: I, ink: Hsla) -> I {
+    image.with_fallback(move || {
+        ui::row()
+            .size_full()
+            .overflow_hidden()
+            .flex_wrap()
+            .justify_center()
+            .content_center()
+            .gap_1p5()
+            .p_2()
+            .text_size(ui::TEXT_SM)
+            .text_color(ink)
+            .child(Icon::new(Glyph::Image).size(ui::ICON_LG).flex_none())
+            .child("Image failed to load.")
+            .into_any_element()
+    })
 }
 
 // An image that animates only while `animate`: without an id gpui holds its first frame (see `animated_image`).
@@ -28,6 +51,7 @@ pub(crate) struct MediaPrefs {
     pub(super) emoji: bool,
     pub(crate) stickers: crate::stickers::StickerMotion,
     pub(super) spoilers: crate::settings::Spoilers,
+    pub(super) guard: Guard,
 }
 
 impl Waffle {
@@ -40,6 +64,7 @@ impl Waffle {
             emoji: account.animate_emoji && !still,
             stickers: crate::stickers::StickerMotion::of(account.animate_stickers, still),
             spoilers: self.prefs.spoilers,
+            guard: Guard::default(),
         }
     }
 }
@@ -56,10 +81,35 @@ impl RowContext {
         shown || self.revealed.borrow().contains(key)
     }
 
+    // What covers item `i`: a filter's cover, or a spoiler not opened yet.
+    fn cover(&self, message: &Message, i: usize) -> Option<MediaCover> {
+        let item = message.media.get(i)?;
+        let key = spoiler_key(message, i);
+        let mine = self.me.as_ref().is_some_and(|me| me.id == message.author.id);
+        match self.media.guard.cover(if mine { 0 } else { item.sensitive }) {
+            Cover::Always => Some(MediaCover::Blocked),
+            Cover::Until if !self.revealed.borrow().contains(&key) => Some(MediaCover::Sensitive),
+            _ if item.spoiler && !self.spoilers_revealed(&key) => Some(MediaCover::Spoiler),
+            _ => None,
+        }
+    }
+
     // Hover on the message row stands in for hover on its media: what plays a still GIF or sticker.
     pub(super) fn hovers(&self, message: &Message) -> bool {
         self.hovered.as_deref() == Some(message.id.as_str())
     }
+
+    /// Whether a sticker drawn on this message plays now.
+    pub(crate) fn plays_stickers(&self, message: &Message) -> bool {
+        self.media.stickers.plays(self.hovers(message))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MediaCover {
+    Spoiler,
+    Sensitive,
+    Blocked,
 }
 
 // The emoji as the setting draws it: an animated one's still picture while animation is off.
@@ -77,11 +127,12 @@ pub(crate) enum Paging {
 
 // The message's media, then its uploads as file rows where the setting keeps them out of line.
 pub(super) fn media_grid(message: &Message, ctx: &Rc<RowContext>, cx: &mut App) -> Option<AnyElement> {
+    refresh::refresh_expired(message, ctx, cx);
     let gallery = media_layout(message, &inline_media(message, &ctx.media), ctx.column.min(COLUMN), Paging::Feed, ctx, cx).map(|g| div().pt(px(ACCESSORY_GAP)).child(g).into_any_element());
     if ctx.media.attachments || message.media_files.is_empty() {
         return gallery;
     }
-    Some(ui::col().children(gallery).children(message.media_files.iter().map(|f| file_card(message, f, cx))).into_any_element())
+    Some(ui::col().children(gallery).children(message.media_files.iter().map(|f| file_card(message, f, Some(ctx), cx))).into_any_element())
 }
 
 // Indexes into `message.media` drawn inline: uploads lead it (see `Message::media_files`), link media follows.
@@ -153,15 +204,19 @@ pub(crate) fn media_layout(message: &Message, shown: &[usize], width: f32, pagin
     Some(grid.children(popout))
 }
 
+fn tile_key(message: &Message, i: usize) -> String {
+    format!("media-{}-{i}", message.id)
+}
+
 // A gallery tile or lone item with what floats over it: on your own message, Modify Attachment while
 // it's hovered (pictures and videos you uploaded, not GIF embeds).
 pub(super) fn media_frame(message: &Message, i: usize, size: (f32, f32), corners: Corners<Pixels>, paging: Paging, ctx: &Rc<RowContext>, cx: &mut App) -> Stateful<Div> {
     let item = &message.media[i];
-    let key = format!("media-{}-{i}", message.id);
+    let key = tile_key(message, i);
     let mine = ctx.me.as_ref().is_some_and(|me| me.id == message.author.id) && message.state == SendState::Sent;
     let editable = mine && item.id.is_some() && !matches!(item.kind, MediaKind::Gif { .. });
-    // A sent picture upload names its file, which carries the Download and the link to open.
-    let file = (message.state == SendState::Sent && matches!(item.kind, MediaKind::Image)).then(|| message.media_files.iter().find(|f| item.id.as_deref() == Some(f.id.as_str()))).flatten();
+    // A sent upload names its file, which carries the Download and the link to open.
+    let file = (message.state == SendState::Sent && !matches!(item.kind, MediaKind::Gif { .. })).then(|| message.media_files.iter().find(|f| item.id.as_deref() == Some(f.id.as_str()))).flatten();
     let hovered = ctx.hovered_tile.as_deref() == Some(key.as_str());
     let tools = ((editable || file.is_some()) && hovered).then(|| {
         let bar = floating_bar(SharedString::from(format!("media-actions-{}-{i}", message.id)), cx).top_1().right_1().on_hover(track_tile_hover(ctx.this.clone(), key.clone()));
@@ -187,24 +242,39 @@ pub(super) fn media_frame(message: &Message, i: usize, size: (f32, f32), corners
                 this.update(cx, |this, cx| this.open_modify_sent(msg.clone(), i, window, cx)).ok();
             })
         });
-        bar.children(downloads.into_iter().flatten()).children(modify)
+        let remove = item.id.as_deref().and_then(|id| remove_button(message, id, ctx, cx));
+        bar.children(downloads.into_iter().flatten()).children(modify).children(remove)
     });
     div()
         .id(SharedString::from(format!("media-frame-{}-{i}", message.id)))
         .relative()
-        .when(editable || file.is_some(), |f| f.on_hover(track_tile_hover(ctx.this.clone(), key)))
+        .when(editable || file.is_some() || !ctx.media.gifs, |f| f.on_hover(track_tile_hover(ctx.this.clone(), key)))
         .child(media_tile(message, i, size, corners, paging, ctx, cx))
         .children(tools)
+}
+
+// Takes one attachment off your own message; Shift skips the confirm. None where Discord would refuse.
+pub(super) fn remove_button(message: &Message, id: &str, ctx: &RowContext, cx: &App) -> Option<ui::Button> {
+    let mine = ctx.me.as_ref().is_some_and(|me| me.id == message.author.id) && message.state == SendState::Sent;
+    if !mine || id.is_empty() || !crate::message_menu::can_lose_attachment(message) {
+        return None;
+    }
+    let (this, message, id) = (ctx.this.clone(), message.clone(), id.to_owned());
+    let button = ui::Button::new(SharedString::from(format!("remove-{}-{id}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text("Remove Attachment").text_color(palette::danger_ink(cx));
+    Some(button.on_click(move |_, window, cx| {
+        cx.stop_propagation();
+        let quick = window.modifiers().shift;
+        this.update(cx, |this, cx| this.remove_attachment(&message, &id, quick, cx)).ok();
+    }))
 }
 
 // The alt text to show for item `i`: the setting is on, there is some, and it isn't a hidden spoiler.
 pub(super) fn shown_alt(message: &Message, i: usize, ctx: &RowContext) -> Option<String> {
     let item = message.media.get(i)?;
-    let hidden = item.spoiler && !ctx.spoilers_revealed(&spoiler_key(message, i));
-    item.description.clone().filter(|alt| ctx.image_descriptions && !alt.is_empty() && !hidden)
+    item.description.clone().filter(|alt| ctx.image_descriptions && !alt.is_empty() && ctx.cover(message, i).is_none())
 }
 
-pub(super) fn spoiler_key(message: &Message, i: usize) -> String {
+pub(crate) fn spoiler_key(message: &Message, i: usize) -> String {
     format!("{}#media-{i}", message.id)
 }
 
@@ -227,7 +297,7 @@ pub(super) fn alt_button(key: String, ctx: &RowContext) -> Stateful<Div> {
             let next = (!open).then(|| key.clone());
             this.update(cx, |this, cx| {
                 this.alt_popout = next;
-                cx.notify();
+                this.redraw_rows(cx);
             })
             .ok();
         })
@@ -254,18 +324,34 @@ pub(super) fn alt_popout(key: &str, text: String, ctx: &RowContext, cx: &App) ->
             this.update(cx, |this, cx| {
                 if this.alt_popout.as_deref() == Some(key.as_str()) {
                     this.alt_popout = None;
-                    cx.notify();
+                    this.redraw_rows(cx);
                 }
             })
             .ok();
         })
 }
 
+fn star_group(message: &Message, i: usize) -> SharedString {
+    format!("gif-star-{}-{i}", message.id).into()
+}
+
+fn favorite_star(message: &Message, i: usize, ctx: &RowContext) -> gpui_kit::Div {
+    let gif = crate::expression_favorites::gif_in_message(&message.content, &message.media[i]);
+    let (this, group) = (ctx.this.clone(), star_group(message, i));
+    crate::expression_favorites::gif_star(format!("star-{group}"), &group, ctx.gif_links.contains(&gif.url), move |cx| {
+        this.update(cx, |this, cx| this.toggle_favorite(crate::expression_favorites::Favorite::Gif(gif.clone()), cx)).ok();
+    })
+}
+
 // One picture, video or GIF, rounded to `corners`; a click opens the viewer at it. A spoiler stays
 // veiled until clicked.
 pub(super) fn media_tile(message: &Message, i: usize, (w, h): (f32, f32), corners: Corners<Pixels>, paging: Paging, ctx: &Rc<RowContext>, cx: &mut App) -> AnyElement {
     let item = &message.media[i];
-    let cover = (item.spoiler && !ctx.spoilers_revealed(&spoiler_key(message, i))).then(|| reveal_veil(message, i, corners, ctx));
+    let cover = ctx.cover(message, i).map(|cover| match cover {
+        MediaCover::Spoiler => reveal_veil(message, i, corners, ctx),
+        MediaCover::Sensitive => media_veil(spoiler_key(message, i), SENSITIVE, corners, ctx).into_any_element(),
+        MediaCover::Blocked => blocked_cover(format!("blocked-{}-{i}", message.id), corners).into_any_element(),
+    });
     // A video plays where it is; clicks on it belong to its player.
     if let MediaKind::Video { poster } = &item.kind {
         let (this, message, url) = (ctx.this.clone(), message.clone(), item.url.clone());
@@ -281,28 +367,29 @@ pub(super) fn media_tile(message: &Message, i: usize, (w, h): (f32, f32), corner
             })
             .into_any_element();
     }
-    // Not verified: with autoplay off Discord plays a GIF while it's hovered. GAP: Waffle plays it while
-    // its message is hovered, the only hover state rows keep.
-    let plays = ctx.media.gifs || ctx.hovers(message);
+    // With autoplay off a GIF plays while the pointer is on it.
+    let plays = ctx.media.gifs || ctx.hovered_tile.as_deref() == Some(tile_key(message, i).as_str());
     // Fetched at the size it's drawn rather than full resolution; the viewer still opens the original.
     let sized = |url: &str| crate::discord::sized_image(url, w, h, (item.width, item.height));
     let picture = match &item.kind {
         MediaKind::Gif { poster } => div()
+            .group(star_group(message, i))
             .relative()
             .size_full()
             .child(crate::gif::rounded_tile(format!("{}-{i}-{}", message.id, item.url), &item.url, &sized(poster), gpui_kit::size(px(w), px(h)), corners, plays, cx))
             .child(media_tag("GIF").top_2().left_2())
+            .child(favorite_star(message, i, ctx))
             .into_any_element(),
         _ => div()
             .relative()
             .size_full()
-            .child(moving(ui::edge(img(sized(&item.url)), corners).size_full().object_fit(gpui_kit::ObjectFit::Cover), plays))
+            .child(moving(or_broken(ui::edge(img(sized(&item.url)), corners), palette::muted(cx)).size_full().object_fit(gpui_kit::ObjectFit::Cover), plays))
             .when(!plays && is_gif(&item.url), |d| d.child(media_tag("GIF").top_2().left_2()))
             .into_any_element(),
     };
     let (this, url) = (ctx.this.clone(), item.url.clone());
     let own = matches!(paging, Paging::Gallery).then(|| message.media.clone());
-    let (menu_this, menu_message, menu_url) = (ctx.this.clone(), message.clone(), item.url.clone());
+    let (menu_this, menu_message, menu_url, open_message) = (ctx.this.clone(), message.clone(), item.url.clone(), message.clone());
     ui::edge(div(), corners)
         .id(SharedString::from(format!("media-{}-{i}", message.id)))
         .relative()
@@ -323,8 +410,11 @@ pub(super) fn media_tile(message: &Message, i: usize, (w, h): (f32, f32), corner
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
             this.update(cx, |this, cx| match own.clone() {
-                Some(items) => this.open_viewer_on(items, i, String::new(), window, cx),
-                None => this.open_viewer(&url, window, cx),
+                Some(items) => {
+                    let source = this.menu_message(&open_message);
+                    this.open_viewer_on(items, i, String::new(), Some(source), window, cx)
+                }
+                None => this.open_viewer(&url, Some(&open_message), window, cx),
             })
             .ok();
         })
@@ -335,6 +425,21 @@ pub(super) fn media_tile(message: &Message, i: usize, (w, h): (f32, f32), corner
 pub(crate) fn veil(key: String, label: &'static str, corners: Corners<Pixels>, ctx: &RowContext) -> Option<Stateful<Div>> {
     let covered = !ctx.revealed.borrow().contains(&key);
     covered.then(|| media_veil(key, label, corners, ctx))
+}
+
+// A blocked picture's cover: it says why, and no click lifts it.
+pub(super) fn blocked_cover(id: String, corners: Corners<Pixels>) -> Stateful<Div> {
+    ui::edge(div(), corners)
+        .id(SharedString::from(id))
+        .occlude()
+        .absolute()
+        .inset_0()
+        .bg(palette::media_scrim())
+        .flex()
+        .items_center()
+        .justify_center()
+        .px_2()
+        .child(ui::row().gap_1p5().text_size(ui::TEXT_SM).text_color(gpui_kit::white()).child(Icon::new(Glyph::EyeSlash).size(ui::ICON_MD).flex_none()).child(ui::line("Blocked by your filters")))
 }
 
 pub(super) fn is_gif(url: &str) -> bool {
@@ -358,7 +463,7 @@ pub(super) fn media_veil(key: String, label: &'static str, corners: Corners<Pixe
         .on_click(move |_, _, cx| {
             cx.stop_propagation();
             reveal.borrow_mut().insert(key.clone());
-            refresh.update(cx, |_, cx| cx.notify()).ok();
+            refresh.update(cx, |this, cx| this.redraw_rows(cx)).ok();
         })
         .child(ui::media_label().h_8().px_3().gap_1p5().squircle(RADIUS_MD).text_size(ui::TEXT_SM).child(Icon::new(Glyph::EyeSlash).size(ui::ICON_MD)).child(label))
 }
@@ -378,7 +483,7 @@ pub(super) fn reveal_veil(message: &Message, i: usize, corners: Corners<Pixels>,
             // Its alt caption may appear, which changes the row's height.
             this.update(cx, |this, cx| {
                 this.message_mut(&channel_id, &id);
-                cx.notify();
+                this.redraw_rows(cx);
             })
             .ok();
         })

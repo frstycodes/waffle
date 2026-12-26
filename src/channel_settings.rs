@@ -19,14 +19,24 @@ use crate::{
     discord::{Channel, ChannelKind, ChannelProps, Event, Overwrite, parse_channel, perm},
     icons::Glyph,
     palette::{self, Level},
+    server_settings::leaving::{CAREFUL, Refusal},
     settings::registry::{self, Control, Scope, Setting},
     overwrites::{overwrite_ops, permission_groups, private, set_private, set_tri, synced, tri},
-    ui::{self, Notice, Squircle},
+    ui::{self, Notice},
 };
 
+mod apply;
 mod forum;
 mod member_picker;
 mod pages;
+mod delete;
+mod effective;
+mod permissions;
+mod visibility;
+pub(crate) use visibility::SPOILER;
+use visibility::Visibility;
+mod lists;
+mod save;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
@@ -132,6 +142,12 @@ impl Draft {
 }
 
 const ANNOUNCEMENT: u8 = 5;
+const NAME_MAX: usize = 100;
+
+// How long a topic, or a forum's post guidelines, may be.
+fn topic_max(raw_type: u8) -> usize {
+    if matches!(raw_type, 15 | 16) { 4096 } else { 1024 }
+}
 
 // The Modify Channel body: only fields that changed, in Discord's names.
 pub fn patch_body(before: &Channel, draft: &Draft) -> Map<String, Value> {
@@ -146,6 +162,7 @@ pub fn patch_body(before: &Channel, draft: &Draft) -> Map<String, Value> {
     if draft.announcement != (before.raw_type == ANNOUNCEMENT) {
         body.insert("type".into(), json!(if draft.announcement { ANNOUNCEMENT } else { 0 }));
     }
+    visibility::patch(old, new, &mut body);
     if new.nsfw != old.nsfw {
         body.insert("nsfw".into(), json!(new.nsfw));
     }
@@ -223,10 +240,19 @@ pub fn expires_label(expires_at: Option<&str>, now: chrono::DateTime<chrono::Utc
     }
 }
 
+// An invite's Expires cell: a clock running down, or "Never".
+pub(crate) fn expiry_clock(code: &str, expires_at: Option<&str>, window: &mut Window, cx: &mut App) -> AnyElement {
+    match expires_at.and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()) {
+        Some(end) => ui::Countdown::keyed(SharedString::from(format!("invite-expiry-{code}")), end.timestamp_millis(), window, cx).into_any_element(),
+        None => div().child("Never").into_any_element(),
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Invite {
     code: String,
     inviter: String,
+    avatar: Option<String>,
     uses: u64,
     max_uses: u64,
     expires_at: Option<String>,
@@ -237,6 +263,7 @@ fn parse_invite(v: &Value) -> Option<Invite> {
     Some(Invite {
         code: v["code"].as_str()?.to_owned(),
         inviter: inviter["global_name"].as_str().or(inviter["username"].as_str()).unwrap_or("Unknown").to_owned(),
+        avatar: inviter["id"].as_str().map(|id| crate::discord::avatar_url(id, inviter["avatar"].as_str())),
         uses: v["uses"].as_u64().unwrap_or(0),
         max_uses: v["max_uses"].as_u64().unwrap_or(0),
         expires_at: v["expires_at"].as_str().map(str::to_owned),
@@ -269,9 +296,9 @@ pub enum Load<T> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Select {
     Slowmode,
+    ThreadSlowmode,
     Archive,
     Region,
-    AddRole,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -282,7 +309,11 @@ enum Save {
 }
 
 pub struct ChannelSettings {
-    guild_id: String,
+    // This opening of the window, which every answer is checked against.
+    session: u64,
+    // The channel as this window last saw it: what the edits are compared with.
+    base: Channel,
+    pub(crate) guild_id: String,
     channel_id: String,
     page: Page,
     name: Entity<InputState>,
@@ -294,12 +325,18 @@ pub struct ChannelSettings {
     save: Save,
     // Close was asked for with unsaved changes: the bar asks to save or discard.
     closing: bool,
-    asking_delete: bool,
+    refusal: Refusal,
     invites: Load<Vec<Invite>>,
     webhooks: Load<Vec<Webhook>>,
     regions: Vec<(String, String)>,
     scroll: ScrollHandle,
     search: Entity<InputState>,
+    // Narrows the Permissions page's list.
+    perm_search: Entity<InputState>,
+    // The Permissions page lists every permission too, not just who gets in.
+    advanced: bool,
+    // The Permissions page shows what the picked role or member ends up able to do.
+    effective: bool,
     forum: forum::ForumUi,
     members: member_picker::MemberPicker,
 }
@@ -308,10 +345,10 @@ pub struct ChannelSettings {
 #[cfg(debug_assertions)]
 impl ChannelSettings {
     pub fn demo(&mut self, page: Page) {
-        let invite = |code: &str, inviter: &str, uses, max_uses, expires_at: Option<&str>| Invite { code: code.into(), inviter: inviter.into(), uses, max_uses, expires_at: expires_at.map(Into::into) };
+        let invite = |code: &str, inviter: &str, uses, max_uses, expires_at: Option<&str>| Invite { code: code.into(), inviter: inviter.into(), avatar: None, uses, max_uses, expires_at: expires_at.map(Into::into) };
         let in_days = |d: i64| (chrono::Utc::now() + chrono::Duration::days(d) + chrono::Duration::minutes(5)).to_rfc3339();
         let (three, seven) = (in_days(3), in_days(7));
-        self.page = page;
+        (self.page, self.advanced) = (page, true);
         self.invites = Load::Ready(vec![
             invite("7Kq2xQ", "Wren", 12, 25, Some(&three)),
             invite("zP0aWq8rTt4Y", "Bartholomew Featherstonehaugh-Wright", 0, 10, Some(&seven)),
@@ -341,6 +378,16 @@ impl Waffle {
     }
 }
 
+impl ChannelSettings {
+    pub(crate) fn refusal(&mut self) -> &mut Refusal {
+        &mut self.refusal
+    }
+
+    pub(crate) fn is_for(&self, channel_id: &str) -> bool {
+        self.channel_id == channel_id
+    }
+}
+
 impl Waffle {
     fn channel_perms(&self, guild_id: &str, channel: &Channel) -> u64 {
         let (Some(me), Some(guild)) = (self.me.as_ref(), self.guilds.iter().find(|g| g.id == guild_id)) else { return 0 };
@@ -351,7 +398,9 @@ impl Waffle {
         if !editable(channel) {
             return Vec::new();
         }
-        pages(self.channel_perms(guild_id, channel))
+        // A category has no invites or webhooks of its own.
+        let category = channel.kind == ChannelKind::Category;
+        pages(self.channel_perms(guild_id, channel)).into_iter().filter(|page| !category || matches!(page, Page::Overview | Page::Permissions)).collect()
     }
 
     fn settings_channel(&self) -> Option<&Channel> {
@@ -365,12 +414,23 @@ impl Waffle {
         name.update(cx, |s, cx| s.set_value(channel.name.clone(), window, cx));
         let topic = cx.new(|cx| TextareaState::new(window, cx).placeholder("Let everyone know how to use this channel"));
         topic.update(cx, |s, cx| s.set_value(channel.topic.clone().unwrap_or_default(), window, cx));
-        cx.subscribe(&name, |_, _, _: &InputEvent, cx| cx.notify()).detach(); // lint-allow(detached-task, global-notify): the input subscription ends with its entity, and the dialog it redraws is built by render_root
+        let kind = channel.raw_type;
+        cx.subscribe_in(&name, window, move |_, name, event: &InputEvent, window, cx| {
+            if matches!(event, InputEvent::Change) {
+                name.update(cx, |state, cx| crate::create_channel::reshape(state, kind.into(), window, cx));
+            }
+            cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
+        })
+        .detach(); // lint-allow(detached-task, global-notify): the input subscription ends with its entity, and the dialog it redraws is built by render_root
         cx.subscribe(&topic, |_, _, _: &InputEvent, cx| cx.notify()).detach(); // lint-allow(detached-task, global-notify): the input subscription ends with its entity, and the dialog it redraws is built by render_root
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify()).detach(); // lint-allow(detached-task, global-notify): the input subscription ends with its entity, and the dialog it redraws is built by render_root
+        let perm_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search permissions"));
+        cx.subscribe(&perm_search, |_, _, _: &InputEvent, cx| cx.notify()).detach(); // lint-allow(detached-task, global-notify): the input subscription ends with its entity, and the dialog it redraws is built by render_root
         let target = channel.overwrites.first().map(|o| o.id.clone());
         self.channel_settings = Some(ChannelSettings {
+            session: crate::server_settings::session::next_id(),
+            base: channel.clone(),
             guild_id: guild_id.clone(),
             channel_id: channel.id.clone(),
             page,
@@ -381,13 +441,16 @@ impl Waffle {
             select: None,
             save: Save::Idle,
             closing: false,
-            asking_delete: false,
+            refusal: Refusal::default(),
             invites: Load::Loading,
             webhooks: Load::Loading,
             regions: Vec::new(),
             scroll: ScrollHandle::new(),
             search,
-            forum: forum::ForumUi::new(&channel.props, window, cx),
+            perm_search,
+            effective: false,
+            advanced: false,
+            forum: Default::default(),
             members: member_picker::MemberPicker::new(window, cx),
         });
         self.menu = None;
@@ -395,132 +458,26 @@ impl Waffle {
         cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
     }
 
-    fn load_channel_lists(&mut self, channel: &Channel, cx: &mut Context<Self>) {
-        let Some(client) = self.client.clone() else { return };
-        let (id, voice) = (channel.id.clone(), channel.kind == ChannelKind::Voice);
-        cx.spawn(async move |this, cx| {
-            let invites = client.call(Method::GET, format!("/channels/{id}/invites"), None).await;
-            let webhooks = client.call(Method::GET, format!("/channels/{id}/webhooks"), None).await;
-            let regions = if voice { client.call(Method::GET, "/voice/regions".into(), None).await.ok() } else { None };
-            this.update(cx, |this, cx| {
-                let Some(view) = this.channel_settings.as_mut().filter(|v| v.channel_id == id) else { return };
-                view.invites = load_list(invites, parse_invite);
-                view.webhooks = load_list(webhooks, parse_webhook);
-                view.regions = regions
-                    .and_then(|r| r.as_array().cloned())
-                    .into_iter()
-                    .flatten()
-                    .filter(|r| !r["deprecated"].as_bool().unwrap_or(false))
-                    .filter_map(|r| Some((r["id"].as_str()?.to_owned(), r["name"].as_str()?.to_owned())))
-                    .collect();
-                cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
-            })
-            .ok();
-        })
-        .detach(); // lint-allow(detached-task): one request that ends when the lists land, holding only a WeakEntity
-    }
-
-    fn current_draft(&self, cx: &App) -> Option<Draft> {
-        let view = self.channel_settings.as_ref()?;
-        Some(Draft { name: view.name.read(cx).value().to_string(), topic: view.topic.read(cx).value().to_string(), ..view.draft.clone() })
-    }
-
-    fn channel_dirty(&self, cx: &App) -> bool {
-        let (Some(channel), Some(draft)) = (self.settings_channel(), self.current_draft(cx)) else { return false };
-        !patch_body(channel, &draft).is_empty() || !overwrite_ops(&channel.overwrites, &draft.overwrites).is_empty()
-    }
-
     pub(crate) fn close_channel_settings(&mut self, force: bool, cx: &mut Context<Self>) {
         if !force && self.channel_dirty(cx) {
             if let Some(view) = &mut self.channel_settings {
                 view.closing = true;
             }
-            return cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
+            return self.refuse_channel_leave(cx);
         }
         self.channel_settings = None;
         cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
     }
 
-    fn edit_draft(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Draft)) {
-        if let Some(view) = &mut self.channel_settings {
-            change(&mut view.draft);
-            view.select = None;
-            if view.save != Save::Saving {
-                view.save = Save::Idle;
-            }
-        }
-        cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
-    }
-
-    fn reset_channel_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(channel) = self.settings_channel().cloned() else { return };
-        let Some(view) = &mut self.channel_settings else { return };
-        view.draft = Draft::of(&channel);
-        (view.save, view.closing) = (Save::Idle, false);
-        view.name.update(cx, |s, cx| s.set_value(channel.name.clone(), window, cx));
-        view.topic.update(cx, |s, cx| s.set_value(channel.topic.clone().unwrap_or_default(), window, cx));
-        cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
-    }
-
-    // Sends the edits, then reads the channel back so what's shown is what Discord kept. Nothing changes
-    // locally until Discord answers; a refusal stays in the bar in Discord's words.
-    fn save_channel_settings(&mut self, close_after: bool, cx: &mut Context<Self>) {
-        let (Some(client), Some(channel), Some(draft)) = (self.client.clone(), self.settings_channel().cloned(), self.current_draft(cx)) else { return };
-        let Some(view) = &mut self.channel_settings else { return };
-        if draft.name.trim().is_empty() {
-            view.save = Save::Failed("Channel name can't be empty.".into());
-            return cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
-        }
-        view.save = Save::Saving;
-        let guild_id = view.guild_id.clone();
-        let body = patch_body(&channel, &draft);
-        let mut requests: Vec<(Method, String, Option<Value>)> = Vec::new();
-        if !body.is_empty() {
-            requests.push((Method::PATCH, format!("/channels/{}", channel.id), Some(Value::Object(body))));
-        }
-        requests.extend(overwrite_ops(&channel.overwrites, &draft.overwrites).iter().map(|op| op.request(&channel.id)));
-        cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
-        cx.spawn(async move |this, cx| {
-            let mut failed = None;
-            for (method, path, body) in requests {
-                if let Err(error) = client.call(method, path, body).await {
-                    failed = Some(error);
-                    break;
-                }
-            }
-            let fresh = client.call(Method::GET, format!("/channels/{}", channel.id), None).await.ok().and_then(|v| parse_channel(&v, &guild_id));
-            this.update(cx, |this, cx| {
-                if let Some(fresh) = fresh.clone() {
-                    this.on_event(Event::ChannelUpsert { guild_id: guild_id.clone(), channel: fresh }, cx);
-                }
-                let Some(view) = this.channel_settings.as_mut().filter(|v| v.channel_id == channel.id) else { return };
-                match failed {
-                    Some(error) => view.save = Save::Failed(error),
-                    None => {
-                        view.save = Save::Idle;
-                        if let Some(fresh) = &fresh {
-                            view.draft = Draft { name: view.draft.name.clone(), topic: view.draft.topic.clone(), ..Draft::of(fresh) };
-                        }
-                        if close_after {
-                            this.channel_settings = None;
-                        }
-                    }
-                }
-                cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
-            })
-            .ok();
-        })
-        .detach(); // lint-allow(detached-task): one request that ends when Discord answers the save, holding only a WeakEntity
-    }
-
     pub(crate) fn render_channel_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let channel = self.settings_channel().cloned()?;
+        self.follow_settings_channel(&channel, window, cx);
         let view = self.channel_settings.as_ref()?;
         let (page, scroll, guild_id) = (view.page, view.scroll.clone(), view.guild_id.clone());
         let sections: Vec<AnyElement> = match page {
             Page::Overview => self.overview_page(&channel, window, cx),
             Page::Permissions => self.permissions_page(&channel, &guild_id, window, cx),
-            Page::Invites => self.invites_page(cx),
+            Page::Invites => self.invites_page(window, cx),
             Page::Webhooks => self.webhooks_page(cx),
         };
         let body = ui::settings_page("channel-settings-scroll", &scroll)
@@ -560,13 +517,7 @@ impl Waffle {
             .into_iter()
             .map(|page| {
                 ui::settings_nav_item(SharedString::from(format!("cs-nav-{page:?}")), page.glyph(), page.label(), view.page == page, cx)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(view) = &mut this.channel_settings {
-                            (view.page, view.select, view.asking_delete) = (page, None, false);
-                            view.scroll.set_offset(Default::default());
-                        }
-                        cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
-                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| _ = this.switch_channel_page(page, cx)))
                     .into_any_element()
             })
             .collect();
@@ -577,14 +528,8 @@ impl Waffle {
                 .danger(cx)
                 .child(Icon::new(Glyph::Trash).size(ui::ICON_LG))
                 .child(label)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if let Some(view) = &mut this.channel_settings {
-                        view.asking_delete = !view.asking_delete;
-                    }
-                    cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
-                }))
+                .on_click(cx.listener(|this, _, _, cx| this.ask_delete_channel(cx)))
         });
-        let ask = if view.asking_delete { Some(self.delete_ask(channel, cx).into_any_element()) } else { None };
         let rule = div().flex_none().px_2p5().py_2().child(ui::Separator::new().w_full());
         let search = div().flex_none().pb_3().child(ui::InputGroup::search("channel-settings-search", &view.search, cx).on_sidebar());
         let query = view.search.read(cx).value().to_string();
@@ -595,7 +540,6 @@ impl Waffle {
             .children(items)
             .child(rule)
             .children(delete)
-            .children(ask)
     }
 
     // Search results in place of the nav: only settings this channel has and this user may open.
@@ -625,9 +569,10 @@ impl Waffle {
 
     // Opens the setting's page and lights its row for a moment, as user settings' search does.
     fn jump_to_channel_setting(&mut self, setting: &'static Setting<Page>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.switch_channel_page(setting.page, cx) {
+            return;
+        }
         let Some(view) = &mut self.channel_settings else { return };
-        (view.page, view.select, view.asking_delete) = (setting.page, None, false);
-        view.scroll.set_offset(Default::default());
         view.search.update(cx, |state, cx| state.set_value("", window, cx));
         let row = setting.row_id();
         cx.set_global(ui::SettingsHighlight(Some(SharedString::from(row))));
@@ -642,36 +587,6 @@ impl Waffle {
         })
         .detach(); // lint-allow(detached-task): one timer that ends after the highlight fades, holding only a WeakEntity
         cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
-    }
-
-    // Delete asks in place, as Log out does in settings: what goes, then Keep or Delete.
-    fn delete_ask(&self, channel: &Channel, cx: &mut Context<Self>) -> impl IntoElement {
-        let id = channel.id.clone();
-        let what = if channel.kind == ChannelKind::Category { format!("Delete the {} category? Its channels stay, without a category.", channel.name) } else { format!("Delete #{}? Its messages go with it. This can't be undone.", channel.name) };
-        ui::col()
-            .my_1() // lint-allow(raw-margin): optical space around the inline ask in the nav list, whose column sets no gap
-            .p_2p5()
-            .squircle(ui::RADIUS_MD)
-            .bg(palette::danger().opacity(0.1))
-            .gap_2()
-            .child(div().text_color(palette::strong(cx)).child(what))
-            .child(
-                ui::row().items_stretch()
-                    .gap_2()
-                    .child(ui::Button::new("cs-delete-keep").variant(ui::ButtonVariant::Secondary).flex_1().child("Keep").on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(view) = &mut this.channel_settings {
-                            view.asking_delete = false;
-                        }
-                        cx.notify(); // lint-allow(global-notify): the dialog is built by render_root, not by a column
-                    })))
-                    .child(ui::Button::new("cs-delete-yes").variant(ui::ButtonVariant::Destructive).flex_1().child("Delete").on_click(cx.listener(move |this, _, _, cx| {
-                        let id = id.clone();
-                        this.rest(Method::DELETE, format!("/channels/{id}"), None, move |this, cx| {
-                            this.on_event(Event::ChannelDelete { guild_id: this.channel_settings.as_ref().map(|v| v.guild_id.clone()).unwrap_or_default(), id: id.clone() }, cx);
-                            this.channel_settings = None;
-                        }, cx);
-                    }))),
-            )
     }
 
     // A dropdown on this window: the trigger, and its list rising from it while open.
@@ -701,19 +616,9 @@ impl Waffle {
     fn pick(&mut self, select: Select, id: &str, cx: &mut Context<Self>) {
         match select {
             Select::Slowmode => self.edit_draft(cx, |d| d.props.slowmode = id.parse().unwrap_or(0)),
+            Select::ThreadSlowmode => self.edit_draft(cx, |d| d.props.thread_slowmode = id.parse().unwrap_or(0)),
             Select::Archive => self.edit_draft(cx, |d| d.props.archive_after = id.parse().unwrap_or(4320)),
             Select::Region => self.edit_draft(cx, |d| d.props.rtc_region = (!id.is_empty()).then(|| id.to_owned())),
-            Select::AddRole => {
-                let id = id.to_owned();
-                self.edit_draft(cx, |d| {
-                    if !d.overwrites.iter().any(|o| o.id == id) {
-                        d.overwrites.push(Overwrite { id: id.clone(), ..Default::default() });
-                    }
-                });
-                if let Some(view) = &mut self.channel_settings {
-                    view.target = Some(id);
-                }
-            }
         }
     }
 
@@ -724,13 +629,17 @@ impl Waffle {
         if !dirty && view.save == Save::Idle {
             return None;
         }
-        let saving = view.save == Save::Saving;
+        let (saving, refused) = (view.save == Save::Saving, view.refusal.shown());
         let (glyph, ink, title, detail): (Glyph, _, &str, Option<String>) = match &view.save {
             Save::Failed(error) => (Glyph::WarningCircle, palette::danger_ink(cx), "Couldn't save", Some(error.clone())),
             Save::Saving => (Glyph::Pen, palette::muted(cx), "Saving…", None),
-            Save::Idle if view.closing => (Glyph::Pen, palette::accent_ink(cx), "Save before you close?", Some("Your changes are lost otherwise.".into())),
+            Save::Idle if view.closing => (Glyph::Pen, if refused { palette::danger_ink(cx) } else { palette::accent_ink(cx) }, "Save before you close?", Some("Your changes are lost otherwise.".into())),
+            Save::Idle if refused => (Glyph::WarningCircle, palette::danger_ink(cx), CAREFUL, None),
             Save::Idle => (Glyph::Pen, palette::muted(cx), "Unsaved changes", None),
         };
+        let wrong = self.channel_draft_problem(cx);
+        let detail = wrong.clone().or(detail);
+        let title_ink = if refused { palette::danger_ink(cx) } else { palette::strong(cx) };
         let closing = view.closing;
         let reset = ui::Button::new("cs-reset").variant(ui::ButtonVariant::Ghost)
             .disabled(saving)
@@ -742,13 +651,13 @@ impl Waffle {
                     this.reset_channel_draft(window, cx);
                 }
             }));
-        let save = ui::Button::new("cs-save").loading(saving.then_some("Saving")).child("Save changes").on_click(cx.listener(move |this, _, _, cx| this.save_channel_settings(closing, cx)));
+        let save = ui::Button::new("cs-save").disabled(wrong.is_some()).loading(saving.then_some("Saving")).child("Save changes").on_click(cx.listener(move |this, _, window, cx| this.save_channel_settings(closing, window.window_handle(), cx)));
         let bar = ui::Popover::bar("cs-savebar", cx)
             .child(div().text_color(ink).flex_none().child(Icon::new(glyph).size(ui::ICON_XL)))
             .child(
                 ui::col().min_h_0()
                     .flex_1()
-                    .child(div().font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)).child(title))
+                    .child(div().font_weight(FontWeight::MEDIUM).text_color(title_ink).child(title))
                     .children(detail.map(|d| div().text_size(ui::TEXT_XS).line_height(gpui_kit::relative(ui::LEADING_BODY)).text_color(palette::muted(cx)).child(d))),
             )
             .child(ui::row().items_stretch().gap_2().flex_none().child(reset).child(save));
@@ -765,14 +674,6 @@ fn channel_glyph(channel: &Channel) -> Glyph {
         _ => Glyph::Hashtag,
     }
 }
-
-fn load_list<T>(result: Result<Value, String>, parse: fn(&Value) -> Option<T>) -> Load<Vec<T>> {
-    match result {
-        Ok(v) => Load::Ready(v.as_array().into_iter().flatten().filter_map(parse).collect()),
-        Err(e) => Load::Failed(e),
-    }
-}
-
 
 fn value_text(text: String, cx: &App) -> Div {
     div().flex_none().whitespace_nowrap().font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)).child(text)

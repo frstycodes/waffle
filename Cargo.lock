@@ -2999,6 +2999,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "filmcraft-ac3"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6d17e68e57e0039be2264551c24f22b622079e43c4ec6d736626348220e98b79"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "filmcraft-av1"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d744740c41da5bf31222130b3a44e27c8dc6d0bf58fd0dd7174419042d626bdd"
+dependencies = [
+ "filmcraft-bitstream",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "filmcraft-bitstream"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "08f8be9fae696d78e233591b4d57871c39f15ac0ac7445168356cda705efa499"
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10283,6 +10308,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rust_h264"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "49a852e1544c48fba7d072620420c602f195092e3774655584ef5e4e6fd056a9"
+
+[[package]]
+name = "rust_h265"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "136c8cbd70fc2e95b3d40a089a06f8af6a5d913aae29954ef26faf78369773f6"
+
+[[package]]
 name = "rustc-demangle"
 version = "0.1.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10450,6 +10487,18 @@ dependencies = [
  "tempfile",
  "wait-timeout",
 ]
+
+[[package]]
+name = "rusty_aac"
+version = "2.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad17919c00d7ccf33302170fb417709c4090fd76d4c9e842a94043ca371aa33e"
+
+[[package]]
+name = "rusty_vp9"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "52f64f82e090a420b06896bfaa6f7539c3477668d05eb13c7d2e86f1e49cff6d"
 
 [[package]]
 name = "rustybuzz"
@@ -12923,6 +12972,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "vp8-decoder"
+version = "0.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7011d3a4631e53d8384affbae3a64d40434740d546ec618e31080eb433ebe3e0"
+
+[[package]]
 name = "vswhom"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12964,6 +13019,8 @@ dependencies = [
  "earshot",
  "embed-resource",
  "emojis",
+ "filmcraft-ac3",
+ "filmcraft-av1",
  "futures",
  "gpui-kit",
  "gpui-motion-kit",
@@ -12979,6 +13036,7 @@ dependencies = [
  "markdown",
  "minisign",
  "minisign-verify",
+ "miniz_oxide 0.8.9",
  "mp4",
  "ndarray",
  "nnnoiseless",
@@ -12996,6 +13054,7 @@ dependencies = [
  "openh264",
  "openh264-sys2",
  "opus",
+ "opusic-sys",
  "percent-encoding",
  "png 0.18.1",
  "qrcode",
@@ -13008,7 +13067,11 @@ dependencies = [
  "rsa",
  "rtcp",
  "rtp",
+ "rust_h264",
+ "rust_h265",
  "rustfft",
+ "rusty_aac",
+ "rusty_vp9",
  "screencapturekit 11.1.2",
  "security-framework 3.7.0",
  "serde",
@@ -13017,7 +13080,9 @@ dependencies = [
  "socket2",
  "sonora",
  "sonora-agc2",
+ "symphonia",
  "sys-locale",
+ "tiny-skia",
  "tokio",
  "tokio-tungstenite 0.24.0",
  "tract-core",
@@ -13026,6 +13091,7 @@ dependencies = [
  "tract-pulse",
  "tray-icon",
  "ttf-parser",
+ "vp8-decoder",
  "wasapi",
  "webrtc-util",
  "windows 0.62.2",

@@ -21,7 +21,7 @@ impl Waffle {
         let notes = ui::settings_choice(ui::Item::setting("whats-new", true, cx).child(ui::settings_text(format!("What's new in {notes_version}"), Some("Release notes on GitHub"), cx)), cx)
             .child(div().text_color(palette::faint(cx)).child(Icon::new(Glyph::ChevronRight).size(ui::ICON_MD)))
             .on_click(move |_, _, cx: &mut App| cx.open_url(&crate::updater::release_notes(&notes_version)));
-        let checked = self.updates.checked_at.map_or_else(|| "Not yet".to_owned(), |at| crate::panel::ago(elapsed_ms(at)));
+        let checked = self.updates.checked_at.map_or_else(|| "Not yet".to_owned(), |at| ui::ago_within_month(elapsed_ms(at)));
         let last_checked = ui::Item::setting("last-checked", true, cx).child(ui::settings_text("Last checked", None::<&str>, cx)).child(div().text_color(palette::muted(cx)).child(checked));
         let card = ui::Card::new(cx).child(self.update_status_row(window, cx)).child(notes).child(last_checked);
         vec![Section::keyed("Waffle", ui::settings_group("Waffle", cx).child(card).child(ui::settings_caption("Waffle checks for a new version about every hour.", cx)))]
@@ -61,6 +61,23 @@ impl Waffle {
                     .into_any_element()
             }
         }
+    }
+
+    // The menu bar's Check for Updates: the page says what comes of it.
+    pub(crate) fn check_for_updates(&mut self, cx: &mut Context<Self>) {
+        let (this, main) = (cx.weak_entity(), self.main_window);
+        cx.defer(move |cx| {
+            main.update(cx, |_, window, cx| {
+                window.activate_window();
+                this.update(cx, |this, cx| {
+                    if this.me.is_some() {
+                        this.open_settings(super::Page::Updates, window, cx);
+                    }
+                    this.ask_updater(Command::Check, cx);
+                })
+            })
+            .ok();
+        });
     }
 
     fn ask_updater(&mut self, command: Command, cx: &mut Context<Self>) {

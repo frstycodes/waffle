@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 use crate::{
     ComposerState, SuggestLead, Waffle,
-    app_commands::{self, AppCommand, Choice, CommandIndex, CommandOption, OptionKind, Origin},
+    app_commands::{self, AppCommand, Choice, CommandIndex, CommandKind, CommandOption, OptionKind, Origin},
     attachments::{self, PendingFile},
     command_line::{self, Arg, ArgValue, CommandLine, Mark, Problem},
     drafts::CommandPick,
@@ -33,14 +33,18 @@ use crate::{
     send_options,
     ui::{self, RADIUS_SM, Squircle},
 };
-use crate::part::Column;
 
+mod adult;
 mod typing;
 mod autocomplete;
 mod render;
 mod boxes;
 mod listing;
 mod launcher;
+mod bots;
+mod finds;
+mod mention;
+pub(crate) mod context;
 
 pub(crate) use self::{autocomplete::now_ms, boxes::{END_CHIP, OPTION_GAP}, render::{RailTint, rail_slot}};
 use self::{autocomplete::*, listing::*};
@@ -82,6 +86,8 @@ pub(crate) struct CommandPicker {
     filter: Option<usize>,
     scroll: ScrollHandle,
     pub(crate) recent: RecentCommands,
+    // A command's mention clicked before the index came: its id and name.
+    wanted: Option<(String, String)>,
     // Discord's synced frecency was asked for this session.
     frecency_requested: bool,
     // The command last picked from the list: when two apps share a name, the text means this one.
@@ -98,6 +104,8 @@ pub(crate) struct CommandPicker {
     picked: Vec<CommandPick>,
     // Files attached to ATTACHMENT options, by option name.
     files: Vec<(String, PendingFile)>,
+    // What `/gif` found.
+    finds: finds::Finds,
     // Uploading a run's files: Enter waits.
     staging: bool,
     // Esc hid the hint bar; the next edit brings it back.
@@ -111,6 +119,9 @@ pub(crate) struct CommandPicker {
     // The composer's selection as last seen, and the option the caret was in then.
     selection: Range<usize>,
     focused: Option<usize>,
+    // The field atop a menu's "Apps", and what is typed in it.
+    menu_search: Option<gpui_kit::Entity<gpui_kit::component::input::InputState>>,
+    menu_query: String,
     // Bumped by each Enter that can't run: the composer shakes once per bump.
     pub(crate) shake: usize,
 }
@@ -147,6 +158,7 @@ impl CommandPicker {
         self.errored.clear();
         self.picked.clear();
         self.files.clear();
+        self.finds = finds::Finds::default();
         self.staging = false;
         self.hidden = false;
         self.keyed.clear();
@@ -297,9 +309,9 @@ impl Waffle {
     /// The composer changed: opens, filters or closes the picker over `/query` text. With a space the
     /// query only stays a query while it names no command yet (`/mu q` finds `music queue`).
     pub(crate) fn update_command_picker(&mut self, text: &str, cx: &mut Context<Self>) {
-        let names_command = self.typed_command(cx).is_some();
+        let (names_command, unmade) = (self.typed_command(cx).is_some(), self.composing_unmade());
         let picker = &mut self.command_picker;
-        let query = text.strip_prefix('/').filter(|q| self.editing.is_none() && (!q.contains(char::is_whitespace) || !names_command));
+        let query = text.strip_prefix('/').filter(|_| !unmade).filter(|q| !q.contains(char::is_whitespace) || !names_command);
         let Some(query) = query else {
             picker.open = false;
             picker.dismissed = false;
@@ -323,6 +335,23 @@ impl Waffle {
 
     // `/` in the composer and the picker open: the + menu's "Use an app command".
     pub(crate) fn start_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.composing_unmade() {
+            return;
+        }
+        self.clear_for_command(|this, window, cx| this.begin_command(window, cx), window, cx);
+    }
+
+    // What's written would be lost to the command: asks first, as Discord does.
+    fn clear_for_command(&mut self, go: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static, window: &mut Window, cx: &mut Context<Self>) {
+        let written = self.composer.read(cx).value().to_string();
+        if written.trim().is_empty() || written.trim() == "/" || self.command_typed(cx) {
+            return go(self, window, cx);
+        }
+        self.confirm("Clear message?", "Looks like you've already written something. Do you want to clear it and use a command?", "Clear", move |this, window, cx| go(this, window, cx), cx);
+        self.set_dialog_plain();
+    }
+
+    fn begin_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.command_picker.reset();
         self.composer.update(cx, |state, cx| {
             state.set_value("/", window, cx);
@@ -331,11 +360,12 @@ impl Waffle {
         });
         self.has_draft = true;
         self.update_command_picker("/", cx);
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
     }
 
+    // None in a thread that isn't made yet: a command needs a channel to run in, and `/` there is only text.
     fn command_scope(&self) -> Option<(String, String, Option<String>)> {
-        let channel = self.compose_channel()?;
+        let channel = self.compose_channel().filter(|c| !crate::discord::is_unmade(&c.id))?;
         let key = self.guild_id.clone().unwrap_or_else(|| format!("dm:{}", channel.id));
         Some((key, channel.id.clone(), self.guild_id.clone()))
     }
@@ -362,7 +392,7 @@ impl Waffle {
             this.update(cx, |this, cx| match synced {
                 Ok(history) => {
                     this.command_picker.recent.sync(history);
-                    this.redraw(Column::Main, cx);
+                    this.redraw_main(cx);
                 }
                 Err(error) => eprintln!("command frecency: {error}; ranking by this device's runs"),
             })
@@ -375,19 +405,22 @@ impl Waffle {
         let (Some(client), Some((key, channel_id, guild_id))) = (self.client.clone(), self.command_scope()) else { return };
         self.command_picker.indexes.insert(key.clone(), IndexState::Loading);
         cx.spawn(async move |this, cx| {
-            let result = client.command_index(&channel_id, guild_id.as_deref()).await;
+            let server = guild_id.is_some();
+            let result = client.command_index(&channel_id, guild_id.as_deref()).await.map(|index| crate::builtin_commands::with_built_ins(index, server));
             this.update(cx, |this, cx| {
                 let state = match result {
                     Ok(index) => IndexState::Ready(Arc::new(index)),
                     Err(error) => IndexState::Failed(error),
                 };
                 this.command_picker.indexes.insert(key, state);
-                this.redraw(Column::Main, cx);
+                this.finish_mention(cx);
+                this.redraw_overlays(cx);
+                this.redraw_main(cx);
             })
             .ok();
         })
         .detach(); // lint-allow(detached-task): one index fetch: ends when the request returns, or when Waffle is dropped
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
     }
 
     fn ready_index(&self) -> Option<Arc<CommandIndex>> {
@@ -404,8 +437,11 @@ impl Waffle {
     fn command_rows(&self) -> Vec<ListRow> {
         let Some(index) = self.ready_index() else { return Vec::new() };
         let picker = &self.command_picker;
-        let rows = listing(&index, &picker.query, &self.command_ranks(&index), picker.filter);
-        with_built_ins(rows, &picker.query, picker.filter, self.tts_allowed())
+        let mut rows = listing(&index, &picker.query, &self.command_ranks(&index), picker.filter);
+        let refused = |row: &ListRow| matches!(row, ListRow::Command { command, .. } if index.commands[*command].application_id == crate::builtin_commands::APP && !self.lists_built_in(&index.commands[*command].name()));
+        let grown = self.takes_adult_commands();
+        rows.retain(|row| !refused(row) && (grown || !matches!(row, ListRow::Command { command, .. } if adult::is_adult(&index.commands[*command]))));
+        with_built_ins(rows, &picker.query, picker.filter, self.tts_allowed(), index.apps.last().is_some_and(|a| a.id == crate::builtin_commands::APP))
     }
 
     // The picker shows unless a query with spaces matches nothing: then it's just text, as in Discord.
@@ -430,7 +466,7 @@ impl Waffle {
             false => next.rem_euclid(last + 1),
         } as usize;
         picker.scroll.scroll_to_item(picks[picker.selected]);
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
     }
 
     fn pick_selected_command(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -488,7 +524,7 @@ impl Waffle {
                 "escape" => {
                     self.command_picker.open = false;
                     self.command_picker.dismissed = true;
-                    self.redraw(Column::Main, cx);
+                    self.redraw_main(cx);
                 }
                 _ => return false,
             }
@@ -497,11 +533,13 @@ impl Waffle {
         let Some(typed) = self.typed_command(cx).filter(|_| !self.command_picker.hidden) else { return false };
         match key {
             "escape" => self.command_picker.hidden = true,
+            "up" | "ctrl-p" if self.move_find(&typed, -1, cx) => {}
+            "down" | "ctrl-n" if self.move_find(&typed, 1, cx) => {}
             "up" | "ctrl-p" => return self.move_highlight(&typed, -1, cx),
             "down" | "ctrl-n" => return self.move_highlight(&typed, 1, cx),
             _ => return false,
         }
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
         true
     }
 
@@ -533,6 +571,9 @@ impl Waffle {
             return self.pick_selected_command(window, cx);
         }
         let Some(typed) = self.typed_command(cx) else { return false };
+        if self.send_find(&typed, window, cx) {
+            return true;
+        }
         if !self.pick_highlighted(&typed, true, window, cx) && !self.command_picker.staging {
             self.run_command(typed, window, cx);
         }
@@ -552,7 +593,7 @@ impl Waffle {
             if !self.names_on(query) {
                 self.command_picker.names_chosen = true;
                 self.command_picker.highlighted = 0;
-                self.redraw(Column::Main, cx);
+                self.redraw_main(cx);
                 return true;
             }
             let Some(&option) = open.get(highlighted) else { return false };
@@ -609,6 +650,7 @@ mod tests {
                 command("5", "p", "poll", "Start a poll"),
                 command("6", "w", "music queue", "What's next"),
             ],
+            ..Default::default()
         }
     }
 
@@ -633,7 +675,7 @@ mod tests {
     fn lists_tts_as_the_last_section() {
         let index = index();
         let ranks = ranks(&index);
-        let rows = |query: &str, filter, allowed| names(&index, &with_built_ins(listing(&index, query, &ranks, filter), query, filter, allowed));
+        let rows = |query: &str, filter, allowed| names(&index, &with_built_ins(listing(&index, query, &ranks, filter), query, filter, allowed, false));
         assert_eq!(rows("", None, true).last_chunk::<2>().unwrap(), &["#built-in".to_owned(), "tts".to_owned()]);
         let typed = rows("tt", None, true);
         assert_eq!((typed.first().unwrap().as_str(), typed.last().unwrap().as_str()), ("#matching", "tts"));
@@ -641,7 +683,7 @@ mod tests {
         assert!(!rows("", None, false).contains(&"tts".to_owned()));
         assert!(!rows("", Some(0), true).contains(&"tts".to_owned()));
         assert!(!rows("tts ", None, true).contains(&"tts".to_owned()));
-        assert_eq!(with_built_ins(Vec::new(), "tt", None, true)[1], ListRow::Tts { name: Some(0..2) });
+        assert_eq!(with_built_ins(Vec::new(), "tt", None, true, false)[1], ListRow::Tts { name: Some(0..2) });
     }
 
     #[test]

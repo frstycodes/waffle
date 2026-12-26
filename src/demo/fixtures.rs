@@ -48,9 +48,9 @@ pub(super) fn ready(me: User) -> Ready {
     let mut media = channel("media", "📷-media", ChannelKind::Text, Some("c0"));
     media.last_message_id = Some("900".into());
     let roles = vec![
-        Role { id: "r1".into(), name: "Council".into(), color: 0xE91E63, position: 3, permissions: 0, managed: false, icon: None },
-        Role { id: "r2".into(), name: "Rustacean".into(), color: 0xE67E22, position: 2, permissions: 0, managed: false, icon: None },
-        Role { id: "1".into(), name: "@everyone".into(), color: 0, position: 0, permissions: 0, managed: false, icon: None },
+        Role { id: "r1".into(), name: "Council".into(), color: 0xE91E63, position: 3, permissions: 0, managed: false, mentionable: false, icon: None, linked: false, second_color: None, third_color: None, unicode_emoji: None, subscription: None },
+        Role { id: "r2".into(), name: "Rustacean".into(), color: 0xE67E22, position: 2, permissions: 0, managed: false, mentionable: false, icon: None, linked: false, second_color: None, third_color: None, unicode_emoji: None, subscription: None },
+        Role { id: "1".into(), name: "@everyone".into(), color: 0, position: 0, permissions: 0, managed: false, mentionable: false, icon: None, linked: false, second_color: None, third_color: None, unicode_emoji: None, subscription: None },
     ];
     let guild = |id: &str, name: &str, channels: Vec<Channel>, voice_states: Vec<VoiceState>| Guild {
         id: id.into(),
@@ -68,6 +68,7 @@ pub(super) fn ready(me: User) -> Ready {
         stickers: Vec::new(),
         premium_tier: 1,
         afk_channel_id: None,
+        afk_timeout: 0,
         ..Default::default()
     };
     let lounge_states = vec![
@@ -90,9 +91,10 @@ pub(super) fn ready(me: User) -> Ready {
     let mut dm = channel("dm", "Wren", ChannelKind::Dm, None);
     dm.recipient = Some(user("8388608", "Wren"));
     Ready {
+        pins: vec![("general".into(), crate::discord::PinMarks { newest: 2, seen: 1 })],
         developer_mode: true,
         account_settings: crate::discord::AccountSettings { developer_mode: true, ..Default::default() },
-        my_account: crate::discord::MyAccount { username: "kiwi.dev".into(), global_name: Some("kiwi".into()), banner: Some("demo/banner.png".into()), premium: false, premium_type: 0, nsfw_allowed: None },
+        my_account: crate::discord::MyAccount { username: "kiwi.dev".into(), global_name: Some("kiwi".into()), banner: Some("demo/banner.png".into()), premium: false, premium_type: 0, nsfw_allowed: None, email_verified: None, has_phone: None, email: None, phone: None, mfa_enabled: None, flags: 0 },
         guild_settings: Vec::new(),
         ignored: Vec::new(),
         me,
@@ -116,15 +118,23 @@ pub(super) fn ready(me: User) -> Ready {
             Folder { id: "9".into(), name: Some("Rust".into()), color: Some(0xCE422B), guild_ids: vec!["2".into(), "3".into(), "4".into(), "5".into()] },
         ],
         dms: vec![dm],
+        event_reads: vec![("1".into(), ReadState { last_read: 1, mentions: 0 })],
+        question_reads: Vec::new(),
+        quiet_mentions: Vec::new(),
+        notification_flags: 0,
+        game_friends: Vec::new(),
+        outages: Vec::new(),
+        join_requests: Vec::new(),
+        required_action: None,
         read_states: vec![
             ("media".into(), ReadState { last_read: 100, mentions: 0 }),
             ("staff".into(), ReadState { last_read: 100, mentions: 2 }),
         ],
         presences: vec![("8388608".into(), Presence { status: Presence_::Online, custom: None, activity: None, ..Default::default() })],
         relationships: vec![
-            Relationship { user: user("8388608", "Wren"), kind: Relation::Friend, since: Some("2023-08-09T18:20:00+00:00".into()) },
-            Relationship { user: user("12582912", "moss lantern"), kind: Relation::Friend, since: Some("2024-02-14T09:00:00+00:00".into()) },
-            Relationship { user: user("16777216", "toma reed"), kind: Relation::Incoming, since: None },
+            Relationship { user: user("8388608", "Wren"), kind: Relation::Friend, since: Some("2023-08-09T18:20:00+00:00".into()), ..Default::default() },
+            Relationship { user: user("12582912", "moss lantern"), kind: Relation::Friend, since: Some("2024-02-14T09:00:00+00:00".into()), ..Default::default() },
+            Relationship { user: user("16777216", "toma reed"), kind: Relation::Incoming, since: None, ..Default::default() },
         ],
     }
 }
@@ -138,7 +148,7 @@ pub(super) const LOAD_ROLES: usize = 25;
 
 pub(super) fn load_guilds(waffle: &mut Waffle) {
     let view = crate::discord::VIEW_CHANNEL;
-    let roles: Vec<Role> = (0..LOAD_ROLES).map(|r| Role { id: format!("lr{r}"), name: format!("role {r}"), color: 0x5865F2 + r as u32 * 0x0A0A, position: r as i64, permissions: if r == 0 { view } else { 0 }, managed: false, icon: None }).collect();
+    let roles: Vec<Role> = (0..LOAD_ROLES).map(|r| Role { id: format!("lr{r}"), name: format!("role {r}"), color: 0x5865F2 + r as u32 * 0x0A0A, position: r as i64, permissions: if r == 0 { view } else { 0 }, managed: false, mentionable: false, icon: None, linked: false, second_color: None, third_color: None, unicode_emoji: None, subscription: None }).collect();
     let overwrites = |c: usize| (0..4).map(|o| crate::discord::Overwrite { id: format!("lr{}", (c + o) % LOAD_ROLES), allow: if o == 0 { view } else { 0 }, deny: 0, member: false }).collect::<Vec<_>>();
     let channels = |g: usize, count: usize| -> Vec<Channel> {
         (0..count)
@@ -173,6 +183,7 @@ pub(super) fn load_guilds(waffle: &mut Waffle) {
             stickers: Vec::new(),
             premium_tier: 1,
             afk_channel_id: None,
+            afk_timeout: 0,
             ..Default::default()
         });
     }
@@ -225,11 +236,15 @@ pub(super) fn members() -> Vec<ListItem> {
         }
         ListItem::Member(Member { user, roles: roles.iter().map(|r| r.to_string()).collect(), presence: Presence {
             status,
+            custom_emoji: None,
             custom: activity.filter(|(kind, _)| *kind == ActivityKind::Custom).map(|(_, text)| text.into()),
             activity: activity.filter(|(kind, _)| *kind != ActivityKind::Custom).map(|(kind, text)| Activity { kind, text: text.into(), rest: Vec::new() }),
             activities: Vec::new(),
             // Wren is only on their phone, so the panel shows the mobile mark.
             mobile_only: id == "8388608",
+            // moss lantern is in a headset.
+            vr: id == "12582912",
+            console: false,
             streaming: activity.is_some_and(|(kind, _)| kind == ActivityKind::Streaming),
         }, boosting_since: (id == "4194304").then(|| "2025-03-14T10:00:00+00:00".into()) })
     };

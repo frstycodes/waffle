@@ -51,9 +51,10 @@ impl Waffle {
                 .update(cx, |this, cx| {
                     let in_call = this.call.is_some();
                     // ponytail: server voice only; a DM call rings again, so it isn't offered back.
-                    this.prefs.rejoin_voice = this.call.as_ref().and_then(|c| Some((c.guild_id.clone()?, c.channel.id.clone())));
-                    this.prefs.save();
+                    let place = this.call.as_ref().and_then(|c| Some((c.guild_id.clone()?, c.channel.id.clone())));
                     this.leave_voice(cx);
+                    this.prefs.rejoin_voice = place;
+                    this.prefs.save();
                     in_call
                 })
                 .unwrap_or(false);

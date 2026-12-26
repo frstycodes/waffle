@@ -46,6 +46,10 @@ pub struct ChannelDrag {
     pub guild_id: String,
 }
 
+// A category carried among a server's categories, its channels with it.
+#[derive(Clone)]
+pub struct CategoryDrag;
+
 // A DM carried in the DM list: within Pinned it reorders, across to the other section it pins or unpins.
 #[derive(Clone)]
 pub struct DmDrag;
@@ -391,7 +395,7 @@ fn ghost(held: &Held, origin: Point<Pixels>, settle: f32, cx: &App) -> Div {
         Look::Tile(face) => div()
             .pl(px(crate::sidebar::TILE_X))
             .child(div().squircle(ui::RADIUS_LG).shadow(ui::shadow_pop_on(palette::line_strong(cx).opacity(lifted), cx)).child(render_face(face.clone(), crate::sidebar::TILE, ui::RADIUS_LG, false, 0., cx))),
-        Look::Person { avatar, name, state } => row_card(ui::RADIUS_SM, lifted, cx).child(person(avatar, name).children(crate::sidebar::voice_mark_for(state, cx))),
+        Look::Person { avatar, name, state } => row_card(ui::RADIUS_SM, lifted, cx).child(person(avatar, name).children(crate::sidebar::voice_mark_for(state, false, cx))),
         Look::Channel { channel, people } => row_card(ui::RADIUS_MD, lifted, cx)
             .flex_col()
             .gap_px()
@@ -612,6 +616,9 @@ impl Waffle {
         if let Some(done) = self.role_board.finish(cx) {
             self.finish_role_sort(done, cx);
         }
+        if let Some(done) = self.tag_board.finish(cx) {
+            self.finish_tag_sort(done, cx);
+        }
         if let Some(done) = self.favorite_board.finish(cx) {
             self.finish_favorite_sort(done, cx);
         }
@@ -632,12 +639,37 @@ impl Waffle {
         self.drop_channel(&ChannelDrag { channel_id: done.dragged, guild_id }, &target, hint.place, cx);
     }
 
-    // Drop a channel above or below another, or into a category: renumber that category's
-    // channels and send Discord the new order in one request.
+    // Drop a channel above or below another, or into a category. Into another category it first asks whether to take
+    // that category's permissions, when they'd differ and you may set them.
     pub(crate) fn drop_channel(&mut self, drag: &ChannelDrag, target: &Channel, place: Place, cx: &mut Context<Self>) {
         if drag.channel_id == target.id {
             return;
         }
+        let into = if place == Place::Into { Some(&target.id) } else { target.parent_id.as_ref() };
+        let Some((channel, category)) = into.and_then(|into| self.sync_question(drag, into)) else { return self.move_channel(drag, target, place, false, cx) };
+        let (sync, keep) = ((drag.clone(), target.clone()), (drag.clone(), target.clone()));
+        let body = format!("Would you like to sync {channel} permissions with {category}?");
+        self.confirm("Sync permissions?", body, "Sync Permissions", move |this, _, cx| this.move_channel(&sync.0, &sync.1, place, true, cx), cx);
+        self.set_dialog_instead("Keep Current Permissions", move |this, _, cx| this.move_channel(&keep.0, &keep.1, place, false, cx));
+        if let Some(dialog) = &mut self.dialog {
+            dialog.danger = false;
+        }
+    }
+
+    // The names of the channel and the category when moving one into the other should ask about permissions.
+    fn sync_question(&self, drag: &ChannelDrag, category: &str) -> Option<(String, String)> {
+        let guild = self.guilds.iter().find(|g| g.id == drag.guild_id)?;
+        let find = |id: &str| guild.channels.iter().find(|c| c.id == id);
+        let (channel, to) = (find(&drag.channel_id)?, find(category)?);
+        let from = channel.parent_id.as_deref().and_then(find);
+        let may = |c: &Channel| guild.channel_permissions(self.my_id(), c) & perm::MANAGE_ROLES != 0;
+        let ask = channel.kind != ChannelKind::Category && from.is_none_or(|f| f.id != to.id && may(f) && same_permissions(channel, f)) && may(channel) && may(to) && !same_permissions(channel, to);
+        ask.then(|| (channel.name.clone(), to.name.clone()))
+    }
+
+    // Renumbers the category's channels and sends Discord the new order in one request; `sync` takes on the
+    // category's permissions.
+    fn move_channel(&mut self, drag: &ChannelDrag, target: &Channel, place: Place, sync: bool, cx: &mut Context<Self>) {
         let Some(guild) = self.guilds.iter().find(|g| g.id == drag.guild_id) else { return };
         let Some(moved) = guild.channels.iter().find(|c| c.id == drag.channel_id).cloned() else { return };
         // Categories only move among categories; other channels land in the target's category.
@@ -658,7 +690,7 @@ impl Waffle {
         let body: Vec<serde_json::Value> = order
             .iter()
             .map(|(id, position)| match id == &moved.id {
-                true => json!({ "id": id, "position": position, "parent_id": parent, "lock_permissions": false }),
+                true => json!({ "id": id, "position": position, "parent_id": parent, "lock_permissions": sync }),
                 false => json!({ "id": id, "position": position }),
             })
             .collect();
@@ -693,6 +725,16 @@ impl Waffle {
             cx,
         );
     }
+}
+
+// Whether two channels allow and deny the same to the same people and roles.
+fn same_permissions(a: &Channel, b: &Channel) -> bool {
+    let rules = |c: &Channel| {
+        let mut rules: Vec<_> = c.overwrites.iter().filter(|o| o.allow | o.deny != 0).map(|o| (o.id.clone(), o.allow, o.deny)).collect();
+        rules.sort_unstable();
+        rules
+    };
+    rules(a) == rules(b)
 }
 
 // The new order of a list of (id, position) after moving `moved` next to `anchor` (id, after?),

@@ -9,6 +9,8 @@ use crate::{
     sortable::{Finished, Place},
 };
 
+mod saved;
+
 // The dragged rail item: a guild id, or `folder-<id>` for a folder.
 #[derive(Clone)]
 pub struct RailDrag {
@@ -29,11 +31,7 @@ impl Waffle {
         if !apply(&mut folders, moved, target, drop, &new_folder_id) {
             return cx.notify(); // lint-allow(global-notify): the landing ghost is drawn by the root over the rail, whose tile was held as a hole under it
         }
-        self.folders = folders.clone();
-        if let Some(client) = self.client.clone() {
-            crate::discord::runtime().spawn(async move { client.set_guild_folders(folders).await });
-        }
-        cx.notify(); // lint-allow(global-notify): folders show in the rail and in the server menus, and the root draws the landing ghost
+        self.save_folders(folders, cx);
     }
 }
 

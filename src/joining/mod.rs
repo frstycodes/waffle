@@ -2,11 +2,19 @@
 // invite screen, onboarding questions, the rules gate in the composer, Channels & Roles and the Server Guide.
 // This file holds what they share: Discord's data, the calls, the caches and the hooks the rest of the app
 // calls. Each screen lives in its own file.
+mod application;
 mod browse;
+pub(crate) mod discovery;
 pub mod fixtures;
 mod guide;
+pub(crate) use guide::has_guide;
 mod invite;
+pub(crate) mod linked_roles;
 mod onboarding;
+mod personal;
+mod preview;
+pub(crate) mod refusal;
+pub(crate) mod requests;
 mod rows;
 mod rules;
 
@@ -59,12 +67,19 @@ pub enum GuildPage {
 pub struct Join {
     // Servers joined this session: their gates (onboarding, rules) apply on arrival.
     pub just_joined: HashSet<String>,
+    // The server being looked around in, or on its way: one at a time.
+    pub previewing: Option<String>,
+    pub joining_previewed: bool,
     pub onboarding: HashMap<String, Load<Onboarding>>,
     pub forms: HashMap<String, Load<Form>>,
     pub welcome: HashMap<String, Load<Welcome>>,
+    // Server → the newest onboarding question seen, as Discord keeps it for all your devices.
+    pub question_reads: HashMap<String, u64>, // lint-allow(unbounded-growth): one entry per joined server, a few dozen at most
     // Server → the to-do channels done (GET new-member-actions, then each completion).
     pub done_actions: HashMap<String, HashSet<String>>, // lint-allow(unbounded-growth): one entry per joined server, a few dozen at most
     pub invite: Option<InviteView>,
+    pub requests: requests::Requests,
+    pub(crate) discovery: Option<gpui_kit::Entity<discovery::Discovery>>,
     // Server → the nickname picked on its invite screen, set once the join goes through.
     pub invite_settings: HashMap<String, invite::Picked>,
     pub onboard: Option<OnboardingView>,
@@ -81,7 +96,7 @@ pub struct Form {
     pub version: String,
     pub description: Option<String>,
     pub rules: Vec<String>,
-    // Fields other than the rules make it an application (apply to join), which Waffle doesn't fill in yet.
+    // Fields other than the rules make it an application (application.rs).
     pub has_questions: bool,
     pub fields: Vec<Value>,
 }
@@ -332,6 +347,17 @@ pub mod api {
     pub fn agree(guild_id: &str, form: &Form) -> Call {
         Call::new(Method::PUT, format!("/guilds/{guild_id}/requests/@me"), Some(form.agreed_body()))
     }
+    // A server you're not in yet sends its form only with the invite that leads to it.
+    pub fn application(guild_id: &str, invite: Option<&str>) -> Call {
+        let query = invite.map(|code| format!("true&invite_code={code}")).unwrap_or_else(|| "false".into());
+        Call::new(Method::GET, format!("/guilds/{guild_id}/member-verification?with_guild={query}"), None)
+    }
+    pub fn apply(guild_id: &str, body: Value) -> Call {
+        Call::new(Method::PUT, format!("/guilds/{guild_id}/requests/@me"), Some(body))
+    }
+    pub fn reset_application(guild_id: &str) -> Call {
+        Call::new(Method::POST, format!("/guilds/{guild_id}/requests/@me"), None)
+    }
     pub fn onboarding(guild_id: &str) -> Call {
         Call::new(Method::GET, format!("/guilds/{guild_id}/onboarding"), None)
     }
@@ -382,8 +408,13 @@ impl Waffle {
             return;
         }
         self.join.forms.insert(id.clone(), Load::Loading);
-        self.server_call(api::form(guild_id), move |this, result, _| {
-            this.join.forms.insert(id, result.map(|v| Form::parse(&v)).map_or_else(Load::Failed, Load::Ready));
+        self.server_call(api::form(guild_id), move |this, result, cx| {
+            let form = result.map(|v| Form::parse(&v));
+            let asks = form.as_ref().is_ok_and(|f| f.has_questions);
+            this.join.forms.insert(id.clone(), form.map_or_else(Load::Failed, Load::Ready));
+            if asks && this.join.rules.take_if(|v| v.is_for(&id)).is_some() {
+                this.act_on_application(&id, cx);
+            }
         }, cx);
     }
 
@@ -396,6 +427,10 @@ impl Waffle {
         let started = self.guilds.iter().find(|g| g.id == id).is_some_and(|g| g.me.flags & member_flags::STARTED_HOME_ACTIONS != 0);
         let key = id.clone();
         self.server_call(api::welcome(guild_id), move |this, result, _| {
+            let authors = result.as_ref().map(|v| Welcome::parse(v).author_ids).unwrap_or_default();
+            if let Some(client) = this.client.as_ref().filter(|_| !authors.is_empty()) {
+                client.request_members(&key, authors);
+            }
             this.join.welcome.insert(key, result.map(|v| Welcome::parse(&v)).map_or_else(Load::Failed, Load::Ready));
         }, cx);
         if started {
@@ -414,6 +449,9 @@ impl Waffle {
         self.inbox_page = false;
         // The stage outranks every page in the main column, as opening a channel leaves it, so does this.
         self.call_view = false;
+        if let Some(id) = self.guild_id.clone().filter(|_| page == GuildPage::ChannelsRoles) {
+            self.read_questions(&id, cx);
+        }
         cx.notify(); // lint-allow(global-notify): the page opens in the main column and its row lights up in the nav's channel list
     }
 
@@ -429,13 +467,14 @@ impl Waffle {
         let mut out = Vec::new();
         out.extend(self.rules_overlay(window, cx));
         out.extend(self.onboarding_overlay(window, cx));
+        out.extend(self.discovery_overlay(window, cx));
         out.extend(self.invite_overlay(window, cx));
         out
     }
 
     // Escape: the rules dialog and the invite screen close; onboarding keeps its own Close button.
     pub(crate) fn dismiss_join_overlay(&mut self) -> bool {
-        self.join.rules.take().is_some() | self.join.invite.take().is_some()
+        self.join.rules.take().is_some() | self.join.invite.take().is_some() || self.join.discovery.take().is_some()
     }
 
     // Whether this server is one we should treat as "new member" (7 days, to-dos not all done).
@@ -448,6 +487,9 @@ impl Waffle {
 pub fn demo(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Context<Waffle>) {
     fixtures::install(waffle);
     match scene.split('-').next().unwrap_or_default() {
+        "apply" => application::demo(waffle, scene, window, cx),
+        "linked" => linked_roles::demo(waffle, scene, cx),
+        "discovery" => discovery::demo(waffle, scene, window, cx),
         "invite" => invite::demo(waffle, scene, window, cx),
         "onboarding" => onboarding::demo(waffle, scene, window, cx),
         "rules" => rules::demo(waffle, scene, window, cx),

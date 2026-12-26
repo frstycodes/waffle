@@ -4,20 +4,21 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, Global, MouseButton, MouseDownEvent, SharedString, Stateful, Window,
+    AnyElement, App, Context, Div, FontWeight, MouseButton, MouseDownEvent, SharedString, Stateful, Window,
     div, prelude::*, px, relative,
 };
 
 use crate::ui::Icon;
 use crate::{
     Waffle,
-    call::{CONTROLS_HEIGHT, Control, DOCK_PAD, FOCUS_HEAD, STAGE_PAD, control, control_group, stage_button, stage_icon_button, tabular},
+    call::{CONTROLS_HEIGHT, Control, DOCK_PAD, STAGE_PAD, control, control_group, stage_button, stage_icon_button, tabular},
     discord::{Channel, Guild, OnStage, VoiceState},
     icons::Glyph,
     menu::item,
     palette::{self, stage},
-    stage::{STAGE, hand_queue, ordinal, requests_allowed},
-    ui::{self, RADIUS_SM, Squircle},
+    stage::{STAGE, hand_queue, ordinal},
+    stage_floor::Powers,
+    ui::{self, Squircle},
 };
 use crate::part::Column;
 
@@ -25,34 +26,24 @@ use crate::part::Column;
 const REQUEST_BADGE_TOP: f32 = 3.;
 const REQUEST_BADGE_RIGHT: f32 = 5.;
 const EMPTY_ART: f32 = 56.;
-const OPTION_ROW: f32 = 34.;
 const HAND_BADGE_PAD: f32 = 5.;
 
 // The foot bar: 12px over its 48px controls, 16px under.
 const FOOT_HEIGHT: f32 = 12. + CONTROLS_HEIGHT + 16.;
 const FACE: f32 = 48.;
 const FACE_CELL: f32 = 88.;
-const REQUESTS_WIDTH: f32 = 340.;
 const INVITE_WIDTH: f32 = 440.;
 
-// The stage whose requests popover is open, by channel id.
-#[derive(Default)]
-pub(crate) struct StageRequests(pub(crate) Option<String>);
-
-impl Global for StageRequests {}
-
 // Who's where on the stage, read once per frame.
-struct Room<'a> {
-    guild: &'a Guild,
-    channel: &'a Channel,
-    topic: Option<&'a str>,
-    moderator: bool,
-    // We may raise a hand: @everyone may, or we moderate.
-    can_ask: bool,
+pub(crate) struct Room<'a> {
+    pub(crate) guild: &'a Guild,
+    pub(crate) channel: &'a Channel,
+    pub(crate) topic: Option<&'a str>,
+    pub(crate) powers: Powers,
     me: OnStage,
     speakers: usize,
     // Raised hands first, numbered by their place in line, then everyone else in the order they joined.
-    audience: Vec<(&'a VoiceState, Option<usize>)>,
+    pub(crate) audience: Vec<(&'a VoiceState, Option<usize>)>,
     hands: usize,
 }
 
@@ -65,8 +56,9 @@ impl Room<'_> {
 impl Waffle {
     pub(crate) fn render_stage(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(room) = self.room() else { return self.stage_root(cx).into_any_element() };
-        let (width, height) = self.stage_size(window, cx);
-        let requests_open = room.moderator && room.topic.is_some() && self.requests_open(&room.channel.id, cx);
+        let (width, _) = self.stage_size(window, cx);
+        let asked = room.me == OnStage::Invited && !self.stage_ui.invite_dismissed;
+        let welcome = !asked && room.topic.is_some() && !self.prefs.stage_welcomed;
         let body = match room.topic {
             Some(_) => self.stage_people(&room, width - STAGE_PAD * 2., cx),
             None => self.stage_waiting(&room, cx).into_any_element(),
@@ -77,8 +69,8 @@ impl Waffle {
             .child(self.stage_head(self.stage_header(&room, cx), self.stage_reaches_edge(window, cx)))
             .child(body)
             .child(self.stage_foot(&room, cx))
-            .when(requests_open, |d| d.child(self.requests_popover(&room, height, window, cx)))
-            .when(room.me == OnStage::Invited, |d| d.child(self.invite_card(&room, width, cx)))
+            .when(welcome, |d| d.child(welcome_card(width, cx)))
+            .when(asked, |d| d.child(self.invite_card(&room, width, cx)))
             .into_any_element()
     }
 
@@ -86,26 +78,24 @@ impl Waffle {
         self.call.as_ref().is_some_and(|c| c.channel.raw_type == STAGE)
     }
 
-    fn stage_call(&self) -> Option<(&Guild, &Channel)> {
+    pub(crate) fn stage_call(&self) -> Option<(&Guild, &Channel)> {
         let call = self.call.as_ref().filter(|_| self.call_is_stage())?;
         let guild = self.guilds.iter().find(|g| Some(&g.id) == call.guild_id.as_ref())?;
         Some((guild, guild.channel(&call.channel.id)?))
     }
 
-    fn room(&self) -> Option<Room<'_>> {
+    pub(crate) fn room(&self) -> Option<Room<'_>> {
         let (guild, channel) = self.stage_call()?;
         let me = self.me.as_ref()?.id.as_str();
         let people: Vec<&VoiceState> = guild.voice_states.iter().filter(|v| v.channel_id.as_deref() == Some(channel.id.as_str())).collect();
         let queue = hand_queue(people.iter().copied());
         let rest = people.iter().copied().filter(|v| matches!(v.on_stage(), OnStage::Audience | OnStage::Invited));
         let audience: Vec<_> = queue.iter().enumerate().map(|(i, v)| (*v, Some(i + 1))).chain(rest.map(|v| (v, None))).collect();
-        let moderator = guild.is_stage_moderator(me, channel);
         Some(Room {
             guild,
             channel,
             topic: guild.stage(&channel.id).map(|s| s.topic.as_str()),
-            moderator,
-            can_ask: moderator || requests_allowed(guild, &channel.overwrites),
+            powers: Powers::of(guild, me, channel),
             me: self.my_stage_state(&guild.id).unwrap_or(OnStage::Audience),
             speakers: people.iter().filter(|v| v.on_stage() == OnStage::Speaker).count(),
             hands: queue.len(),
@@ -124,31 +114,25 @@ impl Waffle {
         guild.is_stage_moderator_with(user_id, roles, channel)
     }
 
-    fn requests_open(&self, channel_id: &str, cx: &Context<Self>) -> bool {
-        cx.try_global::<StageRequests>().is_some_and(|r| r.0.as_deref() == Some(channel_id))
-    }
-
-    // The topic as the title, then who's speaking and listening; moderators can edit the topic and open the
-    // raised hands.
+    // The topic as the title, then who's speaking and listening; moderators can edit the topic, and anyone can
+    // open the audience beside it, where the raised hands wait.
     fn stage_header(&self, room: &Room, cx: &mut Context<Self>) -> Div {
         let (title, line) = match room.topic {
             Some(topic) => (topic.to_owned(), format!("{} · {} speaking · {} in audience", room.channel.name, room.speakers, room.audience.len())),
             None => (room.channel.name.clone(), "Stage Channel".to_owned()),
         };
         let live = room.topic.is_some();
-        let manage = live && room.moderator;
+        let manage = live && room.powers.moderate;
         let (guild_id, channel_id) = (room.guild.id.clone(), room.channel.id.clone());
         let edit = stage_icon_button("stage-edit", Glyph::Pen, "Edit Stage", false, cx).occlude().on_click(cx.listener(move |this, _, window, cx| this.open_stage_topic(guild_id.clone(), channel_id.clone(), window, cx)));
-        let open = self.requests_open(&room.channel.id, cx);
-        let channel_id = room.channel.id.clone();
-        let requests = div()
+        let open = self.audience_shown();
+        let hands = if room.powers.seat { room.hands } else { 0 };
+        let tip = audience_tip(open, hands);
+        let audience = div()
             .relative()
             .flex_none()
-            .child(stage_icon_button("stage-requests-toggle", Glyph::Hand, if open { "Hide Requests" } else { "Show Requests" }, open, cx).occlude().on_click(cx.listener(move |this, _, _, cx| {
-                cx.set_global(StageRequests((!open).then(|| channel_id.clone())));
-                this.redraw(Column::Main, cx);
-            })))
-            .when(room.hands > 0, |d| d.child(ui::Badge::count(room.hands as u32).absolute().top(px(-REQUEST_BADGE_TOP)).right(px(-REQUEST_BADGE_RIGHT))));
+            .child(stage_icon_button("stage-audience-toggle", Glyph::Users, "Show Audience", open, cx).tooltip_text(tip).occlude().on_click(cx.listener(|this, _, window, cx| this.toggle_audience(window, cx))))
+            .when(hands > 0, |d| d.child(ui::Badge::count(hands as u32).absolute().top(px(-REQUEST_BADGE_TOP)).right(px(-REQUEST_BADGE_RIGHT))));
         ui::row()
             .h_10()
             .gap_2p5()
@@ -161,7 +145,9 @@ impl Waffle {
                     .child(ui::line(line).text_size(ui::TEXT_XS).text_color(stage::muted()).font_features(tabular())),
             )
             .when(live, |d| d.child(ui::Badge::live()))
-            .when(manage, |d| d.child(edit).child(requests))
+            .when(!live, |d| d.child(self.music_button(cx)))
+            .when(manage, |d| d.child(edit))
+            .child(audience)
             .child(ui::Separator::new().orientation(ui::Orientation::Vertical).bg(stage::wash(0.14)))
             .child(self.chat_toggle(cx))
     }
@@ -172,7 +158,8 @@ impl Waffle {
             1 => " · 1 hand raised".to_owned(),
             n => format!(" · {n} hands raised"),
         };
-        let faces: Vec<AnyElement> = room.audience.iter().map(|(state, place)| self.audience_face(state, *place, cx).into_any_element()).collect();
+        let (speakers_folded, audience_folded) = (self.stage_ui.speakers_folded, self.stage_ui.audience_folded);
+        let faces: Vec<AnyElement> = room.audience.iter().filter(|_| !audience_folded).map(|(state, place)| self.audience_face(state, *place, cx).into_any_element()).collect();
         ui::col().min_h_0()
             .id("stage-body")
             .flex_1()
@@ -182,18 +169,27 @@ impl Waffle {
             .pt_4()
             .pb(px(STAGE_PAD))
             .gap_10()
-            .when(room.speakers > 0, |d| d.child(section(Glyph::Mic, format!("Speakers · {}", room.speakers)).child(self.speaker_grid(width, cx))))
-            .when(!faces.is_empty(), |d| d.child(section(Glyph::Headphones, format!("Audience · {}{hands}", room.audience.len())).child(ui::row().items_stretch().flex_wrap().gap_x_2().gap_y_5().children(faces))))
+            .when(room.speakers > 0, |d| {
+                let head = section_head("stage-speakers", Glyph::Mic, format!("Speakers · {}", room.speakers), speakers_folded, cx).on_click(cx.listener(|this, _, _, cx| {
+                    this.stage_ui.speakers_folded = !this.stage_ui.speakers_folded;
+                    this.redraw(Column::Main, cx);
+                }));
+                d.child(ui::col().gap_3p5().child(head).when(!speakers_folded, |c| c.child(self.speaker_grid(width, cx))))
+            })
+            .when(!room.audience.is_empty(), |d| {
+                let head = section_head("stage-listeners", Glyph::Headphones, format!("Audience · {}{hands}", room.audience.len()), audience_folded, cx).on_click(cx.listener(|this, _, _, cx| {
+                    this.stage_ui.audience_folded = !this.stage_ui.audience_folded;
+                    this.redraw(Column::Main, cx);
+                }));
+                d.child(ui::col().gap_3p5().child(head).when(!audience_folded, |c| c.child(ui::row().items_stretch().flex_wrap().gap_x_2().gap_y_5().children(faces))))
+            })
             .into_any_element()
     }
 
     // One listener: their face, a raised hand carrying its place in line, their name and why they're asked for.
     fn audience_face(&self, state: &VoiceState, place: Option<usize>, cx: &mut Context<Self>) -> ui::Control {
-        let id = state.user_id.clone();
-        let (name, avatar) = match &state.user {
-            Some(user) => (user.name.clone(), user.avatar.clone()),
-            None => (self.user_name(&id, cx), self.user_avatar(&id, cx)),
-        };
+        let (id, open) = (state.user_id.clone(), state.user_id.clone());
+        let (name, avatar) = (self.voice_name(state, cx), self.voice_avatar(state, cx));
         let why = match (place, state.on_stage()) {
             (Some(n), _) => Some(format!("{} in line", ordinal(n))),
             (None, OnStage::Invited) => Some("Invited".to_owned()),
@@ -211,11 +207,12 @@ impl Waffle {
             .child(ui::badged(ui::Avatar::new(avatar, FACE), FACE, ui::Shape::Round, stage::bg()).when_some(place, |face, place| face.mark(ui::Spot::TopRight, ui::avatar_badge(hand_badge(place)))))
             .child(ui::line(name).max_w(relative(1.)).text_size(ui::TEXT_XS).text_color(stage::text()))
             .children(why.map(|why| div().text_size(ui::TEXT_XXS).font_weight(FontWeight::SEMIBOLD).text_color(palette::stage::accent()).font_features(tabular()).child(why)))
+            .on_click(cx.listener(move |this, e: &gpui_kit::ClickEvent, _, cx| this.open_voice_profile(&open, e.position(), cx)))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.voice_user_menu(&id, None, e.position, cx)))
     }
 
     fn stage_waiting(&self, room: &Room, cx: &mut Context<Self>) -> Div {
-        let (title, body) = match room.moderator {
+        let (title, body) = match room.powers.moderate {
             true => ("Start the Stage", "Pick a topic to start the conversation."),
             false => ("Waiting for the Stage to start", "What will you be talking about today?"),
         };
@@ -228,7 +225,7 @@ impl Waffle {
             .child(div().pb_1().child(ui::ItemMedia::icon(Glyph::Stage, stage::wash(0.08), stage::strong()).size(px(EMPTY_ART))))
             .child(div().text_size(ui::TEXT_MD).font_weight(FontWeight::SEMIBOLD).text_color(stage::strong()).child(title))
             .child(div().text_size(ui::TEXT_DETAIL).text_color(stage::muted()).child(body))
-            .when(room.moderator, |d| {
+            .when(room.powers.moderate, |d| {
                 d.child(div().pt_2().child(ui::Button::new("stage-start").child("Start Stage").on_click(cx.listener(move |this, _, window, cx| this.open_stage_topic(guild_id.clone(), channel_id.clone(), window, cx)))))
             })
     }
@@ -257,26 +254,33 @@ impl Waffle {
             let leave = control("stage-leave-stage", Glyph::ArrowLineDown, "Leave the Stage", Control::Rest, true).on_click(cx.listener(move |this, _, _, cx| this.leave_the_stage(&guild_id, &channel_id, cx)));
             return vec![leave.into_any_element()];
         }
+        if room.me == OnStage::Invited {
+            let (guild, channel) = (guild_id.clone(), channel_id.clone());
+            let accept = wide_action("stage-accept", "Accept").on_click(cx.listener(move |this, _, _, cx| this.set_my_suppress(&guild, &channel, false, false, cx)));
+            let decline = control("stage-decline", Glyph::X, "Decline", Control::Rest, true).on_click(cx.listener(move |this, _, _, cx| this.set_my_suppress(&guild_id, &channel_id, true, false, cx)));
+            return vec![accept.into_any_element(), decline.into_any_element()];
+        }
         let suppressed = matches!(room.me, OnStage::Audience | OnStage::HandRaised);
-        let speak = (room.moderator && suppressed).then(|| {
+        let speak = (room.powers.seat && suppressed).then(|| {
             let (guild_id, channel_id) = (guild_id.clone(), channel_id.clone());
-            speak_on_stage().on_click(cx.listener(move |this, _, _, cx| this.set_my_suppress(&guild_id, &channel_id, false, false, cx))).into_any_element()
+            wide_action("stage-speak", "Speak on Stage").on_click(cx.listener(move |this, _, _, cx| this.set_my_suppress(&guild_id, &channel_id, false, false, cx))).into_any_element()
         });
         let raised = room.me == OnStage::HandRaised;
-        let tip = match (room.can_ask, raised) {
+        let can_ask = room.powers.ask;
+        let tip = match (can_ask, raised) {
             (false, _) => "Raise Hand Disabled",
             (true, true) => "Cancel Request",
             (true, false) => "Request to Speak",
         };
-        let hand = control("stage-hand", Glyph::Hand, tip, if raised { Control::Active } else { Control::Rest }, room.can_ask)
-            .when(room.can_ask, |b| b.on_click(cx.listener(move |this, _, _, cx| this.raise_hand(&guild_id, &channel_id, !raised, cx))));
+        let hand = control("stage-hand", Glyph::Hand, tip, if raised { Control::Active } else { Control::Rest }, can_ask)
+            .when(can_ask, |b| b.on_click(cx.listener(move |this, _, _, cx| this.raise_hand(&guild_id, &channel_id, !raised, cx))));
         speak.into_iter().chain([hand.into_any_element()]).collect()
     }
 
     // The red button leaves quietly; a moderator's chevron beside it ends the stage for everyone.
     fn disconnect_control(&self, room: &Room, cx: &mut Context<Self>) -> AnyElement {
         let (guild_id, channel_id) = (room.guild.id.clone(), room.channel.id.clone());
-        let can_end = room.moderator && room.topic.is_some();
+        let can_end = room.powers.end && room.topic.is_some();
         let leave = ui::Button::new("stage-disconnect").variant(ui::ButtonVariant::Destructive)
             .h(px(CONTROLS_HEIGHT))
             .px_3p5()
@@ -303,116 +307,12 @@ impl Waffle {
         ui::ButtonGroup::new().item(leave).item(more.px_2()).into_any_element()
     }
 
-    // Requests to Speak: whether @everyone may ask, then each raised hand in line, then anyone invited and
-    // not yet up.
-    fn requests_popover(&self, room: &Room, stage_height: f32, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let allowed = requests_allowed(room.guild, &room.channel.overwrites);
-        let (guild_id, channel_id) = (room.guild.id.clone(), room.channel.id.clone());
-        let allow = ui::Card::interactive("stage-allow-requests", cx)
-            .flat()
-            .on_stage()
-            .min_h(px(OPTION_ROW))
-            .px_2p5()
-            .py_2()
-            .squircle(RADIUS_SM)
-            .gap_3()
-            .justify_start()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().text_size(ui::TEXT_SM).font_weight(FontWeight::MEDIUM).text_color(stage::strong()).child("Allow requests from @everyone"))
-                    .child(div().text_size(ui::TEXT_XS).text_color(stage::muted()).child("Turn off to stop new hands going up.")),
-            )
-            .child(ui::Switch::new("stage-allow-switch").checked(allowed))
-            .on_click(cx.listener(move |this, _, _, cx| this.allow_requests(&guild_id, &channel_id, !allowed, cx)));
-        let asks: Vec<(&VoiceState, Option<usize>)> = room.audience.iter().filter(|(v, place)| place.is_some() || v.on_stage() == OnStage::Invited).copied().collect();
-        let list: AnyElement = match asks.is_empty() {
-            true => requests_empty().into_any_element(),
-            false => {
-                let rows: Vec<AnyElement> = asks.into_iter().map(|(state, place)| self.request_row(room, state, place, cx).into_any_element()).collect();
-                ui::ScrollArea::fading("stage-requests-list", ui::col().flex_1().gap_0p5().children(rows), stage::overlay()).flex_1().into_any_element()
-            }
-        };
-        let card = ui::PopoverContent::scoped(stage::overlay(), stage::wash(0.14), cx)
-            .id("stage-requests")
-            .occlude()
-            .absolute()
-            .top(px(FOCUS_HEAD + 4.))
-            .right_3()
-            .w(px(REQUESTS_WIDTH))
-            .max_h(px((stage_height - FOCUS_HEAD - FOOT_HEIGHT - 8.).max(160.)))
-            .gap_0p5()
-            .text_color(stage::text())
-            .child(
-                ui::row()
-                    .gap_2()
-                    .pt_2()
-                    .px_2p5()
-                    .pb_1()
-                    .text_size(ui::TEXT_SM)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(stage::strong())
-                    .child(div().flex_1().child("Requests to Speak"))
-                    .when(room.hands > 0, |d| d.child(ui::Badge::count(room.hands as u32))),
-            )
-            .child(allow)
-            .child(div().px_2p5().py_1().child(ui::Separator::new().color(stage::wash(0.08))))
-            .child(list);
-        // It hangs from the header's hand button, so it grows from its top right.
-        ui::rise(card.transform_origin(gpui_kit::point(relative(1.), relative(0.))), "stage-requests", Duration::ZERO).into_any_element()
-    }
-
-    fn request_row(&self, room: &Room, state: &VoiceState, place: Option<usize>, cx: &mut Context<Self>) -> Stateful<Div> {
-        let id = state.user_id.clone();
-        let (name, avatar) = match &state.user {
-            Some(user) => (user.name.clone(), user.avatar.clone()),
-            None => (self.user_name(&id, cx), self.user_avatar(&id, cx)),
-        };
-        let invited = place.is_none();
-        let detail = match invited {
-            true => "Invited, waiting for them to accept".to_owned(),
-            false => format!("Raised {}", raised_ago(state).to_lowercase()),
-        };
-        let (guild_id, channel_id) = (room.guild.id.clone(), room.channel.id.clone());
-        let (dismiss_guild, dismiss_channel, dismiss_user) = (guild_id.clone(), channel_id.clone(), id.clone());
-        let user = id.clone();
-        let invite = ui::Button::new(SharedString::from(format!("stage-invite-{id}")))
-            
-            .disabled(invited)
-            .child(if invited { "Invite Sent" } else { "Invite to Speak" })
-            .when(!invited, |b| b.on_click(cx.listener(move |this, _, _, cx| this.answer_request(&guild_id, &channel_id, &user, true, cx))));
-        ui::row()
-            .id(SharedString::from(format!("stage-request-{id}")))
-            .min_h_12()
-            .pl_2p5()
-            .pr_1p5()
-            .py_1()
-            .squircle(RADIUS_SM)
-            .gap_2p5()
-            .hover(|s| s.bg(stage::wash(0.05)))
-            .child(ui::row().items_stretch().w_4().flex_none().justify_center().text_size(ui::TEXT_DETAIL).font_weight(FontWeight::BOLD).text_color(palette::stage::accent()).font_features(tabular()).children(place.map(|n| n.to_string())))
-            .child(ui::Avatar::new(avatar, 32.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(ui::line(name).text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(stage::strong()))
-                    .child(ui::line(detail).text_size(ui::TEXT_XS).text_color(stage::muted()).font_features(tabular())),
-            )
-            .child(invite)
-            .child(
-                stage_icon_button(SharedString::from(format!("stage-dismiss-{id}")), Glyph::X, "Dismiss", false, cx)
-                    .on_click(cx.listener(move |this, _, _, cx| this.answer_request(&dismiss_guild, &dismiss_channel, &dismiss_user, false, cx))),
-            )
-    }
-
-    // A card over the stage rather than Discord's modal: only Not Now or Accept answers it.
+    // A card over the stage rather than Discord's modal. Not Now only puts it away: the foot bar keeps Accept and
+    // Decline.
     fn invite_card(&self, room: &Room, stage_width: f32, cx: &mut Context<Self>) -> AnyElement {
         let place = room.topic.map(str::to_owned).unwrap_or_else(|| room.channel.name.clone());
         let width = (stage_width - 24.).min(INVITE_WIDTH);
-        let (guild_id, channel_id) = (room.guild.id.clone(), room.channel.id.clone());
-        let (accept_guild, accept_channel) = (guild_id.clone(), channel_id.clone());
+        let (accept_guild, accept_channel) = (room.guild.id.clone(), room.channel.id.clone());
         let card = ui::PopoverContent::scoped(stage::overlay(), stage::wash(0.14), cx)
             .flex_row()
             .items_center()
@@ -440,19 +340,66 @@ impl Waffle {
                             .child(div().flex_none().child("Join the speakers in"))
                             .child(Icon::new(Glyph::Stage).size(ui::ICON_XS))
                             .child(ui::line(place)),
-                    ),
+                    )
+                    .children(self.hidden_listeners().map(|line| div().text_size(ui::TEXT_XS).text_color(stage::muted()).child(line))),
             )
-            .child(stage_button("stage-invite-later", "Not Now", cx).on_click(cx.listener(move |this, _, _, cx| this.set_my_suppress(&guild_id, &channel_id, true, false, cx))))
+            .child(stage_button("stage-invite-later", "Not Now", cx).on_click(cx.listener(|this, _, _, cx| {
+                this.stage_ui.invite_dismissed = true;
+                this.redraw(Column::Main, cx);
+            })))
             .child(ui::Button::new("stage-invite-accept").child("Accept").on_click(cx.listener(move |this, _, _, cx| this.set_my_suppress(&accept_guild, &accept_channel, false, false, cx))));
         ui::rise(card.transform_origin(gpui_kit::point(relative(0.5), relative(1.))), "stage-invite", Duration::ZERO).into_any_element()
     }
 }
 
-// A section's label over its people, sentence case, counts in tabular figures.
-fn section(glyph: Glyph, label: String) -> Div {
-    ui::col().gap_3p5().child(
-        ui::row().gap_1p5().text_size(ui::TEXT_XS).font_weight(FontWeight::SEMIBOLD).text_color(stage::muted()).font_features(tabular()).child(Icon::new(glyph).size(ui::ICON_SM)).child(label),
-    )
+// A section's label over its people, sentence case, counts in tabular figures; a click folds it.
+fn section_head(id: &'static str, glyph: Glyph, label: String, folded: bool, _cx: &App) -> Stateful<Div> {
+    ui::row()
+        .id(id)
+        .gap_1p5()
+        .cursor_pointer()
+        .text_size(ui::TEXT_XS)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(stage::muted())
+        .hover(|s| s.text_color(stage::strong()))
+        .font_features(tabular())
+        .child(Icon::new(glyph).size(ui::ICON_SM))
+        .child(ui::line(label))
+        .child(Icon::new(if folded { Glyph::ChevronRight } else { Glyph::ChevronDown }).size(ui::ICON_XS))
+}
+
+// Discord's words for the audience button; whoever answers requests hears how many wait.
+fn audience_tip(open: bool, hands: usize) -> String {
+    let what = if open { "Hide Audience" } else { "Show Audience" };
+    match hands {
+        0 => what.to_owned(),
+        1 => format!("{what}, 1 request to speak pending"),
+        n => format!("{what}, {n} requests to speak pending"),
+    }
+}
+
+// The first time on a stage: what being in the audience means.
+// lint-allow(custom-component): built on ui::PopoverContent, placed over the stage's foot as the invite card is
+fn welcome_card(stage_width: f32, cx: &mut Context<Waffle>) -> AnyElement {
+    let width = (stage_width - 24.).min(INVITE_WIDTH);
+    let line = |glyph: Glyph, text: &'static str| ui::row().items_start().gap_2().child(Icon::new(glyph).size(ui::ICON_MD).flex_none().text_color(palette::accent_mark())).child(div().flex_1().min_w_0().child(text));
+    let card = ui::PopoverContent::scoped(stage::overlay(), stage::wash(0.14), cx)
+        .id("stage-welcome")
+        .occlude()
+        .absolute()
+        .left(px((stage_width - width) / 2.))
+        .bottom(px(FOOT_HEIGHT + 8.))
+        .w(px(width))
+        .p_4()
+        .gap_3()
+        .text_size(ui::TEXT_SM)
+        .text_color(stage::text())
+        .child(div().text_size(ui::TEXT_MD).font_weight(FontWeight::SEMIBOLD).text_color(stage::strong()).child("Welcome to Stages!"))
+        .child(line(Glyph::MicOff, "Your mic will be muted unless you are invited to speak."))
+        .child(line(Glyph::CallEnd, "You can leave and rejoin anytime without making noise."))
+        .child(line(Glyph::Hand, "Request to speak to join the conversation!"))
+        .child(ui::row().justify_end().child(ui::Button::new("stage-welcome-done").child("Got it!").on_click(cx.listener(|this, _, _, cx| this.update_prefs(cx, |p| p.stage_welcomed = true)))));
+    ui::rise(card.transform_origin(gpui_kit::point(relative(0.5), relative(1.))), "stage-welcome", Duration::ZERO).into_any_element()
 }
 
 // The raised hand on a face, carrying its place in line.
@@ -477,7 +424,7 @@ fn say(room: &Room, place: Option<usize>, muted: bool) -> Div {
         (OnStage::Speaker, _) => ("You're a speaker".to_owned(), if muted { "You're muted. Unmute when it's your turn." } else { "Everyone on the Stage hears you." }),
         (OnStage::Invited, _) => ("Invited to speak".to_owned(), "Accept to join the speakers."),
         (OnStage::HandRaised, Some(n)) => (format!("Hand raised, {} in line", ordinal(n)), "Moderators can see your request. Press the hand again to lower it."),
-        _ if !room.can_ask => ("You're in the audience".to_owned(), "Moderators turned off requests to speak."),
+        _ if !room.powers.ask => ("You're in the audience".to_owned(), "Moderators turned off requests to speak."),
         _ => ("You're in the audience".to_owned(), "Your mic will be muted unless you are invited to speak."),
     };
     let asks = matches!(room.me, OnStage::Invited | OnStage::HandRaised);
@@ -490,8 +437,8 @@ fn say(room: &Room, place: Option<usize>, muted: bool) -> Div {
 }
 
 // .cbtn.wide: a control with its words, for the action that changes where you stand.
-fn speak_on_stage() -> ui::Pressable {
-    ui::pressable(div().id("stage-speak"), 0.92)
+fn wide_action(id: &'static str, label: &'static str) -> ui::Pressable {
+    ui::pressable(div().id(id), 0.92)
         .h(px(CONTROLS_HEIGHT - DOCK_PAD * 2.))
         .px_3p5()
         .flex_none()
@@ -505,25 +452,5 @@ fn speak_on_stage() -> ui::Pressable {
         .cursor_pointer()
         .hover(|s| s.bg(stage::wash(0.08)))
         .child(Icon::new(Glyph::MicFill).size(ui::ICON_XL))
-        .child("Speak on Stage")
-}
-
-fn requests_empty() -> Div {
-    ui::col()
-        .pt_5()
-        .px_3()
-        .pb_6()
-        .items_center()
-        .gap_0p5()
-        .text_size(ui::TEXT_DETAIL)
-        .text_color(stage::muted())
-        .child(div().text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(stage::strong()).child("No Requests"))
-        .child("Requests to speak will show up here.")
-}
-
-// How long ago a hand went up, in the feed's steps.
-fn raised_ago(state: &VoiceState) -> String {
-    let at = state.requested_at.as_deref().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok());
-    let ms = at.map_or(0, |t| (chrono::Utc::now() - t.with_timezone(&chrono::Utc)).num_milliseconds());
-    crate::panel::ago(ms)
+        .child(label)
 }

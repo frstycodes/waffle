@@ -2,9 +2,8 @@
 // actions the right-click menus run.
 use std::time::Duration;
 
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, Entity, FontWeight, HighlightStyle, KeyDownEvent, MouseButton, ScrollHandle, SharedString, StyledText, Window,
+    AnyElement, App, ClickEvent, ClipboardItem, Context, Entity, FontWeight, MouseButton, ScrollHandle, SharedString, Window,
     component::{
         ActiveTheme, 
         input::InputEvent,
@@ -13,29 +12,26 @@ use gpui_kit::{
 };
 
 use crate::{
-    Channel, ChannelKind, Waffle, part::Column, EmojiTarget, SearchState,
+    Waffle, part::Column, EmojiTarget, SearchState,
     discord::{Emoji, Message, User},
     icons::Glyph,
     illustration::Illustration,
-    layout::avatar_with_status,
     palette,
     ui::{self, RADIUS_MD, RADIUS_SM, RADIUS_XS, Squircle},
 };
 
 mod emoji;
 mod gifs;
+pub(crate) mod grid_nav;
 mod read;
-mod switcher;
 
 const PICKER_SIZE: (f32, f32) = (420., 440.);
 // The composer's pickers share one frame, tall enough for the tabs over the GIF picker's.
 const COMPOSER_PICKER_HEIGHT: f32 = PICKER_SIZE.1 + 100.;
-const SWITCHER_WIDTH: f32 = 560.;
-// Where the quick switcher hangs from the window's top, and how tall its results list grows before it scrolls.
-const SWITCHER_TOP: f32 = 120.;
-const SWITCHER_LIST_HEIGHT: f32 = 380.;
 // The Inbox caps its height and scrolls inside; the pins panel gives its cards the Inbox's width.
 const LIST_POPOVER_WIDTH: f32 = 420.;
+// Its five tabs, with a 99+ on the first, fill this.
+const INBOX_POPOVER_WIDTH: f32 = 480.;
 const INBOX_MAX_HEIGHT: f32 = 560.;
 // The pins panel opens at the Inbox's width.
 pub(crate) const PINS_PANEL_WIDTH: f32 = LIST_POPOVER_WIDTH;
@@ -61,6 +57,12 @@ impl Waffle {
         cx.write_to_clipboard(ClipboardItem::new_string(text.into()));
     }
 
+    /// Copies a link and says so.
+    pub(crate) fn copy_link(&mut self, link: impl Into<String>, cx: &mut Context<Self>) {
+        self.copy_text(link, cx);
+        self.show_toast("Link Copied!", cx);
+    }
+
     pub(crate) fn message_user(&mut self, user_id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.profile_card = None;
         if let Some(dm) = self.dms.iter().find(|d| d.recipient.as_ref().is_some_and(|r| r.id == user_id)).cloned() {
@@ -68,11 +70,20 @@ impl Waffle {
             return self.open_channel(dm, window, cx);
         }
         let Some(client) = self.client.clone() else { return };
+        let from = self.channel.as_ref().map(|c| c.id.clone());
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(dm) = client.open_dm(&user_id).await else { return };
+            let dm = client.open_dm(&user_id).await;
             this.update_in(cx, |this, window, cx| {
+                let dm = match dm {
+                    Ok(dm) => dm,
+                    Err(error) => return this.show_failure(error, cx),
+                };
                 if !this.dms.iter().any(|d| d.id == dm.id) {
-                    this.dms.insert(0, dm.clone());
+                    this.upsert_dm(dm.clone(), cx);
+                }
+                // Gone elsewhere while it was asked for: the DM waits in the list.
+                if this.channel.as_ref().map(|c| c.id.clone()) != from {
+                    return cx.notify(); // lint-allow(global-notify): the new DM shows in the nav column and the switcher
                 }
                 this.guild_id = None;
                 this.open_channel(dm, window, cx);
@@ -98,7 +109,8 @@ impl Waffle {
             if !text.is_empty() && !text.ends_with(' ') {
                 state.insert(" ", window, cx);
             }
-            crate::complete_mention(state, "", chip, window, cx);
+            let end = state.value().len();
+            crate::complete_mention(state, end..end, chip, window, cx);
             state.focus(window, cx);
         });
         self.has_draft = true;
@@ -111,66 +123,78 @@ impl Waffle {
         format!("https://discord.com/channels/{place}/{}/{}", message.channel_id, message.id)
     }
 
-    /// Closes whichever floating surface is open; true if one was.
+    /// Closes every floating surface, for a jump elsewhere; true if one was open.
     pub(crate) fn dismiss_overlay(&mut self, cx: &mut Context<Self>) -> bool {
-        // The note's picker sits over the forward dialog: closing it leaves the dialog and its picks.
-        if matches!(self.emoji_picker, Some(EmojiTarget::ForwardNote | EmojiTarget::VoiceStatus)) {
-            self.emoji_picker = None;
-            self.redraw_overlays(cx);
+        if self.hold_unsaved_profile(cx) {
             return true;
         }
-        // A profile's popover (role picker, note, reply) closes alone, back to its card.
-        if self.close_card_pop(cx) {
-            return true;
+        let mut open = false;
+        while self.close_top_overlay(cx) {
+            open = true;
         }
-        // The full-size avatar closes alone, back to the popout it opened from.
-        if let Some(card) = self.profile_card.as_mut().filter(|c| c.avatar_full) {
-            card.avatar_full = false;
-            self.redraw_overlays(cx);
-            return true;
-        }
-        let text_viewer = self.text_files.borrow_mut().viewer.take().is_some();
-        let open = text_viewer
-            | self.role_popout.close()
-            | self.dismiss_feed_popout(cx)
-            | self.dismiss_activity_about()
-            | self.close_profile_card()
-            | std::mem::take(&mut self.status_menu)
-            | self.status_editor.take().is_some()
-            | self.poll_creator.take().is_some()
-            | self.clip_dialog.take().is_some()
-            | self.whats_new.take().is_some()
-            | self.take_app_modal()
-            | self.close_events()
-            | self.forward_dialog.take().is_some()
-            | self.reminders.close_custom()
-            | self.voice_status_dialog.take().is_some()
-            | self.dismiss_announcement_dialog()
-            | self.report_dialog.take().is_some()
-            | self.group_dialog.take().is_some()
-            | self.reactions_dialog.take().is_some()
-            | self.emoji_picker.take().is_some()
-            | self.switcher.take().is_some()
-            | self.close_share_picker(cx)
-            | std::mem::take(&mut self.inbox_open)
-            | self.gif_picker.take().is_some()
-            | self.soundboard.close_picker()
-            | self.dismiss_join_overlay()
-            | self.dismiss_call_menus()
-            | self.close_menu();
-        if open {
-            cx.notify(); // lint-allow(global-notify): closes whichever of many surfaces was open, some drawn in the columns
+        if self.dialog.take().is_some() | self.clip_dialog.take().is_some() | self.menu.take().is_some() {
+            cx.notify(); // lint-allow(global-notify): the menu and its dialogs are drawn by the root, over the columns
+            open = true;
         }
         open
+    }
+
+    /// Closes the front floating surface and leaves what it opened from; true if one was open. In the reverse of
+    /// `render_overlays`, after the call's own menus, which are drawn over them.
+    pub(crate) fn close_top_overlay(&mut self, cx: &mut Context<Self>) -> bool {
+        let closed = self.dismiss_call_menus()
+            || self.dismiss_join_overlay()
+            || self.soundboard.close_picker()
+            || self.gif_picker.take().is_some()
+            || std::mem::take(&mut self.inbox_open)
+            || self.close_share_picker(cx)
+            || self.switcher.take().is_some()
+            || self.close_emoji_picker(cx)
+            || self.reactions_dialog.take().is_some()
+            || self.group_dialog.take().is_some()
+            || self.report_dialog.take().is_some()
+            || self.dismiss_announcement_dialog()
+            || self.whats_new.take().is_some()
+            || self.voice_status_dialog.take().is_some()
+            || self.reminders.close_custom()
+            || self.desk.later.close_picker()
+            || self.forward_dialog.take().is_some()
+            || self.close_events()
+            || self.take_app_modal()
+            || self.poll_creator.take().is_some()
+            || self.status_editor.take().is_some()
+            || std::mem::take(&mut self.status_menu)
+            || self.text_files.borrow_mut().viewer.take().is_some()
+            || self.close_game_dialog()
+            || self.tag_card.take().is_some()
+            || self.linked_role.take().is_some()
+            || self.close_top_of_profile(cx)
+            || self.dismiss_activity_about()
+            || self.dismiss_feed_popout(cx)
+            || self.role_popout.close()
+            || self.emoji_popout.take().is_some();
+        if closed {
+            cx.notify(); // lint-allow(global-notify): closes whichever of many surfaces was open, some drawn in the columns
+        }
+        closed
+    }
+
+    // A profile's popover (role picker, note, reply) closes back to its card, and so does the full-size avatar.
+    fn close_top_of_profile(&mut self, cx: &mut Context<Self>) -> bool {
+        self.close_card_pop(cx) || self.close_profile_message(cx) || self.profile_card.as_mut().is_some_and(|c| std::mem::take(&mut c.avatar_full)) || self.hold_unsaved_profile(cx) || self.close_profile_card()
     }
 
     pub(crate) fn render_overlays(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut out = Vec::new();
         // Under the profile, which its rows open.
         out.extend(self.role_popout_overlay(window, cx));
+        out.extend(self.emoji_popout_overlay(cx));
         out.extend(self.feed_popout_overlay(window, cx));
         out.extend(self.activity_about_overlay(window, cx));
         out.extend(self.profile_overlay(window, cx));
+        out.extend(self.tag_card_overlay(cx));
+        out.extend(self.linked_role_overlay(cx));
+        out.extend(self.game_overlay(window, cx));
         out.extend(self.text_viewer_overlay(window, cx));
         out.extend(self.status_menu_overlay(cx));
         out.extend(self.status_editor_overlay(window, cx));
@@ -179,6 +203,7 @@ impl Waffle {
         out.extend(self.events_overlay(window, cx));
         out.extend(self.forward_overlay(window, cx));
         out.extend(self.reminder_overlay(window, cx));
+        out.extend(self.schedule_overlay(window, cx));
         out.extend(self.voice_status_overlay(window, cx));
         out.extend(self.whats_new_overlay(window, cx));
         out.extend(self.announcement_overlay(window, cx));
@@ -216,7 +241,7 @@ impl Waffle {
                         .absolute()
                         .left(px(crate::layout::RAIL_WIDTH + 4.))
                         .bottom(px(f32::from(self.user_panel_clearance()) + 4.))
-                        .w(px(LIST_POPOVER_WIDTH))
+                        .w(px(INBOX_POPOVER_WIDTH))
                         .max_h(px(INBOX_MAX_HEIGHT.min(crate::ui::room_above(window, f32::from(self.user_panel_clearance()) + 4.))))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         // As the pins popover: the head lines up with the cards' content, the cards and the foot sit the
@@ -262,15 +287,25 @@ impl Waffle {
             move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| this.open_message(guild_id.clone(), &channel_id, message_id.clone(), window, cx)
         };
         let jump_open = open.clone();
-        let jump = ui::Button::new(SharedString::from(format!("inbox-jump-{}", m.id))).variant(ui::ButtonVariant::Secondary).child("Jump").on_click(cx.listener(move |this, _, window, cx| {
+        let bookmarks = self.inbox_tab == crate::inbox::InboxTab::Saved;
+        let jump = ui::Button::new(SharedString::from(format!("inbox-jump-{}", m.id))).variant(ui::ButtonVariant::Secondary).child("Jump").on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
             cx.stop_propagation();
+            let held = this.inbox_open && bookmarks && e.modifiers().shift;
             jump_open(this, window, cx);
+            this.inbox_open = held;
         }));
         let message_id = m.id.clone();
-        let read = ui::Button::new(SharedString::from(format!("inbox-read-{}", m.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::Checkmark).tooltip_text("Mark As Read").on_click(cx.listener(move |this, _, _, cx| {
+        let saved = (self.inbox_tab == crate::inbox::InboxTab::Saved).then(|| m.clone());
+        let read = match saved {
+            Some(saved) => ui::Button::new(SharedString::from(format!("inbox-unsave-{}", m.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Remove Bookmark").on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_saved(&saved, cx);
+            })),
+            None => ui::Button::new(SharedString::from(format!("inbox-read-{}", m.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::Checkmark).tooltip_text("Mark As Read").on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             this.mark_mention_read(message_id.clone(), cx);
-        }));
+        })),
+        };
         let actions = ui::row().flex_none().gap_1().child(jump).child(read);
         let actions = if revealed { actions } else { actions.opacity(0.).group_hover(group.clone(), |s| s.opacity(1.)) };
         ui::Card::interactive(group.clone(), cx)
@@ -302,7 +337,7 @@ impl Waffle {
     // the tabs change what's in it. It rises from the composer at its right edge.
     fn composer_picker_overlay(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let content = match self.composer_picker()? {
-            ComposerPicker::Gifs => self.gif_tab(self.gif_picker.as_ref()?, cx),
+            ComposerPicker::Gifs => self.gif_tab(self.gif_picker.as_ref()?, window, cx),
             ComposerPicker::Stickers => self.sticker_tab(window, cx),
             ComposerPicker::Emoji => self.emoji_content(window, cx),
         };
@@ -363,12 +398,20 @@ impl Waffle {
         }
     }
 
+    // Anyone in a DM may; in a server, whoever may pin.
+    fn can_unpin(&self) -> bool {
+        match (self.guild(), &self.channel) {
+            (Some(guild), Some(channel)) => guild.channel_permissions(self.my_id(), channel) & crate::discord::perm::PIN_MESSAGES != 0,
+            _ => true,
+        }
+    }
+
     // The pins panel's body: newest first, each the message as search draws it.
     pub(crate) fn pins_body(&self, cx: &mut Context<Self>) -> AnyElement {
         match &self.pins {
             None | Some(None) => mention_skeletons(cx),
             Some(Some(Err(error))) => div().p_1p5().child(ui::Alert::load_failed("Couldn't load pinned messages", error.clone(), cx).child(ui::Button::retry("pins-retry").on_click(cx.listener(|this, _, _, cx| this.open_pins(cx))))).into_any_element(),
-            Some(Some(Ok(list))) if list.is_empty() => crate::ui::Empty::new("pins-empty", Illustration::PinsEmpty, "This channel doesn't have any pinned messages… yet.", "Pin a message from its menu to keep it here.", cx).into_any_element(),
+            Some(Some(Ok(list))) if list.is_empty() => crate::ui::Empty::new("pins-empty", Illustration::PinsEmpty, if self.guild_id.is_some() { "This channel doesn't have any pinned messages… yet." } else { "This direct message doesn't have any pinned messages… yet." }, "Pin a message from its menu to keep it here.", cx).into_any_element(),
             // A list, as the feed: it lays out only the cards in view, so scrolling doesn't redraw every pin.
             Some(Some(Ok(list))) => {
                 // Pins change from the fetch, an unpin and the demo; the list follows here, where they're drawn.
@@ -376,8 +419,9 @@ impl Waffle {
                     self.pins_list.reset(list.len());
                 }
                 let ctx = self.row_context(list, None, false, self.side_widths.pins - PIN_CHROME, cx);
+                let can_unpin = self.can_unpin();
                 let pins: std::rc::Rc<[Message]> = list.iter().cloned().collect();
-                let rows = gpui_kit::list(self.pins_list.clone(), move |ix, _, cx| div().pt_1p5().child(pin_card(&pins[ix], &ctx, cx)).into_any_element()).size_full();
+                let rows = gpui_kit::list(self.pins_list.clone(), move |ix, _, cx| div().pt_1p5().child(pin_card(&pins[ix], can_unpin, &ctx, cx)).into_any_element()).size_full();
                 ui::ScrollArea::list(rows, &self.pins_list).size_full().into_any_element()
             }
         }
@@ -422,7 +466,7 @@ pub(crate) fn backdrop(id: &'static str, cx: &mut Context<Waffle>) -> gpui_kit::
     div().id(id).absolute().inset_0().occlude().on_mouse_down(
         MouseButton::Left,
         cx.listener(|this, _, _, cx| {
-            this.dismiss_overlay(cx);
+            this.close_top_overlay(cx);
         }),
     )
 }
@@ -451,21 +495,20 @@ const PIN_CHROME: f32 = 16. + 24.;
 
 // A pin card: Jump and Unpin hold a slot at the end of its head and show on hover, so the name never runs under
 // them. Unpin asks first unless Shift is held.
-fn pin_card(m: &Message, ctx: &std::rc::Rc<crate::chat::RowContext>, cx: &mut App) -> AnyElement {
+fn pin_card(m: &Message, can_unpin: bool, ctx: &std::rc::Rc<crate::chat::RowContext>, cx: &mut App) -> AnyElement {
     let group = SharedString::from(format!("pin-{}", m.id));
     let (this, id) = (ctx.this(), m.id.clone());
     let jump = ui::Button::new(SharedString::from(format!("pin-jump-{}", m.id))).variant(ui::ButtonVariant::Secondary).child("Jump").on_click(move |_, _, cx| {
         this.update(cx, |this, cx| {
-            this.pins = None;
             this.jump_to(id.clone(), cx);
         })
         .ok();
     });
     let (this, pinned) = (ctx.this(), m.clone());
-    let unpin = ui::Button::new(SharedString::from(format!("pin-unpin-{}", m.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Unpin").on_click(move |_, window, cx| {
+    let unpin = can_unpin.then(|| ui::Button::new(SharedString::from(format!("pin-unpin-{}", m.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Unpin").on_click(move |_, window, cx| {
         this.update(cx, |this, cx| this.run_message_action(crate::message_menu::MessageAction::Pin, &pinned, false, window, cx)).ok();
-    });
-    let actions = ui::row().flex_none().gap_1().opacity(0.).group_hover(group.clone(), |s| s.opacity(1.)).child(jump).child(unpin);
+    }));
+    let actions = ui::row().flex_none().gap_1().opacity(0.).group_hover(group.clone(), |s| s.opacity(1.)).child(jump).children(unpin);
     div().id(group.clone()).group(group).p_3().squircle(ui::RADIUS_LG).bg(palette::surface(palette::Level::Page, cx)).child(crate::chat::card_hit(m, ctx, actions, cx)).into_any_element()
 }
 

@@ -38,6 +38,7 @@ mod control;
 // Unused until the call sites migrate to the shadcn names (stage c of the shadcn rewrite).
 #[allow(dead_code)]
 pub mod theme;
+mod dark_scope;
 mod date;
 mod dialog;
 mod feedback;
@@ -46,6 +47,7 @@ mod group;
 mod table;
 mod overflow;
 mod badge;
+mod capacity;
 mod button_group;
 mod alert;
 mod avatar;
@@ -54,13 +56,19 @@ mod bar_card;
 mod sheet;
 mod sidebar_inset;
 mod date_picker;
+mod ago;
+mod char_count;
+mod drop_layer;
 mod dropdown_menu;
 mod edge_glow;
+mod countdown;
 mod elapsed;
 mod empty;
 mod feed_card;
 mod feed_popout;
 mod hover_card;
+mod confetti;
+mod image_cropper;
 mod input;
 mod input_group;
 mod input_otp;
@@ -79,6 +87,8 @@ mod textarea;
 mod kbd;
 mod progress;
 mod checkbox;
+mod color_picker;
+mod combobox;
 mod radio_group;
 mod separator;
 mod slider;
@@ -94,6 +104,9 @@ mod tokens;
 mod layout;
 mod face;
 pub mod feel;
+mod focus_layer;
+mod picked_edge;
+mod roving;
 mod status_mark;
 mod kit;
 mod notice;
@@ -107,18 +120,27 @@ pub use card::{Card};
 pub use bar_card::{CARD_BAR, bar_card};
 pub use sheet::{Sheet};
 pub use sidebar_inset::{SidebarInset};
+pub use dark_scope::{DarkScope, inside_dark};
 pub use date_picker::{DatePicker};
 pub use dialog::{Dialog, DialogContent, DialogFooter};
 pub use dropdown_menu::{DropdownMenu, DropdownMenuItem};
 pub use edge_glow::{EdgeLight, Glow};
+pub use countdown::Countdown;
 pub use elapsed::Elapsed;
 pub(crate) use elapsed::clock;
 pub use empty::{Empty};
 pub use feed_card::{FeedCard, FeedMeta};
 pub use feed_popout::{FEED_POPOUT_WIDTH, FEED_REACTION, FeedPopout};
 pub use field::{Field, FieldDescription, FieldError};
+pub use ago::{ago, ago_within_month};
+pub use char_count::CharCount;
+pub use focus_layer::note_focus;
+pub use picked_edge::picked_edge;
+pub use roving::Roving;
 pub use hover_card::{HoverCard};
 pub use input::{Input};
+pub use confetti::{Confetti};
+pub use image_cropper::{CropMask, CropperState, ImageCropper, is_animated};
 pub use input_group::{InputGroup};
 pub use input_otp::{InputOTP};
 pub use item::{Item, ItemMedia};
@@ -136,8 +158,11 @@ pub use table::{Table};
 pub use textarea::{Textarea};
 pub use button_group::{ButtonGroup};
 pub use badge::{Badge, BadgeVariant};
+pub use capacity::capacity;
 pub use kbd::{Kbd, KbdGroup};
 pub use checkbox::{Check, Checkbox};
+pub use color_picker::ColorPicker;
+pub use combobox::Combobox;
 pub use radio_group::{RadioGroupItem};
 pub use switch::{Switch, set_switch_icons};
 pub use separator::{Orientation, Separator, WaveFrom};
@@ -169,12 +194,12 @@ pub use roll::{hover_roll};
 pub use rolling_number::RollingNumber;
 pub use notice::{StripFill, number_mark, panel, thought_bubble};
 use notice::{strip, surface_in, toast_text};
-pub use kit::{Heading, RowHeight, dialog_header, edge_fade, media_label, section_label, toolbar};
+pub use kit::{Heading, RowHeight, dialog_header, edge_fade, media_chip, media_label, section_label, toolbar};
 use kit::{list_row};
 pub use face::{Badged, MarkFill, Shape, Spot, app_tile, avatar_badge, badged, dm_face, gap, initials_tile, name_hue, server_tile};
 use face::{avatar, monogram};
 pub use status_mark::{avatar_ring, status_mark};
-pub use layout::{FLOAT_EDGES, rich_line, room_above, col, line, row, sized, visible_rows};
+pub use layout::{FLOAT_EDGES, clamped, rich_line, room_above, col, line, row, sized, tabular, visible_rows};
 use layout::{floating, floating_at};
 
 /// Rounds an element with the design's soft squircle.
@@ -199,11 +224,17 @@ pub fn set_density(density: Density) {
 // rows step 4px either way (`NAME_LINE_HEIGHT` 20/24/28), which a 16px row padding scaled here matches.
 // Not verified: Discord's rail and member list gaps per density; these are scaled, not its numbers.
 pub fn density_pad(default: f32) -> f32 {
+    by_density(default * 0.75, default, default * 1.25)
+}
+
+/// The one of three sizes that Settings' UI density asks for.
+// Keywords: compact, cozy, density, message display, spacing
+pub fn by_density(compact: f32, default: f32, spacious: f32) -> f32 {
     const COMPACT: u8 = Density::Compact as u8;
     const SPACIOUS: u8 = Density::Spacious as u8;
     match DENSITY.load(Ordering::Relaxed) {
-        COMPACT => default * 0.75,
-        SPACIOUS => default * 1.25,
+        COMPACT => compact,
+        SPACIOUS => spacious,
         _ => default,
     }
 }
@@ -707,8 +738,7 @@ pub fn edge<E: Styled>(el: E, corners: Corners<Pixels>) -> E {
 }
 
 fn dark(cx: &App) -> bool {
-    use gpui_kit::component::ActiveTheme;
-    cx.theme().is_dark()
+    crate::palette::is_dark(cx)
 }
 
 // CSS `color-mix` in sRGB: `t` of `to` over `from`, for fills that follow a transition. Premultiplied, as CSS

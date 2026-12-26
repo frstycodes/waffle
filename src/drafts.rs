@@ -4,7 +4,7 @@ use std::{collections::HashMap, path::PathBuf};
 use gpui_kit::component::input::{InlineToken, InputContent};
 use serde::{Deserialize, Serialize};
 
-use crate::discord::Message;
+use crate::{attachments::PendingFile, discord::Message};
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(crate) struct Draft {
@@ -55,7 +55,8 @@ impl Draft {
         })
     }
 
-    fn is_empty(&self) -> bool {
+    // A reply with nothing typed is kept while Waffle runs, but isn't a draft on disk or in the channel list.
+    fn is_blank(&self) -> bool {
         self.text.trim().is_empty()
     }
 }
@@ -65,6 +66,12 @@ pub(crate) struct Drafts {
     by_channel: HashMap<String, Draft>,
     // None keeps the drafts in memory only (demo scenes).
     path: Option<PathBuf>,
+    // Files attached in channels not open now; memory only, as Discord's.
+    files: HashMap<String, Vec<PendingFile>>,
+    // The names of threads being written, by their stand-in's id; memory only.
+    names: HashMap<String, String>,
+    // The channel the main composer's files were attached in.
+    pub(crate) tray_of: Option<String>,
 }
 
 impl Drafts {
@@ -74,7 +81,7 @@ impl Drafts {
 
     fn at(path: Option<PathBuf>) -> Self {
         let by_channel = path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
-        Self { by_channel, path }
+        Self { by_channel, path, files: HashMap::new(), names: HashMap::new(), tray_of: None }
     }
 
     pub(crate) fn get(&self, channel_id: &str) -> Option<&Draft> {
@@ -82,12 +89,18 @@ impl Drafts {
     }
 
     pub(crate) fn has(&self, channel_id: &str) -> bool {
-        self.by_channel.contains_key(channel_id)
+        self.by_channel.get(channel_id).is_some_and(|d| !d.is_blank())
+    }
+
+    pub(crate) fn channels(&self) -> Vec<&str> {
+        let mut ids: Vec<&str> = self.by_channel.iter().filter(|(_, d)| !d.is_blank()).map(|(id, _)| id.as_str()).collect();
+        ids.sort_unstable();
+        ids
     }
 
     // An empty draft clears the channel's.
     pub(crate) fn set(&mut self, channel_id: &str, draft: Draft) {
-        if draft.is_empty() {
+        if draft.is_blank() && draft.reply.is_none() {
             return self.clear(channel_id);
         }
         self.by_channel.insert(channel_id.to_owned(), draft);
@@ -97,13 +110,51 @@ impl Drafts {
         self.by_channel.remove(channel_id);
     }
 
+    // Takes `reply` into the channel's draft when that draft already reads `content`; false when it doesn't.
+    pub(crate) fn keep_reply(&mut self, channel_id: &str, content: &InputContent, reply: Option<Message>) -> bool {
+        let Some(draft) = self.by_channel.get_mut(channel_id).filter(|d| d.content() == *content) else { return false };
+        draft.reply = reply;
+        true
+    }
+
+    pub(crate) fn holds_files(&self, channel_id: &str) -> bool {
+        self.files.contains_key(channel_id)
+    }
+
+    pub(crate) fn keep_files(&mut self, channel_id: &str, files: Vec<PendingFile>) {
+        match files.is_empty() {
+            true => self.files.remove(channel_id),
+            false => self.files.insert(channel_id.to_owned(), files),
+        };
+    }
+
+    pub(crate) fn take_files(&mut self, channel_id: &str) -> Vec<PendingFile> {
+        self.files.remove(channel_id).unwrap_or_default()
+    }
+
+    pub(crate) fn files_mut(&mut self, channel_id: &str) -> Option<&mut Vec<PendingFile>> {
+        self.files.get_mut(channel_id)
+    }
+
+    pub(crate) fn thread_name(&self, id: &str) -> Option<&str> {
+        self.names.get(id).map(String::as_str)
+    }
+
+    // An empty name forgets it.
+    pub(crate) fn name_thread(&mut self, id: &str, name: &str) {
+        match name.trim().is_empty() {
+            true => self.names.remove(id),
+            false => self.names.insert(id.to_owned(), name.to_owned()),
+        };
+    }
+
     pub(crate) fn save(&self) {
         let Some(path) = &self.path else { return };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        if let Ok(text) = serde_json::to_string(&self.by_channel) {
-            let _ = std::fs::write(path, text);
+        let written: HashMap<&String, &Draft> = self.by_channel.iter().filter(|(_, d)| !d.is_blank()).collect();
+        if let Ok(text) = serde_json::to_string(&written)
+            && let Err(error) = crate::store::write_atomic(path, text.as_bytes())
+        {
+            eprintln!("drafts: couldn't save: {error}");
         }
     }
 }
@@ -122,12 +173,15 @@ mod tests {
         let pick = CommandPick { option: "query".into(), label: "Midnight Arcade".into(), value: serde_json::json!("track:42") };
         drafts.set("3", Draft::new(&InputContent::new("/play query:Midnight Arcade"), None).with_command(Some("10".into()), vec![pick.clone()]));
         drafts.set("2", Draft::new(&InputContent::new("  "), None));
+        drafts.set("4", Draft::new(&InputContent::new(""), Some(Message { id: "9".into(), ..Default::default() })));
+        assert!(drafts.get("4").is_some_and(|d| d.reply.is_some()) && !drafts.has("4"), "a bare reply waits, unmarked");
         drafts.save();
 
         let mut reopened = Drafts::at(Some(path.clone()));
         assert_eq!(reopened.get("1").map(Draft::content), Some(typed), "text and chip come back");
         assert_eq!(reopened.get("1").and_then(|d| d.reply.as_ref()).map(|m| m.id.as_str()), Some("7"), "so does the reply target");
         assert!(!reopened.has("2"), "a blank box is no draft");
+        assert!(reopened.get("4").is_none(), "a bare reply isn't kept on disk");
         let command = reopened.get("3").unwrap();
         assert_eq!((command.command.as_deref(), command.picks.as_slice()), (Some("10"), [pick].as_slice()), "the picked command and choice come back");
 

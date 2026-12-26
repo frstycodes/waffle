@@ -1,12 +1,15 @@
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::{Duration, Instant},
 };
 
 use rodio::Source;
+
+mod speaker;
+pub use speaker::set_output;
 
 // Waffle's sound cues (assets/sounds, made by tools/sound_cues.py), played where Discord plays its own.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
@@ -34,6 +37,15 @@ pub enum Cue {
     ActivityUserJoin,
     ActivityUserLeft,
     DragTick,
+    StageInvite,
+    StageWaiting,
+    CameraOn,
+    CameraOff,
+    MessageHere,
+    ArrowLeft,
+    ArrowDown,
+    ArrowUp,
+    ArrowRight,
 }
 
 // Waffle winter (assets/sounds/christmas, made by tools/winter_cues.py), played in place of the plain cues it covers
@@ -77,7 +89,7 @@ impl Cue {
             Cue::ActivityEnd => include_bytes!("../assets/sounds/christmas/activity_end.mp3"),
             Cue::ActivityUserJoin => include_bytes!("../assets/sounds/christmas/activity_user_join.mp3"),
             Cue::ActivityUserLeft => include_bytes!("../assets/sounds/christmas/activity_user_left.mp3"),
-            Cue::PttStart | Cue::PttStop | Cue::DragTick => return None,
+            Cue::PttStart | Cue::PttStop | Cue::DragTick | Cue::StageInvite | Cue::StageWaiting | Cue::CameraOn | Cue::CameraOff | Cue::MessageHere | Cue::ArrowLeft | Cue::ArrowDown | Cue::ArrowUp | Cue::ArrowRight => return None,
         })
     }
 
@@ -106,6 +118,15 @@ impl Cue {
             Cue::ActivityUserJoin => include_bytes!("../assets/sounds/activity_user_join.mp3"),
             Cue::ActivityUserLeft => include_bytes!("../assets/sounds/activity_user_left.mp3"),
             Cue::DragTick => include_bytes!("../assets/sounds/drag_tick.mp3"),
+            Cue::StageInvite => include_bytes!("../assets/sounds/stage_invite.mp3"),
+            Cue::StageWaiting => include_bytes!("../assets/sounds/stage_waiting.mp3"),
+            Cue::CameraOn => include_bytes!("../assets/sounds/camera_on.mp3"),
+            Cue::CameraOff => include_bytes!("../assets/sounds/camera_off.mp3"),
+            Cue::MessageHere => include_bytes!("../assets/sounds/message_here.mp3"),
+            Cue::ArrowLeft => include_bytes!("../assets/sounds/arrow_left.mp3"),
+            Cue::ArrowDown => include_bytes!("../assets/sounds/arrow_down.mp3"),
+            Cue::ArrowUp => include_bytes!("../assets/sounds/arrow_up.mp3"),
+            Cue::ArrowRight => include_bytes!("../assets/sounds/arrow_right.mp3"),
         }
     }
 }
@@ -119,8 +140,24 @@ pub fn silence(cues: &[Cue]) {
     }
 }
 
+// "Disable All Notification Sounds", and Streamer Mode's own: every cue, whatever its switch says.
+static MUTED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_muted(muted: bool) {
+    if !MUTED.swap(muted, Ordering::Relaxed) && muted {
+        stop_ring();
+    }
+}
+
+// How loud the cues are, 0..=1 as f32 bits; soundboard sounds have their own.
+static VOLUME: AtomicU32 = AtomicU32::new(0x3f80_0000);
+
+pub fn set_volume(volume: f32) {
+    VOLUME.store(volume.clamp(0., 1.).to_bits(), Ordering::Relaxed);
+}
+
 fn silenced(cue: Cue) -> bool {
-    SILENCED.lock().is_ok_and(|s| s.contains(&cue))
+    MUTED.load(Ordering::Relaxed) || SILENCED.lock().is_ok_and(|s| s.contains(&cue))
 }
 
 pub fn play(cue: Cue) {
@@ -177,6 +214,25 @@ pub fn ring(cue: Cue) {
 pub fn stop_ring() {
     if let Some(stop) = RINGING.lock().ok().and_then(|mut ringing| ringing.take()) {
         stop.store(true, Ordering::Relaxed);
+    }
+}
+
+// The loop a stage plays while it waits to start: its own slot, so a ringtone beside it keeps its loop.
+pub fn set_music(on: bool) {
+    static PLAYING: std::sync::Mutex<Option<Arc<AtomicBool>>> = std::sync::Mutex::new(None);
+    let Ok(mut playing) = PLAYING.lock() else { return };
+    match (on, playing.is_some()) {
+        (true, false) => {
+            let stop = Arc::new(AtomicBool::new(false));
+            *playing = Some(stop.clone());
+            send(Cue::StageWaiting, Some(stop));
+        }
+        (false, true) => {
+            if let Some(stop) = playing.take() {
+                stop.store(true, Ordering::Relaxed);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -308,19 +364,23 @@ fn request(request: Request) {
     let player = PLAYER.get_or_init(|| {
         let (send, receive) = std::sync::mpsc::channel::<Request>();
         std::thread::spawn(move || {
-            let Ok(mut sink) = rodio::DeviceSinkBuilder::open_default_sink() else { return };
-            sink.log_on_drop(false);
+            let mut speaker = speaker::Speaker::new(speaker::open);
             let mut clips: std::collections::HashMap<String, Arc<AtomicBool>> = std::collections::HashMap::new();
             for request in receive {
+                let playing = matches!(request, Request::Cue(..) | Request::Clip { .. } | Request::Score { .. });
+                let sink = playing.then(|| speaker.sink(speaker::chosen())).flatten();
                 match request {
                     Request::Cue(cue, looping, speed) => {
+                        let Some(sink) = sink else { continue };
                         let Ok(sound) = rodio::Decoder::try_from(std::io::Cursor::new(cue.bytes())) else { continue };
+                        let sound = sound.amplify(f32::from_bits(VOLUME.load(Ordering::Relaxed)));
                         match looping {
                             None => sink.mixer().add(sound.speed(speed)),
                             Some(stop) => sink.mixer().add(sound.buffered().repeat_infinite().stoppable().periodic_access(Duration::from_millis(50), stopper(stop))),
                         }
                     }
                     Request::Clip { key, bytes, volume } => {
+                        let Some(sink) = sink else { continue };
                         let bytes_len = bytes.len();
                         let Some(sound) = clip_source(bytes) else {
                             eprintln!("soundboard: can't decode a {}-byte clip", bytes_len);
@@ -333,6 +393,7 @@ fn request(request: Request) {
                         sink.mixer().add(sound.amplify(volume).stoppable().periodic_access(Duration::from_millis(20), stopper(stop)));
                     }
                     Request::Score { bytes, from, score } => {
+                        let Some(sink) = sink else { continue };
                         let Some(sound) = clip_source(bytes::Bytes::from_static(bytes)) else { continue };
                         let mut level = f32::from(!score.muted.load(Ordering::Relaxed));
                         sink.mixer().add(sound.skip_duration(from).amplify(level).stoppable().periodic_access(SCORE_STEP, move |s| {

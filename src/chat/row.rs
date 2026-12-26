@@ -2,11 +2,11 @@ use crate::ui::Icon;
 use super::*;
 
 // The fold line's left inset: the row's own side padding plus the content column's.
-const FOLD_INSET: f32 = GUTTER + CONTENT_INSET;
+pub(crate) const FOLD_INSET: f32 = GUTTER + CONTENT_INSET;
 
 // An avatar column and a content column; a continuation shows its time in the gutter on hover, and the
 // toolbar floats at the row's top right. Compact display puts each message on one line after its time.
-pub(super) fn message_row(message: &Message, starts_group: bool, ctx: &Rc<RowContext>, cx: &mut App) -> AnyElement {
+pub(super) fn message_row(message: &Message, only_yours: &[Message], starts_group: bool, ctx: &Rc<RowContext>, cx: &mut App) -> AnyElement {
     // A Components V2 message lays out its own media and files.
     let v2 = message.flags & crate::app_commands::COMPONENTS_V2 != 0;
     let ephemeral = components::is_ephemeral(message);
@@ -14,10 +14,12 @@ pub(super) fn message_row(message: &Message, starts_group: bool, ctx: &Rc<RowCon
     let group = SharedString::from(format!("msg-{}", message.id));
     let mine = ctx.me.as_ref().is_some_and(|me| me.id == message.author.id);
     let mention = ctx.mentions_me.contains(&message.id);
-    // Held at the hover fill while it's being edited, or flashed after a jump to it.
-    let held = ctx.flash.as_ref() == Some(&message.id) || ctx.editing.as_ref() == Some(&message.id);
+    let edit = ctx.editing.as_ref().filter(|e| e.id == message.id);
+    let replying = ctx.replying.as_ref() == Some(&message.id);
+    // Held at the hover fill while it's being edited or replied to, or flashed after a jump to it.
+    let held = ctx.flash.as_ref() == Some(&message.id) || edit.is_some() || replying;
     // From state, not `group_hover`, which gpui resolves only while painting (see `track_row_hover`).
-    let hovered = ctx.hovered.as_deref() == Some(message.id.as_str());
+    let hovered = ctx.hovered.as_deref() == Some(message.id.as_str()) || ctx.held_bar.as_ref() == Some(&message.id);
     let focused = ctx.focused.as_deref() == Some(message.id.as_str());
     let hover = palette::hover(cx);
     // Keyboard focus: the selected fill, a step past hover, kept under the pointer.
@@ -26,14 +28,22 @@ pub(super) fn message_row(message: &Message, starts_group: bool, ctx: &Rc<RowCon
     let soft = palette::accent_soft(cx);
     let soft = Hsla { a: soft.a * 0.6, ..soft };
     let mention_hover = Hsla { a: soft.a + 0.04, ..soft };
+    let official = ctx.official.filter(|_| message.flags & crate::discord::message_flag::IS_GUILD_OFFICIAL != 0);
     let ink = match message.state {
-        SendState::Sent => palette::text(cx),
+        SendState::Sent => official.and_then(|o| o.ink).unwrap_or(palette::text(cx)),
         SendState::Sending => palette::faint(cx),
         SendState::Failed => palette::muted(cx),
     };
+    ask_game(message, ctx, cx);
+    if let Some(thread) = &message.thread {
+        thread_line::ask(thread, ctx, cx);
+    }
     let pending = message.state != SendState::Sent;
     let landed = ctx.flash.as_ref() == Some(&message.id);
-    let text = content(message, ctx, cx);
+    let text = match edit {
+        Some(edit) => Some(super::edit_box::edit_box(edit, ctx.message_limit, &ctx.this, cx)),
+        None => content(message, ctx, cx),
+    };
     let lead = match ctx.compact {
         true => compact_line(message, starts_group, text, ctx, cx),
         false => text,
@@ -43,27 +53,31 @@ pub(super) fn message_row(message: &Message, starts_group: bool, ctx: &Rc<RowCon
         .flex_1()
         .text_size(px(ctx.font_size))
         .text_color(ink)
-        .children(message.reply.as_ref().filter(|_| ctx.compact).map(|reply| reply_preview(reply, message.reply_to.clone(), ctx, cx)))
-        .when(ctx.compact && message.reply_deleted, |b| b.child(deleted_reply_preview(ctx, cx)))
+        .children(message.reply.as_ref().filter(|_| ctx.compact).map(|reply| reply_preview(reply, message, ctx, cx)))
+        .when(ctx.compact && message.lost_reply(), |b| b.child(lost_reply_preview(message, ctx, cx)))
         .children(lead)
         .children(components::interaction_status(message, ctx, cx))
         .children(crate::announcements::publish_bump(message, mine, &ctx.announce, ctx.this.clone(), cx))
         .children(message.forward.as_ref().map(|original| forward_quote(original, ctx, cx)))
         .children(media.map(|m| div().when(pending, |d| d.opacity(0.6)).child(m)))
-        .children(message.stickers.iter().map(|s| div().when(pending, |d| d.opacity(0.6)).child(crate::stickers::in_chat(s, ctx.media.stickers.plays(ctx.hovers(message)), cx))))
+        .children(message.stickers.iter().map(|s| div().when(pending, |d| d.opacity(0.6)).child(pointable_sticker(s, &message.id, ctx.media.stickers.plays(ctx.hovers(message)), ctx, cx))))
         .children(message.poll.as_ref().map(|p| poll_card(message, p, ctx, cx)))
         .children(message.activity.as_ref().map(|a| crate::activities::activity_message_card(message, a, &ctx.activity_cards, ctx.this.clone(), cx)))
-        .children(shown_embeds(message, ctx).iter().enumerate().filter(|(_, e)| !e.url.as_deref().is_some_and(crate::p2p::app::is_share_url)).map(|(i, e)| embed_card(e, Some(message), message.reply_to.as_deref(), format!("embed-{}-{i}", message.id), ctx, cx)))
+        .children(message.game_invite.as_ref().map(|i| crate::game_invites::game_invite_card(message, i, mine, &ctx.activity_cards, ctx.this.clone(), cx)))
+        .children(shown_embeds(message, ctx).iter().enumerate().filter(|(_, e)| !e.url.as_deref().is_some_and(crate::p2p::app::is_share_url)).map(|(i, e)| spoiler_links::embed(message, e, Some(message), message.reply_to.as_deref(), format!("embed-{}-{i}", message.id), ctx, cx)))
         .children(link_cards(message, ctx, cx))
         .when(!v2, |b| b.children(files(message, ctx, cx)))
         .children(crate::p2p::app::cards(message, ctx.this.clone(), cx).into_iter().map(|card| div().pt(px(ACCESSORY_GAP)).child(card)))
         .children(upload_cards(message, ctx, cx))
         .children(components::message_components(message, ctx, cx))
+        // Without text to follow, the edit is noted under what was attached.
+        .when(message.edited && message.content.is_empty() && !v2, |b| b.child(edited_mark(message, cx)))
         .children(reactions(message, ctx, cx).filter(|_| ctx.reactions))
+        .children(ctx.post_bar.as_ref().and_then(|bar| bar.under(message, &ctx.this)))
         .children(message.thread.as_ref().map(|t| thread_card(t, ctx, cx)))
         // A command's stand-in says why in its status line.
         .when(message.state == SendState::Failed && !components::is_failed_stand_in(message), |b| b.child(send_failure(message, ctx, cx)))
-        .when(ephemeral, |b| b.child(components::only_you(message, ctx, cx)))
+        .children(components::only_you(only_yours, ctx, cx))
         // Where a jump landed: a squiggle under the message, gone with the flash.
         .when(landed, |b| b.child(div().absolute().left_0().right_0().bottom_neg_1p5().h_2().child(ui::squiggle(SharedString::from(format!("squiggle-{}", message.id)), message.id.parse().unwrap_or(0), palette::accent_ink(cx), JUMP_FLASH))));
     let row = ui::col()
@@ -78,13 +92,16 @@ pub(super) fn message_row(message: &Message, starts_group: bool, ctx: &Rc<RowCon
         .line_height(gpui_kit::relative(1.45))
         // Ephemeral: Discord's tint with a 2px bar, in Waffle's info ink so it never reads as a mention.
         .when(ephemeral && !mention, |r| r.rounded_none().bg(components::ephemeral_tint(cx)).child(div().absolute().left_0().top_0().bottom_0().w_0p5().bg(palette::info_ink(cx))))
+        .when_some(official.and_then(|o| o.fill).filter(|_| !mention && !ephemeral), |r, fill| r.bg(fill))
         // Mentioning you: the tint and a 2px accent bar down the left edge, square like Discord's.
         // `hovered` too: the toolbar occludes the row, so the row's own `.hover` drops while the pointer is on it.
         .when(mention, |r| r.rounded_none().bg(rest.unwrap_or(if hovered { mention_hover } else { soft })).hover(move |s| s.bg(rest.unwrap_or(mention_hover))).child(div().absolute().left_0().top_0().bottom_0().w_0p5().bg(palette::accent_mark())))
+        .when(replying && !mention, |r| r.child(div().absolute().left_0().top_0().bottom_0().w_0p5().bg(palette::line_strong(cx))))
         .when(!mention, |r| r.when(held || focused || hovered, |r| r.bg(rest.unwrap_or(hover))).hover(move |s| s.bg(rest.unwrap_or(hover))))
         .on_hover(track_message_hover(message, ctx));
     // Last, so it paints over the message's own content where it overlaps it.
-    let toolbar = hovered.then(|| actions(message, mine, ctx, cx));
+    // A message only you see is Waffle's to dismiss, not Discord's to act on.
+    let toolbar = (hovered && !ephemeral && edit.is_none()).then(|| actions(message, mine, ctx, cx));
     if ctx.compact {
         let line = ui::row().items_stretch().gap_2().child(compact_time(message, ctx, cx)).child(body);
         // lint-allow(raw-margin): the gap between groups is the reader's setting, and rows are list items with no parent gap to carry it
@@ -102,7 +119,7 @@ pub(super) fn message_row(message: &Message, starts_group: bool, ctx: &Rc<RowCon
             .map(|g| match message.state {
                 // lint-allow(raw-margin): optical, drops the clock to the text's baseline
                 SendState::Sending => g.child(Icon::new(Glyph::Clock).size(ui::ICON_SM).mt_1()),
-                _ => g.when(hovered, |g| g.child(gutter_clock(&message.timestamp))),
+                _ => g.when(hovered, |g| g.child(times::dated(div().id(SharedString::from(format!("stamp-{}", message.id))), &message.timestamp).child(gutter_clock(&message.timestamp)))),
             });
         return inset(with_message_menu(row.child(ui::row().items_stretch().gap(px(GUTTER)).child(gutter).child(body)).children(toolbar), message, ctx), mention);
     }
@@ -110,8 +127,8 @@ pub(super) fn message_row(message: &Message, starts_group: bool, ctx: &Rc<RowCon
         // lint-allow(raw-margin): the gap between groups is the reader's setting, and rows are list items with no parent gap to carry it
         .mt(px(group_gap(ctx)))
         .children(ctx.skim_reasons.get(&message.id).map(|r| crate::chat::skim::reason_line(*r, message, ctx, cx)))
-        .children(message.reply.as_ref().map(|reply| reply_preview(reply, message.reply_to.clone(), ctx, cx)))
-        .when(message.reply_deleted, |r| r.child(deleted_reply_preview(ctx, cx)))
+        .children(message.reply.as_ref().map(|reply| reply_preview(reply, message, ctx, cx)))
+        .when(message.lost_reply(), |r| r.child(lost_reply_preview(message, ctx, cx)))
         .children(components::used_command(message, ctx, cx))
         .child(
             ui::row().items_stretch()
@@ -128,12 +145,33 @@ pub(super) fn message_row(message: &Message, starts_group: bool, ctx: &Rc<RowCon
     inset(with_message_menu(row, message, ctx), mention)
 }
 
+// A system notice as a row of the feed: the message row's hover fill, toolbar, menu, reactions and keyboard focus
+// around the notice's own drawing.
+pub(crate) fn notice_frame(message: &Message, notice: AnyElement, ctx: &Rc<RowContext>, cx: &App) -> AnyElement {
+    let is = |id: &Option<String>| id.as_deref() == Some(message.id.as_str());
+    let (hovered, focused) = (is(&ctx.hovered) || is(&ctx.held_bar), is(&ctx.focused));
+    let mine = ctx.me.as_ref().is_some_and(|me| me.id == message.author.id);
+    let fill = if focused { palette::selected(cx) } else { palette::hover(cx) };
+    let row = ui::col()
+        .id(SharedString::from(format!("notice-{}", message.id)))
+        .relative()
+        .w_full()
+        .squircle(RADIUS_SM)
+        .when(hovered || focused || is(&ctx.flash) || is(&ctx.replying), |r| r.bg(fill))
+        .hover(move |s| s.bg(fill))
+        .on_hover(track_message_hover(message, ctx))
+        .child(notice)
+        .children(reactions(message, ctx, cx).filter(|_| ctx.reactions).map(|r| div().pl(px(FOLD_INSET)).child(r)))
+        .children(hovered.then(|| actions(message, mine, ctx, cx)));
+    inset(with_message_menu(row, message, ctx), false)
+}
+
 // A message in a run from someone blocked or ignored: the run's first draws the fold, the rest nothing until
 // Show opens it; shown, each is its usual row, faded.
 pub(super) fn feed_row(messages: &[Message], ix: usize, starts_group: bool, ctx: &Rc<RowContext>, cx: &mut App) -> AnyElement {
     match crate::system_message::is_notice(&messages[ix]) {
         true => crate::system_message::row(messages, ix, ctx, cx),
-        false => message_row(&messages[ix], starts_group, ctx, cx),
+        false => message_row(&messages[ix], components::only_you_run(messages, ix), starts_group, ctx, cx),
     }
 }
 
@@ -160,6 +198,7 @@ pub(super) fn fold_line(fold: &[Message], run: &Run, ctx: &Rc<RowContext>, cx: &
             };
             (Icon::new(glyph).size(ui::ICON_MD).into_any_element(), label)
         }
+        Fold::Unlinked => (Icon::new(Glyph::Game).size(ui::ICON_MD).flex_none().into_any_element(), unlinked::unlinked_label(fold, ctx)),
         Fold::Skimmed => {
             let people = crate::chat::skim::chatter_people(fold);
             let faces = people.iter().take(3).map(|u| u.avatar.clone());
@@ -219,7 +258,7 @@ pub(crate) fn card_hit(message: &Message, ctx: &Rc<RowContext>, actions: impl In
     let who = ui::col()
         .flex_1()
         .child(author(message, ctx, cx))
-        .child(div().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(format_stamp(&message.timestamp)));
+        .child(stamp(&message.id, &message.timestamp, cx));
     let head = ui::row().gap_2p5().child(ui::Avatar::new(message.author.avatar.clone(), ui::AVATAR_LG).flex_none()).child(who).child(actions);
     ui::col()
         .gap_2()
@@ -237,7 +276,9 @@ fn hit_parts(message: &Message, ctx: &Rc<RowContext>, cx: &mut App) -> Vec<AnyEl
     parts.extend(crate::p2p::app::summary(message).map(|summary| ui::row().flex_none().gap_1().child(Icon::new(Glyph::P2p).size(ui::ICON_MD)).child(ui::line(summary)).into_any_element()));
     parts.extend(message.forward.as_ref().map(|original| forward_quote(original, ctx, cx).into_any_element()));
     parts.extend(hit_media(message, ctx, cx).map(|m| div().flex_none().child(m).into_any_element()));
-    parts.extend(message.embeds.iter().enumerate().map(|(i, e)| embed_card(e, None, message.reply_to.as_deref(), format!("hit-embed-{}-{i}", message.id), ctx, cx).into_any_element()));
+    parts.extend(message.stickers.iter().map(|s| div().flex_none().child(pointable_sticker(s, &message.id, false, ctx, cx)).into_any_element()));
+    parts.extend(message.poll.as_ref().map(|p| poll_card(message, p, ctx, cx)));
+    parts.extend(shown_embeds(message, ctx).iter().enumerate().map(|(i, e)| spoiler_links::embed(message, e, None, message.reply_to.as_deref(), format!("hit-embed-{}-{i}", message.id), ctx, cx).into_any_element()));
     parts.extend(files(message, ctx, cx).into_iter().map(IntoElement::into_any_element));
     parts
 }
@@ -280,45 +321,6 @@ pub(crate) fn inset(row: AnyElement, flush: bool) -> AnyElement {
     div().w_full().when(!flush, |d| d.px_2()).child(row).into_any_element()
 }
 
-// The author, the time, and a pin when pinned.
-pub(crate) fn message_head(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> impl IntoElement + use<> {
-    // GAP: gpui text reports no baseline to taffy, so `items_baseline` would line up box bottoms and
-    // lift the name. One line box, centred, with the smaller time nudged 1px, shares a baseline.
-    ui::row()
-        .gap_2()
-        .line_height(px(ctx.name_line()))
-        .child(author(message, ctx, cx))
-        .when(message.silent(), |h| h.child(silent_mark(&message.id, cx)))
-        .child(div().flex_none().relative().top_px().whitespace_nowrap().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(format_stamp(&message.timestamp)))
-        .when(message.pinned, |h| h.child(div().flex_none().self_center().text_color(palette::muted(cx)).child(Icon::new(Glyph::Pin).size(ui::ICON_SM))))
-}
-
-// A crosspost's author is its source server, whose card opens instead of the webhook's profile.
-pub(super) fn author_trigger(id: String, message: &Message, ctx: &Rc<RowContext>) -> Stateful<Div> {
-    crate::announcements::source_trigger(id.clone(), message, ctx.this.clone()).unwrap_or_else(|| profile_trigger(id, &message.author, ctx))
-}
-
-// The name in its display-name style (unless those are off) and its role colour or dot, per Role colors,
-// then the server tag and APP for a bot.
-pub(super) fn author(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> Div {
-    let (ink, dot) = ctx.role_marks(&message.author.id);
-    let name = ctx.name_of(&message.author);
-    let style = message.author.name_style.as_ref().filter(|_| ctx.name_styles);
-    let runs = ctx.style_ground.zip(style).map(|(ground, style)| name_runs(&name, style, ground)).unwrap_or_default();
-    ui::row()
-        .gap_2()
-        .child(
-            crate::name_fonts::styled(author_trigger(format!("name-{}", message.id), message, ctx).min_w_0().truncate().text_size(px(ctx.font_size)).font_weight(FontWeight::MEDIUM), style)
-                .text_color(ink.unwrap_or(palette::strong(cx)))
-                .hover(|s| s.underline())
-                .child(StyledText::new(name).with_highlights(runs)),
-        )
-        .children(dot.map(role_dot))
-        .children(message.author.tag.as_ref().map(guild_tag))
-        .when(crate::announcements::is_crosspost(message), |h| h.child(crate::announcements::server_tag(message, cx)))
-        .when(message.author.bot && !crate::announcements::is_crosspost(message), |h| h.child(ui::Badge::new("APP").variant(ui::BadgeVariant::Accent).icon(Glyph::Checkmark)))
-}
-
 // Not verified: Discord's compact time column and avatar; 52px and 18px in design/explore-settings.html,
 // the column widened to fit "12:59 PM".
 pub(super) const COMPACT_TIME: f32 = 56.;
@@ -335,7 +337,7 @@ pub(super) fn compact_time(message: &Message, ctx: &RowContext, cx: &App) -> Div
         .text_color(palette::faint(cx))
         .map(|t| match message.state {
             SendState::Sending => t.child(Icon::new(Glyph::Clock).size(ui::ICON_SM)),
-            _ => t.child(clock(&message.timestamp)),
+            _ => t.child(times::dated(div().id(SharedString::from(format!("stamp-{}", message.id))), &message.timestamp).child(clock(&message.timestamp))),
         })
 }
 
@@ -353,39 +355,10 @@ pub(super) fn compact_line(message: &Message, starts_group: bool, text: Option<A
             .gap_1p5()
             .children(avatar)
             .child(author(message, ctx, cx).flex_none().max_w(gpui_kit::relative(0.4)).h(px(line)))
+            .children(game_mark(message, ctx, cx).map(|mark| mark.h(px(line)).flex().items_center()))
             .children(text.map(|text| div().flex_1().min_w_0().child(text)))
             .into_any_element(),
     )
-}
-
-// @silent's sleeping bell beside the name.
-pub(super) fn silent_mark(id: &str, cx: &App) -> impl IntoElement + use<> {
-    div()
-        .id(SharedString::from(format!("silent-{id}")))
-        .flex_none()
-        .self_center()
-        .text_color(palette::faint(cx))
-        .tooltip(ui::Tooltip::text("This is a @silent message."))
-        .child(Icon::new(Glyph::BellZ).size(ui::ICON_MD))
-}
-
-// Clicking an avatar or name opens their profile popout at the pointer, as in Discord.
-pub(crate) fn profile_trigger(id: String, user: &User, ctx: &Rc<RowContext>) -> Stateful<Div> {
-    let (this, user) = (ctx.this.clone(), user.clone());
-    let (menu_this, menu_user) = (this.clone(), user.clone());
-    div()
-        .id(SharedString::from(id))
-        .cursor_pointer()
-        .on_click(move |event, _, cx| { cx.stop_propagation();
-            let at = event.position();
-            this.update(cx, |this, cx| this.open_profile(user.clone(), at, cx)).ok();
-        })
-        // The author's menu, not the message's: Discord stops the click here.
-        .on_mouse_down(gpui_kit::MouseButton::Right, move |event, _, cx| {
-            cx.stop_propagation();
-            let at = event.position;
-            menu_this.update(cx, |this, cx| this.open_author_menu(menu_user.clone(), at, cx)).ok();
-        })
 }
 
 pub(super) fn track_message_hover(message: &Message, ctx: &RowContext) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
@@ -403,6 +376,35 @@ pub(super) fn track_message_hover(message: &Message, ctx: &RowContext) -> impl F
             set_hovered_message(&this, None, cx);
         }
     }
+}
+
+impl Waffle {
+    // Message rows draw in the feed, the side panel and the popovers and dialogs over them.
+    pub(crate) fn redraw_rows(&mut self, cx: &mut Context<Self>) {
+        self.redraw_hover(crate::part::Column::Main, cx);
+        self.redraw_hover(crate::part::Column::Panel, cx);
+        self.redraw_overlays(cx);
+    }
+
+    // Whose hover bar stays: its emoji picker is open, or the menu its More button dropped.
+    pub(super) fn held_bar(&self) -> Option<String> {
+        if let Some(crate::EmojiTarget::Reaction(message)) = &self.emoji_picker {
+            return Some(message.id.clone());
+        }
+        let (id, at) = self.bar_menu.as_ref()?;
+        (self.menu_at() == Some(*at)).then(|| id.clone())
+    }
+}
+
+// A sticker, known to the message menu when it opens on it, with its card a click away.
+fn pointable_sticker(sticker: &crate::discord::Sticker, message_id: &str, moves: bool, ctx: &RowContext, cx: &App) -> Div {
+    let (this, pointed) = (ctx.this.clone(), sticker.clone());
+    let el = div().id(SharedString::from(format!("sticker-{message_id}-{}", sticker.id))).flex_none().child(crate::stickers::in_chat(sticker, moves, cx));
+    let card = super::emoji_popout::sticker_card(el, sticker.clone(), ctx).on_mouse_down(gpui_kit::MouseButton::Right, move |_, _, cx| {
+        this.update(cx, |this, cx| this.point_at(crate::message_menu::Pointed::Sticker(pointed.clone()), cx)).ok();
+    });
+    // The card is as wide as the sticker, not the row.
+    ui::row().child(card)
 }
 
 pub(super) fn set_hovered_message(this: &WeakEntity<Waffle>, id: Option<String>, cx: &mut App) {
@@ -424,7 +426,7 @@ pub(super) fn set_hovered_message(this: &WeakEntity<Waffle>, id: Option<String>,
 // the pointer also opens.
 pub(super) fn with_message_menu(row: Stateful<Div>, message: &Message, ctx: &Rc<RowContext>) -> AnyElement {
     let (this, message) = (ctx.this.clone(), message.clone());
-    let (focus_this, id) = (this.clone(), message.id.clone());
+    let (focus_this, clicked) = (this.clone(), message.clone());
     let (unread_this, unread) = (this.clone(), message.clone());
     row.capture_any_mouse_down(move |event, _, cx| {
         if event.button != gpui_kit::MouseButton::Left || !event.modifiers.alt {
@@ -437,22 +439,27 @@ pub(super) fn with_message_menu(row: Stateful<Div>, message: &Message, ctx: &Rc<
         unread_this.update(cx, |this, cx| this.mark_unread(&unread, cx)).ok();
     })
     .on_mouse_down(gpui_kit::MouseButton::Right, move |event, _, cx| {
+        if components::is_ephemeral(&message) {
+            return;
+        }
         let at = event.position;
         this.update(cx, |this, cx| this.open_message_menu(message.clone(), at, cx)).ok();
     })
     .on_click(move |event, window, cx| {
-        if !plain_click(event) {
-            return;
-        }
-        focus_this.update(cx, |this, cx| this.focus_message(id.clone(), window, cx)).ok();
+        match still_clicks(event) {
+            1 => focus_this.update(cx, |this, cx| this.focus_message(clicked.id.clone(), window, cx)).ok(),
+            2 => focus_this.update(cx, |this, cx| this.double_clicked(&clicked, window, cx)).ok(),
+            _ => None,
+        };
     })
     .into_any_element()
 }
 
-pub(super) fn plain_click(event: &gpui_kit::ClickEvent) -> bool {
-    let gpui_kit::ClickEvent::Mouse(click) = event else { return false };
+// Which click of a run this is, 0 for a drag or a key.
+fn still_clicks(event: &gpui_kit::ClickEvent) -> usize {
+    let gpui_kit::ClickEvent::Mouse(click) = event else { return 0 };
     let moved = click.up.position - click.down.position;
-    click.up.click_count == 1 && f32::from(moved.x).abs() < 4. && f32::from(moved.y).abs() < 4.
+    if f32::from(moved.x).abs() < 4. && f32::from(moved.y).abs() < 4. { click.up.click_count } else { 0 }
 }
 
 // Waffle's message spacing is Discord's Spacious density: Discord's spacing (16px margins, 2px row padding, 4px

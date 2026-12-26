@@ -25,7 +25,9 @@ pub(super) fn type_scale(cx: &App) -> impl IntoElement {
     section("Type", "One family for the interface, a mono for code. Sizes are `ui::TEXT_*`, line heights `ui::LEADING_*`.", cx).child(
         board(cx).gap_0().children(rows.into_iter().enumerate().map(|(i, (name, size, leading, weight, ink, words))| {
             spec(format!("{name} · {} · {leading}", f32::from(size)), i == 0, sample(size, leading, weight, ink, words))
-        })),
+        }))
+        .child(spec("clamped · 2 lines".to_owned(), false, ui::clamped("A preview of a message stops at two lines, however much was written: the second line ends in an ellipsis where the rest would have gone on.", 2).max_w_80().text_size(ui::TEXT_SM)))
+        .child(spec("tabular".to_owned(), false, ui::col().font_features(ui::tabular()).text_size(ui::TEXT_SM).child("11:11").child("08:40"))),
     )
 }
 

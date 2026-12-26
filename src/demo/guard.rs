@@ -6,7 +6,7 @@ pub(super) fn demo_guard(waffle: &mut Waffle, scene: &str, window: &mut Window, 
     use crate::discord::{Overwrite, VIEW_CHANNEL, perm};
     if scene == "guard-blocked-dm" {
         let wren = user("8388608", "Wren");
-        waffle.relationships.push(Relationship { user: wren, kind: Relation::Blocked, since: None });
+        waffle.relationships.push(Relationship { user: wren, kind: Relation::Blocked, since: None, ..Default::default() });
         let dm = waffle.dms.iter().find(|c| c.id == "dm").cloned();
         waffle.feeds.insert("dm".into(), Feed { loaded: true, ..Default::default() });
         waffle.restore = None;

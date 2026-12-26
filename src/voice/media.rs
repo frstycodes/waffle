@@ -8,7 +8,7 @@ use std::{
     net::UdpSocket,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering},
         mpsc::{self as std_mpsc, Receiver, RecvTimeoutError, SyncSender},
     },
     thread,
@@ -47,7 +47,10 @@ use super::{
 };
 
 mod cadence;
+mod camera_out;
 mod go_live;
+#[cfg(test)]
+mod test_link;
 mod video_in;
 
 const DAVE_MARKER: [u8; 2] = [0xfa, 0xfa];
@@ -129,8 +132,46 @@ pub struct Link {
     pub audio_sent: super::reports::AudioSent,
     // The round trip to the server, from its reports on what we send; NACKs are paced by it.
     pub rtt: super::reports::Rtt,
+    // Where our outgoing video is, for a camera's send loop to carry on from the last one's.
+    pub video_out: VideoClock,
     // From `connection_id`: tags this connection's tracks in the shared mixer.
     pub connection: u32,
+}
+
+// One RTP stream's sequence numbers and clock. They belong to its SSRC, not to a send loop: a camera switched
+// mid-call starts another loop, and libwebrtc's receivers drop a stream that jumps back as old packets.
+pub struct VideoClock {
+    started: Instant,
+    sequence: AtomicU16,
+}
+
+impl Default for VideoClock {
+    fn default() -> Self {
+        Self { started: Instant::now(), sequence: AtomicU16::new(rand::random()) }
+    }
+}
+
+impl VideoClock {
+    fn next_sequence(&self) -> u16 {
+        self.sequence.fetch_add(1, Ordering::Relaxed)
+    }
+
+    fn timestamp(&self, taken: Instant) -> u32 {
+        (taken.duration_since(self.started).as_micros() * VIDEO_CLOCK_HZ / 1_000_000) as u32
+    }
+}
+
+// Why media didn't start: our Go Live's source can't be captured, or anything else.
+#[derive(Debug)]
+pub enum StartError {
+    Capture(String),
+    Media(String),
+}
+
+impl From<String> for StartError {
+    fn from(error: String) -> Self {
+        Self::Media(error)
+    }
 }
 
 static CONNECTIONS: AtomicU32 = AtomicU32::new(1);
@@ -224,7 +265,7 @@ pub fn discover(ip: &str, port: u16, ssrc: u32) -> Result<(UdpSocket, (String, u
 
 impl Media {
     // `users` (SSRC → user id) is filled by the gateway, often before media starts.
-    pub fn start(link: Link, users: Users) -> Result<Self, String> {
+    pub fn start(link: Link, users: Users) -> Result<Self, StartError> {
         let stop = Arc::new(AtomicBool::new(false));
         let rx_socket = link.socket.try_clone().map_err(|e| e.to_string())?;
         rx_socket.set_read_timeout(Some(POLL)).map_err(|e| e.to_string())?;
@@ -233,7 +274,7 @@ impl Media {
 
         let devices: Devices = match link.role {
             Role::Broadcast => {
-                go_live::start(&link, &feedback, link.share.ok_or("Nothing to share")?, &stop)?;
+                go_live::start(&link, &feedback, link.share.ok_or_else(|| StartError::Capture("Nothing to share".into()))?, &stop)?;
                 let (l, f, s) = (link.clone(), feedback.clone(), stop.clone());
                 spawn("waffle-golive-rtcp", move || rtcp_loop(&l, &f, &rx_socket, &s))?;
                 Box::new(())
@@ -244,7 +285,7 @@ impl Media {
                 if let Err(e) = socket2::SockRef::from(&link.socket).set_tos_v4(tos) {
                     eprintln!("voice: quality of service: {e}");
                 }
-                let (engine, pcm) = super::audio::start(shared.audio.clone(), shared.mixer.clone(), true)?;
+                let (engine, pcm) = super::audio::start(shared.audio.clone(), shared.mixer.clone(), true, super::audio::FirstOpen::Retried)?;
                 let (l, s) = (link.clone(), stop.clone());
                 spawn("waffle-voice-send", move || {
                     super::raise_priority();
@@ -253,7 +294,7 @@ impl Media {
                     let _ = l.events.unbounded_send(VoiceEvent::Speaking { user_id: l.my_id.clone(), speaking: false });
                 })?;
                 let (l, f, s) = (link.clone(), feedback.clone(), stop.clone());
-                spawn("waffle-camera-control", move || camera_loop(&l, &f, &s))?;
+                spawn("waffle-camera-control", move || camera_out::camera_loop(&l, &f, &s))?;
                 let (l, f, s, u) = (link.clone(), feedback, stop.clone(), users.clone());
                 spawn("waffle-voice-recv", move || {
                     super::raise_priority();
@@ -311,14 +352,16 @@ fn send_loop(link: &Link, pcm: Receiver<Vec<f32>>, stop: &AtomicBool) {
     let mut pending: Vec<f32> = Vec::with_capacity(FRAME_LEN * 2);
     let mut frame = [0f32; FRAME_LEN];
     let mut opus_buf = [0u8; 4000];
-    let (mut speaking, mut silence_left) = (false, 0u8);
+    let (mut speaking, mut silence_left, mut priority) = (false, 0u8, false);
     let mut gate = Gate::default();
     let mut pre_roll = PreRoll::<FRAME_LEN>::default();
     let mut watch = InputWatch::default();
     let mut last_sent = Instant::now();
     let mut frames = 0u32;
+    let mut failed = (false, false);
 
     while !stop.load(Ordering::Relaxed) {
+        note_devices(link, &mut failed);
         let channel_bitrate = link.shared.voice_bitrate.load(Ordering::Relaxed);
         if bitrate != channel_bitrate {
             bitrate = channel_bitrate;
@@ -330,6 +373,22 @@ fn send_loop(link: &Link, pcm: Receiver<Vec<f32>>, stop: &AtomicBool) {
             Err(RecvTimeoutError::Timeout) => {
                 let detected = (0..POLL.as_millis() / 20).fold(None, |_, _| watch.update(super::audio::SILENCE_DB));
                 link.shared.note_input(detected);
+                silence_left = 0;
+                pending.clear();
+                pre_roll.clear();
+                // The clock runs on through what the microphone didn't deliver.
+                out.timestamp = out.timestamp.wrapping_add(POLL.as_millis() as u32 * (SAMPLE_RATE / 1000));
+                let silence = match std::mem::take(&mut speaking) {
+                    true => {
+                        tell_speaking(link, false);
+                        SILENCE_FRAMES
+                    }
+                    false => u8::from(last_sent.elapsed() >= KEEPALIVE),
+                };
+                for _ in 0..silence {
+                    send_opus(link, &mut out, &OPUS_SILENCE_PACKET);
+                    last_sent = Instant::now();
+                }
                 continue;
             }
             Err(RecvTimeoutError::Disconnected) => return,
@@ -350,15 +409,15 @@ fn send_loop(link: &Link, pcm: Receiver<Vec<f32>>, stop: &AtomicBool) {
             }
             let wants = may_transmit && open;
 
+            let first = link.shared.priority_held.load(Ordering::Relaxed);
+            if wants && speaking && first != priority {
+                tell_speaking(link, true);
+            }
+            priority = first;
             if wants != speaking {
                 speaking = wants;
-                link.shared.self_speaking.store(speaking, Ordering::Relaxed);
                 silence_left = if speaking { 0 } else { SILENCE_FRAMES };
-                // Discord's voice activity says its lead-in (5 frames); push to talk has none.
-                let delay = if matches!(link.shared.input_mode(), InputMode::VoiceActivity { .. }) { 5 } else { 0 };
-                let op = json!({ "op": 5, "d": { "speaking": u8::from(speaking), "delay": delay, "ssrc": link.ssrc } });
-                let _ = link.ws.unbounded_send(WsMessage::Text(op.to_string()));
-                let _ = link.events.unbounded_send(VoiceEvent::Speaking { user_id: link.my_id.clone(), speaking });
+                tell_speaking(link, speaking);
                 if speaking {
                     send_pre_roll(link, &mut out, &mut encoder, &mut pre_roll, &mut opus_buf);
                 }
@@ -392,6 +451,34 @@ fn send_loop(link: &Link, pcm: Receiver<Vec<f32>>, stop: &AtomicBool) {
                 last_sent = Instant::now();
             }
         }
+    }
+}
+
+// Tells the server, the UI and attenuation that we started or stopped talking.
+fn tell_speaking(link: &Link, speaking: bool) {
+    link.shared.self_speaking.store(speaking, Ordering::Relaxed);
+    // Discord's voice activity says its lead-in (5 frames); push to talk has none.
+    let delay = if matches!(link.shared.input_mode(), InputMode::VoiceActivity { .. }) { 5 } else { 0 };
+    let priority = speaking && link.shared.priority_held.load(Ordering::Relaxed);
+    let flags = u64::from(speaking) | if priority { super::PRIORITY_SPEAKING } else { 0 };
+    let op = json!({ "op": 5, "d": { "speaking": flags, "delay": delay, "ssrc": link.ssrc } });
+    let _ = link.ws.unbounded_send(WsMessage::Text(op.to_string()));
+    let _ = link.events.unbounded_send(VoiceEvent::Speaking { user_id: link.my_id.clone(), speaking });
+}
+
+fn send_opus(link: &Link, out: &mut RtpOut, opus: &[u8]) {
+    if let Some(packet) = seal(link, out, opus) {
+        let _ = link.socket.send(&packet);
+    }
+}
+
+// Raises and clears the microphone's and the speaker's issue as they fail and come back.
+fn note_devices(link: &Link, failed: &mut (bool, bool)) {
+    let audio = &link.shared.audio;
+    let now = (audio.failure(true).is_some(), audio.failure(false).is_some());
+    if now != std::mem::replace(failed, now) {
+        link.shared.issue(&link.my_id, issues::MICROPHONE_FAILED, now.0);
+        link.shared.issue(&link.my_id, issues::SPEAKER_FAILED, now.1);
     }
 }
 
@@ -467,50 +554,6 @@ fn seal(link: &Link, out: &mut RtpOut, opus: &[u8]) -> Option<Vec<u8>> {
     out.sequence = out.sequence.wrapping_add(1);
     out.timestamp = out.timestamp.wrapping_add(FRAME_SAMPLES as u32);
     Some(packet)
-}
-
-// Follows `Shared::camera`: starts and stops the camera, its encoder and the op 12 announcement.
-fn camera_loop(link: &Arc<Link>, feedback: &Arc<Feedback>, stop: &Arc<AtomicBool>) {
-    let mut current: Option<String> = None;
-    while !stop.load(Ordering::Relaxed) {
-        let want = link.shared.camera.lock().ok().and_then(|c| c.clone());
-        if current.as_ref() != want.as_ref() {
-            let was_on = current.take().is_some();
-            if want.is_none() {
-                super::held_camera::release(&link.shared);
-            }
-            match want.map(|id| start_camera(link, feedback, &id, stop).map(|()| id)) {
-                Some(Ok(started)) => current = Some(started),
-                Some(Err(e)) => {
-                    eprintln!("voice: camera: {e}");
-                    if let Ok(mut camera) = link.shared.camera.lock() {
-                        *camera = None;
-                    }
-                    link.shared.send_voice_state(true);
-                }
-                None => {}
-            }
-            if current.is_some() || was_on {
-                let ssrcs = Ssrcs { audio: link.ssrc, video: link.video_ssrc, rtx: link.rtx_ssrc };
-                let op = super::announce_video(&ssrcs, VideoKind::Camera, current.is_some());
-                let _ = link.ws.unbounded_send(WsMessage::Text(op.to_string()));
-            }
-        }
-        thread::sleep(CAMERA_POLL);
-    }
-}
-
-// Frames go to the encoder (dropped if it lags) and back to the UI as our self-preview.
-fn start_camera(link: &Arc<Link>, feedback: &Arc<Feedback>, id: &str, stop: &Arc<AtomicBool>) -> Result<(), String> {
-    let (tx, frames) = std_mpsc::sync_channel::<Arc<VideoFrame>>(1);
-    super::held_camera::attach(&link.shared, id, CAMERA_SIZE, tx)?;
-    link.keyframe.store(true, Ordering::Relaxed);
-    let (l, f, s) = (link.clone(), feedback.clone(), stop.clone());
-    let bitrate = video_bitrate(CAMERA_SIZE.0, CAMERA_SIZE.1, CAMERA_FPS);
-    // The loop ends with the connection, or when the held camera's sender moves on (another camera, or off).
-    let feed = Feed { frames, covered: Arc::default(), fps: CAMERA_FPS, bitrate, shares_app: false, _device: Box::new(()) };
-    spawn("waffle-camera-send", move || video_send_loop(&l, &f, feed, &std_mpsc::channel().1, &s))?;
-    Ok(())
 }
 
 // Audio goes into the speaker's jitter buffer in the mixer, which decodes it as the device plays.
@@ -648,15 +691,13 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
         Err(e) => return eprintln!("voice: video pacer: {e}"),
     };
     let mut payloader = H264Payloader::default();
-    let started = Instant::now();
-    let mut fed = started;
-    let mut sequence: u16 = rand::random();
+    let mut fed = Instant::now();
     // Discord's viewers flag a stream under half its frame rate (error 2002, "stream-view-low-fps"),
     // so a still screen repeats its last frame at the full rate, as Discord's own capturer does; an
     // unchanged frame encodes to a few bytes.
     let mut interval = frame_interval(feed.fps);
     let mut spoke = Instant::now();
-    let mut rung = super::ladder::rung(100);
+    let mut asked = super::ladder::Asked::default();
     let mut last: Option<Picture> = None;
     let streaming = link.role == Role::Broadcast;
     let cadence_of = |interval: Duration| cadence::Cadence::new(if streaming { interval } else { Duration::ZERO }, interval);
@@ -668,17 +709,19 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
     // A camera's issues are told under "camera:{id}", apart from the stream's.
     let who = if streaming { link.my_id.clone() } else { format!("camera:{}", link.my_id) };
     let raise = |code, on| link.shared.issue(&who, code, on);
-    let paused = std::cell::Cell::new(false);
     let pause = |on: bool| {
-        if paused.replace(on) != on {
-            link.shared.set_stream_paused(on);
+        if link.shared.pause_stream(on) {
             // Viewers need a keyframe to pick the picture back up.
             link.keyframe.store(!on, Ordering::Relaxed);
         }
     };
     let mut last_keyframe: Option<Instant> = None;
     let mut adapt = super::rate::AdaptiveRate::new(feed.bitrate);
+    let mut sent = super::stream_rate::SentMeter::new(Instant::now());
     while !stop.load(Ordering::Relaxed) {
+        if let Some(bits) = sent.rate(Instant::now()).filter(|_| streaming) {
+            link.shared.stream_bitrate.store(bits, Ordering::Relaxed);
+        }
         if let Some(next) = changes.try_iter().last() {
             match VideoEncoder::new(next.fps, next.bitrate, content) {
                 Ok(rebuilt) => encoder = rebuilt,
@@ -767,17 +810,29 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
             true => frame,
             false => {
                 let want = link.sink_want.load(Ordering::Relaxed);
-                if want != rung.want && let Ok(rebuilt) = VideoEncoder::new(feed.fps, super::ladder::rung(want).bitrate(), content) {
-                    (rung, encoder) = (super::ladder::rung(want), rebuilt);
-                    pacer.set_bitrate(rung.bitrate());
-                    adapt = super::rate::AdaptiveRate::new(rung.bitrate());
+                if let Some(next) = asked.change(want) {
+                    match VideoEncoder::new(feed.fps, next.bitrate(), content) {
+                        Ok(rebuilt) => encoder = rebuilt,
+                        Err(e) => {
+                            eprintln!("voice: h264 encoder: {e}");
+                            encoder.set_bitrate(next.bitrate());
+                        }
+                    }
+                    pacer.set_bitrate(next.bitrate());
+                    adapt = super::rate::AdaptiveRate::new(next.bitrate());
                 }
+                let rung = asked.rung();
                 if link.shared.self_speaking.load(Ordering::Relaxed) {
                     spoke = Instant::now();
                 }
                 let quiet = link.shared.muted.load(Ordering::Relaxed) || spoke.elapsed() >= CAMERA_QUIET_AFTER;
                 interval = frame_interval(if quiet { rung.quiet_fps.min(feed.fps) } else { feed.fps });
+                // Nobody watches: nothing is sent, and that's no low frame rate. Whoever comes back needs a keyframe.
                 if want == 0 {
+                    last = Some(frame);
+                    rate = issues::RateMeter::new(taken);
+                    raise(low_code, false);
+                    link.keyframe.store(true, Ordering::Relaxed);
                     continue;
                 }
                 match frame {
@@ -802,18 +857,21 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
             link.keyframe.store(true, Ordering::Relaxed);
             continue;
         };
-        let timestamp = (taken.duration_since(started).as_micros() * VIDEO_CLOCK_HZ / 1_000_000) as u32;
+        let timestamp = link.video_out.timestamp(taken);
         let Ok(payloads) = payloader.payload(VIDEO_MTU, &Bytes::from(sealed)) else { continue };
         let last_index = payloads.len().saturating_sub(1);
         let mut frame_bytes = 0;
         for (i, payload) in payloads.into_iter().enumerate() {
-            let header = Header { version: 2, marker: i == last_index, payload_type: rtp::H264_PAYLOAD_TYPE, sequence_number: sequence, timestamp, ssrc: link.video_ssrc, ..Default::default() };
-            sequence = sequence.wrapping_add(1);
+            let header = Header { version: 2, marker: i == last_index, payload_type: rtp::H264_PAYLOAD_TYPE, sequence_number: link.video_out.next_sequence(), timestamp, ssrc: link.video_ssrc, ..Default::default() };
             let bytes = rtp::HEADER_LEN + payload.len();
             frame_bytes += bytes;
             pacer.send(Packet { header, payload }, bytes);
         }
+        sent.add(frame_bytes);
         adapt.queued(Instant::now(), pacer.takes(frame_bytes), pacer.backlog());
+    }
+    if streaming {
+        link.shared.stream_bitrate.store(0, Ordering::Relaxed);
     }
     clear_send_issues(link, &who, low_code);
 }
@@ -904,6 +962,47 @@ mod tests {
         assert_eq!(counters.outbound_loss(), None);
         counters.outbound_loss.store(2.5f32.to_bits(), Ordering::Relaxed);
         assert_eq!(counters.outbound_loss(), Some(2.5));
+    }
+
+    #[test]
+    fn a_microphone_lost_mid_word_ends_the_talkspurt() {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        server.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let test_link::Rig { link, mut events, .. } = test_link::link(&server, Role::Voice);
+        link.shared.set_input_mode(InputMode::PushToTalk { release_delay_ms: 0 });
+        link.shared.set_talk_key(true);
+        let (mic, pcm) = std_mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (l, s) = (link.clone(), stop.clone());
+        let sender = thread::spawn(move || send_loop(&l, pcm, &s));
+        mic.send(vec![0.2; FRAME_LEN * 2]).unwrap();
+        let mut said = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while said.len() < 2 && Instant::now() < deadline {
+            match events.try_recv() {
+                Ok(VoiceEvent::Speaking { speaking, .. }) => said.push(speaking),
+                Ok(_) => {}
+                Err(_) => thread::sleep(Duration::from_millis(5)),
+            }
+        }
+        assert_eq!(said, [true, false], "nothing more came from the microphone");
+        assert!(!link.shared.self_speaking.load(Ordering::Relaxed));
+        // Two frames of voice, then the silence that marks its end.
+        let mut buf = [0u8; 2048];
+        for _ in 0..2 + SILENCE_FRAMES {
+            server.recv(&mut buf).unwrap();
+        }
+        stop.store(true, Ordering::Relaxed);
+        sender.join().unwrap();
+    }
+
+    #[test]
+    fn a_new_send_loop_carries_the_video_stream_on() {
+        let clock = VideoClock::default();
+        let first = clock.next_sequence();
+        assert_eq!(clock.next_sequence(), first.wrapping_add(1));
+        let now = Instant::now();
+        assert_eq!(clock.timestamp(now + Duration::from_secs(1)).wrapping_sub(clock.timestamp(now)), 90_000);
     }
 
     #[test]

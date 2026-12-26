@@ -90,7 +90,7 @@ pub(super) fn mod_view_fixture(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
 
 // Three apps' commands, the shapes `app_commands::parse_index` produces.
 pub(super) fn demo_commands() -> crate::app_commands::CommandIndex {
-    use crate::app_commands::{App, AppCommand, Choice, CommandIndex, CommandOption, OptionKind};
+    use crate::app_commands::{App, AppCommand, Choice, CommandIndex, CommandKind, CommandOption, OptionKind};
     let app = |id: &str, name: &str| App { id: id.into(), name: name.into(), icon: None };
     let option = |name: &str, kind: OptionKind, required: bool, description: &str| CommandOption { kind, name: name.into(), description: description.into(), required, ..Default::default() };
     let command = |id: &str, app: &str, path: &str, description: &str, options: Vec<CommandOption>| AppCommand {
@@ -109,6 +109,7 @@ pub(super) fn demo_commands() -> crate::app_commands::CommandIndex {
         choices: ["Music", "Movies", "Games"].map(|c| Choice { name: c.into(), name_localized: None, value: serde_json::json!(c.to_lowercase()) }).to_vec(),
         ..option("category", OptionKind::String, true, "What the questions are about")
     };
+    let menu = |id: &str, app: &str, name: &str| AppCommand { path: vec![name.into()], ..command(id, app, name, "", Vec::new()) };
     CommandIndex {
         apps: vec![app("w", "Wavebot"), app("p", "Pollster"), app("q", "Quizzy")],
         commands: vec![
@@ -121,6 +122,11 @@ pub(super) fn demo_commands() -> crate::app_commands::CommandIndex {
             command("22", "p", "poll-image", "Start a poll about a picture", vec![option("question", OptionKind::String, true, "What to ask"), option("image", OptionKind::Attachment, true, "The picture to vote on")]),
             command("30", "q", "quiz", "Start a quiz round for everyone here", vec![category, option("host", OptionKind::User, false, "Who reads the questions")]),
             command("31", "q", "leaderboard", "Who's answered the most", Vec::new()),
+        ],
+        menus: vec![
+            (CommandKind::Message, menu("40", "p", "Make a poll")),
+            (CommandKind::Message, menu("41", "w", "Queue this song")),
+            (CommandKind::User, menu("42", "q", "See their score")),
         ],
     }
 }
@@ -161,7 +167,7 @@ pub(super) fn app_post(id: &str, author: &User, minutes_ago: i64, content: &str)
 }
 
 pub(super) fn used(by: &User, command: &str) -> Option<crate::app_commands::InteractionMeta> {
-    Some(crate::app_commands::InteractionMeta { id: format!("demo-{command}"), user: by.clone(), command: Some(command.into()), ephemerality_reason: None })
+    Some(crate::app_commands::InteractionMeta { id: format!("demo-{command}"), user: by.clone(), command: Some(command.into()), ephemerality_reason: None, server_install: Some("1".into()), user_install: None })
 }
 
 pub(super) fn append(waffle: &mut Waffle, posts: Vec<Message>) {
@@ -184,6 +190,7 @@ pub(super) fn demo_app_replies(waffle: &mut Waffle) {
     let thinking = Message { id: "pending-demo-think".into(), nonce: Some("demo-think".into()), state: SendState::Sending, flags: LOADING, interaction: used(&mira, "play"), ..app_post("", &wavebot, 4, "") };
     let reply = Message { interaction: used(&mira, "queue"), ..app_post("9101", &wavebot, 3, "Now playing **Midnight Arcade** by Neon Harbor in **Lounge**. 3 songs in the queue.") };
     let only_you = Message { interaction: used(&me, "play"), flags: EPHEMERAL, ..app_post("9102", &wavebot, 2, "Join a voice channel first, then try /play again.") };
+    let again = Message { interaction: used(&me, "volume"), flags: EPHEMERAL, ..app_post("9104", &wavebot, 2, "The volume only changes while something plays.") };
     let mut limited = used(&me, "skip");
     if let Some(meta) = limited.as_mut() {
         meta.ephemerality_reason = Some(4);
@@ -192,7 +199,7 @@ pub(super) fn demo_app_replies(waffle: &mut Waffle) {
     let failed = Message { id: "pending-demo-fail".into(), nonce: Some("demo-fail".into()), state: SendState::Failed, interaction: used(&me, "trivia"), ..app_post("", &quizzy, 1, "") };
     waffle.interactions.insert("demo-think".into(), pending(&wavebot, InteractionKind::Command, false));
     waffle.interactions.insert("demo-fail".into(), pending(&quizzy, InteractionKind::Command, true));
-    append(waffle, vec![thinking, reply, only_you, slowed, failed]);
+    append(waffle, vec![thinking, reply, only_you, again, slowed, failed]);
 }
 
 pub(super) fn button(style: crate::app_commands::ButtonStyle, label: &str, custom_id: &str) -> crate::app_commands::Component {
@@ -343,10 +350,15 @@ pub(super) fn demo_announcements(waffle: &mut Waffle, scene: &str, window: &mut 
     match scene {
         "announcements-publish" => waffle.open_publish(fresh, cx),
         "announcements-limit" => waffle.demo_publish_limit(1415.),
-        "announcements-follow" => waffle.open_follow(news, cx),
+        "announcements-follow" => waffle.open_follow(news, window, cx),
         "announcements-settings" => waffle.open_channel_settings(news, "1".into(), window, cx),
         "announcements-member" => {}
-        "announcements-followed" => demo_followed_channels(waffle, window, cx),
+        "announcements-followed" | "announcements-followed-edit" => {
+            demo_followed_channels(waffle, window, cx);
+            if scene == "announcements-followed-edit" {
+                waffle.demo_edit_followed("1", window, cx);
+            }
+        }
         "announcements-source" => {
             let crosspost = waffle.feeds.get("news").and_then(|f| f.messages.iter().find(|m| m.id == "951").cloned());
             if let Some(crosspost) = crosspost {
@@ -425,7 +437,7 @@ pub(super) fn demo_events(waffle: &mut Waffle, scene: &str, window: &mut Window,
         guild.events = vec![live, soon, weekly, canceled];
     }
     match scene {
-        "events-create" => {}
+        "events-create" | "events-created" | "events-voice-end" => {}
         "events-occurrence" => {
             waffle.open_events("1".into(), cx);
             return waffle.open_event_details("1".into(), "ev-weekly".into(), cx);
@@ -433,5 +445,13 @@ pub(super) fn demo_events(waffle: &mut Waffle, scene: &str, window: &mut Window,
         _ => return waffle.open_events("1".into(), cx),
     }
     waffle.open_event_wizard("1".into(), None, window, cx);
+    match scene {
+        "events-created" => return waffle.demo_event_created(cx),
+        "events-voice-end" => {
+            waffle.fill_event_wizard("Movie night", ScheduledEvent::VOICE, "", window, cx);
+            return waffle.toggle_event_end(window, cx);
+        }
+        _ => {}
+    }
     waffle.fill_event_wizard("Community cup: round two", ScheduledEvent::EXTERNAL, "twitch.tv/nightowls", window, cx);
 }

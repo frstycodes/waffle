@@ -1,5 +1,5 @@
 // One tile's picture in a small window of its own that stays above every app (a tile's Pop Out): someone's
-// camera or a stream we watch, fitted to the window. Closing the window, or leaving the call, ends it.
+// camera (their avatar while it's off) or a stream we watch, fitted to the window. Closing the window, or leaving the call, ends it.
 use gpui_kit::{Render, Subscription, WeakEntity, WindowBounds, WindowKind, WindowOptions};
 
 use super::{overlay::bare_button, *};
@@ -7,6 +7,8 @@ use crate::ui;
 
 // Opens at 16:9, small enough to sit over whatever else is open.
 const FEED_WINDOW_WIDTH: f32 = 480.;
+// Their avatar, in place of a camera that's off.
+const PORTRAIT: f32 = 96.;
 // The name's chip over the picture.
 const NAME_FILL: f32 = 0.56;
 
@@ -55,6 +57,15 @@ impl Waffle {
         });
     }
 
+    // "Pop Out Video" on someone else in our call, or "Pop Out User" while they have no camera on.
+    pub(crate) fn pop_out_entry(&self, user_id: &str) -> Option<Entry> {
+        let call = self.call.as_ref().filter(|_| user_id != self.my_id())?;
+        self.participants().iter().find(|p| p.user_id == user_id)?;
+        let label = if call.cameras.contains_key(user_id) { "Pop Out Video" } else { "Pop Out User" };
+        let key = format!("user:{user_id}");
+        Some(item(label, move |this, _, cx| this.pop_out_feed(key.clone(), cx)).icon(Glyph::Open).entry())
+    }
+
     // Redraws the popped-out pictures alone, for a new frame.
     pub(crate) fn redraw_feed_popouts(&self, cx: &mut App) {
         for (_, handle) in &self.stage_ui.feed_popouts {
@@ -68,6 +79,25 @@ impl Waffle {
             cx.defer(move |cx| {
                 _ = handle.update(cx, |_, window, _| window.remove_window());
             });
+        }
+    }
+
+    // Closes the windows of pictures that ended: a stream we no longer watch, a person who left.
+    pub(crate) fn drop_ended_feeds(&mut self, cx: &mut Context<Self>) {
+        if self.stage_ui.feed_popouts.is_empty() {
+            return;
+        }
+        let Some(call) = &self.call else { return self.close_feed_popouts(cx) };
+        let people = self.participants();
+        let live = |key: &str| match key.split_once(':') {
+            Some(("stream", id)) => call.watched(id).is_some(),
+            Some((_, id)) => people.iter().any(|p| p.user_id == id),
+            None => false,
+        };
+        let (kept, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.stage_ui.feed_popouts).into_iter().partition(|(key, _)| live(key));
+        self.stage_ui.feed_popouts = kept;
+        for (_, handle) in gone {
+            cx.defer(move |cx| _ = handle.update(cx, |_, window, _| window.remove_window()));
         }
     }
 
@@ -93,9 +123,15 @@ impl Render for FeedPopout {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::perf::probe("FeedPopout");
         let frame = self.waffle.upgrade().and_then(|w| w.read(cx).feed_frame(&self.feed));
+        let fills = self.feed.stream && self.waffle.upgrade().is_some_and(|w| w.read(cx).prefs.fill_streams);
+        let fit = if fills { gpui_kit::ObjectFit::Cover } else { gpui_kit::ObjectFit::Contain };
         let picture = match frame {
-            Some(frame) => ui::media(ImageSource::Render(frame), ui::all(0.)).size_full().object_fit(gpui_kit::ObjectFit::Contain).into_any_element(),
-            None => div().child("Waiting for the picture…").into_any_element(),
+            Some(frame) => ui::media(ImageSource::Render(frame), ui::all(0.)).size_full().object_fit(fit).into_any_element(),
+            None if self.feed.stream => div().child("Waiting for the picture…").into_any_element(),
+            None => {
+                let face = self.waffle.upgrade().map(|w| w.read(cx).user_avatar(&self.feed.user_id, cx)).unwrap_or_default();
+                ui::Avatar::new(face, PORTRAIT).into_any_element()
+            }
         };
         let name = ui::Badge::new(self.title.clone()).colors(gpui_kit::black().opacity(NAME_FILL), stage::text());
         let foot = ui::row().absolute().left_2().bottom_2().right_2().opacity(0.).group_hover("feed-popout", |s| s.opacity(1.)).child(name);

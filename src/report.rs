@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     Waffle,
-    discord::{Message, Relation, User, perm},
+    discord::{Message, Relation, StageInstance, User, perm},
     icons::Glyph,
     illustration::Illustration,
     overlays::backdrop,
@@ -30,31 +30,58 @@ const SUBMIT_FAILED: &str = "There was an error trying to submit this report. Pl
 #[derive(Clone)]
 pub(crate) enum ReportTarget {
     Message(Box<Message>),
+    // The message that opened a DM; its DM closes once the report is in.
+    FirstDm(Box<Message>),
     // `guild_id` is the server it was reported from; None from a DM.
     User { user: Box<User>, guild_id: Option<String> },
+    // A server's scheduled event, by who made it.
+    Event { creator: Box<User>, guild_id: String, event_id: String },
+    Stage { stage: Box<StageInstance>, guild_id: String },
+    // An app or a game, and where in Waffle it was reported from.
+    App { id: String, name: String, entrypoint: &'static str },
 }
 
 impl ReportTarget {
     fn name(&self) -> &'static str {
         match self {
             Self::Message(_) => "message",
+            Self::FirstDm(_) => "first_dm",
             Self::User { .. } => "user",
+            Self::Event { .. } => "guild_scheduled_event",
+            Self::Stage { .. } => "stage_channel",
+            Self::App { .. } => "application",
         }
     }
 
-    fn person(&self) -> &User {
+    // Who it's about; a stage or an app is nobody.
+    fn person(&self) -> Option<&User> {
         match self {
-            Self::Message(m) => &m.author,
-            Self::User { user, .. } => user,
+            Self::Message(m) | Self::FirstDm(m) => Some(&m.author),
+            Self::User { user, .. } => Some(user),
+            Self::Event { creator, .. } => Some(creator),
+            Self::Stage { .. } | Self::App { .. } => None,
         }
     }
 
     fn ids(&self) -> Map<String, Value> {
         let mut ids = Map::new();
         match self {
-            Self::Message(m) => {
+            Self::Message(m) | Self::FirstDm(m) => {
                 ids.insert("channel_id".into(), m.channel_id.clone().into());
                 ids.insert("message_id".into(), m.id.clone().into());
+            }
+            Self::Event { guild_id, event_id, .. } => {
+                ids.insert("guild_id".into(), guild_id.clone().into());
+                ids.insert("guild_scheduled_event_id".into(), event_id.clone().into());
+            }
+            Self::Stage { stage, guild_id } => {
+                ids.insert("guild_id".into(), guild_id.clone().into());
+                ids.insert("channel_id".into(), stage.channel_id.clone().into());
+                ids.insert("stage_instance_id".into(), stage.id.clone().into());
+            }
+            Self::App { id, entrypoint, .. } => {
+                ids.insert("application_id".into(), id.clone().into());
+                ids.insert("entrypoint".into(), (*entrypoint).into());
             }
             Self::User { user, guild_id } => {
                 ids.insert("user_id".into(), user.id.clone().into());
@@ -105,6 +132,8 @@ enum Load {
 }
 
 pub(crate) struct ReportDialog {
+    // This opening of the dialog, which every answer is checked against.
+    pub(crate) id: u64,
     target: ReportTarget,
     menu: Load,
     node: String,
@@ -119,27 +148,40 @@ pub(crate) struct ReportDialog {
     done: HashSet<&'static str>,
 }
 
+// A report on its way, by the dialog that sent it.
+struct Sent {
+    dialog: u64,
+    target: ReportTarget,
+    block: bool,
+}
+
 impl Waffle {
     pub(crate) fn open_report(&mut self, target: ReportTarget, cx: &mut Context<Self>) {
         let name = target.name();
-        self.report_dialog = Some(ReportDialog { target, menu: Load::Loading, node: String::new(), history: Vec::new(), picks: HashMap::new(), also_block: false, sending: false, error: None, done: HashSet::new() });
+        let id = crate::server_settings::session::next_id();
+        self.report_dialog = Some(ReportDialog { id, target, menu: Load::Loading, node: String::new(), history: Vec::new(), picks: HashMap::new(), also_block: false, sending: false, error: None, done: HashSet::new() });
         self.redraw_overlays(cx);
+        self.fetch_report_menu(id, name, cx);
+    }
+
+    fn fetch_report_menu(&mut self, id: u64, name: &'static str, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else { return };
         cx.spawn(async move |this, cx| {
             let menu = client.call(Method::GET, format!("/reporting/menu/{name}"), None).await.ok().and_then(|v| ReportMenu::parse(&v));
-            this.update(cx, |this, cx| this.report_menu_loaded(menu, cx)).ok();
+            this.update(cx, |this, cx| this.report_menu_loaded(id, menu, cx)).ok();
         })
         .detach(); // lint-allow(detached-task): one request that ends when the menu lands, holding only a WeakEntity
     }
 
-    pub(crate) fn report_menu_loaded(&mut self, menu: Option<ReportMenu>, cx: &mut Context<Self>) {
-        let Some(dialog) = self.report_dialog.as_mut() else { return };
+    pub(crate) fn report_menu_loaded(&mut self, id: u64, menu: Option<ReportMenu>, cx: &mut Context<Self>) {
+        let Some(dialog) = self.report_dialog.as_mut().filter(|d| d.id == id) else { return };
+        dialog.history.clear();
         dialog.menu = match menu {
-            Some(menu) => {
+            Some(menu) if menu.nodes.contains_key(&menu.root) => {
                 dialog.node = menu.root.clone();
                 Load::Ready(Box::new(menu))
             }
-            None => Load::Failed,
+            _ => Load::Failed,
         };
         self.redraw_overlays(cx);
     }
@@ -155,7 +197,7 @@ impl Waffle {
         let Some(dialog) = self.report_dialog.as_mut() else { return };
         let Load::Ready(menu) = &dialog.menu else { return };
         let Some(to) = menu.resolve(to) else { return };
-        let auto = menu.nodes[&to].auto_submit;
+        let auto = menu.nodes.get(&to).is_some_and(|n| n.auto_submit);
         dialog.history.push((std::mem::replace(&mut dialog.node, to), label));
         dialog.error = None;
         if auto {
@@ -195,39 +237,54 @@ impl Waffle {
         let name = dialog.target.name();
         dialog.sending = true;
         dialog.error = None;
+        let report = Sent { dialog: dialog.id, target: dialog.target.clone(), block: dialog.also_block };
         self.redraw_overlays(cx);
         // Signed out, as in demo scenes: nothing is sent, and the flow carries on as if Discord took it.
-        let Some(client) = self.client.clone() else { return self.report_sent(true, cx) };
+        let Some(client) = self.client.clone() else { return self.report_sent(report, true, cx) };
         cx.spawn(async move |this, cx| {
             let sent = client.call(Method::POST, format!("/reporting/{name}"), Some(body)).await.is_ok();
-            this.update(cx, |this, cx| this.report_sent(sent, cx)).ok();
+            this.update(cx, |this, cx| this.report_sent(report, sent, cx)).ok();
         })
         .detach(); // lint-allow(detached-task): one request that ends when the report is sent, holding only a WeakEntity
     }
 
-    // Also block, when ticked, goes once Discord has the report.
-    pub(crate) fn report_sent(&mut self, sent: bool, cx: &mut Context<Self>) {
-        let Some(dialog) = self.report_dialog.as_mut() else { return };
-        let Load::Ready(menu) = &dialog.menu else { return };
-        dialog.sending = false;
+    // Also block, when ticked, goes once Discord has the report, whether or not its dialog is still open.
+    fn report_sent(&mut self, report: Sent, sent: bool, cx: &mut Context<Self>) {
+        let dialog = self.report_dialog.as_mut().filter(|d| d.id == report.dialog);
         if !sent {
-            dialog.error = Some(SUBMIT_FAILED);
+            match dialog {
+                Some(dialog) => (dialog.sending, dialog.error) = (false, Some(SUBMIT_FAILED)),
+                None => self.show_failure(SUBMIT_FAILED, cx),
+            }
             return self.redraw_overlays(cx);
         }
-        let success = menu.success.clone();
-        dialog.history.push((std::mem::replace(&mut dialog.node, success), None));
-        let block = dialog.also_block.then(|| dialog.target.person().clone());
-        if let Some(user) = block {
-            self.report_follow_up("block", user, cx);
+        if let Some(dialog) = dialog {
+            dialog.sending = false;
+            if let Load::Ready(menu) = &dialog.menu {
+                let success = menu.success.clone();
+                dialog.history.push((std::mem::replace(&mut dialog.node, success), None));
+            }
+        }
+        if let ReportTarget::FirstDm(m) = &report.target {
+            self.close_reported_dm(&m.channel_id, m.author.name.clone(), cx);
+        }
+        if let Some(person) = report.target.person().filter(|p| report.block && self.relation(&p.id) != Some(Relation::Blocked)) {
+            self.relation_optimistic(&person.id, Some((person.clone(), Relation::Blocked)), Method::PUT, Some(json!({ "type": 2 })), cx);
         }
         self.redraw_overlays(cx);
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn demo_report_sent(&mut self, cx: &mut Context<Self>) {
+        let Some(report) = self.report_dialog.as_ref().map(|d| Sent { dialog: d.id, target: d.target.clone(), block: d.also_block }) else { return };
+        self.report_sent(report, true, cx);
     }
 
     fn report_follow_up(&mut self, action: &'static str, user: User, cx: &mut Context<Self>) {
         let Some(dialog) = self.report_dialog.as_mut() else { return };
         let message = match &dialog.target {
             ReportTarget::Message(m) => Some((**m).clone()),
-            ReportTarget::User { .. } => None,
+            ReportTarget::User { .. } | ReportTarget::Event { .. } | ReportTarget::Stage { .. } | ReportTarget::App { .. } | ReportTarget::FirstDm(_) => None,
         };
         if action == "delete" {
             dialog.done.insert(action);
@@ -257,16 +314,29 @@ impl Waffle {
             Load::Loading => ui::DialogContent::new().child(head(SharedString::from("Report"), None, close, cx)).child(
                 ui::col().gap_2().children((0..4usize).map(|i| ui::Skeleton::new(("report-loading", i)).radius(RADIUS_MD).h_11().w_full())),
             ),
-            Load::Failed => ui::DialogContent::new().child(head(SharedString::from("Report"), None, close, cx)).child(
-                ui::Empty::new("report-failed", Illustration::LoadFailed, "Couldn't load the report menu", "Discord didn't send it. Close this and try again in a moment.", cx),
-            ),
+            Load::Failed => {
+                let retry = ui::Button::retry("report-retry").on_click(cx.listener(|this, _, _, cx| {
+                    let Some(dialog) = &mut this.report_dialog else { return };
+                    dialog.menu = Load::Loading;
+                    let (id, name) = (dialog.id, dialog.target.name());
+                    this.redraw_overlays(cx);
+                    this.fetch_report_menu(id, name, cx);
+                }));
+                let empty = ui::Empty::new("report-failed", Illustration::LoadFailed, "Couldn't load the report menu", "Discord didn't send it.", cx).child(div().pt_2().child(retry));
+                ui::DialogContent::new().child(head(SharedString::from("Report"), None, close, cx)).child(empty)
+            }
             Load::Ready(menu) => self.report_node(dialog, menu, close, window, cx),
         };
         Some(ui::Dialog::modal(backdrop("report-backdrop", cx), ui::Dialog::new("report-dialog", DIALOG_WIDTH, body, window, cx), cx))
     }
 
     fn report_node(&self, dialog: &ReportDialog, menu: &ReportMenu, close: ui::Button, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
-        let node = &menu.nodes[&dialog.node];
+        let Some(node) = menu.nodes.get(&dialog.node) else {
+            let head = head(SharedString::from("Report"), None, close, cx);
+            // The report itself went out when it is only the thank-you node that is missing.
+            let (title, body) = if dialog.node == menu.success { ("Report sent", "Thanks for letting Discord know.") } else { ("Couldn't show this step", "Discord's report menu is missing it. Close this and try again in a moment.") };
+            return ui::DialogContent::new().child(head).child(ui::Empty::new("report-missing", if dialog.node == menu.success { Illustration::ReportSent } else { Illustration::LoadFailed }, title, body, cx));
+        };
         let has = |kind: &str| node.elements.iter().any(|e| e.kind == kind);
         let success = has("success");
         let ctx = self.row_context_everywhere(&[], DIALOG_WIDTH, cx);
@@ -286,7 +356,12 @@ impl Waffle {
             match element.kind.as_str() {
                 "message_preview" => body = body.children(self.report_message_preview(dialog, cx)),
                 // Discord draws each preview only for its own report type.
-                "user_preview" if matches!(dialog.target, ReportTarget::User { .. }) => body = body.child(labelled("Selected user", user_preview(dialog.target.person(), cx), cx)),
+                "user_preview" if let ReportTarget::User { user, .. } = &dialog.target => body = body.child(labelled("Selected user", user_preview(user, cx), cx)),
+                "channel_preview" if let ReportTarget::Stage { stage, .. } = &dialog.target => {
+                    let topic = ui::line(stage.topic.clone()).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx));
+                    body = body.child(labelled("Selected Stage", well(cx).gap_2().child(Icon::new(Glyph::Stage).size(ui::ICON_LG).flex_none()).child(topic), cx));
+                }
+                "app_preview" if let ReportTarget::App { name, .. } = &dialog.target => body = body.child(labelled("Selected App", well(cx).child(ui::line(name.clone()).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx))), cx)),
                 "breadcrumbs" => body = body.children(crumbs(&dialog.history, cx)),
                 "checkbox" => body = body.child(self.report_choices(dialog, element, true, &id, window, cx)),
                 "radio_group" => body = body.child(self.report_choices(dialog, element, false, &id, window, cx)),
@@ -352,8 +427,7 @@ impl Waffle {
 
     // Waffle's own (better.html): block on the way out instead of a second step on the thank-you node.
     fn can_also_block(&self, dialog: &ReportDialog) -> bool {
-        let person = dialog.target.person();
-        !person.bot && self.relation(&person.id) != Some(Relation::Blocked)
+        dialog.target.person().is_some_and(|person| !person.bot && self.relation(&person.id) != Some(Relation::Blocked))
     }
 
     fn also_block_toggle(&self, on: bool, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -374,7 +448,7 @@ impl Waffle {
     }
 
     fn report_message_preview(&self, dialog: &ReportDialog, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let ReportTarget::Message(m) = &dialog.target else { return None };
+        let (ReportTarget::Message(m) | ReportTarget::FirstDm(m)) = &dialog.target else { return None };
         let preview = self.forward_preview(m, cx).unwrap_or_else(|| div().into_any_element());
         let who = ui::row()
             .gap_2()
@@ -410,7 +484,7 @@ impl Waffle {
     }
 
     fn report_action(&self, dialog: &ReportDialog, kind: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let person = dialog.target.person().clone();
+        let person = dialog.target.person()?.clone();
         let name = &person.name;
         let (action, glyph, title, detail, verb, undo) = match kind {
             "block_users" => ("block", Glyph::Prohibit, format!("Block {name}"), "Stop seeing their messages", "Block", "Unblock"),
@@ -638,5 +712,21 @@ mod tests {
             body,
             json!({ "name": "message", "channel_id": "c", "message_id": "m", "breadcrumbs": [1, 3], "elements": { "kind": ["links"] }, "language": "en", "version": "1.0" })
         );
+    }
+
+    #[test]
+    fn a_stage_goes_by_its_ids_and_names_nobody() {
+        let stage = StageInstance { id: "s".into(), channel_id: "c".into(), topic: "Q&A".into(), host_id: None, announce: false };
+        let target = ReportTarget::Stage { stage: Box::new(stage), guild_id: "g".into() };
+        let body = menu().submit_body(&target, &[], "3", &HashMap::new());
+        assert_eq!((&body["name"], &body["guild_id"], &body["channel_id"], &body["stage_instance_id"]), (&json!("stage_channel"), &json!("g"), &json!("c"), &json!("s")));
+        assert!(target.person().is_none());
+    }
+
+    #[test]
+    fn an_app_goes_by_its_id_and_where_it_was_reported() {
+        let target = ReportTarget::App { id: "9".into(), name: "Kettle".into(), entrypoint: "authorized_apps_settings" };
+        let body = menu().submit_body(&target, &[], "3", &HashMap::new());
+        assert_eq!((&body["name"], &body["application_id"], &body["entrypoint"]), (&json!("application"), &json!("9"), &json!("authorized_apps_settings")));
     }
 }

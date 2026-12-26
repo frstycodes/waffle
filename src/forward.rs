@@ -31,8 +31,42 @@ const LIST_CAP: usize = 50;
 const LEAD: f32 = 40.;
 const THUMB: f32 = 56.;
 
+// The part of a message that goes, when it isn't the whole of it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Only {
+    attachment_ids: Vec<String>,
+}
+
+impl Only {
+    // The upload at `url`; None for an embed's picture, which goes with its message.
+    // GAP: Discord can send one embed alone by its place in the message's list, which `Message` doesn't keep
+    // (link media leaves `embeds`).
+    pub fn item(message: &Message, url: &str) -> Option<Self> {
+        let id = message.media.iter().find(|m| m.url == url)?.id.clone()?;
+        Some(Self { attachment_ids: vec![id] })
+    }
+
+    fn wire(&self) -> serde_json::Value {
+        serde_json::json!({ "attachment_ids": self.attachment_ids, "embed_indices": [] })
+    }
+
+    // The message as it will arrive: that upload and nothing else.
+    fn preview(&self, message: &Message) -> Message {
+        let kept = |id: Option<&str>| id.is_some_and(|id| self.attachment_ids.iter().any(|a| a == id));
+        Message {
+            content: String::new(),
+            embeds: Vec::new(),
+            files: Vec::new(),
+            media: message.media.iter().filter(|m| kept(m.id.as_deref())).cloned().collect(),
+            media_files: message.media_files.iter().filter(|f| kept(Some(&f.id))).cloned().collect(),
+            ..message.clone()
+        }
+    }
+}
+
 pub(crate) struct ForwardDialog {
     message: Message,
+    only: Option<Only>,
     // The original's server; history loaded over REST doesn't carry it on the message.
     guild_id: Option<String>,
     search: Entity<SearchState>,
@@ -55,7 +89,15 @@ struct Place<'a> {
 }
 
 impl Waffle {
+    pub(crate) fn can_forward(&self, message: &Message) -> bool {
+        crate::message_menu::MessageAction::Forward.allowed(message, &self.message_facts(message))
+    }
+
     pub(crate) fn open_forward(&mut self, message: Message, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_forward_only(message, None, window, cx);
+    }
+
+    pub(crate) fn open_forward_only(&mut self, message: Message, only: Option<Only>, window: &mut Window, cx: &mut Context<Self>) {
         let search = cx.new(|cx| SearchState::new(window, cx).placeholder("Search channels and people"));
         let note = cx.new(|cx| SearchState::new(window, cx).placeholder("Add a note (optional)"));
         let subscriptions = [
@@ -67,7 +109,7 @@ impl Waffle {
         ];
         search.update(cx, |state, cx| state.focus(window, cx));
         let guild_id = message.guild_id.clone().or_else(|| self.place_of(None, &message.channel_id).and_then(|(guild, _)| guild));
-        self.forward_dialog = Some(ForwardDialog { message, guild_id, search, note, picked: Vec::new(), _subscriptions: subscriptions });
+        self.forward_dialog = Some(ForwardDialog { message, only, guild_id, search, note, picked: Vec::new(), _subscriptions: subscriptions });
         cx.notify(); // lint-allow(global-notify): the forward dialog is drawn by the root's overlays, over every column
     }
 
@@ -99,14 +141,19 @@ impl Waffle {
     // "Direct message" where Discord shows the username: `User` keeps only the display name.
     fn forward_places(&self, query: &str) -> Vec<Place<'_>> {
         let me = self.my_id();
-        let dms = self.dms.iter().map(|c| Place { channel: c, guild: None, label: c.name.clone(), detail: "Direct message".into(), locked: false });
+        let from_nsfw = self.forward_dialog.as_ref().and_then(|d| self.place_of(d.guild_id.as_deref(), &d.message.channel_id)).is_some_and(|(_, c)| c.props.nsfw);
+        let dms = self.dms.iter().map(|c| {
+            let refused = refusal(true, false, from_nsfw);
+            Place { channel: c, guild: None, label: c.name.clone(), detail: refused.unwrap_or("Direct message").into(), locked: refused.is_some() }
+        });
         let channels = self
             .guilds
             .iter()
             .flat_map(|g| g.channels.iter().filter(move |c| matches!(c.kind, ChannelKind::Text | ChannelKind::Voice) && g.can_view(me, c)).map(move |c| (g, c)))
             .map(|(g, c)| {
-                let locked = !self.can_in(&c.id, perm::SEND_MESSAGES);
-                Place { channel: c, guild: Some(g), label: format!("#{}", c.name), detail: if locked { "Read only".into() } else { g.name.clone().into() }, locked }
+                let refused = refusal(self.can_in(&c.id, perm::SEND_MESSAGES), c.props.nsfw, from_nsfw);
+                let refused = refused.or_else(|| (c.props.nsfw && self.my_account.nsfw_allowed == Some(false)).then_some("You can't forward messages to this age-restricted channel."));
+                Place { channel: c, guild: Some(g), label: format!("#{}", c.name), detail: refused.map_or_else(|| g.name.clone().into(), Into::into), locked: refused.is_some() }
             });
         let query = query.to_lowercase();
         let mut places: Vec<Place> = dms.chain(channels).filter(|p| p.channel.name.to_lowercase().contains(&query)).collect();
@@ -130,8 +177,8 @@ impl Waffle {
         cx.notify(); // lint-allow(global-notify): the forward dialog is drawn by the root's overlays, over every column
     }
 
-    // Closes at once; each place's outcome comes back as one toast when all have gone.
-    // GAP: a note that fails after its forward went counts the place as failed; the toast can't say which part.
+    // Closes at once; the outcome comes back when all have gone.
+    // GAP: a note that fails after its forward went counts the place as failed; the dialog can't say which part.
     fn send_forward(&mut self, cx: &mut Context<Self>) {
         let (Some(client), Some(dialog)) = (self.client.clone(), self.forward_dialog.as_ref()) else { return };
         if dialog.picked.is_empty() {
@@ -139,11 +186,11 @@ impl Waffle {
         }
         let Some(dialog) = self.forward_dialog.take() else { return };
         let note = self.to_wire(dialog.note.read(cx).value().trim());
-        let (message, guild_id, places) = (dialog.message, dialog.guild_id, dialog.picked);
+        let (message, guild_id, places, only) = (dialog.message, dialog.guild_id, dialog.picked, dialog.only.map(|only| only.wire()));
         cx.spawn(async move |this, cx| {
             let mut failed = Vec::new();
             for (channel_id, label) in &places {
-                let mut sent = client.forward_message(channel_id, &message, guild_id.as_deref(), &crate::nonce()).await.map(drop);
+                let mut sent = client.forward_message(channel_id, &message, guild_id.as_deref(), only.as_ref(), &crate::nonce()).await.map(drop);
                 if sent.is_ok() && !note.is_empty() {
                     sent = client.send_message(channel_id, &note, &crate::nonce(), None, false, Default::default()).await.map(drop);
                 }
@@ -151,8 +198,11 @@ impl Waffle {
                     failed.push(label.clone());
                 }
             }
-            let labels: Vec<String> = places.into_iter().map(|(_, label)| label).collect();
-            this.update(cx, |this, cx| this.show_toast(forward_outcome(&labels, &failed), cx)).ok();
+            this.update(cx, |this, cx| match failed_body(&failed) {
+                None => this.show_toast("Message forwarded!", cx),
+                Some(body) => this.notice("Forward Failed", body, "Okay", cx),
+            })
+            .ok();
         })
         .detach(); // lint-allow(detached-task): one batch of sends: ends when the last returns, or when Waffle is dropped
         cx.notify(); // lint-allow(global-notify): the forward dialog is drawn by the root's overlays, over every column
@@ -169,7 +219,7 @@ impl Waffle {
                 ui::col().min_h_0()
                     .flex_1()
                     .gap_1()
-                    .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child("Forward message"))
+                    .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child("Forward To"))
                     .child(div().text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child(format!("{} · {}", self.forward_subtitle(&dialog.message), picked_count(dialog.picked.len())))),
             )
             .child(ui::Button::close("forward-close").on_click(cx.listener(|this, _, _, cx| this.close_forward(cx))));
@@ -181,7 +231,7 @@ impl Waffle {
                 .into_iter()
                 .map(|place| {
                     let on = dialog.picked.iter().any(|(id, _)| *id == place.channel.id);
-                    self.place_row(place, on, full && !on, window, cx)
+                    self.forward_place_row(place, on, full && !on, window, cx)
                 })
                 .collect();
             ui::ScrollArea::fading("forward-places", ui::col().gap_0p5().max_h(px(LIST_HEIGHT)).children(rows), crate::palette::surface(crate::palette::Level::Raised, cx)).into_any_element()
@@ -190,7 +240,10 @@ impl Waffle {
             .child(head)
             .child(ui::InputGroup::search("forward-search", &dialog.search, cx))
             .child(list)
-            .children(self.forward_preview(&dialog.message, cx))
+            .children(match &dialog.only {
+                Some(only) => self.forward_preview(&only.preview(&dialog.message), cx),
+                None => self.forward_preview(&dialog.message, cx),
+            })
             .child(self.note_row(dialog, cx));
         Some(ui::Dialog::modal(backdrop("forward-backdrop", cx), ui::Dialog::new("forward-dialog", DIALOG_WIDTH, body, window, cx), cx))
     }
@@ -205,7 +258,7 @@ impl Waffle {
     }
 
     // The place's mark, name and where it is, then its check, or a lock where you can't post.
-    fn place_row(&self, place: Place, on: bool, full: bool, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn forward_place_row(&self, place: Place, on: bool, full: bool, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let id = place.channel.id.clone();
         let text = ui::col().min_h_0()
             .flex_1()
@@ -303,11 +356,17 @@ pub(crate) fn attachment_summary(message: &Message) -> Option<(Glyph, String)> {
     }
 }
 
-fn forward_outcome(sent_to: &[String], failed: &[String]) -> String {
-    match (failed, sent_to) {
-        ([], [one]) => format!("Forwarded to {one}"),
-        ([], _) => format!("Forwarded to {} places", sent_to.len()),
-        _ => format!("Couldn't forward to {}", failed.join(", ")),
+// What the failure dialog says; None when every place took it.
+fn failed_body(failed: &[String]) -> Option<String> {
+    (!failed.is_empty()).then(|| format!("The message could not be forwarded to the following: {}.", failed.join(", ")))
+}
+
+// Why a place can't take the message.
+fn refusal(can_send: bool, nsfw: bool, from_nsfw: bool) -> Option<&'static str> {
+    match () {
+        _ if !can_send => Some("You do not have permission to send messages in this channel."),
+        _ if from_nsfw && !nsfw => Some("Messages cannot be forwarded from age-restricted to unrestricted channels."),
+        _ => None,
     }
 }
 
@@ -337,13 +396,30 @@ mod tests {
     use crate::discord::{File, Media};
 
     #[test]
-    fn forward_outcome_names_the_place_or_counts() {
-        let places = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
-        assert_eq!(forward_outcome(&places(&["#clips"]), &[]), "Forwarded to #clips");
-        assert_eq!(forward_outcome(&places(&["#clips", "Mira"]), &[]), "Forwarded to 2 places");
-        assert_eq!(forward_outcome(&places(&["#clips", "Mira"]), &places(&["Mira"])), "Couldn't forward to Mira");
+    fn a_failure_names_the_places() {
+        assert_eq!(failed_body(&[]), None);
+        assert_eq!(failed_body(&["#clips".into(), "Mira".into()]).as_deref(), Some("The message could not be forwarded to the following: #clips, Mira."));
         assert_eq!(picked_count(0), "Pick up to 5 places");
         assert_eq!(picked_count(2), "2 of 5 picked");
+    }
+
+    #[test]
+    fn a_locked_place_says_why() {
+        assert_eq!(refusal(true, false, false), None);
+        assert!(refusal(false, true, true).is_some_and(|r| r.contains("permission")));
+        assert!(refusal(true, false, true).is_some_and(|r| r.contains("age-restricted")));
+        assert_eq!(refusal(true, true, true), None);
+    }
+
+    #[test]
+    fn one_picture_goes_without_the_rest() {
+        let image = |id: &str| Media { url: format!("{id}.png"), id: Some(id.into()), ..Default::default() };
+        let message = Message { content: "hi".into(), media: vec![image("1"), image("2")], ..Default::default() };
+        let only = Only::item(&message, "2.png").expect("an upload");
+        assert_eq!(only.wire(), serde_json::json!({ "attachment_ids": ["2"], "embed_indices": [] }));
+        let sent = only.preview(&message);
+        assert_eq!((sent.content.as_str(), sent.media.len()), ("", 1));
+        assert_eq!(Only::item(&message, "elsewhere.png"), None);
     }
 
     #[test]

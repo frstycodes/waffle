@@ -2,9 +2,14 @@
 // (SpotifyStore, web client build 355a76): a token for your linked Spotify account from Discord, Spotify's push
 // socket (dealer.spotify.com) for player changes, `/me/player` for the state on connect and every 30 s while
 // playing, and a type-2 activity with the track's id, cover, album and a `spotify:{you}` party. Nothing playing
-// or paused clears it.
-// GAP: Discord also hides the track while you're idle, which Waffle doesn't track.
-use std::time::Duration;
+// or paused clears it, and being idle hides it (status_menu.rs).
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use futures::{SinkExt, StreamExt, channel::mpsc};
 use gpui_kit::{Context, Task};
@@ -15,6 +20,9 @@ use crate::{
     Waffle,
     discord::{self, Method},
 };
+
+mod along;
+pub(crate) use along::Part;
 
 // Discord pings the socket, and asks the player again while something plays, this often.
 const PING_EVERY: Duration = Duration::from_secs(30);
@@ -34,6 +42,11 @@ const SYNC_AND_PLAY: u64 = 16 | 32;
 #[derive(Default)]
 pub struct Spotify {
     pub playing: Option<Listening>,
+    // The friend whose songs yours follow.
+    along: Option<along::Along>,
+    unlinked: Arc<AtomicBool>,
+    // Your account is known not to be Premium, so it can't listen along.
+    free: Arc<AtomicBool>,
     // Dropping it ends the socket.
     watch: Option<Task<()>>,
 }
@@ -63,6 +76,12 @@ pub struct Track {
     pub context_uri: Option<String>,
 }
 
+impl Listening {
+    fn ended(&self, now: i64) -> bool {
+        self.started + self.track.duration_ms <= now
+    }
+}
+
 impl Waffle {
     // Follows your linked Spotify account; a new connection replaces the old socket.
     pub(crate) fn watch_spotify(&mut self, cx: &mut Context<Self>) {
@@ -70,7 +89,7 @@ impl Waffle {
         self.spotify.playing = None;
         let (send, mut changes) = mpsc::unbounded();
         // Ends itself once `watch` (the receiver) is dropped.
-        discord::runtime().spawn(listen(client, send));
+        discord::runtime().spawn(listen(client, send, self.spotify.unlinked.clone(), self.spotify.free.clone()));
         self.spotify.watch = Some(cx.spawn(async move |this, cx| {
             while let Some(playing) = changes.next().await {
                 let shown = this.update(cx, |this, _| {
@@ -93,21 +112,35 @@ impl Waffle {
 
 // Sends the track whenever it changes (None: stopped or paused) until the receiver is gone. Each session gets a
 // fresh token (they last an hour), so a dropped socket reconnects with one.
-async fn listen(client: discord::Client, send: mpsc::UnboundedSender<Option<Listening>>) {
+async fn listen(client: discord::Client, send: mpsc::UnboundedSender<Option<Listening>>, unlinked: Arc<AtomicBool>, free: Arc<AtomicBool>) {
     let mut player = Player { send, current: None };
     let mut retry = Duration::from_secs(1);
     while !player.send.is_closed() {
-        match client.spotify_token().await {
+        let token = client.spotify_token().await;
+        if let Ok(token) = &token {
+            unlinked.store(token.is_none(), Ordering::Relaxed);
+        }
+        match token {
             Ok(Some(token)) => {
                 let began = std::time::Instant::now();
+                if let Ok(me) = client.spotify(Method::GET, "/me", &token).await {
+                    free.store(me["product"].as_str().is_some_and(|product| product != "premium"), Ordering::Relaxed);
+                }
                 if let Err(e) = session(&client, &token, &mut player).await {
                     eprintln!("spotify: {e}");
+                    player.expire();
                 }
                 retry = if began.elapsed() > RETRY_MAX { Duration::from_secs(1) } else { (retry * 2).min(RETRY_MAX) };
                 tokio::time::sleep(retry).await;
             }
-            Ok(None) => tokio::time::sleep(LINK_CHECK_EVERY).await,
-            Err(_) => tokio::time::sleep(RETRY_MAX).await,
+            Ok(None) => {
+                player.clear();
+                tokio::time::sleep(LINK_CHECK_EVERY).await;
+            }
+            Err(_) => {
+                player.expire();
+                tokio::time::sleep(RETRY_MAX).await;
+            }
         }
     }
 }
@@ -118,6 +151,20 @@ struct Player {
 }
 
 impl Player {
+    // Unlinked, or its sharing turned off: nothing is known to play.
+    fn clear(&mut self) {
+        if self.current.take().is_some() {
+            self.send.unbounded_send(None).ok();
+        }
+    }
+
+    // Out of touch with Spotify, a track is still playing only until its end.
+    fn expire(&mut self) {
+        if self.current.as_ref().is_some_and(|c| c.ended(chrono::Utc::now().timestamp_millis())) {
+            self.clear();
+        }
+    }
+
     fn show(&mut self, state: &Value) {
         let now = chrono::Utc::now().timestamp_millis();
         let found = parse_player(state).map(|(track, progress)| listening(track, progress, self.current.as_ref(), now));

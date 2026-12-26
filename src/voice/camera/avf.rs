@@ -2,8 +2,9 @@
 // (OBS's virtual camera only offers BGRA, which nokhwa can't open), and rows keep their padding.
 use std::{
     ptr::NonNull,
-    sync::mpsc::{self, Sender},
+    sync::mpsc::{self, RecvTimeoutError, Sender},
     thread,
+    time::Duration,
 };
 
 use dispatch2::DispatchQueue;
@@ -16,15 +17,17 @@ use objc2_core_video::{
 };
 use objc2_foundation::{NSDictionary, NSNumber, NSString};
 
-use super::{super::video::VideoFrame, fit};
+use super::{super::video::VideoFrame, GONE, OnEnd, OnFrame, STOPPED, fit};
 
-type OnFrame = Box<dyn Fn(VideoFrame) + Send>;
+// How often the device is asked whether it's still there. A session that isn't running is asked twice, as one
+// can pause for a moment.
+const ALIVE_POLL: Duration = Duration::from_millis(500);
 
 // Capture runs while this is held; dropping it stops the session.
 pub struct Running(#[allow(dead_code)] Sender<()>);
 
 // Opens the device AVFoundation knows as `unique_id`; frames arrive on a capture queue of their own.
-pub fn start(unique_id: &str, max: (u32, u32), on_frame: OnFrame) -> Result<Running, String> {
+pub fn start(unique_id: &str, max: (u32, u32), on_frame: OnFrame, on_end: OnEnd) -> Result<Running, String> {
     let (stop, stopped) = mpsc::channel::<()>();
     let (ready_tx, ready_rx) = mpsc::channel();
     let unique_id = unique_id.to_owned();
@@ -36,23 +39,49 @@ pub fn start(unique_id: &str, max: (u32, u32), on_frame: OnFrame) -> Result<Runn
                 Err(e) => return drop(ready_tx.send(Err(e))),
             };
             let _ = ready_tx.send(Ok(()));
-            // Returns once `Running` drops its sender.
-            let _ = stopped.recv();
+            let ended = watch(&session, &stopped);
             // SAFETY: the session was built on this thread and is stopped once.
-            unsafe { session.0.stopRunning() };
+            unsafe { session.session.stopRunning() };
+            drop(session);
+            if let Some(why) = ended {
+                on_end(why.to_owned());
+            }
         })
         .map_err(|e| e.to_string())?;
     ready_rx.recv().map_err(|e| e.to_string())??;
     Ok(Running(stop))
 }
 
+// Until `Running` drops its sender (None), or the device goes or the session ends by itself: AVFoundation tells no
+// one who doesn't ask.
+fn watch(session: &Session, stopped: &mpsc::Receiver<()>) -> Option<&'static str> {
+    let mut idle = false;
+    while stopped.recv_timeout(ALIVE_POLL) == Err(RecvTimeoutError::Timeout) {
+        // SAFETY: reads two flags of objects `session` keeps alive.
+        let (connected, running) = unsafe { (session.device.isConnected(), session.session.isRunning()) };
+        if !connected {
+            return Some(GONE);
+        }
+        if !running && idle {
+            return Some(STOPPED);
+        }
+        idle = !running;
+    }
+    None
+}
+
 // The session, with the delegate and queue it hands frames to kept alive beside it.
-struct Session(Retained<AVCaptureSession>, #[allow(dead_code)] Retained<FrameDelegate>, #[allow(dead_code)] dispatch2::DispatchRetained<DispatchQueue>);
+struct Session {
+    session: Retained<AVCaptureSession>,
+    device: Retained<AVCaptureDevice>,
+    _delegate: Retained<FrameDelegate>,
+    _queue: dispatch2::DispatchRetained<DispatchQueue>,
+}
 
 fn open(unique_id: &str, max: (u32, u32), on_frame: OnFrame) -> Result<Session, String> {
     // SAFETY: plain AVFoundation calls on objects this function owns, with arguments of the declared types.
     unsafe {
-        let device = AVCaptureDevice::deviceWithUniqueID(&NSString::from_str(unique_id)).ok_or("That camera is no longer connected")?;
+        let device = AVCaptureDevice::deviceWithUniqueID(&NSString::from_str(unique_id)).ok_or(GONE)?;
         let input = AVCaptureDeviceInput::deviceInputWithDevice_error(&device).map_err(|e| e.localizedDescription().to_string())?;
         let session = AVCaptureSession::new();
         if !session.canAddInput(&input) {
@@ -73,7 +102,7 @@ fn open(unique_id: &str, max: (u32, u32), on_frame: OnFrame) -> Result<Session, 
         }
         session.addOutput(&output);
         session.startRunning();
-        Ok(Session(session, delegate, queue))
+        Ok(Session { session, device, _delegate: delegate, _queue: queue })
     }
 }
 

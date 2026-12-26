@@ -9,6 +9,7 @@ use super::{
     CHAT_FONT_DEFAULT, CHAT_FONT_SIZES, Density, Hairlines, Page, Select, SettingsView,
     accessibility::marks,
     meter::mic_wave,
+    proto::Flag,
     registry::{SETTINGS, Setting, Toggle},
 };
 use crate::{
@@ -293,7 +294,7 @@ impl Waffle {
         ui::Card::new(cx)
             .child(self.toggle_row(toggle(Toggle::DesktopNotifications), Toggle::DesktopNotifications, false, window, cx))
             .child(sound_row)
-            .child(self.toggle_row(toggle(Toggle::FriendOnlineNotifications), Toggle::FriendOnlineNotifications, true, window, cx))
+            .child(self.toggle_row(toggle(Toggle::Notify(Flag::FriendOnline)), Toggle::Notify(Flag::FriendOnline), true, window, cx))
             .child(self.toggle_row(toggle(Toggle::DockBadge), Toggle::DockBadge, true, window, cx))
             .into_any_element()
     }
@@ -368,7 +369,7 @@ mod tests {
 
     #[test]
     fn its_switches_are_in_the_registry() {
-        for one in [Toggle::DesktopNotifications, Toggle::FriendOnlineNotifications, Toggle::DockBadge] {
+        for one in [Toggle::DesktopNotifications, Toggle::Notify(Flag::FriendOnline), Toggle::DockBadge] {
             assert!(!toggle(one).title.is_empty());
         }
     }

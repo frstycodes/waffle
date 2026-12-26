@@ -28,7 +28,7 @@ pub(super) fn blank_card() -> AnyElement {
 
 // Graphite ink squircles on white, finder patterns as rounded rings, the waffle mark in the cleared centre.
 // lint-allow(custom-component): ui::Card::interactive is a clickable raised card; this is the sign-in QR code painted on white in both themes.
-pub(super) fn qr_card(modules: Rc<Modules>, cx: &App) -> AnyElement {
+pub(crate) fn qr_card(modules: Rc<Modules>, cx: &App) -> AnyElement {
     let inner = QR_SIDE - 2. * QR_PAD;
     let module = inner / modules.width as f32;
     let clear = centre_clear(modules.width);

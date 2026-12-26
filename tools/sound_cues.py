@@ -38,12 +38,27 @@ CUES = {
     "stream_user_left":   (["A3", "A2", "D3"], [0, 0.1, 0.18], 0.50, -1, 0.45, 0.16),
     "message":            (["G4", "G5"], [0, 0.085], 0.26, +1, 0.36, 0.25),
     "mention":            (["D5", "D6"], [0, 0.08], 0.32, +1, 0.42, 0.30),
+    # A message in the channel you're reading: one soft low note, well under the message cue it stands beside.
+    "message_here":       (["D4"], [0], 0.20, +1, 0.20, 0.22),
+    # The camera: a quick E-B-E up as it opens and down as it closes.
+    "camera_on":          (["E4", "B4", "E5"], [0, 0.06, 0.13], 0.42, +1, 0.40, 0.18),
+    "camera_off":         (["E5", "B4", "E4"], [0, 0.06, 0.13], 0.40, -1, 0.40, 0.16),
     # Activities: a low swell under a rising A minor arpeggio to launch; C-E falling to the octave below to end;
     # a bright C-E-G for someone joining your game, C dropping an octave for someone leaving it.
     "activity_launch":    (["A2+E3", "A4", "C5", "G5"], [0, 0.10, 0.17, 0.24], 0.62, +1, 0.45, 0.20),
     "activity_end":       (["C5", "E5", "C4"], [0, 0.11, 0.22], 0.52, -1, 0.45, 0.18),
     "activity_user_join": (["C5", "E5", "G5"], [0, 0.08, 0.2], 0.42, +1, 0.40, 0.22),
     "activity_user_left": (["C5", "C4"], [0, 0.08], 0.38, -1, 0.40, 0.18),
+    # Being invited onto a stage: a fifth lifting to the octave and settling on the sixth above it.
+    "stage_invite":       (["G3+D4", "G4", "D5", "E5"], [0, 0.11, 0.2, 0.31], 0.74, +1, 0.42, 0.20),
+    # The loop a stage plays while it waits: four held café chords under a few slow notes, far quieter than a cue.
+    "stage_waiting":      (["C3~+G3~+E4~", "G4", "B4", "A2~+E3~+C4~", "E5", "G4", "F2~+C3~+A3~", "A4", "C5", "G2~+D3~+B3~", "D5", "B4"],
+                           [0, 1.2, 2.4, 4, 5.2, 6.4, 8, 9.2, 10.4, 12, 13.2, 14.0], 16.8, 0, 0.12, 0.10),
+    # The arrow pad in the Keyboard combos dialog: one short note each, a chord when they're played together.
+    "arrow_left":         (["G4"], [0], 0.20, +1, 0.36, 0.25),
+    "arrow_down":         (["C4"], [0], 0.20, +1, 0.36, 0.25),
+    "arrow_up":           (["C5"], [0], 0.20, +1, 0.36, 0.25),
+    "arrow_right":        (["E5"], [0], 0.20, +1, 0.36, 0.25),
     "ptt_start":          (["G4"], [0], 0.08, +1, 0.40, 0.15),
     "ptt_stop":           (["G4", "F#3"], [0, 0.03], 0.11, -1, 0.40, 0.15),
     # Ringtones, looped while a call rings: octave-stacked chords falling C, C, G twice, out; a plucked
@@ -53,7 +68,7 @@ CUES = {
     "call_ringing":       (RINGING_NOTES, RINGING_ONSETS, 5.3, 0, 0.45, 0.18),
 }
 # Loops play back to back, so their files run exactly one period, silence included.
-LOOPS = {"call_calling": 2.42, "call_ringing": 5.33}
+LOOPS = {"call_calling": 2.42, "call_ringing": 5.33, "stage_waiting": 17.0}
 # A small, warm stereo room after the notes, like Discord's: Freeverb's combs and allpasses, shrunk.
 ROOM_RT60 = 1.0     # seconds for the tail to fall 60 dB
 ROOM_WET = 0.32     # tail level against the notes, for cues 0.5 s and longer

@@ -90,9 +90,8 @@ pub(crate) fn start(cx: &mut App) {
     // lint-allow(main-thread-io): runs once at startup, before any window opens, over a few small files.
     let cached = std::fs::read(dir.join("table.json")).ok().and_then(|b| serde_json::from_slice::<Cached>(&b).ok());
     let table = cached.as_ref().map_or_else(builtin, |c| c.fonts.clone());
-    let (on_disk, missing): (Vec<Entry>, Vec<Entry>) = table.iter().cloned().partition(|e| ttf_path(&dir, e).exists());
-    // lint-allow(main-thread-io): the same startup read of the fonts already on disk, before any window opens.
-    register(on_disk.iter().filter_map(|e| loaded(e, std::fs::read(ttf_path(&dir, e)).ok()?)).collect(), cx);
+    let (on_disk, missing) = on_disk(&dir, &table);
+    register(on_disk, cx);
     let (sender, mut batches) = futures::channel::mpsc::unbounded::<Vec<Loaded>>();
     crate::discord::runtime().spawn(async move {
         let http = reqwest::Client::new();
@@ -128,6 +127,18 @@ pub(crate) fn start(cx: &mut App) {
     })
     // lint-allow(detached-task): ends when the font fetcher drops its sender, and holds no view.
     .detach();
+}
+
+// The faces on disk that read as fonts, and the entries still to fetch: a file that doesn't read counts as missing.
+fn on_disk(dir: &Path, table: &[Entry]) -> (Vec<Loaded>, Vec<Entry>) {
+    let (mut found, mut missing) = (Vec::new(), Vec::new());
+    for entry in table {
+        match std::fs::read(ttf_path(dir, entry)).ok().and_then(|ttf| loaded(entry, ttf)) {
+            Some(face) => found.push(face),
+            None => missing.push(entry.clone()),
+        }
+    }
+    (found, missing)
 }
 
 struct Loaded {
@@ -171,8 +182,16 @@ async fn fetch(http: &reqwest::Client, dir: &Path, entries: &[Entry]) -> Vec<Loa
     for entry in entries {
         match download(http, &entry.file).await {
             Ok(ttf) => {
-                let _ = std::fs::write(ttf_path(dir, entry), &ttf);
-                fetched.extend(loaded(entry, ttf));
+                let Some(face) = loaded(entry, ttf) else {
+                    eprintln!("[name fonts] {}: not a font", entry.alias);
+                    continue;
+                };
+                // Renamed into place, so a crash mid-write never leaves half a font under its name.
+                let (path, part) = (ttf_path(dir, entry), ttf_path(dir, entry).with_extension("part"));
+                if std::fs::write(&part, &face.ttf).is_ok() {
+                    let _ = std::fs::rename(&part, &path);
+                }
+                fetched.push(face);
             }
             Err(e) => eprintln!("[name fonts] {}: {e}", entry.alias),
         }
@@ -311,6 +330,18 @@ mod tests {
     const MODULE: &str = r#"516064(_){_.exports={zt:"dnsFont_OAgVZM",FR:"zillaSlab_OAgVZM","q/P":"pricedown_OAgVZM"}}"#;
     const CLASSES: &str = r#".dnsFont_OAgVZM{font-synthesis:none}.zillaSlab_OAgVZM.zillaSlab_OAgVZM{font-family:Tempo,gg sans,Arial,sans-serif;letter-spacing:.03em}.pricedown_OAgVZM.pricedown_OAgVZM{font-family:Pricedown,gg sans,Arial,sans-serif}"#;
     const FACES_CSS: &str = r#"@font-face{font-display:swap;font-family:Tempo;font-style:normal;font-weight:600;src:url("/assets/27b34a77ba5d693e.woff2") format("woff2")}@font-face{font-family:Pricedown;font-weight:700;src:url("/assets/a7bafac436428e6c.woff2") format("woff2")}"#;
+
+    #[test]
+    fn a_broken_font_file_is_fetched_again() {
+        let dir = std::env::temp_dir().join(format!("waffle-name-fonts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let table = &builtin()[..2];
+        std::fs::write(ttf_path(&dir, &table[0]), b"half a fo").unwrap();
+        let (found, missing) = on_disk(&dir, table);
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(found.is_empty());
+        assert_eq!(missing, table);
+    }
 
     #[test]
     fn extracts_the_font_table_from_the_builds_shapes() {

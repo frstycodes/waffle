@@ -37,6 +37,12 @@ impl VideoPlayer {
         let playing = self.is_playing();
         let play = self.icon_button(Control::Play, if playing { Glyph::Pause } else { Glyph::Play }, if playing { "Pause" } else { "Play" }, |this, _, cx| this.toggle(cx), window, cx);
         let scrubber = self.scrubber(if duration.is_zero() { 0. } else { position.as_secs_f32() / duration.as_secs_f32() }, window, cx);
+        let tracks = self.track_picker(window, cx);
+        // Its sound is in something nothing here plays: said once, where the time is.
+        let unheard = match &self.stage {
+            Stage::Ready(playback) => playback.unheard().map(|name| format!("No sound: it's in {name}, which Waffle can't play.")),
+            _ => None,
+        };
         let tabular = FontFeatures(Arc::new(vec![("tnum".into(), 1)]));
         let time = ui::row().items_stretch()
             .flex_none()
@@ -69,7 +75,8 @@ impl VideoPlayer {
                     .child(play)
                     // The time sits above the scrubber so even a narrow video shows it whole; volume
                     // and full screen live in the top corners (see `corners`).
-                    .child(ui::col().min_h_0().flex_1().gap_0p5().child(time).child(scrubber)),
+                    .child(ui::col().min_h_0().flex_1().gap_0p5().children(unheard.map(|note| ui::line(note).text_size(ui::TEXT_XS).text_color(gpui_kit::white()))).child(time).child(scrubber))
+                    .children(tracks),
             )
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(|_, _, cx| cx.stop_propagation())
@@ -182,8 +189,8 @@ impl VideoPlayer {
         busy || (self.hovered && (!self.fullscreen || self.pointer_at.elapsed() < IDLE))
     }
 
-    // Full screen in the top-left corner and volume in the top-right, bare icons on the PiP's shade, faded
-    // in and out together with it (`shown`, 0..1).
+    // Full screen and volume in the top-left corner, bare icons on the PiP's shade, faded in and out together with it
+    // (`shown`, 0..1). The top-right one is the message's: Download and the rest float there over a hovered upload.
     pub(super) fn corners(&mut self, shown: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let full = self
             .corner_button(Control::Fullscreen, if self.fullscreen { Glyph::FullscreenExit } else { Glyph::Fullscreen }, if self.fullscreen { "Exit Full Screen" } else { "Full Screen" }, cx)
@@ -197,7 +204,7 @@ impl VideoPlayer {
             .absolute()
             .inset_0()
             .child(div().absolute().inset_0().bg(ui::pip_shade(180.)).opacity(shown))
-            .child(ui::row().absolute().top(px(-drift)).left_0().right_0().p_2().justify_between().opacity(shown).child(full).child(volume))
+            .child(ui::row().absolute().top(px(-drift)).left_0().right_0().p_2().gap_1().opacity(shown).child(full).child(volume))
             .into_any_element()
     }
 

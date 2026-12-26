@@ -23,7 +23,9 @@ use super::{
 use crate::Waffle;
 
 mod keep;
+mod restore;
 pub use keep::{Own, Place};
+pub use restore::{reset, restore};
 
 const TICK: Duration = Duration::from_millis(300);
 // A finished file with no one on it rarely changes: its card checks in less often.
@@ -99,6 +101,10 @@ pub struct Transfer {
     pub own: Own,
     // Contribute without Download: shared from the cache, never saved to Downloads.
     pub share_only: bool,
+    // Cancelled here: only a click starts it again, never auto-download.
+    pub declined: bool,
+    // The signed-in account it runs for; empty until it starts.
+    account: String,
     node_key: NodeKey,
     share: Option<Arc<Share>>,
     node: Option<Arc<Node>>,
@@ -132,7 +138,8 @@ pub fn slot(manifest: &Manifest) -> [u8; 32] {
 /// The endpoint for `key`, binding it on first use. Binding announces it through n0's address lookup, so it
 /// happens only once there's something to share or download.
 fn node(key: NodeKey, user_id: String, cx: &mut App) -> NodeTask {
-    if let Some(task) = cx.default_global::<P2p>().nodes.get(&key) {
+    // A bind that failed (no network) is tried again, not remembered.
+    if let Some(task) = cx.default_global::<P2p>().nodes.get(&key).filter(|t| !matches!(t.peek(), Some(Err(_)))) {
         return task.clone();
     }
     let bound = crate::discord::runtime().spawn(async move {
@@ -180,66 +187,13 @@ pub fn existing(manifest: &Manifest, cx: &App) -> Option<Entity<Transfer>> {
     cx.try_global::<P2p>()?.transfers.get(&slot(manifest)).cloned()
 }
 
-/// Picks up every share an earlier run left in the cache: the sender's own files go back to being shared,
-/// downloads resume. Reads the cache off the main thread, and binds endpoints only if there is something to pick up.
-pub fn restore(user_id: String, waffle: WeakEntity<Waffle>, cx: &mut App) {
-    // Once per run: a reconnect's second Ready finds it done.
-    if std::mem::replace(&mut cx.default_global::<P2p>().restored, true) {
-        return;
-    }
-    let records = cx.background_spawn(async {
-        if let Some(dir) = disk::dir() {
-            disk::sweep_once(&dir);
-        }
-        disk::records_cached()
-    });
-    cx.spawn(async move |cx| {
-        let records = records.await;
-        cx.update(|cx| {
-            let now = disk::now();
-            for (record, cached) in records {
-                let key = match (record.role, record.secret) {
-                    (Role::Sending, Some(secret)) => NodeKey::Sending(secret),
-                    (Role::Sending, None) => NodeKey::Legacy,
-                    (Role::Receiving, _) => NodeKey::Receiving,
-                };
-                let ended = record.stopped || record.own.over(now);
-                let phase = match (&record.role, &record.saved_to) {
-                    (Role::Sending, _) if ended => Phase::Stopped,
-                    (Role::Sending, _) => Phase::Sharing,
-                    (Role::Receiving, Some(path)) => Phase::Saved(path.clone()),
-                    (Role::Receiving, None) if record.share_only && record.complete => Phase::Sharing,
-                    (Role::Receiving, None) => Phase::Fetching,
-                };
-                let was_complete = record.complete || record.role == Role::Sending;
-                let idle = phase == Phase::Stopped || !cached;
-                let transfer = cx.new(|cx| {
-                    let mut t = Transfer { share_only: record.share_only, own: record.own.clone(), ..Transfer::new(record.manifest.clone(), record.role, phase, key, waffle.clone()) };
-                    t.post_in(&record.channel, cx);
-                    t
-                });
-                cx.default_global::<P2p>().transfers.insert(slot(&record.manifest), transfer.clone());
-                // Stopped, or saved with its copy dropped: nothing to share, so no endpoint.
-                if idle {
-                    transfer.update(cx, |t, cx| if ended { t.record(cx) });
-                    continue;
-                }
-                let node = node(key, user_id.clone(), cx);
-                transfer.update(cx, |t, cx| t.attach(node, was_complete, cx));
-            }
-        });
-    })
-    // lint-allow(detached-task): one read of the cache folder, then it ends
-    .detach();
-}
-
 /// Starts sharing `path` from this computer as `name`, under a key of its own; `posted` gets the link once the
 /// encrypted copy is ready.
 pub fn send(path: PathBuf, name: String, me: String, channel: String, waffle: WeakEntity<Waffle>, posted: impl FnOnce(Manifest, &mut App) + 'static, cx: &mut App) {
     let secret = SecretKey::generate().to_bytes();
     let key_of_node = NodeKey::Sending(secret);
     let node = node(key_of_node, me.clone(), cx);
-    let (source, shown) = (path.clone(), name.clone());
+    let (source, shown, me_id) = (path.clone(), name.clone(), me.clone());
     cx.spawn(async move |cx| {
         let made = async {
             let node = node.await?;
@@ -256,6 +210,7 @@ pub fn send(path: PathBuf, name: String, me: String, channel: String, waffle: We
                 transfer.update(cx, |t, cx| {
                     t.post_in(&channel, cx);
                     t.own = Own::new(t.place, t.own.members.clone(), Some(source));
+                    t.account = me_id;
                     (t.share, t.node) = (Some(share), Some(node));
                     t.record(cx);
                     t.start_ticking(cx);
@@ -355,15 +310,17 @@ fn mime_of(name: &str) -> &'static str {
 }
 
 // The cache's files to drop so `arriving` (a file's root and size) fits under `limit`, already deleted from disk; None when they
-// can't fit. Files being downloaded, the ones in `keep` and your own shares stay.
+// can't fit; with nothing arriving, all it can drop. Files being downloaded, the ones in `keep` and your own shares stay.
 fn evict(keep: Vec<[u8; 32]>, arriving: Option<([u8; 32], u64)>, limit: u64, cx: &mut App) -> Task<Option<Vec<String>>> {
     cx.background_spawn(async move {
         let held = disk::usage(&keep);
-        let incoming = arriving.map_or(0, |(root, size)| super::cache::still_to_come(&held, &disk::id(&root), size));
-        let evict = super::cache::make_room(&held, incoming, limit)?;
-        let own: Vec<String> = disk::records().into_iter().filter(|r| r.role == Role::Sending).map(|r| disk::id(&r.manifest.root)).collect();
+        let evict = match arriving {
+            Some((root, size)) => super::cache::make_room(&held, super::cache::still_to_come(&held, &disk::id(&root), size), limit)?,
+            None => super::cache::trim(&held, limit),
+        };
+        let outlives: Vec<String> = disk::records().into_iter().filter(Record::outlives_copy).map(|r| disk::id(&r.manifest.root)).collect();
         for id in &evict {
-            match own.contains(id) {
+            match outlives.contains(id) {
                 true => disk::drop_copy(id),
                 false => disk::remove(id),
             }
@@ -444,6 +401,8 @@ impl Transfer {
             who: String::new(),
             own: Own::default(),
             share_only: false,
+            declined: false,
+            account: String::new(),
             node_key,
             share: None,
             node: None,
@@ -515,6 +474,7 @@ impl Transfer {
     /// Stops sharing it and drops the cached copy; a file saved to Downloads stays there. A download in progress
     /// is cancelled, and your own file's link stops reaching this computer.
     pub fn stop_contributing(&mut self, cx: &mut Context<Self>) {
+        let known = self.contributing() || matches!(self.phase, Phase::Saved(_));
         if let (Some(node), Some(share)) = (&self.node, &self.share) {
             node.remove(&share.root);
         }
@@ -523,6 +483,14 @@ impl Transfer {
         }
         (self.share, self.node, self.ticker, self.saving, self.fetching, self.share_only) = (None, None, None, None, None, false);
         self.attaching = None;
+        self.phase = match &self.phase {
+            Phase::Saved(path) => Phase::Saved(path.clone()),
+            _ if self.is_sender() => Phase::Stopped,
+            _ => Phase::Offered,
+        };
+        self.declined = self.phase == Phase::Offered;
+        self.have = 0;
+        let left = (known && !self.is_sender()).then(|| self.to_record());
         let id = disk::id(&self.manifest.root);
         let (opening, before) = (self.opening.take(), self.clearing.take());
         let clearing = cx
@@ -535,18 +503,16 @@ impl Transfer {
                     before.await;
                 }
                 disk::remove(&id);
+                if let Some(record) = left {
+                    disk::save(&record);
+                }
             })
             .shared();
         self.clearing = Some(clearing.clone());
         // lint-allow(detached-task): deletes three files, then it ends
         cx.background_spawn(clearing).detach();
         forget_usage(cx);
-        (self.have, self.peers, self.faces) = (0, Vec::new(), Vec::new());
-        self.phase = match &self.phase {
-            Phase::Saved(path) => Phase::Saved(path.clone()),
-            _ if self.is_sender() => Phase::Stopped,
-            _ => Phase::Offered,
-        };
+        (self.peers, self.faces) = (Vec::new(), Vec::new());
         cx.notify();
     }
 
@@ -556,6 +522,13 @@ impl Transfer {
 
     // Saves what this file is to the cache folder, off the main thread.
     fn record(&self, cx: &mut Context<Self>) {
+        let record = self.to_record();
+        // lint-allow(detached-task): one small file write, then it ends
+        cx.background_spawn(async move { disk::save(&record) }).detach();
+        forget_usage(cx);
+    }
+
+    fn to_record(&self) -> Record {
         let saved_to = match &self.phase {
             Phase::Saved(path) => Some(path.clone()),
             _ => None,
@@ -566,10 +539,20 @@ impl Transfer {
         };
         let complete = self.complete() || self.is_sender();
         let (channel, place, own, stopped) = (self.channel.clone(), self.place, self.own.clone(), self.phase == Phase::Stopped);
-        let record = Record { manifest: self.manifest.clone(), role: self.role, last_used: disk::now(), saved_to, share_only: self.share_only, complete, secret, channel, place, own, stopped };
-        // lint-allow(detached-task): one small file write, then it ends
-        cx.background_spawn(async move { disk::save(&record) }).detach();
-        forget_usage(cx);
+        let (declined, account) = (self.declined, self.account.clone());
+        Record { manifest: self.manifest.clone(), role: self.role, last_used: disk::now(), saved_to, share_only: self.share_only, complete, secret, channel, place, own, stopped, declined, account }
+    }
+
+    // A file already in Downloads stays saved when sharing it on fails: a toast says why.
+    fn fail(&mut self, why: String, cx: &mut Context<Self>) {
+        if matches!(self.phase, Phase::Saved(_)) {
+            self.share_only = false;
+            let name = self.manifest.name.clone();
+            self.waffle.update(cx, |this, cx| this.show_failure(format!("Couldn't share {name}: {why}"), cx)).ok();
+        } else {
+            self.phase = Phase::Failed(why);
+        }
+        cx.notify();
     }
 
     // Starts fetching once the cache has made room, off the main thread.
@@ -577,7 +560,7 @@ impl Transfer {
         if !matches!(self.phase, Phase::Offered | Phase::Failed(_)) && !matches!(self.phase, Phase::Saved(_) if self.share.is_none()) {
             return;
         }
-        self.share_only = share_only;
+        (self.share_only, self.declined, self.account) = (share_only, false, user_id.clone());
         // A file already saved fetches again only to share on; its card stays Saved.
         if !matches!(self.phase, Phase::Saved(_)) {
             self.phase = Phase::Fetching;
@@ -602,8 +585,7 @@ impl Transfer {
             this.update(cx, |this, cx| {
                 this.fetching = None;
                 if room.is_none() {
-                    this.phase = Phase::Failed("It's bigger than your Waffle P2P cache.".into());
-                    return cx.notify();
+                    return this.fail("It's bigger than your Waffle P2P cache.".into(), cx);
                 }
                 this.record(cx);
                 let node = node(NodeKey::Receiving, user_id, cx);
@@ -646,7 +628,7 @@ impl Transfer {
                         (this.share, this.node) = (Some(share), Some(node));
                         this.start_ticking(cx);
                     }
-                    Err(error) => this.phase = Phase::Failed(error),
+                    Err(error) => this.fail(error, cx),
                 }
                 if record {
                     this.record(cx);

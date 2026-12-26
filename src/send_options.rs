@@ -46,30 +46,58 @@ pub fn offers_tts(typed: &str) -> bool {
     typed.starts_with('/') && TTS.starts_with(typed)
 }
 
-/// Discord's "Hold Up!" before a mass ping.
+/// Discord's "Hold Up!" before sending: a mass ping, or words that look like the key to your account.
 #[derive(Clone, Debug, PartialEq)]
-pub struct HoldUp {
-    pub mention: &'static str,
-    pub count: u32,
-    pub thread: bool,
+pub enum HoldUp {
+    Mention { mention: &'static str, count: u32, place: Place },
+    Token,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Place {
+    #[default]
+    Channel,
+    Thread,
+    Post,
 }
 
 impl HoldUp {
     /// `groups` are the server's member-list groups (id, count); @here leaves out "offline".
-    pub fn check<'a>(content: &str, groups: impl IntoIterator<Item = (&'a str, u32)>, can_mention_everyone: bool, thread: bool) -> Option<Self> {
+    pub fn check<'a>(content: &str, groups: impl IntoIterator<Item = (&'a str, u32)>, can_mention_everyone: bool, place: Place) -> Option<Self> {
         if !can_mention_everyone {
             return None;
         }
         let mention = everyone_mention(content)?;
         let count = groups.into_iter().filter(|(id, _)| mention == "@everyone" || *id != "offline").map(|(_, n)| n).sum();
-        (count > HOLD_UP_OVER).then_some(Self { mention, count, thread })
+        (count > HOLD_UP_OVER).then_some(Self::Mention { mention, count, place })
     }
 
-    /// The rest of the body after the bold mention.
-    pub fn after_mention(&self) -> String {
-        let place = if self.thread { " in this thread" } else { "" };
-        format!(", you are about to mention {}+ people{place}. Are you sure?", leading_digit(self.count))
+    /// The warning, its (text, bold) parts in order.
+    pub fn parts(&self) -> Vec<(String, bool)> {
+        match self {
+            Self::Token => vec![("This message may contain a Discord authentication token, which can grant an attacker access to your account. Are you sure you want to send it?".into(), false)],
+            Self::Mention { mention, count, place } => {
+                let place = match place {
+                    Place::Channel => "",
+                    Place::Thread => " in this thread",
+                    Place::Post => " in this post",
+                };
+                vec![("By using ".into(), false), ((*mention).into(), true), (format!(", you are about to mention {}+ people{place}. Are you sure?", leading_digit(*count)), false)]
+            }
+        }
     }
+}
+
+/// Whether `content` holds what looks like an account's sign-in token: its id, a time and a signature in base64,
+/// joined by dots.
+pub fn holds_token(content: &str) -> bool {
+    static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(^|[^\w-])([A-Za-z0-9_-]{23,28}\.[A-Za-z0-9_-]{6,7}\.[A-Za-z0-9_-]{27,})").expect("valid regex"));
+    TOKEN.captures_iter(content).any(|found| {
+        let id = found[2].split('.').next().unwrap_or_default();
+        use base64::Engine;
+        // The first part is the account's id.
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(id).is_ok_and(|bytes| bytes.len() >= 17 && bytes.iter().all(u8::is_ascii_digit))
+    })
 }
 
 /// The first @everyone or @here outside inline code and code blocks; role mentions (`<@&id>`) never count.
@@ -170,14 +198,30 @@ impl Waffle {
     }
 
     pub(crate) fn hold_up_for(&self, content: &str, cx: &gpui_kit::App) -> Option<HoldUp> {
+        if holds_token(content) {
+            return Some(HoldUp::Token);
+        }
         let (guild, channel) = (self.guild()?, self.compose_channel()?);
+        let place = match channel.kind {
+            ChannelKind::Thread if self.is_post(channel) => Place::Post,
+            ChannelKind::Thread => Place::Thread,
+            _ => Place::Channel,
+        };
+        let allowed = self.can_in_open_channel(perm::MENTION_EVERYONE);
+        // In a thread it reaches the people who joined it.
+        if place != Place::Channel {
+            return HoldUp::check(content, [("joined", channel.thread.as_ref()?.member_count)], allowed, place);
+        }
         let groups = self.members.read(cx).groups.get(&guild.id)?.iter().map(|(id, n)| (id.as_str(), *n));
-        HoldUp::check(content, groups, self.can_in_open_channel(perm::MENTION_EVERYONE), channel.kind == ChannelKind::Thread)
+        HoldUp::check(content, groups, allowed, place)
     }
 
-    /// Reads a /tts message aloud when it lands in the open channel from someone else, with the setting on.
+    /// Reads a message from someone else aloud: a /tts one in the open channel with that setting on, and any
+    /// other as "Speak all messages out loud" asks.
     pub(crate) fn speak_tts(&self, message: &Message, is_open: bool, mine: bool, cx: &gpui_kit::App) {
-        if !message.tts || !is_open || mine || !self.prefs.tts_command {
+        let asked = message.tts && is_open && self.prefs.tts_command;
+        let all = self.prefs.speak_all == 2 || self.prefs.speak_all == 1 && is_open;
+        if mine || !asked && !(all && self.may_speak(message, cx)) {
             return;
         }
         let name = self.member_name(&message.author, cx);
@@ -236,15 +280,24 @@ mod tests {
     #[test]
     fn hold_up_needs_permission_and_more_than_thirty() {
         let groups = [("r1", 20), ("online", 150), ("offline", 1100)];
-        let everyone = HoldUp::check("@everyone go", groups, true, false).unwrap();
-        assert_eq!(everyone.count, 1270);
-        assert_eq!(everyone.after_mention(), ", you are about to mention 1,000+ people. Are you sure?");
-        assert_eq!(HoldUp::check("@here go", groups, true, true).unwrap().after_mention(), ", you are about to mention 100+ people in this thread. Are you sure?");
-        assert_eq!(HoldUp::check("@everyone go", groups, false, false), None);
-        assert_eq!(HoldUp::check("@here go", [("online", 20), ("offline", 500)], true, false), None);
-        assert_eq!(HoldUp::check("@everyone go", [("online", 30)], true, false), None);
-        assert!(HoldUp::check("@everyone go", [("online", 31)], true, false).is_some());
-        assert_eq!(HoldUp::check("hello", groups, true, false), None);
+        let says = |hold: Option<HoldUp>| hold.unwrap().parts().into_iter().map(|(text, _)| text).collect::<String>();
+        assert_eq!(says(HoldUp::check("@everyone go", groups, true, Place::Channel)), "By using @everyone, you are about to mention 1,000+ people. Are you sure?");
+        assert!(says(HoldUp::check("@here go", groups, true, Place::Thread)).contains("100+ people in this thread."));
+        assert!(says(HoldUp::check("@here go", groups, true, Place::Post)).contains("in this post."));
+        assert_eq!(HoldUp::check("@everyone go", groups, false, Place::Channel), None);
+        assert_eq!(HoldUp::check("@here go", [("online", 20), ("offline", 500)], true, Place::Channel), None);
+        assert_eq!(HoldUp::check("@everyone go", [("online", 30)], true, Place::Channel), None);
+        assert!(HoldUp::check("@everyone go", [("online", 31)], true, Place::Channel).is_some());
+        assert_eq!(HoldUp::check("hello", groups, true, Place::Channel), None);
+    }
+
+    #[test]
+    fn a_token_is_an_id_a_time_and_a_signature() {
+        // "123456789012345678" in base64, then made-up parts.
+        let token = format!("{}.{}.{}", "MTIzNDU2Nzg5MDEyMzQ1Njc4", "Abcdef", "x".repeat(38));
+        assert!(holds_token(&format!("here: {token}")));
+        assert!(!holds_token(&token.replacen("MTIz", "QUJD", 1)), "the first part isn't an id");
+        assert!(!holds_token("a.b.c https://example.com/one.two.three"));
     }
 
     #[test]

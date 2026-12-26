@@ -34,13 +34,16 @@ impl Waffle {
         if self.client.is_none() {
             return;
         }
+        if self.previewing(self.guild_id.as_ref()) {
+            return self.show_failure("You can't react until you join!", cx);
+        }
         let add = !message.reactions.iter().any(|r| r.emoji == emoji && r.me);
         if add && crate::reactions::reaction_limit_reached(&message.reactions, &emoji) {
             return self.notice("We appreciate the enthusiasm, but...", "Your reaction was not added because there are too many reactions on this message.", "Okay", cx);
         }
         if add {
             self.update_prefs(cx, |p| p.record_emoji(&emoji));
-            self.save_reaction_frecency(cx);
+            self.save_emoji_frecency(crate::frecency_sync::List::Reactions, cx);
         }
         self.show_my_reaction(&message.channel_id, &message.id, &emoji, add);
         match self.reaction_syncs.iter_mut().find(|s| s.message_id == message.id && s.emoji == emoji) {
@@ -71,9 +74,14 @@ impl Waffle {
         };
         sync.sending = true;
         let (channel_id, message_id, emoji) = (sync.channel_id.clone(), sync.message_id.clone(), sync.emoji.clone());
+        let (unarchive, timer) = (self.unarchive_request(&channel_id), cx.background_executor().clone());
         cx.spawn(async move |this, cx| {
-            let sent = client.react(&channel_id, &message_id, &emoji, add).await.is_ok();
-            this.update(cx, |this, cx| this.reaction_sent(&channel_id, &message_id, &emoji, add, sent, cx)).ok();
+            let sent = crate::message_menu::react(&client, unarchive, (&channel_id, &message_id), &emoji, add, &timer).await;
+            this.update(cx, |this, cx| {
+                this.reaction_sent(&channel_id, &message_id, &emoji, add, sent.is_ok(), cx);
+                sent.err().inspect(|refused| this.reaction_refused(refused, cx));
+            })
+            .ok();
         })
         // lint-allow(detached-task): one reaction request, then it ends
         .detach();
@@ -95,6 +103,11 @@ impl Waffle {
 
     fn show_my_reaction(&mut self, channel_id: &str, message_id: &str, emoji: &Emoji, on: bool) {
         let me = self.my_id().to_owned();
+        self.change_preview(channel_id, message_id, |m| {
+            if m.reactions.iter().any(|r| &r.emoji == emoji && r.me) != on {
+                adjust_reaction(m, emoji, on, true, false);
+            }
+        });
         let Some(m) = self.message_mut(channel_id, message_id) else { return };
         if m.reactions.iter().any(|r| &r.emoji == emoji && r.me) == on {
             return;
@@ -123,7 +136,7 @@ pub(crate) fn adjust_reaction(message: &mut Message, emoji: &Emoji, added: bool,
                 message.reactions.remove(ix);
             }
         }
-        None if added => message.reactions.push(discord::Reaction { emoji: emoji.clone(), count: 1, me: mine }),
+        None if added => message.reactions.push(discord::Reaction { emoji: emoji.clone(), count: 1, me: mine, burst_count: 0 }),
         None => {}
     }
 }

@@ -25,7 +25,7 @@ impl Waffle {
         call.guild_id.as_ref()?;
         let alone = self.participants().len() <= 1;
         let playing = !self.activity_tiles().is_empty();
-        match (alone, playing || self.stage_ui.entry_hidden) {
+        match (alone, playing || self.stage_ui.entry_hidden || !self.prefs.activity_card) {
             (true, _) => Some(true),
             (false, false) => Some(false),
             (false, true) => None,
@@ -63,7 +63,6 @@ impl Waffle {
                 .child(ui::row().gap_2().child(invite_button(cx)).child(choose(ui::ButtonScope::Stage, cx)))
                 .into_any_element();
         }
-        // GAP: "Don't show again" lasts the session; Discord keeps it in its settings.
         let dismiss = |this: &mut Self, cx: &mut Context<Self>| {
             this.stage_ui.entry_hidden = true;
             this.redraw(Column::Main, cx);
@@ -72,7 +71,7 @@ impl Waffle {
             .child(div().text_size(ui::TEXT_MD).font_weight(FontWeight::SEMIBOLD).text_color(stage::strong()).child("Start An Activity"))
             .child(pitch)
             .child(choose(ui::ButtonScope::Art, cx))
-            .child(ui::Button::new("entry-never").variant(ui::ButtonVariant::Ghost).scope(ui::ButtonScope::Stage).child("Don't show again").on_click(cx.listener(move |this, _, _, cx| dismiss(this, cx))))
+            .child(ui::Button::new("entry-never").variant(ui::ButtonVariant::Ghost).scope(ui::ButtonScope::Stage).child("Don't show again").on_click(cx.listener(|this, _, _, cx| this.update_prefs(cx, |p| p.activity_card = false))))
             .into_any_element()
     }
 
@@ -102,12 +101,33 @@ impl Waffle {
             .into_any_element()
     }
 
+    // A live stage picked from the channel list: looked at first, joined from its button. In another call the
+    // click joins as any voice channel's does, since that call has the stage view.
+    pub(crate) fn preview_stage(&mut self, channel: &discord::Channel, cx: &mut Context<Self>) -> bool {
+        let live = self.voice_guild(channel).and_then(|id| self.guilds.iter().find(|g| g.id == id)).is_some_and(|g| g.stage(&channel.id).is_some());
+        if !live || self.call.is_some() {
+            return false;
+        }
+        self.stage_ui.join = Some(channel.clone());
+        self.call_view = true;
+        cx.notify(); // lint-allow(global-notify): call_view swaps the main column and the nav selection
+        true
+    }
+
     // A voice channel left while looking at it: who's in it (up to five faces), and Join Voice, or Channel Locked
     // when we can't connect.
     pub(crate) fn join_screen(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let channel = self.stage_ui.join.clone()?;
-        let people: Vec<VoiceState> = self.guilds.iter().flat_map(|g| g.voice_states.iter()).filter(|v| v.channel_id.as_deref() == Some(channel.id.as_str())).cloned().collect();
-        let names: Vec<String> = people.iter().map(|p| p.user.as_ref().map(|u| u.name.clone()).unwrap_or_else(|| self.user_name(&p.user_id, cx))).collect();
+        let guild = self.voice_guild(&channel).and_then(|id| self.guilds.iter().find(|g| g.id == id));
+        let people: Vec<VoiceState> = guild.into_iter().flat_map(|g| g.voice_states.iter()).filter(|v| v.channel_id.as_deref() == Some(channel.id.as_str())).cloned().collect();
+        // A live stage shows its topic and who speaks on it; its audience is only counted.
+        let topic = guild.and_then(|g| g.stage(&channel.id)).map(|s| s.topic.clone());
+        let heads = people.len();
+        let people: Vec<VoiceState> = people.into_iter().filter(|p| topic.is_none() || p.on_stage() == discord::OnStage::Speaker).collect();
+        let line = match topic {
+            Some(_) => format!("{} speaking · {} in audience", people.len(), heads - people.len()),
+            None => in_voice_line(&people.iter().map(|p| self.voice_name(p, cx).to_string()).collect::<Vec<_>>()),
+        };
         let faces = people.iter().take(JOIN_FACES).map(|p| {
             let avatar = p.user.as_ref().map(|u| u.avatar.clone()).unwrap_or_else(|| self.user_avatar(&p.user_id, cx));
             ui::row().size(px(JOIN_FACE)).flex_none().justify_center().child(ui::Avatar::new(avatar, ui::AVATAR_XL))
@@ -115,12 +135,15 @@ impl Waffle {
         let streams = people.iter().filter(|p| p.streaming).map(|p| self.join_stream(&p.user_id, cx)).collect::<Vec<_>>();
         let locked = !self.can_in(&channel.id, crate::discord::perm::CONNECT);
         let join = channel.clone();
-        let button = ui::Button::new("join-voice").scope(ui::ButtonScope::Art).child(if locked { "Channel Locked" } else { "Join Voice" }).disabled(locked).on_click(cx.listener(move |this, _, _, cx| {
-            this.stage_ui.join = None;
+        let button = ui::Button::new("join-voice").scope(ui::ButtonScope::Art).child(match (locked, topic.is_some()) {
+            (true, _) => "Channel Locked",
+            (false, true) => "Join Stage",
+            (false, false) => "Join Voice",
+        }).disabled(locked).on_click(cx.listener(move |this, _, _, cx| {
             this.join_voice(join.clone(), cx);
         }));
         let glow = gpui_kit::linear_gradient(180., gpui_kit::linear_color_stop(palette::stage::accent().opacity(0.18), 0.), gpui_kit::linear_color_stop(gpui_kit::transparent_black(), 0.6));
-        let head = ui::row().h(px(FOCUS_HEAD)).gap_2().text_color(stage::strong()).child(Icon::new(Glyph::VolumeHigh).size(ui::ICON_XL).text_color(stage::muted())).child(ui::line(channel.name.clone()).text_size(ui::TEXT_MD).font_weight(FontWeight::SEMIBOLD));
+        let head = ui::row().h(px(FOCUS_HEAD)).gap_2().text_color(stage::strong()).child(Icon::new(if topic.is_some() { Glyph::Stage } else { Glyph::VolumeHigh }).size(ui::ICON_XL).text_color(stage::muted())).child(ui::line(channel.name.clone()).text_size(ui::TEXT_MD).font_weight(FontWeight::SEMIBOLD));
         Some(
             ui::col()
                 .id("call-join")
@@ -131,7 +154,6 @@ impl Waffle {
                 .child(div().absolute().inset_0().bg(glow))
                 // Not in the call: its chat can't be open beside this screen.
                 .child(self.stage_head(head, true))
-                .children(self.voice_notice_bar(cx))
                 .child(
                     ui::col()
                         .flex_1()
@@ -142,8 +164,8 @@ impl Waffle {
                         .text_center()
                         .when(!streams.is_empty(), |c| c.child(ui::row().flex_wrap().justify_center().gap_3().pb_2().children(streams)))
                         .child(ui::row().flex_wrap().justify_center().gap_2().children(faces))
-                        .child(ui::line(channel.name.clone()).max_w_full().text_size(ui::TEXT_LG).font_weight(FontWeight::SEMIBOLD).text_color(stage::strong()))
-                        .child(div().text_size(ui::TEXT_SM).child(in_voice_line(&names)))
+                        .child(ui::line(topic.unwrap_or_else(|| channel.name.clone())).max_w_full().text_size(ui::TEXT_LG).font_weight(FontWeight::SEMIBOLD).text_color(stage::strong()))
+                        .child(div().text_size(ui::TEXT_SM).child(line))
                         .child(button),
                 )
                 .into_any_element(),

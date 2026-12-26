@@ -281,7 +281,7 @@ mod tests {
     }
 
     fn reacted(mut m: Message, count: u32) -> Message {
-        m.reactions = vec![Reaction { emoji: crate::discord::Emoji { id: None, name: "🧇".into(), animated: false }, count, me: false }];
+        m.reactions = vec![Reaction { emoji: crate::discord::Emoji { id: None, name: "🧇".into(), animated: false }, count, me: false, burst_count: 0 }];
         m
     }
 

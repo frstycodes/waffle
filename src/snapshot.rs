@@ -166,7 +166,7 @@ impl Snapshot {
                 animate_stickers: s.animate_stickers,
                 convert_emoticons: s.convert_emoticons,
             },
-            servers: shell.guilds.iter().map(|g| Server::from_guild(g, open_guild.as_deref() == Some(g.id.as_str()))).collect(),
+            servers: shell.guilds.iter().filter(|g| !g.previewing).map(|g| Server::from_guild(g, open_guild.as_deref() == Some(g.id.as_str()))).collect(),
             folders: shell.folders.iter().map(|f| Fold { id: f.id.clone(), name: f.name.clone(), color: f.color, guild_ids: f.guild_ids.clone() }).collect(),
             dms: shell.dms.iter().take(MAX_DMS).map(Dm::from).collect(),
             place: shell.place,
@@ -175,7 +175,7 @@ impl Snapshot {
 
     pub fn my_account(&self) -> MyAccount {
         let a = &self.my_account;
-        MyAccount { username: a.username.clone(), global_name: a.global_name.clone(), banner: a.banner.clone(), premium: a.premium_type > 0, premium_type: a.premium_type, nsfw_allowed: None }
+        MyAccount { username: a.username.clone(), global_name: a.global_name.clone(), banner: a.banner.clone(), premium: a.premium_type > 0, premium_type: a.premium_type, nsfw_allowed: None, email_verified: None, has_phone: None, email: None, phone: None, mfa_enabled: None, flags: 0 }
     }
 
     pub fn account_settings(&self) -> AccountSettings {
@@ -279,7 +279,7 @@ impl Server {
     }
 
     fn guild(&self) -> Guild {
-        let role = |r: &ServerRole| Role { id: r.id.clone(), name: r.name.clone(), color: r.color, position: r.position, permissions: r.permissions, managed: r.managed, icon: r.icon.clone() };
+        let role = |r: &ServerRole| Role { id: r.id.clone(), name: r.name.clone(), color: r.color, position: r.position, permissions: r.permissions, managed: r.managed, mentionable: false, icon: r.icon.clone(), linked: false, second_color: None, third_color: None, unicode_emoji: None, subscription: None };
         Guild {
             id: self.id.clone(),
             name: self.name.clone(),
@@ -381,7 +381,7 @@ mod tests {
     fn sample() -> Snapshot {
         let me = User { id: "1".into(), name: "me".into(), avatar: "a".into(), ..Default::default() };
         let channel = Channel { last_message_id: Some("99".into()), ..text("10") };
-        let guild = Guild { id: "5".into(), name: "Café".into(), channels: vec![channel], roles: vec![Role { id: "5".into(), name: "@everyone".into(), color: 0, position: 0, permissions: 1024, managed: false, icon: None }], ..Default::default() };
+        let guild = Guild { id: "5".into(), name: "Café".into(), channels: vec![channel], roles: vec![Role { id: "5".into(), name: "@everyone".into(), color: 0, position: 0, permissions: 1024, managed: false, mentionable: false, icon: None, linked: false, second_color: None, third_color: None, unicode_emoji: None, subscription: None }], ..Default::default() };
         let dm = Channel { recipient: Some(User { id: "2".into(), name: "friend".into(), ..Default::default() }), last_message_id: Some("98".into()), ..text("20") };
         Snapshot::capture(Shell {
             me: &me,
@@ -412,7 +412,7 @@ mod tests {
         let json = serde_json::to_value(sample()).unwrap();
         let mut found = Vec::new();
         keys(&json, &mut found);
-        let live = ["status", "presence", "presences", "activity", "activities", "custom_status", "custom", "rich", "streaming", "voice_states", "voice", "speaking", "typing", "unread", "mentions", "mention_count", "read_state", "read_states", "last_message_id", "last_read", "stage_instances", "events", "call", "calls", "mobile_only"];
+        let live = ["status", "presence", "presences", "activity", "activities", "custom_status", "custom", "rich", "streaming", "voice_states", "voice", "speaking", "typing", "unread", "mentions", "mention_count", "read_state", "read_states", "last_message_id", "last_read", "stage_instances", "events", "call", "calls", "mobile_only", "vr"];
         for key in &found {
             assert!(!live.contains(&key.as_str()), "the snapshot has a live field: {key}");
         }

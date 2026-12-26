@@ -17,36 +17,47 @@ pub enum Action {
     ToggleVoiceChannelChat,
     ToggleGameOverlay,
     Unassigned,
+    PushToTalkPriority,
+    VoiceActivityPriority,
+    ToggleStreamerMode,
+    ToggleCamera,
+    ActivateOverlayChat,
+    NavigateBack,
+    NavigateForward,
+    SwitchToVoiceChannel,
+    OpenSoundboard,
+    HoldSoundboard,
+    SaveScreenshot,
 }
 
-// Toggle Screen Share's default: ⌘⇧L on macOS, Ctrl+Shift+L elsewhere.
+// Toggle Screen Share's default until it gave these keys back to Copy Channel Link; a file that has it is unbound.
 pub const SHARE_KEYS: &str = if cfg!(target_os = "macos") { "shift+cmd+l" } else { "ctrl+shift+l" };
 // Toggle Overlay's default, Discord's Shift + `.
 pub const OVERLAY_KEYS: &str = "shift+`";
 
-// The action of another row bound to the same keys, whatever order they were pressed in.
-pub fn clashing_action(keybinds: &[Keybind], index: usize) -> Option<Action> {
-    fn chord(bind: &Keybind) -> Option<Vec<&str>> {
-        let mut keys: Vec<&str> = bind.keys.as_deref()?.split('+').collect();
-        keys.sort_unstable();
-        Some(keys)
-    }
-    let mine = chord(keybinds.get(index)?)?;
-    keybinds.iter().enumerate().filter(|(i, _)| *i != index).find(|(_, other)| chord(other).as_ref() == Some(&mine)).map(|(_, other)| other.action)
-}
-
 impl Action {
-    pub const ALL: [Action; 10] = [
+    pub const ALL: [Action; 21] = [
         Action::Unassigned,
         Action::PushToTalk,
+        Action::PushToTalkPriority,
         Action::PushToMute,
-        Action::ToggleVoiceMode,
+        Action::VoiceActivityPriority,
         Action::ToggleMute,
         Action::ToggleDeafen,
-        Action::Disconnect,
-        Action::ToggleScreenShare,
+        Action::ToggleVoiceMode,
+        Action::ToggleStreamerMode,
         Action::ToggleVoiceChannelChat,
+        Action::ToggleCamera,
         Action::ToggleGameOverlay,
+        Action::ActivateOverlayChat,
+        Action::ToggleScreenShare,
+        Action::NavigateBack,
+        Action::NavigateForward,
+        Action::SwitchToVoiceChannel,
+        Action::Disconnect,
+        Action::OpenSoundboard,
+        Action::HoldSoundboard,
+        Action::SaveScreenshot,
     ];
 
     pub fn label(self) -> &'static str {
@@ -59,14 +70,39 @@ impl Action {
             Action::Disconnect => "Disconnect From Voice",
             Action::ToggleScreenShare => "Toggle Screen Share",
             Action::ToggleVoiceChannelChat => "Toggle Voice Channel Chat",
-            Action::ToggleGameOverlay => "Toggle Overlay",
+            Action::ToggleGameOverlay => "Toggle Overlay Lock",
             Action::Unassigned => "Unassigned",
+            Action::PushToTalkPriority => "Push to Talk (Priority)",
+            Action::VoiceActivityPriority => "Voice Activity Priority",
+            Action::ToggleStreamerMode => "Toggle Streamer Mode",
+            Action::ToggleCamera => "Toggle Camera",
+            Action::ActivateOverlayChat => "Activate Overlay Chat",
+            Action::NavigateBack => "Navigate Back",
+            Action::NavigateForward => "Navigate Forward",
+            Action::SwitchToVoiceChannel => "Switch to Voice Channel",
+            Action::OpenSoundboard => "Open Soundboard",
+            Action::HoldSoundboard => "Open Soundboard (Hold)",
+            Action::SaveScreenshot => "Save Screenshot",
+        }
+    }
+
+    // A push-to-talk key, plain or priority.
+    pub fn talks(self) -> bool {
+        matches!(self, Action::PushToTalk | Action::PushToTalkPriority)
+    }
+
+    // Push to talk's keys do nothing in voice activity mode, and the other way round.
+    pub fn works_in(self, push_to_talk: bool) -> bool {
+        match self {
+            Action::PushToTalk | Action::PushToTalkPriority => push_to_talk,
+            Action::VoiceActivityPriority => !push_to_talk,
+            _ => true,
         }
     }
 
     // Held actions act on press and release; the rest only on press.
     pub fn held(self) -> bool {
-        matches!(self, Action::PushToTalk | Action::PushToMute)
+        matches!(self, Action::PushToTalk | Action::PushToTalkPriority | Action::PushToMute | Action::VoiceActivityPriority | Action::HoldSoundboard)
     }
 }
 
@@ -76,6 +112,22 @@ pub struct Keybind {
     // Key names joined by "+" in the order pressed, e.g. "shift+cmd+m" or "=+backspace"; None until
     // recorded. Files from the global-hotkey days ("alt+ArrowUp") parse too.
     pub keys: Option<String>,
+    // Off, it keeps its keys but does nothing.
+    #[serde(default = "enabled")]
+    pub enabled: bool,
+    // Where Switch to Voice Channel goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+}
+
+fn enabled() -> bool {
+    true
+}
+
+impl Keybind {
+    pub fn new(action: Action, keys: Option<String>) -> Self {
+        Self { action, keys, enabled: true, channel: None }
+    }
 }
 
 // Matches the keys held against every keybind, and records new ones.
@@ -101,7 +153,7 @@ impl Hotkeys {
     pub fn bind(&mut self, keybinds: &[Keybind]) -> Vec<String> {
         self.binds.clear();
         let mut unknown = Vec::new();
-        for keybind in keybinds.iter().filter(|k| k.action != Action::Unassigned) {
+        for keybind in keybinds.iter().filter(|k| k.enabled && k.action != Action::Unassigned) {
             let Some(text) = &keybind.keys else { continue };
             match parse(text) {
                 Some(keys) => self.binds.push((keys, keybind.action)),
@@ -133,6 +185,11 @@ impl Hotkeys {
         }
         self.held = held;
         changes
+    }
+
+    // Whether every key of a saved keybind is down.
+    pub fn holds(&self, keys: &str) -> bool {
+        parse(keys).is_some_and(|keys| keys.iter().all(|k| self.held.contains(k)))
     }
 
     // While recording: the most keys held at once, committed when all are let go. Off resets it.
@@ -194,11 +251,16 @@ pub fn display(keys: &str) -> String {
 }
 
 const NONE: u16 = u16::MAX;
+// macOS numbers mouse buttons apart from its keys (2 is the middle one), so they sit past the last keycode.
+pub const MAC_MOUSE: u16 = 0x1000;
 
 // (name, macOS virtual keycode, Windows virtual-key code). Names follow gpui's keystrokes; a
 // modifier's left and right keys share one. macOS codes are positions on an ANSI board; Windows
 // punctuation codes follow the layout, so on a non-US layout [ may read as another key.
 const KEYS: &[(&str, u16, u16)] = &[
+    ("mouse3", MAC_MOUSE + 2, 0x04),
+    ("mouse4", MAC_MOUSE + 3, 0x05),
+    ("mouse5", MAC_MOUSE + 4, 0x06),
     ("ctrl", 0x3B, 0xA2),
     ("ctrl", 0x3E, 0xA3),
     ("ctrl", NONE, 0x11),
@@ -337,7 +399,7 @@ mod tests {
 
     fn bound(keys: &[&str]) -> Hotkeys {
         let mut hotkeys = Hotkeys::default();
-        let binds: Vec<Keybind> = keys.iter().zip([Action::PushToTalk, Action::ToggleMute]).map(|(k, action)| Keybind { action, keys: Some((*k).into()) }).collect();
+        let binds: Vec<Keybind> = keys.iter().zip([Action::PushToTalk, Action::ToggleMute]).map(|(k, action)| Keybind::new(action, Some((*k).into()))).collect();
         assert!(hotkeys.bind(&binds).is_empty());
         hotkeys
     }
@@ -395,12 +457,23 @@ mod tests {
     }
 
     #[test]
-    fn names_the_action_a_chord_already_belongs_to() {
-        let bind = |action, keys: Option<&str>| Keybind { action, keys: keys.map(str::to_owned) };
-        let binds = [bind(Action::ToggleMute, Some("shift+cmd+m")), bind(Action::ToggleDeafen, Some("cmd+m+shift")), bind(Action::Disconnect, Some("cmd+m")), bind(Action::Unassigned, None)];
-        assert_eq!(clashing_action(&binds, 1), Some(Action::ToggleMute));
-        assert_eq!(clashing_action(&binds, 2), None);
-        assert_eq!(clashing_action(&binds, 3), None);
+    fn a_keybind_turned_off_keeps_its_keys_and_does_nothing() {
+        let old: Keybind = serde_json::from_str(r#"{"action":"ToggleMute","keys":"shift+m"}"#).unwrap();
+        assert!(old.enabled, "files from before the switch");
+        let mut h = Hotkeys::default();
+        h.bind(&[Keybind { enabled: false, ..old.clone() }]);
+        assert!(h.update(vec!["shift", "m"]).is_empty());
+        h.update(vec![]);
+        h.bind(&[old.clone(), Keybind::new(Action::ToggleDeafen, Some("m+shift".into()))]);
+        assert_eq!(h.update(vec!["shift", "m"]), [(Action::ToggleMute, true), (Action::ToggleDeafen, true)], "two binds on the same keys both fire");
+        assert!(h.holds("m+shift") && !h.holds("m+shift+a"));
+    }
+
+    #[test]
+    fn mouse_buttons_are_keys() {
+        assert_eq!(parse("ctrl+mouse4"), Some(vec!["ctrl", "mouse4"]));
+        let code = if cfg!(target_os = "macos") { 0x1003 } else { 0x05 };
+        assert_eq!(key_for_code(code), Some("mouse4"));
     }
 
     #[test]

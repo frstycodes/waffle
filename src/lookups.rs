@@ -34,7 +34,9 @@ impl Waffle {
         self.known_users(cx).into_iter().find(|u| u.id == user_id).map(|u| u.avatar).unwrap_or_else(|| discord::avatar_url(user_id, None))
     }
     pub(crate) fn user_name(&self, user_id: &str, cx: &gpui_kit::App) -> String {
-        self.known_users(cx).into_iter().find(|u| u.id == user_id).map(|u| u.name).unwrap_or_else(|| "Someone".into())
+        // Outside a server a friend goes by the nickname you gave them.
+        let nickname = self.friend_nickname(user_id).filter(|_| self.guild_id.is_none()).map(str::to_owned);
+        nickname.or_else(|| self.known_users(cx).into_iter().find(|u| u.id == user_id).map(|u| crate::streamer_mode::display_name(&u.name, &u.username).into_owned())).unwrap_or_else(|| "Someone".into())
     }
     // A message changed in place (edit, reaction, embed, pin). gpui's list keeps each row's
     // measured height until told otherwise, so the open channel's row is re-measured.
@@ -127,12 +129,20 @@ impl Waffle {
     // The name the open server shows for someone: their nickname once the member is known.
     pub(crate) fn member_name(&self, user: &discord::User, cx: &gpui_kit::App) -> String {
         let member = self.guild_id.as_ref().and_then(|g| self.members.read(cx).by_guild.get(g)).and_then(|m| m.get(&user.id));
-        member.map_or_else(|| user.name.clone(), |m| m.name.clone())
+        let name = member.map_or_else(|| if self.guild_id.is_some() { &user.name } else { self.friend_name(user) }, |m| &m.name);
+        crate::streamer_mode::display_name(name, &user.username).into_owned()
     }
     pub(crate) fn role_color(&self, guild_id: Option<&String>, user_id: &str, hint: Option<&Vec<String>>, dark: bool, cx: &gpui_kit::App) -> Option<Hsla> {
         let guild = self.guilds.iter().find(|g| Some(&g.id) == guild_id)?;
         let roles = hint.or_else(|| self.members.read(cx).roles.get(&guild.id)?.get(user_id))?;
         guild.roles.iter().filter(|r| r.color != 0 && roles.contains(&r.id)).max_by_key(|r| r.position).map(|r| palette::role_ink(r.color, dark))
+    }
+    /// The colours a name runs through when the role that colours it is a gradient; empty for a flat one.
+    pub(crate) fn role_gradient(&self, guild_id: Option<&String>, user_id: &str, hint: Option<&Vec<String>>, dark: bool, cx: &gpui_kit::App) -> Vec<Hsla> {
+        let Some(guild) = self.guilds.iter().find(|g| Some(&g.id) == guild_id) else { return Vec::new() };
+        let Some(roles) = hint.or_else(|| self.members.read(cx).roles.get(&guild.id)?.get(user_id)) else { return Vec::new() };
+        let top = guild.roles.iter().filter(|r| r.color != 0 && roles.contains(&r.id)).max_by_key(|r| r.position).filter(|r| r.second_color.is_some());
+        top.map(|r| std::iter::once(r.color).chain(r.second_color).chain(r.third_color).map(|c| palette::role_ink(c, dark)).collect()).unwrap_or_default()
     }
     pub(crate) fn unread(&self, channel_id: &str) -> bool {
         let (Some(last), Some(read)) = (self.last_message.get(channel_id), self.read_states.get(channel_id)) else { return false };
@@ -146,27 +156,28 @@ impl Waffle {
         self.read_states.get(channel_id).map_or(0, |r| r.mentions)
     }
     // A muted server, or muted channel, keeps its mention count but drops its unread pill, as in Discord.
-    pub(crate) fn guild_badge(&self, guild: &Guild) -> (bool, u32) {
+    pub(crate) fn guild_tally(&self, guild: &Guild) -> (bool, crate::quiet_mentions::Tally) {
         let settings = self.guild_settings.get(&guild.id);
         let server_muted = settings.is_some_and(|s| s.is_muted());
         let me = self.my_id();
         // Threads you're in count as channels do. A voice channel's chat adds its mentions alone.
         let threads = guild.threads.iter().filter(|t| t.thread.as_ref().is_some_and(|m| m.joined && !m.archived));
-        let shown = guild.viewable(me, guild.channels.iter().filter(|c| matches!(c.kind, ChannelKind::Text | ChannelKind::Voice)).chain(threads));
-        shown.fold((false, 0), |(unread, mentions), c| {
+        let shown = guild.viewable(me, guild.channels.iter().filter(|c| matches!(c.kind, ChannelKind::Text | ChannelKind::Voice | ChannelKind::Forum)).chain(threads));
+        shown.fold((false, Default::default()), |(unread, mentions), c| {
             let either = |test: &dyn Fn(&String) -> bool| test(&c.id) || c.parent_id.as_ref().is_some_and(test);
             let hidden = settings.is_some_and(|s| s.opt_in() && c.thread.is_none() && !either(&|id| s.opted_in(id)));
-            let muted = server_muted || hidden || c.kind == ChannelKind::Voice || c.thread.as_ref().is_some_and(|t| t.muted) || settings.is_some_and(|s| either(&|id| s.channel_muted(id)));
-            (unread || (self.unread(&c.id) && !muted), mentions + self.mention_count(&c.id))
+            let muted = server_muted || hidden || c.kind == ChannelKind::Voice || c.thread.as_ref().is_some_and(|t| t.is_muted()) || (c.kind == ChannelKind::Forum && !settings.is_some_and(|s| crate::thread_state::marks_all_unreads(s, c))) || settings.is_some_and(|s| either(&|id| s.channel_muted(id)));
+            (unread || (self.unread(&c.id) && !muted), mentions + self.mentions(&c.id))
         })
     }
     // Who's typing where the composer in use sends: the thread's typers while its pane's composer is live.
     pub(crate) fn typers(&self) -> Vec<Typer> {
         self.compose_channel().map(|c| self.typers_in(&c.id)).unwrap_or_default()
     }
+    /// Blocked and ignored people's typing never shows.
     pub(crate) fn typers_in(&self, channel_id: &str) -> Vec<Typer> {
         let now = Instant::now();
-        self.typing.get(channel_id).map(|t| t.iter().filter(|t| t.until > now).cloned().collect()).unwrap_or_default()
+        self.typing.get(channel_id).map(|t| t.iter().filter(|t| t.until > now && self.hidden_author(&t.user_id).is_none()).cloned().collect()).unwrap_or_default()
     }
     /// The rail in Discord's order: folders and loose servers as the user arranged them, then any others.
     pub(crate) fn rail_entries(&self) -> Vec<RailEntry> {
@@ -181,7 +192,7 @@ impl Waffle {
                 (false, _) => entries.push(RailEntry::Folder(folder.clone(), guilds)),
             }
         }
-        entries.extend(self.guilds.iter().enumerate().filter(|(_, g)| !placed.contains(g.id.as_str())).map(|(i, _)| RailEntry::Guild(i)));
+        entries.extend(self.guilds.iter().enumerate().filter(|(_, g)| !g.previewing && !placed.contains(g.id.as_str())).map(|(i, _)| RailEntry::Guild(i)));
         entries
     }
     pub(crate) fn set_hovered(&mut self, key: &str, hovered: bool, cx: &mut Context<Self>) {

@@ -248,7 +248,12 @@ impl Transfer {
         button
             .on_click(move |_, _, cx: &mut App| {
                 cx.stop_propagation();
-                me.update(cx, |t, cx| t.stop_contributing(cx)).ok();
+                me.update(cx, |t, cx| match t.is_sender() {
+                    // Keeps the record and its key, so Share again brings the same link back.
+                    true => t.stop_sharing(cx),
+                    false => t.stop_contributing(cx),
+                })
+                .ok();
             })
             .into_any_element()
     }

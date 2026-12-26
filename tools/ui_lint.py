@@ -663,10 +663,15 @@ def against(ref):
     if dropped:
         problems.append(fail("rule-dropped", RULES, ", ".join(sorted(dropped)), "Rules are only ever added or tightened."))
     before, now = _sum(base_baseline or ""), _sum(open(os.path.join(ROOT, BASELINE), encoding="utf-8").read())
-    for rule, count in sorted(now.items()):
-        if rule in before and count > before[rule]:
-            problems.append(fail("baseline-rose", BASELINE, f"{rule}: {before[rule]} {S.mark('arrow')} {count} against {ref}", "Fix the new hits instead of raising the baseline."))
+    for rule, count in risen(names(base_rules), before, now):
+        problems.append(fail("baseline-rose", BASELINE, f"{rule}: {before[rule]} {S.mark('arrow')} {count} against {ref}", "Fix the new hits instead of raising the baseline."))
     return problems
+
+
+def risen(base_rules, before, now):
+    """The rules whose total went up. One the base has but whose count had reached zero has no baseline lines there, so it
+    counts from 0; only a rule new since then may bring its first counts."""
+    return [(rule, count) for rule, count in sorted(now.items()) if (rule in base_rules or rule in before) and count > before[rule]]
 
 
 def _sum(text):

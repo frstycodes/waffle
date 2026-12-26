@@ -1,95 +1,6 @@
 use crate::ui::Icon;
 use super::*;
 
-// The reference above a reply, in the content column; clicking it jumps to the original and flashes it.
-// Discord's reply spine: from the preview's middle it runs left to over the avatar's centre, rounds
-// the corner and drops to just above the avatar, so the preview lines up with the name below it.
-pub(crate) fn reply_spine(cx: &App) -> Div {
-    // lint-allow(custom-mark): ui::badged marks a face's corner; this is a connector line drawn from the preview to the avatar
-    div()
-        .absolute()
-        .left(px(AVATAR / 2. - 1.))
-        .top(px(REPLY_HEIGHT / 2.))
-        .w(px(CONTENT_INSET - AVATAR / 2. - 4.))
-        .h(px(REPLY_HEIGHT / 2. + 4.))
-        .border_t_2()
-        .border_l_2()
-        .rounded_tl_md()
-        .border_color(palette::line_strong(cx))
-}
-
-pub(super) fn reply_preview(reply: &Message, target: Option<String>, ctx: &Rc<RowContext>, cx: &App) -> AnyElement {
-    let (faint, muted, text) = (palette::faint(cx), palette::muted(cx), palette::text(cx));
-    let hidden = ctx.hidden_replies.get(&reply.id).map(|hidden| match hidden {
-        Hidden::Blocked => "a blocked message",
-        Hidden::Ignored => "an ignored message",
-    });
-    let quote: Vec<AnyElement> = match hidden {
-        Some(label) => vec![ui::line(label).into_any_element()],
-        None => vec![ui::Avatar::new(reply.author.avatar.clone(), 16.).into_any_element(), div().flex_none().font_weight(FontWeight::MEDIUM).text_color(muted).child(ctx.name_of(&reply.author)).into_any_element(), reply_snippet(reply, ctx)],
-    };
-    let this = ctx.this.clone();
-    let preview = ui::row()
-        .id(SharedString::from(format!("reply-{}", reply.id)))
-        .relative()
-        .h(px(REPLY_HEIGHT))
-        // Compact draws it in the text column, with no avatar for the spine to reach.
-        .when(!ctx.compact, |r| r.pl(px(CONTENT_INSET)).child(reply_spine(cx)))
-        .gap_1p5()
-        .cursor_pointer()
-        .text_size(ui::TEXT_SM)
-        .text_color(faint)
-        .hover(move |s| s.text_color(text))
-        .children(quote)
-        .on_click(move |_, _, cx| { cx.stop_propagation();
-            let Some(id) = target.clone() else { return };
-            this.update(cx, |this, cx| this.jump_to(id, cx)).ok();
-        });
-    div().pb(px(ACCESSORY_GAP)).child(preview).into_any_element()
-}
-
-// Discord's quote of an original with no text: "Click to see attachment" (or sticker, or voice message) in
-// italics, its kind's icon after it.
-pub(super) fn reply_snippet(reply: &Message, ctx: &Rc<RowContext>) -> AnyElement {
-    if let Some(summary) = crate::p2p::app::summary(reply) {
-        return ui::row().flex_none().gap_1().child(Icon::new(Glyph::P2p).size(ui::ICON_MD)).child(ui::line(summary)).into_any_element();
-    }
-    match reply.content.is_empty() {
-        true => ui::row().flex_none().gap_1().child(div().italic().child(reply_placeholder(reply))).child(Icon::new(attachment_glyph(reply)).size(ui::ICON_MD)).into_any_element(),
-        false => ui::line(plain(&readable_with(&reply.content, ctx, false))).into_any_element(),
-    }
-}
-
-pub(super) fn reply_placeholder(reply: &Message) -> &'static str {
-    match () {
-        _ if reply.media.is_empty() && reply.files.is_empty() && !reply.stickers.is_empty() => "Click to see sticker",
-        _ if reply.is_voice() => "Click to see voice message",
-        _ => "Click to see attachment",
-    }
-}
-
-// A reply whose original is gone (Discord sends `referenced_message: null`): the reply badge and
-// "Original message was deleted" in italics, with nothing to jump to.
-pub(super) fn deleted_reply_preview(ctx: &Rc<RowContext>, cx: &App) -> AnyElement {
-    let badge = ui::row()
-        .size(px(ui::AVATAR_XS))
-        .flex_none()
-        .rounded_full()
-        .justify_center()
-        .bg(palette::surface(Level::Sidebar, cx))
-        .child(Icon::new(Glyph::Reply).size(ui::ICON_XS));
-    let preview = ui::row()
-        .relative()
-        .h(px(REPLY_HEIGHT))
-        .when(!ctx.compact, |r| r.pl(px(CONTENT_INSET)).child(reply_spine(cx)))
-        .gap_1()
-        .text_size(ui::TEXT_SM)
-        .text_color(palette::faint(cx))
-        .child(badge)
-        .child(div().italic().child("Original message was deleted"));
-    div().pb(px(ACCESSORY_GAP)).child(preview).into_any_element()
-}
-
 // A forwarded copy, as Discord draws it: the label, then behind a quote bar the original's text, media and
 // files and where it came from, which jumps to the original. A source outside your servers shows its time alone.
 pub(super) fn forward_quote(original: &Message, ctx: &Rc<RowContext>, cx: &mut App) -> AnyElement {
@@ -103,14 +14,17 @@ pub(super) fn forward_quote(original: &Message, ctx: &Rc<RowContext>, cx: &mut A
         .child("Forwarded");
     let name = ctx.channel_names.get(&original.channel_id).cloned();
     let glyph = if original.guild_id.is_some() { Glyph::Hashtag } else { Glyph::User };
-    let stamp = format_stamp(&original.timestamp);
+    let sent = |lead: &str| {
+        let time = div().id("forward-time").flex_none();
+        times::dated(time, &original.timestamp).child(format!("{lead} {}", format_stamp(&original.timestamp)).trim_start().to_owned())
+    };
     let source = ui::row()
         .id(SharedString::from(format!("forward-source-{}", original.id)))
         .gap_1()
         .text_size(ui::TEXT_XS)
         .text_color(faint)
-        .when_some(name.clone(), |s, name| s.child(Icon::new(glyph).size(ui::ICON_SM)).child(format!("{name} · {stamp}")))
-        .when(name.is_none(), |s| s.child(stamp));
+        .when_some(name.clone(), |s, name| s.child(Icon::new(glyph).size(ui::ICON_SM)).child(ui::line(name)).child(sent("·")))
+        .child(sent(""));
     let source = match name {
         Some(_) => {
             let (this, guild_id, channel_id, id) = (ctx.this.clone(), original.guild_id.clone(), original.channel_id.clone(), original.id.clone());
@@ -128,7 +42,7 @@ pub(super) fn forward_quote(original: &Message, ctx: &Rc<RowContext>, cx: &mut A
         .children(content(original, ctx, cx))
         .children(media_grid(original, ctx, cx))
         .children(original.stickers.iter().map(|s| crate::stickers::in_chat(s, ctx.media.stickers.plays(false), cx)))
-        .children(shown_embeds(original, ctx).iter().enumerate().map(|(i, e)| embed_card(e, None, None, format!("forward-embed-{}-{i}", original.id), ctx, cx)))
+        .children(shown_embeds(original, ctx).iter().enumerate().map(|(i, e)| spoiler_links::embed(original, e, None, None, format!("forward-embed-{}-{i}", original.id), ctx, cx)))
         .children(files(original, ctx, cx))
         .child(source);
     let bar = div().w_1().flex_none().rounded_full().bg(palette::line_strong(cx));
@@ -177,24 +91,24 @@ pub(crate) fn call_line(message: &Message, call: &crate::discord::CallRecord, ct
         }
         None => sentence,
     };
-    notice_line(&message.id, Glyph::Phone, ink, sentence, Some(format_stamp(&message.timestamp)), Vec::new(), cx)
+    notice_line(&message.id, Glyph::Phone, ink, sentence, Some(&message.timestamp), Vec::new(), cx)
 }
 
 // Discord's pin notice: who pinned, a link to the message, a link to the pins.
 pub(crate) fn pin_line(message: &Message, ctx: &Rc<RowContext>, cx: &mut App) -> AnyElement {
     let s = Sentence::new(&message.id, cx).name(&message.author, ctx).text(" pinned ");
-    let (this, target) = (ctx.this.clone(), message.reply_to.clone());
-    let jump = s.link("a message").on_click(move |_, _, cx| { cx.stop_propagation();
+    let (this, target, channel_id) = (ctx.this.clone(), message.reply_to.clone(), message.channel_id.clone());
+    let jump = s.link("a message").on_click(move |_, window, cx| { cx.stop_propagation();
         let Some(id) = target.clone() else { return };
-        this.update(cx, |this, cx| this.jump_to(id, cx)).ok();
+        this.update(cx, |this, cx| this.jump_from(&channel_id, id, window, cx)).ok();
     });
-    let s = s.part(jump).text(" to this channel. See all ");
+    let s = if message.reply_to.is_some() { s.part(jump) } else { s.text("a message") }.text(" to this channel. See all ");
     let this = ctx.this.clone();
     let pins = s.link("pinned messages").on_mouse_down(gpui_kit::MouseButton::Left, move |_, _, cx| { cx.stop_propagation();
         this.update(cx, |this, cx| this.open_pins_panel(cx)).ok();
     });
     let sentence = s.part(pins).text(".");
-    notice_line(&message.id, Glyph::Pin, palette::muted(cx), sentence, Some(format_stamp(&message.timestamp)), Vec::new(), cx)
+    notice_line(&message.id, Glyph::Pin, palette::muted(cx), sentence, Some(&message.timestamp), Vec::new(), cx)
 }
 
 // A poll-result notice's cards, under its line.
@@ -214,11 +128,11 @@ pub(crate) fn starter_message(parent: &Message, ctx: &Rc<RowContext>, cx: &mut A
         .children(media_grid(parent, ctx, cx))
         .children(parent.stickers.iter().map(|s| crate::stickers::in_chat(s, ctx.media.stickers.plays(false), cx)))
         .children(parent.poll.as_ref().map(|p| poll_card(parent, p, ctx, cx)))
-        .children(shown_embeds(parent, ctx).iter().enumerate().map(|(i, e)| embed_card(e, None, parent.reply_to.as_deref(), format!("starter-embed-{}-{i}", parent.id), ctx, cx)))
+        .children(shown_embeds(parent, ctx).iter().enumerate().map(|(i, e)| spoiler_links::embed(parent, e, None, parent.reply_to.as_deref(), format!("starter-embed-{}-{i}", parent.id), ctx, cx)))
         .children(files(parent, ctx, cx));
     ui::col()
         .line_height(gpui_kit::relative(1.45))
-        .children(parent.reply.as_ref().map(|reply| reply_preview(reply, parent.reply_to.clone(), ctx, cx)))
+        .children(parent.reply.as_ref().map(|reply| reply_preview(reply, parent, ctx, cx)))
         .child(
             ui::row().items_stretch()
                 .gap(px(GUTTER))
@@ -241,38 +155,31 @@ pub(crate) fn content(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> Opti
         return None;
     }
     if let Some(parts) = jumbo_parts(&message.content) {
-        let parts = parts.into_iter().enumerate().map(|(i, part)| match part {
-            JumboPart::Custom(e) => shown_emoji(&e, ctx.media.emoji).url().map_or_else(|| div().child(format!(":{}:", e.name)).into_any_element(), |url| img(url).id(("jumbo", i)).size_12().into_any_element()),
-            JumboPart::Unicode(e) => div().text_size(px(JUMBO_EMOJI)).line_height(px(JUMBO_EMOJI)).child(e).into_any_element(),
+        let parts = parts.into_iter().enumerate().map(|(i, part)| {
+            let emoji = match &part {
+                JumboPart::Custom(e) => e.clone(),
+                JumboPart::Unicode(e) => Emoji::unicode(e),
+            };
+            let face = match part {
+                JumboPart::Custom(e) => shown_emoji(&e, ctx.media.emoji).url().map_or_else(|| div().child(format!(":{}:", e.name)).into_any_element(), |url| img(url).id(("jumbo", i)).size_12().into_any_element()),
+                JumboPart::Unicode(e) => div().text_size(px(JUMBO_EMOJI)).line_height(px(JUMBO_EMOJI)).child(e).into_any_element(),
+            };
+            pills::emoji_card(div().id(("jumbo-card", i)).child(face), emoji, ctx.this.clone())
         });
         return Some(ui::row().items_stretch().flex_wrap().gap_1().children(parts).into_any_element());
     }
-    // Spoilers stay covered until the message is clicked, unless the setting shows them; "-# " lines are
-    // Discord's small grey subtext.
-    let revealed = ctx.spoilers_revealed(&message.id);
-    let has_spoiler = message.content.contains("||");
-    let text = hide_spoilers(&readable(&message.content, ctx), revealed);
-    let mut blocks = text_blocks(&format!("md-{}", message.id), &text, ctx.font_size, ctx, cx);
+    let mut blocks = text_blocks(&format!("md-{}", message.id), &message.content, ctx.font_size, ctx, cx);
     // Only "(edited)" needs the last block sized to its content, so it can sit beside it. Unedited text stays a
     // column child at the feed's width: a content-sized block once measured near zero wide and wrapped every
     // glyph onto its own line.
     let last = message.edited.then(|| blocks.pop()).flatten();
-    let (reveal, id) = (ctx.revealed.clone(), message.id.clone());
-    let refresh = ctx.this.clone();
-    let faint = palette::faint(cx);
     Some(
         ui::col()
             .id(SharedString::from(format!("content-{}", message.id)))
             .w_full()
-            .when(has_spoiler && !revealed, |c| {
-                c.cursor_pointer().on_click(move |_, _, cx| { cx.stop_propagation();
-                    reveal.borrow_mut().insert(id.clone());
-                    refresh.update(cx, |_, cx| cx.notify()).ok();
-                })
-            })
             .children(blocks)
             .when(message.edited, |c| {
-                c.child(ui::row().flex_wrap().items_baseline().gap_x_1().children(last).child(div().whitespace_nowrap().text_size(ui::TEXT_XXS).text_color(faint).child("(edited)")))
+                c.child(ui::row().flex_wrap().items_baseline().gap_x_1().children(last).child(edited_mark(message, cx)))
             })
             .into_any_element(),
     )
@@ -291,9 +198,12 @@ pub(super) fn send_failure(message: &Message, ctx: &Rc<RowContext>, cx: &App) ->
         .font_weight(FontWeight::NORMAL)
         .text_color(palette::danger_ink(cx))
         .child(Icon::new(Glyph::WarningCircle).size(ui::ICON_MD))
-        .child(match message.nonce.as_ref().and_then(|n| ctx.uploads.get(n)?.error.as_ref()) {
-            Some(error) => format!("Not sent: {error}"),
+        .child(div().min_w_0().child(match message.nonce.as_ref().and_then(|n| ctx.refusals.get(n)) {
+            Some(why) => why.text.clone(),
             None => "Not sent.".into(),
+        }))
+        .when(message.nonce.as_ref().and_then(|n| ctx.refusals.get(n)).is_some_and(|why| why.reasons), |line| {
+            line.child(ui::Button::new(SharedString::from(format!("reasons-{}", message.id))).variant(ui::ButtonVariant::Link).size(ui::ButtonSize::Sm).child("See the full list of reasons").on_click(|_, _, cx| cx.open_url(crate::sending::refusals::REASONS_URL)))
         })
         .child(action(format!("retry-{}", message.id), "Resend message").on_click(move |_, _, cx| { cx.stop_propagation();
             retry_this.update(cx, |this, cx| this.retry(retry.clone(), cx)).ok();
@@ -313,23 +223,48 @@ pub(super) fn thread_card(thread: &Channel, ctx: &Rc<RowContext>, cx: &App) -> A
     let ring = palette::surface(Level::Page, cx);
     let people = (!faces.is_empty()).then(|| ui::AvatarGroup::listed(SharedString::from(format!("thread-faces-{}", thread.id)), "In this thread", faces, THREAD_FACES, ui::AVATAR_MD, ring, palette::surface(Level::Raised, cx), palette::muted(cx)));
     let replies = match count {
-        0 => "No replies yet".to_owned(),
+        0 => "There are no messages in this thread yet.".to_owned(),
         1 => "1 reply".to_owned(),
+        // Discord stops counting there.
+        n if n >= 100_000 => "100k+ replies".to_owned(),
+        n if n >= 50 && old_count(&thread.id) => "50+ replies".to_owned(),
         n => format!("{n} replies"),
     };
+    let (menu_this, menu_thread, menu_guild) = (ctx.this.clone(), thread.clone(), ctx.guild_id.clone());
     let line = ui::Button::new(SharedString::from(format!("thread-card-{}", thread.id)))
         .variant(ui::ButtonVariant::Ghost)
         
         .tooltip_text(thread.name.clone())
-        .child(ui::row().gap_2().children(people).child(ui::line(replies).flex_none().text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(palette::link(cx))))
+        .max_w_full()
+        .child(ui::row().gap_2().children(people).child(ui::line(replies).when(count > 0, |l| l.flex_none()).text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(palette::link(cx))).children(thread_line::line(thread, ctx, cx)))
         // lint-allow(raw-margin): optical, pulls the button out by its own 10px padding so the faces sit on the message's text edge and only the hover fill reaches past it
         .ml_neg_2p5()
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
-            this.update(cx, |this, cx| this.open_thread_panel(open.clone(), window, cx)).ok();
+            this.update(cx, |this, cx| this.follow_thread(open.clone(), window, cx)).ok();
+        })
+        .on_mouse_down(gpui_kit::MouseButton::Right, move |event, _, cx| {
+            let Some(guild_id) = menu_guild.clone() else { return };
+            cx.stop_propagation();
+            menu_this.update(cx, |this, cx| this.open_thread_menu(menu_thread.clone(), guild_id, event.position, cx)).ok();
         });
     ui::row().pt(px(ACCESSORY_GAP)).max_w(px(COLUMN)).child(line).into_any_element()
 }
 
+// Threads made before Discord counted past fifty.
+fn old_count(thread_id: &str) -> bool {
+    const COUNTED_SINCE: u64 = 992_549_565_104_128_000;
+    thread_id.parse::<u64>().is_ok_and(|id| id < COUNTED_SINCE)
+}
+
 // Faces before the rest fold into "+n", as Slack's thread line.
 const THREAD_FACES: usize = 4;
+
+// "(edited)", when on hover.
+pub(super) fn edited_mark(message: &Message, cx: &App) -> AnyElement {
+    let mark = div().whitespace_nowrap().text_size(ui::TEXT_XXS).text_color(palette::faint(cx)).child("(edited)");
+    match &message.edited_at {
+        Some(at) => times::dated(mark.id(SharedString::from(format!("edited-{}", message.id))), at).into_any_element(),
+        None => mark.into_any_element(),
+    }
+}

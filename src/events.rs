@@ -33,12 +33,16 @@ use crate::{
     ui::{self, Squircle as _},
 };
 
+mod live;
+mod live_card;
 mod manage;
+mod menus;
 mod schedule;
 mod views;
 mod wizard;
+mod wizard_views;
 
-pub(crate) use schedule::{can_create, can_manage, event_link, ics, recurrence_id, when};
+pub(crate) use schedule::{can_create, can_manage, event_link, ics, interested_label, recurrence_id, when};
 use schedule::*;
 use wizard::*;
 
@@ -53,8 +57,12 @@ const LIST_WIDTH: f32 = 560.;
 const DETAILS_WIDTH: f32 = 600.;
 const WIZARD_WIDTH: f32 = 480.;
 const PRIVATE: u8 = 2;
+// A started event's date stays its card's for this long; a series then shows its next one.
+const LATE_HOURS: i64 = 3;
 const STAGE_TYPE: u8 = 13;
 const DISCORD_EPOCH: i64 = 1_420_070_400_000;
+// A cover's size once cropped.
+const COVER_SIZE: (u32, u32) = (2400, 960);
 // Occurrences listed under a series' details.
 const OCCURRENCES_SHOWN: usize = 5;
 // rrule.js expansion stops at now+4 years (`er`).
@@ -69,6 +77,16 @@ pub(crate) struct Events {
     start: Option<Start>,
     // Your Interested on single occurrences, by (event id, recurrence id); a series' own is `me_interested`.
     rsvps: HashMap<OccurrenceKey, bool>,
+    // What single dates' answers change on their series' Interested count, by the same key.
+    date_counts: HashMap<OccurrenceKey, i64>, // lint-allow(unbounded-growth): one entry per date of a series someone answered for, a few per event
+    // Where the open list was read up to before opening it read the rest: newer cards are marked New.
+    new_since: Option<u64>,
+    // The event an accepted invite was for, by server, until that server opens.
+    after_join: Option<(String, String)>,
+    // The event whose Copy Link reads "Copied" just now.
+    copied: Option<String>,
+    // The wizard opened last; a save answering an older one leaves this one alone.
+    forms: u64,
 }
 
 // One occurrence: its event's id and its recurrence id.
@@ -96,6 +114,7 @@ enum Step {
 }
 
 struct Wizard {
+    form: u64,
     guild_id: String,
     editing: Option<String>,
     // The event has started: its location type is fixed.
@@ -110,6 +129,8 @@ struct Wizard {
     start_time: Entity<TimeFieldState>,
     end_date: Entity<CalendarState>,
     end_time: Entity<TimeFieldState>,
+    // Whether a channel's event ends at a set time; one somewhere else always does.
+    has_end: bool,
     description: Entity<TextareaState>,
     cover: Cover,
     // Editing one occurrence of a series: only its times change, saved as an exception.
@@ -122,7 +143,8 @@ struct Wizard {
 #[derive(Clone, Debug, PartialEq)]
 enum Cover {
     Kept,
-    Picked { path: PathBuf, data: String },
+    // `cut` is the cropped picture, for the preview; a file that went as picked shows from its path.
+    Picked { path: PathBuf, data: String, cut: Option<std::sync::Arc<gpui_kit::Image>> },
     Removed,
 }
 
@@ -155,7 +177,8 @@ pub(crate) struct When {
     pub rest: Option<String>,
 }
 
-// Discord's recurrence options (`974930.Xx`), in its order. Every weekend is staff-only and left out.
+// Discord's recurrence options (`974930.Xx`), in its order. Every weekend is staff-only there: kept on a series that
+// has it, never offered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Frequency {
     Once,
@@ -165,6 +188,7 @@ enum Frequency {
     Yearly,
     Daily,
     Weekdays,
+    Weekends,
 }
 
 #[derive(Clone, Copy)]
@@ -172,6 +196,7 @@ enum Calendar {
     Google,
     Ics,
     Outlook,
+    Yahoo,
 }
 
 #[derive(Default)]
@@ -262,6 +287,58 @@ mod tests {
         assert_eq!(Frequency::Yearly.label(day), "Annually on Nov 28");
     }
 
+    #[test]
+    fn a_weekend_series_stays_one_when_edited() {
+        let start = Utc.with_ymd_and_hms(2026, 11, 28, 19, 0, 0).unwrap();
+        let mut e = event("2026-11-28T19:00:00Z", None, 1, ScheduledEvent::VOICE);
+        let rule = json!({ "start": "2026-11-28T19:00:00+00:00", "frequency": 3, "interval": 1, "by_weekday": [5, 6] });
+        e.recurrence = Some(rule.clone());
+        assert_eq!(Frequency::of_rule(&rule), Frequency::Weekends);
+        assert_eq!(edited_rule(Some(&e), Frequency::Weekends, start), Some(rule));
+        let moved = edited_rule(Some(&e), Frequency::Weekends, start + Duration::hours(1)).expect("still repeats");
+        assert_eq!(moved["by_weekday"].as_array().map(Vec::len), Some(2));
+        assert_eq!(edited_rule(Some(&e), Frequency::Once, start), None);
+    }
+
+    #[test]
+    fn a_series_stands_at_its_next_date_still_on() {
+        let start = Utc.with_ymd_and_hms(2026, 11, 28, 19, 0, 0).unwrap();
+        let mut e = weekly(start);
+        assert_eq!(parse_time(&current(&e, start + Duration::minutes(20)).start), Some(start), "a little late is still today's");
+        e.exceptions = vec![EventException { id: recurrence_id(start), start: None, end: None, canceled: true }];
+        let now = start - Duration::minutes(5);
+        assert_eq!(parse_time(&current(&e, now).start), Some(start + Duration::weeks(1)));
+        assert!(!within_start_window(&e, now));
+        assert!(within_start_window(&weekly(start), now));
+    }
+
+    #[test]
+    fn a_second_calendar_file_gets_its_own_name() {
+        assert_eq!(free_name("Movie night.ics", |_| false), "Movie night.ics");
+        assert_eq!(free_name("Movie night.ics", |n| n == "Movie night.ics" || n == "Movie night (2).ics"), "Movie night (3).ics");
+    }
+
+    #[test]
+    fn interested_counts_read_right_for_one() {
+        assert_eq!(schedule::more_interested(1), "1 more person is interested.");
+        assert_eq!(schedule::more_interested(4), "4 more people are interested.");
+        assert_eq!(interested_label(1), "1 person is interested");
+        assert_eq!(interested_label(0), "0 people are interested");
+    }
+
+    #[test]
+    fn holding_events_in_a_channel_is_asked_of_the_channel() {
+        use crate::discord::{Overwrite, Role, VIEW_CHANNEL};
+        let voice: discord::Channel = discord::parse_channel(&json!({ "id": "v", "type": 2, "name": "lounge" }), "1").unwrap();
+        let guild = |base: u64, allow: u64, deny: u64| {
+            let channel = discord::Channel { overwrites: vec![Overwrite { id: "1".into(), allow, deny, member: false }], ..voice.clone() };
+            Guild { id: "1".into(), owner_id: Some("o".into()), roles: vec![Role { id: "1".into(), permissions: base, ..Default::default() }], channels: vec![channel], ..Default::default() }
+        };
+        let join = VIEW_CHANNEL | perm::CONNECT;
+        assert!(can_create(&guild(join, perm::CREATE_EVENTS, 0), "me"), "allowed in the channel alone");
+        assert!(event_channels(&guild(join | perm::CREATE_EVENTS, 0, perm::CREATE_EVENTS), "me", ScheduledEvent::VOICE).is_empty(), "denied there");
+    }
+
     fn weekly(start: DateTime<Utc>) -> ScheduledEvent {
         let mut e = event(&start.to_rfc3339(), None, 1, ScheduledEvent::VOICE);
         e.recurrence = Frequency::Weekly.rule(start, start.date_naive());
@@ -321,7 +398,7 @@ mod tests {
 
     #[test]
     fn cover_sends_data_null_or_nothing() {
-        let picked = Cover::Picked { path: PathBuf::from("/tmp/cover.png"), data: "data:image/png;base64,AQID".into() };
+        let picked = Cover::Picked { path: PathBuf::from("/tmp/cover.png"), data: "data:image/png;base64,AQID".into(), cut: None };
         assert_eq!(cover_field(&picked), Some(json!("data:image/png;base64,AQID")));
         assert_eq!(cover_field(&Cover::Removed), Some(Value::Null));
         assert_eq!(cover_field(&Cover::Kept), None);

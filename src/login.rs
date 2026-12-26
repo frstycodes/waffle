@@ -20,7 +20,7 @@ use crate::{
 
 pub mod frame;
 mod password;
-mod phone;
+pub(crate) mod phone;
 mod update;
 
 pub use password::{Form, FormEvent};
@@ -41,11 +41,23 @@ pub struct Modules {
     dark: Vec<bool>,
 }
 
+impl Modules {
+    // A link as a code; None when it's too long for one.
+    pub(crate) fn of(url: &str) -> Option<Self> {
+        Self::encode(url).ok()
+    }
+
+    fn encode(url: &str) -> Result<Self, qrcode::types::QrError> {
+        // High error correction, so the mark in the cleared centre doesn't cost a scan.
+        let code = QrCode::with_error_correction_level(url.as_bytes(), EcLevel::H)?;
+        Ok(Self { width: code.width(), dark: code.to_colors().into_iter().map(|c| c == qrcode::Color::Dark).collect() })
+    }
+}
+
 impl Login {
     pub fn qr(url: &str) -> Self {
-        // High error correction, so the mark in the cleared centre doesn't cost a scan.
-        match QrCode::with_error_correction_level(url.as_bytes(), EcLevel::H) {
-            Ok(code) => Login::Qr(Rc::new(Modules { width: code.width(), dark: code.to_colors().into_iter().map(|c| c == qrcode::Color::Dark).collect() })),
+        match Modules::encode(url) {
+            Ok(modules) => Login::Qr(Rc::new(modules)),
             Err(error) => Login::Failed(error.to_string().into()),
         }
     }

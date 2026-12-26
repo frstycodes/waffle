@@ -35,43 +35,73 @@ impl Waffle {
             None if tags.len() < MAX_TAGS => tags.push(tag_id.to_owned()),
             None => return,
         }
-        self.set_post_tags(post_id, meta.applied_tags, tags, meta.archived, cx);
+        self.show_post_tags(post_id, &tags, false);
+        cx.notify(); // lint-allow(global-notify): a post's tags draw in the forum list and the open post's header, in two columns
+        let Some(forum_id) = post.parent_id.clone() else { return };
+        let saves = &mut self.forums.entry(forum_id.clone()).or_default().tag_saves;
+        if let Some(save) = saves.get_mut(post_id) {
+            save.wanted = tags;
+            return;
+        }
+        saves.insert(post_id.to_owned(), TagSave { kept: meta.applied_tags, wanted: tags, archived: meta.archived });
+        self.send_post_tags(forum_id, post_id.to_owned(), cx);
     }
 
-    // Discord reopens an archived post before changing its tags (unarchiveThreadIfNecessary).
-    pub(super) fn set_post_tags(&mut self, post_id: &str, before: Vec<String>, tags: Vec<String>, archived: bool, cx: &mut Context<Self>) {
-        let Some(client) = self.client.clone() else { return };
-        let applied = tags.clone();
+    fn show_post_tags(&mut self, post_id: &str, tags: &[String], archived: bool) {
         self.update_post(post_id, |p| {
             if let Some(meta) = p.thread.as_mut() {
-                meta.applied_tags = applied.clone();
-                meta.archived = false;
+                (meta.applied_tags, meta.archived) = (tags.to_vec(), archived);
             }
         });
-        cx.notify(); // lint-allow(global-notify): a post's tags draw in the forum list and the open post's header, in two columns
-        let id = post_id.to_owned();
-        cx.spawn(async move |this, cx| {
-            let path = format!("/channels/{id}");
-            let reopened = match archived {
-                true => client.call(Method::PATCH, path.clone(), Some(json!({ "archived": false }))).await.map(|_| ()),
-                false => Ok(()),
-            };
-            let result = match reopened {
-                Ok(()) => client.call(Method::PATCH, path, Some(json!({ "applied_tags": tags }))).await.map(|_| ()),
-                Err(error) => Err(error),
-            };
-            let Err(error) = result else { return };
-            this.update(cx, |this, cx| {
-                this.update_post(&id, |p| {
-                    if let Some(meta) = p.thread.as_mut() {
-                        meta.applied_tags = before.clone();
-                        meta.archived = archived;
-                    }
-                });
-                this.show_toast(error, cx);
-            })
-            .ok();
-        })
-        .detach(); // lint-allow(detached-task): ends itself once its request or timer resolves, and holds only a weak handle
     }
+
+    // One request at a time per post, each with the ticks as they stand by then; a refusal goes back to the last
+    // tags Discord took. Discord reopens an archived post before changing its tags (unarchiveThreadIfNecessary).
+    fn send_post_tags(&mut self, forum_id: String, post_id: String, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else { return };
+        cx.spawn(async move |this, cx| {
+            let path = format!("/channels/{post_id}");
+            loop {
+                let next = this.update(cx, |this, _| this.forums.get(&forum_id)?.tag_saves.get(&post_id).map(|s| (s.wanted.clone(), s.archived)));
+                let Ok(Some((tags, archived))) = next else { return };
+                let reopened = match archived {
+                    true => client.call(Method::PATCH, path.clone(), Some(json!({ "archived": false }))).await.map(|_| ()),
+                    false => Ok(()),
+                };
+                let result = match reopened {
+                    Ok(()) => client.call(Method::PATCH, path.clone(), Some(json!({ "applied_tags": tags }))).await.map(|_| ()),
+                    Err(error) => Err(error),
+                };
+                let more = this.update(cx, |this, cx| {
+                    let Some(saves) = this.forums.get_mut(&forum_id).map(|f| &mut f.tag_saves) else { return false };
+                    let Some(save) = saves.get_mut(&post_id) else { return false };
+                    let Err(error) = result else {
+                        (save.kept, save.archived) = (tags.clone(), false);
+                        let more = save.wanted != tags;
+                        if !more {
+                            saves.remove(&post_id);
+                        }
+                        return more;
+                    };
+                    let (kept, archived) = (save.kept.clone(), save.archived);
+                    saves.remove(&post_id);
+                    this.show_post_tags(&post_id, &kept, archived);
+                    this.show_toast(error, cx);
+                    false
+                });
+                if !more.unwrap_or(false) {
+                    return;
+                }
+            }
+        })
+        .detach(); // lint-allow(detached-task): ends once the last ticked tags are saved or refused, and holds only a weak handle
+    }
+}
+
+// A post's tags on their way to Discord: what it last took, what's ticked now, and whether it still has to be reopened.
+#[derive(Default)]
+pub(super) struct TagSave {
+    kept: Vec<String>,
+    wanted: Vec<String>,
+    archived: bool,
 }

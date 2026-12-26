@@ -8,8 +8,10 @@ struct ScreenFeed {
     sound: Option<Receiver<Vec<f32>>>,
 }
 
-pub(super) fn start(link: &Arc<Link>, feedback: &Arc<Feedback>, share: Share, stop: &Arc<AtomicBool>) -> Result<(), String> {
-    let ScreenFeed { video, sound } = start_capture(share).inspect_err(|_| link.shared.issue(&link.my_id, issues::SCREENSHARE_OS_ERROR, true))?;
+pub(super) fn start(link: &Arc<Link>, feedback: &Arc<Feedback>, share: Share, stop: &Arc<AtomicBool>) -> Result<(), StartError> {
+    let captured = start_capture(share);
+    link.shared.issue(&link.my_id, issues::SCREENSHARE_OS_ERROR, captured.is_err());
+    let ScreenFeed { video, sound } = captured.map_err(StartError::Capture)?;
     let (videos, video_changes) = std_mpsc::channel();
     let (sounds, sound_changes) = std_mpsc::channel();
     let _ = sounds.send(sound);
@@ -18,7 +20,8 @@ pub(super) fn start(link: &Arc<Link>, feedback: &Arc<Feedback>, share: Share, st
     let (l, s) = (link.clone(), stop.clone());
     spawn("waffle-golive-audio", move || sound_loop(&l, &sound_changes, &s))?;
     let (l, s) = (link.clone(), stop.clone());
-    spawn("waffle-golive-control", move || follow_share(&l, share, &videos, &sounds, &s))
+    spawn("waffle-golive-control", move || follow_share(&l, share, &videos, &sounds, &s))?;
+    Ok(())
 }
 
 // The old capture runs until the new one is up, so a source that can't be captured changes nothing.
@@ -50,15 +53,23 @@ fn follow_share(link: &Link, mut live: Share, videos: &std_mpsc::Sender<Feed<Pic
     }
 }
 
+fn start_capture(share: Share) -> Result<ScreenFeed, String> {
+    let ShareSource::Device { camera, sound } = share.source else { return start_screen(share) };
+    let options = share.options;
+    let shared = super::super::device_share::start(camera, if options.audio { sound } else { 0 }, go_live_size(options.resolution))?;
+    let video = Feed { frames: shared.frames, covered: Arc::default(), fps: options.fps, bitrate: options.bitrate(), shares_app: true, _device: shared.devices };
+    Ok(ScreenFeed { video, sound: shared.sound })
+}
+
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-fn start_capture(Share { source, options }: Share) -> Result<ScreenFeed, String> {
+fn start_screen(Share { source, options }: Share) -> Result<ScreenFeed, String> {
     let (width, height) = go_live_size(options.resolution);
     let captured = super::super::capture::start(source, options.fps, width, height, options.audio)?;
     let video = Feed {
         frames: captured.frames,
         covered: captured.covered,
         fps: options.fps,
-        bitrate: video_bitrate(width, height, options.fps),
+        bitrate: options.bitrate(),
         shares_app: matches!(source, ShareSource::App(_) | ShareSource::Window(_)),
         _device: Box::new(captured.capture),
     };
@@ -66,7 +77,7 @@ fn start_capture(Share { source, options }: Share) -> Result<ScreenFeed, String>
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn start_capture(_share: Share) -> Result<ScreenFeed, String> {
+fn start_screen(_share: Share) -> Result<ScreenFeed, String> {
     Err("Screen sharing is only implemented on macOS and Windows".into())
 }
 
@@ -148,35 +159,7 @@ mod tests {
     use super::*;
 
     fn link(to: &UdpSocket) -> Arc<Link> {
-        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-        socket.connect(to.local_addr().unwrap()).unwrap();
-        let (shared, _) = crate::voice::tests::shared();
-        let (ws, _) = futures::channel::mpsc::unbounded();
-        let dave = super::super::super::dave::Dave::new(1, 2, ws.clone()).unwrap();
-        Arc::new(Link {
-            socket,
-            ssrc: 1,
-            video_ssrc: 2,
-            rtx_ssrc: 3,
-            cipher: Cipher::new(rtp::MODES[0], &[7; 32]).unwrap(),
-            dave: dave.session(),
-            e2ee: Arc::default(),
-            events: shared.events.clone(),
-            shared: Arc::new(shared),
-            role: Role::Broadcast,
-            share: None,
-            my_id: "me".into(),
-            ws,
-            nonce: Default::default(),
-            keyframe: AtomicBool::new(true),
-            sink_want: AtomicU8::new(100),
-            keyframe_every: AtomicU64::new(0),
-            counters: Arc::default(),
-            video_loss: Default::default(),
-            audio_sent: Default::default(),
-            rtt: Default::default(),
-            connection: connection_id(),
-        })
+        test_link::link(to, Role::Broadcast).link
     }
 
     fn feed(width: u32, height: u32) -> Feed<Picture> {

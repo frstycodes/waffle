@@ -25,6 +25,9 @@ const WIDTH: f32 = 300.;
 // Under the stage's 48px header band.
 const TOP: f32 = 56.;
 const RIGHT: f32 = 12.;
+// Discord's stage started, ended, speaker, raised hand and topic messages: said by the stage itself.
+const STAGE_NOTICES: std::ops::RangeInclusive<u8> = 27..=31;
+const STICKER: f32 = 128.;
 const AVATAR: f32 = 32.;
 // The header's chat button stays lit this long after the unread count changes.
 const HIGHLIGHT: Duration = Duration::from_secs(10);
@@ -98,11 +101,14 @@ impl Waffle {
     // A message in the call's voice channel: a card, unless it's our own send from here.
     pub(crate) fn note_call_message(&mut self, message: &Message, own_send: bool, cx: &mut Context<Self>) {
         let in_call = self.call.as_ref().is_some_and(|c| c.guild_id.is_some() && c.channel.id == message.channel_id);
-        if !in_call || own_send || message.pin_notice || message.call.is_some() {
+        if !in_call || own_send || message.pin_notice || message.call.is_some() || STAGE_NOTICES.contains(&message.kind) {
             return;
         }
         if message.author.id != self.my_id() {
             self.call_unread_at = Some(Instant::now());
+            let last_read = self.read_states.get(&message.channel_id).map_or(0, |r| r.last_read);
+            let heard = self.stage_ui.unread_counted.entry(message.channel_id.clone()).or_default();
+            *heard = (last_read, if heard.0 == last_read { heard.1 + 1 } else { 1 });
         }
         let preview = Preview { message: message.clone(), mention: self.mentions_me(message, cx) };
         let timer = self.call_previews.push(preview, Instant::now());
@@ -147,6 +153,10 @@ impl Waffle {
         }
         if in_call {
             self.call_chat = true;
+            self.stage_ui.chat_left_by_key = false;
+            if let Some(audience) = &mut self.stage_ui.audience {
+                audience.open = false;
+            }
             self.call_view = true;
             self.composer.update(cx, |state, cx| state.focus(window, cx));
         }
@@ -171,10 +181,35 @@ impl Waffle {
         let id = call.channel.id.as_str();
         let last_read = self.read_states.get(id).map_or(0, |r| r.last_read);
         let me = self.my_id();
-        // GAP: counted from the loaded page (the newest 50), so a longer backlog shows as 50.
+        // The loaded page holds the newest 50; what came in during the call is counted past that.
         let counted = self.feeds.get(id).map_or(0, |f| f.messages.iter().filter(|m| m.author.id != me && m.id.parse::<u64>().is_ok_and(|n| n > last_read)).count());
-        let unread = if self.unread(id) { (counted as u32).max(1) } else { 0 };
+        let heard = self.stage_ui.unread_counted.get(id).filter(|(since, _)| *since == last_read).map_or(0, |(_, n)| *n);
+        let unread = if self.unread(id) { (counted as u32).max(heard).max(1) } else { 0 };
         Some((self.mention_count(id), unread))
+    }
+
+    // How far behind its chat we are when joining: the page the feed loads holds only the newest fifty.
+    pub(crate) fn count_call_unread(&mut self, channel_id: &str, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone().filter(|_| self.unread(channel_id)) else { return };
+        let last_read = self.read_states.get(channel_id).map_or(0, |r| r.last_read);
+        let id = channel_id.to_owned();
+        cx.spawn(async move |this, cx| {
+            // A hundred is as far as the badge counts.
+            let Ok((200, page)) = client.call_raw(crate::discord::Method::GET, format!("/channels/{id}/messages?after={last_read}&limit=100"), None).await else { return };
+            this.update(cx, |this, cx| {
+                let me = this.my_id();
+                let behind = page.as_array().map_or(0, |page| page.iter().filter(|m| m["author"]["id"].as_str() != Some(me)).count()) as u32;
+                let still = this.read_states.get(&id).map_or(0, |r| r.last_read) == last_read;
+                if !still || this.call.as_ref().is_none_or(|c| c.channel.id != id) {
+                    return;
+                }
+                let heard = this.stage_ui.unread_counted.entry(id).or_insert((last_read, 0));
+                *heard = (last_read, if heard.0 == last_read { heard.1.max(behind) } else { behind });
+                this.redraw(crate::part::Column::Main, cx);
+            })
+            .ok();
+        })
+        .detach(); // lint-allow(detached-task): one request, then it ends; holds only a WeakEntity
     }
 
     // Lit while there are mentions, and for a while after the unread count changes.
@@ -260,11 +295,14 @@ fn preview_card(preview: &Preview, ctx: &std::rc::Rc<crate::chat::RowContext>) -
         true => ui::shadow(palette::oklch(0.78, 0.15, 75.).opacity(0.5), 0., 0., 0., 1., true),
         false => ui::shadow(stage::wash(0.08), 0., 0., 0., 1., false),
     });
-    // GAP: plain text, not the rich renderer: that inks mentions and links for the app theme, which
-    // turns dark on this always-dark card in light mode. Discord renders rich content here.
+    // Mentions are named rather than linked: a link's ink follows the app theme, which turns dark on this
+    // always-dark card in light mode.
     let shown = crate::p2p::app::summary(message).unwrap_or_else(|| message.content.clone());
-    let text = crate::chat::plain_text(&shown, ctx);
-    let body = (!text.trim().is_empty()).then(|| text.into_any_element()).or_else(|| {
+    let text = crate::voice_status::status_text(format!("call-preview-text-{}", message.id), &crate::voice_status::status_markdown(&crate::chat::named_text(&shown, ctx)));
+    let body = (!shown.trim().is_empty()).then(|| text.into_any_element()).or_else(|| {
+        if let Some(sticker) = message.stickers.first() {
+            return Some(crate::stickers::picture(sticker, STICKER, ctx.media.stickers.plays(true)));
+        }
         let (glyph, label) = crate::forward::attachment_summary(message)?;
         Some(ui::row().gap_1p5().text_color(stage::muted()).child(Icon::new(glyph).size(ui::ICON_MD)).child(label).into_any_element())
     });
@@ -285,7 +323,7 @@ fn preview_card(preview: &Preview, ctx: &std::rc::Rc<crate::chat::RowContext>) -
                 .flex_1()
                 .gap_0p5()
                 .child(ui::line(message.author.name.clone()).text_size(ui::TEXT_XS).font_weight(FontWeight::SEMIBOLD).text_color(stage::strong()))
-                .children(body.map(|b| div().text_size(ui::TEXT_SM).text_color(stage::text()).line_clamp(2).text_ellipsis().child(b))),
+                .children(body.map(|b| div().text_size(ui::TEXT_SM).text_color(stage::text()).when(!shown.trim().is_empty(), |d| d.line_clamp(2).text_ellipsis()).child(b))),
         )
 }
 

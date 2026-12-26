@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod accounts;
+mod blocked_account;
 #[cfg(feature = "shots")]
 mod shots;
 mod startup;
@@ -12,9 +13,11 @@ mod whats_new;
 mod composer;
 mod compose_slot;
 mod gateway;
+mod live_call;
 mod lookups;
 mod navigation;
 mod sending;
+mod sensitive;
 mod voice_calls;
 mod app_commands;
 mod app_modal;
@@ -29,14 +32,18 @@ mod activity_feed;
 mod activity_launcher;
 mod toast;
 mod attachments;
+mod send_later;
 mod send_options;
 mod app_keys;
 mod crash;
+mod add_app;
+mod admin_dialog;
 mod create_channel;
 mod create_server;
 mod modify_attachment;
 mod p2p;
 mod clip_dialog;
+mod crop_dialog;
 mod restart;
 mod feed_keys;
 mod auth;
@@ -49,17 +56,27 @@ mod snapshot;
 mod presences;
 mod members;
 mod store;
+mod streamer_mode;
+#[cfg(target_os = "macos")]
+mod app_menus;
+mod taskbar_badge;
 mod tiered;
 mod captcha;
 mod query;
+mod builtin_commands;
 mod call;
 mod emphasis;
 mod call_controls;
 mod call_issues;
 mod call_previews;
+mod call_session;
 mod channel_menu;
 mod channel_settings;
 mod dm_call;
+mod dm_ring;
+mod device_prompt;
+mod pick_card;
+mod window_level;
 mod dm_start;
 mod announcements;
 mod chat;
@@ -73,6 +90,7 @@ mod composer_emoji;
 mod demo;
 mod discord;
 mod drafts;
+mod expression_favorites;
 mod frecency_sync;
 mod drag;
 mod favorites;
@@ -86,6 +104,7 @@ mod layout;
 mod user_panel;
 mod link_preview;
 mod login;
+mod lottie;
 mod mascot;
 mod material;
 mod forum;
@@ -94,8 +113,21 @@ mod events;
 mod report;
 mod group_dm;
 mod reactions;
+mod feed_window;
+mod idle;
+mod my_status;
+mod notice_bar;
+mod mfa;
+mod required_action;
+mod status_page;
+mod unknown_mentions;
+mod window_place;
+mod relations;
+mod moderation;
 mod requests;
 mod gif;
+mod game_invites;
+mod game_profile;
 mod games;
 mod game_overlay;
 mod go_live;
@@ -104,6 +136,7 @@ mod hidden;
 mod home;
 mod os_image;
 mod notification_settings;
+mod quiet_mentions;
 mod overlays;
 mod overwrites;
 mod audio;
@@ -130,15 +163,17 @@ mod panel;
 mod part;
 mod perf;
 mod completion;
-use completion::{complete_mention, complete_text, wire_text};
+use completion::{complete_mention, wire_text};
 use sending::reacting::adjust_reaction;
 mod rail_drag;
 mod role_popout;
 mod sidebar;
 mod sortable;
 mod search;
+mod search_filters;
 mod search_menu;
 mod search_results;
+mod security_actions;
 mod server_settings;
 mod settings;
 mod shortcuts;
@@ -154,6 +189,8 @@ mod sounds;
 mod soundboard;
 mod soundboard_fx;
 mod spotify;
+mod switcher;
+mod window_title;
 mod system_message;
 #[cfg(target_os = "windows")]
 mod thumbbar;
@@ -163,7 +200,9 @@ mod text_file;
 mod ui;
 mod setup;
 mod stage;
+mod stage_audience;
 mod stage_dialogs;
+mod stage_floor;
 mod stage_view;
 mod updater;
 #[cfg(debug_assertions)]
@@ -173,7 +212,10 @@ mod coat;
 mod first_launch;
 mod fonts;
 mod voice;
+mod voice_gate;
+mod voice_message;
 mod voice_status;
+mod thread_state;
 mod window_controls;
 
 use std::{
@@ -188,7 +230,7 @@ use std::{
 use discord::{Channel, ChannelKind, Client, Emoji, Event, Folder, Guild, ListItem, ListOp, Message, ReadState, Relationship, SendState, User};
 use futures::StreamExt;
 use gpui_kit::{
-    AppContext, Bounds, Context, Entity, FocusHandle, Hsla, RenderImage, ListAlignment, ListOffset, ListState, SharedString, Task, TitlebarOptions, Window, WindowBounds,
+    AppContext, Context, Entity, FocusHandle, Hsla, RenderImage, ListAlignment, ListOffset, ListState, SharedString, Task, TitlebarOptions, Window,
     WindowOptions,
     component::input::{InlineToken, InputContent, InputEvent, InputState as SearchState, TextareaState},
     px, size,
@@ -196,6 +238,8 @@ use gpui_kit::{
 use gpui_motion_kit::Motions;
 use icons::Assets;
 use login::Login;
+use panel::RightPanel;
+use feed_window::Feed;
 
 const TYPING_TTL: Duration = Duration::from_secs(10);
 const TYPING_SEND_EVERY: Duration = Duration::from_secs(8);
@@ -225,7 +269,7 @@ fn main() {
     memory::start_heap_profile();
     memory::start_reporting();
     ui::feel::install();
-    gpui_kit::application().with_assets(Assets).run(move |cx| {
+    startup::deep_links::listening(gpui_kit::application().with_assets(Assets)).run(move |cx| {
         gpui_kit::init(cx);
         app_keys::init(cx);
         call_controls::init(cx);
@@ -256,6 +300,7 @@ fn main() {
             return;
         }
         updater::clean_up();
+        cx.background_spawn(async { attachments::sweep() }).detach(); // lint-allow(detached-task): one pass over the temp folder, then it ends
         let signed_in = first_launch::opens_signed_in();
         if let Some(staged) = updater::enabled().then(updater::pending).flatten() {
             startup::install_then_open(staged, signed_in, cx);
@@ -274,30 +319,8 @@ enum Status {
     Connecting,
     Online,
     Reconnecting,
-}
-
-// One channel's messages, kept after you leave it so coming back is instant.
-#[derive(Default)]
-struct Feed {
-    // Shared, copied on write: each render hands the list a cheap clone of the pointer, and a
-    // change copies the messages only if the last frame still holds them.
-    messages: Arc<Vec<Message>>,
-    loaded: bool,
-    fetching: bool,
-    has_more: bool,
-    loading_older: bool,
-    error: Option<SharedString>,
-    // The newest message before a drop nothing was replayed after: whatever followed isn't in `messages`.
-    gap_after: Option<u64>,
-}
-
-enum RightPanel {
-    Members,
-    Pins,
-    Threads(Box<panel::ThreadsBrowser>),
-    Thread(Box<panel::ThreadPane>),
-    Search(Box<search_results::Results>),
-    ModView(Box<mod_view::ModView>),
+    // The gateway refused us for good; nothing is retrying.
+    Stopped,
 }
 
 #[derive(Clone)]
@@ -307,33 +330,8 @@ pub(crate) struct Typer {
     until: Instant,
 }
 
-#[derive(Clone)]
-struct Suggestion {
-    label: String,
-    insert: String,
-    // The wire form substituted on send: `<@id>`, `<#id>` or `<:name:id>`.
-    wire: String,
-    lead: SuggestLead,
-    // A muted note at the row's end: the server a custom emoji comes from.
-    detail: Option<String>,
-}
-
-#[derive(Clone)]
-enum SuggestLead {
-    Avatar(String),
-    Channel,
-    Emoji(discord::Emoji),
-    // A built-in command (/tts): its glyph.
-    Command(icons::Glyph),
-    // The emoji you can't send without Nitro, as one row after the others; it can't be chosen.
-    Upsell(Vec<discord::Emoji>),
-}
-
-struct Autocomplete {
-    token: String,
-    items: Vec<Suggestion>,
-    selected: usize,
-}
+use composer::suggest::{Autocomplete, SuggestLead};
+pub(crate) use live_call::{Call, LIVE_LAPSE, NoticeWhy, REJOIN_AFTER, STAGE_CHANNEL, STAGE_WATCH_TIMEOUT, STREAM_FAILED_TO_START, STREAM_RECONNECTING, STREAM_VIEW_LOW_FPS, TAKEN_ELSEWHERE_WINDOW, VoiceNotice, WATCH_TIMEOUT, WatchState, Watching};
 
 // Where Waffle keeps its files (store.rs).
 use store::data_dir;
@@ -341,150 +339,40 @@ use store::data_dir;
 // The quietest mic level the meters show, in dBFS.
 const SILENCE_DB: f32 = -100.;
 
-// A voice channel we're in. Dropping it leaves the channel.
-struct Call {
-    session: voice::VoiceSession,
-    guild_id: Option<String>,
-    channel: Channel,
-    connected: bool,
-    stage: voice::Stage,
-    stats: Option<voice::Stats>,
-    // Our processed mic level and whether the voice gate is open.
-    level: (f32, bool),
-    speaking: HashSet<String>,
-    // When each person last stopped talking, for Discord's tile order.
-    // lint-allow(unbounded-growth): one entry per person who spoke in a call, a few dozen at most; replaced on each speak
-    last_spoke: HashMap<String, Instant>,
-    // Latest camera frame per user, ours included.
-    cameras: HashMap<String, Arc<RenderImage>>,
-    camera_on: bool,
-    // Go Lives we're watching, in the order we started them.
-    watching: Vec<Watching>,
-    // The stream shown large in Focus layout; the first watched when unset.
-    focus: Option<String>,
-    // Watched streams that ended, by streamer: each keeps a card until closed, and rejoins if they go live again.
-    ended: Vec<String>,
-    // Our own Go Live; dropping it ends the stream.
-    sharing: Option<voice::GoLive>,
-    // What we're sharing, as the Go Live panel names it ("Screen 1", an app, a window), with the app's icon.
-    share_face: Option<go_live::ShareFace>,
-    // The source behind `sharing`, kept so a quality change can keep it.
-    share_source: Option<voice::ShareSource>,
-    live_since: Option<Instant>,
-    // When we joined, for the call header's timer.
-    joined: Instant,
-    // Our own Go Live from its local frames, for the panel thumbnail and the self-view.
-    self_view: Option<(Arc<RenderImage>, Instant)>,
-    // Discord's AV error conditions now holding, by user and code: the voice engine's, and the
-    // ready timeouts the app keeps (a camera's under "camera:{id}").
-    issues: HashSet<(String, u16)>,
-    _events: Task<()>,
-}
-
-impl Call {
-    fn watched(&self, streamer_id: &str) -> Option<&Watching> {
-        self.watching.iter().find(|w| w.streamer_id == streamer_id)
-    }
-
-    // The stream shown large: the focused one, else the first watched.
-    fn focused(&self) -> Option<&Watching> {
-        self.focus.as_deref().and_then(|id| self.watched(id)).or(self.watching.first())
-    }
-
-    fn unwatch(&mut self, streamer_id: &str) -> Option<Watching> {
-        let at = self.watching.iter().position(|w| w.streamer_id == streamer_id)?;
-        self.issues.remove(&(format!("stream:{streamer_id}"), voice::issues::RECEIVER_READY_TIMEOUT));
-        if self.focus.as_deref() == Some(streamer_id) {
-            self.focus = None;
-        }
-        Some(self.watching.remove(at))
-    }
-}
-
-// A call to offer back: where it was, and when it ended.
-#[derive(Clone)]
-pub(crate) struct VoiceNotice {
-    guild_id: Option<String>,
-    channel: Channel,
-    at: Instant,
-    why: NoticeWhy,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NoticeWhy {
-    // Another client of ours joined voice and took the call.
-    Elsewhere,
-    // Waffle restarted mid-call; the call is offered back rather than rejoined unasked.
-    Restarted,
-}
-
-// How long after a call ends another client's voice state still explains why.
-const TAKEN_ELSEWHERE_WINDOW: Duration = Duration::from_secs(10);
-
-// Someone's Go Live we're watching. Dropping it stops the stream.
-pub(crate) struct Watching {
-    pub(crate) streamer_id: String,
-    pub(crate) frame: Option<Arc<RenderImage>>,
-    // When recent frames arrived, for the header's health dot.
-    pub(crate) arrivals: std::collections::VecDeque<Instant>,
-    // None for our own Go Live, shown from its local frames: watching it through Discord would
-    // end it on stop, since leaving a stream and ending one are the same gateway op.
-    watch: Option<voice::StreamWatch>,
-    pub(crate) state: WatchState,
-    // Zoom and pan in its tile.
-    pub(crate) zoom: call::Zoom,
-    // Reconnects in a row without a frame in between, which stretch the wait before the next.
-    rejoins: u8,
-}
-
-// Discord's active-stream states (its web client, 2026-11-21), less ENDED, which is `Call::ended`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum WatchState {
-    // Since when: Discord fails a watch with no STREAM_CREATE in 5 s (12 s on a Stage); None once it came.
-    Connecting(Option<Instant>),
-    Active,
-    Reconnecting,
-    // With Discord's error code, shown on the tile.
-    Failed(u16),
-}
-
-// Discord's AV error codes for watching (its web client's error table, 2026-11-21).
-pub(crate) const STREAM_FAILED_TO_START: u16 = 2001;
-pub(crate) const STREAM_VIEW_LOW_FPS: u16 = 2002;
-pub(crate) const STREAM_RECONNECTING: u16 = 2007;
-
-const WATCH_TIMEOUT: Duration = Duration::from_secs(5);
-const STAGE_WATCH_TIMEOUT: Duration = Duration::from_secs(12);
-const STAGE_CHANNEL: u8 = 13;
-// A dropped stream is rejoined after this long, more each time in a row.
-const REJOIN_AFTER: Duration = Duration::from_secs(2);
-// The streamer's voice state stops saying they're live while we still watch: Discord closes the
-// stream this long after, unless they're live again.
-const LIVE_LAPSE: Duration = Duration::from_secs(180);
-
-impl Watching {
-    pub(crate) fn new(streamer_id: String, frame: Option<Arc<RenderImage>>, watch: Option<voice::StreamWatch>) -> Self {
-        let state = if watch.is_some() { WatchState::Connecting(Some(Instant::now())) } else { WatchState::Active };
-        Self { streamer_id, frame, arrivals: Default::default(), watch, state, rejoins: 0, zoom: Default::default() }
-    }
-
-    fn ended(&self) -> bool {
-        self.watch.as_ref().is_some_and(voice::StreamWatch::ended)
-    }
-}
-
 // Where a picked emoji goes.
 #[derive(Clone)]
 enum EmojiTarget {
     Composer,
+    // The box a sent message is edited in.
+    Edit,
     Reaction(Box<Message>),
     CustomStatus,
+    // A forum's tag being edited, and its default reaction, in channel settings.
+    ForumTag,
+    ForumReaction,
     // An answer's emoji in the poll creator, by row.
     PollAnswer(usize),
     ForwardNote,
     VoiceStatus,
     // A reaction to someone's status, avatar or activity from their profile.
     ProfileReaction,
+    // A sticker's or sound's related emoji, in its server settings dialog.
+    ServerAsset,
+    RoleIcon,
+    ServerTrait,
+    // The name field in channel settings.
+    ChannelName,
+    // Your bio, on the Profiles page or your own full profile.
+    Bio(Entity<gpui_kit::component::input::TextareaState>),
+    // A message to someone, on their profile.
+    ProfileMessage(Entity<gpui_kit::component::input::TextareaState>),
+}
+
+impl EmojiTarget {
+    // A field in a settings window or a dialog over it: the picker is drawn above them, not under with the overlays.
+    fn over_settings(&self) -> bool {
+        matches!(self, EmojiTarget::ForumTag | EmojiTarget::ForumReaction | EmojiTarget::ServerAsset | EmojiTarget::RoleIcon | EmojiTarget::ServerTrait | EmojiTarget::ChannelName | EmojiTarget::Bio(_))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -525,6 +413,8 @@ pub struct Waffle {
     custom_status: Option<discord::CustomStatus>,
     // When a status picked "For 1 hour" and the like falls back to Online.
     status_until: Option<chrono::DateTime<chrono::Local>>,
+    idle: idle::Idle,
+    notices: notice_bar::Notices,
     status_editor: Option<status_menu::StatusEditor>,
     poll_creator: Option<poll::PollCreator>,
     // Answers picked on a poll before Vote, and polls showing their results before you vote, by message.
@@ -554,6 +444,7 @@ pub struct Waffle {
     rail_board: sortable::Board,
     channel_board: sortable::Board,
     role_board: sortable::Board,
+    tag_board: sortable::Board,
     favorite_board: sortable::Board,
     dm_board: sortable::Board,
     // Where a dragged channel would land: the row's id and above/below it.
@@ -564,6 +455,7 @@ pub struct Waffle {
     dms: Vec<Channel>,
     // DMs waiting in Message Requests, requests and spam both; kept out of `dms` until accepted.
     dm_requests: Vec<Channel>,
+    request_previews: requests::preview::Previews,
     // None shows direct messages.
     guild_id: Option<String>,
     channel: Option<Channel>,
@@ -575,6 +467,9 @@ pub struct Waffle {
     // back opens there; a channel left at the bottom has none and opens on the newest message.
     scroll_anchors: HashMap<String, (String, gpui_kit::Pixels)>,
     read_states: HashMap<String, ReadState>,
+    quiet_mentions: quiet_mentions::Quiet,
+    // How far each server's events are read, by server.
+    event_reads: HashMap<String, ReadState>,
     // lint-allow(unbounded-growth): one u64 per channel the gateway reported, bounded by the user's channel count
     last_message: HashMap<String, u64>,
     presences: Entity<presences::Presences>,
@@ -588,10 +483,10 @@ pub struct Waffle {
     // The composer not in use (the thread pane's or the channel's), and the thread while its composer is the live one.
     compose_slot: Option<compose_slot::ComposeSlot>,
     compose_thread: Option<Channel>,
+    threads: thread_state::ThreadState,
     search_input: Entity<SearchState>,
-    // The search popover: the keyboard's row, whether More filters is open, the calendar's day.
+    // The search popover: the keyboard's row, the calendar's day.
     search_pick: Option<usize>,
-    search_more: bool,
     search_day: chrono::NaiveDate,
     has_draft: bool,
     // Each channel's unsent composer, and its pending write to disk.
@@ -667,7 +562,6 @@ pub struct Waffle {
     // A video call we started: the camera turns on once it connects.
     camera_on_connect: bool,
     // Voice channels whose member list is collapsed (Discord's "Hide Names").
-    hidden_voice_names: HashSet<String>,
     // Shift held: Discord's hover bar shows Delete instead of More.
     shift_held: bool,
     // The stream hover card under the pointer, which keeps it open off the row.
@@ -696,12 +590,14 @@ pub struct Waffle {
     // The ⌘/ Keyboard combos dialog (shortcuts.rs).
     keyboard_combos: bool,
     create_channel: Option<create_channel::CreateChannel>,
+    admin_dialog: Option<admin_dialog::AdminDialog>,
     create_server: Option<create_server::CreateServer>,
     invite: Option<invite::Invite>,
     notification_settings: Option<notification_settings::NotificationSettings>,
     stage_topic: Option<stage_dialogs::StageTopic>,
     modify_attachment: Option<modify_attachment::ModifyAttachment>,
     clip_dialog: Option<clip_dialog::ClipDialog>,
+    crop: Option<crop_dialog::CropDialog>,
     dialog_input: Entity<SearchState>,
     // Modify Attachment's Description (Alt Text).
     alt_input: Entity<TextareaState>,
@@ -716,6 +612,7 @@ pub struct Waffle {
     // Set while a one-second repaint runs for Active Now's play clocks.
     active_now_ticking: Rc<std::cell::Cell<bool>>,
     // The gateway refused the token once and REST accepted it; set until the next READY.
+    // The last 4004 was for a token the REST API still takes, and no READY has come since.
     auth_retried: bool,
     // The background updater: its status (a staged update installs on Restart or the next launch).
     updates: updater::Updates,
@@ -738,9 +635,6 @@ pub struct Waffle {
     call_pointer_on_chrome: bool,
     stage_ui: crate::call::StageUi,
     // Our stream's self-view: shown, and which corner of the stage it sits in.
-    // Our local volume for each streamer's Go Live (0..=2), kept across watches.
-    // lint-allow(unbounded-growth): one f32 per streamer the user adjusted, a few dozen at most
-    stream_volumes: HashMap<String, f32>,
     // Where a released self-view glides from, and when it let go.
     // The launch window while the hidden main window signs in and loads; None once it's gone.
     splash: Option<gpui_kit::WindowHandle<boot::splash::Splash>>,
@@ -777,17 +671,26 @@ pub struct Waffle {
     text_files: Rc<RefCell<text_file::TextFiles>>,
     relationships: Vec<Relationship>,
     friends_tab: home::FriendsTab,
+    friends: home::FriendsUi,
+    // Who was sent an invite to which server from the user menu, as (server, person), so its row says so.
+    // lint-allow(unbounded-growth): one per invite you send by hand this session
+    invited_to: HashSet<(String, String)>,
     // Your recent mentions once fetched (None while loading); kept after the popover closes for the page.
     inbox: Option<Option<Result<Vec<Message>, SharedString>>>,
+    mentions_page: inbox::MentionsPage,
     // Your saved-for-later messages once fetched for the Inbox's Saved tab, and the ids of every saved
     // one (loaded on connect) for Save's label. Rc so each render's row context shares it.
     saved: Option<Option<Result<Vec<Message>, SharedString>>>,
     saved_ids: std::rc::Rc<HashSet<String>>,
+    // The selected text or link a message menu opened over.
+    menu_under: message_menu::Under,
     // A reaction frecency save is waiting out FRECENCY_SAVE_DELAY, so a burst of reactions sends once.
-    frecency_save_pending: bool,
+    frecency: frecency_sync::Synced,
     // The inbox popover, rising from the rail's Inbox tile.
     inbox_open: bool,
     inbox_tab: inbox::InboxTab,
+    inbox_unreads: inbox::UnreadState,
+    saved_page: inbox::SavedPage,
     // A jump waiting for the opened channel's history to land.
     pending_jump: Option<(String, String)>,
     // Where the pins popover or a reaction's emoji picker was opened from, so it rises from its trigger.
@@ -809,10 +712,13 @@ pub struct Waffle {
     gif_search: Entity<SearchState>,
     // The channel open when Waffle last quit, reopened once the gateway is ready.
     restore: Option<(Option<String>, String)>,
-    editing: Option<Message>,
+    editing: Option<composer::edit_box::EditBox>,
     // lint-allow(unbounded-growth): one entry per mention or emoji picked in the composer this session, a few hundred at most
     mention_wire: HashMap<String, String>,
     autocomplete: Option<Autocomplete>,
+    // What one composer keeps beyond its text, and what both share (composer/desk.rs).
+    extras: composer::desk::Extras,
+    desk: composer::desk::Desk,
     // Discord's "Hold Up!" over the composer: Enter on a mass ping waits for Send Now.
     hold_up: Option<send_options::HoldUp>,
     // The suggestion list's scroll, kept on the highlighted row.
@@ -840,6 +746,13 @@ pub struct Waffle {
     viewer: Option<viewer::Viewer>,
     profile_card: Option<profile::ProfileCard>,
     role_popout: role_popout::RolePopouts,
+    emoji_popout: Option<chat::EmojiPopout>,
+    tag_card: Option<profile::OpenTag>,
+    linked_role: Option<chat::linked_role::OpenLinkedRole>,
+    pin_reads: chat::PinReads,
+    thread_lines: chat::ThreadLines,
+    // The message whose hover bar opened the menu, and where that menu dropped.
+    bar_menu: Option<(String, gpui_kit::Point<gpui_kit::Pixels>)>,
     status_menu: bool,
     // Debug builds only: the design system shown in place of the whole app.
     #[cfg(debug_assertions)]
@@ -862,6 +775,9 @@ pub struct Waffle {
     profiles: query::Query<discord::Profile>,
     // Profile effect layers by sku; None while fetching or after it failed, which draws no effect.
     profile_effects: profile::ProfileEffects,
+    catalogue: game_profile::Catalogue,
+    // Apps linked to your account, once a bot's DM asked.
+    authorized_apps: Option<Vec<discord::AuthorizedApp>>,
     // Previews of Discord's own links (messages, invites), shared with the rows that draw them.
     link_previews: link_preview::Previews,
     // Who reacted, by message and emoji (`Emoji::path`), fetched on a pill's first hover; dropped when it changes.
@@ -872,7 +788,8 @@ pub struct Waffle {
     emoji_picker: Option<EmojiTarget>,
     emoji_search: Entity<SearchState>,
     soundboard: soundboard::Soundboard,
-    switcher: Option<usize>,
+    switcher: Option<switcher::Switcher>,
+    places: switcher::Places,
     switcher_input: Entity<SearchState>,
     // The read position when the open channel was opened: messages after it sit under the NEW line.
     unread_marker: Option<u64>,
@@ -901,6 +818,15 @@ pub struct Waffle {
     drag: Option<Drag>,
     history: home::History<home::Stop>,
     folded: HashSet<String>,
+    fold_save: sidebar::FoldSave,
+    rail_marks: Vec<sidebar::Mark>,
+    file_hover: Option<sidebar::FileHover>,
+    // The channel the list was last scrolled for.
+    list_revealed: Option<String>,
+    banner_play: sidebar::BannerPlay,
+    // A row to bring into view once, ahead of the open channel's.
+    reveal_row: Option<String>,
+    window_title: String,
     favorites: favorites::Favorites,
     // Set while the channel list shows Favorites: the channel opened from it, "" before one is.
     favorites_open: Option<String>,
@@ -939,55 +865,6 @@ fn render_image(frame: Arc<voice::VideoFrame>) -> Option<Arc<RenderImage>> {
     let bgra = Arc::try_unwrap(frame).map_or_else(|shared| shared.bgra.clone(), |frame| frame.bgra);
     let buffer = image::RgbaImage::from_raw(width, height, bgra)?;
     Some(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
-}
-
-fn apply_list_op(list: &mut Vec<ListItem>, op: ListOp) {
-    let written = match op {
-        ListOp::Sync { start, items } => {
-            if list.len() < start {
-                list.resize(start, ListItem::Group { id: String::new(), count: 0 });
-            }
-            let end = (start + items.len()).min(list.len());
-            let count = items.len();
-            list.splice(start..end, items);
-            start..start + count
-        }
-        ListOp::Insert { index, item } if index <= list.len() => {
-            list.insert(index, item);
-            index..index + 1
-        }
-        ListOp::Update { index, item } if index < list.len() => {
-            list[index] = item;
-            index..index + 1
-        }
-        ListOp::Delete { index } if index < list.len() => {
-            list.remove(index);
-            return;
-        }
-        _ => return,
-    };
-    evict_stale_copies(list, written);
-}
-
-// A user is listed once: the copy an op just wrote wins over any older one elsewhere (a presence change moves a user between groups, and a dropped INVALIDATE leaves the old range behind).
-fn evict_stale_copies(list: &mut Vec<ListItem>, written: std::ops::Range<usize>) {
-    let fresh: HashSet<String> = list[written.clone()].iter().filter_map(member_id).map(str::to_owned).collect();
-    if fresh.is_empty() {
-        return;
-    }
-    let mut at = 0;
-    list.retain(|item| {
-        let keep = written.contains(&at) || member_id(item).is_none_or(|id| !fresh.contains(id));
-        at += 1;
-        keep
-    });
-}
-
-fn member_id(item: &ListItem) -> Option<&str> {
-    match item {
-        ListItem::Member(m) => Some(&m.user.id),
-        ListItem::Group { .. } => None,
-    }
 }
 
 // Pending ids sort after every real snowflake.
@@ -1057,6 +934,7 @@ fn fail_watch(watching: &mut Watching, cx: &mut Context<Waffle>) {
     if let Some(frame) = watching.frame.take() {
         cx.drop_image(frame, None);
     }
+    // lint-allow(waffle-notify): a stream's state shows on its tile, in the voice list and on the call bar
     cx.notify();
 }
 
@@ -1103,7 +981,7 @@ mod tests {
         cx.update(|window, cx| {
             state.update(cx, |state, cx| {
                 state.set_value("hi @fe", window, cx);
-                complete_mention(state, "@fe", InlineToken::new("<@42>", "@Ferris"), window, cx);
+                complete_mention(state, 3..6, InlineToken::new("<@42>", "@Ferris"), window, cx);
             })
         });
         let (content, caret) = cx.read(|cx| (state.read(cx).content(), state.read(cx).cursor()));
@@ -1119,43 +997,6 @@ mod tests {
         let user = |id: &str| User { id: id.into(), name: id.into(), ..Default::default() };
         let order = mention_order([user("me"), user("pal"), user("me"), user("friend")].into_iter(), Some("me"));
         assert_eq!(order.iter().map(|u| u.id.as_str()).collect::<Vec<_>>(), ["pal", "friend", "me"]);
-    }
-
-    fn member(id: &str) -> ListItem {
-        ListItem::Member(discord::Member { user: User { id: id.into(), ..Default::default() }, roles: vec![], presence: discord::Presence::default(), boosting_since: None })
-    }
-
-    fn ids(list: &[ListItem]) -> Vec<String> {
-        list.iter()
-            .map(|i| match i {
-                ListItem::Member(m) => m.user.id.clone(),
-                ListItem::Group { id, .. } => format!("g:{id}"),
-            })
-            .collect()
-    }
-
-    #[test]
-    fn member_list_ops_keep_order() {
-        let mut list = Vec::new();
-        apply_list_op(&mut list, ListOp::Sync { start: 0, items: vec![ListItem::Group { id: "online".into(), count: 2 }, member("a"), member("b")] });
-        apply_list_op(&mut list, ListOp::Insert { index: 2, item: member("c") });
-        apply_list_op(&mut list, ListOp::Delete { index: 1 });
-        apply_list_op(&mut list, ListOp::Update { index: 2, item: member("d") });
-        assert_eq!(ids(&list), ["g:online", "c", "d"]);
-        apply_list_op(&mut list, ListOp::Sync { start: 0, items: vec![member("x")] });
-        assert_eq!(ids(&list), ["x", "c", "d"]);
-    }
-
-    #[test]
-    fn member_list_never_holds_a_user_twice() {
-        let mut list = Vec::new();
-        apply_list_op(&mut list, ListOp::Sync { start: 0, items: vec![ListItem::Group { id: "online".into(), count: 1 }, member("a"), ListItem::Group { id: "offline".into(), count: 1 }, member("b")] });
-        // Presence change: INSERT into the other group arrives before the DELETE of the old row.
-        apply_list_op(&mut list, ListOp::Insert { index: 4, item: member("a") });
-        assert_eq!(ids(&list), ["g:online", "g:offline", "b", "a"]);
-        // A re-sent range that overlaps rows held elsewhere.
-        apply_list_op(&mut list, ListOp::Sync { start: 4, items: vec![member("b")] });
-        assert_eq!(ids(&list).iter().filter(|i| *i == "b").count(), 1);
     }
 
     #[test]

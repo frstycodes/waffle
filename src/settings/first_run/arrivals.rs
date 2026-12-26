@@ -54,7 +54,7 @@ impl Waffle {
         };
         let you = self.me.as_ref().map_or("you", |me| me.name.as_str());
         let first = toast("first-run-mention", "Pilar in #general", format!("@{you} are you still driving?").into(), on && prefs.desktop_notifications);
-        let second = toast("first-run-friend", "Ode is online", "Say hi in your DMs".into(), on && prefs.desktop_notifications && prefs.friend_online_notifications);
+        let second = toast("first-run-friend", "Ode is online", "Say hi in your DMs".into(), on && prefs.desktop_notifications && self.account_settings.friend_online_notifications);
         // lint-allow(raw-px): below the panel's own top edge, wherever the platform puts that
         ui::col().absolute().right_7().top(px(top + 12.)).gap_2().child(first).child(second)
     }

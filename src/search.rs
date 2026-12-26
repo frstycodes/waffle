@@ -1,22 +1,30 @@
 // Discord's search syntax: `from:` `mentions:` `has:` `in:` `before:` `after:` `during:` `pinned:` `authorType:`
-// become the search endpoint's filters; whatever is left is the text to find. A filter picked from the
+// `linkFrom:` `fileType:` `fileName:` become the search endpoint's filters, `-` in front of `has:` and
+// `authorType:` turns them round, and quotes hold a value with spaces; whatever is left is the text to find. A filter picked from the
 // popover sits in the field as an atomic token whose text is that same syntax with an id (`from:42`), so
 // typed and picked filters parse alike.
 use std::ops::Range;
 
-use chrono::{NaiveDate, TimeZone, Utc};
 use gpui_kit::component::input::{InlineToken, InputContent};
 use serde::{Deserialize, Serialize};
 
-// Discord's epoch (2015-01-01) in milliseconds; a message id is (ms since it) << 22.
-const DISCORD_EPOCH: i64 = 1_420_070_400_000;
+mod api;
+mod dates;
+
+pub use api::{ALL_DMS, Answer, SearchPage};
+pub use dates::{Period, first_day, today};
+use dates::snowflake;
+
 // What `has:` takes, as the popover words them. `forward` is the API's `snapshot`.
 pub const HAS: [&str; 9] = ["link", "embed", "file", "image", "video", "sound", "sticker", "poll", "forward"];
 pub const AUTHOR_TYPES: [&str; 3] = ["user", "bot", "webhook"];
-const HISTORY_CAP: usize = 10;
+const HISTORY_CAP: usize = 5;
+// The longest search Discord takes.
+pub const MAX_LENGTH: usize = 512;
 // Discord's page of hits, and the deepest offset it serves (docs.discord.food: offset ≤ 9975).
 pub const PAGE_SIZE: usize = 25;
 const MAX_OFFSET: usize = 9975;
+pub const MAX_PAGES: usize = MAX_OFFSET / PAGE_SIZE + 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -29,11 +37,14 @@ pub enum Key {
     During,
     Pinned,
     AuthorType,
+    LinkFrom,
+    FileType,
+    FileName,
 }
 
 impl Key {
     pub const MAIN: [Key; 4] = [Key::From, Key::In, Key::Has, Key::Mentions];
-    pub const MORE: [Key; 5] = [Key::Before, Key::After, Key::During, Key::Pinned, Key::AuthorType];
+    pub const MORE: [Key; 8] = [Key::Before, Key::After, Key::During, Key::Pinned, Key::AuthorType, Key::LinkFrom, Key::FileType, Key::FileName];
 
     pub fn word(self) -> &'static str {
         match self {
@@ -46,10 +57,16 @@ impl Key {
             Key::During => "during",
             Key::Pinned => "pinned",
             Key::AuthorType => "authorType",
+            Key::LinkFrom => "linkFrom",
+            Key::FileType => "fileType",
+            Key::FileName => "fileName",
         }
     }
 
     pub fn from_word(word: &str) -> Option<Key> {
+        if word.eq_ignore_ascii_case("on") {
+            return Some(Key::During);
+        }
         Key::MAIN.into_iter().chain(Key::MORE).find(|k| k.word().eq_ignore_ascii_case(word))
     }
 
@@ -64,6 +81,9 @@ impl Key {
             Key::During => "Sent on a date",
             Key::Pinned => "Pinned or not",
             Key::AuthorType => "Sent by a user, bot or webhook",
+            Key::LinkFrom => "Links to a specific website",
+            Key::FileType => "Has a specific type of file",
+            Key::FileName => "Has a file with a specific name",
         }
     }
 
@@ -76,7 +96,15 @@ impl Key {
             Key::Before | Key::After | Key::During => "date",
             Key::Pinned => "true or false",
             Key::AuthorType => "user, bot or webhook",
+            Key::LinkFrom => "website",
+            Key::FileType => "extension",
+            Key::FileName => "file name",
         }
+    }
+
+    // Whether `-` in front turns it round.
+    fn negates(self) -> bool {
+        matches!(self, Key::Has | Key::AuthorType)
     }
 
     pub fn is_date(self) -> bool {
@@ -95,33 +123,51 @@ pub struct Query {
     pub unresolved: Vec<String>,
 }
 
+// One word as a filter: whether it's turned round (`-has:image`, or `has:-image`), its key, and its value
+// without quotes, @ or #. The value may be empty.
+fn split_filter(word: &str) -> Option<(bool, Key, &str)> {
+    let (key, value) = word.split_once(':')?;
+    let (minus, key) = key.strip_prefix('-').map_or((false, key), |k| (true, k));
+    let key = Key::from_word(key)?;
+    let (inner, value) = value.strip_prefix('-').filter(|_| key.negates()).map_or((false, value), |v| (true, v));
+    let value = value.trim_start_matches(['@', '#']).trim_matches('"').trim_start_matches(['@', '#']);
+    (key.negates() || !minus).then_some((minus || inner, key, value))
+}
+
+// The filters that have a value in `text`, for the count on Filters.
+pub fn filter_count(text: &str) -> usize {
+    word_ranges(text).filter(|w| split_filter(&text[w.clone()]).is_some_and(|(.., value)| !value.is_empty())).count()
+}
+
 // `user` and `channel` resolve a name (without @ or #) or an id to an id.
 pub fn parse(input: &str, user: impl Fn(&str) -> Option<String>, channel: impl Fn(&str) -> Option<String>) -> Query {
     let mut query = Query::default();
     let mut words: Vec<&str> = Vec::new();
-    for token in input.split_whitespace() {
-        let Some((key, value)) = token.split_once(':').filter(|(_, v)| !v.is_empty()) else {
+    for word in word_ranges(input) {
+        let token = &input[word];
+        let Some((not, key, value)) = split_filter(token).filter(|(.., v)| !v.is_empty()) else {
             words.push(token);
             continue;
         };
-        let Some(key) = Key::from_word(key) else {
-            words.push(token);
-            continue;
-        };
-        let value = value.trim_start_matches(['@', '#']);
+        let lower = value.to_ascii_lowercase();
+        let turned = |value: &str| format!("{}{value}", if not { "-" } else { "" });
+        let period = || Period::parse(value, today());
         let param = match key {
             Key::From => user(value).map(|id| ("author_id", id)),
             Key::Mentions => user(value).map(|id| ("mentions", id)),
             Key::In => channel(value).map(|id| ("channel_id", id)),
-            Key::Has => HAS.contains(&value).then(|| ("has", if value == "forward" { "snapshot".to_owned() } else { value.to_owned() })),
-            Key::Pinned => (value == "true" || value == "false").then(|| ("pinned", value.to_owned())),
-            Key::AuthorType => AUTHOR_TYPES.contains(&value).then(|| ("author_type", value.to_owned())),
-            Key::Before => day(value).map(|d| ("max_id", snowflake(d))),
-            Key::After => day(value).map(|d| ("min_id", snowflake(d + chrono::Duration::days(1)))),
+            Key::Has => HAS.contains(&lower.as_str()).then(|| ("has", turned(if lower == "forward" { "snapshot" } else { &lower }))),
+            Key::Pinned => (lower == "true" || lower == "false").then_some(("pinned", lower)),
+            Key::AuthorType => AUTHOR_TYPES.contains(&lower.as_str()).then(|| ("author_type", turned(&lower))),
+            Key::LinkFrom => Some(("link_hostname", website(&lower).to_owned())),
+            Key::FileType => Some(("attachment_extension", lower.trim_start_matches('.').to_owned())),
+            Key::FileName => Some(("attachment_filename", value.to_owned())),
+            Key::Before => period().map(|p| ("max_id", snowflake(p.start()))),
+            Key::After => period().map(|p| ("min_id", snowflake(p.end()))),
             Key::During => {
-                if let Some(d) = day(value) {
-                    query.params.push(("min_id".into(), snowflake(d)));
-                    query.params.push(("max_id".into(), snowflake(d + chrono::Duration::days(1))));
+                if let Some(p) = period() {
+                    query.params.push(("min_id".into(), snowflake(p.start())));
+                    query.params.push(("max_id".into(), snowflake(p.end())));
                     continue;
                 }
                 None
@@ -136,6 +182,12 @@ pub fn parse(input: &str, user: impl Fn(&str) -> Option<String>, channel: impl F
     query
 }
 
+// A site as Discord matches it: `https://www.youtube.com/watch` is www.youtube.com.
+fn website(text: &str) -> &str {
+    let host = text.split_once("://").map_or(text, |(_, rest)| rest);
+    host.split(['/', '?', '#']).next().unwrap_or(host)
+}
+
 // The filter being typed at the end of `text`: its key, the value so far, and the byte where its word
 // starts. Nothing while the caret sits right after a token (`token_end`), whose own text is `key:id`.
 pub fn typing(text: &str, token_end: usize) -> Option<(Key, &str, usize)> {
@@ -143,14 +195,14 @@ pub fn typing(text: &str, token_end: usize) -> Option<(Key, &str, usize)> {
     if start < token_end {
         return None;
     }
-    let (key, value) = text[start..].split_once(':')?;
-    Some((Key::from_word(key)?, value.trim_start_matches(['@', '#']), start))
+    let (_, key, value) = split_filter(&text[start..])?;
+    Some((key, value, start))
 }
 
 // The filters whose word starts with the half-typed last word, for "fr" → `from:`.
 pub fn keys_matching(text: &str, token_end: usize) -> Vec<Key> {
     let start = last_word_start(text);
-    let word = &text[start..];
+    let word = text[start..].trim_start_matches('-');
     if start < token_end || word.is_empty() || word.contains(':') {
         return Vec::new();
     }
@@ -158,7 +210,7 @@ pub fn keys_matching(text: &str, token_end: usize) -> Vec<Key> {
 }
 
 pub fn last_word_start(text: &str) -> usize {
-    text.char_indices().rev().find(|(_, c)| c.is_whitespace()).map_or(0, |(i, c)| i + c.len_utf8())
+    word_ranges(text).last().filter(|w| w.end == text.len()).map_or(text.len(), |w| w.start)
 }
 
 // Which order results come in: Discord's `sort_by` and `sort_order`.
@@ -193,7 +245,7 @@ impl Sort {
 
 // How many pages `total` hits make, within what Discord will page to.
 pub fn page_count(total: u32) -> usize {
-    (total as usize).div_ceil(PAGE_SIZE).min(MAX_OFFSET / PAGE_SIZE + 1)
+    (total as usize).div_ceil(PAGE_SIZE).min(MAX_PAGES)
 }
 
 pub fn offset(page: usize) -> usize {
@@ -224,10 +276,12 @@ pub fn pages(current: usize, count: usize) -> Vec<Option<usize>> {
 pub fn fixed_value(key: Key, value: &str) -> Option<(String, String)> {
     let value = value.to_ascii_lowercase();
     match key {
+        Key::LinkFrom => Some((website(&value).to_owned(), website(&value).to_owned())),
+        Key::FileType => Some((value.trim_start_matches('.').to_owned(), value.trim_start_matches('.').to_owned())),
         Key::Has if HAS.contains(&value.as_str()) => Some((value.clone(), value)),
         Key::Pinned if value == "true" || value == "false" => Some((value.clone(), value)),
         Key::AuthorType if AUTHOR_TYPES.contains(&value.as_str()) => Some((value.clone(), value)),
-        Key::Before | Key::After | Key::During => day(&value).map(|d| (day_text(d), day_label(d))),
+        Key::Before | Key::After | Key::During => Period::parse(&value, today()).map(|p| (p.text(), p.label())),
         _ => None,
     }
 }
@@ -244,22 +298,29 @@ pub fn chip(content: &InputContent, resolve: impl Fn(Key, &str) -> Option<(Strin
     while i < words.len() {
         let word = words[i].clone();
         i += 1;
-        let Some((key, value)) = text[word.clone()].split_once(':') else { continue };
-        let Some(key) = Key::from_word(key) else { continue };
+        let Some((not, key, value)) = split_filter(&text[word.clone()]) else { continue };
         // `from: wren`: the value is the next word.
         let (end, value) = match (value.is_empty(), words.get(i)) {
             (false, _) => (word.end, value),
             (true, Some(next)) => {
                 i += 1;
-                (next.end, &text[next.clone()])
+                (next.end, text[next.clone()].trim_matches('"'))
             }
             (true, None) => continue,
         };
         let value = value.trim_start_matches(['@', '#']);
         let fixed = fixed_value(key, value);
-        let closed = text[end..].starts_with(char::is_whitespace) || (end == text.len() && fixed.is_some());
-        let Some((id, label)) = closed.then(|| fixed.or_else(|| resolve(key, value))).flatten() else { continue };
-        let token = format!("{}:{id}", key.word());
+        // A site, a file type and a month or year can still be typed on: only the fixed words end themselves.
+        let done = match key {
+            Key::Has | Key::Pinned | Key::AuthorType => fixed.is_some(),
+            Key::Before | Key::After | Key::During => Period::parse(value, today()).is_some_and(|p| matches!(p, Period::Day(_))),
+            _ => false,
+        };
+        let closed = text[end..].starts_with(char::is_whitespace) || (end == text.len() && done);
+        let named = |value: &str| (key == Key::FileName).then(|| (quoted(value), value.to_owned()));
+        let Some((id, label)) = closed.then(|| fixed.or_else(|| named(value)).or_else(|| resolve(key, value))).flatten() else { continue };
+        let minus = if not { "-" } else { "" };
+        let (token, label) = (format!("{minus}{}:{id}", key.word()), if not { format!("not {label}") } else { label });
         found.push((word.start..end, InlineToken::new(token.clone(), token).with_label(label)));
     }
     if found.is_empty() {
@@ -310,29 +371,34 @@ pub fn with_token(content: &InputContent, token: &str, label: &str) -> InputCont
     next.clone().with_token(start..start + token.len(), InlineToken::new(token.to_owned(), token.to_owned()).with_label(label.to_owned())).unwrap_or(next)
 }
 
-fn word_ranges(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
-    text.split_whitespace().map(move |w| {
-        let start = w.as_ptr() as usize - text.as_ptr() as usize;
-        start..start + w.len()
-    })
+pub fn day_label(day: chrono::NaiveDate) -> String {
+    Period::Day(day).label()
 }
 
-pub fn day_text(day: NaiveDate) -> String {
-    day.format("%Y-%m-%d").to_string()
+// A value with spaces needs its quotes to stay one word.
+fn quoted(value: &str) -> String {
+    if value.contains(char::is_whitespace) { format!("\"{value}\"") } else { value.to_owned() }
 }
 
-pub fn day_label(day: NaiveDate) -> String {
-    day.format("%b %-d, %Y").to_string()
-}
-
-fn day(text: &str) -> Option<NaiveDate> {
-    NaiveDate::parse_from_str(text, "%Y-%m-%d").ok()
-}
-
-// The first possible message id on a UTC day.
-fn snowflake(day: NaiveDate) -> String {
-    let ms = Utc.from_utc_datetime(&day.and_hms_opt(0, 0, 0).expect("midnight")).timestamp_millis();
-    (((ms - DISCORD_EPOCH).max(0) as u64) << 22).to_string()
+// The words of `text`: split at spaces, but a filter's quoted value (`from:"Wren Ode"`) is one word with it.
+fn word_ranges(text: &str) -> impl DoubleEndedIterator<Item = Range<usize>> {
+    let mut words: Vec<Range<usize>> = Vec::new();
+    let mut start = None;
+    let mut open = false;
+    for (i, c) in text.char_indices() {
+        let from = *start.get_or_insert(i);
+        if c == '"' {
+            let opens = !open && text[..i].ends_with(':') && split_filter(&text[from..i]).is_some();
+            open = opens && text[i + 1..].contains('"');
+        } else if c.is_whitespace() && !open {
+            if from < i {
+                words.push(from..i);
+            }
+            start = None;
+        }
+    }
+    words.extend(start.map(|from| from..text.len()));
+    words.into_iter()
 }
 
 // A past search as the field held it: its text and each token's byte range and label.
@@ -371,7 +437,7 @@ impl Saved {
         for t in &self.tokens {
             let Some(text) = self.text.get(t.start..t.end) else { continue };
             push_words(&mut parts, self.text.get(at..t.start).unwrap_or(""));
-            parts.push((text.split_once(':').map(|(k, _)| k), t.label.as_str()));
+            parts.push((text.split_once(':').map(|(k, _)| k.trim_start_matches('-')), t.label.as_str()));
             at = t.end;
         }
         push_words(&mut parts, self.text.get(at..).unwrap_or(""));
@@ -426,14 +492,26 @@ mod tests {
 
     #[test]
     fn dates_bound_message_ids() {
-        // 2015-01-02 is one day after Discord's epoch.
-        let day = (86_400_000u64 << 22).to_string();
-        let two = ((2 * 86_400_000u64) << 22).to_string();
+        let id = |d: u32| snowflake(chrono::NaiveDate::from_ymd_opt(2015, 1, d).expect("a date"));
+        let (day, two) = (id(2), id(3));
         assert_eq!(parse("before:2015-01-02", user, channel).params, [("max_id".into(), day.clone())]);
         // After a day means from the start of the next one.
         assert_eq!(parse("after:2015-01-02", user, channel).params, [("min_id".into(), two.clone())]);
         assert_eq!(parse("during:2015-01-02", user, channel).params, [("min_id".into(), day), ("max_id".into(), two)]);
-        assert_eq!(parse("before:yesterday", user, channel).unresolved, ["before:yesterday"]);
+        assert_eq!(parse("before:whenever", user, channel).unresolved, ["before:whenever"]);
+    }
+
+    #[test]
+    fn filters_turn_round_and_take_quotes() {
+        let named = |n: &str| (n == "Wren Ode").then(|| "8".to_owned());
+        let q = parse("-has:image has:-link -authorType:bot from:\"Wren Ode\" linkFrom:https://YouTube.com/x fileType:.PDF fileName:\"menu card\" \"two words\" -crumbs", named, channel);
+        let params: Vec<(&str, &str)> = q.params.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
+        let expected = [("has", "-image"), ("has", "-link"), ("author_type", "-bot"), ("author_id", "8"), ("link_hostname", "youtube.com"), ("attachment_extension", "pdf"), ("attachment_filename", "menu card")];
+        assert_eq!(params, expected);
+        assert_eq!(q.content, "\"two words\" -crumbs");
+        assert_eq!(filter_count("from:8 -has:image dodge in:"), 2);
+        assert_eq!(typing("x from:\"wren o", 0).map(|(k, ..)| k), None, "a quote still open ends at the space");
+        assert_eq!(typing("from:\"wren", 0), Some((Key::From, "wren", 0)));
     }
 
     #[test]
@@ -456,9 +534,9 @@ mod tests {
         }
         assert_eq!(history.len(), HISTORY_CAP);
         assert_eq!(history[0].text, "q11");
-        remember(&mut history, saved("q5"));
+        remember(&mut history, saved("q9"));
         assert_eq!(history.len(), HISTORY_CAP);
-        assert_eq!((history[0].text.as_str(), history.iter().filter(|s| s.text == "q5").count()), ("q5", 1));
+        assert_eq!((history[0].text.as_str(), history.iter().filter(|s| s.text == "q9").count()), ("q9", 1));
     }
 
     #[test]

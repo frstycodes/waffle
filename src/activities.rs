@@ -49,6 +49,8 @@ pub(crate) struct Activities {
     pub(crate) launcher: Option<crate::activity_launcher::Launcher>,
     // The app we asked to start or join, and since when, until its instance names us.
     pending: Option<(String, Instant)>,
+    // The start whose frame may open: each new start, cancel or end makes older ones stale.
+    opening: u64,
     // The launch interaction's nonce, to match its failure on the gateway.
     start_nonce: Option<String>,
     // The last start that failed, and why, shown on its card until tried again or dismissed.
@@ -56,13 +58,13 @@ pub(crate) struct Activities {
     // The game closed itself, with its own last words, kept on its card with Play again.
     closed: Option<(String, String)>,
     // Where the game we're in (or starting) runs; None until we start or join one.
-    place: Option<Place>,
+    pub(crate) place: Option<Place>,
     // How much of a chat a game over it takes, top down (0..1), and the split's bounds while dragging it.
     chat_split: Option<f32>,
     splitting: bool,
     split_bounds: std::rc::Rc<std::cell::Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
-    // An activity to join once the call we're connecting to is up (joined from outside its call).
-    join_on_connect: Option<String>,
+    // An activity to join once the call we're connecting to is up (joined from outside its call): channel and app.
+    pub(crate) join_on_connect: Option<(String, String)>,
     // The game's own window, when popped out of its slot.
     pub(crate) popout: Option<gpui_kit::AnyWindowHandle>,
     // The game we're in and when we got into it, for the voice panel's row; kept beside the frame so the panel's
@@ -163,6 +165,11 @@ impl Waffle {
         if self.pending_app() == Some(app_id) {
             self.activities.pending = None;
         }
+        // Only a call's stage has a card to say it on.
+        if self.game_place().is_some_and(|p| !p.voice) {
+            self.activities.place = None;
+            return self.show_failure(format!("Couldn't start {}: {}.", self.app_name(app_id), error.trim_end_matches('.')), cx);
+        }
         self.activities.failed = Some((app_id.to_owned(), error));
         self.redraw(Column::Main, cx);
     }
@@ -210,7 +217,11 @@ impl Waffle {
     }
 
     // An app's name and icon for a card, when it isn't on the shelf we have.
-    fn fetch_app(&mut self, app_id: &str, cx: &mut Context<Self>) {
+    pub(crate) fn known_app(&self, app_id: &str) -> Option<String> {
+        self.activities.apps.get(app_id).map(|a| a.name.clone()).filter(|name| name != "Activity")
+    }
+
+    pub(crate) fn fetch_app(&mut self, app_id: &str, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else { return };
         if self.activities.apps.contains_key(app_id) {
             return;
@@ -263,6 +274,7 @@ impl Waffle {
             return;
         }
         self.activities.closed = None;
+        self.activities.opening += 1;
         if let Some(why) = self.activities_blocked(&place) {
             if !place.voice {
                 return self.show_failure(format!("Couldn't start {}: {why}.", self.app_name(&app_id)), cx);
@@ -303,10 +315,11 @@ impl Waffle {
 
     // A frame that hasn't heard from its app by LOAD_TIMEOUT didn't load: its card takes over with Reload.
     fn watch_load(&mut self, app_id: String, cx: &mut Context<Self>) {
+        let watched = self.activities.frame.as_ref().map(Entity::entity_id);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(LOAD_TIMEOUT).await;
             _ = this.update(cx, |this, cx| {
-                let stuck = this.activities.frame.as_ref().is_some_and(|f| f.read(cx).app_id == app_id && !f.read(cx).connected);
+                let stuck = this.activities.frame.as_ref().is_some_and(|f| Some(f.entity_id()) == watched && !f.read(cx).connected);
                 if stuck {
                     this.activities.unloaded = Some(app_id);
                     cx.notify(); // lint-allow(global-notify): the root decides the frame's visibility, the stage draws the card
@@ -345,15 +358,17 @@ impl Waffle {
     // game as soon as it connects.
     pub(crate) fn join_activity_in(&mut self, channel: discord::Channel, app_id: String, window: &mut Window, cx: &mut Context<Self>) {
         let here = self.call.as_ref().is_some_and(|c| c.channel.id == channel.id && c.connected);
-        self.show_call(channel, window, cx);
-        match here {
-            true => self.launch_activity(app_id, cx),
-            false => self.activities.join_on_connect = Some(app_id),
+        if here {
+            self.show_call(channel, window, cx);
+            return self.launch_activity(app_id, cx);
         }
+        self.activities.join_on_connect = Some((channel.id.clone(), app_id));
+        self.show_call(channel, window, cx);
     }
 
     pub(crate) fn activity_on_connect(&mut self, cx: &mut Context<Self>) {
-        if let Some(app_id) = self.activities.join_on_connect.take() {
+        let here = self.call.as_ref().map(|c| c.channel.id.clone());
+        if let Some((_, app_id)) = self.activities.join_on_connect.take().filter(|(channel, _)| Some(channel) == here.as_ref()) {
             self.launch_activity(app_id, cx);
         }
     }
@@ -404,11 +419,12 @@ impl Waffle {
 
     // A start that hasn't come up: its card says so at STILL_STARTING, and it fails at START_TIMEOUT.
     fn watch_start(&mut self, app_id: String, cx: &mut Context<Self>) {
+        let started = self.activities.pending.clone();
         cx.spawn(async move |this, cx| {
             for wait in [STILL_STARTING, START_TIMEOUT - STILL_STARTING] {
                 cx.background_executor().timer(wait).await;
                 let still = this.update(cx, |this, cx| {
-                    let still = this.pending_app() == Some(app_id.as_str());
+                    let still = started.is_some() && this.activities.pending == started;
                     if still {
                         this.redraw(Column::Main, cx);
                     }
@@ -424,6 +440,7 @@ impl Waffle {
     }
 
     fn cancel_start(&mut self, cx: &mut Context<Self>) {
+        self.activities.opening += 1;
         self.activities.pending = None;
         self.activities.failed = None;
         self.activities.closed = None;
@@ -444,12 +461,10 @@ impl Waffle {
         self.confirm("Leave the call?", body, "Leave call", |this, _, cx| this.leave_voice(cx), cx);
     }
 
-    // Moving to another voice channel leaves the game the same way, so it asks the same.
-    pub(crate) fn switch_call_asking(&mut self, to: discord::Channel, cx: &mut Context<Self>, go: impl Fn(&mut Waffle, &mut Context<Waffle>) + 'static) {
-        let moving = self.call.as_ref().is_some_and(|c| c.channel.id != to.id);
-        let Some((app, others)) = self.game_with_others(cx).filter(|_| moving) else { return go(self, cx) };
-        let body = format!("You're playing {app} with {}. Moving to {} takes you out of the game.", plain_names(&others), to.name);
-        self.confirm(format!("Move to {}?", to.name), body, "Move", move |this, _, cx| go(this, cx), cx);
+    // What moving to `to` costs, when it takes you out of a game others are in: the move asks in these words.
+    pub(crate) fn game_left_by_moving(&self, to: &str, cx: &gpui_kit::App) -> Option<String> {
+        let (app, others) = self.game_with_others(cx)?;
+        Some(format!("You're playing {app} with {}. Moving to {to} takes you out of the game.", plain_names(&others)))
     }
 
     // The game we're in and who else is in it, when someone is.
@@ -497,12 +512,14 @@ impl Waffle {
     fn open_frame(&mut self, instance: ActivityInstance, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else { return };
         let window = self.main_window;
+        self.activities.opening += 1;
+        let opening = self.activities.opening;
         cx.spawn(async move |this, cx| {
             let ticket = client.activity_proxy_ticket(&instance.application_id, &instance.channel_id).await;
             _ = window.update(cx, |_, window, cx| {
                 _ = this.update(cx, |this, cx| {
                     // Opened already (Join found us listed, then Discord's update came): one frame only.
-                    if this.activities.frame.is_some() {
+                    if this.activities.frame.is_some() || this.activities.opening != opening {
                         return;
                     }
                     let ticket = match ticket {
@@ -588,6 +605,7 @@ impl Waffle {
 
     // When the call ends, the activity goes with it.
     pub(crate) fn end_activities(&mut self, cx: &mut Context<Self>) {
+        self.activities.opening += 1;
         self.activities.pending = None;
         self.activities.failed = None;
         self.activities.closed = None;

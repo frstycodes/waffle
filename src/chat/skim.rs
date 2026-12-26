@@ -60,7 +60,7 @@ impl Waffle {
     // Docked over the composer, where nobody misses it while the channel stays skimmed
     // (design/explore-catch-up-banner.html, D3): the count as the hero over the unread line's squiggle, a waving
     // welcome, Show all and Mark as read, then a chip per reason with the faces behind it. Nothing kept: no chips.
-    pub(super) fn catch_up_bar(&self, skim: &Skim, channel_id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn catch_up_bar(&self, skim: &Skim, channel_id: &str, cast: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let read = self.unread_marker?;
         let feed = self.feeds.get(channel_id)?;
         let first = feed.messages.iter().find(|m| crate::order(&m.id) > read)?;
@@ -107,7 +107,7 @@ impl Waffle {
                 .child(top)
                 .when(!chips.is_empty(), |bar| bar.child(ui::row().gap_2().overflow_hidden().children(chips)))
                 // Topmost over the composer, so the winter cast stands on the banner rather than behind it.
-                .child(crate::winter::anchor())
+                .children(cast.then(crate::winter::anchor))
                 .into_any_element(),
         )
     }

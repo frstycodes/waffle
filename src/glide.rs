@@ -37,6 +37,10 @@ pub(crate) enum Glide {
 
 impl Waffle {
     pub(crate) fn glide(&mut self, to: Glide, cx: &mut Context<Self>) {
+        // From an old window the newest message isn't loaded yet: straight to the present.
+        if to == Glide::End && self.return_to_present(cx) {
+            return;
+        }
         self.unpin_from_end();
         let estimate = self.glide_estimate(to);
         let Some(first) = estimate.filter(|_| !cx.reduce_motion()) else {
@@ -100,7 +104,7 @@ impl Waffle {
 
     // At the bottom the list keeps its place as "the end" rather than as a row, and measures nothing above it from
     // there; a hair's scroll turns that into the row and offset it stands for, so the glide can measure its way.
-    fn unpin_from_end(&mut self) {
+    pub(crate) fn unpin_from_end(&mut self) {
         if self.list.logical_scroll_top().item_ix >= self.list.item_count() {
             self.list.scroll_by(-px(UNPIN));
         }

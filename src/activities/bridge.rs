@@ -32,6 +32,8 @@ pub(super) struct PendingAsk {
 
 // An activity asking to sign you in, waiting on your answer.
 pub(super) struct Consent {
+    // The page that asked, and the only one its code may go to.
+    frame: gpui_kit::WeakEntity<ActivityFrame>,
     request: OAuthRequest,
     nonce: Value,
 }
@@ -162,6 +164,10 @@ impl Waffle {
         let silent = args["prompt"].as_str() == Some("none");
         cx.spawn(async move |this, cx| {
             let request = client.oauth_request(&client_id, scopes, state).await;
+            // Closed or swapped for another game meanwhile: nobody to sign in.
+            if !this.update(cx, |this, _| this.activities.frame.as_ref() == Some(&frame)).unwrap_or(false) {
+                return;
+            }
             let request = match request {
                 Ok(request) if request.authorized && silent => {
                     let code = client.oauth_authorize(&request).await;
@@ -175,7 +181,11 @@ impl Waffle {
                 }
             };
             _ = this.update(cx, |this, cx| {
-                this.activities.consent = Some(Consent { request, nonce });
+                if let Some(old) = this.activities.consent.replace(Consent { frame: frame.downgrade(), request, nonce })
+                    && let Some(asker) = old.frame.upgrade()
+                {
+                    asker.read(cx).reply(old.nonce, "AUTHORIZE", Err((RPC_OAUTH_DENIED, "Replaced by a newer request".into())));
+                }
                 cx.notify(); // lint-allow(global-notify): the consent dialog is drawn by the root, over the columns
             });
         })
@@ -348,8 +358,9 @@ impl Waffle {
     }
 
     pub(super) fn answer_consent(&mut self, allow: bool, cx: &mut Context<Self>) {
-        let (Some(consent), Some(frame), Some(client)) = (self.activities.consent.take(), self.activities.frame.clone(), self.client.clone()) else { return };
+        let (Some(consent), Some(client)) = (self.activities.consent.take(), self.client.clone()) else { return };
         cx.notify(); // lint-allow(global-notify): the consent dialog is drawn by the root, over the columns
+        let Some(frame) = consent.frame.upgrade().filter(|f| self.activities.frame.as_ref() == Some(f)) else { return };
         if !allow {
             return frame.read(cx).reply(consent.nonce, "AUTHORIZE", Err((RPC_OAUTH_DENIED, "You declined".into())));
         }

@@ -6,21 +6,28 @@ use super::*;
 const MENU_WIDTH: f32 = 300.;
 const CHOICE_ROW_HEIGHT: f32 = 34.;
 
+// The device menu centred on its caret, kept 8px inside the window; a window narrower than the menu pins it left.
+fn menu_left(at: f32, window: f32) -> f32 {
+    (at - MENU_WIDTH / 2.).clamp(8., (window - MENU_WIDTH - 8.).max(8.))
+}
+
 impl Waffle {
     // .controls: mic and camera as split buttons with their device menus (a right-click opens them too); muted, the
     // mic and its caret take the red. `carets` is false in a narrow window.
     pub(crate) fn mic_control(&self, carets: bool, cx: &mut Context<Self>) -> ui::ButtonGroup {
-        let muted = self.muted || self.deafened;
+        let held = self.mic_held();
+        let muted = self.muted || self.deafened || held.is_some();
         let state = if muted { Control::Off } else { Control::Rest };
-        let tip = match (self.deafened, muted) {
-            (true, _) => "Undeafen",
-            (false, true) => "Unmute",
-            (false, false) => "Mute",
+        let tip = match (held, self.deafened, muted) {
+            (Some(why), ..) => why,
+            (None, true, _) => "Undeafen",
+            (None, false, true) => "Unmute",
+            (None, false, false) => "Mute",
         };
         let open = |this: &mut Self, e: &MouseDownEvent, cx: &mut Context<Self>| this.open_stage_device_menu(DeviceKind::Input, e.position, cx);
         split_control(
             control("call-mic", if muted { Glyph::MicOffFill } else { Glyph::MicFill }, tip, state, true)
-                .on_click(cx.listener(|this, _, _, cx| if this.deafened { this.toggle_deafen(cx) } else { this.toggle_mute(cx) }))
+                .on_click(cx.listener(|this, _, _, cx| if this.deafened && this.mic_held().is_none() { this.toggle_deafen(cx) } else { this.press_mic(cx) }))
                 .on_mouse_down(MouseButton::Right, cx.listener(move |this, e, _, cx| open(this, e, cx))),
             carets.then(|| {
                 control("call-mic-devices", Glyph::ChevronUpBold, "More Microphone Options", if self.stage_menu_open(DeviceKind::Input) { Control::Open } else { state }, true)
@@ -31,11 +38,13 @@ impl Waffle {
 
     pub(crate) fn camera_control(&self, carets: bool, cx: &mut Context<Self>) -> ui::ButtonGroup {
         let call = self.call.as_ref().expect("in a call");
-        let connected = call.stage == Stage::Connected;
+        let refused = self.camera_refused();
+        let connected = call.stage == Stage::Connected && refused.is_none();
+        let tip = refused.unwrap_or_else(|| if call.camera_on { "Turn Off Camera" } else { "Turn On Camera" }.into());
         let camera_state = if call.camera_on { Control::On } else { Control::Rest };
         let open = |this: &mut Self, e: &MouseDownEvent, cx: &mut Context<Self>| this.open_stage_device_menu(DeviceKind::Camera, e.position, cx);
         split_control(
-            control("call-camera", if call.camera_on { Glyph::VideoFill } else { Glyph::VideoOffFill }, if call.camera_on { "Turn Off Camera" } else { "Turn On Camera" }, camera_state, connected)
+            control("call-camera", if call.camera_on { Glyph::VideoFill } else { Glyph::VideoOffFill }, tip, camera_state, connected)
                 .when(connected, |b| b.on_click(cx.listener(|this, _, _, cx| this.toggle_camera(cx))))
                 .on_mouse_down(MouseButton::Right, cx.listener(move |this, e, _, cx| open(this, e, cx))),
             carets.then(|| {
@@ -49,11 +58,12 @@ impl Waffle {
     // while live, else the picker of what to share; right-click holds the stream's options, as Discord's.
     pub(crate) fn share_control(&self, carets: bool, cx: &mut Context<Self>) -> ui::ButtonGroup {
         let call = self.call.as_ref().expect("in a call");
-        let connected = call.stage == Stage::Connected;
         let sharing = call.sharing.is_some();
+        let refused = self.cannot_stream().filter(|_| !sharing);
+        let connected = call.stage == Stage::Connected && refused.is_none();
         let state = if sharing { Control::On } else { Control::Rest };
         split_control(
-            control("call-share", Glyph::ShareScreenFill, if sharing { "Stop Streaming" } else { "Share Your Screen" }, state, connected)
+            control("call-share", Glyph::ShareScreenFill, refused.unwrap_or(if sharing { "Stop Streaming" } else { "Share Your Screen" }), state, connected)
                 .when(connected, |b| b.on_click(cx.listener(|this, _, _, cx| this.toggle_screen_share(cx))))
                 .when(sharing, |b| b.on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| this.open_stream_menu(e.position, cx)))),
             carets.then(|| {
@@ -68,55 +78,6 @@ impl Waffle {
                 })
             }),
         )
-    }
-
-    // A stream tile's Options (and its right-click): watch or stop, its volume, pop out, focus, then the streamer.
-    pub(super) fn open_stream_tile_menu(&mut self, streamer_id: String, at: Point<Pixels>, cx: &mut Context<Self>) {
-        cx.stop_propagation();
-        self.open_live_menu(
-            at,
-            move |this, _| {
-                let Some(call) = &this.call else { return Vec::new() };
-                let me = this.me.as_ref().is_some_and(|m| m.id == streamer_id);
-                let watching = call.watched(&streamer_id).is_some();
-                let mut entries = Vec::new();
-                let id = streamer_id.clone();
-                entries.push(match (me, watching) {
-                    (true, _) => item("Stop Streaming", |this, _, cx| this.toggle_screen_share(cx)).entry(),
-                    (false, true) => item("Stop Watching", move |this, _, cx| this.unwatch_stream(&id, cx)).entry(),
-                    (false, false) => item("Watch Stream", move |this, _, cx| this.watch_stream(id.clone(), cx)).entry(),
-                });
-                if me {
-                    let hidden = this.self_stream_hidden();
-                    entries.push(item(if hidden { "Show Preview" } else { "Hide Preview" }, |this, _, cx| this.toggle_self_stream_hidden(cx)).icon(Glyph::EyeSlash).entry());
-                }
-                entries.push(Entry::Separator);
-                if watching && !me {
-                    let (id, volume) = (streamer_id.clone(), this.stream_volumes.get(&streamer_id).copied().unwrap_or(1.));
-                    entries.push(crate::menu::slider("Stream Volume", format!("stream-volume-{streamer_id}"), volume / 2., move |this, f, cx| this.set_stream_volume(&id, f * 2., cx)));
-                }
-                if watching {
-                    let (id, span) = (streamer_id.clone(), super::zoom::MAX_ZOOM - 1.);
-                    entries.push(crate::menu::slider("Stream Zoom", format!("stream-zoom-{streamer_id}"), (this.stream_zoom(&streamer_id) - 1.) / span, move |this, f, cx| this.set_stream_zoom(&id, 1. + f * span, cx)));
-                }
-                let key = format!("stream:{streamer_id}");
-                let focused = this.call_focus.as_deref() == Some(key.as_str());
-                if watching && !me {
-                    let key = key.clone();
-                    entries.push(item("Pop Out", move |this, _, cx| this.pop_out_feed(key.clone(), cx)).icon(Glyph::Open).entry());
-                }
-                entries.push(item(if focused { "Unfocus This Person" } else { "Focus This Person" }, move |this, _, cx| this.toggle_focus(key.clone(), cx)).entry());
-                entries.push(Entry::Separator);
-                let id = streamer_id.clone();
-                entries.push(item("Profile", move |this, _, cx| this.open_voice_full_profile(&id, cx)).icon(Glyph::UserCircle).entry());
-                if !me {
-                    let id = streamer_id.clone();
-                    entries.push(item("Message", move |this, window, cx| this.message_user(id.clone(), window, cx)).icon(Glyph::ChatRound).entry());
-                }
-                entries
-            },
-            cx,
-        );
     }
 
     pub(super) fn stage_menu_open(&self, kind: DeviceKind) -> bool {
@@ -142,7 +103,7 @@ impl Waffle {
         cx.notify(); // lint-allow(global-notify): the device menu is an overlay, which only follows the app
     }
 
-    pub(super) fn choose_device(&mut self, kind: DeviceKind, id: Option<String>, cx: &mut Context<Self>) {
+    pub(crate) fn choose_device(&mut self, kind: DeviceKind, id: Option<String>, cx: &mut Context<Self>) {
         self.update_prefs(cx, |p| match kind {
             DeviceKind::Input => p.input_device = id,
             DeviceKind::Output => p.output_device = id,
@@ -153,7 +114,7 @@ impl Waffle {
             && call.camera_on
             && let Err(error) = call.session.set_camera(self.prefs.camera.clone())
         {
-            self.voice_error = Some(error.into());
+            self.voice_failure(error, cx);
         }
     }
 
@@ -218,6 +179,26 @@ impl Waffle {
             );
         }
         if kind == DeviceKind::Input {
+            use crate::settings::InputProfile;
+            body.push(menu_label("Input profile", &ink).into_any_element());
+            body.extend([(InputProfile::VoiceIsolation, "Voice Isolation"), (InputProfile::Studio, "Studio"), (InputProfile::Custom, "Custom")].into_iter().map(|(profile, name)| {
+                choice_row(SharedString::from(format!("device-profile-{name}")), &ink, cx)
+                    .child(ui::RadioGroupItem::mark(self.prefs.input_profile == profile).scoped(18., ink.line_strong))
+                    .child(ui::line(name).flex_1().font_weight(FontWeight::NORMAL).text_color(ink.strong))
+                    .on_click(cx.listener(move |this, _, _, cx| this.update_prefs(cx, |p| p.set_profile(profile))))
+                    .into_any_element()
+            }));
+            body.push(menu_rule(&ink).into_any_element());
+            // Only once a talk key exists; Studio always listens.
+            if self.prefs.input_profile != InputProfile::Studio && self.prefs.keybinds.iter().any(|k| k.action.talks() && k.keys.is_some()) {
+                body.push(
+                    choice_row("device-ptt", &ink, cx)
+                        .child(div().flex_1().min_w_0().font_weight(FontWeight::NORMAL).text_color(ink.strong).child("Push to Talk"))
+                        .child(ui::Switch::new("device-ptt-switch").checked(self.prefs.push_to_talk))
+                        .on_click(cx.listener(|this, _, _, cx| this.update_prefs(cx, |p| p.push_to_talk = !p.push_to_talk)))
+                        .into_any_element(),
+                );
+            }
             let noise = self.prefs.noise_suppression;
             body.push(
                 choice_row("device-noise", &ink, cx)
@@ -226,12 +207,12 @@ impl Waffle {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_noise_suppression(cx)))
                     .into_any_element(),
             );
-            let deafened = self.deafened;
+            let deafened = self.deafened || self.ears_held().is_some();
             body.push(
                 choice_row("device-deafen", &ink, cx)
                     .child(div().flex_1().min_w_0().font_weight(FontWeight::NORMAL).text_color(ink.strong).child("Deafen"))
                     .child(ui::Switch::new("device-deafen-switch").checked(deafened))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_deafen(cx)))
+                    .on_click(cx.listener(|this, _, _, cx| this.press_ears(cx)))
                     .into_any_element(),
             );
             body.push(menu_rule(&ink).into_any_element());
@@ -253,7 +234,7 @@ impl Waffle {
             .id("device-menu")
             .occlude()
             .absolute()
-            .left(px((f32::from(menu.at.x) - 150.).clamp(8., f32::from(viewport.width) - 308.)))
+            .left(px(menu_left(f32::from(menu.at.x), f32::from(viewport.width))))
             .bottom(px((f32::from(viewport.height) - f32::from(menu.at.y) + 12.).max(8.)))
             .w(px(MENU_WIDTH))
             .text_size(ui::TEXT_SM)
@@ -303,8 +284,10 @@ impl Waffle {
     }
 
     // Who someone in voice is, from whichever server's voice list knows them.
-    pub(super) fn voice_user(&self, user_id: &str, cx: &gpui_kit::App) -> User {
-        let found = self.guilds.iter().find_map(|g| g.voice_states.iter().find_map(|v| (v.user_id == user_id).then(|| v.user.clone()).flatten()));
+    pub(crate) fn voice_user(&self, user_id: &str, cx: &gpui_kit::App) -> User {
+        let states = self.guilds.iter().flat_map(|g| &g.voice_states).chain(&self.dm_voice);
+        let in_voice = states.filter(|v| v.user_id == user_id).find_map(|v| v.user.clone());
+        let found = in_voice.or_else(|| self.dms.iter().flat_map(|d| d.recipient.iter().chain(&d.recipients)).find(|u| u.id == user_id).cloned());
         found.unwrap_or_else(|| User {
             id: user_id.to_owned(),
             name: self.user_name(user_id, cx),
@@ -321,20 +304,6 @@ impl Waffle {
         self.update_prefs(cx, |p| {
             p.user_volumes.insert(user_id, volume);
         });
-    }
-
-    pub(crate) fn self_stream_hidden(&self) -> bool {
-        self.call.as_ref().is_some_and(|c| self.prefs.hidden_self_streams.contains(&c.channel.id))
-    }
-
-    pub(crate) fn toggle_self_stream_hidden(&mut self, cx: &mut Context<Self>) {
-        let Some(channel) = self.call.as_ref().map(|c| c.channel.id.clone()) else { return };
-        let hide = !self.self_stream_hidden();
-        self.update_prefs(cx, |p| match hide {
-            true => p.hidden_self_streams.push(channel),
-            false => p.hidden_self_streams.retain(|c| *c != channel),
-        });
-        cx.notify(); // lint-allow(global-notify): hiding your own stream changes the stage tiles (main) and the nav voice rows
     }
 
     // The issues a tile carries as a warning chip, as Discord gates them: what we send (2004 and 2005
@@ -379,42 +348,6 @@ impl Waffle {
         });
     }
 
-    // The stream menu, opened from the share button while we're live.
-    pub(crate) fn open_stream_menu(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
-        cx.stop_propagation();
-        self.open_live_menu(at, |this, _| this.stream_menu(), cx);
-    }
-
-    pub(super) fn stream_menu(&self) -> Vec<Entry> {
-        let (res, fps, audio) = (self.prefs.stream_resolution, self.prefs.stream_fps, self.prefs.stream_audio);
-        let mut quality: Vec<Entry> = [(480, "480p"), (720, "720p"), (1080, "1080p"), (1440, "1440p"), (0, "Source")]
-            .into_iter()
-            .map(|(value, label)| item(label, move |this, _, cx| this.set_stream_quality(Some(value), None, cx)).radio_button(res == value).entry())
-            .collect();
-        quality.push(Entry::Separator);
-        quality.extend([5, 15, 30, 60].into_iter().map(|value| item(format!("{value} FPS"), move |this, _, cx| this.set_stream_quality(None, Some(value), cx)).radio_button(fps == value).entry()));
-        vec![
-            item("Change Stream", |this, _, cx| this.open_share_picker(cx)).hint("Pick another window or screen").icon(Glyph::ShareScreen).entry(),
-            submenu("Stream Quality", quality).hint(quality_label(res, fps)).entry(),
-            item("Share Stream Audio", |this, _, cx| {
-                this.update_prefs(cx, |p| p.stream_audio = !p.stream_audio);
-                this.apply_stream_options();
-            })
-            .checked(audio)
-            .entry(),
-            Entry::Separator,
-            item("Stop Streaming", |this, _, cx| this.toggle_screen_share(cx)).icon(Glyph::ScreenOff).danger().entry(),
-        ]
-    }
-
-    pub(super) fn set_stream_quality(&mut self, resolution: Option<u32>, fps: Option<u32>, cx: &mut Context<Self>) {
-        self.update_prefs(cx, |p| {
-            p.stream_resolution = resolution.unwrap_or(p.stream_resolution);
-            p.stream_fps = fps.unwrap_or(p.stream_fps);
-        });
-        self.apply_stream_options();
-    }
-
     pub(crate) fn toggle_noise_suppression(&mut self, cx: &mut Context<Self>) {
         self.update_prefs(cx, |p| {
             p.noise_suppression = !p.noise_suppression;
@@ -434,6 +367,11 @@ impl Waffle {
         }
     }
 
+    // Whether the camera's switch works now: connected, and allowed on here (or already on).
+    pub(crate) fn camera_ready(&self) -> bool {
+        self.call.as_ref().is_some_and(|c| c.connected) && self.camera_refused().is_none()
+    }
+
     pub(crate) fn toggle_camera(&mut self, cx: &mut Context<Self>) {
         let Some(call) = &self.call else { return };
         let on = !call.camera_on;
@@ -444,20 +382,20 @@ impl Waffle {
     }
 
     pub(crate) fn set_camera_on(&mut self, on: bool, cx: &mut Context<Self>) {
-        let limited = self.camera_limit().is_some();
+        let limited = self.camera_refused().is_some();
         let Some(call) = &mut self.call else { return };
         if on == call.camera_on || on && limited {
             return;
         }
         let camera = on.then(|| self.prefs.camera.clone().or_else(|| voice::cameras().into_iter().next().map(|c| c.id))).flatten();
         if on && camera.is_none() {
-            self.voice_error = Some("No camera found".into());
-            return self.redraw(Column::Nav, cx);
+            return self.voice_failure("No camera found", cx);
         }
-        match call.session.set_camera(camera) {
-            Ok(()) => call.camera_on = on,
-            Err(error) => self.voice_error = Some(error.into()),
+        if let Err(error) = call.session.set_camera(camera) {
+            return self.voice_failure(error, cx);
         }
+        call.camera_on = on;
+        crate::sounds::play(if on { crate::sounds::Cue::CameraOn } else { crate::sounds::Cue::CameraOff });
         if !on && let Some(me) = self.me.as_ref().map(|m| m.id.clone()) && let Some(frame) = call.cameras.remove(&me) {
             cx.drop_image(frame, None);
         }
@@ -479,4 +417,15 @@ pub(super) fn menu_rule(ink: &Inks) -> Div {
 pub(super) fn choice_row(id: impl Into<ElementId>, ink: &Inks, cx: &App) -> ui::Control {
     let clear = gpui_kit::transparent_black();
     ui::DropdownMenuItem::new(id, cx).scoped(clear, ink.hover, ink.text, ink.text).min_h(px(CHOICE_ROW_HEIGHT)).px_2p5().py_1p5().squircle(RADIUS_SM).gap_2p5()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::menu_left;
+
+    #[test]
+    fn a_menu_stays_in_a_window_narrower_than_itself() {
+        assert_eq!(menu_left(150., 300.), 8.);
+        assert_eq!(menu_left(5_000., 1_200.), 1_200. - super::MENU_WIDTH - 8.);
+    }
 }

@@ -3,11 +3,18 @@
 use gpui_kit::{Context, ParentElement, SharedString, StatefulInteractiveElement, Styled};
 
 use super::{Section, Select};
-use crate::{Waffle, discord::SoundboardSound, ui};
+use crate::{Waffle, discord::{AccountSettings, SoundboardSound}, ui};
 
 const DETAIL: &str = "Choose a Soundboard sound to automatically play whenever you join a voice channel.";
 const NITRO_ONLY: &str = "Use custom sounds and personalized entrance sounds across voice channels. Only with Nitro.";
 const PICKER_HEIGHT: f32 = 40.;
+
+impl AccountSettings {
+    /// What plays as you join a call: the server's own sound, else the one for all of them.
+    pub(crate) fn entrance_sound(&self, guild_id: Option<&str>) -> Option<&(String, String)> {
+        guild_id.and_then(|id| self.guild_join_sounds.get(id)).or(self.join_sound.as_ref())
+    }
+}
 
 impl Waffle {
     pub(super) fn entrance_group(&mut self, cx: &mut Context<Self>) -> Section {
@@ -25,7 +32,7 @@ impl Waffle {
                     Some(_) => None,
                     None => first.clone(),
                 };
-                this.set_entrance_sound(next, cx);
+                this.set_entrance_sound("0", next, cx);
             })),
             false => toggle.child(switch.opacity(0.45)),
         };
@@ -56,10 +63,16 @@ impl Waffle {
         }
     }
 
-    pub(super) fn set_entrance_sound(&mut self, sound: Option<(String, String)>, cx: &mut Context<Self>) {
+    // For one server, or for every one without its own ("0").
+    pub(crate) fn set_entrance_sound(&mut self, guild_id: &str, sound: Option<(String, String)>, cx: &mut Context<Self>) {
         let before = self.account_settings.clone();
-        let written = super::proto::join_sound(sound.as_ref().map(|(s, g)| (s.as_str(), g.as_str())));
-        self.account_settings.join_sound = sound;
+        let written = super::proto::join_sound(guild_id, sound.as_ref().map(|(s, g)| (s.as_str(), g.as_str())));
+        let sounds = &mut self.account_settings.guild_join_sounds;
+        match sound {
+            sound if guild_id == "0" => self.account_settings.join_sound = sound,
+            Some(sound) => _ = sounds.insert(guild_id.to_owned(), sound),
+            None => _ = sounds.remove(guild_id),
+        }
         self.save_settings_proto(before, written, cx);
     }
 }

@@ -26,6 +26,8 @@ pub(super) const PROFILE_SCENES: &[&str] = &[
     "profile-effect",
     "profile-effect-full",
     "profile-effect-dm",
+    "profile-own-recent",
+    "profile-bot",
 ];
 
 pub(super) fn demo_profile_scene(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Context<Waffle>) {
@@ -42,6 +44,23 @@ pub(super) fn demo_profile_scene(waffle: &mut Waffle, scene: &str, window: &mut 
                 _ => {}
             }
             waffle.profiles.seed(&key, profile);
+        }
+        return;
+    }
+    if scene == "profile-bot" {
+        let bot = User { bot: true, ..user("41943041", "Wavebot") };
+        waffle.open_full_profile(bot, FullTab::Activity, cx);
+        if let Some(card) = waffle.profile_card.as_mut() {
+            let app = crate::discord::BotApp { id: "900001".into(), flags: 1 << 12 | 1 << 14 | 1 << 18, installable: true, terms: Some("https://example.com/terms".into()), privacy: Some("https://example.com/privacy".into()), ..Default::default() };
+            card.profile = Some(crate::discord::Profile { username: "wavebot".into(), bio: Some("Plays music and answers questions about waffles.".into()), app: Some(app), ..Default::default() });
+        }
+        return;
+    }
+    if scene == "profile-own-recent" {
+        waffle.open_full_profile(me_user(), FullTab::Activity, cx);
+        if let Some(card) = waffle.profile_card.as_mut() {
+            card.profile = Some(Default::default());
+            card.recent = Some(recent_fixture());
         }
         return;
     }
@@ -88,8 +107,12 @@ pub(super) fn demo_profile_scene(waffle: &mut Waffle, scene: &str, window: &mut 
     match scene {
         "profile-roles" => waffle.open_role_picker(demo_at(560., 600.), window, cx),
         "profile-reply" => waffle.open_reply(&user("8388608", "Wren"), crate::profile::Source::Status("🍯 drizzling honey on everything".into()), at, window, cx),
-        "profile-tag" => waffle.open_tag_card(demo_at(640., 330.), cx),
-        "profile-note" => waffle.open_note_popover(String::new(), demo_at(600., 290.), window, cx),
+        "profile-tag" => {
+            if let Some(tag) = waffle.profile_card.as_ref().and_then(|c| c.user.tag.clone()) {
+                waffle.open_tag_card(tag, demo_at(640., 330.), cx);
+            }
+        }
+        "profile-note" => waffle.open_note(&user("8388608", "Wren"), cx),
         "profile-status-long" => waffle.presences.update(cx, |p, cx| p.edit("8388608", cx).custom = Some("currently translating the entire gpui codebase into a sea shanty, verse 47 of 312".into())),
         _ => {}
     }
@@ -99,7 +122,7 @@ pub(super) fn demo_profile_scene(waffle: &mut Waffle, scene: &str, window: &mut 
     if worst {
         waffle.presences.update(cx, |p, cx| p.edit("8388608", cx).custom = Some("currently translating the entire gpui codebase into a sea shanty, verse 47 of 312, send snacks".into()));
         if let Some(guild) = waffle.guilds.iter_mut().find(|g| g.id == "1") {
-            guild.roles.extend((0..14).map(|r| crate::discord::Role { id: format!("wr{r}"), name: format!("very long role name number {r}"), color: 0x3BA55C + r * 0x0B0B0B, position: 10 + r as i64, permissions: 0, managed: false, icon: None }));
+            guild.roles.extend((0..14).map(|r| crate::discord::Role { id: format!("wr{r}"), name: format!("very long role name number {r}"), color: 0x3BA55C + r * 0x0B0B0B, position: 10 + r as i64, permissions: 0, managed: false, mentionable: false, icon: None, linked: false, second_color: None, third_color: None, unicode_emoji: None, subscription: None }));
         }
     }
 }

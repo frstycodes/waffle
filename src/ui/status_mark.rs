@@ -8,6 +8,8 @@ use gpui_kit::{
     canvas, div, point, prelude::FluentBuilder as _, px,
 };
 
+mod headset;
+
 use super::{DUR_PANEL, face::cut_out};
 use crate::{
     discord::{Mark, Status},
@@ -15,10 +17,10 @@ use crate::{
 };
 
 // A presence mark, bare: a dot for online, a moon for idle, a bar for do not disturb, a ring for offline, a
-// phone for online on mobile only, a play disc while streaming, a pill of three dots while typing.
+// phone for online on mobile only, a headset for online in VR, a play disc while streaming, a pill of three dots while typing.
 // `dot` is the mark's size (its width, or its height for the phone and the pill); on a face it goes
 // through `Badged::status`, which sizes it from Discord's table, rings it and morphs it.
-// Keywords: presence, online, idle, dnd, offline, mobile, streaming, typing, dot
+// Keywords: presence, online, idle, dnd, offline, mobile, vr, headset, streaming, typing, dot
 pub fn status_mark(status: impl Into<Mark>, dot: f32) -> Div {
     let shape = Shape::of(status.into(), dot, 0.);
     shape_el(shape, dot)
@@ -111,6 +113,9 @@ struct Shape {
     home: f32,
     // The typing pill's dots, 0 to 1.
     typing: f32,
+    // The headset, 0 to 1; past half it is drawn in the outline's place, as a console's pad is.
+    headset: f32,
+    pad: f32,
     color: Hsla,
 }
 
@@ -126,6 +131,7 @@ impl Shape {
             Mark::Status(Status::Offline) => (round, (-0.75, -0.75, 0.5, 0.5, 0.25)),
             Mark::Streaming => (round, (-0.5, -0.5, 0., 0., 0.25)),
             Mark::Mobile => ((-1., -1.5, 1., 1.5, 0.1875), (-0.875, -1.25, 0.75, 0.75, 0.)),
+            Mark::Vr | Mark::Console => ((-1.5, -1., 1.5, 1., 0.5), none),
             Mark::Typing => ((-1.75, -1., 2.5, 1., 0.5), none),
         };
         // The ring follows the outline's corners; Discord cuts the phone's with corners a fifth of its height.
@@ -141,6 +147,8 @@ impl Shape {
             play: if mark == Mark::Streaming { 1. } else { 0. },
             home: if mark == Mark::Mobile { 0.125 * t } else { 0. },
             typing: if mark == Mark::Typing { 1. } else { 0. },
+            headset: if mark == Mark::Vr { 1. } else { 0. },
+            pad: if mark == Mark::Console { 1. } else { 0. },
             color: palette::presence(mark),
         }
     }
@@ -157,6 +165,8 @@ impl Interpolate for Shape {
             play: l(self.play, to.play),
             home: l(self.home, to.home),
             typing: l(self.typing, to.typing),
+            headset: l(self.headset, to.headset),
+            pad: l(self.pad, to.pad),
             color: mix_rgb(self.color, to.color, p),
         }
     }
@@ -206,10 +216,18 @@ fn paint(window: &mut Window, bounds: Bounds<Pixels>, shape: &Shape) {
             path.add_polygon(&points.iter().map(|p| at(*p)).collect::<Vec<Point<Pixels>>>(), true);
         }
     };
-    add(&outline);
-    add(&hole);
-    add(&triangle);
-    add(&home);
+    if shape.headset.max(shape.pad) > 0.5 {
+        let b = shape.outline;
+        let parts: &[&[(f32, f32)]] = if shape.pad > shape.headset { &[&headset::PAD_SHELL, &headset::PAD_CROSS, &headset::PAD_BUTTON] } else { &[&headset::HEADSET_SHELL, &headset::HEADSET_VISOR, &headset::HEADSET_GLINT] };
+        for part in parts {
+            add(&part.iter().map(|(x, y)| (b.x + x * b.w, b.y + y * b.h)).collect::<Vec<_>>());
+        }
+    } else {
+        add(&outline);
+        add(&hole);
+        add(&triangle);
+        add(&home);
+    }
     if let Ok(path) = path.build() {
         window.paint_path(path, shape.color);
     }
@@ -355,6 +373,15 @@ mod tests {
         assert_eq!(mid.outline.w, 17.5);
         assert_eq!(mid.typing, 0.5);
         assert_eq!(from.interpolate(&to, 1.), to);
+    }
+
+    #[test]
+    fn the_headset_lies_inside_its_box() {
+        let inside = |p: &(f32, f32)| (0. ..=1.).contains(&p.0) && (0. ..=1.).contains(&p.1);
+        assert!(headset::HEADSET_SHELL.iter().chain(&headset::HEADSET_VISOR).chain(&headset::HEADSET_GLINT).all(inside));
+        let cut = clip(&headset::HEADSET_GLINT, &[(0., 0.), (1., 0.), (1., 1.), (0., 1.)]);
+        assert!((area(&cut) - area(&headset::HEADSET_GLINT)).abs() < 1e-4);
+        assert!(area(&headset::HEADSET_VISOR) < area(&headset::HEADSET_SHELL));
     }
 
     #[test]

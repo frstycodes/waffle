@@ -71,6 +71,14 @@ pub fn set_tri(overwrites: &mut Vec<Overwrite>, id: &str, member: bool, bit: u64
     }
 }
 
+// @everyone's overwrite left with nothing in it where the channel had none: setting a permission and putting it
+// back is no change.
+pub fn forget_empty_everyone(overwrites: &mut Vec<Overwrite>, before: &[Overwrite], everyone: &str) {
+    if !before.iter().any(|o| o.id == everyone) {
+        overwrites.retain(|o| o.id != everyone || o.allow | o.deny != 0);
+    }
+}
+
 // Discord's Private channel switch: @everyone (whose role id is the server's id) denied View channel.
 pub fn private(overwrites: &[Overwrite], everyone: &str) -> bool {
     tri(overwrites, everyone, VIEW_CHANNEL) == Tri::Deny
@@ -182,6 +190,20 @@ mod tests {
         assert!(private(&list, "g"));
         set_tri(&mut list, "g", false, VIEW_CHANNEL, Tri::Inherit);
         assert!(!private(&list, "g"));
+    }
+
+    #[test]
+    fn a_permission_put_back_is_no_change() {
+        let before = vec![ow("r", 1, 0)];
+        let mut list = before.clone();
+        set_tri(&mut list, "g", false, VIEW_CHANNEL, Tri::Allow);
+        set_tri(&mut list, "g", false, VIEW_CHANNEL, Tri::Inherit);
+        forget_empty_everyone(&mut list, &before, "g");
+        assert_eq!(list, before);
+        let had = vec![ow("g", 0, 0)];
+        let mut list = had.clone();
+        forget_empty_everyone(&mut list, &had, "g");
+        assert_eq!(list, had, "one Discord already holds stays");
     }
 
     #[test]

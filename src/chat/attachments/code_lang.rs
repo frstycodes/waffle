@@ -68,6 +68,16 @@ pub(crate) struct Language {
     pub icon: &'static str,
 }
 
+// Every named language, by the tag that means it.
+pub(crate) fn languages() -> impl Iterator<Item = (&'static str, &'static str)> {
+    LANGUAGES.iter().map(|(tags, name, _)| (tags[0], *name))
+}
+
+// The tag a file extension means.
+pub(crate) fn tag_for(ext: &str) -> Option<&'static str> {
+    LANGUAGES.iter().find(|(tags, _, _)| tags.contains(&ext)).map(|(tags, _, _)| tags[0])
+}
+
 pub(crate) fn language(tag: &str) -> Language {
     let lower = tag.trim().to_ascii_lowercase();
     let Some((_, name, stem)) = LANGUAGES.iter().find(|(aliases, _, _)| aliases.contains(&lower.as_str())) else {

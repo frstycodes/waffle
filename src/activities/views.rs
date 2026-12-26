@@ -492,12 +492,7 @@ impl Waffle {
     pub(crate) fn pop_out(&mut self, _: &mut Context<Self>) {}
 
     pub(crate) fn player(&self, user_id: &str, cx: &gpui_kit::App) -> User {
-        self.participants().into_iter().find(|s| s.user_id == user_id).and_then(|s| s.user).unwrap_or_else(|| User {
-            id: user_id.to_owned(),
-            name: self.user_name(user_id, cx),
-            avatar: discord::avatar_url(user_id, None),
-            ..Default::default()
-        })
+        self.participants().into_iter().find(|s| s.user_id == user_id).and_then(|s| s.user).unwrap_or_else(|| self.voice_user(user_id, cx))
     }
 
     // Someone in an activity in a voice channel you can reach: where, and Join (the call and the game together).

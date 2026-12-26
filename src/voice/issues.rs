@@ -11,6 +11,11 @@ pub const STREAM_SEND_NETWORK_QUALITY: u16 = 2006;
 pub const SENDER_READY_TIMEOUT: u16 = 2011;
 pub const CAMERA_SEND_LOW_FPS: u16 = 2013;
 pub const SCREENSHARE_OS_ERROR: u16 = 3004;
+// Ours, not Discord's codes: never shown as numbers. The first is told under "camera:{id}" and
+// `VoiceSession::take_camera_failure` says why; the others say why in `VoiceSession::audio_failure`.
+pub const CAMERA_FAILED: u16 = 1;
+pub const MICROPHONE_FAILED: u16 = 2;
+pub const SPEAKER_FAILED: u16 = 3;
 
 // A camera or stream that hasn't delivered its first frame by now is flagged (2011, 2012).
 // Not verified: Discord's own timeout isn't in its downloaded bundle.

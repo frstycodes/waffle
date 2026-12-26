@@ -1,5 +1,6 @@
 use crate::ui::Icon;
 use super::*;
+use crate::sensitive::Cover;
 
 mod social;
 
@@ -20,8 +21,10 @@ pub(super) fn link_cards(message: &Message, ctx: &Rc<RowContext>, cx: &mut App) 
         return Vec::new();
     }
     let quote = |content: &str| plain(&readable_with(content, ctx, false));
-    let cards = crate::link_preview::CardContext { this: ctx.this.clone(), previews: &ctx.link_previews, joined: &ctx.joined, channel_names: &ctx.channel_names, quote: &quote, stamp: format_stamp };
-    crate::link_preview::cards(&message.id, &message.content, &cards, cx)
+    let from = ctx.name_of(&message.author);
+    let mine = ctx.me.as_ref().is_some_and(|me| me.id == message.author.id);
+    let cards = crate::link_preview::CardContext { from: &from, mine, this: ctx.this.clone(), previews: &ctx.link_previews, joined: &ctx.joined, followed_events: &ctx.followed_events, channel_names: &ctx.channel_names, quote: &quote, stamp: format_stamp };
+    crate::link_preview::cards(&message.id, &spoiler_links::in_the_open(&message.content), &cards, cx)
 }
 
 // Settings › Chat can turn embeds off, and Discord's SUPPRESS_EMBEDS flag removes a message's for everyone.
@@ -58,17 +61,8 @@ pub(super) fn embed_card(embed: &Embed, row: Option<&Message>, poll_message: Opt
     let bar = embed.color.map_or(palette::line_strong(cx), palette::data_color);
     let width = EMBED_WIDTH.min(ctx.column);
     let inner = width - EMBED_PAD.1 - EMBED_PAD.3 - EMBED_BAR - 2.;
-    let md = |part: &str, text: &str| markdown(SharedString::from(format!("{key}-{part}")), readable(text, ctx), EMBED_TEXT, ctx);
-    // A link preview's address is in its message; a bot's or webhook's embed names one the reader never saw.
-    let open = |url: String| {
-        let this = ctx.this.clone();
-        let written = row.map(|m| m.content.clone()).unwrap_or_default();
-        move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
-            cx.stop_propagation();
-            let shown = crate::link_preview::shows_destination(&written, &url);
-            this.update(cx, |this, cx| this.follow_link(url.clone(), shown, window, cx)).ok();
-        }
-    };
+    let md = |part: &str, text: &str| markdown(SharedString::from(format!("{key}-{part}")), text, EMBED_TEXT, ctx);
+    let open = |url: String| follow(ctx, row, url);
     // Right-click on a link: the row's message menu with Discord's link items.
     let link_menu = |url: String| {
         let (this, message) = (ctx.this.clone(), row.cloned());
@@ -108,7 +102,7 @@ pub(super) fn embed_card(embed: &Embed, row: Option<&Message>, poll_message: Opt
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(if embed.url.is_some() { palette::link(cx) } else { strong })
             .when_some(embed.url.clone(), |t, url| t.cursor_pointer().hover(|s| s.underline()).on_mouse_down(gpui_kit::MouseButton::Right, link_menu(url.clone())).on_click(open(url)))
-            .child(title)
+            .child(md("title", &one_line(&title)))
     });
     let description = embed.description.as_deref().map(|text| {
         let more = format!("{key}-more");
@@ -152,7 +146,7 @@ pub(super) fn embed_card(embed: &Embed, row: Option<&Message>, poll_message: Opt
                                 revealed.insert(more.clone());
                             }
                             drop(revealed);
-                            refresh.update(cx, |_, cx| cx.notify()).ok();
+                            refresh.update(cx, |this, cx| this.redraw_rows(cx)).ok();
                         }),
                 )
             })
@@ -165,7 +159,7 @@ pub(super) fn embed_card(embed: &Embed, row: Option<&Message>, poll_message: Opt
                     .flex_1()
                     .flex_basis(Pixels::ZERO)
                     .gap_0p5()
-                    .child(div().text_size(ui::TEXT_XS).font_weight(FontWeight::SEMIBOLD).text_color(palette::muted(cx)).child(name.clone()))
+                    .child(div().text_size(ui::TEXT_XS).font_weight(FontWeight::SEMIBOLD).text_color(palette::muted(cx)).child(md(&format!("name-{i}"), &one_line(name))))
                     .child(div().text_color(strong).child(md(&format!("field-{i}"), value)))
             }))
         }))
@@ -188,7 +182,7 @@ pub(super) fn embed_card(embed: &Embed, row: Option<&Message>, poll_message: Opt
     let media = ctx.media.links.then(|| embed_media(embed, row, &key, inner, ctx, cx)).flatten();
     let stamp = embed.timestamp.as_deref().map(|t| (format_stamp(t), day(t).map(|d| format!("{}, {}", d.format("%A, %B %-d, %Y"), clock(t))).unwrap_or_default()));
     let footer = (embed.footer.is_some() || stamp.is_some()).then(|| {
-        let line = embed.footer.clone().into_iter().chain(stamp.as_ref().map(|(short, _)| short.clone())).collect::<Vec<_>>().join(" · ");
+        let line = embed.footer.clone().into_iter().chain(stamp.as_ref().map(|(short, _)| short.clone())).collect::<Vec<_>>().join(" • ");
         ui::row()
             .id(SharedString::from(format!("{key}-footer")))
             .gap_2()
@@ -220,6 +214,30 @@ pub(super) fn card_shell(bar: Hsla, full: bool, width: f32, cx: &App) -> Div {
         .gap(px(EMBED_GAP))
         .text_size(ui::TEXT_SM)
         .line_height(gpui_kit::relative(1.45))
+}
+
+// Opens a link of an embed. A link preview's address is in its message; a bot's or webhook's embed names one the
+// reader never saw, which asks first.
+fn follow(ctx: &RowContext, row: Option<&Message>, url: String) -> impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static {
+    let this = ctx.this.clone();
+    let written = row.map(|m| m.content.clone()).unwrap_or_default();
+    move |_, window, cx| {
+        cx.stop_propagation();
+        let shown = crate::link_preview::shows_destination(&written, &url);
+        this.update(cx, |this, cx| this.follow_link(url.clone(), shown, window, cx)).ok();
+    }
+}
+
+// A title or field name: Discord reads bold, code, emoji and the like in it but no headings, lists or quotes, so a
+// marker that would open one is escaped.
+fn one_line(text: &str) -> String {
+    let start = text.trim_start();
+    let numbered = start.trim_start_matches(|c: char| c.is_ascii_digit());
+    let list = numbered.len() < start.len() && (numbered.starts_with(". ") || numbered.starts_with(") "));
+    if list {
+        return format!("{}\\{numbered}", &start[..start.len() - numbered.len()]);
+    }
+    if start.starts_with(['#', '>']) || ["- ", "* ", "+ "].iter().any(|m| start.starts_with(m)) { format!("\\{start}") } else { start.to_owned() }
 }
 
 // While the row is hovered or keyboard-focused.
@@ -295,7 +313,7 @@ pub(super) fn embed_media(embed: &Embed, row: Option<&Message>, key: &str, inner
     let tile = |i: usize, (w, h): (f32, f32), corners: Corners<Pixels>| {
         let m = &embed.images[i];
         let (this, url) = (ctx.this.clone(), if embed.video { embed.url.clone().unwrap_or_else(|| m.url.clone()) } else { m.url.clone() });
-        let video = embed.video;
+        let (video, message) = (embed.video, row.cloned());
         ui::edge(div(), corners)
             .id(SharedString::from(format!("{key}-media-{i}")))
             .relative()
@@ -304,16 +322,24 @@ pub(super) fn embed_media(embed: &Embed, row: Option<&Message>, key: &str, inner
             .bg(palette::selected(cx))
             .cursor_pointer()
             .hover(|s| s.opacity(0.92))
-            .child(ui::edge(img(crate::discord::sized_image(&m.url, w, h, (m.width, m.height))), corners).size_full().object_fit(gpui_kit::ObjectFit::Cover))
+            .child(or_broken(ui::edge(img(crate::discord::sized_image(&m.url, w, h, (m.width, m.height))), corners), palette::muted(cx)).size_full().object_fit(gpui_kit::ObjectFit::Cover))
             .when(video, |d| {
                 d.child(ui::row().absolute().inset_0().justify_center().child(
                     ui::row().size(px(PLAY_DISC)).rounded_full().justify_center().bg(on_media(0.62)).text_color(gpui_kit::white()).child(Icon::new(Glyph::Play).size(px(PLAY_ICON))),
                 ))
                 .children(embed.url.clone().map(|url| open_link_button(url, row, &format!("{key}-open-{i}"), ctx, cx)))
             })
+            .when_some(row.cloned(), |d, message| {
+                let (this, url) = (this.clone(), m.url.clone());
+                d.on_mouse_down(gpui_kit::MouseButton::Right, move |event, _, cx| {
+                    cx.stop_propagation();
+                    let (message, target) = (message.clone(), Some(crate::message_menu::MenuTarget::Image(url.clone())));
+                    this.update(cx, |this, cx| this.open_message_menu_on(message, target, event.position, cx)).ok();
+                })
+            })
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();
-                this.update(cx, |this, cx| if video { this.open_link(&url, window, cx) } else { this.open_viewer(&url, window, cx) }).ok();
+                this.update(cx, |this, cx| if video { this.open_link(&url, window, cx) } else { this.open_viewer(&url, message.as_ref(), window, cx) }).ok();
             })
     };
     let portrait = embed.video && embed.images.len() == 1 && first.height > first.width;
@@ -335,8 +361,13 @@ pub(super) fn embed_media(embed: &Embed, row: Option<&Message>, key: &str, inner
         (inner, height, grid)
     };
     let veil = format!("{key}-veil");
-    let veiled = embed.sensitive && !ctx.revealed.borrow().contains(&veil);
-    Some(div().relative().w(px(width)).h(px(height)).flex_none().child(body).when(veiled, |d| d.child(media_veil(veil, "Sensitive content · Show", ui::all(RADIUS_SM), ctx))).into_any_element())
+    let mine = row.is_some_and(|m| ctx.me.as_ref().is_some_and(|me| me.id == m.author.id));
+    let cover = match ctx.media.guard.cover(if mine { 0 } else { embed.images.iter().fold(0, |flags, m| flags | m.sensitive) }) {
+        Cover::Always => Some(blocked_cover(format!("{key}-blocked"), ui::all(RADIUS_SM))),
+        Cover::Until if !ctx.revealed.borrow().contains(&veil) => Some(media_veil(veil, SENSITIVE, ui::all(RADIUS_SM), ctx)),
+        _ => None,
+    };
+    Some(div().relative().w(px(width)).h(px(height)).flex_none().child(body).children(cover).into_any_element())
 }
 
 // Discord's Open Link corner on a video still. In a feed row it reports hover, since occluding takes it from the row.
@@ -370,7 +401,7 @@ pub(super) fn poll_result(poll: &crate::discord::PollResult, poll_message: Optio
         },
         None => div().text_size(ui::TEXT_XL).line_height(ui::LINE_XL).child("📊").into_any_element(),
     };
-    let (this, target) = (ctx.this.clone(), poll_message.map(str::to_owned));
+    let (this, target, channel_id) = (ctx.this.clone(), poll_message.map(str::to_owned), ctx.channel_id.clone());
     let card = ui::row()
         .w_full()
         .max_w(px(EMBED_WIDTH.min(ctx.column)))
@@ -397,9 +428,13 @@ pub(super) fn poll_result(poll: &crate::discord::PollResult, poll_message: Optio
                 ),
         )
         .when_some(target, |d, id| {
-            d.child(ui::Button::new(SharedString::from(format!("{key}-view-poll"))).variant(ui::ButtonVariant::Secondary).child("View Poll").on_click(move |_, _, cx| {
+            d.child(ui::Button::new(SharedString::from(format!("{key}-view-poll"))).variant(ui::ButtonVariant::Secondary).child("View Poll").on_click(move |_, window, cx| {
                 cx.stop_propagation();
-                this.update(cx, |this, cx| this.jump_to(id.clone(), cx)).ok();
+                this.update(cx, |this, cx| match &channel_id {
+                    Some(channel_id) => this.jump_from(channel_id, id.clone(), window, cx),
+                    None => this.jump_to(id.clone(), cx),
+                })
+                .ok();
             }))
         });
     div().pt(px(ACCESSORY_GAP)).child(card).into_any_element()

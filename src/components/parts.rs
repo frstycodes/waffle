@@ -146,12 +146,35 @@ pub(super) fn gallery(message: &Message, items: &[GalleryItem], path: &str, widt
                 (Some(w), Some(h)) if w > 0 && h > 0 => (w as f32, h as f32),
                 _ => GALLERY_ITEM,
             };
-            Media { url: resolve(message, &i.url), width: w, height: h, kind: MediaKind::Image, id: None, description: i.description.clone(), spoiler: i.spoiler }
+            let url = resolve(message, &i.url);
+            let upload = message.media.iter().find(|m| m.url == url).cloned();
+            let kind = upload.as_ref().map_or_else(|| gallery_kind(&url), |m| m.kind.clone());
+            Media { width: w, height: h, kind, description: i.description.clone(), spoiler: i.spoiler, url, ..upload.unwrap_or_default() }
         })
         .collect();
-    let grid = Message { id: format!("{}-gallery-{path}", message.id), channel_id: message.channel_id.clone(), media, ..Default::default() };
+    let grid = Message { id: format!("{}{}{path}", message.id, crate::message_menu::GALLERY), channel_id: message.channel_id.clone(), author: message.author.clone(), media, ..Default::default() };
     let shown: Vec<usize> = (0..grid.media.len()).collect();
     chat::media_layout(&grid, &shown, width, Paging::Gallery, ctx, cx).map_or_else(|| div().into_any_element(), IntoElement::into_any_element)
+}
+
+// A linked item's kind goes by its file name; a video's still comes from Discord's media proxy, as an upload's does.
+fn gallery_kind(url: &str) -> MediaKind {
+    let path = url.split(['?', '#']).next().unwrap_or(url).to_ascii_lowercase();
+    if ![".mp4", ".mov", ".webm", ".mkv", ".m4v"].iter().any(|ext| path.ends_with(ext)) {
+        return MediaKind::Image;
+    }
+    let proxy = url.replacen("cdn.discordapp.com", "media.discordapp.net", 1);
+    MediaKind::Video { poster: format!("{proxy}{}format=jpeg", if proxy.contains('?') { "&" } else { "?" }) }
+}
+
+// Right-click on a link button: the message's menu with the link's own items.
+pub(super) fn link_menu(message: &Message, url: String, ctx: &RowContext) -> impl Fn(&gpui_kit::MouseDownEvent, &mut Window, &mut App) + 'static {
+    let (this, message) = (ctx.this(), message.clone());
+    move |event, _, cx| {
+        cx.stop_propagation();
+        let target = Some(crate::message_menu::MenuTarget::Link(url.clone()));
+        this.update(cx, |this, cx| this.open_message_menu_on(message.clone(), target, event.position, cx)).ok();
+    }
 }
 
 // The file card, sized from the attachment it points at, else from the component's own `size`; a
@@ -166,7 +189,7 @@ pub(super) fn file(message: &Message, url: &str, name: Option<&str>, size: Optio
         spoiler,
         ..Default::default()
     });
-    let card = chat::file_card(message, &file, cx);
+    let card = chat::file_card(message, &file, None, cx);
     if !spoiler {
         return card;
     }
@@ -183,4 +206,27 @@ pub(super) fn container(message: &Message, accent: Option<u32>, children: &[Comp
     let room = Room { width: width - 2. * CONTAINER_INSET - ui::CARD_BAR, reduced: true };
     let children: Vec<AnyElement> = children.iter().enumerate().map(|(i, c)| component(message, c, format!("{path}-{i}"), room, ctx, cx)).collect();
     ui::bar_card(bar, cx).w_full().p(px(CONTAINER_PAD)).pl(px(CONTAINER_PAD + ui::CARD_BAR)).gap(px(CONTAINER_GAP)).children(children)
+}
+
+// Not verified: a V2 message's media points at its own attachments as `attachment://<name>`; Discord is
+// believed to send them resolved, so this only matters if it doesn't.
+pub(super) fn resolve(message: &Message, url: &str) -> String {
+    let Some(name) = attachment_name(url) else { return url.to_owned() };
+    let in_path = |u: &str| u.split('?').next().is_some_and(|p| p.ends_with(&format!("/{name}")));
+    message.media.iter().map(|m| m.url.as_str()).chain(message.files.iter().map(|f| f.url.as_str())).find(|u| in_path(u)).unwrap_or(url).to_owned()
+}
+
+pub(super) fn attachment_name(url: &str) -> Option<&str> {
+    url.strip_prefix("attachment://")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gallery_plays_what_is_named_like_a_video() {
+        assert_eq!(gallery_kind("https://x/a.png?ex=1.mp4"), MediaKind::Image);
+        assert_eq!(gallery_kind("https://cdn.discordapp.com/a/B.MP4?ex=1"), MediaKind::Video { poster: "https://media.discordapp.net/a/B.MP4?ex=1&format=jpeg".into() });
+    }
 }

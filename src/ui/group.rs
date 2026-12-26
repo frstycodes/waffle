@@ -3,7 +3,11 @@
 // hairlines between them.
 use gpui_kit::{base::InteractiveElementExt as _, App, ClickEvent, Div, ElementId, ScrollHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px, relative};
 
-use super::{Control, RADIUS_XL, Squircle, menu_row};
+use super::{
+    Control, RADIUS_XL, Squircle,
+    control::{Ring, focus_stop},
+    menu_row,
+};
 use super::Icon;
 use crate::{icons::Glyph, palette};
 
@@ -95,10 +99,10 @@ pub fn settings_switch(id: &'static str, title: &'static str, detail: &'static s
     settings_choice(row, cx)
 }
 
-// A whole-row control: the row fills on hover.
+// A whole-row control: the row fills on hover, and is the Tab stop that Space and Enter press.
 pub fn settings_choice(row: Stateful<Div>, cx: &App) -> Stateful<Div> {
     let hover = palette::hover(cx);
-    row.cursor_pointer().hover(move |s| s.bg(hover))
+    focus_stop(row, Ring::Inside).cursor_pointer().hover(move |s| s.bg(hover))
 }
 
 // A settings window's nav entry: its icon, then its label; the open page carries the selected fill.

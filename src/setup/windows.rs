@@ -11,7 +11,7 @@ use windows::{
     Win32::{
         System::{
             Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile},
-            Registry::{HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW},
+            Registry::{HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegGetValueW, RegSetValueExW},
         },
         UI::Shell::{FOLDERID_Desktop, FOLDERID_Programs, FOLDERID_RoamingAppData, FOLDERID_UserProgramFiles, IShellLinkW, KNOWN_FOLDER_FLAG, SHGetKnownFolderPath, ShellLink},
         UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MessageBoxW},
@@ -24,6 +24,8 @@ use super::Progress;
 // The key Inno Setup registered Waffle under, so installing over an old install replaces its Apps entry
 // instead of adding a second one.
 const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{62BFCB0C-BB1C-47AE-A8E4-C16EEE4043D0}_is1";
+// Who opens discord:// links for this account.
+const LINKS_KEY: &str = r"Software\Classes\discord";
 const COPY_CHUNK: usize = 1 << 20;
 // Keeps cmd's window from flashing up during uninstall.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -107,6 +109,12 @@ pub fn uninstall() {
         let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(format!(r"Software\Classes\AppUserModelId\{}", crate::notify::APP_ID)));
     }
     crate::autostart::forget();
+    if link_command().is_some_and(|command| command == opens_links(&installed.join("Waffle.exe"))) {
+        // SAFETY: a plain registry call on a key that names only this exe.
+        unsafe {
+            let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(LINKS_KEY));
+        }
+    }
     // The running exe can't delete its own folder: cmd waits a moment for this process to exit, then does.
     let removal = format!("/c ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"", dir.display());
     let _ = Command::new("cmd").raw_arg(removal).creation_flags(CREATE_NO_WINDOW).spawn();
@@ -174,6 +182,46 @@ fn register(exe: &Path, dir: &Path, bytes: u64) {
         }
         for (name, value) in numbers {
             let _ = RegSetValueExW(key, &HSTRING::from(name), None, REG_DWORD, Some(&value.to_le_bytes()));
+        }
+        let _ = RegCloseKey(key);
+    }
+}
+
+/// The installed Waffle opens discord:// links unless another app already does, Discord's own above all.
+pub fn claim_links() {
+    let Some((exe, dir)) = std::env::current_exe().ok().zip(install_dir()) else { return };
+    if !exe.parent().is_some_and(|parent| same_path(parent, &dir)) || link_command().is_some() {
+        return;
+    }
+    set_text(LINKS_KEY, &[("", "URL:Discord Protocol"), ("URL Protocol", "")]);
+    set_text(&format!(r"{LINKS_KEY}\shell\open\command"), &[("", &opens_links(&exe))]);
+}
+
+fn opens_links(exe: &Path) -> String {
+    format!("\"{}\" {} -- \"%1\"", exe.display(), crate::startup::deep_links::URL_ARG)
+}
+
+// What opens discord:// now, for this account or the whole computer.
+fn link_command() -> Option<String> {
+    let mut text = [0u16; 1024];
+    let mut size = std::mem::size_of_val(&text) as u32;
+    // SAFETY: reads at most `size` bytes into `text`.
+    let read = unsafe { RegGetValueW(HKEY_CLASSES_ROOT, w!(r"discord\shell\open\command"), PCWSTR::null(), RRF_RT_REG_SZ, None, Some(text.as_mut_ptr().cast()), Some(&mut size)) };
+    let end = text.iter().position(|&c| c == 0).unwrap_or(text.len());
+    (read.is_ok() && end > 0).then(|| String::from_utf16_lossy(&text[..end]))
+}
+
+// Text values of a key under HKCU, the empty name being the key's own.
+fn set_text(path: &str, values: &[(&str, &str)]) {
+    // SAFETY: plain registry calls on a key this function opens and closes.
+    unsafe {
+        let mut key = HKEY::default();
+        if RegCreateKeyExW(HKEY_CURRENT_USER, &HSTRING::from(path), None, PCWSTR::null(), REG_OPTION_NON_VOLATILE, KEY_WRITE, None, &mut key, None).is_err() {
+            return;
+        }
+        for (name, value) in values {
+            let wide: Vec<u8> = value.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+            let _ = RegSetValueExW(key, &HSTRING::from(*name), None, REG_SZ, Some(&wide));
         }
         let _ = RegCloseKey(key);
     }

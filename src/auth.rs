@@ -32,6 +32,8 @@ pub enum AuthEvent {
     /// Discord wants a captcha, on this page.
     Captcha(captcha::Page),
     SignedIn(String),
+    /// The account exists, but Discord won't let it be used.
+    Blocked(discord::Blocked),
     Failed(String),
 }
 
@@ -39,8 +41,11 @@ pub enum AuthEvent {
 // files readable only by the user (0600): every rebuild changes the binary's signature, so the
 // Keychain would ask for the password on each run. Testing convenience only: tokens sit on disk in
 // plain text.
-pub fn stored_token(user_id: &str) -> Option<String> {
-    read(&slot(user_id)?)
+//
+// Ok(None) is an account with no token; Err is a store that didn't answer (a locked Keychain), which says
+// nothing about the token, so nothing is ever forgotten over it.
+pub fn stored_token(user_id: &str) -> Result<Option<String>, String> {
+    slot(user_id).map_or(Ok(None), |slot| read(&slot))
 }
 
 pub fn store_token(user_id: &str, token: &str) {
@@ -87,8 +92,15 @@ fn slot(user_id: &str) -> Option<String> {
 }
 
 #[cfg(not(debug_assertions))]
-fn read(slot: &str) -> Option<String> {
-    keyring::Entry::new(KEYRING_SERVICE, slot).ok()?.get_password().ok()
+fn read(slot: &str) -> Result<Option<String>, String> {
+    match keyring::Entry::new(KEYRING_SERVICE, slot).and_then(|entry| entry.get_password()) {
+        Ok(token) => Ok(Some(token)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(error) => {
+            eprintln!("auth: couldn't read the stored token: {error}");
+            Err(error.to_string())
+        }
+    }
 }
 
 #[cfg(not(debug_assertions))]
@@ -111,8 +123,17 @@ fn token_file(slot: &str) -> Option<std::path::PathBuf> {
 }
 
 #[cfg(debug_assertions)]
-fn read(slot: &str) -> Option<String> {
-    std::fs::read_to_string(token_file(slot)?).ok().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty())
+fn read(slot: &str) -> Result<Option<String>, String> {
+    token_file(slot).map_or(Ok(None), |path| read_file(&path))
+}
+
+#[cfg(debug_assertions)]
+fn read_file(path: &std::path::Path) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text.trim().to_owned()).filter(|t| !t.is_empty())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 #[cfg(debug_assertions)]
@@ -144,11 +165,18 @@ fn delete(slot: &str) {
 pub fn sign_in() -> mpsc::UnboundedReceiver<AuthEvent> {
     let (tx, rx) = mpsc::unbounded();
     discord::runtime().spawn(async move {
+        let mut early = 0;
         loop {
+            let began = std::time::Instant::now();
             let event = match qr_session(&tx).await {
                 Ok(token) => AuthEvent::SignedIn(token),
-                Err(Outcome::Expired) if !tx.is_closed() => continue,
+                Err(Outcome::Expired) if !tx.is_closed() => {
+                    early = if began.elapsed() < FULL_SESSION { early + 1 } else { 0 };
+                    tokio::time::sleep(before_next_code(early)).await;
+                    continue;
+                }
                 Err(Outcome::Expired) => return,
+                Err(Outcome::Blocked(why)) => AuthEvent::Blocked(why),
                 Err(Outcome::Failed(error)) => {
                     eprintln!("auth: {error}");
                     AuthEvent::Failed(error)
@@ -161,8 +189,21 @@ pub fn sign_in() -> mpsc::UnboundedReceiver<AuthEvent> {
     rx
 }
 
+// A code lives about two minutes; a session gone sooner than this was refused, cancelled or dropped.
+const FULL_SESSION: Duration = Duration::from_secs(30);
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
+
+// How long to wait for the next code after `early` sessions in a row ended early.
+fn before_next_code(early: u32) -> Duration {
+    match early {
+        0 => Duration::ZERO,
+        n => Duration::from_secs(1 << (n - 1).min(6)).min(LONGEST_WAIT),
+    }
+}
+
 enum Outcome {
     Expired,
+    Blocked(discord::Blocked),
     Failed(String),
 }
 
@@ -180,11 +221,16 @@ async fn qr_session(tx: &mpsc::UnboundedSender<AuthEvent>) -> Result<String, Out
     let (mut sink, mut stream) = ws.split();
     let mut heartbeat = tokio::time::interval(Duration::from_secs(3600));
     heartbeat.tick().await;
+    let mut unanswered = false;
     let send = |payload: Value| WsMessage::Text(payload.to_string());
 
     loop {
         tokio::select! {
             _ = heartbeat.tick() => {
+                // The last beat got no answer: the socket is dead (the computer slept), and so is its code.
+                if std::mem::replace(&mut unanswered, true) {
+                    return Err(Outcome::Expired);
+                }
                 sink.send(send(json!({ "op": "heartbeat" }))).await.map_err(|e| failed(&e))?;
             }
             frame = stream.next() => {
@@ -196,9 +242,11 @@ async fn qr_session(tx: &mpsc::UnboundedSender<AuthEvent>) -> Result<String, Out
                 };
                 let msg: Value = serde_json::from_str(&text).map_err(|e| failed(&e))?;
                 match msg["op"].as_str().unwrap_or_default() {
+                    "heartbeat_ack" => unanswered = false,
                     "hello" => {
                         let ms = msg["heartbeat_interval"].as_u64().unwrap_or(41_250);
                         heartbeat = tokio::time::interval(Duration::from_millis(ms));
+                        heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                         heartbeat.tick().await;
                         let init = json!({ "op": "init", "encoded_public_key": STANDARD.encode(public_key.as_bytes()) });
                         sink.send(send(init)).await.map_err(|e| failed(&e))?;
@@ -265,7 +313,9 @@ const LOGIN_API: &str = "https://discord.com/api/v9";
 async fn exchange_ticket(tx: &mpsc::UnboundedSender<AuthEvent>, key: &RsaPrivateKey, ticket: &str) -> Result<String, Outcome> {
     let fingerprint = web_fingerprint().await;
     let asked = |page| drop(tx.unbounded_send(AuthEvent::Captcha(page)));
-    let body = post_as_web(fingerprint.as_deref(), "users/@me/remote-auth/login", &json!({ "ticket": ticket }), asked).await.map_err(|e| Outcome::Failed(format!("Ticket exchange: {}", e.message)))?;
+    let body = post_as_web(fingerprint.as_deref(), "users/@me/remote-auth/login", &json!({ "ticket": ticket }), asked)
+        .await
+        .map_err(|e| discord::Blocked::of(&e.body).map_or_else(|| Outcome::Failed(format!("Ticket exchange: {}", e.message)), Outcome::Blocked))?;
     String::from_utf8(decrypt(key, &body["encrypted_token"])?).map_err(|e| Outcome::Failed(e.to_string()))
 }
 
@@ -339,6 +389,20 @@ mod tests {
         assert_eq!(slot("80351110224678912").as_deref(), Some("discord-token-80351110224678912"));
         assert!(slot("").is_none());
         assert!(slot("../dev-token").is_none());
+    }
+
+    #[test]
+    fn codes_that_end_early_are_spaced_out() {
+        let waits: Vec<u64> = (0..9).map(|n| before_next_code(n).as_secs()).collect();
+        assert_eq!(waits, [0, 1, 2, 4, 8, 16, 32, 60, 60]);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_token_that_cannot_be_read_is_not_a_missing_one() {
+        let dir = std::env::temp_dir();
+        assert_eq!(read_file(&dir.join("waffle-no-such-token")), Ok(None));
+        assert!(read_file(&dir).is_err());
     }
 
     #[test]

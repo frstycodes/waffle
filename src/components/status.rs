@@ -66,18 +66,52 @@ pub(crate) fn ephemeral_tint(cx: &App) -> Hsla {
     palette::info_ink(cx).opacity(0.05)
 }
 
-// Discord's footer: "Only you can see this • Dismiss message", or with `ephemerality_reason` "Only you
-// can see this message." over "{reason} • Dismiss". Dismissing drops it here, as Discord's does.
-pub(crate) fn only_you(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> AnyElement {
-    let (this, channel_id, id) = (ctx.this(), message.channel_id.clone(), message.id.clone());
-    let reason = message.interaction.as_ref().and_then(|m| m.ephemerality_reason).map(ephemerality_reason);
+// The replies only you can see that end at `ix`, which share one footer under the last of them; empty anywhere
+// else. One with a reason keeps its own.
+pub(crate) fn only_you_run(messages: &[Message], ix: usize) -> &[Message] {
+    let shares = |m: &Message| is_ephemeral(m) && reason_of(m).is_none();
+    let message = &messages[ix];
+    if !is_ephemeral(message) || (shares(message) && messages.get(ix + 1).is_some_and(shares)) {
+        return &[];
+    }
+    let start = if shares(message) { messages[..ix].iter().rposition(|m| !shares(m)).map_or(0, |last| last + 1) } else { ix };
+    &messages[start..=ix]
+}
+
+fn reason_of(message: &Message) -> Option<u64> {
+    message.interaction.as_ref().and_then(|m| m.ephemerality_reason)
+}
+
+// Discord's footer: "Only you can see this • Dismiss message", for several in a row "Only you can see 3 messages •
+// Dismiss 3 messages", or with `ephemerality_reason` "Only you can see this message." over "{reason} • Dismiss".
+// Dismissing drops them here, as Discord's does.
+pub(crate) fn only_you(run: &[Message], ctx: &Rc<RowContext>, cx: &App) -> Option<AnyElement> {
+    seen_only(run, "Only you can see this", ctx, cx)
+}
+
+// The same under a request to speak, which goes to the Stage's moderators.
+pub(crate) fn stage_only(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> Option<AnyElement> {
+    is_ephemeral(message).then(|| seen_only(std::slice::from_ref(message), "Only Stage moderators can see this", ctx, cx)).flatten()
+}
+
+fn seen_only(run: &[Message], lead: &str, ctx: &Rc<RowContext>, cx: &App) -> Option<AnyElement> {
+    let message = run.last()?;
+    let this = ctx.this();
+    let gone: Vec<(String, String)> = run.iter().map(|m| (m.channel_id.clone(), m.id.clone())).collect();
+    let reason = reason_of(message).map(ephemerality_reason);
+    let several = (run.len() > 1).then_some(run.len());
+    let label = match (reason, several) {
+        (Some(_), _) => "Dismiss".to_owned(),
+        (None, Some(n)) => format!("Dismiss {n} messages"),
+        (None, None) => "Dismiss message".to_owned(),
+    };
     let dismiss = ui::Button::new(SharedString::from(format!("dismiss-{}", message.id))).variant(ui::ButtonVariant::Link)
         .text_size(ui::TEXT_XS)
-        .child(if reason.is_some() { "Dismiss" } else { "Dismiss message" })
+        .child(label)
         .on_click(move |_, _, cx| {
             cx.stop_propagation();
             this.update(cx, |this, cx| {
-                this.remove_message(&channel_id, &id);
+                gone.iter().for_each(|(channel_id, id)| this.remove_message(channel_id, id));
                 cx.notify();
             })
             .ok();
@@ -85,9 +119,9 @@ pub(crate) fn only_you(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> Any
     let line = |lead: &str| ui::row().flex_wrap().gap_1().child(lead.to_owned()).child("•").child(dismiss);
     let text = match reason {
         Some(reason) => ui::col().child("Only you can see this message.").child(line(reason)),
-        None => line("Only you can see this"),
+        None => line(&several.map_or_else(|| lead.to_owned(), |n| format!("Only you can see {n} messages"))),
     };
-    ui::row()
+    let foot = ui::row()
         .mt(px(chat::ACCESSORY_GAP)) // lint-allow(raw-margin): optical gap under the component's body; the parent is a message row in another file
         .items_start()
         .gap_1p5()
@@ -95,7 +129,8 @@ pub(crate) fn only_you(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> Any
         .text_color(palette::muted(cx))
         .child(ui::row().flex_none().h(px(SEEN_ICON_HEIGHT)).child(Icon::new(Glyph::Eye).size(ui::ICON_SM)))
         .child(text)
-        .into_any_element()
+        .into_any_element();
+    Some(foot)
 }
 
 // `interaction_metadata.ephemerality_reason` in Discord's words; an unknown one (0 included, as
@@ -139,4 +174,20 @@ pub(super) fn failure_line(text: String, cx: &App) -> AnyElement {
 pub(super) fn failed_line<'a>(message: &Message, controls: impl IntoIterator<Item = &'a Component>, ctx: &RowContext, cx: &App) -> Option<AnyElement> {
     let failure = controls.into_iter().filter_map(custom_id).find_map(|id| ctx.components.calls.get(&(message.id.clone(), id)).and_then(|c| c.failure.clone()))?;
     Some(failure_line(failure, cx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replies_only_you_see_share_the_footer_of_the_last() {
+        let post = |id: &str, flags: u64| Message { id: id.into(), flags, ..Default::default() };
+        let (yours, open) = (app_commands::EPHEMERAL, 0);
+        let messages = [post("1", open), post("2", yours), post("3", yours), post("4", open), post("5", yours)];
+        let run = |ix| only_you_run(&messages, ix).iter().map(|m| m.id.as_str()).collect::<Vec<_>>();
+        assert!(run(0).is_empty() && run(1).is_empty());
+        assert_eq!(run(2), ["2", "3"]);
+        assert_eq!(run(4), ["5"]);
+    }
 }

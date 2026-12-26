@@ -21,7 +21,8 @@ pub struct Query<V> {
     tiers: Tiered<V>,
     // Known to have changed (a gateway update): kept on screen, but fetched again on next use.
     changed: HashSet<String>,
-    in_flight: HashSet<String>,
+    // Whether each was asked for because it had changed, so a failed fetch leaves it changed.
+    in_flight: HashMap<String, bool>,
     // lint-allow(unbounded-growth): a key leaves once its cooldown is over and it's asked for again, or once it's stored
     failed_at: HashMap<String, Instant>,
 }
@@ -33,7 +34,7 @@ impl<V: Clone + Serialize + DeserializeOwned + Send + 'static> Query<V> {
     }
 
     pub(crate) fn from_tiers(tiers: Tiered<V>) -> Self {
-        Self { tiers, changed: HashSet::new(), in_flight: HashSet::new(), failed_at: HashMap::new() }
+        Self { tiers, changed: HashSet::new(), in_flight: HashMap::new(), failed_at: HashMap::new() }
     }
 
     #[cfg(test)]
@@ -64,35 +65,54 @@ impl<V: Clone + Serialize + DeserializeOwned + Send + 'static> Query<V> {
     // Whether to fetch `key` now: never fetched, stale, or changed, and no fetch already running. A yes
     // counts as the fetch starting; finish it with `store` or `failed`.
     pub fn should_fetch(&mut self, key: &str) -> bool {
-        if self.in_flight.contains(key) || self.failed_at.get(key).is_some_and(|at| at.elapsed() < FAILED_FOR) {
+        if self.in_flight.contains_key(key) || self.failed_at.get(key).is_some_and(|at| at.elapsed() < FAILED_FOR) {
             return false;
         }
         self.failed_at.remove(key);
         self.tiers.drain();
-        if !self.changed.contains(key) && self.tiers.fresh(key) {
+        // Cleared as the fetch starts: a change while it runs outlasts its answer.
+        let changed = self.changed.remove(key);
+        if !changed && self.tiers.fresh(key) {
             return false;
         }
-        self.in_flight.insert(key.to_owned());
+        self.in_flight.insert(key.to_owned(), changed);
         true
     }
 
     pub fn store(&mut self, key: &str, value: V) {
         self.in_flight.remove(key);
         self.failed_at.remove(key);
-        self.changed.remove(key);
         self.tiers.put(key, value);
     }
 
     // The fetch failed; whatever was cached stays, and a use after `FAILED_FOR` tries again.
     pub fn failed(&mut self, key: &str) {
-        self.in_flight.remove(key);
+        if self.in_flight.remove(key) == Some(true) {
+            self.changed.insert(key.to_owned());
+        }
         self.failed_at.insert(key.to_owned(), Instant::now());
+    }
+
+    // Changes what's held under every key `matches` picks, keeping when it was fetched as now.
+    pub fn edit(&mut self, matches: impl Fn(&str) -> bool, change: impl Fn(&mut V)) {
+        let keys: Vec<String> = self.tiers.keys().filter(|k| matches(k)).cloned().collect();
+        for key in keys {
+            if let Some(mut value) = self.tiers.peek(&key) {
+                change(&mut value);
+                self.tiers.seed(&key, value);
+            }
+        }
+    }
+
+    // Lets a failed key be fetched again now, for a Retry button.
+    pub fn retry(&mut self, key: &str) {
+        self.failed_at.remove(key);
     }
 
     // Marks every key `matches` picks as changed, keeping their values until the refetch lands.
     pub fn changed(&mut self, matches: impl Fn(&str) -> bool) {
-        // Only values we hold matter: anything not in memory is fetched on next use anyway.
-        let keys: Vec<String> = self.tiers.keys().filter(|k| matches(k)).cloned().collect();
+        // Only values held or on their way matter: anything else is fetched on next use anyway.
+        let keys: Vec<String> = self.tiers.keys().chain(self.in_flight.keys()).filter(|k| matches(k)).cloned().collect();
         self.changed.extend(keys);
     }
 }
@@ -120,6 +140,22 @@ mod tests {
         q.store("1", "a".into());
         assert_eq!(q.cached("1").as_deref(), Some("a"));
         assert!(!q.should_fetch("1"), "fresh values aren't refetched");
+    }
+
+    #[test]
+    fn a_change_during_a_fetch_outlasts_its_answer() {
+        let mut q: Query<String> = Query::memory_only(Duration::from_secs(300));
+        assert!(q.should_fetch("1"));
+        q.changed(|k| k == "1");
+        q.store("1", "before the change".into());
+        assert!(q.should_fetch("1"), "asked for again");
+        q.store("1", "after".into());
+        assert!(!q.should_fetch("1"));
+        q.changed(|k| k == "1");
+        assert!(q.should_fetch("1"));
+        q.failed("1");
+        q.retry("1");
+        assert!(q.should_fetch("1"), "a failed refetch leaves it changed");
     }
 
     #[test]

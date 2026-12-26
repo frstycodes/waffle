@@ -51,7 +51,7 @@ pub struct Hello {
     pub proof: [u8; 32],
     pub user_id: String,
     pub have: Vec<bool>,
-    pub known: Vec<EndpointId>,
+    pub known: Vec<EndpointId>, // lint-allow(unbounded-growth): one hello's list, cut to MAX_KNOWN when written
 }
 
 impl Hello {

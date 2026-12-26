@@ -9,7 +9,15 @@ use gpui_kit::{
 use serde::{Deserialize, Serialize};
 
 mod access;
+mod apps;
+mod connections;
+mod emails;
 mod entrance;
+pub(crate) mod emoji_uses;
+pub(crate) mod extras;
+mod prefs_sync;
+mod privacy;
+mod standing;
 mod accessibility;
 mod activity;
 mod advanced;
@@ -17,6 +25,7 @@ mod p2p;
 mod section;
 use section::Section;
 mod backdrop;
+mod clock;
 mod app_icon;
 mod look;
 mod christmas;
@@ -31,18 +40,30 @@ mod profile_preview;
 mod profiles;
 pub(crate) mod proto;
 pub(crate) mod registry;
+mod streaming;
 mod updates;
+mod username;
 mod view;
 mod meter;
 mod page;
+mod account;
+mod account_sync;
+mod appearance;
+mod cues;
+mod keybinds;
+mod mic_test;
+mod nav_menu;
 mod prefs;
+mod prefs_store;
 mod voice_pages;
+mod voice_reset;
 use meter::*;
 use page::NAV;
 pub use page::Page;
+pub(crate) use page::pages;
 pub use prefs::*;
 
-pub(crate) use profiles::ProfileTab;
+pub(crate) use profiles::{ProfileEditor, ProfileTab};
 
 use crate::ui::Icon;
 use crate::{
@@ -61,9 +82,11 @@ enum Slider {
     InputVolume,
     OutputVolume,
     SoundboardVolume,
+    SoundmojiVolume,
     Sensitivity,
     ReleaseDelay,
     Attenuation,
+    StreamAttenuation,
 }
 
 impl Slider {
@@ -72,9 +95,11 @@ impl Slider {
             Slider::InputVolume => prefs.input_volume / 2.,
             Slider::OutputVolume => prefs.output_volume / 2.,
             Slider::SoundboardVolume => crate::soundboard::slider_fraction(prefs.soundboard_volume),
+            Slider::SoundmojiVolume => crate::soundboard::slider_fraction(prefs.extras.soundmoji_volume),
             Slider::Sensitivity => (prefs.sensitivity_db + 100.) / 100.,
             Slider::ReleaseDelay => prefs.ptt_release_ms as f32 / 2000.,
             Slider::Attenuation => f32::from(prefs.attenuation) / 100.,
+            Slider::StreamAttenuation => f32::from(prefs.stream_attenuation_strength) / 100.,
         }
     }
 
@@ -84,9 +109,11 @@ impl Slider {
             Slider::InputVolume => prefs.input_volume = f * 2.,
             Slider::OutputVolume => prefs.output_volume = f * 2.,
             Slider::SoundboardVolume => prefs.soundboard_volume = crate::soundboard::amplitude(f * 100.),
+            Slider::SoundmojiVolume => prefs.extras.soundmoji_volume = crate::soundboard::amplitude(f * 100.),
             Slider::Sensitivity => prefs.sensitivity_db = (f * 100. - 100.).round(),
             Slider::ReleaseDelay => prefs.ptt_release_ms = (f * 2000.).round() as u32,
             Slider::Attenuation => prefs.attenuation = (f * 100.).round() as u8,
+            Slider::StreamAttenuation => prefs.stream_attenuation_strength = (f * 100.).round() as u8,
         }
     }
 }
@@ -97,10 +124,16 @@ enum Select {
     Speaker,
     Camera,
     Action(usize),
+    KeybindChannel(usize),
     UiFont,
     MonoFont,
     JoinActivity,
     EntranceSound,
+    DmServer,
+    // A kind of flagged media and where it's seen (settings/privacy.rs).
+    Media(usize, u64),
+    NewServerLevel,
+    ActivitySort,
 }
 
 // The live drag payload for a slider; drawn as nothing.
@@ -117,6 +150,8 @@ impl Render for SliderDrag {
 pub(crate) struct MicTestRun {
     _test: voice::MicTest,
     _task: Task<()>,
+    // Waiting to start again with settings that just changed.
+    again: Option<Task<()>>,
     held: HeldDeafen,
 }
 
@@ -153,9 +188,22 @@ pub struct SettingsView {
     // What Reset replaced, kept while its Undo shows.
     reset_undo: Option<Prefs>,
     copied: bool,
+    // Read when the Advanced page opens, newest first.
+    crash_logs: Vec<crate::crash::Log>,
     scroll: ScrollHandle,
     devices: Devices,
     access: access::Access,
+    privacy: privacy::State,
+    // Connections' View more; what's typed over the apps and the servers sharing activity; which apps are unfolded.
+    all_services: bool,
+    // lint-allow(unbounded-growth): one field per page that has a search box, dropped with the settings window
+    find: HashMap<Page, gpui_kit::Entity<gpui_kit::component::input::InputState>>,
+    server_sort: activity::Sort,
+    open_apps: std::collections::HashSet<String>,
+    // The linked accounts whose details were asked for again this visit.
+    refreshed: std::collections::HashSet<String>,
+    // My account's email and phone, shown in full.
+    revealed: [bool; 2],
     // From the running mic test: whether the voice-activity gate is open, and Discord's
     // "isn't detecting any input" state.
     mic_speaking: bool,
@@ -168,6 +216,7 @@ pub struct SettingsView {
     profiles: Option<profiles::ProfileEditor>,
     // Add it!'s list of running programs, while open.
     adding_game: Option<Vec<(String, String)>>,
+    renaming_game: Option<games::Renaming>,
     // Test video's preview on the camera section; dropping it closes the camera.
     camera_test: Option<gpui_kit::Entity<crate::camera_preview::CameraPreview>>,
 }
@@ -208,9 +257,17 @@ impl SettingsView {
             asking: None,
             reset_undo: None,
             copied: false,
+            crash_logs: Vec::new(),
             scroll: ScrollHandle::new(),
             devices: Devices::list(),
             access: Default::default(),
+            privacy: Default::default(),
+            all_services: false,
+            find: HashMap::new(),
+            server_sort: Default::default(),
+            open_apps: Default::default(),
+            refreshed: Default::default(),
+            revealed: [false; 2],
             mic_speaking: false,
             mic_input: None,
             camera_test: None,
@@ -219,6 +276,7 @@ impl SettingsView {
             editing: None,
             profiles: None,
             adding_game: None,
+            renaming_game: None,
         }
     }
 }
@@ -228,6 +286,7 @@ impl Waffle {
         self.settings = Some(SettingsView::new(page));
         // Open at login may have been switched off in the OS since launch.
         crate::autostart::sync(&mut self.prefs);
+        self.remember_device_names();
         self.load_page(page, cx);
         self.settings_search.update(cx, |state, cx| state.set_value("", window, cx));
         // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
@@ -244,17 +303,36 @@ impl Waffle {
     }
 
     fn open_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(s) = &mut self.settings {
-            (s.page, s.section, s.select, s.recording, s.asking, s.camera_test) = (page, 0, None, None, None, None);
+        self.turn_to(page, cx);
+        if let Some(s) = &self.settings {
             s.scroll.set_offset(Default::default());
         }
-        self.load_page(page, cx);
         self.settings_search.update(cx, |state, cx| state.set_value("", window, cx));
         // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
         cx.notify();
     }
 
+    // Every way to a page: what the last one had open or running ends, and the new one asks for its lists.
+    fn turn_to(&mut self, page: Page, cx: &mut Context<Self>) {
+        let Some(s) = &mut self.settings else { return };
+        let left = s.page != page;
+        if left {
+            s.camera_test = None;
+        }
+        (s.page, s.section, s.select, s.recording, s.asking, s.result) = (page, 0, None, None, None, 0);
+        if left {
+            self.stop_mic_test();
+        }
+        self.load_page(page, cx);
+    }
+
+    // Refused while Profiles holds changes nobody saved: it comes forward and its bar shakes.
     pub(crate) fn close_settings(&mut self, cx: &mut Context<Self>) {
+        if self.unsaved_profile(cx) {
+            self.turn_to(Page::Profiles, cx);
+            self.refuse_if_unsaved(cx);
+            return;
+        }
         self.settings = None;
         // The mic test plays the mic back through a speaker stream of its own, outside any call's
         // echo cancellation: left running, it feeds the far end their own voice whenever we talk.
@@ -265,15 +343,29 @@ impl Waffle {
 
     // Saves, then pushes every setting that has a live effect: sounds, hotkeys, the voice engine, the look.
     pub(crate) fn update_prefs(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Prefs)) {
+        let (keys, voice) = (self.bound_keys(), self.prefs.voice_settings());
+        let before = self.prefs.clone();
         change(&mut self.prefs);
+        self.send_synced_prefs(&before, cx);
         // The winter switch takes the Christmas wallpaper with it.
         crate::wallpaper::follow_season(&mut self.prefs, chrono::Local::now().date_naive());
         self.prefs.save();
         let restyled = palette::set_look(&self.prefs);
-        self.apply_prefs();
+        self.apply_look_and_sound();
+        if self.bound_keys() != keys {
+            self.bind_keys();
+        }
+        if self.prefs.voice_settings() != voice {
+            self.retune_mic_test(cx);
+        }
         self.sync_game_overlay(cx);
+        self.sync_capture_hiding(cx);
         if restyled {
             palette::apply(cx);
+        }
+        if self.prefs.theme != before.theme {
+            let main = self.main_window;
+            cx.defer(move |cx| _ = main.update(cx, |_, window, cx| palette::sync(window, cx)));
         }
         cx.set_reduce_motion(self.prefs.reduces_motion());
         // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
@@ -281,17 +373,37 @@ impl Waffle {
     }
 
     pub(crate) fn apply_prefs(&mut self) {
+        self.apply_look_and_sound();
+        self.bind_keys();
+    }
+
+    fn bound_keys(&self) -> Vec<Keybind> {
+        self.prefs.keybinds.iter().filter(|k| k.action.works_in(self.prefs.push_to_talk)).cloned().collect()
+    }
+
+    fn bind_keys(&mut self) {
+        let active = self.bound_keys();
+        if let Some(hotkeys) = &mut self.hotkeys {
+            self.keybind_errors = hotkeys.bind(&active);
+        }
+        self.sync_shadowed_shortcuts();
+    }
+
+    fn apply_look_and_sound(&mut self) {
+        crate::streamer_mode::set(&self.prefs.streamer_mode);
+        sounds::set_muted(self.prefs.all_sounds_off || crate::streamer_mode::hides(crate::streamer_mode::Hide::Sounds));
         sounds::silence(&self.prefs.silenced_cues);
+        sounds::set_volume(self.prefs.extras.cue_volume);
+        sounds::set_output(self.prefs.output_device.clone());
         sounds::set_winter(self.prefs.winter_sounds);
-        crate::chat::set_clock_24(self.prefs.clock_24h);
+        crate::crash::debug_log::set(self.prefs.extras.debug_log);
+        crate::voice::recent::set(advanced::recordings_dir().filter(|_| self.prefs.extras.record_voice));
+        crate::voice::set_raw_input(self.prefs.extras.raw_input);
+        self.sync_clock();
         palette::set_look(&self.prefs);
         crate::winter::set_on(self.prefs.winter_look);
         crate::ui::set_density(self.prefs.ui_density);
         crate::ui::set_switch_icons(self.prefs.switch_icons);
-        if let Some(hotkeys) = &mut self.hotkeys {
-            let active: Vec<Keybind> = self.prefs.keybinds.iter().filter(|k| self.prefs.push_to_talk || k.action != Action::PushToTalk).cloned().collect();
-            self.keybind_errors = hotkeys.bind(&active);
-        }
         if let Some(call) = &self.call {
             self.prefs.apply_to(&call.session);
         }
@@ -302,6 +414,16 @@ impl Waffle {
         let (hotkeys, mut events) = hotkeys::Hotkeys::start();
         self.hotkeys = Some(hotkeys);
         self.apply_prefs();
+        self.sync_capture_hiding(cx);
+        if prefs_store::take_set_aside() {
+            self.show_failure("Some settings couldn't be read and are back to their defaults. The old file is kept in Waffle's data folder.", cx);
+        }
+        cx.on_app_quit(|_, _| {
+            prefs_store::flush();
+            async {}
+        })
+        // lint-allow(detached-task): an app-quit subscription that lives as long as the process
+        .detach();
         cx.spawn(async move |this, cx| {
             while let Some(held) = futures::StreamExt::next(&mut events).await {
                 if this.update(cx, |this, cx| this.on_keys_held(held, cx)).is_err() {
@@ -321,8 +443,10 @@ impl Waffle {
         if page == Page::Profiles {
             self.ensure_profile_editor(window, cx);
         }
+        self.ensure_find_field(page, window, cx);
         let scroll = self.settings.as_ref()?.scroll.clone();
         let mut sections: Vec<Section> = match page {
+            Page::Account | Page::Devices | Page::Connections if crate::streamer_mode::hides(crate::streamer_mode::Hide::Personal) => vec![Section::new(crate::streamer_mode::hidden_page(cx))],
             Page::Account => self.account_page(cx),
             Page::Profiles => self.profiles_page(window, cx),
             Page::Notifications => self.notifications_page(window, cx),
@@ -336,8 +460,10 @@ impl Waffle {
             Page::ActivityPrivacy => [self.activity_sharing_page(window, cx), self.games_page(window, cx)].into_iter().flatten().collect(),
             Page::GameOverlay => self.overlay_games_page(cx),
             Page::Devices => self.devices_page(cx),
-            Page::AuthorizedApps => self.authorized_apps_page(cx),
-            Page::ContentSocial | Page::Chat | Page::Experiments => Vec::new(),
+            Page::Connections => self.connections_page(cx),
+            Page::ContentSocial => self.social_page(cx),
+            Page::AuthorizedApps => self.authorized_apps_page(window, cx),
+            Page::Chat | Page::Experiments => Vec::new(),
         };
         sections.extend(self.registry_sections(page, window, cx));
         // Groups follow the registry's order; an unkeyed section stays with the one before it.
@@ -427,16 +553,7 @@ impl Waffle {
             .child(self.log_out_item(cx))
             .children(asking.then(|| self.log_out_ask(cx)))
             .child(div().flex_1())
-            .child(
-                div()
-                    .pt_4()
-                    .px_2p5()
-                    .pb_1()
-                    .text_size(ui::TEXT_XS)
-                    .line_height(ui::LINE_DETAIL)
-                    .text_color(palette::muted(cx))
-                    .child(format!("Waffle {} ({})", env!("CARGO_PKG_VERSION"), os_name())),
-            )
+            .child(self.version_line(cx))
     }
 
     fn log_out_item(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -481,118 +598,6 @@ impl Waffle {
         }
         // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
         cx.notify();
-    }
-
-    fn account_page(&self, cx: &mut Context<Self>) -> Vec<Section> {
-        let Some(me) = self.me.clone() else { return Vec::new() };
-        let fill = palette::surface(Level::Group, cx);
-        let banner_fill = div().size_full().bg(gpui_kit::linear_gradient(135., gpui_kit::linear_color_stop(palette::data_color(BANNER.0), 0.), gpui_kit::linear_color_stop(palette::data_color(BANNER.1), 1.)));
-        let banner_art = match &self.my_account.banner {
-            // Absolute, so the picture's own size can't stretch the banner past its height.
-            Some(url) => ui::edge(crate::chat::animated_image(url.clone()).absolute().top_0().left_0().size_full().object_fit(gpui_kit::ObjectFit::Cover), ui::top(ui::RADIUS_XL)).into_any_element(),
-            None => ui::edge(banner_fill, ui::top(ui::RADIUS_XL)).into_any_element(),
-        };
-        // Over a banner Waffle doesn't choose, so its own scrim, not a theme fill.
-        let banner_button = ui::Button::new("change-banner").scope(ui::ButtonScope::Media).child("Change banner").on_click(cx.listener(|this, _, _, cx| this.pick_profile_image(profile::ProfileImage::Banner, cx)));
-        let banner = div().relative().overflow_hidden().h(px(BANNER_HEIGHT)).child(banner_art).child(div().absolute().top_3().right_3().child(banner_button));
-        // Your presence only once the live connection has confirmed it (see `my_mark`).
-        let avatar = ui::badged(ui::Avatar::new(me.avatar.clone(), PROFILE_AVATAR).border(px(ui::avatar_ring(PROFILE_AVATAR))).border_color(fill), PROFILE_AVATAR, ui::Shape::Round, fill).status(self.my_mark());
-        let identity = ui::row()
-            // lint-allow(raw-margin): the avatar rides up over the banner, which only a negative margin does
-            .mt(px(-AVATAR_LIFT))
-            .px_2p5()
-            .items_end()
-            .gap_4()
-            .child(avatar)
-            .child(ui::line(me.name.clone()).flex_1().pb_3().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)))
-            .child(div().flex_none().pb_2p5().child(ui::Button::new("change-avatar").variant(ui::ButtonVariant::Secondary).child("Change avatar").on_click(cx.listener(|this, _, _, cx| this.pick_profile_image(profile::ProfileImage::Avatar, cx)))));
-        let copied = self.settings.as_ref().is_some_and(|s| s.copied);
-        let id = me.id.clone();
-        let copy = ui::Button::new("copy-user-id").variant(ui::ButtonVariant::Secondary)
-            .min_w_24()
-            .when(copied, |b| b.text_color(palette::positive_ink(cx)))
-            .child(Icon::new(if copied { Glyph::Checkmark } else { Glyph::Copy }).size(ui::ICON_MD))
-            .child(if copied { "Copied" } else { "Copy ID" })
-            .on_click(cx.listener(move |this, _, _, cx| this.copy_user_id(&id, cx)));
-        let mut lines = Hairlines::default();
-        let fields = ui::col()
-            .pt_3()
-            .px_1()
-            .pb_1()
-            .child(self.profile_row("acct-name", profile::ProfileField::DisplayName, "Display name", me.name.clone().into(), lines.next(), cx))
-            .child(self.profile_row("acct-username", profile::ProfileField::Username, "Username", self.my_account.username.clone().into(), lines.next(), cx))
-            .child(ui::Item::setting("acct-id", lines.next(), cx).child(field_text("User ID", me.id.clone(), cx)).child(copy));
-        let card = ui::col().squircle(ui::RADIUS_XL).bg(fill).child(banner).child(identity).child(fields);
-        vec![Section::keyed("Account info", ui::settings_group("Account info", cx).child(card))]
-    }
-
-    // A field with Edit at the end, which turns the value into its input in place.
-    fn profile_row(&self, id: &'static str, field: profile::ProfileField, label: &'static str, value: SharedString, line: bool, cx: &mut Context<Self>) -> impl IntoElement {
-        let editing = self.settings.as_ref().and_then(|v| v.editing.as_ref()).is_some_and(|e| e.field == field);
-        ui::Item::setting(id, line, cx).child(self.profile_value(field, label, value, cx)).when(!editing, |row| {
-            row.child(ui::Button::new(SharedString::from(format!("{id}-edit"))).variant(ui::ButtonVariant::Secondary).child("Edit").on_click(cx.listener(move |this, _, window, cx| this.start_profile_edit(field, window, cx))))
-        })
-    }
-
-    fn copy_user_id(&mut self, id: &str, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(id.to_owned()));
-        if let Some(view) = &mut self.settings {
-            view.copied = true;
-        }
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(COPIED_FOR).await;
-            this.update(cx, |this, cx| {
-                if let Some(view) = &mut this.settings {
-                    view.copied = false;
-                }
-                // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-                cx.notify();
-            })
-            .ok();
-        })
-        // lint-allow(detached-task): a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
-        .detach();
-        // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
-        cx.notify();
-    }
-
-    fn notifications_page(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Section> {
-        let mut lines = Hairlines::default();
-        let rows: Vec<AnyElement> = NOTIFY_CUES.iter().map(|&(id, label, cue)| self.cue_row(id, label, cue, lines.next(), window, cx)).collect();
-        vec![Section::keyed(
-            "Sounds",
-            ui::settings_group("Sounds", cx)
-                .child(ui::Card::new(cx).children(rows))
-                .child(ui::settings_caption("Sounds Waffle plays for new direct messages and for mentions. Voice sounds are under Voice and video.", cx)),
-        )]
-    }
-
-    fn appearance_page(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Section> {
-        let text = ui::Card::new(cx)
-            .child(self.font_row(Select::UiFont, "Interface font", Some("Menus, messages and everything else"), &self.prefs.ui_font, UI_FONT, false, cx))
-            .child(self.font_row(Select::MonoFont, "Code font", Some("Code blocks and inline code"), &self.prefs.mono_font, MONO_FONT, true, cx));
-        let backdrop = self.backdrop_section(cx);
-        let mut sections = vec![
-            Section::keyed("Theme", ui::settings_group("Theme", cx).child(self.theme_picks(window, cx)).child(self.accessibility_link(cx))),
-            Section::keyed("Colour", ui::settings_group("Colour", cx).child(self.coat_picks(cx)).child(ui::settings_caption("Each one is drawn twice, for light and for dark. The app icon changes with it unless you've picked another below.", cx))),
-            Section::keyed("Text", ui::settings_group("Text", cx).child(text).child(ui::settings_caption("Any font installed on this computer. Figtree and Roboto Mono come with Waffle.", cx))),
-            Section::keyed("App icon", ui::settings_group("App icon", cx).child(self.app_icon_grid(cx)).child(ui::settings_caption(app_icon::APP_ICON_NOTE, cx))),
-        ];
-        sections.splice(2..2, backdrop);
-        sections.extend([self.wallpaper_section(cx), self.christmas_section(window, cx)]);
-        sections
-    }
-
-    // A font setting: its name and detail, the chosen face's name set in that face, and the list of every
-    // installed font with Waffle's bundled default first.
-    #[allow(clippy::too_many_arguments)]
-    fn font_row(&self, select: Select, title: &'static str, detail: Option<&'static str>, chosen: &str, default: &'static str, line: bool, cx: &mut Context<Self>) -> AnyElement {
-        let options: Vec<(String, String)> = std::iter::once((default.to_owned(), format!("{default} (default)")))
-            .chain(installed_fonts(cx).iter().filter(|f| f.as_str() != default).map(|f| (f.clone(), f.clone())))
-            .collect();
-        let value: SharedString = if chosen == default { format!("{default} (default)").into() } else { chosen.to_owned().into() };
-        let field = div().w(px(FONT_SELECT_WIDTH)).flex_none().font_family(chosen.to_owned()).child(self.select_field(select, None, &options, chosen, value, 36., cx));
-        ui::Item::setting(SharedString::from(format!("row-{select:?}")), line, cx).child(ui::settings_text(title, detail, cx)).child(field).into_any_element()
     }
 
 }
@@ -641,15 +646,24 @@ const MAC_INPUT_PRIVACY: &str = "x-apple.systempreferences:com.apple.preference.
 // The account banner's gradient: oklch(0.6 0.14 300) to oklch(0.45 0.15 340).
 const BANNER: (u32, u32) = (0x8E6AC7, 0x88296F);
 
-const NOTIFY_CUES: [(&str, &str, Cue); 2] = [("cue-message", "Message", Cue::Message), ("cue-mention", "Mention", Cue::Mention)];
+// In Discord's order.
+const NOTIFY_CUES: [(&str, &str, Cue); 4] = [
+    ("cue-message", "Message", Cue::Message),
+    ("cue-message-here", "New Message in the channel I'm currently reading", Cue::MessageHere),
+    ("cue-mention", "Mention", Cue::Mention),
+    ("cue-incoming-ring", "Incoming ring", Cue::CallRinging),
+];
 const VOICE_CUES: [(&str, &str, Cue); 4] = [("cue-deafen", "Deafen", Cue::Deafen), ("cue-undeafen", "Undeafen", Cue::Undeafen), ("cue-mute", "Mute", Cue::Mute), ("cue-unmute", "Unmute", Cue::Unmute)];
-const MORE_CUES: [(&str, &str, Cue); 17] = [
+const MORE_CUES: [(&str, &str, Cue); 19] = [
+    ("cue-camera-on", "Camera on", Cue::CameraOn),
+    ("cue-camera-off", "Camera off", Cue::CameraOff),
     ("cue-disconnect", "Voice disconnected", Cue::Disconnect),
     ("cue-ptt-start", "PTT activate", Cue::PttStart),
     ("cue-ptt-stop", "PTT deactivate", Cue::PttStop),
     ("cue-user-join", "User join", Cue::UserJoin),
     ("cue-user-leave", "User leave", Cue::UserLeave),
     ("cue-user-moved", "User moved", Cue::UserMoved),
+    ("cue-outgoing-ring", "Outgoing ring", Cue::CallCalling),
     ("cue-stream-started", "Stream started", Cue::StreamStarted),
     ("cue-stream-stopped", "Stream stopped", Cue::StreamEnded),
     ("cue-viewer-join", "Viewer join", Cue::StreamUserJoined),
@@ -658,9 +672,7 @@ const MORE_CUES: [(&str, &str, Cue); 17] = [
     ("cue-activity-end", "Activity ended", Cue::ActivityEnd),
     ("cue-activity-join", "Activity player join", Cue::ActivityUserJoin),
     ("cue-activity-leave", "Activity player leave", Cue::ActivityUserLeft),
-    ("cue-outgoing-ring", "Outgoing ring", Cue::CallCalling),
-    // GAP: nothing plays this yet; incoming DM calls (CALL_CREATE) aren't handled.
-    ("cue-incoming-ring", "Incoming ring", Cue::CallRinging),
+    ("cue-stage-invite", "Invited to Speak", Cue::StageInvite),
     ("cue-drag-tick", "Drag and drop", Cue::DragTick),
 ];
 
@@ -674,7 +686,9 @@ fn os_name() -> &'static str {
 }
 
 fn nav_item(page: Page, selected: bool, cx: &mut Context<Waffle>) -> impl IntoElement {
-    ui::settings_nav_item(SharedString::from(format!("nav-{page:?}")), page.glyph(), page.label(), selected, cx).on_click(cx.listener(move |this, _, window, cx| this.open_page(page, window, cx)))
+    ui::settings_nav_item(SharedString::from(format!("nav-{page:?}")), page.glyph(), page.label(), selected, cx)
+        .on_click(cx.listener(move |this, _, window, cx| this.open_page(page, window, cx)))
+        .on_mouse_down(gpui_kit::MouseButton::Right, cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| this.open_nav_menu(page, e.position, cx)))
 }
 
 // The open page's sections, listed under it in the nav.
@@ -700,6 +714,7 @@ fn sub_items(page: Page, current: usize, anchors: &[usize], cx: &mut Context<Waf
                     s.section = i;
                     s.scroll.scroll_to_top_of_item(item);
                 }
+                // lint-allow(waffle-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
                 cx.notify();
             }))
     }))
@@ -718,7 +733,7 @@ fn card_pad(cx: &App) -> Div {
 // A settings row wraps so its control can drop under its text; stacked, that wrapping would let its longest line set
 // its width.
 fn stack_row(id: &'static str, line: bool, cx: &App) -> Stateful<Div> {
-    ui::Item::setting(id, line, cx).flex_nowrap().flex_col().items_stretch().gap_3()
+    ui::Item::setting(id, line, cx).flex_nowrap().flex_col().items_stretch().flex_nowrap().gap_3()
 }
 
 // A label over its value, as Account info lists them.
@@ -776,7 +791,7 @@ fn error_line(text: impl Into<SharedString>, cx: &App) -> Div {
 
 // Keycaps for a recorded binding, with the platform's own key names.
 pub(crate) fn key_caps(keys: &str) -> Div {
-    ui::row().gap_1().children(keys.split('+').map(|key| ui::Kbd::new(key_name(key))))
+    ui::row().gap(px(ui::KBD_GAP)).children(keys.split('+').map(|key| ui::Kbd::new(key_name(key))))
 }
 
 // ⌘ ⇧ ⌥ ⌃ on macOS, printed names elsewhere; arrows as arrows, letters upper-case.
@@ -936,5 +951,18 @@ mod tests {
         let mut reread = serde_json::from_str::<Prefs>(&serde_json::to_string(&old).unwrap()).unwrap();
         reread.add_new_keybinds();
         assert_eq!(shares(&reread), 0, "a deleted default stays deleted");
+        reread.keybinds_version = 2;
+        reread.add_new_keybinds();
+        assert_eq!(shares(&reread), 0, "a later generation doesn't bring it back");
+    }
+
+    #[test]
+    fn sharing_gives_its_old_keys_back() {
+        let mine = Keybind::new(Action::ToggleScreenShare, Some("alt+s".into()));
+        let old = Keybind::new(Action::ToggleScreenShare, Some(hotkeys::SHARE_KEYS.into()));
+        let mut prefs = Prefs { keybinds: vec![old, mine.clone()], keybinds_version: 2, ..Default::default() };
+        prefs.add_new_keybinds();
+        assert_eq!(prefs.keybinds, [share_keybind(), mine]);
+        assert_eq!(share_keybind().keys, None);
     }
 }

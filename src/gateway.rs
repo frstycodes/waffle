@@ -1,11 +1,18 @@
 //! Signing in and handling gateway events.
 
 use crate::*;
+pub(crate) use member_list::Lists as MemberLists;
 use servers::seed_read_states;
 
+mod leaving;
+mod list_ops;
+mod member_list;
+mod people;
 mod reconcile;
+mod rejected;
 mod redraw;
 mod servers;
+mod threads;
 
 impl Waffle {
     pub(crate) fn connect(&mut self, token: String, cx: &mut Context<Self>) {
@@ -13,8 +20,10 @@ impl Waffle {
         let (client, mut events) = discord::connect(token.clone());
         self.token = Some(token);
         self.client = Some(client);
+        self.notices.signed_out = None;
         self.watch_games(cx);
         self.watch_spotify(cx);
+        self.watch_challenges(cx);
         self.status = Status::Connecting;
         self._session = Some(cx.spawn(async move |this, cx| {
             while let Some(event) = events.next().await {
@@ -26,43 +35,12 @@ impl Waffle {
         // lint-allow(global-notify): connecting changes the status every column and the splash draw
         cx.notify();
     }
-    // The gateway closed with 4004. Only a token the REST API also refuses is forgotten (that sends you to
-    // sign in); anything else, a network error included, reconnects with the same token.
-    pub(crate) fn verify_rejected_token(&mut self, cx: &mut Context<Self>) {
-        let (Some(client), Some(token)) = (self.client.clone(), self.token.clone()) else { return self.sign_in(cx) };
-        // A second 4004 before any READY: the token reads fine over REST but the gateway still refuses it.
-        if std::mem::replace(&mut self.auth_retried, true) {
-            return self.token_refused(cx);
-        }
-        self.status = Status::Reconnecting;
-        cx.spawn(async move |this, cx| {
-            let refused = client.call(crate::discord::Method::GET, "/users/@me".into(), None).await.err().is_some_and(|e| crate::discord::is_unauthorized(&e));
-            this.update(cx, |this, cx| match refused {
-                true => {
-                    eprintln!("gateway: token refused (4004 and REST 401), signing out");
-                    this.token_refused(cx);
-                }
-                false => {
-                    eprintln!("gateway: 4004 but the token still works, reconnecting");
-                    this.connect(token, cx);
-                }
-            })
-            .ok();
-        })
-        // lint-allow(detached-task): one REST check of the token, then it ends
-        .detach();
-    }
-    // The first launch keeps the account and asks to sign it in again; anywhere else it's forgotten.
-    fn token_refused(&mut self, cx: &mut Context<Self>) {
-        if !self.first_launch_refused(cx) {
-            self.forget_rejected_account();
-            self.sign_in(cx);
-        }
-    }
-    pub(crate) fn sign_in(&mut self, cx: &mut Context<Self>) {
-        self.first_launch_came_back(cx);
+    // Lets go of the account that was connected, before the sign-in window takes over.
+    pub(crate) fn clear_session(&mut self, cx: &mut Context<Self>) {
         // Signing in happens in the main window, so the splash steps aside.
         self.finish_splash(cx);
+        self.connection_restored(cx);
+        self.notices = notice_bar::Notices { signed_out: self.notices.signed_out.take(), ..Default::default() };
         self.client = None;
         self.token = None;
         self.me = None;
@@ -72,6 +50,11 @@ impl Waffle {
         self.dm_requests.clear();
         self.feeds.clear();
         self.settings = None;
+        self.close_account_views();
+    }
+    pub(crate) fn sign_in(&mut self, cx: &mut Context<Self>) {
+        self.first_launch_came_back(cx);
+        self.clear_session(cx);
         self.status = Status::SignedOut(Login::Preparing);
         let mut events = auth::sign_in();
         // Replacing the task drops the gateway's receiver, which stops the old session.
@@ -116,6 +99,7 @@ impl Waffle {
                 _ = self.captcha_opener(cx).unbounded_send(page);
                 Login::Checking
             }
+            auth::AuthEvent::Blocked(why) => return self.show_blocked(why, None, cx),
             auth::AuthEvent::Failed(error) => {
                 // A failed sign-in may be ours to fix, and a build that can't sign in can't be updated from inside:
                 // look for a newer Waffle now and fetch it straight away, whatever the automatic-download setting.
@@ -137,6 +121,7 @@ impl Waffle {
         // A presence redraws, through its own store, only what shows presences: the rest of the app is unchanged.
         if let Event::Presence { user_id, presence } = event {
             self.notify_friend_online(&user_id, presence.status, cx);
+            self.overlay_presence(&user_id, &presence, cx);
             return self.presences.update(cx, |p, cx| p.set(user_id, presence, cx));
         }
         if let Event::MyPresence(presence) = event {
@@ -164,8 +149,10 @@ impl Waffle {
     fn apply_event(&mut self, event: Event, cx: &mut Context<Self>) {
         match event {
             Event::SettingsProto { proto, partial } => self.apply_settings_proto(&proto, partial, cx),
+            Event::Favorites { proto, partial } => self.favorites_changed(&proto, partial, cx),
             Event::UserSettings(changed) => {
                 self.account_settings.apply(&changed);
+                self.status_updated(&changed, cx);
                 self.set_developer_mode(self.account_settings.developer_mode);
                 // lint-allow(global-notify): account settings (developer mode and the rest) change menus and rows in every column
                 cx.notify();
@@ -173,8 +160,11 @@ impl Waffle {
             Event::Ready(ready) => {
                 let ready = *ready;
                 self.connection_restored(cx);
+                self.notices.outages = ready.outages.into_iter().map(|id| (id, None)).collect();
+                self.notices.required = ready.required_action;
                 self.channel_info_requested.clear();
                 self.command_picker.mark_indexes_stale();
+                self.fail_lost_interactions();
                 self.auth_retried = false;
                 // Demo scenes set their own place; the last channel a real session saved would override it.
                 if self.me.is_none() && std::env::var_os("WAFFLE_DEMO").is_none() {
@@ -187,13 +177,17 @@ impl Waffle {
                 self.fetch_saved_ids(cx);
                 self.fetch_reminders(cx);
                 self.age_gate = crate::age_gate::AgeGate::load(&ready.me.id);
-                self.load_reaction_frecency(cx);
+                self.places = crate::switcher::Places::load(&ready.me.id);
+                self.load_emoji_frecency(cx);
                 self.me = Some(ready.me);
                 self.p2p_restore(cx);
                 self.custom_status = ready.custom_status;
                 self.expire_custom_status_later(cx);
                 // The identify named no status and no activities.
                 self.publish_presence();
+                self.watch_idle(cx);
+                self.check_maintenance(cx);
+                self.fetch_bad_domains(cx);
                 for channel in ready.guilds.iter().flat_map(|g| &g.channels).chain(&ready.dms) {
                     if let Some(id) = channel.last_message_id.as_deref().and_then(|id| id.parse().ok()) {
                         self.last_message.insert(channel.id.clone(), id);
@@ -216,27 +210,38 @@ impl Waffle {
                     }
                 }
                 self.guilds = ready.guilds;
+                self.join.previewing = None;
                 self.folders = ready.folders;
+                self.join.requests.mine = ready.join_requests;
+                self.fetch_suggestions(cx);
                 (self.dm_requests, self.dms) = ready.dms.into_iter().partition(Channel::is_request);
-                self.dms.sort_by_key(|c| std::cmp::Reverse(self.last_message.get(&c.id).copied().unwrap_or(0)));
+                self.dms.sort_by_key(|c| std::cmp::Reverse(self.last_message.get(&c.id).copied().filter(|id| *id > 0).or_else(|| c.id.parse().ok()).unwrap_or(0)));
                 self.read_states = ready.read_states.into_iter().collect();
+                self.quiet_mentions.seed(ready.notification_flags, ready.quiet_mentions);
+                self.pin_reads.seed(ready.pins);
+                self.event_reads = ready.event_reads.into_iter().collect();
+                self.join.question_reads = ready.question_reads.into_iter().collect();
+                self.seed_game_friends(ready.game_friends, cx);
                 self.relationships = ready.relationships;
+                self.name_dms(&[]);
                 self.set_developer_mode(ready.developer_mode);
                 self.account_settings = ready.account_settings;
                 self.my_account = ready.my_account;
+                self.apply_two_factor();
                 self.guild_settings = ready.guild_settings.into_iter().collect();
+                self.folds_from_settings(None);
                 for guild in &self.guilds {
                     seed_read_states(&mut self.read_states, guild);
                 }
                 self.ignored = ready.ignored.into_iter().collect();
                 self.presences.update(cx, |p, cx| p.reset(ready.presences, cx));
                 self.status = Status::Online;
-                self.load_activity_feed(cx);
                 self.splash_ready(cx);
                 self.first_launch_ready(cx);
                 self.rejoin_after_restart(cx);
-                self.load_favorites(cx);
+                self.load_channel_favorites(cx);
                 self.reconcile_ready(cx);
+                self.load_activity_feed(cx);
                 self.catch_up_after_ready(cx);
             }
             Event::Batch(events) => {
@@ -245,13 +250,13 @@ impl Waffle {
                 }
             }
             Event::ChannelUpsert { guild_id, channel } => self.channel_upsert(&guild_id, channel, cx),
-            Event::ScheduledEvent(event) => {
-                let Some(guild) = self.guilds.iter_mut().find(|g| g.id == event.guild_id) else { return };
-                match guild.events.iter_mut().find(|e| e.id == event.id) {
-                    // Updates carry neither the counts nor our own Interested: keep what we know.
-                    Some(existing) => *existing = discord::ScheduledEvent { interested: existing.interested, me_interested: existing.me_interested, creator: event.creator.clone().or(existing.creator.take()), ..event },
-                    None => guild.events.push(event),
-                }
+            Event::ScheduledEvent(event) => self.on_scheduled_event(event),
+            Event::ScheduledEventStarting { event, host_id } => self.on_event_starting(&event, host_id.as_deref(), cx),
+            Event::PinsUpdate { channel_id, newest } => self.on_pins_update(channel_id, newest, cx),
+            Event::NotificationFlags(flags) => self.quiet_mentions.counts_all = flags & crate::quiet_mentions::MENTION_ON_ALL != 0,
+            Event::PinsAck { channel_id, seen } => self.on_pins_ack(channel_id, seen, cx),
+            Event::GuildEventsAck { guild_id, event_id } => {
+                self.event_reads.insert(guild_id, ReadState { last_read: event_id, mentions: 0 });
             }
             Event::ScheduledEventDelete { guild_id, id } => {
                 if let Some(guild) = self.guilds.iter_mut().find(|g| g.id == guild_id) {
@@ -265,27 +270,17 @@ impl Waffle {
                     event.exceptions.extend(exception);
                 }
             }
-            Event::ScheduledEventUser { guild_id, event_id, user_id, added } => {
-                let mine = self.me.as_ref().is_some_and(|me| me.id == user_id);
-                // Our own Interested echoes back after the optimistic toggle already counted it.
-                let echo = |e: &discord::ScheduledEvent| mine && e.me_interested == added;
-                if let Some(event) = self.guilds.iter_mut().filter(|g| g.id == guild_id).flat_map(|g| g.events.iter_mut()).find(|e| e.id == event_id && !echo(e)) {
-                    event.interested = if added { event.interested + 1 } else { event.interested.saturating_sub(1) };
-                    if mine {
-                        event.me_interested = added;
-                    }
-                }
-            }
+            Event::ScheduledEventUser(answer) => self.on_event_answer(&answer),
             Event::ForumUnreads { forum_id, counts } => self.on_forum_unreads(&forum_id, counts),
-            Event::ForumPostCreated { forum_id, post_id, owner_id } => self.on_forum_post_created(&forum_id, post_id, &owner_id),
+            Event::ForumPostCreated { forum_id, post_id, owner_id } => self.on_forum_post_created(&forum_id, post_id, &owner_id, cx),
             Event::ChannelDelete { guild_id, id } => {
+                self.forget_post(&id);
                 if let Some(guild) = self.guilds.iter_mut().find(|g| g.id == guild_id) {
                     guild.channels.retain(|c| c.id != id);
                     guild.threads.retain(|c| c.id != id);
                 }
-                if self.channel.as_ref().is_some_and(|c| c.id == id) {
-                    self.channel = None;
-                }
+                self.leave_lost(&guild_id, Some(&id), cx);
+                self.close_views_of_channel(&id, cx);
             }
             Event::MemberUpdate { guild_id, user, roles, timed_out_until, membership } => {
                 self.profile_changed(&user.id);
@@ -294,27 +289,27 @@ impl Waffle {
                 {
                     guild.my_roles = roles.clone();
                     guild.timed_out_until = timed_out_until;
+                    let joined_at = guild.me.joined_at.take();
                     guild.me = membership;
+                    guild.me.joined_at = guild.me.joined_at.take().or(joined_at);
+                    self.leave_lost(&guild_id, None, cx);
                 }
                 crate::members::Members::write(&self.members, cx, |m| {
                     m.roles.entry(guild_id.clone()).or_default().insert(user.id.clone(), roles);
+                    m.set_timeout(&guild_id, &user.id, timed_out_until);
                     m.by_guild.entry(guild_id.clone()).or_default().insert(user.id.clone(), user);
                 });
                 self.apply_members(&guild_id, cx);
             }
             Event::RelationshipChange { user_id, relationship } => {
-                // An update may arrive without the user object; keep the one we have.
-                let known = self.relationships.iter().find(|r| r.user.id == user_id).map(|r| r.user.clone());
-                self.relationships.retain(|r| r.user.id != user_id);
-                if let Some(mut relationship) = relationship {
-                    if relationship.user.name.is_empty()
-                        && let Some(user) = known
-                    {
-                        relationship.user = user;
-                    }
-                    self.relationships.push(relationship);
-                }
+                self.notify_relationship(&user_id, relationship.as_ref());
+                self.relationship_changed(&user_id, relationship);
             }
+            Event::Push(push) => self.notify_push(&push),
+            Event::AccountListChanged(list) => self.account_list_changed(list, cx),
+            Event::RelationshipPatch(patch) => self.relationship_patched(&patch),
+            Event::NoteUpdate { user_id, note } => self.note_changed(&user_id, note),
+            Event::MentionDelete { message_id } => self.mention_gone(&message_id),
             Event::DmUpsert(dm) => self.upsert_dm(dm, cx),
             Event::DmDelete(id) => {
                 self.dms.retain(|d| d.id != id);
@@ -327,13 +322,7 @@ impl Waffle {
                 if !added && self.me.as_ref().is_some_and(|me| me.id == user.id) {
                     return self.apply_event(Event::DmDelete(channel_id), cx);
                 }
-                let open = self.channel.as_mut().filter(|c| c.id == channel_id);
-                for dm in self.dms.iter_mut().filter(|d| d.id == channel_id).chain(open) {
-                    dm.recipients.retain(|r| r.id != user.id);
-                    if added {
-                        dm.recipients.push(user.clone());
-                    }
-                }
+                self.recipient_changed(&channel_id, &user, added);
             }
             Event::ThreadJoined { id, joined } => {
                 for thread in self.guilds.iter_mut().flat_map(|g| g.threads.iter_mut()).filter(|t| t.id == id) {
@@ -343,29 +332,60 @@ impl Waffle {
                 }
             }
             Event::GuildSettings((key, settings)) => {
-                self.guild_settings.insert(key, settings);
+                self.guild_settings.insert(key.clone(), settings);
+                self.folds_from_settings(Some(&key));
             }
             Event::GuildCreate(guild) => self.guild_created(guild, cx),
             Event::GuildDelete(id) => self.guild_removed(&id, cx),
-            Event::GuildChange { guild_id, change } => self.guild_changed(&guild_id, change),
-            Event::MeUpdate(user) => self.me = Some(user),
-            Event::ThreadMember { id, muted, flags } => self.thread_member(&id, muted, flags),
+            Event::GuildChange { guild_id, change } => self.guild_changed(&guild_id, change, cx),
+            Event::GuildOutage(id) => self.guild_outage(id, cx),
+            Event::MeUpdate(user) => self.me_updated(&user),
+            Event::MemberJoined { guild_id, user, roles } => self.member_joined(&guild_id, user, roles, cx),
+            Event::MemberLeft { guild_id, user_id } => self.member_left(&guild_id, &user_id, cx),
+            Event::Ban { guild_id, user, added } => self.ban_changed(&guild_id, user, added, cx),
+            Event::GuildAdmin { guild_id, kind, data } => self.server_admin_event(&guild_id, &kind, &data, cx),
+            Event::CommandsChanged => self.command_picker.mark_indexes_stale(),
+            Event::ActivityStart { user_id, game } => self.notify_activity_start(&user_id, &game, cx),
+            Event::GameFriend { friend, user_id, app_id } => self.game_friend_changed(friend, &user_id, &app_id, cx),
+            Event::SavedMessage { data, gone } => self.saved_elsewhere(&data, gone, cx),
+            Event::GuildQuestionsAck { guild_id, question_id } => _ = self.join.question_reads.insert(guild_id, question_id),
+            Event::FriendSuggestion { added, removed } => self.on_friend_suggestion(added.as_ref(), removed.as_deref(), cx),
+            Event::JoinRequest { guild_id, user_id, request } => self.on_join_request(&guild_id, user_id.as_deref(), request, cx),
+            Event::RequiredAction(action) => self.notices.required = action,
+            Event::MentionRaid { guild_id, raid } => match raid {
+                Some(raid) => _ = self.notices.raids.insert(guild_id, raid),
+                None => _ = self.notices.raids.remove(&guild_id),
+            },
+            Event::ThreadMember(ours) => self.thread_member(&ours),
+            Event::ThreadMembers(change) => self.thread_members_changed(*change, cx),
+            Event::ThreadMemberList { guild_id, thread_id, members } => self.thread_member_list(&guild_id, &thread_id, members, cx),
+            Event::ThreadSync(sync) => self.thread_sync(*sync, cx),
             Event::ReactionsCleared { channel_id, message_id, emoji } => self.reactions_cleared(&channel_id, &message_id, emoji.as_ref()),
             Event::MessageCreate(message) => {
                 self.watch_deferred(&message.id, message.flags, cx);
                 self.offer_publish_bump(&message);
+                let names_someone = message.content.contains("<@");
                 self.on_message(*message, cx);
+                if names_someone {
+                    self.look_up_mentions(cx);
+                }
             }
             Event::MessageUpdate(patch) => {
                 let (channel_id, id) = (patch["channel_id"].as_str().unwrap_or_default(), patch["id"].as_str().unwrap_or_default());
                 if let Some(m) = self.message_mut(channel_id, id) {
                     discord::apply_update(m, &patch);
                 }
+                self.change_preview(channel_id, id, |m| discord::apply_update(m, &patch));
+                self.search_hit_changed(id, |m| discord::apply_update(m, &patch), cx);
                 if let Some(flags) = self.message_mut(channel_id, id).map(|m| m.flags) {
                     self.watch_deferred(id, flags, cx);
                 }
             }
-            Event::MessageDelete { channel_id, id } => self.message_deleted(&channel_id, &id, cx),
+            Event::MessageDelete { channel_id, id } => {
+                self.preview_deleted(&channel_id, &id);
+                self.thread_line_deleted(&channel_id, &id, cx);
+                self.message_deleted(&channel_id, &id, cx)
+            }
             Event::Reaction { channel_id, message_id, user_id, emoji, added } => {
                 let mine = self.me.as_ref().is_some_and(|me| me.id == user_id);
                 // Our own echo while our requests for it are still going: what we last clicked stands.
@@ -374,6 +394,8 @@ impl Waffle {
                     if let Some(m) = self.message_mut(&channel_id, &message_id) {
                         adjust_reaction(m, &emoji, added, mine, true);
                     }
+                    self.change_preview(&channel_id, &message_id, |m| adjust_reaction(m, &emoji, added, mine, true));
+                    self.search_hit_changed(&message_id, |m| adjust_reaction(m, &emoji, added, mine, true), cx);
                 }
                 if added && !mine {
                     self.notify_reaction(&channel_id, &message_id, &user_id, &emoji, cx);
@@ -384,24 +406,19 @@ impl Waffle {
                 if let Some(poll) = self.message_mut(&channel_id, &message_id).and_then(|m| m.poll.as_mut()) {
                     poll::apply_vote(poll, answer_id, added, mine);
                 }
+                self.forget_voters(&message_id, cx);
             }
             Event::Typing { channel_id, user_id, name } => self.on_typing(channel_id, user_id, name, cx),
             Event::Presence { user_id, presence } => self.presences.update(cx, |p, cx| p.set(user_id, presence, cx)),
             // Taken at the top of on_event, before anything redraws.
             Event::MyPresence(_) => {}
-            Event::MemberList { guild_id, groups, ops } => {
+            Event::MemberList { guild_id, id, groups, ops } => {
                 // Only the presences these ops carry: the rest of the list holds older copies, which would undo
                 // any PRESENCE_UPDATE that landed since.
                 let written: Vec<discord::Member> = ops.iter().flat_map(list_op_items).filter_map(|i| if let ListItem::Member(m) = i { Some(m.clone()) } else { None }).collect();
                 let fresh: Vec<(String, discord::Presence)> = written.iter().map(|m| (m.user.id.clone(), m.presence.clone())).collect();
                 crate::members::Members::write(&self.members, cx, |store| {
-                    if !groups.is_empty() {
-                        store.groups.insert(guild_id.clone(), groups.into_iter().collect());
-                    }
-                    let list = store.lists.entry(guild_id.clone()).or_default();
-                    for op in ops {
-                        apply_list_op(list, op);
-                    }
+                    store.apply_list(&guild_id, &id, groups, ops);
                     let roles = store.roles.entry(guild_id.clone()).or_default();
                     let known = store.by_guild.entry(guild_id.clone()).or_default();
                     for m in written {
@@ -416,6 +433,8 @@ impl Waffle {
             }
             Event::MembersChunk { guild_id, members, facts } => {
                 crate::members::Members::write(&self.members, cx, |store| {
+                    facts.iter().for_each(|f| store.set_timeout(&guild_id, &f.user_id, f.timed_out_until));
+                    facts.iter().for_each(|f| store.set_newcomer(&guild_id, f));
                     let roles = store.roles.entry(guild_id.clone()).or_default();
                     let known = store.by_guild.entry(guild_id.clone()).or_default();
                     for (user, member_roles) in members {
@@ -424,6 +443,7 @@ impl Waffle {
                     }
                 });
                 self.apply_members(&guild_id, cx);
+                self.members_arrived(cx);
                 self.mod_view_members(&guild_id, facts);
             }
             Event::Ack { channel_id, message_id, manual: Some(mentions) } => {
@@ -433,6 +453,7 @@ impl Waffle {
                 self.read_states.insert(channel_id, ReadState { last_read: message_id, mentions });
             }
             Event::Ack { channel_id, message_id, manual: None } => {
+                self.quiet_mentions.forget(&channel_id);
                 let read = self.read_states.entry(channel_id).or_default();
                 read.last_read = read.last_read.max(message_id);
                 read.mentions = 0;
@@ -471,8 +492,6 @@ impl Waffle {
                     sounds::play(cue);
                 } else if !mine && !was_live && is_live {
                     sounds::play(sounds::Cue::StreamStarted);
-                } else if was_live && !is_live && self.call.as_ref().is_some_and(|c| c.watched(&state.user_id).is_some()) {
-                    sounds::play(sounds::Cue::StreamEnded);
                 }
                 let live_key = state.channel_id.as_ref().filter(|_| state.streaming).map(|c| match &state.guild_id {
                     Some(guild) => format!("guild:{guild}:{c}:{}", state.user_id),
@@ -486,19 +505,28 @@ impl Waffle {
                     self.stream_live_since.entry(key).or_insert_with(Instant::now);
                 }
                 let started = (!mine && !was_live && is_live).then(|| state.user_id.clone());
+                let (before, now) = (states.iter().find(|v| v.user_id == state.user_id).cloned(), state.clone());
                 upsert_voice_state(states, state);
+                self.on_voice_state_changed(before.as_ref(), &now, cx);
                 if let Some(streamer) = started {
+                    self.overlay_stream_started(&streamer, cx);
+                    self.watch_if_asked(&streamer, cx);
                     self.auto_watch(streamer, cx);
                 }
             }
-            Event::Call { channel_id, ringing } => self.on_dm_call(channel_id, ringing, cx),
-            Event::CallEnded { channel_id } => self.on_dm_call_ended(&channel_id),
+            Event::Call { channel_id, ringing, region } => {
+                self.stage_ui.calls_out.remove(&channel_id);
+                self.stage_ui.call_regions.insert(channel_id.clone(), region);
+                self.on_dm_call(channel_id, ringing, cx);
+            }
+            Event::CallEnded { channel_id, unavailable } => self.on_dm_call_ended(&channel_id, unavailable, cx),
             Event::VoiceServer(_) => {}
             Event::ActivityInstance(instance) => self.on_activity_instance(instance, cx),
             Event::VoiceEffect(effect) => self.on_voice_effect(effect, cx),
             Event::SoundboardSounds { guild_id, sounds, all } => self.soundboard.store_sounds(guild_id, sounds, all),
             Event::SoundboardSoundDelete { guild_id, sound_id } => self.soundboard.remove_sound(&guild_id, &sound_id),
             Event::StageInstance { guild_id, channel_id, instance } => {
+                self.on_stage_started(&guild_id, instance.as_ref(), cx);
                 if let Some(guild) = self.guilds.iter_mut().find(|g| g.id == guild_id) {
                     guild.stage_instances.retain(|s| s.channel_id != channel_id);
                     guild.stage_instances.extend(instance);
@@ -542,11 +570,16 @@ impl Waffle {
                 self.status = Status::Reconnecting;
                 self.connection_lost(cx);
             }
+            Event::Stopped(reason) => {
+                self.status = Status::Stopped;
+                self.connection_stopped(reason, cx);
+            }
             Event::Resumed => {
                 self.status = Status::Online;
                 self.connection_restored(cx);
                 self.command_picker.mark_indexes_stale();
                 self.resubscribe();
+                self.publish_presence();
             }
             Event::AuthFailed => self.verify_rejected_token(cx),
             Event::InteractionCreate { nonce, id } => self.on_interaction_create(nonce, id, cx),
@@ -562,6 +595,7 @@ impl Waffle {
     }
     fn after_events(&mut self, cx: &mut Context<Self>) {
         self.resolve_voice_users(cx);
+        self.refresh_ringing(cx);
         self.refresh_stream_previews(cx);
         self.refresh_avatar_colors(cx);
         self.update_badge();
@@ -616,6 +650,8 @@ impl Waffle {
     }
     pub(crate) fn on_message(&mut self, message: Message, cx: &mut Context<Self>) {
         self.note_message_sent(&message, cx);
+        self.on_post_message(&message);
+        self.note_thread_line(&message, cx);
         let channel_id = message.channel_id.clone();
         let mine = self.me.as_ref().is_some_and(|me| me.id == message.author.id);
         let is_open = self.channel.as_ref().is_some_and(|c| c.id == channel_id);
@@ -642,21 +678,26 @@ impl Waffle {
             typers.retain(|t| t.user_id != message.author.id);
         }
         let own_send = self.feeds.get(&channel_id).is_some_and(|f| f.messages.iter().any(|m| m.state != SendState::Sent && m.nonce.is_some() && m.nonce == message.nonce));
-        self.note_call_message(&message, own_send, cx);
         let is_dm = self.dms.iter().any(|d| d.id == channel_id);
         let hidden = self.hidden_author(&message.author.id).is_some();
+        if !hidden {
+            self.note_call_message(&message, own_send, cx);
+        }
         // Open but scrolled up, or behind another window, isn't read.
         let reading = is_open && self.window_active && !self.scrolled_up;
-        if !reading && !hidden && self.counts_as_mention(&message, cx) {
-            self.read_states.entry(channel_id.clone()).or_default().mentions += 1;
+        if !reading && !hidden {
+            self.count_message(&message, cx);
         }
         self.speak_tts(&message, is_open, mine, cx);
         let kind = self.notify_kind(&message, is_open && self.window_active, cx);
+        if is_open && self.window_active && self.prefs.message_here_sound && self.notify_kind(&message, false, cx) != notify::Notify::None {
+            sounds::play(sounds::Cue::MessageHere);
+        }
         if kind != notify::Notify::None {
             self.overlay_message(&message, cx);
-            sounds::play(if is_dm { sounds::Cue::Message } else { sounds::Cue::Mention });
+            self.message_cue(is_dm, &channel_id);
             if !self.window_active || !is_open {
-                self.notify(&message);
+                self.notify(&message, cx);
             }
         }
         if let Some(pos) = self.dms.iter().position(|d| d.id == channel_id) {
@@ -672,7 +713,7 @@ impl Waffle {
             *pending = message;
             return;
         }
-        if feed.messages.iter().any(|m| m.id == message.id) {
+        if feed.messages.iter().any(|m| m.id == message.id) || feed.held_back(&message) {
             return;
         }
         let at = feed.messages.len();

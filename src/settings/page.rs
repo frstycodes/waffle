@@ -1,12 +1,13 @@
 use crate::icons::Glyph;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Page {
     Account,
     Profiles,
     ContentSocial,
     AuthorizedApps,
     Devices,
+    Connections,
     Appearance,
     Accessibility,
     VoiceVideo,
@@ -29,6 +30,7 @@ impl Page {
             Page::ContentSocial => "Content and social",
             Page::AuthorizedApps => "Authorized Apps",
             Page::Devices => "Devices",
+            Page::Connections => "Connections",
             Page::Appearance => "Appearance",
             Page::Accessibility => "Accessibility",
             Page::VoiceVideo => "Voice and video",
@@ -51,6 +53,7 @@ impl Page {
             Page::ContentSocial => Glyph::Shield,
             Page::AuthorizedApps => Glyph::Link,
             Page::Devices => Glyph::DeviceMobile,
+            Page::Connections => Glyph::Usb,
             Page::Appearance => Glyph::Palette,
             Page::Accessibility => Glyph::Eye,
             Page::VoiceVideo => Glyph::Mic,
@@ -74,7 +77,7 @@ impl Page {
     // In-page anchors listed under the open page.
     pub(super) fn sections(self) -> &'static [&'static str] {
         match self {
-            Page::VoiceVideo => &["Voice", "Camera", "Sounds", "Advanced"],
+            Page::VoiceVideo => &["Voice", "Camera", "Streaming", "Sounds", "Advanced"],
             _ => &[],
         }
     }
@@ -83,11 +86,16 @@ impl Page {
 // Discord's headings. My account sits on its own as the identity row at the top of the nav; Developer only
 // is listed while Developer mode is on, as Discord's is.
 pub(super) const NAV: [(&str, &[Page]); 4] = [
-    ("User settings", &[Page::Profiles, Page::ContentSocial, Page::AuthorizedApps, Page::Devices]),
+    ("User settings", &[Page::Profiles, Page::ContentSocial, Page::Connections, Page::AuthorizedApps, Page::Devices]),
     ("App settings", &[Page::Appearance, Page::Accessibility, Page::VoiceVideo, Page::Chat, Page::Notifications, Page::Keybinds, Page::WaffleP2p, Page::Advanced, Page::Updates]),
     ("Activity settings", &[Page::ActivityPrivacy, Page::GameOverlay]),
     (DEVELOPER_ONLY, &[Page::Experiments]),
 ];
+
+// The pages the nav lists, for the quick switcher.
+pub(crate) fn pages() -> impl Iterator<Item = Page> {
+    std::iter::once(Page::Account).chain(NAV.iter().flat_map(|(_, pages)| pages.iter().copied())).filter(|page| page.listed())
+}
 
 pub(super) const DEVELOPER_ONLY: &str = "Developer only";
 

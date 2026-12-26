@@ -58,6 +58,11 @@ impl Fit {
 }
 
 impl PendingFile {
+    /// A file that couldn't be sent, waiting in the box again.
+    pub fn again(upload: Upload) -> Self {
+        Self { source: upload.path.clone(), path: upload.path, name: upload.name, size: upload.size, spoiler: upload.spoiler, description: upload.description, fit: Fit::Original }
+    }
+
     /// None for anything that isn't a readable file (a folder, a dead path).
     pub fn new(path: PathBuf) -> Option<Self> {
         let meta = std::fs::metadata(&path).ok().filter(|m| m.is_file())?;
@@ -109,17 +114,56 @@ pub fn clippable(path: &Path) -> bool {
     cfg!(target_os = "macos") && matches!(ext.as_str(), "mp4" | "mov" | "m4v")
 }
 
+/// Why a file was left out.
+#[derive(Debug, PartialEq)]
+pub enum Refused {
+    TooMany,
+    Empty,
+    TooBig { name: String, limit: u64 },
+}
+
+impl Refused {
+    /// Discord's dialog for it: its title and its line.
+    pub fn dialog(&self) -> (&'static str, String) {
+        match self {
+            Refused::TooMany => ("Too many uploads!", format!("You can only upload {MAX_FILES} files at a time!")),
+            Refused::Empty => ("Upload Failed", "File cannot be empty".to_owned()),
+            Refused::TooBig { name, limit } => ("Your files are too powerful", format!("{name} is over your {} upload limit.", crate::chat::format_size(*limit))),
+        }
+    }
+}
+
+/// As `admit`, for a form or a slash command, which take a file only as it is: one over `limit` is refused.
+pub fn admit_whole(pending: &mut Vec<PendingFile>, new: Vec<PendingFile>, limit: u64) -> Option<Refused> {
+    let before = pending.len();
+    let full = admit(pending, new, limit);
+    let mut too_big = None;
+    let mut at = 0;
+    pending.retain(|file| {
+        at += 1;
+        let keep = at <= before || file.fit == Fit::Original;
+        if !keep {
+            too_big = Some(Refused::TooBig { name: file.name.clone(), limit });
+        }
+        keep
+    });
+    too_big.or(full)
+}
+
 /// Adds `new` to `pending` within Discord's cap of MAX_FILES a message. A file over `limit` that can be
-/// compressed comes in as compressing; one that can't goes with Waffle P2P. Returns why any were left out, in
-/// Discord's words.
-pub fn admit(pending: &mut Vec<PendingFile>, new: Vec<PendingFile>, limit: u64) -> Option<String> {
-    let mut over_count = 0;
+/// compressed comes in as compressing; one that can't goes with Waffle P2P. Returns why any were left out.
+pub fn admit(pending: &mut Vec<PendingFile>, new: Vec<PendingFile>, limit: u64) -> Option<Refused> {
+    let (mut full, mut empty) = (false, false);
     for file in new {
-        if pending.iter().any(|p| p.path == file.path) {
+        if file.size == 0 {
+            empty = true;
+            continue;
+        }
+        if pending.iter().any(|p| p.source == file.source) {
             continue;
         }
         if pending.len() >= MAX_FILES {
-            over_count += 1;
+            full = true;
             continue;
         }
         let fit = match (file.size > limit, compressible(&file)) {
@@ -129,7 +173,11 @@ pub fn admit(pending: &mut Vec<PendingFile>, new: Vec<PendingFile>, limit: u64) 
         };
         pending.push(PendingFile { fit, ..file });
     }
-    (over_count > 0).then(|| format!("You can only attach {MAX_FILES} files to a message."))
+    match (full, empty) {
+        (true, _) => Some(Refused::TooMany),
+        (false, true) => Some(Refused::Empty),
+        (false, false) => None,
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -166,17 +214,54 @@ pub fn classify(item: &ClipboardItem) -> Pasted {
     }
 }
 
-/// A pasted picture as a file to upload, named `image.png` like Discord's own paste. Formats Discord
-/// doesn't show inline (TIFF, BMP, SVG) are re-encoded as PNG.
+// Files Waffle writes itself (a paste, a compressed copy) sit alone in a folder of their own, named by these.
+const MADE: [&str; 3] = ["waffle-paste-", "waffle-fit-", "waffle-voice-"];
+// Another Waffle may be running: the launch sweep leaves what's younger than this.
+const SWEEP_AFTER: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+fn made_folder(path: &Path) -> Option<&Path> {
+    let dir = path.parent()?;
+    let name = dir.file_name()?.to_str()?;
+    (dir.parent()? == std::env::temp_dir() && MADE.iter().any(|lead| name.starts_with(lead))).then_some(dir)
+}
+
+/// Deletes a file Waffle made, with its folder; anyone else's is left alone.
+pub fn discard(path: &Path) {
+    if let Some(dir) = made_folder(path) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// Deletes what an earlier run left in the temp folder. Blocking.
+pub fn sweep() {
+    for entry in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+        let old = entry.metadata().and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > SWEEP_AFTER));
+        if old {
+            discard(&entry.path().join("file"));
+        }
+    }
+}
+
 /// Text too long for a message, as the `message.txt` Discord's client sends it as.
 pub fn save_message_text(text: &str) -> Result<PathBuf, String> {
+    save_text("message.txt", text)
+}
+
+/// `text` as a file of its own called `name`.
+pub fn save_text(name: &str, text: &str) -> Result<PathBuf, String> {
+    save_made(name, text.as_bytes())
+}
+
+pub fn save_made(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     let dir = std::env::temp_dir().join(format!("waffle-paste-{}", crate::nonce()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join("message.txt");
-    std::fs::write(&path, text).map_err(|e| e.to_string())?;
+    let path = dir.join(name);
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(path)
 }
 
+/// A pasted picture as a file to upload, named `image.png` like Discord's own paste. Formats Discord
+/// doesn't show inline (TIFF, BMP, SVG) are re-encoded as PNG.
 pub fn save_pasted_image(image: &gpui_kit::Image) -> Result<PathBuf, String> {
     let dir = std::env::temp_dir().join(format!("waffle-paste-{}", crate::nonce()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -210,11 +295,19 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_file_comes_back_as_it_was_set() {
+        let sent = Upload { path: "/tmp/a.png".into(), name: "b.png".into(), size: 7, spoiler: true, description: Some("a cat".into()), sent: Default::default() };
+        let again = PendingFile::again(sent);
+        assert_eq!((again.name.as_str(), again.size, again.spoiler, again.description.as_deref()), ("b.png", 7, true, Some("a cat")));
+        assert_eq!(again.source, again.path);
+    }
+
+    #[test]
     fn admits_up_to_ten_files() {
         let mut pending = Vec::new();
         let note = admit(&mut pending, (0..12).map(|i| file(&format!("{i}.txt"), 1)).collect(), 10 << 20);
         assert_eq!(pending.len(), MAX_FILES);
-        assert_eq!(note.as_deref(), Some("You can only attach 10 files to a message."));
+        assert_eq!(note.map(|why| why.dialog()), Some(("Too many uploads!", "You can only upload 10 files at a time!".to_owned())));
     }
 
     #[test]
@@ -245,10 +338,46 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_file_is_left_out() {
+        let mut pending = Vec::new();
+        assert_eq!(admit(&mut pending, vec![file("nothing.txt", 0), file("some.txt", 5)], 10 << 20), Some(Refused::Empty));
+        assert_eq!(pending.len(), 1);
+    }
+
+    #[test]
     fn the_same_file_twice_is_added_once() {
         let mut pending = vec![file("a.txt", 1)];
         assert_eq!(admit(&mut pending, vec![file("a.txt", 1)], 10 << 20), None);
         assert_eq!(pending.len(), 1);
+    }
+
+    #[test]
+    fn a_file_compressed_meanwhile_is_still_the_same_file() {
+        let fitted = PendingFile { path: "/tmp/waffle-fit-1/a.jpg".into(), fit: Fit::Compressed { from: 20 << 20, look: None }, ..file("a.png", 1) };
+        let mut pending = vec![fitted];
+        assert_eq!(admit(&mut pending, vec![file("a.png", 20 << 20)], 10 << 20), None);
+        assert_eq!(pending.len(), 1);
+    }
+
+    #[test]
+    fn a_form_refuses_what_it_cannot_send_whole() {
+        let mut pending = Vec::new();
+        let why = admit_whole(&mut pending, vec![file("a.txt", 1), file("photo.png", 20 << 20), file("huge.zip", 20 << 20)], 10 << 20);
+        assert_eq!(pending.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["a.txt"]);
+        assert!(matches!(why, Some(Refused::TooBig { .. })));
+    }
+
+    #[test]
+    fn only_files_waffle_made_are_deleted() {
+        let made = save_message_text("hi").unwrap();
+        discard(&made);
+        assert!(!made.parent().unwrap().exists());
+        let own = std::env::temp_dir().join(format!("someone-{}", crate::nonce()));
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join("a.txt"), "x").unwrap();
+        discard(&own.join("a.txt"));
+        assert!(own.join("a.txt").exists());
+        let _ = std::fs::remove_dir_all(own);
     }
 
     #[test]

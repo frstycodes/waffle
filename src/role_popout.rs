@@ -166,7 +166,14 @@ impl Waffle {
         let (range, before, after) = if viewport > 0. { ui::visible_rows(&heights, ROW_GAP, 0., -f32::from(scroll.offset().y), viewport, ROWS_OVERSCAN) } else { ui::visible_rows(&heights, ROW_GAP, 0., 0., ROWS_FIRST_PAINT, 0.) };
         let spacer = |height: f32| (height > 0.).then(|| div().flex_none().h(px(height)));
         let rows: Vec<AnyElement> = members[range].iter().map(|member| self.member_row(member, spot, &typing, cx)).collect();
+        let copy = open.role_id.clone().filter(|_| self.developer_mode);
         let head = ui::row()
+            .when_some(copy, |head, id| {
+                head.on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &gpui_kit::MouseDownEvent, _, cx| {
+                    let id = id.clone();
+                    this.open_live_menu(event.position, move |_, _| vec![crate::menu::item("Copy Role ID", { let id = id.clone(); move |this, _, cx| this.copy_text(id.clone(), cx) }).icon(crate::icons::Glyph::Copy).entry()], cx);
+                }))
+            })
             .gap_1p5()
             .px_2()
             .pt_1p5()

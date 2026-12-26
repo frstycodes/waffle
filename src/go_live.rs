@@ -1,6 +1,10 @@
 // Go Live: the picker (what to share, its quality and sound), and its memory: the last source we
 // shared, found again next time even when its window is gone, and what the Toggle Screen Share
 // keybind does with it.
+mod channels;
+mod devices;
+mod options;
+
 use std::sync::Arc;
 
 use gpui_kit::{
@@ -31,7 +35,7 @@ impl LastShare {
         match source {
             ShareSource::Screen(id) => Some(Self::Screen { id }),
             ShareSource::Window(id) => windows.iter().find(|w| w.id == id).map(|w| Self::Window { id, pid: w.pid, app_name: w.app_name.clone() }),
-            ShareSource::App(_) => None,
+            ShareSource::App(_) | ShareSource::Device { .. } => None,
         }
     }
 
@@ -154,8 +158,13 @@ pub struct SharePicker {
     screens: Option<Result<Vec<ShareableScreen>, SharedString>>,
     thumbs: Vec<(ShareSource, Arc<RenderImage>)>, // lint-allow(unbounded-growth): one per shareable screen or window, a few dozen at most, dropped with the picker
     icons: Vec<(i32, Arc<RenderImage>)>, // lint-allow(unbounded-growth): one per app with a shareable window, a few dozen at most, dropped with the picker
+    devices: devices::Devices,
+    // The game to land on, opened from its row over the user area.
+    game: Option<i32>,
     // Whether the user has picked; the preselection lands without motion.
     picked: bool,
+    // Custom was picked over a preset.
+    custom: bool,
     // The "Notify my friends in the server" switch; saved when you go live, as Discord does.
     notify_friends: bool,
 }
@@ -181,7 +190,7 @@ impl SharePicker {
 
     fn icon(&self, source: ShareSource) -> Option<Arc<RenderImage>> {
         let pid = match source {
-            ShareSource::Screen(_) => return None,
+            ShareSource::Screen(_) | ShareSource::Device { .. } => return None,
             ShareSource::App(pid) => pid,
             ShareSource::Window(id) => self.windows.as_ref()?.as_ref().ok()?.iter().find(|w| w.id == id)?.pid,
         };
@@ -194,6 +203,7 @@ impl Waffle {
     // in icons and thumbnails off the UI thread, the preselected source's first.
     pub(crate) fn open_share_picker(&mut self, cx: &mut Context<Self>) {
         self.empty_share_picker(cx);
+        self.list_capture_devices(cx);
         let listing = cx.background_spawn(async { (voice::shareable_windows(), voice::screens()) });
         cx.spawn(async move |this, cx| {
             let (windows, screens) = listing.await;
@@ -236,7 +246,7 @@ impl Waffle {
 
     pub(crate) fn empty_share_picker(&mut self, cx: &mut Context<Self>) {
         self.close_share_picker(cx);
-        self.share_picker = Some(SharePicker { tab: ShareTab::Windows, windows: None, screens: None, thumbs: Vec::new(), icons: Vec::new(), picked: false, notify_friends: self.account_settings.notify_friends_on_go_live });
+        self.share_picker = Some(SharePicker { tab: ShareTab::Windows, windows: None, screens: None, thumbs: Vec::new(), icons: Vec::new(), devices: Default::default(), game: None, picked: false, custom: false, notify_friends: self.account_settings.notify_friends_on_go_live });
         self.share_choice = None;
         self.share_choice_label = None;
         cx.notify(); // lint-allow(global-notify): the share picker is an overlay, which only follows the app
@@ -244,7 +254,9 @@ impl Waffle {
 
     // Fills the open picker's lists and preselects; the selection, or None once the picker has closed.
     pub(crate) fn list_shareables(&mut self, windows: Result<Vec<ShareableWindow>, String>, screens: Result<Vec<ShareableScreen>, String>, cx: &mut Context<Self>) -> Option<Option<ShareSource>> {
-        let preselected = preselect(self.prefs.last_share.as_ref(), windows.as_deref().unwrap_or_default(), screens.as_deref().unwrap_or_default());
+        let game = self.share_picker.as_ref()?.game;
+        let game = windows.iter().flatten().find(|w| Some(w.pid) == game).map(window_choice);
+        let preselected = game.or_else(|| preselect(self.prefs.last_share.as_ref(), windows.as_deref().unwrap_or_default(), screens.as_deref().unwrap_or_default()));
         let picker = self.share_picker.as_mut()?;
         picker.windows = Some(windows.map_err(Into::into));
         picker.screens = Some(screens.map_err(Into::into));
@@ -284,7 +296,7 @@ impl Waffle {
 
     // What was picked couldn't be captured: the stream still shows `source`.
     pub(crate) fn keep_share_source(&mut self, source: ShareSource, error: String, cx: &mut Context<Self>) {
-        self.voice_error = Some(error.into());
+        self.voice_failure(error, cx);
         if let Some(call) = self.call.as_mut().filter(|c| c.sharing.is_some() && c.share_source != Some(source)) {
             call.share_source = Some(source);
             if let Some(mut failed) = call.share_face.take() {
@@ -313,6 +325,7 @@ impl Waffle {
         }
         let Some(picker) = &mut self.share_picker else { return };
         picker.picked = true;
+        devices::picked(picker, source);
         self.share_choice = Some(source);
         self.share_choice_label = Some(label);
         cx.notify(); // lint-allow(global-notify): the share picker is an overlay, which only follows the app
@@ -332,7 +345,7 @@ impl Waffle {
 
     // Points at the Toggle Screen Share keybind while one works; otherwise says who can watch.
     fn share_hint(&self) -> String {
-        let keybind = self.prefs.keybinds.iter().filter(|k| k.action == crate::hotkeys::Action::ToggleScreenShare).find_map(|k| k.keys.as_ref()).filter(|keys| !self.keybind_errors.contains(keys));
+        let keybind = self.prefs.keybinds.iter().filter(|k| k.enabled && k.action == crate::hotkeys::Action::ToggleScreenShare).find_map(|k| k.keys.as_ref()).filter(|keys| !self.keybind_errors.contains(keys));
         if let Some(keys) = keybind {
             return format!("Press {} in any app to start or stop", crate::hotkeys::display(keys));
         }
@@ -355,9 +368,15 @@ impl Waffle {
             .child(head)
             .child(self.share_tabs(picker, window, cx))
             .child(self.share_sources(picker, cx))
-            .child(self.share_quality(window, cx))
-            .child(self.share_audio(window, cx))
-            .children(self.go_live_can_notify().then(|| self.share_notify(picker, cx)))
+            .children(self.device_sound(picker, cx))
+            .child(
+                ui::col()
+                    .gap_2()
+                    .child(self.share_quality(picker, cx))
+                    .child(self.share_audio(window, cx))
+                    .children(self.go_live_can_notify().then(|| self.share_notify(picker, cx)))
+                    .child(self.share_hide_preview(cx)),
+            )
             .child(self.share_footer(cx));
         let backdrop = div().id("share-backdrop").absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
             this.close_share_picker(cx);
@@ -399,8 +418,7 @@ impl Waffle {
                 Some(Err(error)) => note(error.clone(), palette::danger_ink(cx)),
                 Some(Ok(screens)) => source_grid(screens.iter().map(|s| self.share_tile(picker, ShareSource::Screen(s.id), s.name.clone(), cx)).collect()),
             },
-            // GAP: capture cards aren't supported by the voice engine yet.
-            ShareTab::Devices => note("No capture devices found".into(), muted),
+            ShareTab::Devices => self.device_sources(picker, cx),
         };
         // Bled 4px past the column so a tile's hover fill and selection ring aren't clipped by the scroller.
         ui::ScrollArea::fading("share-list", div().max_h(px(SOURCES_HEIGHT)).child(div().p_1().child(body)), palette::surface(palette::Level::Raised, cx)).mx_neg_1() // lint-allow(raw-margin): an optical bleed, so a tile's hover fill and ring aren't clipped by the scroller
@@ -450,49 +468,33 @@ impl Waffle {
             .into_any_element()
     }
 
-    // .quality: resolution and frame rate side by side, each a segmented control; frame rate wraps under
-    // resolution when both don't fit.
-    fn share_quality(&self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        const RESOLUTIONS: [(u32, &str); 5] = [(480, "480p"), (720, "720p"), (1080, "1080p"), (1440, "1440p"), (0, "Source")];
-        const RATES: [(u32, &str); 4] = [(5, "5 fps"), (15, "15 fps"), (30, "30 fps"), (60, "60 fps")];
-        let resolution = RESOLUTIONS.iter().position(|(v, _)| *v == self.prefs.stream_resolution).unwrap_or(2);
-        let rate = RATES.iter().position(|(v, _)| *v == self.prefs.stream_fps).unwrap_or(2);
-        let (this, that) = (cx.entity().downgrade(), cx.entity().downgrade());
-        let resolutions = ui::Tabs::new("share-resolution").labels(&RESOLUTIONS.map(|(_, l)| l)).value(resolution).on_value_change(move |i, _, cx| {
-                this.update(cx, |this, cx| this.update_prefs(cx, |p| p.stream_resolution = RESOLUTIONS[i].0)).ok();
-            });
-        let rates = ui::Tabs::new("share-rate").labels(&RATES.map(|(_, l)| l)).value(rate).on_value_change(move |i, _, cx| {
-                that.update(cx, |this, cx| this.update_prefs(cx, |p| p.stream_fps = RATES[i].0)).ok();
-            });
-        let field = |label: &'static str, control: ui::Tabs| ui::col().min_h_0().flex_grow(1.).gap_1p5().child(div().text_size(ui::TEXT_XS).font_weight(FontWeight::MEDIUM).text_color(palette::muted(cx)).child(label)).child(control);
-        ui::row().items_stretch().flex_wrap().gap_4().child(field("Resolution", resolutions)).child(field("Frame rate", rates))
-    }
-
     // The sound switch, saying whose sound viewers get.
     fn share_audio(&self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let what = match (self.share_choice, &self.share_choice_label) {
             (Some(ShareSource::Screen(_)) | None, _) => "Viewers hear everything except Waffle".to_owned(),
+            (Some(ShareSource::Device { .. }), _) => self.device_audio_hint(),
             (Some(_), Some(label)) => format!("Viewers hear {label}, not your other apps"),
             (Some(_), None) => "Viewers hear this app, not your other apps".to_owned(),
         };
-        ui::row()
-            .id("stream-audio")
-            .py_2p5()
-            .gap_3()
+        ui::pressable(options::option_row("Share audio", Some(what.into()), cx).id("stream-audio"), 1.)
             .cursor_pointer()
-            .child(div().flex_1().min_w_0().child(div().font_weight(FontWeight::NORMAL).text_color(palette::strong(cx)).child("Share audio")).child(ui::line(what).text_size(ui::TEXT_XS).text_color(palette::muted(cx))))
             .child(ui::Switch::new("stream-audio-switch").checked(self.prefs.stream_audio))
             .on_click(cx.listener(|this, _, _, cx| this.update_prefs(cx, |p| p.stream_audio = !p.stream_audio)))
     }
 
+    // Whether others see a picture of the stream before they watch; the account's own setting.
+    fn share_hide_preview(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let shown = self.account_settings.stream_previews;
+        ui::pressable(options::option_row("Hide stream preview", None, cx).id("stream-hide-preview"), 1.)
+            .cursor_pointer()
+            .child(ui::Switch::new("stream-hide-preview-switch").checked(!shown))
+            .on_click(cx.listener(move |this, _, _, cx| this.set_stream_previews(!shown, cx)))
+    }
+
     // Whether friends hear about the stream: only in servers where Discord sends that.
     fn share_notify(&self, picker: &SharePicker, cx: &mut Context<Self>) -> impl IntoElement {
-        ui::row()
-            .id("stream-notify")
-            .py_2p5()
-            .gap_3()
+        ui::pressable(options::option_row("Notify my friends in the server", None, cx).id("stream-notify"), 1.)
             .cursor_pointer()
-            .child(div().flex_1().min_w_0().child(div().font_weight(FontWeight::NORMAL).text_color(palette::strong(cx)).child("Notify my friends in the server")))
             .child(ui::Switch::new("stream-notify-switch").checked(picker.notify_friends))
             .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(picker) = &mut this.share_picker {
@@ -531,6 +533,7 @@ fn source_key(source: ShareSource) -> String {
         ShareSource::Screen(id) => format!("screen-{id}"),
         ShareSource::App(pid) => format!("app-{pid}"),
         ShareSource::Window(id) => format!("window-{id}"),
+        ShareSource::Device { camera, .. } => format!("device-{camera}"),
     }
 }
 
@@ -538,6 +541,7 @@ fn glyph(source: ShareSource) -> Glyph {
     match source {
         ShareSource::Screen(_) => Glyph::Screen,
         ShareSource::App(_) | ShareSource::Window(_) => Glyph::AppWindow,
+        ShareSource::Device { .. } => Glyph::Video,
     }
 }
 

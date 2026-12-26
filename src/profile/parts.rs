@@ -8,11 +8,10 @@ use gpui_kit::{
 use super::{BORDER, SKELETON_BADGES};
 use crate::{
     Waffle,
-    discord::{Badge, Profile, User},
+    discord::{Badge, Emoji, Profile, User},
     icons::Glyph,
     palette,
     ui::{self, RADIUS_LG, RADIUS_MD, RADIUS_XS, Squircle},
-    user_menu::Surface,
 };
 
 // The guild tag chip's height, a badge's size.
@@ -41,7 +40,7 @@ impl Ink {
             return Ink { top: surface, bottom: surface, border: None, strong: palette::strong(cx), text: palette::text(cx), muted: palette::muted(cx), tile: palette::selected(cx) };
         };
         let (from, to): (Hsla, Hsla) = (palette::data_color(from), palette::data_color(to));
-        let dark = cx.theme().is_dark();
+        let dark = if palette::profiles_follow() { cx.theme().is_dark() } else { luminance(ui::mix(from, to, 0.5)) < 0.5 };
         let ground: Hsla = if dark { gpui_kit::black() } else { gpui_kit::white() };
         let (top, bottom) = (ui::mix(from, ground, 0.55), ui::mix(to, ground, 0.55));
         let strong: Hsla = if luminance(ui::mix(top, bottom, 0.5)) > 0.4 { palette::ink_on_light() } else { gpui_kit::white() };
@@ -80,18 +79,20 @@ pub(super) fn banner_button(id: &'static str, glyph: Glyph, label: &'static str,
     ui::Button::new(id).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).scope(ui::ButtonScope::Media).icon(glyph).tooltip_text(label).round()
 }
 
-pub(super) fn menu_surface(in_guild: bool) -> Surface {
-    if in_guild { Surface::ServerChat } else { Surface::Dm }
-}
-
 pub(crate) type OnClick = std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
 // Display name, then "username • pronouns" with the guild tag chip and their badges trailing that line.
 // `open` makes the display name and username links (the popout's open the full profile); `note` trails the
 // display name (the popout's note button); `tag` makes the guild tag open its server card.
 pub(crate) fn name_block(user: &User, profile: &Profile, ink: Ink, open: Option<OnClick>, note: Option<AnyElement>, tag_click: Option<OnClick>) -> Div {
-    let runs = user.name_style.as_ref().map(|style| crate::chat::name_runs(&user.name, style, ui::mix(ink.top, ink.bottom, 0.5))).unwrap_or_default();
-    let handle = [Some(profile.username.clone()).filter(|u| !u.is_empty()), profile.pronouns.clone()].into_iter().flatten().collect::<Vec<_>>().join(" • ");
+    name_block_copying(user, profile, ink, open, note, tag_click, None)
+}
+
+// Your own username copies instead of opening the profile: `copy` is whether it just did, and the click.
+pub(super) fn name_block_copying(user: &User, profile: &Profile, ink: Ink, open: Option<OnClick>, note: Option<AnyElement>, tag_click: Option<OnClick>, copy: Option<(bool, OnClick)>) -> Div {
+    let shown = crate::streamer_mode::display_name(&user.name, &user.username).into_owned();
+    let runs = user.name_style.as_ref().map(|style| crate::chat::name_runs(&shown, style, ui::mix(ink.top, ink.bottom, 0.5))).unwrap_or_default();
+    let handle = [Some(crate::streamer_mode::username(&profile.username).into_owned()).filter(|u| !u.is_empty()), profile.pronouns.clone()].into_iter().flatten().collect::<Vec<_>>().join(" • ");
     let tag = user.tag.as_ref().map(|tag| {
         // lint-allow(custom-badge): ui::Badge is a 20px solid label in 11px type; the guild tag is 22px in the card's 14px type and ink.
         ui::row()
@@ -115,11 +116,19 @@ pub(crate) fn name_block(user: &User, profile: &Profile, ink: Ink, open: Option<
     // lint-allow(raw-truncate): ui::line takes plain text; this is the user's name set in their chosen name font and styled runs.
     let name = crate::name_fonts::styled(div().id("profile-name").min_w_0().truncate().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD), user.name_style.as_ref())
         .text_color(ink.strong)
-        .child(StyledText::new(user.name.clone()).with_highlights(runs))
+        .child(StyledText::new(shown).with_highlights(runs))
         .when_some(open.clone(), |n, open| n.cursor_pointer().on_click(move |e, w, cx| open(e, w, cx)));
     let handle = (!handle.is_empty()).then(|| {
         // lint-allow(custom-button): the username is a link, as Discord's; ui::Button would give it a fill and padding.
-        div().id("profile-username").min_w_0().child(ui::line(handle)).when_some(open, |h, open| h.cursor_pointer().on_click(move |e, w, cx| open(e, w, cx)))
+        let name = ui::row().id("profile-username").group("profile-username").min_w_0().gap_1().child(ui::line(handle));
+        match copy {
+            Some((copied, copy)) => {
+                let glyph = if copied { Glyph::Checkmark } else { Glyph::Copy };
+                let mark = div().flex_none().child(crate::ui::Icon::new(glyph).size(ui::ICON_XS)).opacity(if copied { 1. } else { 0. }).group_hover("profile-username", |s| s.opacity(1.));
+                name.child(mark).cursor_pointer().tooltip(ui::Tooltip::text(if copied { "Copied!" } else { "Copy Username" })).on_click(move |e, w, cx| copy(e, w, cx))
+            }
+            None => name.when_some(open, |h, open| h.cursor_pointer().on_click(move |e, w, cx| open(e, w, cx))),
+        }
     });
     let badges = badges(&profile.badges, ink);
     ui::col()
@@ -130,6 +139,9 @@ pub(crate) fn name_block(user: &User, profile: &Profile, ink: Ink, open: Option<
 
 // Their badges, bare, trailing the username row as Discord's; past six the rest wait behind "+N".
 fn badges(badges: &[Badge], ink: Ink) -> Option<Div> {
+    // The old username's badge names them too, and only its words say which one it is.
+    let personal = crate::streamer_mode::hides(crate::streamer_mode::Hide::Personal);
+    let badges: Vec<&Badge> = badges.iter().filter(|b| !(personal && b.description.starts_with("Originally known as"))).collect();
     if badges.is_empty() {
         return None;
     }
@@ -169,7 +181,7 @@ pub(super) fn mutual_link(id: &'static str, faces: Option<Div>, label: String, i
 // Discord markdown with custom emoji as images, as a message renders it; Discord gives the bio no heading.
 pub(crate) fn bio_view(user_id: &str, bio: &str, ink: Ink) -> Div {
     let view = crate::link_preview::markdown(SharedString::from(format!("bio-{user_id}")), crate::chat::inline_emoji(&crate::chat::discord_breaks(bio))).selectable(true);
-    div().text_size(ui::TEXT_SM).text_color(ink.strong).child(view)
+    div().text_size(ui::TEXT_SM).text_color(ink.strong).on_mouse_down(gpui_kit::MouseButton::Right, crate::message_menu::open_selection_menu).child(view)
 }
 
 // The bio cut to about three lines, as the popout and side panel show it; `true` when some is cut.
@@ -190,16 +202,34 @@ const BIO_CLAMP: f32 = 58.;
 const BIO_LINE_CHARS: usize = 40;
 
 // The custom status in a thought bubble beside the avatar, two lines at most.
-pub(super) fn status_bubble(text: String, expanded: bool, ink: Ink, cx: &App) -> Div {
+pub(super) fn status_bubble(emoji: Option<Emoji>, text: String, expanded: bool, ink: Ink, cx: &App) -> Div {
     let fill = if ink.border.is_some() { ui::mix(ink.top, ink.strong, 0.08) } else { palette::surface(palette::Level::Raised, cx) };
     // A status past two lines takes the text's whole width: wrapped any narrower, gpui lays the clamped lines out
     // wider than the bubble and cuts their ends.
     let long = super::status_runs_long(&text);
+    if let Some(emoji) = lone_emoji(emoji.as_ref(), &text) {
+        return ui::row().items_start().child(ui::thought_bubble("profile-status-bubble", crate::menu::emoji_face(&emoji, LONE_EMOJI), fill, palette::line(cx)));
+    }
     // lint-allow(raw-truncate): ui::line ends one line in an ellipsis; this clamps the status to two lines and ends the second.
-    let content = div().min_w_0().max_w(px(BUBBLE_TEXT)).when(long, |c| c.w(px(BUBBLE_TEXT))).when(!expanded, |c| c.line_clamp(2).text_ellipsis()).text_color(ink.text).child(text);
+    let content = div().min_w_0().max_w(px(BUBBLE_TEXT)).when(long, |c| c.w(px(BUBBLE_TEXT))).when(!expanded, |c| c.line_clamp(2).text_ellipsis()).text_color(ink.text).when(!text.is_empty(), |c| c.child(text));
+    let content = ui::row().items_start().gap_1().children(emoji.map(|e| div().flex_none().child(crate::menu::emoji_face(&e, f32::from(ui::ICON_MD))))).child(content);
     ui::row().items_start().child(ui::thought_bubble("profile-status-bubble", content, fill, palette::line(cx)).max_w(px(BUBBLE_MAX)))
 }
 
+// A status that is an emoji and nothing else, which the bubble draws large.
+pub(super) fn lone_emoji(emoji: Option<&Emoji>, text: &str) -> Option<Emoji> {
+    match emoji {
+        Some(emoji) => text.is_empty().then(|| emoji.clone()),
+        None => (crate::chat::emoji_at(text) == Some(text.len())).then(|| Emoji::unicode(text)),
+    }
+}
+
+// A custom status on one line: a server's emoji stands before the words, or alone.
+pub(crate) fn status_words(emoji: Option<&Emoji>, text: String) -> Div {
+    ui::row().gap_1().children(emoji.map(|e| div().flex_none().child(crate::menu::emoji_face(e, f32::from(ui::ICON_SM))))).when(!text.is_empty(), |r| r.child(ui::line(text)))
+}
+
+pub(super) const LONE_EMOJI: f32 = 48.;
 // Discord's bubble caps at 181px, its text at 155px.
 const BUBBLE_MAX: f32 = 181.;
 const BUBBLE_TEXT: f32 = 155.;

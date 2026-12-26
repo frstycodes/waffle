@@ -37,7 +37,7 @@ pub(super) fn catch_up_messages(quiet: bool) -> Vec<Message> {
     }
     let me = user(ME, "kiwi");
     let ix = |id: u64| (id - 1000) as usize;
-    let react = |name: &str, count: u32| Reaction { emoji: Emoji { id: None, name: name.into(), animated: false }, count, me: false };
+    let react = |name: &str, count: u32| Reaction { emoji: Emoji { id: None, name: name.into(), animated: false }, count, me: false, burst_count: 0 };
     feed[ix(1040)] = say(1040, &people[4], "I have been banned from the waffle iron. long story. no further questions");
     feed[ix(1040)].reactions = vec![react("😂", 24), react("🧇", 11)];
     feed[ix(1071)] = say(1071, &people[0], &format!("<@{ME}> are you still hosting friday? need a headcount before I buy snacks"));

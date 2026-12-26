@@ -72,7 +72,7 @@ impl Waffle {
             .text_color(palette::text(cx))
             .text_size(ui::TEXT_SM)
             .child(ui::hard_edge().child(header))
-            .children(self.voice_notice_bar(cx))
+            .children(self.notice_bar(cx))
             .child(ui::SidebarInset::beside(ui::SidebarInset::new(cx).child(ui::ScrollArea::new(div().id("guide-page").pt_2().px_6().pb_8().child(column), &self.join.guide.scroll).flex_1().min_h_0()), None))
             .into_any_element()
     }
@@ -95,7 +95,7 @@ impl Waffle {
     }
 
     fn welcome_card(&self, guild: &Guild, welcome: &Welcome, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let message = welcome.message.clone()?;
+        let message = fill_name(welcome.message.as_deref()?, self.me.as_ref().map_or("", |me| me.name.as_str()));
         let author = welcome.author_ids.first()?;
         let (name, avatar) = self.guide_author(&guild.id, author, cx);
         // Not the chat's markdown: that renderer needs a message row's context. Mentions and formatting show raw.
@@ -121,7 +121,7 @@ impl Waffle {
         let member = self.members.read(cx).by_guild.get(guild_id).and_then(|m| m.get(user_id)).cloned();
         match member.or_else(|| self.known_users(cx).into_iter().find(|u| u.id == user_id)) {
             Some(user) => (user.name, user.avatar),
-            None => (user_id.to_owned(), crate::discord::avatar_url(user_id, None)),
+            None => ("Unknown".into(), crate::discord::avatar_url(user_id, None)),
         }
     }
 
@@ -247,7 +247,12 @@ impl Waffle {
     }
 }
 
-fn has_guide(guild: &Guild) -> bool {
+// The welcome message with your name where its author left the placeholder.
+fn fill_name(message: &str, name: &str) -> String {
+    if name.is_empty() { message.to_owned() } else { message.replace("[@username]", &format!("@{name}")) }
+}
+
+pub(crate) fn has_guide(guild: &Guild) -> bool {
     [features::COMMUNITY, features::SERVER_GUIDE, features::ONBOARDING].iter().all(|f| guild.has_feature(f))
 }
 
@@ -365,7 +370,7 @@ fn guide_failed(guild_id: String, error: String, cx: &mut Context<Waffle>) -> im
     ui::Empty::new("guide-failed", Mood::Idle, "Couldn't load the Server Guide", error, cx).child(ui::Button::new("guide-retry").variant(ui::ButtonVariant::Secondary).child("Try again").on_click(cx.listener(move |this, _, _, cx| {
         this.join.welcome.remove(&guild_id);
         this.fetch_welcome(&guild_id, cx);
-        cx.notify();
+        this.redraw(crate::part::Column::Main, cx);
     })))
 }
 

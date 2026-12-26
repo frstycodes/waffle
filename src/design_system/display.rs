@@ -13,6 +13,7 @@ pub(super) fn count_badge_frames(cx: &App) -> Vec<Frame> {
     let marks = row().gap_4().child(ui::Badge::count(3)).child(ui::Badge::count(42)).child(ui::Badge::count(120)).child(ui::Badge::dot()).child(ui::number_mark(1, cx)).child(ui::number_mark(12, cx));
     let rolling = row().gap_4().text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).child(ui::RollingNumber::new("ds-roll-9", 9)).child(ui::RollingNumber::new("ds-roll-129", 129)).child(ui::RollingNumber::new("ds-roll-1000", 1000));
     vec![
+        variant("Capacity / Kind", "Who's in over how many fit; a camera leads it where cameras set the limit.", row().gap_4().child(ui::capacity(3, 5, false, cx)).child(ui::capacity(12, 25, true, cx)).child(ui::capacity(99, 120, false, cx)), cx),
         variant("Count badge / Kind", "A count asks for you, so it takes the alert red. Without a number, an unread dot. Number marks number steps.", marks, cx),
         variant("Rolling number", "A count whose changed digits roll in like iOS's, smeared while they move fast; a count changing again within 1.2s snaps.", rolling, cx),
     ]

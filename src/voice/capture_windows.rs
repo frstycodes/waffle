@@ -105,6 +105,7 @@ fn start_with(source: ShareSource, fps: u32, max: (u32, u32), with_audio: bool, 
             shown = Some(window);
             (FrameHandler::start_free_threaded(settings(window, &supported, interval, flags)), AudioTarget::Only(pid as u32))
         }
+        ShareSource::Device { .. } => return Err("A capture device isn't on the screen".into()),
         ShareSource::Window(id) => {
             let window = window_from_id(id);
             if !window.is_valid() {
@@ -144,11 +145,14 @@ fn start_with(source: ShareSource, fps: u32, max: (u32, u32), with_audio: bool, 
     Ok(Captured { capture: Capture { control: Some(control), audio_stop, audio_thread }, frames, audio, covered })
 }
 
-// `ShareableScreen::id` is the display number Windows gives the monitor (`\\.\DISPLAYn`); 0 or a
-// display that has gone away falls back to the primary monitor.
+// `ShareableScreen::id` is the display number Windows gives the monitor (`\\.\DISPLAYn`); 0 is the primary one.
 fn monitor(id: u32) -> Result<Monitor, String> {
-    let chosen = Monitor::enumerate().ok().and_then(|all| all.into_iter().find(|m| m.index().ok() == Some(id as usize)));
-    chosen.map_or_else(|| Monitor::primary().map_err(|e| format!("No display to capture: {e}")), Ok)
+    let mut all = Monitor::enumerate().map_err(|e| format!("No display to capture: {e}"))?;
+    let numbers: Vec<Option<usize>> = all.iter().map(|m| m.index().ok()).collect();
+    match super::share::pick_screen(id, &numbers)? {
+        Some(at) => Ok(all.swap_remove(at)),
+        None => Monitor::primary().map_err(|e| format!("No display to capture: {e}")),
+    }
 }
 
 // Every display, the primary first, then in Windows' display order.

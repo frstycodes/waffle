@@ -32,33 +32,64 @@ use crate::{
     ui::{self, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XS, Squircle},
 };
 
+mod ansi;
 mod attachments;
-mod composer;
+mod author;
+mod blocks;
+pub(crate) mod composer;
+mod edit_box;
 mod embeds;
+mod excerpts;
+mod emoji_popout;
+mod file_chip;
 mod feed_edge;
 mod feed_width;
 mod format;
+mod found;
+mod header;
 mod history;
+pub(crate) mod linked_role;
 mod markdown;
+mod masked_links;
 mod media;
+mod official;
 mod parts;
+mod pills;
+mod pin_reads;
+mod places;
+mod reply;
 mod roles;
 mod row;
 mod skim;
 pub(crate) mod row_motion;
 mod side_feed;
+pub(crate) mod spoiler_links;
 mod tables;
+mod thread_line;
+mod times;
+mod unlinked;
+mod wire;
 
-pub(crate) use roles::{role_dot, role_marks};
+pub(crate) use unlinked::unlinked_runs;
+pub(crate) use wire::emoji_at;
+pub(crate) use roles::{gradient_name, role_badge, role_dot, role_mark, role_marks};
+pub(crate) use blocks::discord_breaks;
 pub(crate) use tables::TableCache;
+pub(crate) use times::{dated, full_stamp, relative};
 
 pub(crate) use attachments::*;
+pub(crate) use author::*;
 pub(crate) use embeds::*;
+pub(crate) use excerpts::excerpt;
+pub(crate) use emoji_popout::EmojiPopout;
 pub(crate) use format::*;
 pub(crate) use history::*;
 pub(crate) use markdown::*;
 pub(crate) use media::*;
 pub(crate) use parts::*;
+pub(crate) use pin_reads::PinReads;
+pub(crate) use thread_line::ThreadLines;
+pub(crate) use reply::*;
 pub(crate) use row::*;
 
 // How long a jumped-to message stays marked: its fill and squiggle (the flash in `jump_to`).
@@ -94,11 +125,18 @@ impl Waffle {
         // The header and side panel sit on the chrome (the sidebar's fill, or the window's backdrop); the feed is a frame on it.
         let (main, page) = (ui::col().min_h_0().relative().flex_1().h_full().bg(crate::material::sidebar_fill(cx)), palette::surface(Level::Page, cx));
         let Some(channel) = self.channel.clone() else {
+            if let Some(unreachable) = self.outage_page(cx) {
+                return main.bg(page).child(unreachable).child(crate::layout::title_drag_band());
+            }
+            if self.guild().is_some() {
+                let words = "You find yourself in a strange place. You don't have access to any text channels, or there are none in this server.";
+                return main.bg(page).child(empty_state("no-channels", crate::illustration::Illustration::SearchEmpty, "No Text Channels", words, cx)).child(crate::layout::title_drag_band());
+            }
             return main.bg(page).child(empty_state("idle", Mood::Idle, "No channel open", "Pick a server on the left, then a channel to start reading.", cx)).child(crate::layout::title_drag_band());
         };
         let header = self.channel_header(&channel, window, cx);
         if let Some(gate) = self.age_gate_for(&channel) {
-            return main.child(header).child(ui::SidebarInset::new(cx).child(self.render_age_gate(gate, cx)));
+            return main.child(header).child(ui::SidebarInset::new(cx).child(self.render_age_gate(gate, &channel, cx)));
         }
         // A busy channel's catch-up, docked over the composer, takes the unread bar's place (catch_up.rs).
         let unread_bar = self.skim(cx).is_none().then(|| self.unread_bar(&channel.id, cx)).flatten();
@@ -106,19 +144,20 @@ impl Waffle {
         // the NEW line sits just under the bar.
         let top = if unread_bar.is_some() { UNREAD_BAR_SPACE } else { 0. };
         let body = match self.feeds.get(&channel.id) {
-            Some(Feed { loaded: true, messages, .. }) if messages.is_empty() => match self.history_start(&channel, false, cx) {
+            Some(Feed { loaded: true, messages, .. }) if messages.is_empty() && self.channel_facts(&channel).no_history => ui::col().size_full().justify_end().pb(px(feed_edge::FEED_FOOT)).child(history_locked(&channel.name, cx)).into_any_element(),
+            Some(Feed { loaded: true, messages, .. }) if messages.is_empty() => match self.row_context(messages, Some(&channel), false, COLUMN, cx).history_header(cx) {
                 // Nothing said yet: the header rests at the foot of the feed, where the first message will land.
-                Some(start) => ui::col().size_full().justify_end().pt(px(top)).pb(px(feed_edge::FEED_FOOT)).child(crate::dm_start::channel_start::history_start_header(&start, cx.weak_entity(), cx)).into_any_element(),
+                Some(start) => ui::col().size_full().justify_end().pt(px(top)).pb(px(feed_edge::FEED_FOOT)).child(start).into_any_element(),
                 None => empty_state("empty", Mood::Happy, "No messages yet", "Be the first to say something.", cx),
             },
             Some(Feed { loaded: true, .. }) => self.render_messages(top, cx).into_any_element(),
-            Some(Feed { error: Some(error), .. }) => self.feed_failed(error.clone(), cx),
+            Some(Feed { error: Some(error), .. }) => self.feed_failed(&channel.id, error.clone(), cx),
             _ => skeleton(cx),
         };
         let gate = self.composer_gate(&channel, window, cx);
         let composer = match gate.or_else(|| self.follow_blocker(&channel, cx)) {
             Some(blocker) => blocker,
-            None => self.render_composer(cx).into_any_element(),
+            None => self.render_composer(window, cx).into_any_element(),
         };
         // The feed and composer are the frame on the chrome (ui::SidebarInset), down to the window's foot.
         let chat = ui::SidebarInset::new(cx)
@@ -126,207 +165,11 @@ impl Waffle {
             .children(crate::wallpaper::backdrop(self.prefs.chat_wallpaper, cx))
             .on_action(cx.listener(Self::focus_search))
             // The feed stops above the composer and fades into the page there (feed_edge.rs).
+            .children(self.dm_safety_alert(&channel, cx))
             .child(self.feed_above_composer(body, cx).children(unread_bar).child(composer));
         // The header spans the feed and the side panel; the panel sits under it, with no header of its own.
         let (panel, drop_zone) = (self.slid_panel(window, cx), self.drop_zone(&channel, cx));
-        main.child(header).child(ui::SidebarInset::beside_sliding(chat.child(drop_zone), panel, self.panel_beside(window, cx)))
-    }
-
-    // Where you are as breadcrumbs, the topic, then the channel's tools (design: navigation.html's chanbar).
-    fn channel_header(&self, channel: &Channel, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let (strong, faint) = (palette::strong(cx), palette::faint(cx));
-        let parent = self.thread_parent(channel).map(|parent| {
-            crumb("thread-parent", cx)
-                .child(Icon::new(Glyph::Hashtag).size(ui::ICON_SM))
-                .child(ui::truncating("header-thread-parent", parent.name.clone()))
-                .on_click(cx.listener(move |this, _, window, cx| this.open_channel(parent.clone(), window, cx)))
-        });
-        let lead = match channel.kind {
-            ChannelKind::Dm => ui::dm_face(&channel.face(), ui::AVATAR_SM, crate::material::sidebar_fill(cx)),
-            ChannelKind::Thread => Icon::new(Glyph::Thread).size(ui::ICON_MD).text_color(faint).into_any_element(),
-            _ if channel.raw_type == 5 => Icon::new(Glyph::Megaphone).size(ui::ICON_MD).text_color(faint).into_any_element(),
-            _ => Icon::new(Glyph::Hashtag).size(ui::ICON_MD).text_color(faint).into_any_element(),
-        };
-        let profile = channel.recipient.clone().filter(|_| channel.raw_type == 1);
-        let here = ui::row()
-            .id("header-here")
-            .when_some(profile, |r, user| r.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.open_full_profile(user.clone(), crate::profile::FullTab::Activity, cx))))
-            .h_6()
-            .px_1p5()
-            .gap_1()
-            .text_size(ui::TEXT_SM)
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(strong)
-            .child(lead)
-            .child(ui::truncating("header-channel-name", channel.name.clone()));
-        // Mute and notification level for this channel, the same entries as its right-click menu; the bell
-        // shows a slash while it's muted. Shift+click mutes or unmutes without the menu, as Discord's does.
-        let bell = self.guild_id.clone().filter(|_| matches!(channel.kind, ChannelKind::Text | ChannelKind::Voice)).map(|guild_id| {
-            let muted = self.guild_settings.get(&guild_id).is_some_and(|s| s.channel_muted(&channel.id));
-            let (label, glyph) = if muted { ("Unmute or change notifications", Glyph::BellSlash) } else { ("Notification Settings", Glyph::Bell) };
-            let open = channel.clone();
-            ui::Button::new("notify-button").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(label)
-                .occlude()
-                .on_mouse_down(gpui_kit::MouseButton::Left, cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| {
-                    if e.modifiers.shift {
-                        return this.patch_channel_override(guild_id.clone(), &open.id, serde_json::json!({ "muted": !muted }), cx);
-                    }
-                    this.open_notify_menu(open.clone(), guild_id.clone(), e.position, cx)
-                }))
-        });
-        // Thread names are often whole sentences: the crumbs cap at 60% and truncate rather than push the tools off.
-        let crumbs = ui::row()
-            .flex_none()
-            .max_w(gpui_kit::relative(0.6))
-            .gap_0p5()
-            .when_some(parent, |c, parent| c.child(parent).child(Icon::new(Glyph::ChevronRight).size(ui::ICON_SM).text_color(faint)))
-            .child(here);
-        let topic = channel.topic.clone().map(|topic| div().flex_1().min_w_0().pl_3().border_l_1().border_color(palette::line_strong(cx)).text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child(ui::truncating("header-topic", topic)));
-        let threads = (crate::panel::has_threads(channel) && self.guild_id.is_some()).then(|| {
-            ui::Button::new("threads-button").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).icon(Glyph::Thread).tooltip_text("Threads")
-                .occlude()
-                .toggled(self.panel_showing(|p| matches!(p, crate::RightPanel::Threads(_))))
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_threads_panel(cx)))
-        });
-        let pins = ui::Button::new("pins-button").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).icon(Glyph::Pin).tooltip_text("Pinned Messages")
-            .occlude()
-            .toggled(self.panel_showing(|p| matches!(p, crate::RightPanel::Pins)))
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_pins_panel(cx)));
-        // Discord's two call buttons; hidden once we're in this DM's call (its window holds it), and while a
-        // call goes on here without us (the Join pill takes their place).
-        let join = self.dm_join_pill(channel, cx);
-        let can_call = channel.kind == ChannelKind::Dm && join.is_none() && self.call.as_ref().is_none_or(|c| c.channel.id != channel.id);
-        let calls = can_call.then(|| {
-            let (voice, video) = (channel.clone(), channel.clone());
-            [
-                ui::Button::new("dm-voice-call").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).icon(Glyph::Phone).tooltip_text("Start Voice Call").occlude().on_click(cx.listener(move |this, _, _, cx| this.start_dm_call(voice.clone(), false, cx))),
-                ui::Button::new("dm-video-call").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).icon(Glyph::Video).tooltip_text("Start Video Call").occlude().on_click(cx.listener(move |this, _, _, cx| this.start_dm_call(video.clone(), true, cx))),
-            ]
-        });
-        let add_members = (channel.kind == ChannelKind::Dm).then(|| {
-            let tip = if channel.raw_type == 3 { "Add Members" } else { "Add Friends to DM" };
-            let from = channel.clone();
-            ui::Button::new("dm-add-members").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).icon(Glyph::GroupPlus).tooltip_text(tip).occlude().on_click(cx.listener(move |this, _, window, cx| this.open_group_picker(Some(from.clone()), window, cx)))
-        });
-        let members = self.members_toggle(channel, cx);
-        // Whether the header was wide enough for the open search when last drawn; measured by the bar below.
-        let roomy = window.use_keyed_state("header-roomy", cx, |_, _| true);
-        let search = Some(self.channel_search(*roomy.read(cx), window, cx));
-        // Occludes, like the composer: the feed scrolls under the header and must not take its hover or clicks.
-        let bar = ui::row()
-            .relative()
-            .occlude()
-            .h(px(HEADER_HEIGHT))
-            .pl_2()
-            .pr_2()
-            .gap_2()
-            // Drag area: every control inside it occludes it, or Windows' caption takes its clicks.
-            .window_control_area(WindowControlArea::Drag)
-            .child(crumbs)
-            // The topic stretches; without one, a spacer keeps the tools at the far end.
-            .child(topic.unwrap_or_else(|| div().flex_1().min_w_0()))
-            .child(ui::row().flex_none().gap_0p5().children(self.follow_button(channel, cx)).children(join).children(calls.into_iter().flatten()).children(threads).children(bell).child(pins).children(add_members).children(members).children(search))
-            // The header always reaches the window's right edge, over the side panel too.
-            // Only on Windows: an empty clearance would still take a gap and push the tools 8px off the panel's edge.
-            .children((self.caption_width() > 0.).then(|| self.caption_clearance(true)))
-            .child(self.header_room_probe(roomy, cx));
-        ui::col().flex_none().child(bar).children(self.voice_notice_bar(cx)).children(self.view_as_bar(cx))
-    }
-
-    // The header's search: open while the header has room, else the search box's icon alone until focused or filled.
-    // Measures the header as it paints and redraws the main column only when the search's room flips.
-    fn header_room_probe(&self, roomy: gpui_kit::Entity<bool>, cx: &mut Context<Self>) -> impl IntoElement {
-        // Below this the open field would squeeze the channel name: the search folds to its icon.
-        const ROOM_FOR_SEARCH: f32 = 820.;
-        let this = cx.weak_entity();
-        gpui_kit::canvas(
-            move |bounds, _, cx| {
-                let fits = f32::from(bounds.size.width) >= ROOM_FOR_SEARCH;
-                if *roomy.read(cx) != fits {
-                    roomy.update(cx, |r, _| *r = fits);
-                    this.update(cx, |this, cx| this.redraw(crate::part::Column::Main, cx)).ok();
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .inset_0()
-    }
-
-    fn channel_search(&self, roomy: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        // Closed it's the small box's icon alone: 10px padding either side of the 16px glyph.
-        const CLOSED: f32 = 36.;
-        const OPEN: f32 = 240.;
-        // How far under the field the popover hangs.
-        const SEARCH_POPOVER_TOP: f32 = 46.;
-        let handle = self.search_input.read(cx).focus_handle(cx);
-        let focused = handle.is_focused(window);
-        let open = roomy || focused || !self.search_input.read(cx).value().is_empty();
-        // (open when last drawn, how many times it has changed): the count keys the animation, so one change
-        // plays once and later frames keep its end state.
-        let state = window.use_keyed_state("search-open-state", cx, |_, _| (open, 0usize));
-        let (was_open, changes) = *state.read(cx);
-        if was_open != open {
-            state.update(cx, |s, _| *s = (open, changes + 1));
-        }
-        let changes = state.read(cx).1;
-        let hover = palette::hover(cx);
-        let avatars = self.search_avatars(cx);
-        let el = div()
-            .id("search-field")
-            .w(px(if open { OPEN } else { CLOSED }))
-            // lint-allow(raw-margin): an optical 4px past the tool buttons, which the row's own gap_0p5 can't give one child
-            .ml_1()
-            .flex_none()
-            .occlude()
-            .squircle(RADIUS_MD)
-            .child(
-                ui::InputGroup::search_around("channel-search", Input::new(&self.search_input).text_size(ui::TEXT_SM).token(move |token, _, cx| crate::search_menu::render_token(token, &avatars, cx)), &handle)
-                    .size(ui::InputSize::Sm).on_sidebar()
-                    .quiet(!open),
-            )
-            .capture_key_down(cx.listener(Self::on_search_key))
-            // Before the field's own Tab, which indents nothing here and lets the window move focus on.
-            .capture_action(cx.listener(|this, _: &gpui_kit::component::input::IndentInline, window, cx| this.on_search_tab(window, cx)))
-            .capture_action(cx.listener(|_, _: &gpui_kit::component::input::OutdentInline, _, cx| cx.stop_propagation()))
-            .when(!open, |d| {
-                d.cursor_pointer().hover(move |s| s.bg(hover)).on_click(cx.listener(move |this, _, window, cx| {
-                    window.focus(&handle, cx);
-                    this.redraw(crate::part::Column::Main, cx);
-                }))
-            });
-        let el = if changes == 0 {
-            el.into_any_element()
-        } else {
-            let (from, to) = if open { (CLOSED, OPEN) } else { (OPEN, CLOSED) };
-            el.with_animation(SharedString::from(format!("search-{changes}")), Animation::new(Duration::from_millis(150)).with_easing(gpui_kit::ease_out_quint()), move |el, t| el.w(px(from + (to - from) * t)))
-                .into_any_element()
-        };
-        // The popover hangs from the field's right edge and rises from that corner.
-        // Deferred and absolute, the popover lies outside this element's bounds, so mouse-down-out fires on a
-        // press inside it too; its last drawn bounds let that press through instead of blurring and unmounting it.
-        let popover_bounds = window.use_keyed_state("search-popover-bounds", cx, |_, _| None::<Bounds<Pixels>>);
-        let popover = focused.then(|| self.search_popover(cx)).flatten().map(|card| {
-            let bounds = popover_bounds.clone();
-            let card = div().absolute().top(px(SEARCH_POPOVER_TOP)).right_0().on_children_prepainted(move |children, _, cx| bounds.update(cx, |b, _| *b = children.first().copied())).child(card);
-            // lint-allow(raw-floating): hangs at absolute offsets from the field, not anchored; the card occludes itself.
-            gpui_kit::deferred(ui::rise(card.transform_origin(ui::corner(true, false)), "search-popover-in", Duration::ZERO)).with_priority(2)
-        });
-        if popover.is_none() {
-            popover_bounds.update(cx, |b, _| *b = None);
-        }
-        div()
-            .relative()
-            .flex_none()
-            .on_mouse_down_out(cx.listener(move |_, _, window, cx| {
-                let in_popover = popover_bounds.read(cx).is_some_and(|b| b.contains(&window.mouse_position()));
-                if focused && !in_popover {
-                    window.blur(cx);
-                }
-            }))
-            .child(el)
-            .children(popover)
-            .into_any_element()
+        main.child(header).child(ui::SidebarInset::beside_sliding(chat.children(drop_zone), panel, self.panel_beside(window, cx)))
     }
 
     // The bar over the feed while unread messages wait: jump to the first, or mark the channel read.
@@ -343,7 +186,9 @@ impl Waffle {
         let press = palette::accent().opacity(0.14);
         // lint-allow(custom-button): ui::Button has no scope that washes the accent over a tinted bar
         let button = move |id: &'static str| ui::row().id(id).h_7().px_2().gap_1p5().squircle(RADIUS_XS).cursor_pointer().hover(move |s| s.bg(press));
-        let (first_id, channel_id) = (first.id.clone(), channel_id.to_owned());
+        // With older unread messages still to load, the first one is found from where you stopped.
+        let first_id = if estimated && read > 0 { read.to_string() } else { first.id.clone() };
+        let channel_id = channel_id.to_owned();
         Some(
             // lint-allow(custom-badge, custom-mark): ui::Alert::new is inline, not floating over a list; ui::Popover::bar docks at the foot, this one hangs from the feed's top
             ui::row()
@@ -395,7 +240,8 @@ impl Waffle {
         let unread = self.unread_marker.map(|read| fresh(feed, read, self.my_id())).map(|(count, estimated, _)| unread_badge(count, estimated)).unwrap_or_default();
         let folds = self.folds(&messages, cx);
         self.refold(&channel.id, &messages, &folds);
-        let arrivals = self.arrivals.clone();
+        let (arrivals, older_failed) = (self.arrivals.clone(), feed.older_failed);
+        let newer_failed = feed.newer_failed && feed.has_newer;
         let messages = list(self.list.clone(), move |ix, window, cx| crate::perf::timed("message rows built", || {
             // Near the oldest loaded message, the next page loads; `load_older` keeps it to one at a time.
             if ix < PREFETCH_ROWS && ctx.has_more {
@@ -404,7 +250,7 @@ impl Waffle {
                     this.update(cx, |this, cx| this.load_older(cx)).ok();
                 });
             }
-            let message = &messages[ix];
+            let Some(message) = messages.get(ix) else { return div().into_any_element() };
             let previous = ix.checked_sub(1).map(|i| &messages[i]);
             let new_day = day(&message.timestamp) != previous.and_then(|p| day(&p.timestamp));
             // A skimmed feed's kept message always shows who wrote it, under its reason.
@@ -415,10 +261,11 @@ impl Waffle {
             };
             // One accent line above the first message after your read position.
             let first_unread = ctx.unread_marker.is_some_and(|read| crate::order(&message.id) > read && previous.is_none_or(|p| crate::order(&p.id) <= read));
-            let start = ctx.history_start.as_ref().filter(|_| ix == 0).map(|s| crate::dm_start::channel_start::history_start_header(s, ctx.this.clone(), cx));
+            let start = (ix == 0).then(|| ctx.history_header(cx)).flatten();
             // While older history loads, placeholders above the oldest message the reader can scroll into.
-            let loading = (ix == 0 && ctx.has_more).then(|| history_skeleton(cx));
-            let row = match new_day || first_unread || start.is_some() || loading.is_some() {
+            let loading = (ix == 0 && ctx.has_more).then(|| history_top(older_failed, &message.channel_id, &ctx, cx));
+            let foot = history_foot(newer_failed && ix + 1 == messages.len(), &message.channel_id, &ctx, cx);
+            let row = match new_day || first_unread || start.is_some() || loading.is_some() || foot.is_some() {
                 false => row,
                 true => ui::col()
                     .w_full()
@@ -427,6 +274,7 @@ impl Waffle {
                     .when(new_day, |d| d.child(day_divider(&message.timestamp, cx)))
                     .when(first_unread, |d| d.child(unread_line(unread.clone(), if starts_group { crate::chat::row::group_gap(&ctx) } else { 0. })))
                     .child(row)
+                    .children(foot)
                     .into_any_element(),
             };
             row_motion::animate(row, message, &arrivals, &ctx.this, window, cx)
@@ -455,6 +303,7 @@ impl Waffle {
     pub(crate) fn row_context_everywhere(&self, messages: &[Message], column: f32, cx: &mut Context<Self>) -> Rc<RowContext> {
         let mut ctx = self.row_context(messages, None, false, column, cx);
         if let Some(ctx) = Rc::get_mut(&mut ctx) {
+            ctx.prose = Rc::default();
             for guild in &self.guilds {
                 Rc::make_mut(&mut ctx.channel_names).extend(guild.channels.iter().map(|c| (c.id.clone(), c.name.clone())));
                 Rc::make_mut(&mut ctx.role_names).extend(guild.roles.iter().map(|r| (r.id.clone(), r.name.clone())));
@@ -470,6 +319,8 @@ impl Waffle {
             activity_cards: Rc::new(self.chat_cards(messages, cx)),
             me: self.me.clone(),
             uploads: self.uploads.clone(),
+            refusals: self.desk.refusals.clone(),
+            gif_links: self.desk.favorites.gif_links.clone(),
             previews: self.file_previews.clone(),
             embeds: self.account_settings.render_embeds,
             reactions: self.account_settings.render_reactions,
@@ -480,22 +331,34 @@ impl Waffle {
             role_style: self.prefs.role_style,
             underline_links: self.prefs.underline_links,
             name_styles: self.prefs.display_name_styles,
-            media: self.media_prefs(),
+            official: self.official_look(channel, cx),
+            media: MediaPrefs { guard: self.sensitive_guard(channel), ..self.media_prefs() },
             names: tables.names,
             // In a server Discord keeps the role colour and draws only the style's font.
             style_ground: self.guild_id.is_none().then(|| palette::surface(palette::Level::Page, cx)),
             colors: tables.colors,
             thread_faces: tables.thread_faces,
+            thread_lines: tables.thread_lines,
+            games: tables.games,
+            held_bar: self.held_bar(),
+            author_marks: tables.author_marks,
+            original_poster: channel.and_then(|c| self.original_poster(c)),
+            post_bar: channel.and_then(|c| self.post_bar(c)),
             mentions_me: tables.mentions_me,
             hidden_replies: tables.hidden_replies,
             channel_names: tables.channel_names,
+            channel_marks: tables.channel_marks,
+            sounds: tables.sounds,
+            prose: tables.prose,
             role_names: tables.role_names,
             role_inks: tables.role_inks,
             mention_fill: palette::accent_soft(cx),
             mention_hover: palette::accent().opacity(0.26),
             mention_ink: palette::accent_ink(cx),
             flash: self.flash.clone(),
-            editing: self.editing.as_ref().map(|m| m.id.clone()),
+            editing: channel.and_then(|_| self.edit_view()),
+            message_limit: crate::discord::message_limit(self.my_account.premium_type),
+            replying: self.replying.as_ref().map(|m| m.id.clone()),
             hovered: self.hovered_message.clone(),
             hovered_tile: self.hovered_tile.clone(),
             alt_popout: self.alt_popout.clone(),
@@ -506,26 +369,20 @@ impl Waffle {
             text_files: self.text_files.clone(),
             link_previews: self.link_previews.clone(),
             joined: tables.joined,
+            followed_events: tables.followed_events,
             unread_marker: self.unread_marker,
             skim_reasons: Rc::new(self.skim(cx).filter(|_| channel.is_some()).map(|s| s.kept.iter().filter_map(|(ix, r)| messages.get(*ix).map(|m| (m.id.clone(), *r))).collect()).unwrap_or_default()),
             this: cx.weak_entity(),
             has_more,
+            guild_id: self.guild_id.clone(),
+            channel_id: channel.map(|c| c.id.clone()),
+            channel_name: channel.map(|c| c.name.clone()),
             history_start: channel.and_then(|c| self.history_start(c, has_more, cx)),
             column,
             quick_reactions: self.prefs.frequent_usable_emojis(3, &["💯", "😆", "💖"], self.emoji_usable_here()),
             shift: self.shift_held,
             manage_messages: channel.is_some_and(|c| self.can_in(&c.id, crate::discord::perm::MANAGE_MESSAGES)),
-            facts: crate::message_menu::Facts {
-                send: channel.is_some_and(|c| self.can_write_in(c)),
-                react: channel.is_some_and(|c| self.dms.iter().any(|d| d.id == c.id) || self.can_in(&c.id, crate::discord::perm::ADD_REACTIONS)),
-                mine: false,
-                manage: channel.is_some_and(|c| self.can_in(&c.id, crate::discord::perm::MANAGE_MESSAGES)),
-                pin: channel.is_some_and(|c| self.can_in(&c.id, crate::discord::perm::PIN_MESSAGES)),
-                in_dm: channel.is_some_and(|c| self.dms.iter().any(|d| d.id == c.id)),
-                threads: channel.is_some_and(|c| c.kind == ChannelKind::Text && self.can_in(&c.id, crate::discord::perm::CREATE_PUBLIC_THREADS)),
-                developer: self.developer_mode,
-                saved: false,
-            },
+            facts: channel.map(|c| self.channel_facts(c)).unwrap_or_default(),
             saved_ids: self.saved_ids.clone(),
             poll_picks: self.poll_picks.clone(),
             poll_peek: self.poll_peek.clone(),
@@ -534,23 +391,22 @@ impl Waffle {
             notices: self.notice_facts(messages, channel),
         })
     }
-
-    // The composer's +: a file, or a poll where you may post one (always in a DM).
-    fn attach_entries(&self) -> Vec<crate::menu::Entry> {
-        let polls = self.guild_id.is_none() || self.channel.as_ref().is_some_and(|c| self.can_in(&c.id, crate::discord::perm::SEND_POLLS));
-        let poll = crate::menu::item("Create poll", |this, window, cx| this.open_poll_creator(window, cx)).icon(Glyph::Checks);
-        vec![
-            crate::menu::item("Upload a file", |this, window, cx| this.upload(window, cx)).icon(Glyph::Upload).entry(),
-            (if polls { poll } else { poll.hint("You can't create polls here").disabled() }).entry(),
-            crate::menu::item("Use an app command", |this, window, cx| this.start_command(window, cx)).icon(Glyph::AppWindow).hint("Or type / in your message").entry(),
-        ]
-    }
 }
 
 impl RowContext {
+    // What stands over a channel's first message: its start, or why its history isn't there.
+    pub(crate) fn history_header(&self, cx: &App) -> Option<AnyElement> {
+        if self.facts.no_history
+            && let Some(channel) = &self.channel_name
+        {
+            return Some(history_locked(channel, cx));
+        }
+        self.history_start.as_ref().map(|s| crate::dm_start::channel_start::history_start_header(s, self, cx))
+    }
+
     // The name this server shows for someone: their nickname once the member is known.
     pub(crate) fn name_of(&self, user: &User) -> String {
-        self.names.get(&user.id).cloned().unwrap_or_else(|| user.name.clone())
+        self.names.get(&user.id).cloned().unwrap_or_else(|| crate::streamer_mode::display_name(&user.name, &user.username).into_owned())
     }
 
     // A person, role or channel this row context knows by id.
@@ -582,10 +438,21 @@ impl RowContext {
 }
 
 pub(crate) struct RowContext {
+    author_marks: Rc<HashMap<String, AuthorMarks>>,
+    // In a forum post, who posted it, and the toolbar under what they posted.
+    original_poster: Option<String>,
+    pub(crate) post_bar: Option<crate::forum::post_bar::PostBar>,
     pub(crate) thread_faces: Rc<HashMap<String, Vec<ui::Entry>>>,
+    thread_lines: Rc<HashMap<String, Option<thread_line::Said>>>,
+    // The games messages were sent from, by app.
+    games: Rc<HashMap<String, String>>,
+    // The message whose hover bar stays while its picker or More menu is open.
+    held_bar: Option<String>,
     pub(crate) me: Option<User>,
     // Files going out with pending messages, by nonce, and their tile pictures.
     uploads: HashMap<String, crate::UploadJob>,
+    gif_links: std::rc::Rc<std::collections::HashSet<String>>, // lint-allow(unbounded-growth): shared with the favorites, not grown here
+    refusals: HashMap<String, crate::sending::refusals::Refusal>, // lint-allow(unbounded-growth): a snapshot cloned per frame, one entry per failed message
     previews: HashMap<std::path::PathBuf, Option<std::sync::Arc<gpui_kit::RenderImage>>>, // lint-allow(unbounded-growth): a snapshot cloned per frame, one entry per pending upload
     // Settings › Chat: Discord's render_embeds and render_reactions.
     embeds: bool,
@@ -599,7 +466,8 @@ pub(crate) struct RowContext {
     role_style: RoleStyle,
     underline_links: bool,
     name_styles: bool,
-    media: MediaPrefs,
+    official: Option<official::Look>,
+    pub(crate) media: MediaPrefs,
     names: Rc<HashMap<String, String>>, // lint-allow(unbounded-growth): a snapshot of the visible messages' authors and the server's members
     // The chat's surface, for drawing authors' display-name styles on; None in a server.
     style_ground: Option<Hsla>,
@@ -608,6 +476,9 @@ pub(crate) struct RowContext {
     // Replied-to messages by someone blocked or ignored, by id: the reply bar doesn't quote them.
     hidden_replies: Rc<HashMap<String, Hidden>>,
     pub(crate) channel_names: Rc<HashMap<String, String>>, // lint-allow(unbounded-growth): a snapshot of this server's channels
+    channel_marks: std::sync::Arc<HashMap<String, wire::ChannelMark>>,
+    sounds: std::sync::Arc<HashMap<String, crate::discord::SoundboardSound>>,
+    prose: Rc<markdown::ProseCache>,
     role_names: Rc<HashMap<String, String>>, // lint-allow(unbounded-growth): a snapshot of this server's roles
     // A role mention wears its role's colour, as Discord's; roles without one keep the mention badge.
     role_inks: std::sync::Arc<HashMap<String, Hsla>>,
@@ -615,7 +486,11 @@ pub(crate) struct RowContext {
     mention_hover: Hsla,
     mention_ink: Hsla,
     flash: Option<String>,
-    editing: Option<String>,
+    // The message being edited in place, and the most a message may hold.
+    editing: Option<crate::composer::edit_box::EditView>,
+    message_limit: usize,
+    // The message the composer replies to.
+    replying: Option<String>,
     hovered: Option<String>,
     // The attachment tile under the pointer, and the picture whose ALT popout is open.
     hovered_tile: Option<String>,
@@ -629,6 +504,7 @@ pub(crate) struct RowContext {
     link_previews: crate::link_preview::Previews,
     // Servers you're in, so an invite to one reads "Joined".
     joined: Rc<std::collections::HashSet<String>>,
+    followed_events: Rc<std::collections::HashSet<String>>,
     unread_marker: Option<u64>,
     // Why a busy channel's catch-up kept each message open, by id (catch_up.rs).
     pub(crate) skim_reasons: Rc<HashMap<String, crate::catch_up::Reason>>,
@@ -636,6 +512,9 @@ pub(crate) struct RowContext {
     // What each activity a message posts is doing now, for its live card.
     activity_cards: Rc<crate::activities::ChatCards>,
     has_more: bool,
+    guild_id: Option<String>,
+    channel_id: Option<String>,
+    channel_name: Option<String>,
     history_start: Option<crate::dm_start::channel_start::HistoryStart>,
     // The toolbar's three quick reactions: most used, padded with 💯 😆 💖.
     quick_reactions: Vec<Emoji>,
@@ -665,7 +544,7 @@ mod tests {
         use crate::discord::{File, Media, MediaKind, Message};
         let media = |url: &str| Media { url: url.into(), width: 1., height: 1., kind: MediaKind::Image, ..Default::default() };
         let message = Message { media: vec![media("a.png"), media("b.png"), media("link.png")], media_files: vec![File { name: "a.png".into(), url: "a.png".into(), size: 1, ..Default::default() }, File { name: "b.png".into(), url: "b.png".into(), size: 1, ..Default::default() }], ..Default::default() };
-        let mut prefs = super::MediaPrefs { attachments: true, links: true, gifs: true, emoji: true, stickers: crate::stickers::StickerMotion::Always, spoilers: crate::settings::Spoilers::OnClick };
+        let mut prefs = super::MediaPrefs { attachments: true, links: true, gifs: true, emoji: true, stickers: crate::stickers::StickerMotion::Always, spoilers: crate::settings::Spoilers::OnClick, guard: Default::default() };
         assert_eq!(super::inline_media(&message, &prefs), [0, 1, 2]);
         prefs.attachments = false;
         assert_eq!(super::inline_media(&message, &prefs), [2]);
@@ -732,7 +611,6 @@ mod tests {
 
     #[test]
     fn jumbo_emoji_detection() {
-        assert_eq!(custom_emoji("<:blob:1> <a:dance:2>").len(), 2);
         let dance = emoji_image("a:dance:2", true, 22.).unwrap();
         assert!(dance.contains("/emojis/2.gif") && dance.contains(r#"alt=":dance:""#) && dance.contains(r#"width="22""#));
         assert!(emoji_image(":blob:1", true, 22.).unwrap().contains("/emojis/1.webp"));
@@ -750,14 +628,11 @@ mod tests {
     #[test]
     fn reply_quotes_are_plain() {
         assert_eq!(plain("the **new** [@Wren](waffle://user/1) `list`\nok"), "the new @Wren list ok");
-    }
-
-    #[test]
-    fn timestamps_read_like_discord() {
-        assert_eq!(relative(chrono::TimeDelta::seconds(-7200)), "in 2 hours");
-        assert_eq!(relative(chrono::TimeDelta::seconds(60)), "1 minute ago");
-        assert!(discord_timestamp("0:d").is_some_and(|t| t.starts_with('`')));
-        assert!(discord_timestamp("nonsense").is_none());
+        assert_eq!(plain(r"bob\]\*x snake_case"), "bob]*x snake_case");
+        assert_eq!(plain("Tag it.\n\n## Before you *post*\n> read\n-# or not #1"), "Tag it. Before you post read or not #1");
+        assert_eq!(plain("```\n# kept\n```"), " # kept ");
+        let hidden = plain("so ||the ending|| ok || or");
+        assert!(!hidden.contains("ending") && hidden.starts_with("so ██") && hidden.ends_with(" ok || or"), "{hidden}");
     }
 
     #[test]
@@ -779,13 +654,15 @@ mod tests {
 
     #[test]
     fn spoilers_cover_until_revealed() {
-        assert_eq!(hide_spoilers("a ||bc|| d", false), "a [bc](waffle://spoiler/shut) d");
-        assert_eq!(hide_spoilers("a ||bc|| d", true), "a [bc](waffle://spoiler/open) d");
-        assert_eq!(hide_spoilers("||a\nb||", false), "`███`");
-        assert_eq!(hide_spoilers("a || b", false), "a || b");
-        assert_eq!(hide_spoilers("`a || b || c`", false), "`a || b || c`", "an operator in code");
-        assert_eq!(hide_spoilers("||`x`||", false), "[`x`](waffle://spoiler/shut)", "code in a spoiler");
-        assert_eq!(format::link_everyone("@here, me@here.com"), "[@here](waffle://here), me@here.com");
+        let shut = |text: &str| hide_spoilers(text, &mut |n| (format!("x/{n}"), false));
+        let open = |text: &str| hide_spoilers(text, &mut |n| (format!("x/{n}"), true));
+        assert_eq!(shut("a ||bc|| d ||e||"), "a [bc](x/0) d [e](x/1)", "each its own cover");
+        assert_eq!(open("a ||bc|| d"), "a [bc](x/0) d");
+        assert_eq!(shut("||**a**\n[b](https://c.d)||"), "[a](x/0)\n[b](x/0)", "a cover per line");
+        assert_eq!(open("||a\nb||"), "a\nb");
+        assert_eq!(shut("a || b"), "a || b");
+        assert_eq!(shut("`a || b || c`"), "`a || b || c`", "an operator in code");
+        assert_eq!(shut("||`x`||"), "[x](x/0)", "code in a spoiler");
     }
 
     #[test]
@@ -808,9 +685,9 @@ mod tests {
     #[test]
     fn sizes_read_like_discord() {
         assert_eq!(format_size(512), "512 bytes");
-        assert_eq!(format_size(2048), "2 KB");
-        assert_eq!(format_size(3 * 1024 * 1024), "3.0 MB");
-        assert_eq!(format_size(2_400_000_000), "2.2 GB");
+        assert_eq!(format_size(2048), "2.00 KB");
+        assert_eq!(format_size(3 * 1024 * 1024), "3.00 MB");
+        assert_eq!(format_size(2_400_000_000), "2.24 GB");
     }
 
     #[test]
@@ -867,6 +744,9 @@ mod tests {
     #[test]
     fn discord_underline_and_quote_rest() {
         assert_eq!(discord_underline("a __b__ `__c__` ____ __d"), "a <u>b</u> `__c__` ____ __d");
+        let address = "https://a.io/pkg/__init__.py";
+        assert_eq!(discord_underline(address), address);
+        assert_eq!(discord_underline("[__a__](https://a.io/__b__)"), "[<u>a</u>](https://a.io/__b__)");
         assert_eq!(discord_quote_rest("hi\n>>> one\ntwo"), "hi\n> one\n> two");
         assert_eq!(discord_quote_rest("```\n>>> x\n```"), "```\n>>> x\n```");
     }
@@ -874,6 +754,7 @@ mod tests {
     #[test]
     fn links_are_underlined_outside_code() {
         assert_eq!(underline_links("see https://a.io/x. ok"), "see <u><https://a.io/x></u>. ok");
+        assert_eq!(underline_links("(https://a.io/Rust_(film))"), "(<u><https://a.io/Rust_(film)></u>)");
         assert_eq!(underline_links("[docs](https://a.io) and <https://b.io>"), "<u>[docs](https://a.io)</u> and <u><https://b.io></u>");
         assert_eq!(underline_links("[docs](<https://a.io>)"), "<u>[docs](<https://a.io>)</u>");
         assert_eq!(underline_links("`https://a.io` ```\nhttps://b.io\n```"), "`https://a.io` ```\nhttps://b.io\n```");

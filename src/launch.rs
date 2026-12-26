@@ -70,6 +70,8 @@ impl Waffle {
             }
         }));
         cx.on_app_quit(|this, _| {
+            crate::voice::restore_other_apps();
+            this.drafts.save();
             this.save_snapshot();
             let (done, wait) = std::sync::mpsc::channel();
             store::io(move || {
@@ -119,13 +121,13 @@ impl Waffle {
             self.feeds.insert(id, feed);
         }
         if let Some(place) = snapshot.place {
-            self.open_place(place, window, cx);
+            self.restore_place(place, window, cx);
         }
         self.finish_splash(cx);
         cx.notify(); // lint-allow(global-notify): the whole shell appears at once, every column changes
     }
 
-    fn open_place(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+    fn restore_place(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         let channel = match &place.guild_id {
             Some(id) => self.guilds.iter().find(|g| &g.id == id).and_then(|g| g.channels.iter().find(|c| c.id == place.channel_id)).cloned(),
             None => self.dms.iter().find(|d| d.id == place.channel_id).cloned(),
@@ -178,7 +180,7 @@ impl Waffle {
 
     // Your own status, once READY has said what it is.
     pub(crate) fn my_mark(&self) -> Option<discord::Status> {
-        self.live().then_some(self.my_status)
+        self.live().then(|| self.live_status())
     }
 
     // Someone's presence: what the gateway sent, Offline when it sent none, and nothing at all before READY,
@@ -245,7 +247,7 @@ impl Waffle {
         let place = self.channel.as_ref().map(|c| Place { guild_id: self.guild_id.clone(), channel_id: c.id.clone(), scroll: self.scroll_anchor().map(|(m, o)| (m, f32::from(o))) });
         let snapshot = Snapshot::capture(Shell { me, my_account: &self.my_account, settings: &self.account_settings, guilds: &self.guilds, folders: &self.folders, dms: &self.dms, place });
         if let Some(open) = self.channel.as_ref().map(|c| c.id.clone())
-            && let Some(feed) = self.feeds.get(&open).filter(|f| f.loaded)
+            && let Some(feed) = self.feeds.get(&open).filter(|f| f.loaded && !f.has_newer)
             && let Some(newest) = feed.messages.last().map(|m| m.id.clone())
             && self.launch.cached_feed.as_ref() != Some(&(open.clone(), newest.clone()))
         {

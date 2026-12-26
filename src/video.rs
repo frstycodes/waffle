@@ -1,9 +1,9 @@
-// Discord's inline video player: the poster and a play button until played, then the clip under a
+// The inline video player, after Discord's: the poster and a play button until played, then the clip under a
 // control bar (play/pause, time, scrubber, volume, fullscreen) that hides while it plays and the
 // pointer rests. One video plays at a time, and a video stops when it scrolls out of view.
 use std::{
     cell::Cell,
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     f32::consts::TAU,
     rc::Rc,
     sync::Arc,
@@ -20,10 +20,18 @@ use gpui_motion_kit::{
     core::{Bezier, Easing, Motion, Spring, Target, Transition},
 };
 
-use crate::{icons::Glyph, playback::Playback, ui};
+use crate::{
+    icons::Glyph,
+    palette,
+    playback::{Failure, Playback},
+    ui,
+};
 
 mod chrome;
-
+mod failed;
+pub mod kind;
+mod open;
+mod tracks;
 
 // The volume knob's width.
 const VOLUME_KNOB: f32 = 12.;
@@ -35,8 +43,6 @@ const IDLE: Duration = Duration::from_secs(2);
 // Not painted for this long while playing: scrolled away or another channel opened.
 const OFFSCREEN: Duration = Duration::from_millis(250);
 const TICK: Duration = Duration::from_millis(8);
-// Bigger files open in the browser rather than being held in memory.
-const MAX_BYTES: u64 = 300 << 20;
 const SKIP: Duration = Duration::from_secs(5);
 // Seeks while dragging the scrubber, at most this often; each restarts decoding at a keyframe.
 const SCRUB_EVERY: Duration = Duration::from_millis(60);
@@ -44,6 +50,8 @@ const SLOT: f32 = 24.;
 const ICON: f32 = 20.;
 const CENTER: f32 = 48.;
 const RADIUS: f32 = 8.;
+// First pictures kept at once, under 1 MB each.
+const STILLS: usize = 48;
 
 // The players in the chat, by message and attachment, and which one is playing or fullscreen.
 struct Videos {
@@ -51,6 +59,8 @@ struct Videos {
     players: HashMap<String, Entity<VideoPlayer>>,
     playing: Option<WeakEntity<VideoPlayer>>,
     fullscreen: Option<Entity<VideoPlayer>>,
+    // The players holding a first picture of their own, oldest first.
+    stills: VecDeque<WeakEntity<VideoPlayer>>,
     // Discord keeps one volume for every video, audio file and voice message.
     level: Level,
 }
@@ -59,7 +69,7 @@ impl Global for Videos {}
 
 impl Default for Videos {
     fn default() -> Self {
-        Self { players: HashMap::new(), playing: None, fullscreen: None, level: Level { volume: 1., muted: false } }
+        Self { players: HashMap::new(), playing: None, fullscreen: None, stills: VecDeque::new(), level: Level { volume: 1., muted: false } }
     }
 }
 
@@ -81,6 +91,10 @@ impl Level {
 // lint-allow(custom-component): ui::media is an image, not a player; this wraps a cached VideoPlayer entity and builds no design-system piece itself
 pub fn tile(key: String, url: &str, poster: &str, cx: &mut App) -> AnyElement {
     if let Some(player) = cx.try_global::<Videos>().and_then(|v| v.players.get(&key)).cloned() {
+        // Its link expires after a day, and the message comes by with a fresh one.
+        if player.read(cx).url != url {
+            player.update(cx, |player, cx| player.renew(url, poster, cx));
+        }
         return player.cached(StyleRefinement::default().size_full()).into_any_element();
     }
     let (url, poster) = (url.to_owned(), poster.to_owned());
@@ -112,6 +126,18 @@ pub fn skip(key: &str, forward: bool, cx: &mut App) {
     with_player(key, cx, move |p, cx| p.skip(forward, cx));
 }
 
+pub fn jump(key: &str, digit: &str, cx: &mut App) {
+    with_player(key, cx, |p, cx| p.jump(digit, cx));
+}
+
+// Shows its sound and subtitle menu, with the bar it hangs on.
+pub fn open_tracks(key: &str, cx: &mut App) {
+    with_player(key, cx, |player, cx| {
+        player.menu_open = true;
+        cx.notify();
+    });
+}
+
 pub fn toggle_mute(key: &str, cx: &mut App) {
     with_player(key, cx, |p, cx| p.set_level(Level { muted: !p.level.muted, ..p.level }, cx));
 }
@@ -126,7 +152,7 @@ pub fn is_playing(cx: &App) -> bool {
     cx.try_global::<Videos>().and_then(|v| v.playing.as_ref()?.upgrade()).is_some_and(|p| p.read(cx).is_playing())
 }
 
-// Sends a loaded video that isn't playing back to its poster, freeing its file, decoder and the pictures
+// Sends a loaded video that isn't playing back to its poster, freeing its decoder and the pictures
 // decoded ahead (about 8 MB each at 1080p). One that is playing keeps its sound going.
 pub fn unload_paused(cx: &mut App) {
     let Some(player) = cx.try_global::<Videos>().and_then(|v| v.playing.as_ref()?.upgrade()) else { return };
@@ -145,6 +171,8 @@ pub fn fullscreen(cx: &App) -> Option<AnyElement> {
 pub struct VideoPlayer {
     url: String,
     poster: String,
+    // The clip's own first picture, where Discord has no poster for it.
+    still: Option<Arc<RenderImage>>,
     stage: Stage,
     frame: Option<Arc<RenderImage>>,
     level: Level,
@@ -159,6 +187,13 @@ pub struct VideoPlayer {
     adjusting_volume: bool,
     fullscreen: bool,
     os_fullscreen: bool,
+    // The size it was last drawn at.
+    size: Rc<Cell<(f32, f32)>>,
+    menu_open: bool,
+    tracks_bounds: Rc<Cell<Bounds<Pixels>>>,
+    // The subtitle on screen.
+    said: Option<String>,
+    starved: bool,
     // Set when the ticker asks for a render, cleared when the player paints: still set a while later
     // means it isn't on screen.
     unpainted_since: Rc<Cell<Option<Instant>>>,
@@ -173,7 +208,7 @@ enum Stage {
     Poster { resume: Duration },
     Loading,
     Ready(Box<Playback>),
-    Failed(SharedString),
+    Failed(Failure),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -181,6 +216,7 @@ enum Control {
     Center,
     Play,
     Volume,
+    Tracks,
     VolumePanel,
     Fullscreen,
     Scrubber,
@@ -217,9 +253,10 @@ impl Render for VolumeDrag {
 impl VideoPlayer {
     fn new(url: String, poster: String, cx: &mut Context<Self>) -> Self {
         let level = cx.default_global::<Videos>().level;
-        Self {
+        let mut player = Self {
             url,
             poster,
+            still: None,
             stage: Stage::Poster { resume: Duration::ZERO },
             frame: None,
             level,
@@ -234,12 +271,58 @@ impl VideoPlayer {
             adjusting_volume: false,
             fullscreen: false,
             os_fullscreen: false,
+            size: Rc::default(),
+            menu_open: false,
+            tracks_bounds: Rc::default(),
+            said: None,
+            starved: false,
             unpainted_since: Rc::default(),
             notified_at: Instant::now(),
             bar_was_shown: false,
             ticking: false,
             motions: Motions::new(),
+        };
+        player.find_still(cx);
+        player
+    }
+
+    fn renew(&mut self, url: &str, poster: &str, cx: &mut Context<Self>) {
+        (self.url, self.poster) = (url.to_owned(), poster.to_owned());
+        if matches!(&self.stage, Stage::Failed(failure) if failure.may_pass()) {
+            self.stage = Stage::Poster { resume: Duration::ZERO };
         }
+        if self.still.is_none() {
+            self.find_still(cx);
+        }
+    }
+
+    // The clip's first picture stands in for the poster Discord doesn't have.
+    fn find_still(&mut self, cx: &mut Context<Self>) {
+        if !self.poster.is_empty() {
+            return;
+        }
+        let drawn = crate::discord::runtime().spawn(open::poster(self.url.clone()));
+        cx.spawn(async move |this, cx| {
+            let Ok(Some(still)) = drawn.await else { return };
+            this.update(cx, |this, cx| {
+                this.still = Some(still);
+                let me = cx.entity().downgrade();
+                let stills = &mut cx.default_global::<Videos>().stills;
+                stills.retain(|player| *player != me);
+                stills.push_back(me);
+                let oldest = if stills.len() > STILLS { stills.pop_front().and_then(|player| player.upgrade()) } else { None };
+                if let Some(oldest) = oldest {
+                    oldest.update(cx, |oldest, cx| {
+                        if let Some(still) = oldest.still.take() {
+                            cx.drop_image(still, None);
+                        }
+                    });
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach(); // lint-allow(detached-task): one picture: ends when it arrives, or when the player is dropped
     }
 
     fn playback(&mut self) -> Option<&mut Playback> {
@@ -259,7 +342,8 @@ impl VideoPlayer {
             Stage::Loading => {}
             Stage::Ready(p) if p.is_playing() => self.pause(cx),
             Stage::Ready(_) => self.play(cx),
-            Stage::Failed(_) => cx.open_url(&self.url),
+            Stage::Failed(failure) if failure.may_pass() => self.load(Duration::ZERO, cx),
+            Stage::Failed(_) => {}
         }
     }
 
@@ -267,7 +351,7 @@ impl VideoPlayer {
         self.stage = Stage::Loading;
         let url = self.url.clone();
         cx.spawn(async move |this, cx| {
-            let opened = crate::discord::runtime().spawn(open(url)).await.unwrap_or_else(|e| Err(e.to_string()));
+            let opened = crate::discord::runtime().spawn(open::open(url)).await.unwrap_or_else(|e| Err(Failure::Other(e.to_string())));
             this.update(cx, |this, cx| match opened {
                 Ok(mut playback) => {
                     playback.set_volume(this.level.heard());
@@ -277,8 +361,8 @@ impl VideoPlayer {
                     this.stage = Stage::Ready(Box::new(playback));
                     this.play(cx);
                 }
-                Err(error) => {
-                    this.stage = Stage::Failed(error.into());
+                Err(failure) => {
+                    this.stage = Stage::Failed(failure);
                     cx.notify();
                 }
             })
@@ -302,12 +386,13 @@ impl VideoPlayer {
         cx.notify();
     }
 
-    // Only the latest video stays loaded (its whole file, decoder and audio); the one before goes back
+    // Only the latest video stays loaded (its file's nearest pieces, decoder and audio); the one before goes back
     // to its poster, remembering where it was.
     fn unload(&mut self, cx: &mut Context<Self>) {
         let Stage::Ready(playback) = &self.stage else { return };
         let resume = if playback.is_ended() { Duration::ZERO } else { playback.position() };
         self.stage = Stage::Poster { resume };
+        (self.menu_open, self.said, self.starved) = (false, None, false);
         if let Some(frame) = self.frame.take() {
             cx.drop_image(frame, None);
         }
@@ -382,13 +467,21 @@ impl VideoPlayer {
             self.ticking = false;
             return false;
         };
+        if let Some(failure) = playback.failure() {
+            self.stage = Stage::Failed(failure);
+            (self.menu_open, self.said, self.starved, self.ticking) = (false, None, false, false);
+            cx.notify();
+            return false;
+        }
         let was_playing = playback.is_playing();
         if was_playing && (offscreen || playback.is_ended()) {
             playback.pause();
         }
         let shown = playback.poll();
         let waiting = playback.is_playing() || playback.is_seeking();
-        let changed = shown.is_some() || was_playing != playback.is_playing() || bar_shown != self.bar_was_shown;
+        let (said, starved) = (playback.subtitle(), playback.is_starved());
+        let changed = shown.is_some() || said != self.said || starved != self.starved || was_playing != playback.is_playing() || bar_shown != self.bar_was_shown;
+        (self.said, self.starved) = (said, starved);
         if let Some(old) = shown.and_then(|frame| self.frame.replace(frame)) {
             // Each picture is its own GPU texture; the old one must be freed or the atlas grows for good.
             cx.drop_image(old, None);
@@ -445,36 +538,33 @@ impl VideoPlayer {
             "left" | "j" => self.skip(false, cx),
             "right" | "l" => self.skip(true, cx),
             "m" => self.set_level(Level { muted: !self.level.muted, ..self.level }, cx),
+            "c" => self.toggle_subtitles(cx),
             "f" => self.set_fullscreen(!self.fullscreen, window, cx),
+            key if tenth(key).is_some() && !event.keystroke.modifiers.modified() => self.jump(key, cx),
             "escape" if self.fullscreen => self.set_fullscreen(false, window, cx),
             _ => return,
         }
         cx.stop_propagation();
     }
 
+    // 0 to 9: that many tenths of the way through.
+    fn jump(&mut self, key: &str, cx: &mut Context<Self>) {
+        let (Some(at), Some(duration)) = (tenth(key), self.playback().map(|p| p.duration())) else { return };
+        self.seek(duration.mul_f32(at), cx);
+    }
+
     fn bar_shown(&self) -> bool {
         let Stage::Ready(playback) = &self.stage else { return false };
-        let busy = self.scrub.is_some() || self.adjusting_volume || self.hot.is_some();
+        let busy = self.scrub.is_some() || self.menu_open || self.adjusting_volume || self.hot.is_some();
         let pointer_near = (self.hovered || self.fullscreen) && self.pointer_at.elapsed() < IDLE;
         !playback.is_playing() || busy || pointer_near
     }
 }
 
-// Downloads the clip and opens it for playback, off the UI thread.
-async fn open(url: String) -> Result<Playback, String> {
-    if let Some(bytes) = crate::discord::demo_media(&url) {
-        let bytes: Arc<[u8]> = bytes.to_vec().into();
-        return tokio::task::spawn_blocking(move || Playback::open(bytes)).await.map_err(|e| e.to_string())?;
-    }
-    let response = reqwest::get(&url).await.map_err(|e| e.to_string())?;
-    if !response.status().is_success() {
-        return Err(format!("HTTP {}", response.status()));
-    }
-    if response.content_length().is_some_and(|len| len > MAX_BYTES) {
-        return Err("Too large to play here".into());
-    }
-    let bytes: Arc<[u8]> = response.bytes().await.map_err(|e| e.to_string())?.to_vec().into();
-    tokio::task::spawn_blocking(move || Playback::open(bytes)).await.map_err(|e| e.to_string())?
+/// How far into a video or sound a number key jumps, 0 to 0.9.
+pub fn tenth(key: &str) -> Option<f32> {
+    let digit = key.parse::<u8>().ok().filter(|_| key.len() == 1)?;
+    Some(f32::from(digit) / 10.)
 }
 
 fn fraction(offset: Pixels, length: Pixels) -> f32 {
@@ -502,9 +592,9 @@ impl Render for VideoPlayer {
                 false => {}
             }
         }
-        let picture = match &self.frame {
-            Some(frame) => img(ImageSource::Render(frame.clone())),
-            None => img(self.poster.clone()),
+        let picture = match self.frame.as_ref().or(self.still.as_ref()) {
+            Some(frame) => Some(img(ImageSource::Render(frame.clone()))),
+            None => Some(&self.poster).filter(|poster| !poster.is_empty()).map(|poster| img(poster.clone())),
         };
         let ended = matches!(&self.stage, Stage::Ready(p) if !p.is_playing() && p.is_ended());
         let center_shown = matches!(self.stage, Stage::Poster { .. } | Stage::Loading) || (ended && self.scrub.is_none());
@@ -518,13 +608,15 @@ impl Render for VideoPlayer {
             cx,
         );
         let corners = ui::pip_reveal(&"video-corners".into(), self.corners_shown(), window, cx);
-        let painted = self.unpainted_since.clone();
+        let (painted, size) = (self.unpainted_since.clone(), self.size.clone());
         // The centring lives on the full-size layer: the motion wrapper doesn't take the layer's size.
         let center = center.render(|f| ui::row().absolute().inset_0().justify_center().child(f.apply(div().child(self.center_button(window, cx)))));
         let failed = match &self.stage {
-            Stage::Failed(error) => Some(error.clone()),
+            Stage::Failed(failure) => Some(self.failed(failure, cx)),
             _ => None,
         };
+        let subtitles = self.subtitles(bar_shown);
+        let waiting = self.starved.then(|| ui::row().absolute().inset_0().justify_center().child(loading_dots()));
         div()
             .id("video")
             .track_focus(&self.focus)
@@ -534,12 +626,14 @@ impl Render for VideoPlayer {
             .bg(gpui_kit::black())
             .when(!self.fullscreen, |d| d.rounded(px(RADIUS)))
             .cursor_pointer()
-            .child(canvas(move |_, _, _| painted.set(None), |_, _, _, _| {}).absolute().size_full())
-            .child(picture.absolute().inset_0().size_full().object_fit(ObjectFit::Contain).when(!self.fullscreen, |i| i.rounded(px(RADIUS))))
+            .child(canvas(move |bounds, _, _| (painted.set(None), size.set((bounds.size.width.into(), bounds.size.height.into()))), |_, _, _, _| {}).absolute().size_full())
+            .children(picture.map(|picture| picture.absolute().inset_0().size_full().object_fit(ObjectFit::Contain).when(!self.fullscreen, |i| i.rounded(px(RADIUS)))))
+            .children(waiting)
             .child(center)
-            .children(failed.map(failed_note))
+            .children(subtitles)
             .when(bar.target().alpha() > 0.01, |d| d.child(self.bar(bar.target().alpha(), window, cx)))
             .when(corners > 0.01, |d| d.child(self.corners(corners, window, cx)))
+            .children(failed)
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if this.hovered == *hovered {
                     return;
@@ -578,18 +672,13 @@ fn loading_dots() -> AnyElement {
         .into_any_element()
 }
 
-// Shown when the clip can't play here (another codec, too big, gone): clicking opens it instead.
-fn failed_note(error: SharedString) -> AnyElement {
-    div()
-        .absolute()
-        .left_2()
-        .bottom_2()
-        .px_2()
-        .py_1()
-        .rounded_sm()
-        .bg(gpui_kit::black().opacity(0.7))
-        .text_size(ui::TEXT_SM)
-        .text_color(gpui_kit::white())
-        .child(format!("Can't play this here ({error}). Click to open it."))
-        .into_any_element()
+#[cfg(test)]
+mod tests {
+    use super::tenth;
+
+    #[test]
+    fn number_keys_jump_by_tenths() {
+        assert_eq!(["0", "5", "9"].map(tenth), [Some(0.), Some(0.5), Some(0.9)]);
+        assert_eq!(["10", "f", "", "f1"].map(tenth), [None; 4]);
+    }
 }

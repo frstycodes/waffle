@@ -6,7 +6,7 @@ pub(super) fn panel_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window
         // card's ⋯, a Friends row's ⋯, a picture's message menu and the message box's.
         "server-menu-notify" => {
             waffle.open_server_menu("1".into(), demo_at(60., 130.), false, cx);
-            waffle.open_submenu_named("Notification settings", cx);
+            waffle.open_submenu_named("Notification Settings", cx);
         }
         "activity-menu" => {
             let rich = crate::discord::RichPresence { kind: crate::discord::ActivityKind::Playing, name: "Minecraft".into(), ..Default::default() };
@@ -56,9 +56,9 @@ pub(super) fn panel_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window
         "notification-settings" | "notification-settings-muted" => {
             use crate::discord::{ChannelSettings, GuildSettings};
             let mut settings = GuildSettings { notifications: 1, suppress_everyone: true, ..Default::default() };
-            settings.channels.insert("c1".into(), ChannelSettings { notifications: 2, muted: false, mute_end: None, flags: 0 });
-            settings.channels.insert("media".into(), ChannelSettings { notifications: 3, muted: true, mute_end: None, flags: 0 });
-            settings.channels.insert("long".into(), ChannelSettings { notifications: 0, muted: false, mute_end: None, flags: 0 });
+            settings.channels.insert("c1".into(), ChannelSettings { notifications: 2, muted: false, mute_end: None, flags: 0, collapsed: false });
+            settings.channels.insert("media".into(), ChannelSettings { notifications: 3, muted: true, mute_end: None, flags: 0, collapsed: false });
+            settings.channels.insert("long".into(), ChannelSettings { notifications: 0, muted: false, mute_end: None, flags: 0, collapsed: false });
             if scene == "notification-settings-muted" {
                 settings.muted = true;
                 settings.mute_window = Some(28_800);
@@ -190,12 +190,16 @@ pub(super) fn panel_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window
                 waffle.open_message_menu(Message { guild_id: None, ..message }, demo_at(560., 120.), cx);
             }
         }
-        "search" | "search-from" | "search-date" => demo_search(waffle, scene, window, cx),
+        "search" | "search-from" | "search-date" | "search-words" => demo_search(waffle, scene, window, cx),
         "search-results" | "search-filters" => demo_search_results(waffle, scene == "search-filters", window, cx),
         "search-dm" | "search-dm-results" => demo_search_dm(waffle, scene == "search-dm-results", window, cx),
         // A long message.txt (Discord's file for a message past 2,000 characters), a short code file, and
         // a .log that isn't text, which stays a file card. The fixtures stand in for the CDN fetch.
         "text-files" | "text-expanded" | "text-viewer" => demo_text_files(waffle, scene),
+        "text-languages" => {
+            demo_text_files(waffle, scene);
+            crate::text_file::open_languages(waffle, "https://cdn.discordapp.com/attachments/demo/hello.rs".into(), "rust", demo_at(620., 200.), window, cx);
+        }
         // Voice messages (fresh, one left part-way, a short one, one missing its waveform and length) and two
         // audio files, all playing made-up tones.
         "voice-messages" => demo_voice_messages(waffle),
@@ -214,7 +218,8 @@ pub(super) fn panel_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window
         "uploads" => demo_uploads(waffle, window, cx),
         // Discord's own links: a message card, a channel chip, invites to a joined server, another server
         // and an expired code, a message you can't see (no card), and two still loading.
-        "link-previews" => demo_link_previews(waffle),
+        "link-previews" | "link-invites" => demo_link_previews(waffle, scene == "link-invites"),
+        "link-cards" => demo_link_cards(waffle),
         "forwarded" => demo_forwarded(waffle),
         "favorites" => demo_favorites(waffle, window, cx),
         // An app thinking, its reply, an ephemeral reply, one with Discord's reason line, and a command it
@@ -238,12 +243,12 @@ pub(super) fn panel_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window
         // Report Message on someone else's message, through a sample menu (Discord's real one is server-sent).
         // `-submit` stops at Submit with Also block ticked; `-sent` is the thank-you node; `-user` reports a person.
         // Signed out, nothing is sent.
-        "report" | "report-submit" | "report-sent" | "report-user" => demo_report(waffle, scene, cx),
+        "report" | "report-submit" | "report-sent" | "report-user" | "report-stage" => demo_report(waffle, scene, cx),
         // The dialog with #📷-media picked and a note; gpui's channel reads only, so it shows locked.
         "forward-dialog" => {
             if let Some(guild) = waffle.guilds.iter_mut().find(|g| g.id == "2") {
                 guild.owner_id = Some("1".into());
-                guild.roles = vec![Role { id: "2".into(), name: "@everyone".into(), color: 0, position: 0, permissions: crate::discord::VIEW_CHANNEL, managed: false, icon: None }];
+                guild.roles = vec![Role { id: "2".into(), name: "@everyone".into(), color: 0, position: 0, permissions: crate::discord::VIEW_CHANNEL, managed: false, mentionable: false, icon: None, linked: false, second_color: None, third_color: None, unicode_emoji: None, subscription: None }];
             }
             let Some(message) = waffle.feeds.get("general").and_then(|f| f.messages.iter().find(|m| m.id == "102").cloned()) else { return };
             waffle.open_forward(message, window, cx);

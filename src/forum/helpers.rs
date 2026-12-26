@@ -1,12 +1,20 @@
 // What the forum computes and draws without the app: arranging and searching posts, snowflake times, the
 // picture mosaic, the post body Discord takes, and the small chips and labels.
-use crate::ui::Icon;
 use super::*;
+
+pub(super) const NO_TITLE: &str = "A title is required";
 
 pub(super) fn insert_previews(state: &mut ForumState, body: &Value) {
     for m in body["first_messages"].as_array().into_iter().flatten().filter_map(parse_message) {
         state.previews.insert(m.channel_id.clone(), m);
     }
+}
+
+// Archived posts, the latest active first, 25 at a time; with tags picked, only the ones that carry them.
+pub(super) fn archive_path(forum_id: &str, key: &ArchiveKey, offset: usize) -> String {
+    let tags = if key.tags.is_empty() { String::new() } else { format!("&tag={}", key.tags.join("%2C")) };
+    let matching = if key.match_all { "match_all" } else { "match_some" };
+    format!("/channels/{forum_id}/threads/search?archived=true&sort_by=last_message_time&sort_order=desc&limit=25{tags}&tag_setting={matching}&offset={offset}")
 }
 
 // Not verified: that the server takes an empty `name` with only tags; Discord's client sends both.
@@ -80,7 +88,7 @@ pub(super) fn snowflake_ms(id: &str) -> i64 {
 }
 
 pub(super) fn ago(id: &str) -> String {
-    crate::panel::ago(chrono::Utc::now().timestamp_millis() - snowflake_ms(id))
+    ui::ago_within_month(chrono::Utc::now().timestamp_millis() - snowflake_ms(id))
 }
 
 pub(super) fn post_age(post: &Channel) -> String {
@@ -90,25 +98,27 @@ pub(super) fn post_age(post: &Channel) -> String {
 // The card's time: last activity, or the post's age when sorted by Date Posted. Its tooltip says when it was posted.
 pub(super) fn post_time(post: &Channel, by_creation: bool) -> Stateful<Div> {
     let since = if by_creation { post.id.as_str() } else { post.last_message_id.as_deref().unwrap_or(&post.id) };
-    let posted = chrono::DateTime::from_timestamp_millis(snowflake_ms(&post.id)).map(|t| t.with_timezone(&chrono::Local).format("%-d %B %Y %H:%M").to_string()).unwrap_or_default();
+    let posted = chrono::DateTime::from_timestamp_millis(snowflake_ms(&post.id)).map(|t| crate::chat::format_stamp(&t.to_rfc3339())).unwrap_or_default();
     div().id(SharedString::from(format!("post-time-{}", post.id))).child(ago(since)).tooltip(move |window, cx| ui::Tooltip::new(format!("Posted {posted}")).build(window, cx))
 }
 
+// A picture on a card, and whether it stays covered: a spoiler, or something the reader's filters hide.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Tile {
+    pub(super) url: String,
+    pub(super) covered: bool,
+}
+
 // The first message's pictures, four at most: its images and videos' posters, else an embed's thumbnail.
-pub(super) fn post_media(first: &Message) -> Vec<String> {
-    let attached: Vec<String> = first
-        .media
-        .iter()
-        .take(MOSAIC_MAX)
-        .map(|media| match &media.kind {
-            MediaKind::Image => media.url.clone(),
-            MediaKind::Video { poster } | MediaKind::Gif { poster } => poster.clone(),
-        })
-        .collect();
-    if !attached.is_empty() {
-        return attached;
+pub(super) fn post_media(first: &Message, hides: impl Fn(&crate::discord::Media) -> bool) -> Vec<Tile> {
+    let still = |media: &crate::discord::Media| match &media.kind {
+        MediaKind::Image => media.url.clone(),
+        MediaKind::Video { poster } | MediaKind::Gif { poster } => poster.clone(),
+    };
+    if !first.media.is_empty() {
+        return first.media.iter().take(MOSAIC_MAX).map(|m| Tile { url: still(m), covered: hides(m) }).collect();
     }
-    first.embeds.iter().find_map(|e| e.images.first().or(e.thumbnail.as_ref())).map(|m| m.url.clone()).into_iter().collect()
+    first.embeds.iter().find_map(|e| e.images.first().or(e.thumbnail.as_ref())).map(|m| Tile { url: m.url.clone(), covered: hides(m) }).into_iter().collect()
 }
 
 // How a card lays out its pictures: one, two side by side, one beside a stack of two, or two by two.
@@ -132,17 +142,25 @@ impl Mosaic {
     }
 }
 
-pub(super) fn mosaic_view(urls: &[String], height: f32, gap: f32, cx: &Context<Waffle>) -> Option<Div> {
-    let layout = Mosaic::of(urls.len())?;
+pub(super) fn mosaic_view(tiles: &[Tile], height: f32, gap: f32, cx: &Context<Waffle>) -> Option<Div> {
+    let layout = Mosaic::of(tiles.len())?;
     let radius = if layout == Mosaic::One { ui::RADIUS_MD } else { ui::RADIUS_XS };
     let fill = palette::selected(cx);
-    let tile = |url: &String| div().flex_1().min_w_0().min_h_0().child(ui::media(url.clone(), ui::all(radius)).size_full().bg(fill).object_fit(gpui_kit::ObjectFit::Cover));
-    let row = |urls: &[String]| ui::row().items_stretch().flex_1().min_h_0().gap(px(gap)).children(urls.iter().map(tile));
+    let muted = palette::muted(cx);
+    let tile = |tile: &Tile| {
+        let frame = div().flex_1().min_w_0().min_h_0();
+        match tile.covered {
+            // Never loaded: nothing of the picture shows.
+            true => frame.squircle(radius).bg(fill).child(ui::row().size_full().justify_center().text_size(ui::TEXT_XS).font_weight(FontWeight::SEMIBOLD).text_color(muted).child(ui::line("Spoiler"))),
+            false => frame.child(ui::media(tile.url.clone(), ui::all(radius)).size_full().bg(fill).object_fit(gpui_kit::ObjectFit::Cover)),
+        }
+    };
+    let row = |tiles: &[Tile]| ui::row().items_stretch().flex_1().min_h_0().gap(px(gap)).children(tiles.iter().map(tile));
     let frame = ui::row().items_stretch().h(px(height)).gap(px(gap));
     Some(match layout {
-        Mosaic::One | Mosaic::Pair => frame.children(urls.iter().map(tile)),
-        Mosaic::OneTwo => frame.child(tile(&urls[0])).child(ui::col().min_h_0().flex_1().gap(px(gap)).children(urls[1..3].iter().map(tile))),
-        Mosaic::Grid => frame.flex_col().child(row(&urls[0..2])).child(row(&urls[2..4])),
+        Mosaic::One | Mosaic::Pair => frame.children(tiles.iter().map(tile)),
+        Mosaic::OneTwo => frame.child(tile(&tiles[0])).child(ui::col().min_h_0().flex_1().gap(px(gap)).children(tiles[1..3].iter().map(tile))),
+        Mosaic::Grid => frame.flex_col().child(row(&tiles[0..2])).child(row(&tiles[2..4])),
     })
 }
 
@@ -166,21 +184,11 @@ pub(super) fn guidelines_text(forum: &Channel) -> Option<&str> {
     forum.topic.as_deref().map(str::trim).filter(|t| !t.is_empty())
 }
 
-// Slowmode's clock: m:ss, or h:mm:ss from an hour.
-pub(super) fn countdown(secs: u64) -> String {
-    let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
-    match h {
-        0 => format!("{m}:{s:02}"),
-        _ => format!("{h}:{m:02}:{s:02}"),
-    }
-}
-
-// The most-used reaction on the opening message, else the forum's default reaction with no count.
-// GAP: Discord's burst (super) reactions aren't parsed, so only normal counts rank.
-pub(super) fn top_reaction(first: Option<&Message>, forum: &Channel) -> Option<(Emoji, Option<u32>)> {
-    let top = first.and_then(|m| m.reactions.iter().max_by_key(|r| r.count));
-    match top {
-        Some(r) => Some((r.emoji.clone(), Some(r.count))),
+// The most-used reaction on the opening message, super reactions counted in, else the forum's default one with none.
+pub(super) fn top_reaction(first: &Message, forum: &Channel) -> Option<(Emoji, Option<Reaction>)> {
+    // The first of equals leads, as they're ordered on the message.
+    match first.reactions.iter().rev().max_by_key(|r| r.count + r.burst_count) {
+        Some(r) => Some((r.emoji.clone(), Some(r.clone()))),
         None => forum.props.default_reaction.clone().map(|e| (e, None)),
     }
 }
@@ -193,16 +201,43 @@ pub(super) fn post_title(post: &Channel, words: &[String], ink: gpui_kit::Hsla, 
     div().line_clamp(2).text_ellipsis().text_size(px(size)).font_weight(FontWeight::MEDIUM).text_color(ink).child(StyledText::new(post.name.clone()).with_highlights(ranges.into_iter().map(|r| (r, hit))))
 }
 
-// Byte ranges of each search word in `text`, case-insensitively; none where lowercasing changes lengths.
+// Byte ranges of each search word in `text`, case-insensitively. Lowercasing can change a letter's length, so
+// each byte of the lowered text remembers the letter it came from.
 pub(super) fn hits(text: &str, words: &[String]) -> Vec<Range<usize>> {
-    let lower = text.to_lowercase();
-    if lower.len() != text.len() {
-        return Vec::new();
+    let mut lower = String::with_capacity(text.len());
+    let mut from: Vec<Range<usize>> = Vec::with_capacity(text.len());
+    for (at, c) in text.char_indices() {
+        let before = lower.len();
+        lower.extend(c.to_lowercase());
+        from.extend(std::iter::repeat_n(at..at + c.len_utf8(), lower.len() - before));
     }
-    let mut ranges: Vec<Range<usize>> = words.iter().flat_map(|w| lower.match_indices(w.as_str()).map(|(at, m)| at..at + m.len()).collect::<Vec<_>>()).collect();
+    let found = words.iter().filter(|w| !w.is_empty()).flat_map(|w| lower.match_indices(w.as_str()).map(|(at, m)| from[at].start..from[at + m.len() - 1].end).collect::<Vec<_>>());
+    let mut ranges: Vec<Range<usize>> = found.collect();
     ranges.sort_by_key(|r| r.start);
     ranges.dedup_by(|next, kept| next.start < kept.end);
     ranges
+}
+
+// `new` into `posts`, leaving out the ones already there: pages overlap when posts archive between them.
+pub(super) fn add_unheld(posts: &mut Vec<Channel>, new: Vec<Channel>) {
+    for post in new {
+        if !posts.iter().any(|p| p.id == post.id) {
+            posts.push(post);
+        }
+    }
+}
+
+// A message landing in a post: the newest one is its last activity, and all but the opening one are replies.
+pub(super) fn bump(post: &mut Channel, message_id: &str) {
+    if post.last_message_id.as_deref().map_or(0, snowflake) >= snowflake(message_id) {
+        return;
+    }
+    post.last_message_id = Some(message_id.to_owned());
+    if message_id != post.id
+        && let Some(meta) = post.thread.as_mut()
+    {
+        meta.message_count += 1;
+    }
 }
 
 // Discord's media layout: columns = max(floor(t + (w/320 − t)/2), 1) where t = w/450.
@@ -211,10 +246,10 @@ pub(super) fn gallery_columns(width: f32) -> usize {
     ((t + (width / 320. - t) / 2.).floor() as usize).max(1)
 }
 
-// `has_message`: text or files.
+// `has_message`: text, files or a sticker.
 pub(super) fn post_error(name: &str, has_message: bool, missing_tag: bool) -> Option<&'static str> {
     match () {
-        _ if name.is_empty() => Some("A title is required"),
+        _ if name.is_empty() => Some(NO_TITLE),
         _ if !has_message => Some("A message is required"),
         _ if missing_tag => Some("A tag is required to create a post in this channel"),
         _ => None,
@@ -222,8 +257,11 @@ pub(super) fn post_error(name: &str, has_message: bool, missing_tag: bool) -> Op
 }
 
 // Discord's create-post body; files go alongside as `files[n]`, each named here by its index.
-pub(super) fn post_body(name: &str, content: &str, tags: &[String], files: &[crate::discord::Upload], archive_after: u32) -> Value {
+pub(super) fn post_body(name: &str, content: &str, tags: &[String], files: &[crate::discord::Upload], sticker: Option<&str>, archive_after: u32) -> Value {
     let mut message = json!({ "content": content });
+    if let Some(sticker) = sticker {
+        message["sticker_ids"] = json!([sticker]);
+    }
     if !files.is_empty() {
         message["attachments"] = files.iter().enumerate().map(|(i, f)| attachment_entry(i, f)).collect();
     }
@@ -242,38 +280,30 @@ pub(super) fn attachment_entry(index: usize, file: &crate::discord::Upload) -> V
     entry
 }
 
-// A file waiting in the composer: its kind, name and size; callers add the remove button.
-// lint-allow(custom-component): ui::Toggle is a pressable filter; this is a static file label with its size
-pub(super) fn file_chip(file: &PendingFile, cx: &Context<Waffle>) -> Div {
-    let glyph = match file.kind() {
-        FileKind::Image => Glyph::Image,
-        FileKind::Video => Glyph::Video,
-        FileKind::Other => Glyph::File,
-    };
-    // lint-allow(custom-badge): ui::Badge is a 20px solid label; this is a 32px file row with an icon and its size
-    ui::row()
-        .h_8()
-        .pl_2p5()
-        .pr_0p5()
-        .gap_1p5()
-        .squircle(ui::RADIUS_SM)
-        .bg(palette::selected(cx))
-        .text_size(ui::TEXT_DETAIL)
-        .text_color(palette::text(cx))
-        .child(Icon::new(glyph).size(ui::ICON_SM).text_color(palette::muted(cx)))
-        .child(ui::line(file.name.clone()).max_w(px(FILE_NAME_WIDTH)))
-        .child(div().flex_none().text_color(palette::faint(cx)).child(crate::chat::format_size(file.size)))
+// Why these files can't start a post: a post can't carry a Waffle P2P file, whose bytes wait on this computer.
+pub(super) fn files_error(files: &[PendingFile], limit: u64) -> Option<String> {
+    if files.iter().any(|f| f.fit.compressing()) {
+        return Some("Your files are being prepared. Please wait.".to_owned());
+    }
+    let limit = crate::chat::format_size(limit);
+    if let Some(file) = files.iter().find(|f| f.fit == Fit::TooLong) {
+        return Some(format!("{} is too long to fit your {limit} upload limit. Clip it to post.", file.name));
+    }
+    files.iter().find(|f| f.fit == Fit::P2p).map(|file| format!("{} is over your {limit} upload limit.", file.name))
 }
 
-pub(super) fn slowmode_clock(secs: u64, cx: &Context<Waffle>) -> Stateful<Div> {
-    ui::row()
-        .id("new-post-slowmode")
-        .gap_1()
-        .text_size(ui::TEXT_XS)
-        .text_color(palette::muted(cx))
-        .child(Icon::new(Glyph::Timer).size(ui::ICON_SM))
-        .child(countdown(secs))
-        .tooltip(ui::Tooltip::text("Slowmode is enabled"))
+// A media post's thumbnail is its first file.
+pub(super) fn thumbnail_first(files: &mut Vec<PendingFile>, thumbnail: Option<&std::path::Path>) {
+    if let Some(at) = files.iter().position(|f| Some(f.source.as_path()) == thumbnail) {
+        let file = files.remove(at);
+        files.insert(0, file);
+    }
+}
+
+// The tags whose name holds `typed`; a moderator's tag only for someone who may apply it.
+pub(super) fn tag_matches<'a>(tags: &'a [ForumTag], typed: &str, moderator: bool) -> Vec<&'a ForumTag> {
+    let typed = typed.trim().to_lowercase();
+    tags.iter().filter(|t| (moderator || !t.moderated) && t.name.to_lowercase().contains(&typed)).collect()
 }
 
 pub(super) fn tag_chip(id: SharedString, tag: &ForumTag, on: bool) -> ui::Toggle {
@@ -292,10 +322,6 @@ pub(super) fn tag_item(tag: &ForumTag, act: impl Fn(&mut Waffle, &mut Window, &m
 pub(super) fn post_tag_badge(emoji: Option<&Emoji>, name: impl Into<SharedString>, hit: bool, cx: &Context<Waffle>) -> ui::Badge {
     let (fill, ink) = if hit { (palette::accent_soft(cx), palette::accent_ink(cx)) } else { (palette::selected(cx), palette::text(cx)) };
     ui::Badge::empty().colors(fill, ink).h(px(TAG_HEIGHT)).gap_1().children(emoji.map(|e| emoji_face(e, 14.))).child(name.into())
-}
-
-pub(super) fn reaction_chip(emoji: Emoji, count: Option<u32>) -> ui::Badge {
-    ui::Badge::empty().variant(ui::BadgeVariant::Secondary).h(px(TAG_HEIGHT)).gap_1().child(emoji_face(&emoji, 14.)).children(count.map(|c| c.to_string()))
 }
 
 pub(super) fn no_history_notice(forum: &Channel, cx: &Context<Waffle>) -> Div {

@@ -36,7 +36,7 @@ pub(crate) struct ModifyAttachment {
 }
 
 enum Target {
-    // A file in the composer's tray, by path.
+    // A file in the composer's tray, by the file it was made from: compressing changes its path.
     Pending(PathBuf),
     // The `index`th media item of a message you sent.
     Sent { message: Box<Message>, index: usize },
@@ -46,7 +46,7 @@ impl Waffle {
     pub(crate) fn open_modify_pending(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(file) = self.pending_files.get(index).cloned() else { return };
         self.fill_modify_inputs(&file.name, file.description.as_deref(), false, window, cx);
-        self.modify_attachment = Some(ModifyAttachment { target: Target::Pending(file.path.clone()), kind: file.kind(), spoiler: file.spoiler, name_only: file.fit == crate::attachments::Fit::P2p });
+        self.modify_attachment = Some(ModifyAttachment { target: Target::Pending(file.source.clone()), kind: file.kind(), spoiler: file.spoiler, name_only: file.fit == crate::attachments::Fit::P2p });
         cx.notify(); // lint-allow(global-notify): the attachment dialog is drawn by the root's overlays, over every column
     }
 
@@ -104,8 +104,8 @@ impl Waffle {
         // Once saved, a described kind carries "" rather than nothing, as Discord's does.
         let description = form.kind.describable().then(|| self.alt_input.read(cx).value().to_string());
         match form.target {
-            Target::Pending(path) => {
-                if let Some(file) = self.pending_files.iter_mut().find(|f| f.path == path) {
+            Target::Pending(source) => {
+                if let Some(file) = self.pending_files.iter_mut().find(|f| f.source == source) {
                     if !name.is_empty() {
                         file.name = name;
                     }

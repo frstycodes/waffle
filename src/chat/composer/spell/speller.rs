@@ -6,6 +6,7 @@ use std::ops::Range;
 mod mac {
     use std::ops::Range;
 
+    use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
     use objc2_app_kit::NSSpellChecker;
     use objc2_foundation::{NSNotFound, NSRange, NSString};
 
@@ -32,13 +33,38 @@ mod mac {
     pub(super) fn learn(word: &str) {
         NSSpellChecker::sharedSpellChecker().learnWord(&NSString::from_str(word));
     }
+
+    pub(super) fn unlearn(word: &str) {
+        NSSpellChecker::sharedSpellChecker().unlearnWord(&NSString::from_str(word));
+    }
+
+    pub(super) fn learned(word: &str) -> bool {
+        NSSpellChecker::sharedSpellChecker().hasLearnedWord(&NSString::from_str(word))
+    }
+
+    pub(super) fn languages() -> Vec<(String, String)> {
+        // SAFETY: +currentLocale and -localizedStringForLocaleIdentifier: with the types Foundation declares.
+        let locale: Retained<AnyObject> = unsafe { msg_send![class!(NSLocale), currentLocale] };
+        let named = |code: &NSString| -> Option<Retained<NSString>> { unsafe { msg_send![&*locale, localizedStringForLocaleIdentifier: code] } };
+        NSSpellChecker::sharedSpellChecker().availableLanguages().to_vec().into_iter().map(|code| (code.to_string(), named(&code).map_or_else(|| code.to_string(), |name| name.to_string()))).collect()
+    }
+
+    pub(super) fn use_language(language: Option<&str>) {
+        let checker = NSSpellChecker::sharedSpellChecker();
+        let set = language.is_some_and(|language| checker.setLanguage(&NSString::from_str(language)));
+        checker.setAutomaticallyIdentifiesLanguages(!set);
+    }
 }
+#[cfg(target_os = "windows")]
+use super::windows as win;
 
 /// Where `text` is misspelled, as byte ranges.
 pub(super) fn misspelled(text: &str) -> Vec<Range<usize>> {
     #[cfg(target_os = "macos")]
     return mac::misspelled(text);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    return to_bytes(text, &win::misspelled(text));
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     return {
         let _ = text;
         Vec::new()
@@ -49,7 +75,9 @@ pub(super) fn misspelled(text: &str) -> Vec<Range<usize>> {
 pub(super) fn suggestions(text: &str, word: &Range<usize>, limit: usize) -> Vec<String> {
     #[cfg(target_os = "macos")]
     return mac::suggestions(text, word, limit);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    return win::suggestions(&text[word.clone()], limit);
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     return {
         let _ = (text, word, limit);
         Vec::new()
@@ -60,8 +88,49 @@ pub(super) fn suggestions(text: &str, word: &Range<usize>, limit: usize) -> Vec<
 pub(super) fn learn(word: &str) {
     #[cfg(target_os = "macos")]
     mac::learn(word);
+    #[cfg(target_os = "windows")]
+    win::learn(word);
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let _ = word;
+}
+
+/// Takes a taught word back.
+pub(super) fn unlearn(word: &str) {
+    #[cfg(target_os = "macos")]
+    mac::unlearn(word);
     #[cfg(not(target_os = "macos"))]
     let _ = word;
+}
+
+/// Whether you taught it this word. GAP: Windows' speller doesn't say, so it never offers to forget one.
+pub(super) fn learned(word: &str) -> bool {
+    #[cfg(target_os = "macos")]
+    return mac::learned(word);
+    #[cfg(not(target_os = "macos"))]
+    return {
+        let _ = word;
+        false
+    };
+}
+
+/// The languages it can check, each by the OS's code and its name.
+pub(super) fn languages() -> Vec<(String, String)> {
+    #[cfg(target_os = "macos")]
+    return mac::languages();
+    #[cfg(target_os = "windows")]
+    return win::languages();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    return Vec::new();
+}
+
+/// Checks in `language` from here on; None follows the OS.
+pub(super) fn use_language(language: Option<&str>) {
+    #[cfg(target_os = "macos")]
+    mac::use_language(language);
+    #[cfg(target_os = "windows")]
+    win::use_language(language);
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let _ = language;
 }
 
 // Every word `check` flags from each offset on. The OS speller wraps to the start after the last one, so a word
@@ -78,7 +147,7 @@ fn walk(end: usize, mut check: impl FnMut(usize) -> Option<Range<usize>>) -> Vec
 }
 
 // UTF-16 ranges into `text` as byte ranges. A range that doesn't land on characters is dropped.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 fn to_bytes(text: &str, units: &[Range<usize>]) -> Vec<Range<usize>> {
     let mut offsets = Vec::new();
     let mut unit = 0;

@@ -1,6 +1,6 @@
 // The Game overlay page's per-game list: every game played here, each with a switch for the overlay over it.
 // The page's other rows come from the registry.
-use gpui_kit::{Context, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, prelude::FluentBuilder as _};
+use gpui_kit::{Context, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, prelude::FluentBuilder as _, px};
 
 use super::{
     Page, Section,
@@ -13,9 +13,21 @@ use crate::{
     ui,
 };
 
+const MAX_USERS: u8 = 25;
+const RECORDER_BASIS: f32 = 300.;
+
 impl Waffle {
     pub(super) fn overlay_games_page(&self, cx: &mut Context<Self>) -> Vec<Section> {
-        vec![self.voice_scale_section(cx), self.overlay_games_section(cx)]
+        vec![self.overlay_lock_section(cx), self.voice_scale_section(cx), self.overlay_users_section(cx), self.overlay_games_section(cx)]
+    }
+
+    // The same binding Keybinds lists; one is always there (`Prefs` adds it back).
+    fn overlay_lock_section(&self, cx: &mut Context<Self>) -> Section {
+        let setting = registry::SETTINGS.iter().find(|s| s.id == "overlay-lock").expect("the overlay's shortcut is in the registry");
+        let index = self.prefs.keybinds.iter().position(|k| k.action == crate::hotkeys::Action::ToggleGameOverlay);
+        let recorder = index.map(|i| self.keybind_recorder(i, cx).flex_basis(px(RECORDER_BASIS)).flex_shrink(1.));
+        let row = ui::Item::setting(setting.id, false, cx).child(ui::settings_text(setting.title, setting.caption, cx)).children(recorder);
+        Section::keyed(setting.group, ui::settings_group(setting.group, cx).child(ui::Card::new(cx).child(row)))
     }
 
     // Any size between the ends, not fixed stops: the slider's every move lands.
@@ -30,6 +42,25 @@ impl Waffle {
         let ends = marks(["50%", "100%", "150%", "200%"].map(|m| (SharedString::from(m), false)), cx);
         let row = slider_row(setting, None, format!("{}%", (scale * 100.).round()), slider.into_any_element(), ends, false, cx);
         Section::keyed("Voice roster size", ui::settings_group("Voice roster size", cx).child(ui::Card::new(cx).child(row)))
+    }
+
+    // Discord's Max Users Displayed: 0 to 25, everyone at 0.
+    fn overlay_users_section(&self, cx: &mut Context<Self>) -> Section {
+        let max = self.prefs.game_overlay.max_users.min(MAX_USERS);
+        let this = cx.weak_entity();
+        let slider = ui::Slider::new("overlay-max-users-slider").value(f32::from(max) / f32::from(MAX_USERS)).on_value_change(move |v, _, cx| {
+            let max = (v.clamp(0., 1.) * f32::from(MAX_USERS)).round() as u8;
+            this.update(cx, |this, cx| {
+                if this.prefs.game_overlay.max_users != max {
+                    this.update_prefs(cx, |p| p.game_overlay.max_users = max);
+                }
+            })
+            .ok();
+        });
+        let setting = registry::SETTINGS.iter().find(|s| s.id == "overlay-max-users").expect("the voice roster's length is in the registry");
+        let shown = if max == 0 { "Off".to_owned() } else { max.to_string() };
+        let row = slider_row(setting, None, shown, slider.into_any_element(), marks(["Off", "25"].map(|m| (SharedString::from(m), false)), cx), false, cx);
+        Section::keyed("Max Users Displayed", ui::settings_group("Max Users Displayed", cx).child(ui::Card::new(cx).child(row)))
     }
 
     fn overlay_games_section(&self, cx: &mut Context<Self>) -> Section {

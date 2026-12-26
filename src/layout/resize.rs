@@ -8,8 +8,9 @@ use crate::{Drag, Edge, Waffle, part::Column, ui};
 impl Waffle {
     pub(super) fn end_drag(&mut self, cx: &mut Context<Self>) {
         let Some(drag) = self.drag.take() else { return };
-        if drag.edge == Edge::CallChat {
-            self.prefs.save();
+        match drag.edge {
+            Edge::CallChat => self.prefs.save(),
+            Edge::Channels | Edge::Panel | Edge::Settings => self.save_columns(),
         }
         ui::EdgeLight::release(cx);
         cx.notify(); // lint-allow(global-notify): the root's layout sizes every column, so a finished drag redraws them all

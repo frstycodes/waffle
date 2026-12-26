@@ -60,12 +60,13 @@ impl Waffle {
         };
         let source = file.source.clone();
         self.clip_dialog = Some(ClipDialog { source: source.clone(), name: file.name.clone(), video: None, range: (0., 1.), at: 0., still: None, reading: None });
+        let asked = source.clone();
         let read = cx.background_spawn(async move { read_video(&source) });
         cx.spawn(async move |this, cx| {
             let video = read.await;
             this.update(cx, |this, cx| {
                 let limit = this.upload_limit();
-                let Some(dialog) = this.clip_dialog.as_mut() else {
+                let Some(dialog) = this.clip_dialog.as_mut().filter(|dialog| dialog.source == asked) else {
                     return;
                 };
                 match video {

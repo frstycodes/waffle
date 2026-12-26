@@ -46,7 +46,8 @@ pages! {
     Badge, Actions, "Badge", "A small label for what something is, a count that asks for you, or an unread dot.", [("Kind", "Badge · Tag · Tag with glyph · Live")];
 
     Input, Inputs, "Input", "A single line of text with a label above and help or an error below.", [("State", "Rest · Focus · Filled · Error · Disabled"), ("Slots", "Leading · Trailing"), ("Kind", "Plain · Search · Password · Prefixed")];
-    Textarea, Inputs, "Textarea", "Several lines of text with a character count.", [("State", "Rest · Focus · Filled · Error · Disabled")];
+    Textarea, Inputs, "Textarea", "Several lines of text with a character count.", [("Character count", "Hidden · Near the limit · Over it"), ("State", "Rest · Focus · Filled · Error · Disabled")];
+    Combobox, Inputs, "Combobox", "A select whose open list can be typed into.", [("State", "Closed · Open · Nothing found")];
     InputGroup, Inputs, "Input group", "A number with minus and plus.", [("State", "Rest · At minimum")];
     Select, Inputs, "Select", "A field that opens a menu of choices.", [("State", "Closed · Open · Disabled"), ("Lead", "None · Icon")];
     Checkbox, Inputs, "Checkbox", "Pick many; a parent shows mixed.", [("State", "Off · On · Mixed"), ("Layout", "Bare · Pick row")];
@@ -74,16 +75,18 @@ pages! {
     Dialog, Overlays, "Dialog", "A card on the raised surface with a header, body and footer.", [("Width", "360 · 440 · 560"), ("Header", "Title · Subtitle · Lead · Close")];
     Popover, Overlays, "Popover", "A floating surface for anything: ringed, shadowed, never behind the pointer.", [("Kind", "Surface · Panel · Floating bar")];
     HoverCard, Overlays, "Hover card", "A list that opens on hover and stays while the pointer is on it.", [("Kind", "Overflow list · Roll")];
-    Tooltip, Overlays, "Tooltip", "A one-line label that follows the pointer to a control.", [("Content", "Text · Text with keys"), ("Title", "Bold title over text")];
+    Tooltip, Overlays, "Tooltip", "A one-line label that follows the pointer to a control.", [("Content", "Text · Text with keys"), ("Title", "Bold title over text"), ("Lead", "Picture before the words")];
     DropdownMenu, Overlays, "Dropdown menu", "A floating surface of rows; the danger row stands apart.", [("Row", "Plain · Icon · Check · Radio · Danger"), ("Kind", "Menu · Context menu")];
 
     RoleChip, WaffleOwn, "Role chip", "A role: its colour as a dot, the capsule lightly tinted.", [("Kind", "Chip · Removable chip · Pill")];
-    Presence, WaffleOwn, "Presence mark", "Status is never colour alone: a dot, a moon, a bar, a ring and more.", [("Status", "Online · Idle · Dnd · Offline · Mobile · Streaming · Typing"), ("Speaking", "Ring")];
+    Presence, WaffleOwn, "Presence mark", "Status is never colour alone: a dot, a moon, a bar, a ring and more.", [("Status", "Online · Idle · Dnd · Offline · Mobile · VR · Streaming · Typing"), ("Speaking", "Ring")];
     UserAvatar, WaffleOwn, "User avatar", "An avatar with marks on its corners: presence, a count, a voice badge.", [("Shape", "Round · Tile · Control"), ("Spot", "TopLeft · TopRight · BottomLeft · BottomRight")];
     ServerTile, WaffleOwn, "Server tile", "A server's icon as a squircle, or its initials.", [("Icon", "Image · Initials"), ("Marks", "Count · Voice · Stream · Channel kind")];
     AppTile, WaffleOwn, "App tile", "An app's icon, or its initial on a hued gradient.", [("Icon", "Image · Monogram")];
     Meter, WaffleOwn, "Mic meter", "Bars that light up to a level, amber then red near the top.", [("Level", "0 to 1")];
     Swatch, WaffleOwn, "Swatch", "A colour choice, ringed and ticked when chosen.", [("State", "Off · Chosen")];
+    ImageCropper, WaffleOwn, "Image cropper", "A picture under the mask it will be cut to: drag, zoom, turn, reset.", [("Mask", "Circle · 16:9")];
+    Confetti, WaffleOwn, "Confetti", "One fall when something is made; it plays once and does nothing under reduced motion.", [("State", "Falling")];
     DropZone, WaffleOwn, "Drop zone", "Where files land.", [("State", "Rest · Dragging over")];
     FeedCard, WaffleOwn, "Feed card", "What someone played, watched or heard: their faces and name, the title, a row of facts and the art. The member list's Activity section, and the popout a card opens.", [("Popout", "Listening · Game · Worst case"), ("Kind", "Played game · Watched media · Top game · Top artist · Listening session · Launched activity"), ("Fact", "Time · Live · Party · Voice · New Release · New Player · Streak · Trending · Returning · Marathon · Episode · Most played · Tracks"), ("State", "Rest · Hover · Selected")];
     Pip, WaffleOwn, "Picture-in-picture", "The call's floating player: a 16:9 picture whose header and foot ease in on hover.", [("Owner", "Your stream · Someone's stream or camera"), ("Chrome", "Hidden · Easing · Shown"), ("Viewers", "None · Few · Capped +n"), ("Picture", "Frame · Waiting"), ("Stack", "At rest · Fanned · Thrown (mock)")];
@@ -91,7 +94,7 @@ pages! {
     DoDont, Guidance, "Do and Don't", "Rendered pairs for the rules that are easiest to break.", [("Rule","One primary per group · Icon buttons carry a tooltip · Destructive only for the destructive step · One accent per surface")];
     Recipes, Guidance, "Recipes", "Waffle's own compositions, built only from tokens and components, then one realistic screen.", [("Recipe","Settings row · Member row · Example screen")];
 
-    CountBadge, Hidden, "Count badge", "A count that asks for you; caps at 99+.", [("Count", "0 · 1 to 99 · 99+"), ("Kind", "Count · Unread dot · Number mark")];
+    CountBadge, Hidden, "Count badge", "A count that asks for you; caps at 99+.", [("Capacity", "Count of limit · With camera"), ("Count", "0 · 1 to 99 · 99+"), ("Kind", "Count · Unread dot · Number mark")];
     Strip, Hidden, "Strip", "A compact notice with an action at the row's end.", [("Fill", "Raised · Selected · Accent")];
     AvatarStack, Hidden, "Avatar stack", "Overlapping avatars ringed in the surface, capped with +n.", [("Count", "1 · 3 · many"), ("Cap", "n")];
     IconTile, Hidden, "Icon tile", "A squircle holding an icon, for row leads.", [("Fill", "Selected · Accent · Danger")];

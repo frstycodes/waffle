@@ -8,7 +8,7 @@ use gpui_kit::{
     px,
 };
 
-use crate::{Waffle, part::Column, palette, server_settings::roles::COLORS, ui};
+use crate::{Waffle, palette, server_settings::roles::COLORS, ui};
 
 const NAME_MAX: usize = 32;
 const NAME_PLACEHOLDER: &str = "Server Folder";
@@ -54,15 +54,12 @@ impl Waffle {
             let form = form.read(cx);
             (form.name.read(cx).value().trim().to_owned(), form.color)
         };
-        if let Some(folder) = self.folders.iter_mut().find(|f| f.id == folder_id) {
+        let mut folders = self.folders.clone();
+        if let Some(folder) = folders.iter_mut().find(|f| f.id == folder_id) {
             folder.name = (!name.is_empty()).then_some(name);
             folder.color = color;
         }
-        let folders = self.folders.clone();
-        if let Some(client) = self.client.clone() {
-            crate::discord::runtime().spawn(async move { client.set_guild_folders(folders).await });
-        }
-        self.redraw(Column::Nav, cx);
+        self.save_folders(folders, cx);
     }
 }
 

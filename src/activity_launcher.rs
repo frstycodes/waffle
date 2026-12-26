@@ -40,10 +40,10 @@ pub(crate) struct Launcher {
     _search_events: Subscription,
 }
 
-// The shelf's apps by id, in Discord's order (empty while loading), and the server it's for (None: a DM call).
+// The shelf's apps by id, in Discord's order (None while loading), and the server it's for (None: a DM call).
 pub(crate) struct Shelf {
     guild_id: Option<String>,
-    apps: Result<Vec<String>, String>,
+    apps: Result<Option<Vec<String>>, String>,
 }
 
 // What starting an app here would do, as its button says it.
@@ -97,7 +97,7 @@ impl Waffle {
 
     fn fetch_shelf(&mut self, guild_id: Option<String>, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else { return };
-        self.activities.shelf = Some(Shelf { guild_id: guild_id.clone(), apps: Ok(Vec::new()) });
+        self.activities.shelf = Some(Shelf { guild_id: guild_id.clone(), apps: Ok(None) });
         cx.spawn(async move |this, cx| {
             let shelf = client.activity_shelf(guild_id.as_deref()).await;
             _ = this.update(cx, |this, cx| {
@@ -106,7 +106,7 @@ impl Waffle {
                     this.activities.apps.extend(apps.into_iter().map(|a| (a.id.clone(), a)));
                     ids
                 });
-                this.activities.shelf = Some(Shelf { guild_id, apps: ids });
+                this.activities.shelf = Some(Shelf { guild_id, apps: ids.map(Some) });
                 cx.notify(); // lint-allow(global-notify): the launcher is drawn by the root, over the columns
             });
         })
@@ -129,7 +129,7 @@ impl Waffle {
     // The search's matches, in shelf order, those that can run here first.
     fn launcher_matches(&self, query: &str) -> Vec<&ShelfApp> {
         let ids = match self.activities.shelf.as_ref().map(|s| &s.apps) {
-            Some(Ok(ids)) => ids.as_slice(),
+            Some(Ok(Some(ids))) => ids.as_slice(),
             _ => &[],
         };
         let mut hits: Vec<&ShelfApp> = ids.iter().filter_map(|id| self.activities.apps.get(id)).filter(|a| a.name.to_lowercase().contains(query) || a.description.to_lowercase().contains(query)).collect();
@@ -140,6 +140,9 @@ impl Waffle {
     // Enter in the search starts (or joins) the top hit.
     fn launch_top_hit(&mut self, cx: &mut Context<Self>) {
         let query = self.launcher_query(cx);
+        if query.is_empty() {
+            return;
+        }
         let top = self.launcher_matches(&query).into_iter().find(|a| a.desktop).map(|a| a.id.clone());
         if let Some(app_id) = top {
             self.start_from_launcher(app_id, cx);
@@ -220,8 +223,9 @@ impl Waffle {
         }
         match self.activities.shelf.as_ref().map(|s| &s.apps) {
             Some(Err(error)) => rows.push(self.shelf_failed(error, cx)),
-            Some(Ok(ids)) if ids.is_empty() => rows.extend((0..LOADING_ROWS).map(|i| loading_row(i, cx))),
-            Some(Ok(_)) if !query.is_empty() => {
+            Some(Ok(None)) => rows.extend((0..LOADING_ROWS).map(|i| loading_row(i, cx))),
+            Some(Ok(Some(ids))) if ids.is_empty() => rows.push(ui::Empty::new("launcher-empty", crate::illustration::Illustration::SearchEmpty, "No activities here", "Discord has none to offer for this channel right now.", cx).into_any_element()),
+            Some(Ok(Some(_))) if !query.is_empty() => {
                 let hits = self.launcher_matches(&query);
                 if hits.is_empty() {
                     rows.push(self.no_matches(&query, cx));
@@ -229,7 +233,7 @@ impl Waffle {
                 rows.push(self.card_grid(hits, cx));
             }
             // As Discord's: what's running here, your recent apps as a row of icons, then every activity as a card.
-            Some(Ok(ids)) => {
+            Some(Ok(Some(ids))) => {
                 let running: Vec<&ShelfApp> = ids.iter().filter_map(|id| self.activities.apps.get(id)).filter(|a| self.running_here(&a.id, cx).is_some()).collect();
                 let recent: Vec<&ShelfApp> = self.prefs.recent_activities.iter().filter_map(|id| self.activities.apps.get(id)).filter(|a| ids.contains(&a.id)).take(RECENT_SHOWN).collect();
                 if !running.is_empty() {

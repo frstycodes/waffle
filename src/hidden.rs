@@ -14,11 +14,13 @@ pub(crate) enum Hidden {
     Ignored,
 }
 
-// Why a run of messages folds: a hidden author's, or chatter a catch-up skims past (catch_up.rs).
+// Why a run of messages folds: a hidden author's, chatter a catch-up skims past (catch_up.rs), or stand-ins for what
+// unlinked players wrote in a game (chat/unlinked.rs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Fold {
     Hidden(Hidden),
     Skimmed,
+    Unlinked,
 }
 
 // Consecutive messages folded into one row: one hidden author's, or a catch-up's chatter.
@@ -45,6 +47,11 @@ impl Waffle {
         let mut runs = runs(messages, |id| self.hidden_author(id));
         if let Some(skim) = self.skim(cx) {
             runs.extend(skim.chatter.iter().map(|r| Run { start: r.start, len: r.len(), kind: Fold::Skimmed, shown: false }));
+            runs.sort_by_key(|r| r.start);
+        }
+        let unlinked = crate::chat::unlinked_runs(messages, &runs);
+        if !unlinked.is_empty() {
+            runs.extend(unlinked);
             runs.sort_by_key(|r| r.start);
         }
         for run in &mut runs {

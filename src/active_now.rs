@@ -20,10 +20,10 @@ use crate::{
 mod sections;
 pub(crate) use sections::watch_label;
 
-
 // Discord hides the column at this window width and below.
 const BREAKPOINT: f32 = 1200.;
-const WIDTH: f32 = 360.;
+// Discord's column: 30% of the window, within these.
+const WIDTH: std::ops::RangeInclusive<f32> = 360. ..=420.;
 
 // Someone in a voice channel we can see, outside the server's AFK channel.
 #[derive(Clone, Debug, PartialEq)]
@@ -53,6 +53,14 @@ impl Party {
     }
 }
 
+// The seats in channels we may see; a hidden channel names neither itself nor who's in it.
+fn visible_seats(guilds: &[Guild], me: &str) -> Vec<Seat> {
+    let mut seats = voice_seats(guilds);
+    // lint-allow(per-item-permission): one channel per seat looked up by id, a few dozen people in voice at most
+    seats.retain(|s| guilds.iter().find(|g| g.id == s.guild_id).is_some_and(|g| g.channel(&s.channel_id).is_some_and(|c| g.can_view(me, c))));
+    seats
+}
+
 pub fn voice_seats(guilds: &[Guild]) -> Vec<Seat> {
     guilds
         .iter()
@@ -68,7 +76,6 @@ pub fn voice_seats(guilds: &[Guild]) -> Vec<Seat> {
 
 // Groups friends by shared voice channel, else activity party, else alone; keeps parties with voice, an
 // activity or a stream; drops any with a blocked member or occupant; sorts as Discord's NowPlayingViewStore.
-// GAP: Discord also drops ignored users and voice that isn't discoverable; Waffle tracks neither.
 pub fn parties(friends: &[User], blocked: &HashSet<&str>, presences: &HashMap<String, Presence>, seats: &[Seat]) -> Vec<Party> {
     let mut parties: Vec<Party> = Vec::new();
     for friend in friends.iter().filter(|f| !f.bot) {
@@ -167,14 +174,14 @@ pub(crate) fn now_ms() -> i64 {
 
 impl Waffle {
     fn active_parties(&self, cx: &gpui_kit::App) -> Vec<Party> {
-        let friends: Vec<User> = self.relationships.iter().filter(|r| r.kind == Relation::Friend).map(|r| r.user.clone()).collect();
-        let blocked: HashSet<&str> = self.relationships.iter().filter(|r| r.kind == Relation::Blocked).map(|r| r.user.id.as_str()).collect();
-        parties(&friends, &blocked, self.presences.read(cx).all(), &voice_seats(&self.guilds))
+        let friends: Vec<User> = self.relationships.iter().filter(|r| r.kind == Relation::Friend).map(|r| User { name: self.friend_name(&r.user).to_owned(), ..r.user.clone() }).collect();
+        let blocked: HashSet<&str> = self.relationships.iter().filter(|r| r.kind == Relation::Blocked).map(|r| r.user.id.as_str()).chain(self.ignored.iter().map(String::as_str)).collect();
+        parties(&friends, &blocked, self.presences.read(cx).all(), &visible_seats(&self.guilds, self.my_id()))
     }
 
     // The column right of the friends list: every tab but Add Friend, in windows wider than Discord's breakpoint.
     pub(crate) fn active_now_column(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.friends_tab == FriendsTab::AddFriend || window.viewport_size().width <= px(BREAKPOINT) {
+        if self.friends_tab_shown() == FriendsTab::AddFriend || window.viewport_size().width <= px(BREAKPOINT) {
             return None;
         }
         let parties = self.active_parties(cx);
@@ -188,7 +195,7 @@ impl Waffle {
         };
         let column = div()
             .id("active-now")
-            .w(px(WIDTH))
+            .w(px((f32::from(window.viewport_size().width) * 0.3).clamp(*WIDTH.start(), *WIDTH.end())))
             .flex_none()
             .h_full()
             .overflow_y_scrollbar()
@@ -207,7 +214,7 @@ impl Waffle {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let showing = this
                     .update(cx, |this, cx| {
-                        let showing = this.guild_id.is_none() && this.channel.is_none() && !this.inbox_page && this.friends_tab != FriendsTab::AddFriend;
+                        let showing = this.guild_id.is_none() && this.channel.is_none() && !this.inbox_page && this.friends_tab_shown() != FriendsTab::AddFriend;
                         if showing {
                             this.redraw(Column::Main, cx);
                         }

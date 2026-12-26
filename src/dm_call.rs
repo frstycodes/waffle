@@ -71,6 +71,11 @@ pub(crate) fn call_state(ringing_me: bool, in_it: bool, others: usize, ringing: 
     }
 }
 
+// The ring to show: the one showing while it still rings, else the first of the others.
+fn next_ring(current: Option<&str>, calling: Vec<&str>) -> Option<String> {
+    current.filter(|id| calling.contains(id)).or_else(|| calling.iter().min().copied()).map(str::to_owned)
+}
+
 // The height the faces take: one column for a two-person call, two columns for a group.
 fn faces_height(count: usize, duo: bool) -> f32 {
     let count = count.max(1) as f32;
@@ -123,30 +128,58 @@ enum Note {
 
 impl Waffle {
     pub(crate) fn on_dm_call(&mut self, channel_id: String, ringing: Vec<String>, cx: &mut Context<Self>) {
-        let rings_me = ringing.iter().any(|id| id == self.my_id());
-        let in_it = self.call.as_ref().is_some_and(|c| c.channel.id == channel_id);
         // Nobody left to ring: they answered, declined, or it rang out.
         if ringing.is_empty() && self.ringing_out.as_ref() == Some(&channel_id) {
             self.stop_ringing_out();
         }
-        let was_ringing_me = self.ringing_in.as_ref() == Some(&channel_id);
-        if rings_me && !in_it && !was_ringing_me {
-            self.ringing_in = Some(channel_id.clone());
-            sounds::ring(sounds::Cue::CallRinging);
-            if !self.window_active {
-                let caller = self.dm_caller(&channel_id, cx);
-                crate::notify::post(&caller, "Incoming call", format!("https://discord.com/channels/@me/{channel_id}"));
-            }
-        } else if was_ringing_me && (!rings_me || in_it) {
-            self.stop_ringing_in();
-        }
         self.dm_calls.insert(channel_id, ringing);
+        self.refresh_ringing(cx);
         cx.notify(); // lint-allow(global-notify): the ringing card is an overlay and the DM list marks the call in the nav
     }
 
-    pub(crate) fn on_dm_call_ended(&mut self, channel_id: &str) {
+    pub(crate) fn on_dm_call_ended(&mut self, channel_id: &str, unavailable: bool, cx: &mut Context<Self>) {
         self.dm_calls.remove(channel_id);
+        if unavailable {
+            // The people stay: the call goes on once Discord's voice servers are back.
+            self.stage_ui.calls_out.insert(channel_id.to_owned());
+            self.refresh_ringing(cx);
+            return cx.notify(); // lint-allow(global-notify): the DM's header (main), its row (nav) and the ringing card (overlay) all show the call
+        }
+        self.stage_ui.calls_out.remove(channel_id);
+        self.stage_ui.call_regions.remove(channel_id);
         self.dm_voice.retain(|v| v.channel_id.as_deref() != Some(channel_id));
+        self.refresh_ringing(cx);
+    }
+
+    // Which call rings here now: the one already ringing while it still does, else another that is. None while
+    // you're on Do Not Disturb or quiet mode, whose calls ring once that's lifted if they're still going.
+    pub(crate) fn refresh_ringing(&mut self, cx: &mut Context<Self>) {
+        let me = self.my_id();
+        let quiet = self.my_status == crate::discord::Status::Dnd || self.account_settings.quiet_mode;
+        let answered = |id: &str| self.call.as_ref().is_some_and(|c| c.channel.id == id) || self.dm_voice.iter().any(|v| v.user_id == me && v.channel_id.as_deref() == Some(id));
+        let calling: Vec<&str> = self.dm_calls.iter().filter(|(id, ringing)| ringing.iter().any(|r| r == me) && !answered(id)).map(|(id, _)| id.as_str()).collect();
+        let next = next_ring(self.ringing_in.as_deref(), if quiet { Vec::new() } else { calling });
+        if next == self.ringing_in {
+            return;
+        }
+        self.stop_ringing_in();
+        let Some(channel_id) = next else { return cx.notify() }; // lint-allow(global-notify): the ringing card is an overlay the root draws
+        self.ringing_in = Some(channel_id.clone());
+        sounds::ring(sounds::Cue::CallRinging);
+        self.ring_for_attention(cx);
+        if !self.window_active {
+            let caller = self.dm_caller(&channel_id, cx);
+            crate::notify::post(&caller, "Incoming call", format!("https://discord.com/channels/@me/{channel_id}"));
+        }
+        cx.notify(); // lint-allow(global-notify): the ringing card is an overlay the root draws
+    }
+
+    // We're done with this ring here, whatever Discord's update says next.
+    pub(crate) fn drop_my_ring(&mut self, channel_id: &str) {
+        let me = self.my_id().to_owned();
+        if let Some(ringing) = self.dm_calls.get_mut(channel_id) {
+            ringing.retain(|id| *id != me);
+        }
         if self.ringing_in.as_deref() == Some(channel_id) {
             self.stop_ringing_in();
         }
@@ -158,21 +191,6 @@ impl Waffle {
         }
     }
 
-    // Joins a DM's call, ringing the others when nobody is in it yet. `video` turns the camera on once connected.
-    pub(crate) fn start_dm_call(&mut self, channel: Channel, video: bool, cx: &mut Context<Self>) {
-        if self.call.as_ref().is_some_and(|c| c.channel.id == channel.id) {
-            return;
-        }
-        if self.ringing_in.as_ref() == Some(&channel.id) {
-            self.stop_ringing_in();
-        }
-        if self.dm_others(&channel.id).is_empty() {
-            self.ring_on_connect = Some(channel.id.clone());
-        }
-        self.join_voice_in(None, channel, cx);
-        self.camera_on_connect = video;
-    }
-
     // Join from the ringing card, the header pill or a call line. We stay where we are: the call starts in
     // its corner, and the DM is one click away from the window.
     pub(crate) fn answer_dm_call(&mut self, channel_id: &str, cx: &mut Context<Self>) {
@@ -182,22 +200,48 @@ impl Waffle {
 
     // Stops it ringing for us only; a group call goes on.
     pub(crate) fn decline_dm_call(&mut self, channel_id: String, cx: &mut Context<Self>) {
-        self.stop_ringing_in();
-        let (Some(client), me) = (self.client.clone(), self.my_id().to_owned()) else { return };
-        // Not verified: the decline endpoint and body, taken from Discord's client traffic as documented by third parties.
-        crate::discord::runtime().spawn(async move {
-            let _ = client.call(crate::discord::Method::POST, format!("/channels/{channel_id}/call/stop-ringing"), Some(serde_json::json!({ "recipients": [me] }))).await;
-        });
+        self.drop_my_ring(&channel_id);
+        self.refresh_ringing(cx);
+        let me = self.my_id().to_owned();
+        self.stop_ringing(channel_id, vec![me], cx);
         cx.notify(); // lint-allow(global-notify): the ringing card is an overlay and the DM list marks the call in the nav
     }
 
     // Rings everyone in the DM who isn't in its call, with our ringtone until one joins.
     pub(crate) fn ring_dm(&mut self, channel_id: String, cx: &mut Context<Self>) {
-        let Some(client) = self.client.clone() else { return };
         self.ring_out(channel_id.clone(), cx);
-        crate::discord::runtime().spawn(async move {
-            let _ = client.call(crate::discord::Method::POST, format!("/channels/{channel_id}/call/ring"), Some(serde_json::json!({ "recipients": null }))).await;
-        });
+        self.ring_request(channel_id, serde_json::Value::Null, cx);
+    }
+
+    // Rings `recipients` into a channel's call; null rings everyone in a DM.
+    pub(crate) fn ring_request(&mut self, channel_id: String, recipients: serde_json::Value, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else { return };
+        cx.spawn(async move |this, cx| {
+            let sent = client.call(crate::discord::Method::POST, format!("/channels/{channel_id}/call/ring"), Some(serde_json::json!({ "recipients": recipients }))).await;
+            if let Err(error) = sent {
+                eprintln!("ring: {error}");
+                _ = this.update(cx, |this, cx| {
+                    if this.ringing_out.as_ref() == Some(&channel_id) {
+                        this.stop_ringing_out();
+                    }
+                    this.show_failure("Couldn't ring them. Try again in a moment.", cx);
+                });
+            }
+        })
+        .detach(); // lint-allow(detached-task): a one-shot request that ends when it returns, holding a WeakEntity
+    }
+
+    // Stops ringing `recipients` for a channel's call.
+    pub(crate) fn stop_ringing(&mut self, channel_id: String, recipients: Vec<String>, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else { return };
+        cx.spawn(async move |this, cx| {
+            let sent = client.call(crate::discord::Method::POST, format!("/channels/{channel_id}/call/stop-ringing"), Some(serde_json::json!({ "recipients": recipients }))).await;
+            if let Err(error) = sent {
+                eprintln!("stop ringing: {error}");
+                _ = this.update(cx, |this, cx| this.show_failure("Couldn't stop the ringing. Try again in a moment.", cx));
+            }
+        })
+        .detach(); // lint-allow(detached-task): a one-shot request that ends when it returns, holding a WeakEntity
     }
 
     // Everyone else in the DM's call.
@@ -208,14 +252,14 @@ impl Waffle {
 
     pub(crate) fn dm_caller(&self, channel_id: &str, cx: &gpui_kit::App) -> String {
         match self.dm_others(channel_id).first() {
-            Some(v) => v.user.as_ref().map_or_else(|| self.user_name(&v.user_id, cx), |u| u.name.clone()),
+            Some(v) => v.user.as_ref().map_or_else(|| self.user_name(&v.user_id, cx), |u| self.friend_name(u).to_owned()),
             None => self.dms.iter().find(|d| d.id == channel_id).map(|d| d.name.clone()).unwrap_or_else(|| "Someone".into()),
         }
     }
 
     pub(crate) fn dm_call_state(&self, channel_id: &str) -> Option<DmCallState> {
         let me = self.my_id();
-        let ringing = self.dm_calls.get(channel_id).is_some_and(|r| r.iter().any(|id| id != me)) || self.ringing_out.as_deref() == Some(channel_id);
+        let ringing = self.dm_calls.get(channel_id).is_some_and(|r| r.iter().any(|id| id != me)) || self.ringing_out.as_deref() == Some(channel_id) || self.ring_on_connect.as_deref() == Some(channel_id);
         let others = self.dm_others(channel_id).len();
         call_state(self.ringing_in.as_deref() == Some(channel_id), self.call.as_ref().is_some_and(|c| c.channel.id == channel_id), others, ringing, others > 0)
     }
@@ -298,8 +342,7 @@ impl Waffle {
             .flex_col()
     }
 
-    // Landscape: who's calling on the left, Join over Decline on the right. Join is voice only; the camera
-    // is one click away once we're in.
+    // Landscape: who's calling on the left, Join over Decline on the right, with the camera beside Join.
     fn ring_window(&self, channel_id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
         let dm = self.dms.iter().find(|d| d.id == channel_id)?;
         let face = match self.dm_others(channel_id).first() {
@@ -336,7 +379,6 @@ impl Waffle {
                     .gap_1p5()
                     .child(
                         ui::Button::new("ringing-join")
-                            
                             .w_full()
                             .child(Icon::new(Glyph::Phone).size(ui::ICON_MD))
                             .child("Join")
@@ -454,7 +496,7 @@ impl Waffle {
             .iter()
             .map(|v| Face {
                 avatar: v.user.as_ref().map_or_else(|| self.user_avatar(&v.user_id, cx), |u| u.avatar.clone()),
-                name: first(v.user.as_ref().map_or_else(|| self.user_name(&v.user_id, cx), |u| u.name.clone())),
+                name: first(v.user.as_ref().map_or_else(|| self.user_name(&v.user_id, cx), |u| self.friend_name(u).to_owned())),
                 speaking: self.speaking(&v.user_id),
                 muted: v.muted || v.deafened,
                 pending: false,
@@ -483,22 +525,26 @@ impl Waffle {
     // Only what's reached for mid-call: mute, camera, share, and leave. The rest lives on the stage.
     fn window_controls(&self, cx: &mut Context<Self>) -> Div {
         let call = self.call.as_ref().expect("in a DM call");
-        let muted = self.muted || self.deafened;
+        let held = self.mic_held();
+        let muted = self.muted || self.deafened || held.is_some();
         let sharing = call.sharing.is_some();
-        let mic = window_control("call-window-mic", if muted { Glyph::MicOffFill } else { Glyph::MicFill }, if muted { "Unmute" } else { "Mute" }, if muted { Look::Off } else { Look::Rest }, true)
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx)));
+        let mic = window_control("call-window-mic", if muted { Glyph::MicOffFill } else { Glyph::MicFill }, held.unwrap_or(if muted { "Unmute" } else { "Mute" }), if muted { Look::Off } else { Look::Rest }, true)
+            .on_click(cx.listener(|this, _, _, cx| this.press_mic(cx)));
+        let refused = self.camera_refused();
+        let ready = call.connected && refused.is_none();
         let camera = window_control(
             "call-window-camera",
             if call.camera_on { Glyph::VideoFill } else { Glyph::VideoOffFill },
-            match (call.connected, call.camera_on) {
-                (false, _) => "Available once you're connected",
-                (true, true) => "Turn off camera",
-                (true, false) => "Turn on camera",
+            match (refused, call.connected, call.camera_on) {
+                (Some(why), ..) => why,
+                (None, false, _) => "Available once you're connected".into(),
+                (None, true, true) => "Turn off camera".into(),
+                (None, true, false) => "Turn on camera".into(),
             },
             if call.camera_on { Look::On } else { Look::Rest },
-            call.connected,
+            ready,
         )
-        .when(call.connected, |b| b.on_click(cx.listener(|this, _, _, cx| this.toggle_camera(cx))));
+        .when(ready, |b| b.on_click(cx.listener(|this, _, _, cx| this.toggle_camera(cx))));
         let share = window_control("call-window-share", Glyph::ShareScreenFill, if sharing { "Stop sharing" } else { "Share your screen" }, if sharing { Look::Active } else { Look::Rest }, call.connected)
             .when(call.connected, |b| b.on_click(cx.listener(|this, _, _, cx| this.toggle_screen_share(cx))));
         let leave = ui::pressable(div().id("call-window-leave"), 0.92)
@@ -529,7 +575,7 @@ impl Waffle {
         let video = others.iter().any(|v| v.camera || v.streaming);
         let faces: Vec<String> = others.iter().take(3).map(|v| v.user.as_ref().map_or_else(|| self.user_avatar(&v.user_id, cx), |u| u.avatar.clone())).collect();
         let id = channel.id.clone();
-        let names = others.iter().map(|v| v.user.as_ref().map_or_else(|| self.user_name(&v.user_id, cx), |u| u.name.clone())).collect::<Vec<_>>().join(", ");
+        let names = others.iter().map(|v| v.user.as_ref().map_or_else(|| self.user_name(&v.user_id, cx), |u| self.friend_name(u).to_owned())).collect::<Vec<_>>().join(", ");
         Some(
             ui::row() // lint-allow(custom-badge): ui::pill is a label, and this holds a face stack and the Join button
                 .id("dm-join-pill")
@@ -553,6 +599,7 @@ impl Waffle {
                         
                         .child(Icon::new(Glyph::Phone).size(ui::ICON_SM))
                         .child("Join")
+                        .tooltip_text("Join Voice Call")
                         .on_click(cx.listener(move |this, _, _, cx| this.answer_dm_call(&id, cx))),
                 )
                 .tooltip(move |window, cx| ui::Tooltip::new(format!("In the call: {names}")).build(window, cx))
@@ -613,7 +660,8 @@ enum Look {
 
 // GAP: a compact twin of call.rs's stage `control`; fold into it once the regrouped stage bar (main session's
 // work in call.rs) lands with a size option.
-fn window_control(id: &'static str, glyph: Glyph, tip: &'static str, look: Look, enabled: bool) -> ui::Pressable {
+fn window_control(id: &'static str, glyph: Glyph, tip: impl Into<SharedString>, look: Look, enabled: bool) -> ui::Pressable {
+    let tip: SharedString = tip.into();
     let (fill, hover, ink) = match look {
         Look::Rest => (gpui_kit::transparent_black(), stage::wash(0.1), gpui_kit::white()),
         Look::Off => (stage::off(false), stage::off(true), stage::off_ink()),
@@ -633,7 +681,7 @@ fn window_control(id: &'static str, glyph: Glyph, tip: &'static str, look: Look,
         .child(Icon::new(glyph).size(px(WASH_ICON)))
         .when(enabled, |b| b.cursor_pointer().hover(move |s| s.bg(hover)))
         .when(!enabled, |b| b.opacity(0.4).cursor(gpui_kit::CursorStyle::OperationNotAllowed))
-        .tooltip(move |window, cx| ui::Tooltip::new(tip).build(window, cx))
+        .tooltip(move |window, cx| ui::Tooltip::new(tip.clone()).build(window, cx))
 }
 
 // A two-person call stacks its two faces; a group lays them out two to a row.
@@ -725,6 +773,13 @@ mod tests {
         assert_eq!(faces_height(5, false), 12. + 3. * 72. + 2. * 14. + 8.);
         assert!(HEAD + faces_height(2, true) + BAR > PORTRAIT);
         assert!(HEAD + faces_height(3, false) + BAR > PORTRAIT);
+    }
+
+    #[test]
+    fn a_ring_stays_until_it_ends_then_the_next_shows() {
+        assert_eq!(next_ring(Some("7"), vec!["3", "7"]).as_deref(), Some("7"), "a second call doesn't take the first one's card");
+        assert_eq!(next_ring(Some("7"), vec!["3", "9"]).as_deref(), Some("3"));
+        assert_eq!(next_ring(None, vec![]), None);
     }
 
     #[test]

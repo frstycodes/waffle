@@ -14,7 +14,7 @@ impl Waffle {
         self.guilds.iter().find(|g| g.id == guild_id)
     }
 
-    pub(super) fn may_manage(&self, event: &ScheduledEvent) -> bool {
+    pub(crate) fn may_manage(&self, event: &ScheduledEvent) -> bool {
         self.event_guild(&event.guild_id).is_some_and(|g| can_manage(g, self.my_id(), event))
     }
 
@@ -52,19 +52,32 @@ impl Waffle {
     pub(crate) fn open_events(&mut self, guild_id: String, cx: &mut Context<Self>) {
         self.menu = None;
         self.events.list = Some(guild_id.clone());
+        self.events.new_since = self.event_reads.get(&guild_id).map(|r| r.last_read);
         self.fetch_event_counts(&guild_id, cx);
+        self.ack_events(&guild_id, cx);
         self.redraw_overlays(cx);
     }
 
     // On open, as Discord's list does: each event's Interested count, then which of them you marked.
     pub(super) fn fetch_event_counts(&mut self, guild_id: &str, cx: &mut Context<Self>) {
         let ids: Vec<String> = self.event_guild(guild_id).map(|g| g.events.iter().filter(|e| e.upcoming()).map(|e| e.id.clone()).collect()).unwrap_or_default();
+        self.fetch_counts_of(guild_id, ids, cx);
+        self.fetch_my_answers(guild_id, cx);
+    }
+
+    fn fetch_counts_of(&mut self, guild_id: &str, ids: Vec<String>, cx: &mut Context<Self>) {
         for id in ids {
+            let dates: Vec<String> = self.scheduled_event(guild_id, &id).map(|e| occurrences(e, Utc::now(), OCCURRENCES_SHOWN)).unwrap_or_default().into_iter().map(|o| format!("guild_scheduled_event_exception_ids={}", o.recurrence_id)).collect();
             let (g, e) = (guild_id.to_owned(), id.clone());
             self.fetch_json(
-                format!("/guilds/{guild_id}/scheduled-events/{id}/users/counts"),
+                format!("/guilds/{guild_id}/scheduled-events/{id}/users/counts?{}", dates.join("&")),
                 move |this, result, _| {
-                    let Some(count) = result.ok().and_then(|v| v["guild_scheduled_event_count"].as_u64()) else { return };
+                    let Ok(reply) = result else { return };
+                    // Discord counts a date by how many of the series' followers it lost.
+                    for (date, lost) in reply["guild_scheduled_event_exception_counts"].as_object().into_iter().flatten() {
+                        this.events.date_counts.insert((e.clone(), date.clone()), -lost.as_i64().unwrap_or(0));
+                    }
+                    let Some(count) = reply["guild_scheduled_event_count"].as_u64() else { return };
                     if let Some(event) = this.scheduled_event_mut(&g, &e) {
                         event.interested = count as u32;
                     }
@@ -72,6 +85,9 @@ impl Waffle {
                 cx,
             );
         }
+    }
+
+    fn fetch_my_answers(&mut self, guild_id: &str, cx: &mut Context<Self>) {
         let g = guild_id.to_owned();
         // Not verified: the response is a list of `{guild_scheduled_event_id, guild_scheduled_event_exception_id,
         // response, …}` for this server, the exception id set on single-occurrence answers.
@@ -80,8 +96,10 @@ impl Waffle {
             move |this, result, _| {
                 let Ok(list) = result else { return };
                 let (series, single) = rsvps_of(&list);
-                this.events.rsvps.extend(single);
                 let Some(guild) = this.guilds.iter_mut().find(|x| x.id == g) else { return };
+                // The reply is all of this server's answers: one taken back on another device goes.
+                this.events.rsvps.retain(|(event, _), _| !guild.events.iter().any(|e| &e.id == event));
+                this.events.rsvps.extend(single);
                 for event in &mut guild.events {
                     event.me_interested = series.contains(&event.id);
                 }
@@ -104,17 +122,20 @@ impl Waffle {
         let key = (event_id, recurrence_id);
         let before = self.events.rsvps.get(&key).copied();
         let undo = key.clone();
+        let step = i64::from(on) - i64::from(before.unwrap_or(series));
         self.rest_optimistic(
             method,
             path,
             body,
             move |this, _| {
+                *this.events.date_counts.entry(key.clone()).or_default() += step;
                 match on == series {
                     true => this.events.rsvps.remove(&key),
                     false => this.events.rsvps.insert(key, on),
                 };
             },
             move |this, _| {
+                *this.events.date_counts.entry(undo.clone()).or_default() -= step;
                 match before {
                     Some(was) => this.events.rsvps.insert(undo, was),
                     None => this.events.rsvps.remove(&undo),
@@ -146,6 +167,8 @@ impl Waffle {
 
     pub(crate) fn open_event_details(&mut self, guild_id: String, event_id: String, cx: &mut Context<Self>) {
         self.menu = None;
+        self.fetch_counts_of(&guild_id, vec![event_id.clone()], cx);
+        self.fetch_my_answers(&guild_id, cx);
         self.events.details = Some(Details { guild_id, event_id, tab: 0, users: None });
         self.redraw_overlays(cx);
     }
@@ -185,96 +208,17 @@ impl Waffle {
         self.rest_optimistic(method, path, body, move |this, _| this.set_interested(&guild_id, &event_id, !on), move |this, _| this.set_interested(&g, &e, on), cx);
     }
 
-    pub(super) fn event_menu(&self, guild_id: &str, event_id: &str) -> Vec<Entry> {
-        let Some(event) = self.scheduled_event(guild_id, event_id) else { return Vec::new() };
-        let manage = self.may_manage(event);
-        let (active, canceled) = (event.status == ScheduledEvent::ACTIVE, event.status == ScheduledEvent::CANCELED);
-        let ids = || (guild_id.to_owned(), event_id.to_owned());
-        let mut out = Vec::new();
-        if !active {
-            let calendar = |label: &'static str, glyph: Glyph, kind: Calendar| {
-                let (g, e) = ids();
-                item(label, move |this, _, cx| this.add_to_calendar(&g, &e, kind, cx)).icon(glyph).entry()
-            };
-            out.push(submenu("Add to Calendar", vec![calendar("Google", Glyph::Open, Calendar::Google), calendar("Download ICS", Glyph::Download, Calendar::Ics), calendar("Outlook", Glyph::Open, Calendar::Outlook)]).icon(Glyph::CalendarAdd).entry());
+    // A linked event's button: into its channel while it's on, Interested before that, else its details.
+    pub(crate) fn answer_event_link(&mut self, guild_id: String, event_id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(event) = self.scheduled_event(&guild_id, &event_id) else { return self.open_event_link(guild_id, event_id, cx) };
+        let (status, series) = (event.status, event.recurrence.is_some());
+        let channel = event.channel_id.as_deref().and_then(|c| self.event_guild(&guild_id)?.channel(c)).filter(|c| self.may_join(c)).cloned();
+        match (status, channel) {
+            (ScheduledEvent::ACTIVE, Some(channel)) => self.join_voice_in(Some(guild_id), channel, cx),
+            (ScheduledEvent::SCHEDULED, _) if series => self.open_series_interested(guild_id, event_id, window, cx),
+            (ScheduledEvent::SCHEDULED, _) => self.toggle_interested(guild_id, event_id, cx),
+            _ => self.open_event_link(guild_id, event_id, cx),
         }
-        if manage && !active && !canceled {
-            let (g, e) = ids();
-            out.push(item("Start Event", move |this, _, cx| this.open_start_event(g.clone(), e.clone(), cx)).icon(Glyph::Play).entry());
-        }
-        // A series' items split into this (the next occurrence) and all of it.
-        let next = event.recurrence.as_ref().and_then(|_| next_occurrence(event, Utc::now())).map(|o| o.recurrence_id);
-        if manage && !canceled {
-            let (g, e) = ids();
-            let all = item(if next.is_some() { "Edit all Events in this Series" } else { "Edit Event" }, move |this, window, cx| this.open_event_wizard(g.clone(), Some(e.clone()), window, cx));
-            out.push(match next.clone() {
-                Some(occurrence) => {
-                    let (g, e) = ids();
-                    let this_one = item("Edit this Event", move |this, window, cx| this.open_occurrence_editor(g.clone(), e.clone(), occurrence.clone(), window, cx)).entry();
-                    submenu("Edit Event", vec![this_one, all.entry()]).icon(Glyph::Pen).entry()
-                }
-                None => all.icon(Glyph::Pen).entry(),
-            });
-        }
-        let link = event_link(event);
-        let copy_all = item(if next.is_some() { "Copy Link for all Events" } else { "Copy Event Link" }, move |this, _, cx| this.copy_event_link(link.clone(), cx));
-        out.push(match next.clone() {
-            Some(occurrence) => {
-                let link = occurrence_link(event, &occurrence);
-                let only = item("Copy Link for Only this Event", move |this, _, cx| this.copy_event_link(link.clone(), cx)).entry();
-                submenu("Copy Event Link", vec![only, copy_all.entry()]).icon(Glyph::Link).entry()
-            }
-            None => copy_all.icon(Glyph::Link).entry(),
-        });
-        if manage && !active && !canceled {
-            let (g, e) = ids();
-            out.push(Entry::Separator);
-            let all = item(if next.is_some() { "Cancel all Events in this Series" } else { "Cancel Event" }, move |this, _, cx| this.confirm_cancel_event(g.clone(), e.clone(), cx)).danger();
-            out.push(match next {
-                Some(occurrence) => {
-                    let (g, e) = ids();
-                    let this_one = item("Cancel this Event", move |this, _, cx| this.confirm_cancel_occurrence(g.clone(), e.clone(), occurrence.clone(), cx)).danger().entry();
-                    submenu("Cancel Event", vec![this_one, all.entry()]).danger().icon(Glyph::CalendarX).entry()
-                }
-                None => all.icon(Glyph::CalendarX).entry(),
-            });
-        }
-        out
-    }
-
-    // An occurrence row's menu (`924037` on a recurrence): edit or cancel this one, Restore a canceled one,
-    // its link, and its Interested.
-    pub(super) fn occurrence_menu(&self, guild_id: &str, event_id: &str, recurrence_id: &str) -> Vec<Entry> {
-        let Some(event) = self.scheduled_event(guild_id, event_id) else { return Vec::new() };
-        let Some(occurrence) = occurrences(event, Utc::now(), usize::MAX).into_iter().find(|o| o.recurrence_id == recurrence_id) else { return Vec::new() };
-        let manage = self.may_manage(event) && event.status != ScheduledEvent::CANCELED;
-        let ids = || (guild_id.to_owned(), event_id.to_owned(), recurrence_id.to_owned());
-        let mut out = Vec::new();
-        if manage && !occurrence.canceled {
-            let (g, e, r) = ids();
-            out.push(item("Edit this Event", move |this, window, cx| this.open_occurrence_editor(g.clone(), e.clone(), r.clone(), window, cx)).icon(Glyph::Pen).entry());
-        }
-        if manage && occurrence.canceled {
-            let (g, e, r) = ids();
-            out.push(item("Restore Event", move |this, _, cx| this.restore_occurrence(&g, &e, &r, cx)).icon(Glyph::Calendar).entry());
-        }
-        let link = occurrence_link(event, recurrence_id);
-        out.push(item("Copy Event Link", move |this, _, cx| this.copy_event_link(link.clone(), cx)).icon(Glyph::Link).entry());
-        if !occurrence.canceled {
-            let label = if self.occurrence_interested(event, recurrence_id) { "Mark as Not Interested" } else { "Mark as Interested" };
-            out.push(submenu(label, self.interested_entries(guild_id, event_id, Some(recurrence_id))).icon(Glyph::Bell).entry());
-        }
-        if manage && !occurrence.canceled {
-            let (g, e, r) = ids();
-            out.push(Entry::Separator);
-            out.push(item("Cancel this Event", move |this, _, cx| this.confirm_cancel_occurrence(g.clone(), e.clone(), r.clone(), cx)).danger().icon(Glyph::CalendarX).entry());
-        }
-        out
-    }
-
-    pub(super) fn open_occurrence_menu(&mut self, guild_id: String, event_id: String, recurrence_id: String, window: &mut Window, cx: &mut Context<Self>) {
-        let at = window.mouse_position();
-        self.open_live_menu(at, move |this, _| this.occurrence_menu(&guild_id, &event_id, &recurrence_id), cx);
     }
 
     pub(super) fn find_occurrence(&self, guild_id: &str, event_id: &str, recurrence_id: &str) -> Option<(ScheduledEvent, Occurrence)> {
@@ -325,14 +269,45 @@ impl Waffle {
         Some(item("Create Event", move |this, window, cx| this.open_event_wizard(gid.clone(), None, window, cx)).icon(Glyph::CalendarAdd).entry())
     }
 
-    pub(super) fn open_event_menu(&mut self, guild_id: String, event_id: String, window: &mut Window, cx: &mut Context<Self>) {
-        let at = window.mouse_position();
-        self.open_live_menu(at, move |this, _| this.event_menu(&guild_id, &event_id), cx);
+    pub(super) fn copy_event_link(&mut self, link: String, cx: &mut Context<Self>) {
+        self.copy_link(link, cx);
     }
 
-    pub(super) fn copy_event_link(&mut self, link: String, cx: &mut Context<Self>) {
-        self.copy_text(link, cx);
-        self.show_toast("Link Copied!", cx);
+    // The event an invite was for opens once its server does.
+    pub(crate) fn show_event_after_join(&mut self, guild_id: String, event_id: String) {
+        self.events.after_join = Some((guild_id, event_id));
+    }
+
+    pub(crate) fn open_joined_event(&mut self, guild_id: &str, cx: &mut Context<Self>) {
+        let Some((guild, event)) = self.events.after_join.take_if(|(g, _)| g == guild_id) else { return };
+        self.open_events(guild.clone(), cx);
+        self.open_event_details(guild, event, cx);
+    }
+
+    // A card's Copy Link, which reads "Copied" for a second. An event only some can see goes out as an invite instead.
+    pub(super) fn share_event(&mut self, event: &ScheduledEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let private = self.event_guild(&event.guild_id).is_some_and(|g| !is_public(g, event));
+        if let Some(channel_id) = event.channel_id.clone().filter(|_| private) {
+            self.open_invite_dialog(event.guild_id.clone(), channel_id, window, cx);
+            if let Some(invite) = &mut self.invite {
+                invite.event = Some(event.id.clone());
+            }
+            return;
+        }
+        self.copy_text(event_link(event), cx);
+        let id = event.id.clone();
+        self.events.copied = Some(id.clone());
+        self.redraw_overlays(cx);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+            this.update(cx, |this, cx| {
+                if this.events.copied.take_if(|c| *c == id).is_some() {
+                    this.redraw_overlays(cx);
+                }
+            })
+            .ok();
+        })
+        .detach(); // lint-allow(detached-task): one second's timer, then it ends
     }
 
     pub(super) fn add_to_calendar(&mut self, guild_id: &str, event_id: &str, kind: Calendar, cx: &mut Context<Self>) {
@@ -344,13 +319,18 @@ impl Waffle {
         let Some(text) = ics(&event, &place, Utc::now()) else { return };
         // Windows sets USERPROFILE, not HOME.
         let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
-        let Some(path) = home.map(|h| std::path::PathBuf::from(h).join("Downloads").join(ics_file_name(&event.name))) else { return };
+        let Some(folder) = home.map(|h| std::path::PathBuf::from(h).join("Downloads")) else { return };
         let name = ics_file_name(&event.name);
         // Written off the UI thread, then the toast says how it went.
         cx.spawn(async move |this, cx| {
-            let written = cx.background_executor().spawn(async move { std::fs::write(&path, text) }).await;
+            let write = move || {
+                let name = free_name(&name, |n| folder.join(n).exists());
+                // lint-allow(main-thread-io): runs inside the background executor's spawn below
+                std::fs::write(folder.join(&name), text).map(|()| name)
+            };
+            let written = cx.background_executor().spawn(async move { write() }).await;
             this.update(cx, |this, cx| match written {
-                Ok(()) => this.show_toast(format!("Saved {name} to Downloads"), cx),
+                Ok(name) => this.show_toast(format!("Saved {name} to Downloads"), cx),
                 Err(e) => this.show_failure(format!("Couldn't save the event: {e}"), cx),
             })
             .ok();
@@ -424,14 +404,19 @@ impl Waffle {
         self.join_voice_in(Some(guild_id.to_owned()), channel, cx);
     }
 
-    pub(super) fn confirm_end_event(&mut self, guild_id: String, event_id: String, cx: &mut Context<Self>) {
+    pub(crate) fn confirm_end_event(&mut self, guild_id: String, event_id: String, cx: &mut Context<Self>) {
         self.confirm("End Event", "Are you sure you want to end the event?", "Yes, end the event", move |this, _, cx| {
             let (g, e) = (guild_id.clone(), event_id.clone());
-            let path = format!("/guilds/{guild_id}/scheduled-events/{event_id}");
+            // A stage event ends with its stage.
+            let stage = this.scheduled_event(&guild_id, &event_id).filter(|e| e.entity_type == ScheduledEvent::STAGE).and_then(|e| e.channel_id.clone());
+            let (method, path, body) = match stage {
+                Some(channel) => (Method::DELETE, format!("/stage-instances/{channel}"), None),
+                None => (Method::PATCH, format!("/guilds/{guild_id}/scheduled-events/{event_id}"), Some(json!({ "status": ScheduledEvent::COMPLETED }))),
+            };
             this.rest(
-                Method::PATCH,
+                method,
                 path,
-                Some(json!({ "status": ScheduledEvent::COMPLETED })),
+                body,
                 move |this, _| {
                     if let Some(event) = this.scheduled_event_mut(&g, &e) {
                         event.status = ScheduledEvent::COMPLETED;
@@ -491,8 +476,8 @@ impl Waffle {
 
     // Every layer closes, for a jump elsewhere; your occurrence answers stay.
     pub(super) fn leave_events(&mut self) {
-        let rsvps = std::mem::take(&mut self.events.rsvps);
-        self.events = Events { rsvps, ..Events::default() };
+        let was = std::mem::take(&mut self.events);
+        self.events = Events { rsvps: was.rsvps, date_counts: was.date_counts, after_join: was.after_join, forms: was.forms, ..Events::default() };
     }
 
     // The empty list's "Server Settings > Roles".

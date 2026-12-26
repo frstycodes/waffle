@@ -2,22 +2,32 @@
 
 use crate::*;
 
+pub(crate) mod attaching;
 pub(crate) mod fitting;
+pub(crate) mod outbox;
 pub(crate) mod reacting;
+pub(crate) mod refusals;
+mod trackers;
+
+// Discord's flag on a message whose role mentions didn't all reach the thread.
+const ROLES_LEFT_OUT: u64 = 1 << 8;
 
 impl Waffle {
-    /// Enter in the composer: saves the edit in progress, otherwise sends (optimistically). A mass ping
+    /// Enter in the composer sends (optimistically). A mass ping
     /// first opens Hold Up!, unless it's `confirmed` there.
     pub(crate) fn submit(&mut self, confirmed: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.held_unread = None;
         let (Some(_), Some(channel), Some(me)) = (self.client.as_ref(), self.compose_channel().cloned(), self.me.clone()) else { return };
+        if self.submit_new_post(confirmed, window, cx) || self.submit_new_thread(confirmed, window, cx) {
+            return;
+        }
         let typed = wire_text(&self.composer.read(cx).content());
-        let typed = match self.account_settings.convert_emoticons {
+        let typed = match self.account_settings.pick(crate::settings::proto::picks::Pick::ConvertEmoticons) != 0 {
             true => emoticons::convert(&typed),
             false => typed,
         };
         let typed = typed.trim();
-        if typed.is_empty() && self.pending_files.is_empty() {
+        if typed.is_empty() && self.pending_files.is_empty() && self.staged_sticker().is_none() {
             return;
         }
         if self.pending_files.iter().any(|f| f.fit.compressing()) {
@@ -28,47 +38,60 @@ impl Waffle {
             self.send_error = Some(format!("{} is too long to fit your {} upload limit. Clip it to send.", file.name, chat::format_size(self.upload_limit())).into());
             return self.redraw_main(cx);
         }
-        if self.composer_guard().is_some() || (self.editing.is_none() && self.hold_for_slowmode(&channel.id, cx)) {
+        if self.composer_guard().is_some() || self.hold_for_slowmode(&channel.id, cx) {
             return;
         }
+        let p2p = |f: &attachments::PendingFile| f.fit == attachments::Fit::P2p;
+        if self.scheduled_at().is_some() && self.pending_files.iter().any(p2p) {
+            self.send_error = Some("Files sent with Waffle P2P can't be scheduled.".into());
+            return self.redraw_main(cx);
+        }
+        if self.scheduled_at().is_some() && self.staged_sticker().is_some() {
+            self.send_error = Some("Stickers can't be scheduled. Remove it to schedule this message.".into());
+            return self.redraw_main(cx);
+        }
         // Waffle P2P files leave the tray here and post their own message once ready.
-        if self.editing.is_none() && self.pending_files.iter().any(|f| f.fit == attachments::Fit::P2p) {
+        if self.pending_files.iter().any(|f| f.fit == attachments::Fit::P2p) {
             if self.p2p_explain_first(channel.id.clone(), confirmed, cx) {
                 return;
             }
             let (p2p, rest) = std::mem::take(&mut self.pending_files).into_iter().partition(|f| f.fit == attachments::Fit::P2p);
             self.pending_files = rest;
             self.p2p_share(p2p, cx);
-            if typed.is_empty() && self.pending_files.is_empty() {
+            if typed.is_empty() && self.pending_files.is_empty() && self.staged_sticker().is_none() {
                 return self.redraw_main(cx);
             }
         }
-        // An edit keeps its text as typed: Discord reads @silent and /tts only on a new message.
-        let (content, options) = match self.editing {
-            Some(_) => (typed.to_owned(), discord::SendOptions::default()),
-            None => send_options::parse(typed, self.tts_allowed()),
-        };
+        let (content, options) = send_options::parse(typed, self.tts_allowed());
+        let content = builtin_commands::typed(&content).unwrap_or(content);
         let content = self.to_wire(&content);
-        if !confirmed && self.editing.is_none() {
+        if !confirmed {
             self.hold_up = self.hold_up_for(&content, cx);
             if self.hold_up.is_some() {
                 return self.redraw_main(cx);
             }
         }
+        if let Some(at) = self.scheduled_at() {
+            return self.send_draft_later(content, options, at, window, cx);
+        }
+        let limit = discord::message_limit(self.my_account.premium_type);
+        let too_long = content.chars().count() > limit;
+        // The text itself would be the eleventh file.
+        if too_long && self.pending_files.len() >= discord::MAX_FILES {
+            self.send_error = Some(format!("Your message is too long to send with {} files. Remove one, or shorten the message.", discord::MAX_FILES).into());
+            return self.redraw_main(cx);
+        }
         self.hold_up = None;
+        self.record_sent_emoji(&content, cx);
         self.composer.update(cx, |state, cx| state.set_value("", window, cx));
         self.has_draft = false;
         self.send_error = None;
         self.last_typing_sent = None;
-        if let Some(editing) = self.editing.take() {
-            self.restore_draft(window, cx);
-            return self.save_edit(editing, content, cx);
-        }
         self.drafts.clear(&channel.id);
         self.save_drafts_soon(cx);
         self.sent_from_request_pane(&channel.id, window, cx);
         // Over Discord's limit, the text goes as a message.txt instead of being refused.
-        if content.chars().count() > discord::message_limit(self.my_account.premium_type) {
+        if too_long {
             match attachments::save_message_text(&content).ok().and_then(attachments::PendingFile::new) {
                 Some(file) => {
                     self.pending_files.push(file);
@@ -93,6 +116,8 @@ impl Waffle {
     pub(crate) fn send_text(&mut self, channel: Channel, me: User, content: String, reply: Option<Message>, ping: bool, options: discord::SendOptions, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else { return };
         let nonce = nonce();
+        let stickers = self.take_sticker(&channel.id);
+        let sticker_ids: Vec<String> = stickers.iter().map(|s| s.id.clone()).collect();
         let pending = Message {
             id: format!("pending-{nonce}"),
             channel_id: channel.id.clone(),
@@ -103,6 +128,7 @@ impl Waffle {
             reply_to: reply.as_ref().map(|r| r.id.clone()),
             reply: reply.clone().map(Box::new),
             quiet_reply: !ping,
+            stickers,
             nonce: Some(nonce.clone()),
             state: SendState::Sending,
             flags: options.flags(),
@@ -110,17 +136,29 @@ impl Waffle {
             ..Default::default()
         };
         self.push_local(pending, cx);
-        let live = self.when_live();
+        let (live, turn) = (self.when_live(), self.desk.outbox.join(&channel.id, &nonce));
         cx.spawn(async move |this, cx| {
             live.await;
-            let result = client.send_message(&channel.id, &content, &nonce, reply.as_ref().map(|r| r.id.as_str()), ping, options).await;
+            if !turn.await {
+                return;
+            }
+            let result = client.post(&channel.id, &content, &sticker_ids, &[], &nonce, reply.as_ref().map(|r| (r.id.as_str(), ping)), options).await;
             this.update(cx, |this, cx| this.settle(&channel.id, &nonce, result, cx)).ok();
         })
         // lint-allow(detached-task): one send request, then it ends
         .detach();
     }
     pub(crate) fn push_local(&mut self, message: Message, cx: &mut Context<Self>) {
+        // A command's own stand-in leaves it to be brought back.
+        if message.interaction.is_none() {
+            self.extras.last_command = None;
+        }
         let is_open = self.channel.as_ref().is_some_and(|c| c.id == message.channel_id);
+        if is_open {
+            self.return_to_present(cx);
+        } else if self.thread_pane().is_some_and(|p| p.thread.id == message.channel_id) {
+            self.return_pane_to_present(cx);
+        }
         let feed = self.feeds.entry(message.channel_id.clone()).or_default();
         let at = feed.messages.len();
         self.arrivals.borrow_mut().fresh.insert(crate::chat::row_motion::arrival_key(&message).to_owned());
@@ -133,7 +171,7 @@ impl Waffle {
         cx.notify();
     }
     // The REST reply and the gateway echo race; whichever lands first replaces the pending copy.
-    pub(crate) fn settle(&mut self, channel_id: &str, nonce: &str, result: Result<Message, String>, cx: &mut Context<Self>) {
+    pub(crate) fn settle(&mut self, channel_id: &str, nonce: &str, result: Result<Message, impl Into<discord::SendError>>, cx: &mut Context<Self>) {
         // Detached, not dropped: settle runs inside that task.
         if let Some(task) = self.upload_tasks.remove(nonce) {
             // lint-allow(detached-task): settle runs inside that task, so it ends itself
@@ -145,16 +183,21 @@ impl Waffle {
             self.forget_upload(nonce);
             self.slowmode_sent(channel_id, cx);
         }
+        self.next_in_line(channel_id, nonce, result.is_ok(), cx);
+        // Said here, as the gateway's echo can take the pending copy's place first.
+        if result.as_ref().is_ok_and(|sent| sent.flags & ROLES_LEFT_OUT != 0) {
+            self.show_toast("Some roles were not mentioned or added to the thread.", cx);
+        }
         let pending = self.feeds.get_mut(channel_id).and_then(|f| Arc::make_mut(&mut f.messages).iter_mut().find(|m| m.nonce.as_deref() == Some(nonce) && m.state != SendState::Sent));
-        let Some(pending) = pending else { return };
+        let Some(pending) = pending else {
+            // Deleted while it was sending: no copy is left to resend from.
+            return self.forget_upload(nonce);
+        };
         match result {
             Ok(sent) => *pending = sent,
             Err(error) => {
                 pending.state = SendState::Failed;
-                match self.uploads.get_mut(nonce) {
-                    Some(job) => job.error = Some(error),
-                    None => self.send_error = Some(format!("Couldn't send: {error}").into()),
-                }
+                self.refuse(channel_id, nonce, error.into(), cx);
             }
         }
         self.redraw_main(cx);
@@ -166,14 +209,20 @@ impl Waffle {
             m.state = SendState::Sending;
         }
         self.send_error = None;
+        self.desk.refusals.remove(&nonce);
         if self.uploads.contains_key(&nonce) {
             return self.start_upload(nonce, cx);
         }
+        let turn = self.desk.outbox.join(&message.channel_id, &nonce);
         cx.spawn(async move |this, cx| {
-            let result = match (message.stickers.first(), poll::draft_of(&message)) {
-                (Some(sticker), _) => client.send_sticker(&message.channel_id, &sticker.id, &nonce, message.reply_to.as_deref(), !message.quiet_reply).await,
-                (None, Some(draft)) => client.send_poll(&message.channel_id, &draft, &nonce).await,
-                (None, None) => client.send_message(&message.channel_id, &message.content, &nonce, message.reply_to.as_deref(), !message.quiet_reply, message.send_options()).await,
+            if !turn.await {
+                return;
+            }
+            let stickers: Vec<String> = message.stickers.iter().map(|s| s.id.clone()).collect();
+            let reply = message.reply_to.as_deref().map(|id| (id, !message.quiet_reply));
+            let result = match poll::draft_of(&message) {
+                Some(draft) => client.send_poll(&message.channel_id, &draft, &nonce).await.map_err(discord::SendError::from),
+                None => client.post(&message.channel_id, &message.content, &stickers, &[], &nonce, reply, message.send_options()).await,
             };
             this.update(cx, |this, cx| this.settle(&message.channel_id, &nonce, result, cx)).ok();
         })
@@ -182,21 +231,19 @@ impl Waffle {
         self.redraw_main(cx);
     }
     pub(crate) fn edit(&mut self, original: Message, content: String, cx: &mut Context<Self>) {
+        if self.needs_reopen(&original.channel_id) {
+            return self.reopen_then(&original.channel_id.clone(), move |this, cx| this.edit(original, content, cx), cx);
+        }
         let Some(client) = self.client.clone() else { return };
         if let Some(m) = self.message_mut(&original.channel_id, &original.id) {
             m.content = content.clone();
             m.edited = true;
         }
         cx.spawn(async move |this, cx| {
-            if client.edit_message(&original.channel_id, &original.id, &content).await.is_ok() {
-                return;
-            }
-            this.update(cx, |this, cx| {
-                if let Some(m) = this.message_mut(&original.channel_id, &original.id) {
-                    *m = original;
-                }
-                this.send_error = Some("Couldn't save your edit".into());
-                this.redraw_main(cx);
+            let result = client.edit_message(&original.channel_id, &original.id, &content).await;
+            this.update(cx, |this, cx| match result {
+                Ok(_) => this.desk.saving_edit = None,
+                Err(_) => this.edit_failed(&original, "Couldn't save your edit", cx),
             })
             .ok();
         })
@@ -205,12 +252,16 @@ impl Waffle {
         self.redraw_main(cx);
     }
     pub(crate) fn delete(&mut self, message: Message, cx: &mut Context<Self>) {
+        if message.state == SendState::Sent && self.needs_reopen(&message.channel_id) {
+            return self.reopen_then(&message.channel_id.clone(), move |this, cx| this.delete(message, cx), cx);
+        }
         let Some(client) = self.client.clone() else { return };
         self.remove_message(&message.channel_id, &message.id);
         self.redraw_main(cx);
         if message.state != SendState::Sent {
             // Unsent: also how an upload is cancelled mid-flight.
             if let Some(nonce) = message.nonce.as_deref() {
+                self.desk.outbox.leave(&message.channel_id, nonce);
                 self.upload_tasks.remove(nonce);
                 self.forget_upload(nonce);
             }
@@ -231,6 +282,9 @@ impl Waffle {
     }
     /// The + button: pick files to attach; they wait in the composer until sent, as in Discord.
     pub(crate) fn upload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_attach_here() {
+            return;
+        }
         let paths = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
@@ -241,10 +295,19 @@ impl Waffle {
     }
     /// Picked, dropped or pasted files join the composer within Discord's caps, which say what they left out.
     pub(crate) fn add_files(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
-        let files = paths.into_iter().filter_map(attachments::PendingFile::new).collect();
+        if paths.is_empty() || !self.can_attach_here() {
+            return;
+        }
+        let asked = paths.len();
+        let files: Vec<_> = paths.into_iter().filter_map(attachments::PendingFile::new).collect();
+        if files.len() < asked {
+            self.notice("Invalid file type", "That file type is not supported.", "Okay", cx);
+        }
         let limit = self.upload_limit();
         let before = self.pending_files.len();
-        self.send_error = attachments::admit(&mut self.pending_files, files, limit).map(Into::into);
+        let refused = attachments::admit(&mut self.pending_files, files, limit);
+        self.send_error = None;
+        self.tell_refused(refused, cx);
         self.fit_pending(before, limit, cx);
         self.has_draft |= !self.pending_files.is_empty();
         self.load_previews(cx);
@@ -287,8 +350,15 @@ impl Waffle {
     /// attached something.
     pub(crate) fn paste_files(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(item) = cx.read_from_clipboard() else { return false };
+        if self.paste_link(window, cx) {
+            return true;
+        }
+        // Where files can't go, only the clipboard's words are left to paste.
+        if !self.can_attach_here() {
+            return self.paste_clean(window, cx);
+        }
         let paths = match attachments::classify(&item) {
-            attachments::Pasted::Text => return false,
+            attachments::Pasted::Text => return self.paste_clean(window, cx),
             attachments::Pasted::Files(paths) => paths,
             attachments::Pasted::LongText(text) => match attachments::save_message_text(&text) {
                 Ok(path) => vec![path],
@@ -313,7 +383,11 @@ impl Waffle {
     pub(crate) fn send_files(&mut self, content: String, options: discord::SendOptions, cx: &mut Context<Self>) {
         let (Some(channel), Some(me)) = (self.compose_channel().cloned(), self.me.clone()) else { return };
         // Previews stay until the upload settles: the feed's upload cards show them too.
-        let files: Vec<discord::Upload> = std::mem::take(&mut self.pending_files).iter().map(attachments::PendingFile::upload).collect();
+        let pending_files = std::mem::take(&mut self.pending_files);
+        for file in pending_files.iter().filter(|f| f.source != f.path) {
+            attachments::discard(&file.source);
+        }
+        let files: Vec<discord::Upload> = pending_files.iter().map(attachments::PendingFile::upload).collect();
         let nonce = nonce();
         let reply = self.replying.take();
         let pending = Message {
@@ -325,6 +399,7 @@ impl Waffle {
             timestamp: chrono::Utc::now().to_rfc3339(),
             reply_to: reply.as_ref().map(|r| r.id.clone()),
             reply: reply.clone().map(Box::new),
+            stickers: self.take_sticker(&channel.id),
             nonce: Some(nonce.clone()),
             state: SendState::Sending,
             flags: options.flags(),
@@ -341,6 +416,8 @@ impl Waffle {
         let (Some(client), Some(job)) = (self.client.clone(), self.uploads.get_mut(&nonce)) else { return };
         job.error = None;
         let job = job.clone();
+        let pending = self.feeds.get(&job.channel_id).and_then(|f| f.messages.iter().find(|m| m.nonce.as_deref() == Some(nonce.as_str())));
+        let stickers: Vec<String> = pending.into_iter().flat_map(|m| &m.stickers).map(|s| s.id.clone()).collect();
         let ticking = nonce.clone();
         cx.spawn(async move |this, cx| {
             // The upload cards in the feed draw the bytes sent so far: a tick that moved none draws nothing.
@@ -365,7 +442,7 @@ impl Waffle {
         let task = cx.spawn({
             let nonce = nonce.clone();
             async move |this, cx| {
-                let result = client.upload(&job.channel_id, &job.files, &job.content, &nonce, job.reply_to.as_deref().map(|id| (id, job.ping)), job.options).await;
+                let result = client.post(&job.channel_id, &job.content, &stickers, &job.files, &nonce, job.reply_to.as_deref().map(|id| (id, job.ping)), job.options).await;
                 this.update(cx, |this, cx| this.settle(&job.channel_id, &nonce, result, cx)).ok();
             }
         });
@@ -375,12 +452,15 @@ impl Waffle {
     pub(crate) fn forget_upload(&mut self, nonce: &str) {
         for file in self.uploads.remove(nonce).into_iter().flat_map(|job| job.files) {
             self.file_previews.remove(&file.path);
+            attachments::discard(&file.path);
         }
     }
     pub(crate) fn remove_file(&mut self, index: usize, cx: &mut Context<Self>) {
         if index < self.pending_files.len() {
             let file = self.pending_files.remove(index);
             self.file_previews.remove(&file.path);
+            attachments::discard(&file.path);
+            attachments::discard(&file.source);
         }
         self.send_error = None;
         self.has_draft = !self.pending_files.is_empty() || !self.composer.read(cx).value().trim().is_empty();

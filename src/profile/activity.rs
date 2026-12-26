@@ -5,7 +5,7 @@ use gpui_kit::{FontWeight, Hsla};
 
 use super::activity_voice::{hairline, voice_heading};
 use super::*;
-use crate::discord::{Channel, Guild};
+use crate::discord::{Channel, Guild, RichPresence};
 
 // An activity's art and the badge on its corner: Discord's 60/24 in the popout and side panel, 100/32 in the
 // full profile, the badge hanging 4px past the art's corner.
@@ -81,12 +81,15 @@ pub(super) fn head(text: String, mark: Option<&'static str>, tag: Option<AnyElem
 
 // The large image with the small one on its corner, the small one taking the large's place when it's alone,
 // and Discord's unknown-app square when there's neither.
-pub(super) fn art(large: Option<String>, small: Option<String>, fit: Fit, ink: Ink) -> Div {
+pub(super) fn art(at: usize, rich: &RichPresence, large: Option<String>, fit: Fit, ink: Ink) -> Div {
+    let (small, large_text, small_text) = (rich.small_image.clone(), rich.large_text.clone(), rich.small_text.clone());
     let (size, badge) = (fit.art(), fit.badge());
     let (large, small) = match large {
         Some(large) => (Some(large), small),
         None => (small, None),
     };
+    // A small image standing in for the large one brings its own text along.
+    let large_text = if small.is_none() && rich.image.is_none() && rich.small_image.is_some() { small_text.clone() } else { large_text };
     let radius = fit.inner_radius();
     let big = match large {
         Some(url) => ui::media(url, ui::all(radius)).size_full().object_fit(gpui_kit::ObjectFit::Cover).into_any_element(),
@@ -94,6 +97,8 @@ pub(super) fn art(large: Option<String>, small: Option<String>, fit: Fit, ink: I
     };
     let corner = small.map(|url| {
         div()
+            .id(("activity-art-small", at))
+            .when_some(small_text, |d, text| d.tooltip(ui::Tooltip::text(text)))
             .absolute()
             .bottom(px(BADGE_HANG))
             .right(px(BADGE_HANG))
@@ -101,7 +106,7 @@ pub(super) fn art(large: Option<String>, small: Option<String>, fit: Fit, ink: I
             .child(ui::gap(solid_tile(ink), BADGE_GAP))
             .child(ui::Avatar::new(url, badge))
     });
-    div().relative().flex_none().size(px(size)).child(big).children(corner)
+    div().relative().flex_none().size(px(size)).child(div().id(("activity-art-large", at)).size_full().when_some(large_text, |d, text| d.tooltip(ui::Tooltip::text(text))).child(big)).children(corner)
 }
 
 // Discord's stand-in for an app with no art: a solid square in the card's strongest ink with a question mark.
@@ -125,7 +130,8 @@ impl Waffle {
     pub(super) fn profile_activity_cards(&self, card: &ProfileCard, fit: Fit, ink: Ink, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let place = self.guilds.iter().find_map(|g| {
             let state = g.voice_states.iter().find(|v| v.user_id == card.user.id)?;
-            let channel = g.channels.iter().find(|c| Some(&c.id) == state.channel_id.as_ref())?;
+            // lint-allow(per-item-permission): the one channel they sit in, looked up by id
+            let channel = g.channels.iter().find(|c| Some(&c.id) == state.channel_id.as_ref() && g.can_view(self.my_id(), c))?;
             Some((g, channel, state.streaming))
         });
         let mut cards: Vec<AnyElement> = Vec::new();

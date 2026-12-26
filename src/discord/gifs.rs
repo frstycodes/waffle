@@ -14,6 +14,13 @@ impl Client {
         let body = self.run(self.request(crate::discord::Method::GET, "/gifs/trending").query(&query)).await?;
         Ok(parse_gif_categories(&body))
     }
+
+    /// Other searches near `query`, for the end of its results.
+    pub async fn gif_suggestions(&self, query: &str) -> Result<Vec<String>, String> {
+        let query = [("q", query), ("limit", "5"), ("locale", "en-US")];
+        let body = self.run(self.request(crate::discord::Method::GET, "/gifs/suggest").query(&query)).await?;
+        Ok(body.as_array().into_iter().flatten().filter_map(|word| word.as_str().map(str::to_owned)).collect())
+    }
 }
 
 pub(super) fn parse_gif_categories(body: &Value) -> Vec<GifCategory> {

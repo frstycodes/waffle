@@ -5,28 +5,39 @@
 use std::sync::{Mutex, OnceLock};
 
 use futures::{StreamExt, channel::mpsc};
-use gpui_kit::{Context, Window};
+use gpui_kit::{AppContext as _, Context, Window};
 
 use crate::{
     Waffle,
-    discord::{ChannelKind, Message, Relation, Status},
+    discord::{Channel, ChannelKind, MediaKind, Message, Status},
+    link_preview::DiscordLink,
+    quiet_mentions::{Weight, plain_weight},
 };
 
 mod alerts;
+mod badge;
+mod ring;
+#[cfg(not(target_os = "macos"))]
+pub(crate) use badge::Badge;
+mod text;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
 use macos as platform;
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+mod windows_toast;
+#[cfg(target_os = "windows")]
+use windows_toast as platform;
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 mod toast;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 use toast as platform;
 
 // Waffle's AppUserModelID on Windows; the macOS bundle carries the same id in its Info.plist.
 #[cfg(target_os = "windows")]
 pub const APP_ID: &str = "com.frstycodes.waffle";
 
-static CLICKS: OnceLock<Mutex<Option<mpsc::UnboundedSender<String>>>> = OnceLock::new();
+static CLICKS: OnceLock<Mutex<Option<mpsc::UnboundedSender<Click>>>> = OnceLock::new();
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Notify {
@@ -87,21 +98,33 @@ impl Waffle {
         if self.dm_requests.iter().any(|d| d.id == message.channel_id) {
             return Notify::None;
         }
-        if message.author.id == me.id || focused_here || quiet || message.silent() || self.hidden_author(&message.author.id).is_some() {
+        if message.author.id == me.id || focused_here || quiet || message.silent() || message.author.spammer || self.hidden_author(&message.author.id).is_some() {
             return Notify::None;
         }
         decide(&self.rules_for(message, cx))
     }
 
     /// Whether a message adds to its channel's mention count, as Discord's read state counts it: it mentions
-    /// you past the server's suppress rules, or it's in an unmuted DM. Yours and blocked users' never do.
+    /// you past the server's suppress rules, or it's in an unmuted DM. Yours never do, nor blocked and ignored people's.
     pub(crate) fn counts_as_mention(&self, message: &Message, cx: &gpui_kit::App) -> bool {
-        let blocked = self.relationships.iter().any(|r| r.kind == Relation::Blocked && r.user.id == message.author.id);
-        if message.author.id == self.my_id() || blocked {
+        if message.author.id == self.my_id() || self.hidden_author(&message.author.id).is_some() {
             return false;
         }
         let rules = self.rules_for(message, cx);
         if rules.dm { !rules.muted } else { rules.mentioned }
+    }
+
+    // How a message adds to its channel's count, if it does.
+    pub(crate) fn mention_weight(&self, message: &Message, cx: &gpui_kit::App) -> Option<Weight> {
+        if self.counts_as_mention(message, cx) {
+            return Some(Weight::Mention);
+        }
+        if !self.quiet_mentions.counts_all || message.author.id == self.my_id() {
+            return None;
+        }
+        let rules = self.rules_for(message, cx);
+        let voice = self.guilds.iter().flat_map(|g| &g.channels).any(|c| c.id == message.channel_id && c.kind == ChannelKind::Voice);
+        plain_weight(true, !rules.dm && rules.level == Level::All, rules.muted, voice)
     }
 
     fn rules_for(&self, message: &Message, cx: &gpui_kit::App) -> Rules {
@@ -123,19 +146,23 @@ impl Waffle {
         let direct = message.mentions.iter().any(|u| u.id == me);
         let mut mentioned = direct || (message.mention_everyone && !settings.suppress_everyone) || (!settings.suppress_roles && self.mentions_role(message, cx));
         if let Some(meta) = thread.and_then(|t| t.thread.as_ref()) {
-            muted |= meta.muted;
-            // GAP: Discord gives a thread you haven't joined nothing, but joins you to it when you're mentioned
-            // there; Waffle doesn't see that join, so an unjoined thread notifies on mentions.
+            muted |= meta.is_muted();
             let own = if meta.joined { Level::from_thread_flags(meta.flags) } else { Some(Level::Mentions) };
             if level != Level::Nothing {
                 level = own.unwrap_or(level);
             }
-            // Suppressing @everyone and roles is a server rule Discord doesn't apply inside threads.
-            mentioned = direct || message.mention_everyone || self.mentions_role(message, cx);
+            // Suppressing @everyone and roles is a server rule Discord doesn't apply inside threads. A thread you
+            // haven't joined stays quiet, except that naming you joins you to it.
+            mentioned = direct || (meta.joined && (message.mention_everyone || self.mentions_role(message, cx)));
         }
         let in_voice = |id: &str| self.call.as_ref().is_some_and(|c| c.channel.id == id);
         let all_here = here.is_none_or(|c| c.kind != ChannelKind::Voice || in_voice(&c.id));
         Rules { dm: guild_id.is_none(), muted, level, all_here, mentioned }
+    }
+
+    // "Speak all messages" passes over muted places, blocked and ignored people, and messages with no words.
+    pub(crate) fn may_speak(&self, message: &Message, cx: &gpui_kit::App) -> bool {
+        !message.content.is_empty() && self.hidden_author(&message.author.id).is_none() && !self.rules_for(message, cx).muted
     }
 
     /// The message's server, or None in a DM. History from REST comes without `guild_id`, so a missing one
@@ -144,37 +171,58 @@ impl Waffle {
         message.guild_id.clone().or_else(|| self.place_of(None, &message.channel_id).and_then(|(guild, _)| guild))
     }
 
-    pub(crate) fn notify(&self, message: &Message) {
+    pub(crate) fn notify(&self, message: &Message, cx: &gpui_kit::App) {
         if !self.prefs.desktop_notifications {
             return;
         }
         let guild_id = self.guild_id_of(message);
         let title = match &guild_id {
-            None => message.author.name.clone(),
+            None => title(&self.notice_name(&message.author.id, &message.author.name), self.dms.iter().find(|d| d.id == message.channel_id), None),
             Some(guild_id) => {
-                let guild = self.guilds.iter().find(|g| &g.id == guild_id);
-                let channel = guild.and_then(|g| g.channels.iter().chain(&g.threads).find(|c| c.id == message.channel_id)).map(|c| c.name.clone()).unwrap_or_default();
-                format!("{} (#{channel}, {})", message.author.name, guild.map(|g| g.name.as_str()).unwrap_or_default())
+                let places: Vec<&Channel> = self.guilds.iter().filter(|g| &g.id == guild_id).flat_map(|g| g.channels.iter().chain(&g.threads)).collect();
+                let find = |id: &String| places.iter().copied().find(|c| &c.id == id);
+                let here = find(&message.channel_id);
+                title(&message.author.name, here, here.and_then(|c| c.parent_id.as_ref()).and_then(find))
             }
         };
-        let body = match crate::p2p::app::summary(message) {
-            Some(summary) => format!("Shared {summary}"),
-            None if message.content.is_empty() => "Sent an attachment".to_owned(),
-            None => message.content.clone(),
-        };
-        let link = format!("https://discord.com/channels/{}/{}/{}", guild_id.as_deref().unwrap_or("@me"), message.channel_id, message.id);
-        post(&title, &body, link);
+        let image = message.media.iter().find(|m| m.kind == MediaKind::Image && !m.spoiler && m.sensitive == 0 && !self.in_spoilers(message)).map(notice_picture);
+        post_note(Note {
+            title,
+            body: self.notice_body(message, cx),
+            link: message_link(guild_id.as_deref(), &message.channel_id, &message.id),
+            avatar: Some(message.author.avatar.clone()),
+            image,
+            reply: true,
+        });
+        if self.prefs.taskbar_flash {
+            crate::taskbar_badge::flash();
+        }
     }
 
-    // A clicked notification brings Waffle forward on the message it was about.
+    // A friend goes by the name you gave them.
+    fn notice_name(&self, user_id: &str, name: &str) -> String {
+        self.friend_nickname(user_id).unwrap_or(name).to_owned()
+    }
+
+    // A clicked notification brings Waffle forward on what it was about.
     pub(crate) fn open_clicked_notifications(window: &mut Window, cx: &mut Context<Self>) {
         let (sender, mut clicks) = mpsc::unbounded();
         let Ok(mut slot) = CLICKS.get_or_init(Default::default).lock() else { return };
         *slot = Some(sender);
         drop(slot);
         platform::install();
+        crate::taskbar_badge::attach(window);
+        cx.background_spawn(async { _ = std::fs::remove_dir_all(picture_dir()) }).detach(); // lint-allow(detached-task): deletes last run's pictures once, then ends
         cx.spawn_in(window, async move |this, cx| {
-            while let Some(link) = clicks.next().await {
+            while let Some(click) = clicks.next().await {
+                let link = match click {
+                    Click::Open(link) => link,
+                    // Answering from the notification leaves the window where it is.
+                    Click::Reply { link, text } => match this.update(cx, |this, cx| this.answer_notice(&link, text, cx)) {
+                        Ok(()) => continue,
+                        Err(_) => return,
+                    },
+                };
                 // Activating doesn't show a window that was closed to the tray. Outside the update below, since
                 // showing it sends the window messages that gpui handles at once.
                 #[cfg(target_os = "windows")]
@@ -184,10 +232,7 @@ impl Waffle {
                 let opened = this.update_in(cx, |this, window, cx| {
                     cx.activate(true);
                     window.activate_window();
-                    // A notice about Waffle itself (the overlay's) has no message to open.
-                    if !link.is_empty() {
-                        this.open_link(&link, window, cx);
-                    }
+                    this.open_notice(&link, window, cx);
                 });
                 if opened.is_err() {
                     return;
@@ -198,63 +243,246 @@ impl Waffle {
         .detach();
     }
 
-    // Discord's Dock badge: the number of unread mentions and DMs, or nothing.
-    pub(crate) fn update_badge(&self) {
-        let total: u32 = if self.prefs.dock_badge { self.read_states.values().map(|r| r.mentions).sum() } else { 0 };
-        let badge = if total == 0 { None } else { Some(total) };
-        // Every gateway event lands here: only a changed count reaches the system.
-        if SHOWN_BADGE.with(|shown| shown.replace(Some(badge))) != Some(badge) {
-            set_badge(badge);
+    fn open_notice(&mut self, link: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // A notice about Waffle itself (the overlay's) has nothing to open.
+        if link.is_empty() {
+            return;
         }
+        if self.settings.is_some() {
+            self.close_settings(cx);
+        }
+        if let Some(user_id) = link.strip_prefix(DM_WITH) {
+            return self.message_user(user_id.to_owned(), window, cx);
+        }
+        if let Some((guild, channel)) = link.strip_prefix(JOIN).and_then(|place| place.split_once('/')) {
+            return self.join_from_notice(guild, channel, window, cx);
+        }
+        if let Some(user_id) = link.strip_prefix(PENDING) {
+            self.open_home(cx);
+            self.friends_tab = crate::home::FriendsTab::Pending;
+            if let Some(user) = self.relationships.iter().find(|r| r.user.id == user_id).map(|r| r.user.clone()) {
+                self.open_full_profile(user, crate::profile::FullTab::Activity, cx);
+            }
+            return self.redraw(crate::part::Column::Main, cx);
+        }
+        if link == TRAY_SETTINGS {
+            return self.open_settings(crate::settings::Page::Advanced, window, cx);
+        }
+        self.open_link(link, window, cx);
+    }
+
+    // An event or stage that just started: its channel's server, and into the call.
+    fn join_from_notice(&mut self, guild_id: &str, channel_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(channel) = self.guilds.iter().find(|g| g.id == guild_id).and_then(|g| g.channel(channel_id)).cloned() else { return };
+        if self.guild_id.as_deref() != Some(guild_id) {
+            self.open_guild(Some(guild_id.to_owned()), window, cx);
+        }
+        self.join_voice_in(Some(guild_id.to_owned()), channel, cx);
+    }
+
+    // The text typed into a notification: a reply in a server, a plain message in a DM.
+    fn answer_notice(&mut self, link: &str, text: String, cx: &mut Context<Self>) {
+        let Some(DiscordLink::Message { guild, channel, message }) = crate::link_preview::parse(link) else { return };
+        let text = text.trim().to_owned();
+        let Some(client) = self.client.clone().filter(|_| !text.is_empty()) else { return };
+        let reply = (guild != "@me").then_some(message);
+        cx.spawn(async move |this, cx| {
+            let sent = client.send_message(&channel, &text, &crate::nonce(), reply.as_deref(), true, Default::default()).await;
+            if let Err(error) = sent {
+                this.update(cx, |this, cx| this.show_failure(format!("Your reply wasn't sent: {error}"), cx)).ok();
+            }
+        })
+        // lint-allow(detached-task): one send request, then it ends
+        .detach();
     }
 }
 
-thread_local! {
-    // The count last given to the system, set_badge's own memory; None before the first.
-    static SHOWN_BADGE: std::cell::Cell<Option<Option<u32>>> = const { std::cell::Cell::new(None) };
+// Where a click goes when it isn't a Discord link: someone's DM, and pending friend requests with someone's
+// profile over them. Their id follows.
+const DM_WITH: &str = "waffle:dm/";
+const PENDING: &str = "waffle:pending/";
+// Then a server's id and a voice or stage channel's: a click joins it.
+const JOIN: &str = "waffle:join/";
+
+pub(crate) fn join_link(guild_id: &str, channel_id: &str) -> String {
+    format!("{JOIN}{guild_id}/{channel_id}")
+}
+// The page that says what closing the window does.
+pub(crate) const TRAY_SETTINGS: &str = "waffle:tray-settings";
+
+// Who, and where: a DM is the name alone, a group its own name, a channel its category, a thread or post the
+// channel it's in.
+fn title(who: &str, here: Option<&Channel>, parent: Option<&Channel>) -> String {
+    let Some(here) = here.filter(|c| c.raw_type != 1) else { return who.to_owned() };
+    let place = match here.kind {
+        ChannelKind::Dm => here.name.clone(),
+        _ => format!("#{}", here.name),
+    };
+    let within = parent.map(|p| match here.kind {
+        ChannelKind::Thread => format!(", #{}", p.name),
+        _ => format!(", {}", p.name),
+    });
+    format!("{who} ({place}{})", within.unwrap_or_default())
 }
 
-// `link` is the discord.com link a click opens.
+fn message_link(guild_id: Option<&str>, channel_id: &str, message_id: &str) -> String {
+    format!("https://discord.com/channels/{}/{channel_id}/{message_id}", guild_id.unwrap_or("@me"))
+}
+
+pub(crate) struct Note {
+    pub title: String,
+    pub body: String,
+    // What a click opens: a discord.com link, DM_WITH, PENDING or JOIN; also what names the notification to the system.
+    pub link: String,
+    // The sender's picture, where the system has a place for one.
+    pub avatar: Option<String>,
+    // A picture the message holds.
+    #[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
+    pub image: Option<String>,
+    // Offers a text reply, on systems that have one.
+    pub reply: bool,
+}
+
 pub(crate) fn post(title: &str, body: &str, link: String) {
-    platform::post(title, body, link);
+    post_note(Note { title: title.to_owned(), body: body.to_owned(), link, avatar: None, image: None, reply: false });
+}
+
+pub(crate) fn post_note(note: Note) {
+    if crate::streamer_mode::hides(crate::streamer_mode::Hide::Notifications) {
+        return;
+    }
+    let web = |url: Option<&str>| url.filter(|url| url.starts_with("https://")).map(str::to_owned);
+    let (sender, image) = (web(platform::picture_of(&note)), web(platform::image_of(&note)));
+    if sender.is_none() && image.is_none() {
+        return platform::post(&note, None, None);
+    }
+    crate::discord::runtime().spawn(async move {
+        let fetch = async |url: Option<String>| tokio::time::timeout(PICTURE_WAIT, fetch_picture(&url?)).await.ok().flatten();
+        let (sender, image) = tokio::join!(fetch(sender), fetch(image));
+        #[cfg(not(target_os = "macos"))]
+        let (sender, image) = (sender.map(Picture::keep), image.map(Picture::keep));
+        platform::post(&note, sender, image);
+    });
+}
+
+// A toast's contents as Windows reads them.
+#[cfg(any(target_os = "windows", test))]
+fn toast_xml(title: &str, body: &str, sender: Option<&std::path::Path>, image: Option<&std::path::Path>) -> String {
+    let plain = |text: &str| text.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect::<String>().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let picture = |path: Option<&std::path::Path>, place: &str| path.map(|p| format!(r#"<image {place}src="file:///{}"/>"#, plain(&p.to_string_lossy()))).unwrap_or_default();
+    format!(
+        r#"<toast><visual><binding template="ToastGeneric">{}<text>{}</text><text>{}</text>{}</binding></visual><audio silent="true"/></toast>"#,
+        picture(sender, r#"placement="appLogoOverride" hint-crop="circle" "#),
+        plain(title),
+        plain(body),
+        picture(image, "")
+    )
+}
+
+// A slow picture doesn't hold a notification back longer than this; it then goes out without it.
+const PICTURE_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
+// The square a message's picture is fetched to fit, before `sized_image` doubles it for sharp screens.
+const PICTURE_SIDE: f32 = 400.;
+
+fn notice_picture(media: &crate::discord::Media) -> String {
+    crate::discord::sized_image(&media.url, PICTURE_SIDE, PICTURE_SIDE, (media.width, media.height))
+}
+
+// A picture on disk for a notification, deleted once nothing holds it (a fetch given up on included).
+pub(crate) struct Picture(std::path::PathBuf);
+
+impl Picture {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    // Leaves the file to a system that reads it whenever it draws; the next start deletes it.
+    #[cfg(not(target_os = "macos"))]
+    fn keep(self) -> std::path::PathBuf {
+        let path = self.0.clone();
+        std::mem::forget(self);
+        path
+    }
+}
+
+impl Drop for Picture {
+    fn drop(&mut self) {
+        _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn picture_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("waffle-notices")
+}
+
+// The picture as a PNG file, the one format every system takes.
+async fn fetch_picture(url: &str) -> Option<Picture> {
+    let bytes = reqwest::get(url).await.ok()?.error_for_status().ok()?.bytes().await.ok()?;
+    tokio::task::spawn_blocking(move || {
+        let picture = Picture(picture_dir().join(format!("{}.png", crate::nonce())));
+        std::fs::create_dir_all(picture_dir()).ok()?;
+        image::load_from_memory(&bytes).ok()?.save(picture.path()).ok()?;
+        Some(picture)
+    })
+    .await
+    .ok()?
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Click {
+    Open(String),
+    #[cfg_attr(not(target_os = "macos"), expect(dead_code, reason = "only macOS notifications take a reply"))]
+    Reply { link: String, text: String },
 }
 
 // Called from whichever thread the platform reports the click on.
-fn clicked(link: String) {
+fn clicked(click: Click) {
     let Some(Ok(slot)) = CLICKS.get().map(Mutex::lock) else { return };
     if let Some(sender) = slot.as_ref() {
-        let _ = sender.unbounded_send(link);
+        let _ = sender.unbounded_send(click);
     }
 }
-
-#[cfg(target_os = "macos")]
-fn set_badge(count: Option<u32>) {
-    use objc2::{
-        msg_send,
-        runtime::{AnyClass, AnyObject},
-    };
-    let label = count.map(|n| if n > 99 { "99+".to_owned() } else { n.to_string() }).unwrap_or_default();
-    // SAFETY: plain AppKit messages on the main thread; nil checks below.
-    unsafe {
-        let (Some(app_class), Some(string_class)) = (AnyClass::get(c"NSApplication"), AnyClass::get(c"NSString")) else { return };
-        let app: *mut AnyObject = msg_send![app_class, sharedApplication];
-        if app.is_null() {
-            return;
-        }
-        let tile: *mut AnyObject = msg_send![app, dockTile];
-        let text = std::ffi::CString::new(label).unwrap_or_default();
-        let ns: *mut AnyObject = msg_send![string_class, stringWithUTF8String: text.as_ptr()];
-        let _: () = msg_send![tile, setBadgeLabel: ns];
-    }
-}
-
-// ponytail: the taskbar overlay badge on Windows (ITaskbarList3) is the upgrade.
-#[cfg(not(target_os = "macos"))]
-fn set_badge(_: Option<u32>) {}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_toast_keeps_its_words_out_of_its_markup() {
+        let xml = toast_xml("Mia & co", "<b>\"hi\"</b>\u{7}", Some("C:/a.png".as_ref()), None);
+        assert_eq!(xml, r#"<toast><visual><binding template="ToastGeneric"><image placement="appLogoOverride" hint-crop="circle" src="file:///C:/a.png"/><text>Mia &amp; co</text><text>&lt;b&gt;&quot;hi&quot;&lt;/b&gt;</text></binding></visual><audio silent="true"/></toast>"#);
+    }
+
+    #[test]
+    fn a_picture_s_file_goes_with_it() {
+        let path = std::env::temp_dir().join(format!("waffle-picture-{}.png", crate::nonce()));
+        std::fs::write(&path, b"x").unwrap();
+        let picture = Picture(path.clone());
+        assert!(picture.path().exists());
+        drop(picture);
+        assert!(!path.exists());
+        drop(Picture(path));
+    }
+
+    #[test]
+    fn a_big_picture_is_asked_for_small() {
+        let media = |width, height| crate::discord::Media { url: "https://cdn.discordapp.com/attachments/1/2/a.png?ex=a".into(), width, height, ..Default::default() };
+        assert!(notice_picture(&media(4000., 2000.)).ends_with("width=800&height=400"), "{}", notice_picture(&media(4000., 2000.)));
+        assert!(!notice_picture(&media(300., 200.)).contains("width=800"));
+    }
+
+    #[test]
+    fn a_title_says_who_and_where() {
+        let place = |name: &str, kind, raw_type: u8| Channel { kind, raw_type, ..crate::discord::parse_channel(&serde_json::json!({ "id": "1", "name": name, "type": 0 }), "g").unwrap() };
+        let (dm, group) = (place("Mia", ChannelKind::Dm, 1), place("road-trip", ChannelKind::Dm, 3));
+        let (channel, category, thread) = (place("general", ChannelKind::Text, 0), place("Lounge", ChannelKind::Category, 4), place("snacks", ChannelKind::Thread, 11));
+        assert_eq!(title("Mia", Some(&dm), None), "Mia");
+        assert_eq!(title("Mia", Some(&group), None), "Mia (road-trip)");
+        assert_eq!(title("Mia", Some(&channel), Some(&category)), "Mia (#general, Lounge)");
+        assert_eq!(title("Mia", Some(&channel), None), "Mia (#general)");
+        assert_eq!(title("Mia", Some(&thread), Some(&channel)), "Mia (#snacks, #general)");
+        assert_eq!(title("Mia", None, None), "Mia");
+    }
 
     fn rules(level: Level) -> Rules {
         Rules { dm: false, muted: false, level, all_here: true, mentioned: false }

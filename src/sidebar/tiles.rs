@@ -1,5 +1,5 @@
 // What the rail's tiles are made of: faces, folder trips, badges and their sortable lists.
-use crate::ui::Icon;
+use crate::{quiet_mentions::Tally, ui::Icon};
 use super::*;
 
 pub(super) const MINI: f32 = 16.;
@@ -63,7 +63,7 @@ pub(super) fn pill_height(selected: bool, hovered: bool, unread: bool) -> f32 {
 // A folder server's marks, which ride its tile on the trip.
 pub(super) struct Badge {
     pub(super) pill: f32,
-    pub(super) mentions: u32,
+    pub(super) mentions: Tally,
 }
 
 // --ease-out: cubic-bezier(0.23, 1, 0.32, 1).
@@ -90,7 +90,7 @@ pub(super) fn flying_tile(mini: &Mini, badge: &Badge, head_pill: f32, i: usize, 
         Some(url) => img(url.clone()).size(px(size)).squircle(lerp(ui::RADIUS_XS, ui::RADIUS_LG)).into_any_element(),
         None => letters_tile(&mini.letters, size, lerp(ui::RADIUS_XS, ui::RADIUS_LG), cx).into_any_element(),
     };
-    let tile = div().absolute().left(px(lerp(from.0, to.0))).top(px(lerp(from.1, to.1))).child(ui::badged(face, size, ui::Shape::Tile, rail).count_scaled(badge.mentions, t));
+    let tile = div().absolute().left(px(lerp(from.0, to.0))).top(px(lerp(from.1, to.1))).child(ui::badged(face, size, ui::Shape::Tile, rail).count_scaled(badge.mentions.total(), badge.mentions.variant(), t));
     let pill = (badge.pill > 0.).then(|| {
         let height = lerp(head_pill, badge.pill);
         let center = lerp(TILE / 2., slot_y(i) + TILE / 2.);
@@ -184,7 +184,8 @@ pub(super) fn letters_tile(label: &str, size: f32, radius: f32, cx: &App) -> Div
 
 // The hairline between home, the servers and the actions.
 // Add and Discover: a quiet tile that lifts to the raised tone on hover.
-pub(super) fn rail_action(id: &'static str, icon: Icon, tooltip: &'static str, cx: &App) -> Stateful<Div> {
+pub(crate) fn rail_action(id: &'static str, icon: Icon, tooltip: impl Into<gpui_kit::SharedString>, cx: &App) -> Stateful<Div> {
+    let tooltip = tooltip.into();
     let (raised, strong) = (crate::material::lifted(palette::surface(palette::Level::Raised, cx), cx), palette::strong(cx));
     // lint-allow(custom-button): ui::icon_button(...).sized(44) takes a Glyph and fills on hover; the rail's actions use Nav icons on the lifted raised tone.
     ui::row()
@@ -198,17 +199,19 @@ pub(super) fn rail_action(id: &'static str, icon: Icon, tooltip: &'static str, c
         .text_color(palette::muted(cx))
         .hover(move |s| s.bg(raised).text_color(strong))
         .child(icon.size(ui::ICON_XL))
-        .tooltip(move |window, cx| ui::Tooltip::new(tooltip).build(window, cx))
+        .tooltip(move |window, cx| ui::Tooltip::new(tooltip.clone()).build(window, cx))
         .tooltip_placement(TooltipPlacement::Side)
 }
 
 // What a server's icon badge shows, as Discord's GuildMediaStateStore decides it; the highest wins.
-// GAP: Discord's stage, event and activity badges outrank these; we don't track those yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum MediaKind {
+    Activity,
     Voice,
     Video,
     Screen,
+    Stage,
+    Event,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -243,6 +246,9 @@ pub(super) fn media_state(states: &[crate::discord::VoiceState], me: &str, conne
 // it; green while you're connected.
 pub(super) fn media_mark(media: Media, cx: &App) -> (Icon, ui::MarkFill) {
     let icon = match media.kind {
+        MediaKind::Activity => Icon::new(Glyph::Game),
+        MediaKind::Stage => Icon::new(Glyph::Stage),
+        MediaKind::Event => Icon::new(Glyph::Calendar),
         MediaKind::Voice => Icon::new(Glyph::VolumeHigh),
         MediaKind::Video => Icon::new(Glyph::Video),
         MediaKind::Screen => Icon::new(Glyph::ShareScreen),

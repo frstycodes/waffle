@@ -1,25 +1,20 @@
-// My account's editable parts: display name and username in place, avatar and banner from a file. Anything
+// My account's editable parts: the display name in place, avatar and banner from a file. Anything
 // Discord gates behind Nitro or sells (banners for non-subscribers, animated avatars, decorations, effects,
 // nameplates) goes to Discord instead.
 use base64::Engine;
-use gpui_kit::{AnyElement, AppContext, Context, Entity, Focusable, IntoElement, ParentElement, SharedString, Styled, Window, component::input::{InputEvent, InputState}, div, prelude::FluentBuilder};
+use gpui_kit::{AnyElement, AppContext, Context, Entity, Focusable, IntoElement, ParentElement, SharedString, Styled, Window, component::input::{InputEvent, InputState}};
 use serde_json::{Value, json};
 
-use crate::{Waffle, palette, ui};
+use crate::{Waffle, ui};
 
 const DISCORD: &str = "https://discord.com/app";
+// The largest avatar and profile banner Discord keeps.
+pub(crate) const AVATAR_SIZE: (u32, u32) = (1024, 1024);
+const BANNER_SIZE: (u32, u32) = (2400, 848);
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum ProfileField {
-    DisplayName,
-    Username,
-}
-
-// A field being edited in place: its input, and for a username the password Discord asks for.
+// The display name being edited in place.
 pub(crate) struct ProfileEdit {
-    pub field: ProfileField,
     pub input: Entity<InputState>,
-    pub password: Option<Entity<InputState>>,
     pub saving: bool,
 }
 
@@ -30,28 +25,22 @@ pub(crate) enum ProfileImage {
 }
 
 impl Waffle {
-    pub(super) fn start_profile_edit(&mut self, field: ProfileField, window: &mut Window, cx: &mut Context<Self>) {
-        let value = match field {
-            ProfileField::DisplayName => self.my_account.global_name.clone().or_else(|| self.me.as_ref().map(|m| m.name.clone())).unwrap_or_default(),
-            ProfileField::Username => self.my_account.username.clone(),
-        };
+    pub(super) fn start_profile_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let value = self.my_account.global_name.clone().or_else(|| self.me.as_ref().map(|m| m.name.clone())).unwrap_or_default();
         let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
-        let password = (field == ProfileField::Username).then(|| cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Current password")));
-        for state in std::iter::once(&input).chain(password.as_ref()) {
-            cx.subscribe_in(state, window, |this, _, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    this.save_profile_edit(window, cx);
-                }
-            })
-            // lint-allow(detached-task): the subscription ends with the entity it watches, which the view owns
-            .detach();
-        }
+        cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.save_profile_edit(cx);
+            }
+        })
+        // lint-allow(detached-task): the subscription ends with the entity it watches, which the view owns
+        .detach();
         input.update(cx, |state, cx| {
             state.focus(window, cx);
             state.select_all(window, cx);
         });
         if let Some(view) = &mut self.settings {
-            view.editing = Some(ProfileEdit { field, input, password, saving: false });
+            view.editing = Some(ProfileEdit { input, saving: false });
         }
         // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
         cx.notify();
@@ -67,27 +56,15 @@ impl Waffle {
         editing
     }
 
-    fn save_profile_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn save_profile_edit(&mut self, cx: &mut Context<Self>) {
         let Some(edit) = self.settings.as_mut().and_then(|v| v.editing.as_mut()) else { return };
         if edit.saving {
             return;
         }
         let value = edit.input.read(cx).value().trim().to_owned();
-        let patch = match edit.field {
-            ProfileField::DisplayName => json!({ "global_name": if value.is_empty() { Value::Null } else { Value::from(value) } }),
-            ProfileField::Username => {
-                let password = edit.password.as_ref().map(|p| p.read(cx).value().to_string()).unwrap_or_default();
-                if password.is_empty() {
-                    if let Some(p) = &edit.password {
-                        p.update(cx, |state, cx| state.focus(window, cx));
-                    }
-                    return;
-                }
-                json!({ "username": value, "password": password })
-            }
-        };
+        let patch = json!({ "global_name": if value.is_empty() { Value::Null } else { Value::from(value) } });
         edit.saving = true;
-        self.send_profile_patch(patch, cx);
+        self.send_profile_patch(patch, true, cx);
     }
 
     pub(super) fn pick_profile_image(&mut self, image: ProfileImage, cx: &mut Context<Self>) {
@@ -95,26 +72,51 @@ impl Waffle {
             self.show_toast("Banners need Nitro: set yours on Discord", cx);
             return cx.open_url(DISCORD);
         }
-        self.prompt_profile_image(cx, move |this, _, uri, cx| {
+        let mask = if image == ProfileImage::Avatar { ui::CropMask::Circle } else { ui::CropMask::Ratio(BANNER_SIZE.0 as f32 / BANNER_SIZE.1 as f32) };
+        self.prompt_profile_image(mask, cx, move |this, _, uri, cx| {
             let key = if image == ProfileImage::Avatar { "avatar" } else { "banner" };
-            this.send_profile_patch(json!({ key: uri }), cx);
+            this.send_profile_patch(json!({ key: uri }), false, cx);
         });
     }
 
-    // Asks for a picture and hands over its file and data URI. Animated ones need Nitro, so those go to Discord.
-    pub(super) fn prompt_profile_image(&mut self, cx: &mut Context<Self>, then: impl FnOnce(&mut Self, std::path::PathBuf, String, &mut Context<Self>) + 'static) {
+    // Pictures dropped on your banner and on your avatar.
+    pub(crate) fn drop_profile_banner(&mut self, paths: &gpui_kit::ExternalPaths, cx: &mut Context<Self>) {
+        let Some(path) = paths.paths().first().cloned() else { return };
+        if !self.my_account.premium {
+            return self.show_toast("Banners need Nitro: set yours on Discord", cx);
+        }
+        let mask = ui::CropMask::Ratio(BANNER_SIZE.0 as f32 / BANNER_SIZE.1 as f32);
+        self.take_profile_image(path, mask, |this, _, uri, cx| this.send_profile_patch(json!({ "banner": uri }), false, cx), cx);
+    }
+
+    pub(super) fn remove_profile_banner(&mut self, cx: &mut Context<Self>) {
+        self.send_profile_patch(json!({ "banner": Value::Null }), false, cx);
+    }
+
+    // Asks for a picture, crops it, and hands over what to show and its data URI. Animated ones need Nitro, so those go to Discord.
+    pub(crate) fn prompt_profile_image(&mut self, mask: ui::CropMask, cx: &mut Context<Self>, then: impl FnOnce(&mut Self, crate::crop_dialog::Picked, String, &mut Context<Self>) + 'static) {
         let paths = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
-        let premium = self.my_account.premium;
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
             let Some(path) = paths.into_iter().next() else { return };
-            let result = image_data_uri(&path);
+            this.update(cx, |this, cx| this.take_profile_image(path, mask, then, cx)).ok();
+        })
+        // lint-allow(detached-task): ends once the file prompt resolves, and holds only a WeakEntity
+        .detach();
+    }
+
+    // A picture picked or dropped, on its way to the crop.
+    pub(crate) fn take_profile_image(&mut self, path: std::path::PathBuf, mask: ui::CropMask, then: impl FnOnce(&mut Self, crate::crop_dialog::Picked, String, &mut Context<Self>) + 'static, cx: &mut Context<Self>) {
+        let premium = self.my_account.premium;
+        cx.spawn(async move |this, cx| {
+            let read = path.clone();
+            let result = cx.background_executor().spawn(async move { image_data_uri(&read) }).await;
             let _ = this.update(cx, |this, cx| match result {
                 Ok((_, animated)) if animated && !premium => {
                     this.show_toast("Animated avatars need Nitro: set yours on Discord", cx);
                     cx.open_url(DISCORD);
                 }
-                Ok((uri, _)) => then(this, path, uri, cx),
+                Ok(_) => this.crop_picture(path, mask, if mask == ui::CropMask::Circle { AVATAR_SIZE } else { BANNER_SIZE }, move |this, cut, cx| then(this, cut.picked(), cut.data, cx), cx),
                 Err(e) => this.show_toast(e, cx),
             });
         })
@@ -123,7 +125,8 @@ impl Waffle {
     }
 
     // Saves, then takes Discord's answer as the truth: your name, avatar and banner everywhere.
-    fn send_profile_patch(&mut self, patch: Value, cx: &mut Context<Self>) {
+    // `from_edit`: it came from the field open in place, which closes with it.
+    fn send_profile_patch(&mut self, patch: Value, from_edit: bool, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else { return };
         // lint-allow(global-notify): the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
         cx.notify();
@@ -132,17 +135,13 @@ impl Waffle {
             let _ = this.update(cx, |this, cx| {
                 match result {
                     Ok(user) => {
-                        this.my_account = crate::discord::MyAccount::parse(&user);
-                        let updated = crate::discord::parse_user(&user);
-                        if let Some(me) = &mut this.me {
-                            (me.name, me.avatar) = (updated.name, updated.avatar);
-                        }
-                        if let Some(view) = &mut this.settings {
+                        this.adopt_me(&user, cx);
+                        if let Some(view) = this.settings.as_mut().filter(|_| from_edit) {
                             view.editing = None;
                         }
                     }
                     Err(e) => {
-                        if let Some(edit) = this.settings.as_mut().and_then(|v| v.editing.as_mut()) {
+                        if let Some(edit) = this.settings.as_mut().and_then(|v| v.editing.as_mut()).filter(|_| from_edit) {
                             edit.saving = false;
                         }
                         // Two-factor and captcha checks happen on Discord's own pages.
@@ -158,22 +157,28 @@ impl Waffle {
         .detach();
     }
 
-    // The value of a field, or its input while it's being edited (with the password under it for a username).
-    pub(super) fn profile_value(&self, field: ProfileField, label: &'static str, value: SharedString, cx: &mut Context<Self>) -> AnyElement {
-        let editing = self.settings.as_ref().and_then(|v| v.editing.as_ref()).filter(|e| e.field == field);
+    // Discord's answer to a change of yours: your name and avatar everywhere.
+    pub(super) fn adopt_me(&mut self, user: &Value, cx: &mut Context<Self>) {
+        self.my_account = crate::discord::MyAccount::parse(user);
+        let updated = crate::discord::parse_user(user);
+        if let Some(me) = &mut self.me {
+            (me.name, me.avatar) = (updated.name, updated.avatar);
+        }
+        // lint-allow(global-notify): your name and avatar are drawn in every column and in the settings window
+        cx.notify();
+    }
+
+    // The display name, or its input while it's being edited.
+    pub(super) fn profile_value(&self, label: &'static str, value: SharedString, cx: &mut Context<Self>) -> AnyElement {
+        let editing = self.settings.as_ref().and_then(|v| v.editing.as_ref());
         let Some(edit) = editing else {
             return super::field_text(label, value, cx).into_any_element();
         };
-        let id = if field == ProfileField::Username { "edit-username" } else { "edit-name" };
         ui::col().min_h_0()
             .flex_1()
             .gap_1p5()
             .child(super::field_label(label, cx))
-            .child(ui::Input::new(id, gpui_kit::component::input::Input::new(&edit.input).appearance(false), &edit.input.read(cx).focus_handle(cx)))
-            .when_some(edit.password.as_ref(), |d, password| {
-                d.child(ui::Input::new("edit-password", gpui_kit::component::input::Input::new(password).appearance(false), &password.read(cx).focus_handle(cx)))
-                    .child(div().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child("Discord asks for your password to change your username."))
-            })
+            .child(ui::Input::new("edit-name", gpui_kit::component::input::Input::new(&edit.input).appearance(false), &edit.input.read(cx).focus_handle(cx)))
             .into_any_element()
     }
 }

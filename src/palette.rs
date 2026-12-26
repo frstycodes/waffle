@@ -35,12 +35,12 @@ const NEUTRAL_HUE: f32 = 260.;
 const NEUTRAL_CHROMA: f32 = 0.004;
 
 fn tokens(cx: &App) -> &'static Tokens {
-    look(coat(), cx.theme().is_dark(), HIGH_CONTRAST.load(Ordering::Relaxed))
+    look(coat(), is_dark(cx), HIGH_CONTRAST.load(Ordering::Relaxed))
 }
 
 // The tokens on screen, for colours asked for without an App: `apply` keeps the mode.
 fn now() -> &'static Tokens {
-    look(coat(), DARK.load(Ordering::Relaxed), HIGH_CONTRAST.load(Ordering::Relaxed))
+    look(coat(), crate::ui::inside_dark() || DARK.load(Ordering::Relaxed), HIGH_CONTRAST.load(Ordering::Relaxed))
 }
 
 // The coat's dark tokens, for what stays dark in both themes (a call, a picture).
@@ -52,6 +52,11 @@ fn day_tokens() -> &'static Tokens {
     look(coat(), false, false)
 }
 
+// The app's theme, or the dark one inside a dark part of it (`ui::DarkScope`).
+pub fn is_dark(cx: &App) -> bool {
+    crate::ui::inside_dark() || cx.theme().is_dark()
+}
+
 // The coat being worn.
 pub fn coat() -> Coat {
     WORN.load()
@@ -61,6 +66,13 @@ pub fn coat() -> Coat {
 static SATURATION: AtomicU32 = AtomicU32::new(1f32.to_bits());
 static DESATURATE_USER_COLORS: AtomicBool = AtomicBool::new(false);
 static HIGH_CONTRAST: AtomicBool = AtomicBool::new(false);
+static PROFILES_FOLLOW: AtomicBool = AtomicBool::new(true);
+
+/// Themed profiles sit on the app's own light or dark; off, each on the one its colours suit.
+pub fn profiles_follow() -> bool {
+    PROFILES_FOLLOW.load(Ordering::Relaxed)
+}
+
 static DARK: AtomicBool = AtomicBool::new(true);
 static WORN: Worn = Worn(AtomicU8::new(Coat::Ball as u8));
 
@@ -79,7 +91,8 @@ pub fn set_look(prefs: &crate::settings::Prefs) -> bool {
     let changed = [
         SATURATION.swap(saturation, Ordering::Relaxed) != saturation,
         DESATURATE_USER_COLORS.swap(prefs.desaturate_user_colors, Ordering::Relaxed) != prefs.desaturate_user_colors,
-        HIGH_CONTRAST.swap(prefs.high_contrast, Ordering::Relaxed) != prefs.high_contrast,
+        HIGH_CONTRAST.swap(prefs.contrasts(), Ordering::Relaxed) != prefs.contrasts(),
+        PROFILES_FOLLOW.swap(prefs.extras.theme_profiles, Ordering::Relaxed) != prefs.extras.theme_profiles,
         WORN.0.swap(worn(prefs) as u8, Ordering::Relaxed) != worn(prefs) as u8,
     ];
     changed.contains(&true)
@@ -386,7 +399,7 @@ pub fn shade(cx: &App) -> Hsla {
 
 // What dims the app behind a dialog (tokens.css --scrim): a deep Graphite veil on dark, a lighter one on light.
 pub fn scrim(cx: &App) -> Hsla {
-    if cx.theme().is_dark() {
+    if is_dark(cx) {
         return oklch(0.08, NEUTRAL_CHROMA, NEUTRAL_HUE).opacity(0.7);
     }
     oklch(0.2, NEUTRAL_CHROMA, NEUTRAL_HUE).opacity(0.4)
@@ -394,7 +407,7 @@ pub fn scrim(cx: &App) -> Hsla {
 
 // The chat wallpaper's ink: a faint step off the page, just enough to read as texture behind text.
 pub fn wallpaper_ink(cx: &App) -> Hsla {
-    if cx.theme().is_dark() { strong(cx).opacity(0.028) } else { strong(cx).opacity(0.035) }
+    if is_dark(cx) { strong(cx).opacity(0.028) } else { strong(cx).opacity(0.035) }
 }
 
 // The same pattern on a picker's swatch, where it has to be told from its neighbours at a glance.
@@ -672,12 +685,12 @@ pub fn streaming_ink(cx: &App) -> Hsla {
 
 // Discord's server-boost pink, for the gem beside a booster's name.
 pub fn boost_ink(cx: &App) -> Hsla {
-    hex(if cx.theme().is_dark() { 0xF07CF5 } else { 0xB21FC4 })
+    hex(if is_dark(cx) { 0xF07CF5 } else { 0xB21FC4 })
 }
 
 // Green on a tooltip, whose surface is the other theme's (`ui::tip` inverts the page).
 pub fn positive_ink_inverted(cx: &App) -> Hsla {
-    hex(if cx.theme().is_dark() { day_tokens().online_ink } else { night_tokens().online_ink })
+    hex(if is_dark(cx) { day_tokens().online_ink } else { night_tokens().online_ink })
 }
 
 pub fn danger_ink(cx: &App) -> Hsla {
@@ -708,7 +721,7 @@ pub fn status_in(status: crate::discord::Status, cx: &App) -> Hsla {
 pub fn presence(mark: crate::discord::Mark) -> Hsla {
     use crate::discord::{Mark, Status};
     hex(match mark {
-        Mark::Status(Status::Online) | Mark::Mobile | Mark::Typing => PRESENCE_ONLINE,
+        Mark::Status(Status::Online) | Mark::Mobile | Mark::Vr | Mark::Console | Mark::Typing => PRESENCE_ONLINE,
         Mark::Status(Status::Idle) => PRESENCE_IDLE,
         Mark::Status(Status::Dnd) => PRESENCE_DND,
         Mark::Status(Status::Offline) => PRESENCE_OFFLINE,

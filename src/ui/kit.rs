@@ -94,6 +94,17 @@ pub fn media_label() -> Div {
     div().h(px(20.)).px(px(7.)).flex_none().squircle(RADIUS_XS).bg(palette::media_scrim().opacity(0.72)).text_color(gpui_kit::white()).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).flex().items_center().gap_1()
 }
 
+// A chip over a picture or video for what must read on any of them: a call tile's name, its mute and deafen marks.
+// White on 65% black; `small` is for a compact tile.
+// Keywords: name chip, name tag, tile label, mute mark, call tile, media chip, on media, over video, overlay chip
+pub fn media_chip(small: bool) -> Div {
+    let chip = super::row().gap_1p5().squircle(RADIUS_XS).bg(gpui_kit::black().opacity(0.65)).text_color(gpui_kit::white());
+    match small {
+        true => chip.h_6().px_1p5().text_size(super::TEXT_XS),
+        false => chip.h_7().px_2().text_size(super::TEXT_SM),
+    }
+}
+
 // A fade along a box's top or bottom edge: `ink` at the edge, held for `hold` of the way in, then clear. It
 // grounds labels over a picture, or shows where clipped content runs on.
 // Keywords: edge fade, fade, scrim, gradient, text over video, label over media, more below, clipped

@@ -2,26 +2,26 @@
 // on the stage (videos play there) and a strip of thumbnails along the foot to jump between them.
 // Thumbnails come small from Discord's media proxy and only for the strip's visible stretch; loads that
 // scroll out of it are dropped. Full-size loads are the current item and its two neighbours.
-use std::{cell::Cell, ops::Range, time::Duration};
+use std::{cell::Cell, ops::Range, rc::Rc, time::Duration};
 
 use gpui_kit::{
-    Animation, AnimationExt, AnyElement, Context, Keystroke, MouseButton, ObjectFit, ScrollHandle, SharedString, Window, div, img, point, prelude::*, px,
+    Animation, AnimationExt, AnyElement, Context, Entity, Keystroke, MouseButton, ObjectFit, ScrollHandle, SharedString, Window, div, img, point, prelude::*, px,
 };
 
 use crate::ui::Icon;
 use crate::{
     Waffle,
-    discord::{self, Media, MediaKind},
+    discord::{self, Media, MediaKind, Message},
     icons::Glyph,
-    layout::TITLE_HEIGHT,
-    message_menu::MenuTarget,
     ui::{self, Squircle},
 };
 
+mod bar;
+mod zoom;
+pub(crate) use zoom::ZoomStage;
+
 // The previous and next buttons' diameter.
 const NAV_SIZE: f32 = 48.;
-// The Open and Close buttons' height.
-const TOP_BUTTON: f32 = 32.;
 
 const THUMB: f32 = 56.;
 const GAP: f32 = 8.;
@@ -33,6 +33,8 @@ const RING_OUT: f32 = 3.;
 const MARGIN: usize = 4;
 // Space the stage leaves for the top buttons and for the strip below it.
 const STAGE_INSET: (f32, f32) = (200., 220.);
+// What the strip takes from the foot: the stage centres in the rest.
+const FOOT: f32 = STAGE_INSET.1 / 2. - 50.;
 
 pub(crate) struct Viewer {
     pub(crate) items: Vec<Media>,
@@ -44,32 +46,66 @@ pub(crate) struct Viewer {
     reveal: Cell<bool>,
     // Thumbnails asked for last frame, so the ones scrolled away can be dropped.
     loaded: Cell<Range<usize>>,
+    // The feed it pages, empty when it shows one message's own items.
     pub(crate) channel_id: String,
+    // The message the items came from, when it isn't in that feed.
+    source: Option<Rc<Message>>,
+    // The message that carries the current item.
+    posted: Option<Rc<Message>>,
+    zoom: Entity<ZoomStage>,
 }
 
 impl Waffle {
-    pub(crate) fn open_viewer(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(channel) = self.channel.clone() else { return };
-        let Some(feed) = self.feeds.get(&channel.id) else { return };
-        let items = feed_media(&feed.messages);
-        let Some(index) = items.iter().position(|m| m.url == url) else { return };
-        self.open_viewer_on(items, index, channel.id.clone(), window, cx);
+    // At `url`, among the pictures and videos of the channel `message` is in (the open one when none), or of
+    // `message` alone when that channel's feed doesn't hold it (a search result, a pin).
+    pub(crate) fn open_viewer(&mut self, url: &str, message: Option<&Message>, window: &mut Window, cx: &mut Context<Self>) {
+        let channel_id = message.map(|m| m.channel_id.clone()).or_else(|| self.channel.as_ref().map(|c| c.id.clone())).unwrap_or_default();
+        let paged = self.feeds.get(&channel_id).map(|feed| self.feed_media(&feed.messages, url)).unwrap_or_default();
+        if let Some(index) = paged.iter().position(|m| m.url == url) {
+            return self.open_viewer_on(paged, index, channel_id, None, window, cx);
+        }
+        let Some(message) = message else { return };
+        let own = self.feed_media(std::slice::from_ref(message), url);
+        let Some(index) = own.iter().position(|m| m.url == url) else { return };
+        self.open_viewer_on(own, index, String::new(), Some(message.clone()), window, cx);
     }
 
-    // The viewer at `items[index]`, paging through `items` alone. A Components V2 gallery passes no
-    // `channel_id`, so the channel's history never replaces its items.
-    pub(crate) fn open_viewer_on(&mut self, items: Vec<Media>, index: usize, channel_id: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.viewer = Some(Viewer { items, index, from: index, strip: ScrollHandle::new(), reveal: Cell::new(true), loaded: Cell::new(0..0), channel_id });
+    // The viewer at `items[index]`, paging through `items` alone. One message's own items pass no
+    // `channel_id`, so the channel's history never replaces them.
+    pub(crate) fn open_viewer_on(&mut self, items: Vec<Media>, index: usize, channel_id: String, source: Option<Message>, window: &mut Window, cx: &mut Context<Self>) {
+        let app = cx.weak_entity();
+        let zoom = cx.new(|_| ZoomStage::new(app));
+        self.viewer = Some(Viewer { items, index, from: index, strip: ScrollHandle::new(), reveal: Cell::new(true), loaded: Cell::new(0..0), channel_id, source: source.map(Rc::new), posted: None, zoom });
+        self.settle_viewer(cx);
         window.focus(&self.focus, cx);
         cx.notify(); // lint-allow(global-notify): the media viewer is drawn by the root, over every column
     }
 
+    // The current item changed: finds its message and puts it on the stage.
+    fn settle_viewer(&mut self, cx: &mut Context<Self>) {
+        let Some(viewer) = &mut self.viewer else { return };
+        let Some(item) = viewer.items.get(viewer.index).cloned() else { return };
+        viewer.posted = match &viewer.source {
+            Some(message) => Some(message.clone()),
+            None => self.feeds.get(&viewer.channel_id).and_then(|feed| feed.messages.iter().find(|m| holds(m, &item.url))).cloned().map(Rc::new),
+        };
+        let picture = matches!(item.kind, MediaKind::Image).then_some(item);
+        viewer.zoom.update(cx, |zoom, cx| zoom.show(picture, cx));
+    }
+
+    // What a feed lends the viewer, oldest first: covered and blocked items stay out, except the one asked for.
+    fn feed_media(&self, messages: &[Message], url: &str) -> Vec<Media> {
+        messages.iter().flat_map(|m| message_media(m).filter(|media| media.url == url || !self.hides_media(m, media))).cloned().collect()
+    }
+
     // The open channel's history grew: the viewer takes in what was added, keeping its place.
     pub(crate) fn refresh_viewer(&mut self, cx: &mut Context<Self>) {
-        let Some(viewer) = &mut self.viewer else { return };
+        let Some(viewer) = &self.viewer else { return };
         let Some(feed) = self.feeds.get(&viewer.channel_id) else { return };
-        let items = feed_media(&feed.messages);
         let Some(current) = viewer.items.get(viewer.index).map(|m| m.url.clone()) else { return };
+        let messages = feed.messages.clone();
+        let items = self.feed_media(&messages, &current);
+        let Some(viewer) = &mut self.viewer else { return };
         let Some(index) = items.iter().position(|m| m.url == current) else { return };
         viewer.from = viewer.from + index - viewer.index.min(index);
         viewer.index = index;
@@ -90,7 +126,8 @@ impl Waffle {
         let Some(viewer) = &self.viewer else { return };
         // Nearing the oldest loaded, older history loads so stepping back carries on.
         if delta < 0 && viewer.index as isize + delta <= MARGIN as isize {
-            self.load_older(cx);
+            let channel_id = viewer.channel_id.clone();
+            self.load_older_in(channel_id, cx);
         }
         let Some(viewer) = &self.viewer else { return };
         let last = viewer.items.len() as isize - 1;
@@ -109,10 +146,11 @@ impl Waffle {
         if let Some(key) = leaving {
             crate::video::pause(&key, cx);
         }
+        self.settle_viewer(cx);
         cx.notify(); // lint-allow(global-notify): the media viewer is drawn by the root, over every column
     }
 
-    // ←/→ step, Space plays or pauses a video, Shift+←/→ skip it 5s, M mutes it, Esc closes. True if handled.
+    // ←/→ step, Space plays or pauses a video, Shift+←/→ skip it 5s, 0-9 jump through it, M mutes it, Esc closes. True if handled.
     pub(crate) fn on_viewer_key(&mut self, keystroke: &Keystroke, cx: &mut Context<Self>) -> bool {
         let Some(viewer) = &self.viewer else { return false };
         let video = viewer.video_key();
@@ -122,6 +160,7 @@ impl Waffle {
             ("right", _, _) => self.step_viewer(1, cx),
             ("space", _, Some(key)) => crate::video::toggle(&key, cx),
             ("m", _, Some(key)) => crate::video::toggle_mute(&key, cx),
+            (digit, _, Some(key)) if crate::video::tenth(digit).is_some() && !keystroke.modifiers.modified() => crate::video::jump(&key, digit, cx),
             ("escape", _, _) => self.close_viewer(cx),
             _ => return false,
         }
@@ -136,48 +175,43 @@ impl Waffle {
         let viewport = (f32::from(viewport.width), f32::from(viewport.height));
         let (w, h) = stage_size(&item, viewport);
         let stage = match &item.kind {
-            MediaKind::Image => crate::chat::animated_image(discord::sized_image(&item.url, w, h, (item.width, item.height))).w(px(w)).h(px(h)).squircle(ui::RADIUS_MD).into_any_element(),
+            // Drawn by `zoom`, over the window rather than in this row; its place here is kept clear.
+            MediaKind::Image => div().w(px(w)).h(px(h)).into_any_element(),
             MediaKind::Gif { poster } => div().w(px(w)).h(px(h)).squircle(ui::RADIUS_MD).overflow_hidden().child(crate::gif::top_tile(format!("viewer-{}", item.url), &item.url, poster, gpui_kit::size(px(w), px(h)), ui::all(ui::RADIUS_MD), cx)).into_any_element(),
             MediaKind::Video { poster } => div().w(px(w)).h(px(h)).child(crate::video::tile(video_key(&item), &item.url, poster, cx)).into_any_element(),
         };
-        let target = match item.kind {
-            MediaKind::Video { .. } => MenuTarget::Video(item.url.clone()),
-            _ => MenuTarget::Image(item.url.clone()),
-        };
+        let picture = matches!(item.kind, MediaKind::Image);
+        let zoomed = viewer.zoom.read(cx).zoomed();
         let stage = div()
             .id("viewer-stage")
             .relative()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &gpui_kit::MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                this.open_menu(event.position, this.target_entries(&target), cx);
-            }))
+            .when(!picture, |stage| {
+                stage.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, event: &gpui_kit::MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.open_viewer_menu(event.position, true, cx);
+                    }),
+                )
+            })
             .child(stage)
             .children(neighbours(viewer, viewport))
             .with_animation(SharedString::from(format!("viewer-{index}")), Animation::new(Duration::from_millis(140)), |el, t| el.opacity(t));
-        let strip = self.strip(viewer, viewport.0 - 96., window, cx);
+        // A zoomed picture runs under the strip, which steps aside for it.
+        let strip = (!zoomed).then(|| self.strip(viewer, viewport.0 - 96., window, cx));
         let nav = |id: &'static str, glyph: Glyph, tip: &'static str, enabled: bool, delta: isize| {
             ui::round_button(id, glyph, tip, NAV_SIZE)
                 .disabled(!enabled)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, _, cx| this.step_viewer(delta, cx)))
         };
-        let url = item.url.clone();
-        let top = ui::row().items_stretch()
-            .absolute()
-            .top(px(TITLE_HEIGHT + 8.))
-            .right_4()
-            .gap_2()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(ui::Button::new("viewer-open").scope(ui::ButtonScope::Stage).h_8().px_3().gap_1p5().child(Icon::new(Glyph::Open).size(ui::ICON_MD)).child("Open in Browser").on_click(move |_, _, cx| cx.open_url(&url)))
-            .child(ui::Button::new("viewer-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Square(TOP_BUTTON)).scope(ui::ButtonScope::Stage).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_viewer(cx))));
         let foot = ui::col()
             .absolute()
             .bottom_4()
             .left_0()
             .right_0()
             .items_center()
-            .child(strip);
+            .children(strip);
         Some(
             ui::row()
                 .id("viewer")
@@ -187,7 +221,7 @@ impl Waffle {
                 .bg(gpui_kit::black().opacity(0.88))
                 .justify_between()
                 .px_6()
-                .pb(px(STAGE_INSET.1 / 2. - 50.))
+                .pb(px(FOOT))
                 // Keys reach here first while the video has focus (it takes focus when clicked).
                 .capture_key_down(cx.listener(|this, event: &gpui_kit::KeyDownEvent, _, cx| {
                     if this.on_viewer_key(&event.keystroke, cx) {
@@ -195,10 +229,11 @@ impl Waffle {
                     }
                 }))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.close_viewer(cx)))
+                .child(viewer.zoom.clone())
                 .child(nav("viewer-prev", Glyph::ChevronLeft, "Previous", index > 0, -1))
                 .child(stage)
                 .child(nav("viewer-next", Glyph::ChevronRight, "Next", index + 1 < count, 1))
-                .child(top)
+                .children(self.viewer_top(viewer, cx))
                 .child(foot)
                 .with_animation("viewer-open", Animation::new(Duration::from_millis(160)), |el, t| el.opacity(t))
                 .into_any_element(),
@@ -312,8 +347,6 @@ fn neighbours(viewer: &Viewer, viewport: (f32, f32)) -> Vec<AnyElement> {
         .collect()
 }
 
-
-
 fn play_mark() -> impl IntoElement {
     ui::row().absolute().inset_0().justify_center().child(
         ui::row().size_6().rounded_full().bg(gpui_kit::black().opacity(0.6)).justify_center().text_color(gpui_kit::white()).child(Icon::new(Glyph::Play).size(ui::ICON_SM)),
@@ -350,9 +383,13 @@ fn reveal_offset(index: usize, scroll: f32, view: f32, content: f32) -> Option<f
     Some(centred.clamp(0., (content - view).max(0.)))
 }
 
-// Every image and video in a feed, oldest first: attachments, forwarded ones, and embed images.
-fn feed_media(messages: &[discord::Message]) -> Vec<Media> {
-    messages.iter().flat_map(|m| std::iter::once(m).chain(m.forward.as_deref())).flat_map(|m| m.media.iter().chain(m.embeds.iter().filter(|e| !e.video).flat_map(|e| &e.images)).cloned()).collect()
+// A message's images and videos: attachments, a forwarded message's, and embed images.
+fn message_media(message: &Message) -> impl Iterator<Item = &Media> {
+    std::iter::once(message).chain(message.forward.as_deref()).flat_map(|m| m.media.iter().chain(m.embeds.iter().filter(|e| !e.video).flat_map(|e| &e.images)))
+}
+
+fn holds(message: &Message, url: &str) -> bool {
+    message_media(message).any(|m| m.url == url)
 }
 
 #[cfg(test)]
@@ -378,6 +415,15 @@ mod tests {
         assert_eq!(reveal_offset(19, 0., 400., content), Some(content - 400.), "kept within the end");
         assert_eq!(reveal_offset(0, 300., 400., content), Some(0.), "kept within the start");
         assert_eq!(reveal_offset(6, 0., 400., content), Some(thumb_x(6) + THUMB / 2. - 200.), "a cut-off one counts as out of view");
+    }
+
+    #[test]
+    fn an_items_message_is_the_one_that_carries_it() {
+        let media = |url: &str| Media { url: url.into(), ..Default::default() };
+        let forwarded = Message { forward: Some(Box::new(Message { media: vec![media("f")], ..Default::default() })), ..Default::default() };
+        let embed = Message { embeds: vec![discord::Embed { images: vec![media("e")], ..Default::default() }], ..Default::default() };
+        assert!(holds(&forwarded, "f") && holds(&embed, "e"));
+        assert!(!holds(&embed, "f"));
     }
 
     #[test]

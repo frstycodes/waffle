@@ -187,6 +187,13 @@ impl Waffle {
         self.interactions.retain(|_, p| !(p.failed() && matches!(p.kind, InteractionKind::Component { .. })));
     }
 
+    /// A new session never hears about a control pressed in the last one: it reads as failed and works again.
+    pub(crate) fn fail_lost_interactions(&mut self) {
+        for p in self.interactions.values_mut().filter(|p| !p.failed() && matches!(p.kind, InteractionKind::Component { .. })) {
+            p.failure = Some(component_failure(&Refusal::default(), &p.app.name));
+        }
+    }
+
     /// One interaction per message: while one is in flight, every control on the message is disabled
     /// and no other goes out (Discord's `canQueueInteraction`).
     pub(crate) fn message_busy(&self, message_id: &str) -> bool {
@@ -300,7 +307,7 @@ fn stand_in(channel_id: &str, nonce: &str, app: &App, me: User, command: Option<
         timestamp: chrono::Utc::now().to_rfc3339(),
         nonce: Some(nonce.to_owned()),
         state: SendState::Sending,
-        interaction: Some(InteractionMeta { id: String::new(), user: me, command, ephemerality_reason: None }),
+        interaction: Some(InteractionMeta { id: String::new(), user: me, command, ephemerality_reason: None, server_install: None, user_install: None }),
         ..Default::default()
     }
 }

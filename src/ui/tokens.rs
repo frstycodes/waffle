@@ -74,6 +74,10 @@ pub const HAIRLINE: Pixels = px(1.);
 pub const FOCUS_RING: Pixels = px(3.);
 // Padding a surface keeps between its rounded edge and its rows.
 pub const SURFACE_INSET: f32 = 6.;
+// A menu row's side padding, the space between its icon, label and keys, and between two key caps.
+pub const MENU_ROW_PAD: f32 = 10.;
+pub const MENU_ROW_GAP: f32 = 10.;
+pub const KBD_GAP: f32 = 4.;
 // The least a floating surface keeps from the window's edge.
 pub const WINDOW_MARGIN: Pixels = px(8.);
 

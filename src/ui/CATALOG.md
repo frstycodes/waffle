@@ -8,6 +8,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::Squircle` — Rounds an element with the design's soft squircle.
 - `ui::set_density`
 - `ui::density_pad` — UI density, the space between the server, channel and member lists: `default` is the Default density's padding or gap, about a quarter less 
+- `ui::by_density` — The one of three sizes that Settings' UI density asks for.
 - `ui::hard_edge` — A header over a list that stops at its edge: no line between them, whether or not the list has scrolled.
 - `ui::truncating` — A one-line label that truncates with an ellipsis and, when it does, shows its full text in a tooltip.
 - `ui::role_chip` — A role: its colour as a dot and a light tint of the capsule.
@@ -32,6 +33,11 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::edge` — A strip (header, footer, scroll area) that runs edge to edge of a rounded container, rounded to match on the corners it touches, in the cont
 - `ui::mix` — CSS `color-mix` in sRGB: `t` of `to` over `from`, for fills that follow a transition.
 - `ui::over` — `wash` (a translucent hover, selected or card fill) laid solid over `surface`: the colour a row shows in that state, which an avatar's prese
+
+## src/ui/ago.rs
+
+- `ui::ago` — How long ago, rounded in Discord's steps: "42s ago", "5m ago", "3h ago", "2d ago", "1w ago", "2mo ago".
+- `ui::ago_within_month` — How long ago a forum post was active, which stops counting at a month: "5m ago", "3h ago", "2d ago", ">30d ago".
 
 ## src/ui/alert.rs
 
@@ -73,6 +79,10 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::Check`
 - `ui::Checkbox` — A checkbox: off, on or mixed.
 
+## src/ui/confetti.rs
+
+- `ui::Confetti` — A handful of confetti falling once over the window, for something made or finished.
+
 ## src/ui/control.rs
 
 - `ui::Control`
@@ -85,6 +95,11 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::Pressable`
 - `ui::hover_state` — Whether `key`'s element is under the pointer, held beside it so a change redraws only the view that draws it; pass the listener to that elem
 - `ui::hover_fade` — How far `id`'s hover has faded in, 0 to 1, on the design's hover timing (150ms ease-out).
+
+## src/ui/dark_scope.rs
+
+- `ui::inside_dark` — Whether what's being built now is inside a dark part of a light app: `palette` answers with the dark theme there.
+- `ui::DarkScope` — Draws one part of the app (a sidebar) in the dark theme whatever the app's own is; off, it changes nothing.
 
 ## src/ui/date_picker.rs
 
@@ -162,7 +177,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::settings_title` — A settings page's big title.
 - `ui::settings_text` — A settings row's title with its muted description under it.
 - `ui::settings_switch` — A settings row with a switch at its end; the whole row toggles (the caller adds `on_click`).
-- `ui::settings_choice` — A whole-row control: the row fills on hover.
+- `ui::settings_choice` — A whole-row control: the row fills on hover, and is the Tab stop that Space and Enter press.
 - `ui::settings_nav_item` — A settings window's nav entry: its icon, then its label; the open page carries the selected fill.
 - `ui::settings_close` — Pinned top right as a settings page scrolls: the app's one close button, with the key in its tooltip.
 - `ui::settings_window` — A settings window: its nav on the sidebar tone, then the page, over the whole app window.
@@ -182,6 +197,13 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::Icon` — One of Waffle's glyphs, at its text's size unless sized.
 - `ui::IconPlay` — How often the icons in something hoverable play as the pointer arrives.
 - `ui::icon_area` — Makes the icons in `child` play when the pointer comes onto it.
+
+## src/ui/image_cropper.rs
+
+- `ui::CropMask` — The shape a cropper cuts: a circle, or a rectangle of a width-to-height ratio.
+- `ui::CropperState` — What a cropper holds while someone works on it: the picture, how far it's zoomed, moved and turned.
+- `ui::ImageCropper` — Crops a picture to a circle or a ratio: drag or press the arrow keys to move it, scroll or slide to zoom, turn it a quarter at a time, or st
+- `ui::is_animated` — A picture whose movement a crop would throw away: a GIF, or an animated WebP or PNG.
 
 ## src/ui/input.rs
 
@@ -211,6 +233,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::Heading` — How much a section label stands out: the usual muted small caps-weight label, a fainter one in dense lists, or a strong one that heads a for
 - `ui::section_label` — A small heading over a group of things (a list section, a form group, a picker's category); the caller can add a lead glyph or a trailing co
 - `ui::media_label` — A label over an image or video (a duration, GIF, a muted mark): white on the media scrim, whatever the theme.
+- `ui::media_chip` — A chip over a picture or video for what must read on any of them: a call tile's name, its mute and deafen marks.
 - `ui::edge_fade` — A fade along a box's top or bottom edge: `ink` at the edge, held for `hold` of the way in, then clear.
 - `ui::RowHeight` — How tall a list row is: dense (36, a picker), default (48, a member), tall (60, a friend with a status line), fitted to its content (a messa
 - `ui::toolbar` — A small floating bar of icon buttons (a message's hover actions, an image's tools): the overlay surface, tight around its buttons.
@@ -220,6 +243,8 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::row` — A horizontal flex row, children centred on the cross axis, able to shrink below its content.
 - `ui::col` — A vertical flex column, able to shrink below its content's width (so its text truncates) but keeping its content's height: a column that may
 - `ui::rich_line` — One line of styled text (a match highlight, bold runs) that ends in an ellipsis: `ui::line` for anything that isn't plain text.
+- `ui::tabular` — Digits of one width, so a number that counts or lines up in a column doesn't jump: `.font_features(ui::tabular())`.
+- `ui::clamped` — Text that wraps to at most `lines` lines, the last ending in an ellipsis when there's more.
 - `ui::line` — One line of text that ends in an ellipsis when it doesn't fit.
 - `ui::FLOAT_EDGES` — What keeps a floating surface inside the window and under its title line, clear of the traffic lights and Windows' caption buttons.
 - `ui::room_above` — How tall a surface standing `bottom` above the window's foot may grow and stay under the title line.
@@ -364,7 +389,9 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 ## src/palette.rs
 
+- `palette::is_dark` — The app's theme, or the dark one inside a dark part of it (`ui::DarkScope`).
 - `palette::coat` — The coat being worn.
+- `palette::profiles_follow` — Themed profiles sit on the app's own light or dark; off, each on the one its colours suit.
 - `palette::set_look` — Stores the prefs' look; true when it changed, so the caller re-applies the theme (`apply`).
 - `palette::data_color` — A colour given as data (a role, an embed, a profile theme, a folder, a nameplate, a theme preview), exactly as given: the saturation setting
 - `palette::stream_ground` — A stream's tile before its first frame: a deep ground under a teal-to-magenta glow, in both themes.

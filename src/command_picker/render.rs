@@ -38,7 +38,7 @@ impl Waffle {
             return self.picker_visible().then(|| self.picker_popup(cx));
         }
         let typed = self.typed_command(cx).filter(|_| !self.command_picker.hidden)?;
-        Some(self.options_popup(&typed, cx))
+        self.finds_popup(&typed, cx).or_else(|| Some(self.options_popup(&typed, cx)))
     }
 
     pub(super) fn picker_popup(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -118,7 +118,7 @@ impl Waffle {
                 };
                 picker.selected = 0;
                 picker.scroll.scroll_to_item(0);
-                this.redraw(Column::Main, cx);
+                this.redraw_main(cx);
             }))
             .into_any_element()
     }
@@ -167,7 +167,7 @@ impl Waffle {
             .highlighted(on)
             .min_h_11()
             .gap_3()
-            .child(ui::row().size_8().flex_none().justify_center().child(crate::chat::suggest_lead(&SuggestLead::Command(Glyph::VolumeHigh), cx)))
+            .child(ui::row().size_8().flex_none().justify_center().child(crate::chat::composer::suggestions::suggest_lead(&SuggestLead::Command(Glyph::VolumeHigh), cx)))
             .child(what)
             .child(div().flex_none().text_size(ui::TEXT_XS).text_color(faint).child(BUILT_IN))
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -298,7 +298,7 @@ impl Waffle {
     pub(super) fn choice_row(&self, i: usize, choice: OptionChoice, on: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let lead = match &choice.lead {
             ChoiceLead::None => None,
-            ChoiceLead::Suggest(lead) => Some(crate::chat::suggest_lead(lead, cx)),
+            ChoiceLead::Suggest(lead) => Some(crate::chat::composer::suggestions::suggest_lead(lead, cx)),
             ChoiceLead::Role(color) => Some(ui::row().size_7().flex_none().justify_center().child(div().size_3().rounded_full().bg(role_dot(*color, cx))).into_any_element()),
             ChoiceLead::Glyph(glyph) => Some(ui::row().size_7().flex_none().justify_center().text_color(palette::muted(cx)).child(Icon::new(*glyph).size(ui::ICON_LG)).into_any_element()),
         };

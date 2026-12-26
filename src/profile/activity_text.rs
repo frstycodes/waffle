@@ -5,9 +5,27 @@ pub(crate) fn is_spotify(rich: &RichPresence) -> bool {
     rich.kind == ActivityKind::Listening && rich.name == "Spotify"
 }
 
+// The console it runs on, as its connection kind and its name.
+pub(crate) fn console(rich: &RichPresence) -> Option<(&'static str, &'static str)> {
+    Some(match rich.platform.as_deref()? {
+        "xbox" => ("xbox", "Xbox"),
+        "ps4" | "ps5" => ("playstation", "PlayStation"),
+        "meta_quest" => ("meta", "Meta Quest"),
+        _ => return None,
+    })
+}
+
 // The header: "Playing", "Listening to Spotify", "Streaming Twitch", "Watching Crunchyroll" …
 pub(crate) fn header(rich: &RichPresence) -> String {
     let named = rich.details.is_some();
+    if let Some((_, name)) = console(rich) {
+        match rich.kind {
+            ActivityKind::Playing => return format!("Playing on {name}"),
+            ActivityKind::Watching => return format!("Watching on {name}"),
+            ActivityKind::Listening => return format!("Listening on {name}"),
+            _ => {}
+        }
+    }
     match rich.kind {
         ActivityKind::Streaming if platform(rich).is_some() => format!("Streaming {}", rich.name),
         ActivityKind::Streaming => "Streaming".into(),
@@ -40,7 +58,7 @@ pub(crate) fn platform(rich: &RichPresence) -> Option<&'static str> {
         "YouTube" => Some("youtube"),
         "Crunchyroll" => Some("crunchyroll"),
         "Roblox" => Some("roblox"),
-        _ => None,
+        _ => console(rich).map(|(kind, _)| kind),
     }
 }
 
@@ -117,6 +135,9 @@ mod tests {
     #[test]
     fn headers_follow_the_kind() {
         assert_eq!(header(&rich(ActivityKind::Playing, "Hades")), "Playing");
+        let xbox = RichPresence { platform: Some("xbox".into()), ..rich(ActivityKind::Playing, "Halo") };
+        assert_eq!((header(&xbox).as_str(), platform(&xbox)), ("Playing on Xbox", Some("xbox")));
+        assert_eq!(header(&RichPresence { platform: Some("desktop".into()), ..rich(ActivityKind::Playing, "Hades") }), "Playing");
         let spotify = RichPresence { details: Some("Midnight City".into()), ..rich(ActivityKind::Listening, "Spotify") };
         assert_eq!(header(&spotify), "Listening to Spotify");
         assert_eq!(header(&rich(ActivityKind::Listening, "Tidal")), "Listening to");

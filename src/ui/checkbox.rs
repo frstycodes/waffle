@@ -24,6 +24,9 @@ pub struct Checkbox {
 }
 
 impl Checkbox {
+    /// Its side.
+    pub const SIZE: f32 = 20.;
+
     // A live checkbox: its fill and tick ease between states.
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self { base: div(), id: Some(id.into()), checked: Check::Off }
@@ -63,7 +66,7 @@ impl Styled for Checkbox {
 
 fn check_box(base: Div, state: Check, edge: Hsla, fill: Hsla) -> Div {
     base
-        .size(px(20.))
+        .size(px(Checkbox::SIZE))
         .flex_none()
         .squircle(6.)
         .border(px(1.5))

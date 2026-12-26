@@ -144,7 +144,7 @@ impl Waffle {
         let starred = sound.id.clone();
         let star = tool(format!("{group}-star"), Glyph::Star, if favorite { "Unfavorite" } else { "Favorite" }, favorite.then(|| palette::accent_ink(cx)), cx).on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
-            this.toggle_favorite(starred.clone(), cx);
+            this.toggle_sound_favorite(starred.clone(), cx);
         }));
         let tools = ui::row()
             .absolute()
@@ -168,19 +168,23 @@ impl Waffle {
     }
 
     // Discord's sound menu: Edit Sound for whoever manages the server's expressions, Download Sound (not for
-    // its default sounds, server "0"), then the ID. GAP: Edit Sound renames only (Discord's dialog also sets
-    // the emoji and volume), and the Nitro join/leave sound items aren't here.
+    // its default sounds, server "0"), then the ID.
     fn sound_menu(&self, sound: &SoundboardSound) -> Vec<crate::menu::Entry> {
         let mut out = Vec::new();
         let manage = self.guilds.iter().find(|g| g.id == sound.guild_id).is_some_and(|g| g.can(self.my_id(), crate::server_settings::perms::MANAGE_GUILD_EXPRESSIONS));
         if manage {
-            let (gid, id, name) = (sound.guild_id.clone(), sound.id.clone(), sound.name.clone());
-            out.push(crate::menu::item("Edit Sound", move |this, window, cx| {
-                let path = format!("/guilds/{gid}/soundboard-sounds/{id}");
-                this.prompt("Edit Sound", "Sound name", &name, "Save", move |this, name, _, cx| {
-                    this.rest(crate::discord::Method::PATCH, path.clone(), Some(serde_json::json!({ "name": name.trim() })), |_, _| {}, cx);
-                }, window, cx);
-            }).entry());
+            let edited = sound.clone();
+            out.push(crate::menu::item("Edit Sound", move |this, window, cx| this.edit_soundboard_sound(&edited, window, cx)).entry());
+        }
+        if self.has_nitro_soundboard() {
+            let here = self.call.as_ref().map_or(self.guild_id.as_ref(), |call| call.guild_id.as_ref());
+            let set = |label: &'static str, guild_id: String, now: Option<&(String, String)>| {
+                let mine = now.is_some_and(|(id, _)| *id == sound.id);
+                let chosen = (sound.id.clone(), sound.guild_id.clone());
+                crate::menu::item(label, move |this, _, cx| this.set_entrance_sound(&guild_id, (!mine).then(|| chosen.clone()), cx)).checked(mine).entry()
+            };
+            out.extend(here.map(|id| set("Set as Server Entrance Sound", id.clone(), self.account_settings.guild_join_sounds.get(id))));
+            out.push(set("Set as Global Entrance Sound", "0".into(), self.account_settings.join_sound.as_ref()));
         }
         if sound.guild_id != "0" {
             let (url, id) = (sound.url(), sound.id.clone());

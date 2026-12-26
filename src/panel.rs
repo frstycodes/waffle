@@ -10,7 +10,7 @@ use gpui_kit::{
 
 use crate::ui::Icon;
 use crate::{
-    Waffle, Edge, RightPanel,
+    Waffle, Edge,
     discord::{ActivityKind, ListItem, Mark, Member, Presence, Status},
     icons::Glyph,
     layout::{decorated_avatar, nameplate_art, nameplate_tint, playing_avatar},
@@ -20,11 +20,27 @@ use crate::{
 };
 
 mod browser;
+mod group;
+mod keys;
 mod lists;
+mod remembered;
+mod server_threads;
+mod thread_people;
 pub(crate) mod thread;
+pub(crate) mod thread_new;
 pub(crate) use browser::ThreadsBrowser;
 pub(crate) use lists::has_threads;
+pub(crate) use remembered::OpenThreads;
 pub(crate) use thread::ThreadPane;
+
+pub(crate) enum RightPanel {
+    Members,
+    Pins,
+    Threads(Box<ThreadsBrowser>),
+    Thread(Box<ThreadPane>),
+    Search(Box<crate::search_results::Results>),
+    ModView(Box<crate::mod_view::ModView>),
+}
 
 // The least the chat keeps beside a widened pins or threads panel.
 const CHAT_ROOM: f32 = 360.;
@@ -86,14 +102,19 @@ impl Waffle {
     }
 
     pub(crate) fn show_panel(&mut self, content: RightPanel, cx: &mut Context<Self>) {
+        self.forget_side_thread();
         self.right_panel = content;
         self.panel_open = true;
+        self.remember_side_thread();
+        self.save_columns();
         cx.notify(); // lint-allow(global-notify): opening the side panel resizes the main column beside it
     }
 
     // Closed, it keeps what it showed: the panel slides out drawing that, and its button opens it again there.
     pub(crate) fn close_panel(&mut self, cx: &mut Context<Self>) {
         self.panel_open = false;
+        self.forget_side_thread();
+        self.save_columns();
         cx.notify(); // lint-allow(global-notify): closing the side panel resizes the main column beside it
     }
 
@@ -173,10 +194,10 @@ impl Waffle {
         }
         // The members need no header: the channel header spans the panel. The search keeps its query with a way
         // back to the members, and Mod View its own head.
-        let thread_composer = matches!(self.right_panel, RightPanel::Thread(_)).then(|| self.draw_composer(true, cx));
+        let thread_composer = matches!(self.right_panel, RightPanel::Thread(_)).then(|| self.draw_composer(true, window, cx));
         let (head, body, foot): (Option<Div>, AnyElement, Option<AnyElement>) = match &self.right_panel {
             RightPanel::Members if self.guild_id.is_none() => (None, self.group_member_list(cx), self.group_invite_foot(cx)),
-            RightPanel::Members => (None, self.member_list(window, cx), None),
+            RightPanel::Members => (None, self.member_list(window, cx), self.private_thread_foot(cx)),
             RightPanel::Search(results) => {
                 let head = self.panel_frame(cx).child(self.search_head(results, self.back_button(cx), cx));
                 (Some(head), self.search_body(results, cx), self.search_pager(results, cx))
@@ -184,11 +205,11 @@ impl Waffle {
             RightPanel::ModView(view) => (Some(self.mod_view_head(view, cx)), self.mod_view_body(view, cx), None),
             RightPanel::Pins => (self.side_list_head(cx), self.pins_body(cx), None),
             RightPanel::Threads(browser) => (self.threads_head(cx), self.threads_body(browser, cx), None),
-            RightPanel::Thread(pane) => (Some(self.thread_pane_head(pane, cx)), self.thread_pane_body(pane, cx), thread_composer),
+            RightPanel::Thread(pane) => (Some(self.thread_pane_head(pane, cx)), self.thread_pane_body(pane, window, cx), thread_composer),
         };
         // The pins are a list that scrolls itself, laying out only the cards in view.
         let thread_open = matches!(self.right_panel, RightPanel::Thread(_));
-        let own_scroll = thread_open || (matches!(self.right_panel, RightPanel::Pins) && matches!(self.pins, Some(Some(Ok(ref list))) if !list.is_empty()));
+        let own_scroll = thread_open || matches!(&self.right_panel, RightPanel::Threads(browser) if browser.server().is_some()) || (matches!(self.right_panel, RightPanel::Pins) && matches!(self.pins, Some(Some(Ok(ref list))) if !list.is_empty()));
         let line = palette::line(cx);
         // Lists (members, pins, search) sit on the chrome under the conversation's header. A thread is a
         // conversation of its own, so it's a frame like the chat's, with the chrome showing around it.
@@ -246,35 +267,9 @@ impl Waffle {
         }))
     }
 
-    // A group DM's members, you among them, the owner crowned. Its people have no roles or server: just online
-    // and offline, as Discord lists a group.
     // Where the side panel's member rows sit: its width less the list's inset, on the sidebar tone.
     fn side_spot(&self, cx: &App) -> RowSpot {
         RowSpot { width: self.panel_width - MEMBER_LIST_INSET, surface: palette::surface(palette::Level::Sidebar, cx), profile_x: None }
-    }
-
-    fn group_member_list(&self, cx: &mut Context<Self>) -> AnyElement {
-        // Before READY nobody's presence is known, and listing them all as offline would say otherwise.
-        let Some(group) = self.open_group().filter(|_| self.live()) else { return div().into_any_element() };
-        let presences = self.presences.read(cx);
-        let members: Vec<Member> = self.me.iter().chain(&group.recipients).map(|user| Member { user: user.clone(), roles: Vec::new(), presence: presences.get(&user.id).cloned().unwrap_or_default(), boosting_since: None }).collect();
-        let typing = self.typing_ids();
-        let rows: Vec<AnyElement> = members.iter().map(|member| self.member_row(member, self.side_spot(cx), &typing, cx)).collect();
-        ui::col().gap_0p5().child(group_label(format!("Members · {}", rows.len()), cx)).children(rows).into_any_element()
-    }
-
-    // "Invite to Group DM" under the list while the group has room.
-    fn group_invite_foot(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let group = self.open_group()?.clone();
-        if group.recipients.len() + 1 >= crate::group_dm::LIMIT {
-            return None;
-        }
-        let invite = ui::Button::new("group-invite").variant(ui::ButtonVariant::Ghost)
-            .w_full()
-            .child(Icon::new(Glyph::GroupPlus).size(ui::ICON_LG))
-            .child("Invite to Group DM")
-            .on_click(cx.listener(move |this, _, window, cx| this.open_group_picker(Some(group.clone()), window, cx)));
-        Some(div().px_2().child(invite).into_any_element())
     }
 
     // Who is here, grouped by top role, then online and offline (navigation.css .members).
@@ -283,7 +278,13 @@ impl Waffle {
         let Some(guild) = self.guild() else { return div().into_any_element() };
         let spot = self.side_spot(cx);
         let store = self.members.read(cx);
-        let Some(list) = store.lists.get(&guild.id).filter(|l| !l.is_empty()) else { return members_loading(cx).into_any_element() };
+        let thread = self.thread_listing_members();
+        let of = thread.map_or_else(|| guild.id.clone(), |t| t.id.clone());
+        if let Some(thread) = thread.filter(|_| store.lists.get(&of).is_some_and(|l| l.is_empty())) {
+            return self.no_thread_members(thread, cx);
+        }
+        let Some(list) = store.lists.get(&of).filter(|l| !l.is_empty()) else { return members_loading(cx).into_any_element() };
+        let shut_out = self.shut_out(list);
         let mut first = activity.is_none();
         // Each entry with its height: a group's label (12px more after the first), or a member's row, by its
         // index in the list (the list lives in the members store, which the rows below can't hold a borrow of).
@@ -292,7 +293,7 @@ impl Waffle {
             .enumerate()
             .filter_map(|(i, item)| match item {
                 ListItem::Group { id, count } => {
-                    let count = store.groups.get(&guild.id).and_then(|g| g.get(id)).copied().unwrap_or(*count);
+                    let count = store.groups.get(&of).and_then(|g| g.get(id)).copied().unwrap_or(*count);
                     let name = match id.as_str() {
                         "online" => "Online".to_string(),
                         "offline" => "Offline".to_string(),
@@ -300,7 +301,7 @@ impl Waffle {
                         role => guild.roles.iter().find(|r| r.id == role).map(|r| r.name.clone()).unwrap_or_else(|| "Members".into()),
                     };
                     let spaced = !std::mem::take(&mut first);
-                    Some((GROUP_LABEL + if spaced { GROUP_SPACE } else { 0. }, Entry::Group(format!("{name} · {count}"), spaced)))
+                    Some((GROUP_LABEL + if spaced { GROUP_SPACE } else { 0. }, Entry::Group { label: format!("{name} · {count}"), icon: guild.roles.iter().find(|r| r.id == *id).and_then(|r| r.icon.clone()), spaced }))
                 }
                 ListItem::Member(_) => Some((member_row_height(), Entry::Member(i))),
             })
@@ -315,6 +316,7 @@ impl Waffle {
             Some(at) => ui::visible_rows(&heights, gap, at, -f32::from(scroll.offset().y), f32::from(scroll.bounds().size.height), ROWS_OVERSCAN),
             None => ui::visible_rows(&heights, gap, 0., 0., ROWS_FIRST_PAINT, 0.),
         };
+        let start = top.clone();
         let measure = gpui_kit::canvas(|_, _, _| {}, move |bounds, _, _, cx| {
             // Painted where it scrolled to; the content's own position takes the offset back out.
             let at = f32::from(bounds.top() - scroll.bounds().top() - scroll.offset().y);
@@ -322,15 +324,19 @@ impl Waffle {
         });
         let spacer = |height: f32| (height > 0.).then(|| div().flex_none().h(px(height)));
         let typing = self.typing_ids();
+        let keys = self.member_keys(&entries, &of, gap, start, window, cx);
         let rows = entries[range].iter().map(|(_, entry)| match entry {
-            Entry::Group(label, spaced) => div().when(*spaced, |d| d.pt_3()).child(group_label(label.clone(), cx)).into_any_element(),
-            Entry::Member(i) => match self.members.read(cx).lists.get(&guild.id).and_then(|l| l.get(*i)).cloned() {
-                Some(ListItem::Member(member)) => self.member_row(&member, spot, &typing, cx),
+            Entry::Group { label, icon, spaced } => div().when(*spaced, |d| d.pt_3()).child(group_heading(label.clone(), icon.clone(), cx)).into_any_element(),
+            Entry::Member(i) => match self.members.read(cx).lists.get(&of).and_then(|l| l.get(*i)).cloned() {
+                Some(ListItem::Member(member)) => {
+                    let row = crate::sidebar::keyed(&keys, &member.user.id, self.member_row(&member, spot, &typing, cx)).into_any_element();
+                    if shut_out.contains(&member.user.id) { thread_people::faded(&member.user.id, row) } else { row }
+                }
                 _ => div().into_any_element(),
             },
         });
-        let block = ui::col().relative().gap(px(gap)).child(measure.absolute().size_0()).children(spacer(before)).children(rows.collect::<Vec<_>>()).children(spacer(after));
-        ui::col().gap(px(gap)).children(activity).child(block).into_any_element()
+        let block = ui::col().id("member-rows").relative().gap(px(gap)).child(measure.absolute().size_0()).children(spacer(before)).children(rows.collect::<Vec<_>>()).children(spacer(after));
+        ui::col().gap(px(gap)).children(activity).child(keys.clone().list(block)).into_any_element()
     }
 
     // A member (.mem): avatar with status, the name in their top role's colour, one line of activity.
@@ -340,10 +346,15 @@ impl Waffle {
         let dark = cx.theme().is_dark();
         // The live presence, as the DM list reads it: the list's copy lags, since an activity change (a new song,
         // a game started) arrives as PRESENCE_UPDATE and doesn't rewrite the member list.
-        let presence = self.presences.read(cx).get(&member.user.id).cloned().unwrap_or_else(|| member.presence.clone());
+        let presence = match self.guild_id.is_some() {
+            true => self.presences.read(cx).get(&member.user.id).cloned().unwrap_or_else(|| member.presence.clone()),
+            false => self.group_presence(&member.user.id, cx),
+        };
         let offline = presence.status == Status::Offline;
         let (strong, hover) = (palette::strong(cx), palette::hover(cx));
         let (role_ink, dot) = crate::chat::role_marks(self.prefs.role_style, self.role_color(self.guild_id.as_ref(), &member.user.id, Some(&member.roles), dark, cx));
+        let stops = self.role_gradient(self.guild_id.as_ref(), &member.user.id, Some(&member.roles), dark, cx);
+        let role_mark = self.guild().and_then(|g| crate::chat::role_mark(g, &member.roles));
         // Offline keeps its role colour; the whole row fades instead, as Discord's does.
         let name_ink = role_ink.unwrap_or(strong);
         let name_style = member.user.name_style.as_ref().filter(|_| self.prefs.display_name_styles);
@@ -352,21 +363,25 @@ impl Waffle {
             Some(guild) => guild.owner_id.as_ref() == Some(&member.user.id),
             None => self.open_group().is_some_and(|g| g.props.owner_id.as_ref() == Some(&member.user.id)),
         };
+        let owner_tip = if self.guild_id.is_some() { "Server Owner" } else { "Group Owner" };
         let selected = self.profile_card.as_ref().is_some_and(|p| !p.panel && p.user.id == member.user.id);
         let crown = palette::warning_ink(cx);
         let boost = palette::boost_ink(cx);
         let boosting = member.boosting_since.as_deref().and_then(boost_date);
+        let this = cx.weak_entity();
         let name_line = |key: String| {
+            let (tag, badge_key) = (member.user.tag.as_ref().map(|tag| crate::profile::tag_chip(tag, &key, this.clone())), key.clone());
             // Discord's order and spacing: the name, then its tag, APP, crown and gem 4px apart.
             ui::row()
                 .gap_1()
-                .child(crate::name_fonts::styled(ui::truncating(key, member.user.name.clone()).text_size(ui::TEXT_MD).line_height(ui::LINE_SM).font_weight(FontWeight::MEDIUM).text_color(name_ink), name_style))
-                .children(dot.map(crate::chat::role_dot))
-                .children(member.user.tag.as_ref().map(crate::chat::guild_tag))
-                .when(member.user.bot, |r| r.child(ui::Badge::new("App").variant(ui::BadgeVariant::Accent)))
+                .child(crate::name_fonts::styled(self.member_name_text(key, member, &stops, name_ink, cx).text_size(ui::TEXT_MD).line_height(ui::LINE_SM).font_weight(FontWeight::MEDIUM), name_style))
+                .children(dot.map(|dot| crate::chat::role_dot(if stops.is_empty() { std::slice::from_ref(&dot) } else { &stops })))
+                .children(role_mark.as_ref().map(|role| crate::chat::role_badge(&badge_key, role, this.clone())))
+                .children(tag)
+                .children(crate::chat::account_tag(&member.user, &format!("member-{}", member.user.id)))
                 .when(owner, |r| {
                     let id = SharedString::from(format!("member-owner-{}", member.user.id));
-                    r.child(div().id(id).flex_none().child(Icon::new(Glyph::Crown).size(ui::ICON_SM).text_color(crown)).tooltip(ui::Tooltip::text("Server Owner")))
+                    r.child(div().id(id).flex_none().child(Icon::new(Glyph::Crown).size(ui::ICON_SM).text_color(crown)).tooltip(ui::Tooltip::text(owner_tip)))
                 })
                 .children(boosting.clone().map(|since| {
                     div()
@@ -425,7 +440,10 @@ impl Waffle {
             .child(names(format!("member-name-{}", member.user.id)).relative().flex_1())
             .on_click({
                 let user = member.user.clone();
-                cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| {
+                cx.listener(move |this, event: &gpui_kit::ClickEvent, window, cx| {
+                    if event.modifiers().shift {
+                        return this.mention_user(&user, window, cx);
+                    }
                     let at = event.position();
                     let at = spot.profile_x.map_or_else(|| beside_panel(at), |x| gpui_kit::point(x, at.y));
                     this.open_profile(user.clone(), at, cx)
@@ -441,6 +459,19 @@ impl Waffle {
 }
 
 impl Waffle {
+    // A member's name; a gradient role's colours run over it, moving while the row is hovered.
+    fn member_name_text(&self, key: String, member: &Member, stops: &[gpui_kit::Hsla], ink: gpui_kit::Hsla, cx: &App) -> gpui_kit::Stateful<Div> {
+        let shown = crate::streamer_mode::display_name(&member.user.name, &member.user.username).into_owned();
+        let name = ui::truncating(key.clone(), shown.clone());
+        if stops.is_empty() || self.prefs.role_style != crate::settings::RoleStyle::InNames {
+            return name.text_color(ink);
+        }
+        let moving = self.member_hover.as_deref() == Some(member.user.id.as_str());
+        let colours = crate::chat::gradient_name(format!("{key}-sheen").into(), shown.into(), stops.into(), moving, cx);
+        // lint-allow(raw-truncate): ui::line takes plain text; this is the same name drawn in its gradient over it
+        name.text_color(gpui_kit::transparent_black()).child(div().absolute().inset_0().truncate().child(colours))
+    }
+
     // Who is typing in the open channel, for the typing mark on its member rows.
     pub(crate) fn typing_ids(&self) -> HashSet<String> {
         // The open channel's, never a thread's whose composer happens to be in use.
@@ -466,7 +497,9 @@ pub(crate) fn activity_status(user: &crate::discord::User, presence: &Presence, 
     if presence.status == Status::Offline {
         return None;
     }
-    let custom = presence.custom.clone();
+    // A server's emoji stands before the words, or alone.
+    let emoji = presence.custom_emoji.clone();
+    let custom = presence.custom.clone().or_else(|| emoji.as_ref().map(|_| String::new()));
     let activities: Vec<(ActivityKind, String)> = presence.activity.iter().flat_map(|a| std::iter::once((a.kind, a.text.clone())).chain(a.rest.iter().cloned())).collect();
     // The hover list, in Discord's order: the stream, each activity, then voice (when not streaming).
     let stream = voice.as_ref().filter(|(streaming, _)| *streaming).map(|(_, channel)| StatusItem { icon: StatusIcon::Screen, text: "Sharing their screen".into(), channel: Some(channel.clone()) });
@@ -486,11 +519,11 @@ pub(crate) fn activity_status(user: &crate::discord::User, presence: &Presence, 
         }
         (_, Some((kind, text))) => (StatusIcon::Activity(*kind), text.clone(), items.len()),
         (Some((false, channel)), None) => (StatusIcon::Channel(Box::new(channel.clone())), voice_word(channel).to_owned(), 1),
-        (None, None) => return custom.map(|custom| MemberStatus { id: user.id.clone(), icon: None, text: None, more: 0, custom: Some(custom), items: Vec::new() }),
+        (None, None) => return custom.map(|custom| MemberStatus { id: user.id.clone(), icon: None, text: None, more: 0, custom: Some(custom), emoji, items: Vec::new() }),
     };
     // Bots show no activity icon.
     let icon = (!user.bot).then_some(icon);
-    Some(MemberStatus { id: user.id.clone(), icon, text: Some(text), more: sources.saturating_sub(1), custom, items })
+    Some(MemberStatus { id: user.id.clone(), icon, text: Some(text), more: sources.saturating_sub(1), custom, emoji, items })
 }
 
 // Discord's words for being in voice: a DM's is a call, a stage channel's a stage.
@@ -513,6 +546,7 @@ pub(crate) struct MemberStatus {
     text: Option<String>,
     more: usize,
     custom: Option<String>,
+    emoji: Option<crate::discord::Emoji>,
     // Everything they're doing, for the hover list.
     items: Vec<StatusItem>,
 }
@@ -567,7 +601,8 @@ impl MemberStatus {
             // Beside a custom status the count takes the green, as Discord's does.
             .when(self.more > 0, |d| d.child(div().flex_none().when(beside_custom, |c| c.text_color(green)).child(format!("+{}", self.more))))
             .when(primary && beside_custom, |d| d.child(div().flex_none().child("•")))
-            .children(self.custom.map(ui::line))
+            .children(self.emoji.map(|emoji| div().flex_none().child(crate::menu::emoji_face(&emoji, f32::from(ui::ICON_XS)))))
+            .children(self.custom.filter(|text| !text.is_empty()).map(ui::line))
     }
 }
 
@@ -624,7 +659,7 @@ const ROWS_FIRST_PAINT: f32 = 1200.;
 
 // An entry of the member list, built only while near the view.
 enum Entry {
-    Group(String, bool),
+    Group { label: String, icon: Option<String>, spaced: bool },
     Member(usize),
 }
 
@@ -713,6 +748,12 @@ pub(crate) fn group_label(text: impl Into<SharedString>, cx: &App) -> Div {
     ui::row().h_7().flex_none().px_1p5().whitespace_nowrap().text_size(ui::TEXT_XS).font_weight(FontWeight::MEDIUM).text_color(palette::faint(cx)).child(text.into())
 }
 
+// A role's heading in the member list, its own icon first.
+fn group_heading(text: String, icon: Option<String>, cx: &App) -> Div {
+    let Some(icon) = icon else { return group_label(text, cx) };
+    ui::row().h_7().flex_none().px_1p5().gap_1().text_size(ui::TEXT_XS).font_weight(FontWeight::MEDIUM).text_color(palette::faint(cx)).child(gpui_kit::img(icon).size(ui::ICON_MD).flex_none()).child(ui::line(text))
+}
+
 // The list before Discord sends it: the static label, no false count, rows shaped like the real ones.
 fn members_loading(cx: &App) -> Div {
     let fill = palette::selected(cx);
@@ -728,19 +769,6 @@ fn members_loading(cx: &App) -> Div {
         .child(row(0.52, None))
         .child(row(0.8, Some(0.6)))
         .child(row(0.4, None))
-}
-
-
-// How long ago, in the feed's steps: minutes, hours, days, then weeks.
-pub(crate) fn ago(ms: i64) -> String {
-    let minutes = (ms / 60_000).max(0);
-    match minutes {
-        0 => "Just now".to_owned(),
-        1..60 => format!("{minutes}m ago"),
-        60..1440 => format!("{}h ago", minutes / 60),
-        1440..10080 => format!("{}d ago", minutes / 1440),
-        _ => format!("{}w ago", minutes / 10080),
-    }
 }
 
 // Discord's gem tooltip date, from `premium_since`.
@@ -771,12 +799,12 @@ fn member_face(member: &Member, mark: Option<Mark>, animate: bool, surface: gpui
 
 // The panel as a sheet over the chat's right edge, in a slot of no width at the chat's right so the chat keeps its own.
 fn floating_panel(part: AnyElement, width: f32, reveal: f32, cx: &App) -> AnyElement {
-    div().relative().w_0().h_full().flex_none().child(ui::Sheet::new("panel-float", part, width, reveal, cx)).into_any_element()
+    div().relative().w_0().h_full().flex_none().child(ui::Sheet::new("panel-float", part, width, reveal, cx).child(crate::winter::cover())).into_any_element()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ago, voice_word_for};
+    use super::voice_word_for;
     use crate::discord::{ChannelKind, STAGE_TYPE};
 
     #[test]
@@ -784,15 +812,5 @@ mod tests {
         assert_eq!(voice_word_for(ChannelKind::Dm, 1), "In a call");
         assert_eq!(voice_word_for(ChannelKind::Voice, STAGE_TYPE), "In a stage");
         assert_eq!(voice_word_for(ChannelKind::Voice, 2), "In voice");
-    }
-
-    #[test]
-    fn ago_steps_up_by_unit() {
-        assert_eq!(ago(-5), "Just now");
-        assert_eq!(ago(59_000), "Just now");
-        assert_eq!(ago(5 * 60_000), "5m ago");
-        assert_eq!(ago(3 * 3_600_000), "3h ago");
-        assert_eq!(ago(26 * 3_600_000), "1d ago");
-        assert_eq!(ago(15 * 86_400_000), "2w ago");
     }
 }

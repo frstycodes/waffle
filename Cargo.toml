@@ -33,6 +33,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Measures a stroke, so an icon's line can draw itself; gpui's SVG renderer already builds it.
 kurbo = "0.13"
+# Draws Lottie stickers (src/lottie/); already in the tree through resvg.
+tiny-skia = "0.11"
 percent-encoding = "2"
 # Discord's display-name fonts: its .woff2 files decoded to TTF, its client build read for the font table.
 wuff = { version = "0.2", default-features = false, features = ["brotli"] }
@@ -95,6 +97,21 @@ async-trait = "0.1"
 # The activity frame: WKWebView on macOS, WebView2 on Windows, placed as a child of the gpui window.
 wry = { version = "0.57", default-features = false }
 rodio = { version = "0.23.0", default-features = false, features = ["playback", "mp3", "symphonia-aac", "wav", "flac", "vorbis", "mp4"] }
+# Video attachments (src/playback/): decoders in Rust for what the platform can't decode itself, or can only with an
+# extra from its store.
+rust_h264 = "=0.6.1"
+rust_h265 = "=0.5.0"
+rusty_vp9 = "=0.4.0"
+vp8-decoder = "=0.1.3"
+# Without threads, so a panic stays on our own thread, where it is caught.
+filmcraft-av1 = { version = "=0.9.0", default-features = false }
+# AAC past two channels and HE-AAC, which symphonia can't read, and Dolby Digital.
+rusty_aac = "=2.3.1"
+filmcraft-ac3 = "=0.9.0"
+# Already in the tree through rodio, opus and gpui: the other sounds, Opus past two channels, Matroska's packed tracks.
+symphonia = { version = "0.5.5", default-features = false, features = ["mp3", "mp2", "vorbis", "flac"] }
+opusic-sys = "0.7"
+miniz_oxide = "0.8"
 # Discord's API, gateway and voice connect through wreq (discord/transport.rs). Builds BoringSSL from source.
 wreq = { version = "0.16.4", features = ["json", "multipart", "stream", "cookies", "ws", "query", "gzip", "brotli", "zstd", "deflate"] }
 hmac = "0.12"
@@ -119,9 +136,9 @@ embed-resource = "3"
 mach2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSRunningApplication", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "NSGraphics", "NSWorkspace", "NSSpellChecker", "objc2-core-foundation"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSString", "NSBundle", "NSError", "NSURL", "NSDictionary", "NSValue"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSString", "NSBundle", "NSError", "NSURL", "NSDictionary", "NSArray", "NSSet", "NSValue"] }
 # Desktop notifications posted as Waffle's own bundle, with clicks routed back to the app.
-objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "bitflags", "UNUserNotificationCenter", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "bitflags", "UNUserNotificationCenter", "UNNotification", "UNNotificationAction", "UNNotificationAttachment", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger"] }
 block2 = "0.6"
 # Camera capture (behind the Native camera capture experiment): AVFoundation asked for BGRA, which
 # converts whatever the device sends, virtual cameras' formats included.
@@ -182,9 +199,13 @@ tray-icon = "0.26"
 resvg = "0.46"
 raw-window-handle = "0.6"
 windows = { version = "0.62", features = [
+    "Data_Xml_Dom",
+    "UI_Notifications",
     "Wdk_System_SystemServices",
     "Win32_Foundation",
+    "Win32_Globalization",
     "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Dwm",
@@ -201,6 +222,7 @@ windows = { version = "0.62", features = [
     "Win32_System_Ole",
     "Win32_System_ProcessStatus",
     "Win32_System_Registry",
+    "Win32_System_StationsAndDesktops",
     "Win32_System_SystemInformation",
     "Win32_System_Power",
     "Win32_System_Threading",

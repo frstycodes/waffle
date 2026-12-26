@@ -3,6 +3,7 @@
 //! where a screen capture of the window has nothing to read.
 //! WAFFLE_SHOT_HOVER=x,y moves a synthetic pointer there (window points) and WAFFLE_SHOT_TAB=n presses
 //! Tab n times, both after the first draw, so hover reveals and focus rings show without a real pointer.
+//! WAFFLE_SHOT_OTHER=1 draws the scene's other window instead of the main one.
 
 use std::time::Duration;
 
@@ -17,6 +18,9 @@ pub(crate) fn schedule(window: gpui_kit::AnyWindowHandle, cx: &mut gpui_kit::App
     let wait = std::env::var("WAFFLE_SHOT_WAIT").ok().and_then(|v| v.parse().ok()).unwrap_or(DEFAULT_WAIT_SECS);
     cx.spawn(async move |cx| {
         cx.background_executor().timer(Duration::from_secs_f32(wait)).await;
+        // A scene's other window (the game overlay, a popped-out call) instead of the main one.
+        let other = std::env::var_os("WAFFLE_SHOT_OTHER").and_then(|_| cx.update(|cx| cx.windows().into_iter().rfind(|w| *w != window)));
+        let window = other.unwrap_or(window);
         // A hidden window gets no frames, so an entrance animation would be caught at its first one:
         // draw a few times first, far enough apart for the longest entrance to finish.
         for draw in 0..SETTLE_DRAWS {

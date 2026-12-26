@@ -34,8 +34,6 @@ use crate::{
 
 // How wide a select sits at the end of a settings row.
 pub const SELECT_WIDTH: f32 = 220.;
-// The line height of a row's muted detail under its title.
-const DETAIL_LINE: f32 = 17.;
 
 // What GET /guilds/{id} tells the window beyond the draft.
 #[derive(Clone, Debug, Default)]
@@ -45,8 +43,8 @@ pub struct Info {
     pub premium_tier: u8,
     pub boosts: u64,
     pub vanity: Option<String>,
-    pub rules_channel_id: Option<String>,
-    pub updates_channel_id: Option<String>,
+    pub members: u64,
+    pub online: u64,
 }
 
 impl Info {
@@ -57,8 +55,8 @@ impl Info {
             premium_tier: g["premium_tier"].as_u64().unwrap_or(0) as u8,
             boosts: g["premium_subscription_count"].as_u64().unwrap_or(0),
             vanity: g["vanity_url_code"].as_str().map(str::to_owned),
-            rules_channel_id: g["rules_channel_id"].as_str().map(str::to_owned),
-            updates_channel_id: g["public_updates_channel_id"].as_str().map(str::to_owned),
+            members: g["approximate_member_count"].as_u64().unwrap_or(0),
+            online: g["approximate_presence_count"].as_u64().unwrap_or(0),
         }
     }
 }
@@ -71,9 +69,6 @@ pub enum Select {
     SafetyChannel,
     HookChannel,
     WidgetChannel,
-    AuditUser,
-    AuditAction,
-    PruneDays,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -92,16 +87,23 @@ pub struct Undo {
 }
 
 pub struct ServerSettings {
+    // This opening of the window, which every answer is checked against.
+    pub session: u64,
     pub guild_id: String,
     pub page: Page,
     pub scroll: ScrollHandle,
     pub info: Load<Info>,
     pub draft: Overview,
+    // The icon just picked, to show before it's saved.
+    pub icon_picked: Option<crate::crop_dialog::Picked>,
     pub name: Entity<InputState>,
     pub description: Entity<TextareaState>,
     pub search: Entity<InputState>,
+    // What the name and description boxes were last filled from.
+    pub texts: (String, String),
     pub save: Save,
     pub closing: bool,
+    pub refusal: super::leaving::Refusal,
     pub select: Option<Select>,
     pub roles: RolesView,
     pub lists: Lists,
@@ -120,13 +122,10 @@ impl Waffle {
         Some((me.id.clone(), guild.owner_id.as_deref() == Some(me.id.as_str()), guild.permissions(&me.id), guild.top_position(&me.id)))
     }
 
-    // What this member may do here, with the server's features once they've loaded.
+    // What this member may do here, with the server's features.
     pub(crate) fn with_access<R>(&self, guild_id: &str, then: impl FnOnce(&Me) -> R) -> Option<R> {
         let (id, owner, permissions, top_position) = self.server_me(guild_id)?;
-        let features = match self.server_settings.as_ref().map(|v| &v.info) {
-            Some(Load::Ready(info)) => info.features.clone(),
-            _ => Vec::new(),
-        };
+        let features = self.guilds.iter().find(|g| g.id == guild_id).map(|g| g.features.clone()).unwrap_or_default();
         Some(then(&Me { id: &id, owner, permissions, top_position, features: &features }))
     }
 
@@ -149,6 +148,7 @@ impl Waffle {
         let roles = RolesView::new(window, cx);
         let lists = Lists::new(window, cx);
         self.server_settings = Some(ServerSettings {
+            session: super::session::next_id(),
             guild_id: guild_id.clone(),
             page,
             scroll: ScrollHandle::new(),
@@ -157,8 +157,11 @@ impl Waffle {
             name,
             description,
             search,
+            texts: Default::default(),
             save: Save::Idle,
+            icon_picked: None,
             closing: false,
+            refusal: Default::default(),
             select: None,
             roles,
             lists,
@@ -169,41 +172,29 @@ impl Waffle {
             delete_name,
         });
         self.menu = None;
-        self.load_server_info(window, cx);
+        self.load_server_info(cx);
         self.open_server_page(page, cx);
+        self.load_template_state(cx);
         cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
     }
 
-    fn load_server_info(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn load_server_info(&mut self, cx: &mut Context<Self>) {
         let Some(view) = &self.server_settings else { return };
         let guild_id = view.guild_id.clone();
-        let window_handle = window.window_handle();
-        self.server_call(api::guild(&guild_id), move |this, result, cx| {
-            let Some(view) = this.server_settings.as_mut() else { return };
-            view.info = match result {
-                Ok(body) => Load::Ready(Info::parse(&body)),
-                Err(error) => Load::Failed(error),
-            };
-            if let Load::Ready(info) = &view.info {
-                view.draft = info.saved.clone();
-            }
-            let (name, description, draft) = (view.name.clone(), view.description.clone(), view.draft.clone());
-            window_handle
-                .update(cx, |_, window, cx| {
-                    name.update(cx, |s, cx| s.set_value(draft.name.clone(), window, cx));
-                    description.update(cx, |s, cx| s.set_value(draft.description.clone().unwrap_or_default(), window, cx));
-                })
-                .ok();
+        self.settings_call(api::guild(&guild_id.clone()), move |this, result, cx| match result {
+            Ok(body) => this.guild_answered(&guild_id, &body, cx),
+            Err(error) => _ = this.server_settings.as_mut().map(|v| v.info = Load::Failed(error)),
         }, cx);
     }
 
     // Runs a call off the UI thread and hands its result back, Discord's error text untouched.
     pub(crate) fn server_call(&mut self, call: Call, then: impl FnOnce(&mut Waffle, Result<Value, String>, &mut Context<Waffle>) + 'static, cx: &mut Context<Self>) {
-        let Some(client) = self.client.clone() else {
-            return then(self, Err("Not connected to Discord.".into()), cx);
-        };
+        let client = self.client.clone();
         cx.spawn(async move |this, cx| {
-            let result = call.send(&client).await;
+            let result = match client {
+                Some(client) => call.send(&client).await,
+                None => Err("Not connected to Discord.".into()),
+            };
             this.update(cx, |this, cx| {
                 then(this, result, cx);
                 cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
@@ -217,24 +208,31 @@ impl Waffle {
         let Some(view) = &mut self.server_settings else { return };
         (view.page, view.select, view.asking_delete) = (page, None, false);
         view.scroll.set_offset(gpui_kit::Point::default());
+        let guild_id = view.guild_id.clone();
         if view.loaded.insert(page) {
             self.load_server_page(page, cx);
+        }
+        if page == Page::Applications {
+            self.join.requests.waiting.remove(&guild_id);
         }
         cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
     }
 
     pub(crate) fn close_server_settings(&mut self, force: bool, cx: &mut Context<Self>) {
+        if !force && self.ask_unsaved_rule(|this, _, cx| this.close_server_settings(false, cx), cx) {
+            return;
+        }
         if !force && self.server_dirty(cx) {
             if let Some(view) = &mut self.server_settings {
                 view.closing = true;
             }
-            return cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
+            return self.refuse_server_leave(cx);
         }
         self.server_settings = None;
         cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
     }
 
-    fn current_overview(&self, cx: &App) -> Option<(Overview, Overview)> {
+    pub(super) fn current_overview(&self, cx: &App) -> Option<(Overview, Overview)> {
         let view = self.server_settings.as_ref()?;
         let Load::Ready(info) = &view.info else { return None };
         let description = view.description.read(cx).value().to_string();
@@ -244,7 +242,7 @@ impl Waffle {
 
     pub(crate) fn server_dirty(&self, cx: &App) -> bool {
         let overview = self.current_overview(cx).is_some_and(|(saved, draft)| !api::overview_patch(&saved, &draft).is_empty());
-        overview || self.role_dirty(cx)
+        overview || self.role_dirty(cx) || self.template_edited(cx).is_some()
     }
 
     pub(crate) fn edit_server_draft(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Overview)) {
@@ -258,90 +256,21 @@ impl Waffle {
         cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
     }
 
-    fn reset_server_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(view) = &mut self.server_settings else { return };
-        let Load::Ready(info) = &view.info else { return };
-        view.draft = info.saved.clone();
-        (view.save, view.closing) = (Save::Idle, false);
-        let (name, description, saved) = (view.name.clone(), view.description.clone(), info.saved.clone());
-        name.update(cx, |s, cx| s.set_value(saved.name.clone(), window, cx));
-        description.update(cx, |s, cx| s.set_value(saved.description.clone().unwrap_or_default(), window, cx));
-        self.reset_role_draft(window, cx);
-        cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
-    }
-
-    // The server and the open role go out together; nothing local changes until Discord answers.
-    fn save_server_settings(&mut self, close_after: bool, cx: &mut Context<Self>) {
-        let Some(view) = &self.server_settings else { return };
-        let guild_id = view.guild_id.clone();
-        let mut calls = Vec::new();
-        if let Some((saved, draft)) = self.current_overview(cx) {
-            if draft.name.trim().is_empty() {
-                if let Some(view) = &mut self.server_settings {
-                    view.save = Save::Failed("Server name can't be empty.".into());
-                }
-                return cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
-            }
-            calls.extend(api::edit_guild(&guild_id, &saved, &draft).map(|c| (c, Saved::Guild)));
-        }
-        calls.extend(self.role_save_call(cx).map(|c| (c, Saved::Role)));
-        if let Some(view) = &mut self.server_settings {
-            view.save = Save::Saving;
-        }
-        cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
-        self.run_saves(calls, close_after, cx);
-    }
-
-    fn run_saves(&mut self, mut calls: Vec<(Call, Saved)>, close_after: bool, cx: &mut Context<Self>) {
-        if calls.is_empty() {
-            if let Some(view) = &mut self.server_settings {
-                view.save = Save::Idle;
-            }
-            if close_after {
-                self.server_settings = None;
-            }
-            return cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
-        }
-        let (call, kind) = calls.remove(0);
-        self.server_call(call, move |this, result, cx| {
-            match result {
-                Ok(body) => {
-                    this.apply_saved(kind, &body);
-                    this.run_saves(calls, close_after, cx);
-                }
-                Err(error) => {
-                    if let Some(view) = &mut this.server_settings {
-                        view.save = Save::Failed(error);
-                    }
-                }
-            }
-        }, cx);
-    }
-
-    fn apply_saved(&mut self, kind: Saved, body: &Value) {
-        match kind {
-            Saved::Guild => {
-                let fresh = Info::parse(body);
-                if let Some(guild) = self.server_settings.as_ref().and_then(|v| self.guilds.iter_mut().find(|g| g.id == v.guild_id)) {
-                    guild.name = fresh.saved.name.clone();
-                }
-                if let Some(view) = &mut self.server_settings {
-                    view.draft = Overview { name: view.draft.name.clone(), description: view.draft.description.clone(), ..fresh.saved.clone() };
-                    if let Load::Ready(info) = &mut view.info {
-                        info.saved = fresh.saved;
-                    }
-                }
-            }
-            Saved::Role => self.role_saved(body),
-        }
-    }
-
     pub(crate) fn render_server_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.follow_server_texts(window, cx);
         let view = self.server_settings.as_ref()?;
         let (page, scroll, guild_id) = (view.page, view.scroll.clone(), view.guild_id.clone());
         let community = self.with_access(&guild_id, |me| me.feature("COMMUNITY")).unwrap_or(false);
         let sections: Vec<AnyElement> = match &view.info {
-            Load::Failed(error) => vec![ui::Alert::new(Notice::Danger, Glyph::WarningCircle, "Couldn't load this server", error.clone(), cx).into_any_element()],
+            Load::Failed(error) => {
+                let retry = ui::Button::retry("ss-server-retry").on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(view) = &mut this.server_settings {
+                        view.info = Load::Loading;
+                    }
+                    this.load_server_info(cx);
+                }));
+                vec![ui::Alert::with_actions(Notice::Danger, Glyph::WarningCircle, "Couldn't load this server", error.clone(), ui::row().justify_end().child(retry), cx).into_any_element()]
+            },
             _ => self.server_page(page, window, cx),
         };
         let undo = self.undo_bar(page, cx);
@@ -356,6 +285,7 @@ impl Waffle {
             .child(gpui_kit::component::scroll::Scrollbar::vertical(&scroll))
             .children(self.server_save_bar(cx))
             .children(self.member_bulk_bar(cx))
+            .children(self.rule_bar(cx))
             .children(self.role_member_picker(window, cx))
             .child(ui::settings_close("server-settings-close", cx.listener(|this, _, _, cx| this.close_server_settings(false, cx)), cx));
         let nav = self.server_settings_nav(&guild_id, cx).into_any_element();
@@ -367,11 +297,19 @@ impl Waffle {
             return vec![loading_rows()];
         }
         match page {
-            Page::Profile => self.ss_profile_page(cx),
+            Page::Profile => {
+                let mut out = Vec::new();
+                if let Some(Load::Ready(profile)) = self.server_settings.as_ref().map(|v| &v.lists.profile) {
+                    out.extend(self.ss_profile_card(profile, cx));
+                }
+                out.extend(self.ss_profile_page(cx));
+                out.extend(self.ss_public_profile(window, cx));
+                out
+            }
             Page::Tag => vec![link_out("server-tag", "Server tags are set up on Discord", "Choosing a tag's name, badge and colour isn't in Discord's public API yet.", "https://discord.com/app", cx)],
             Page::Engagement => self.ss_engagement_page(window, cx),
             Page::BoostPerks => self.ss_boost_page(window, cx),
-            Page::Safety => self.ss_safety_page(cx),
+            Page::Safety => self.ss_safety_page(window, cx),
             Page::Roles => self.ss_roles_page(window, cx),
             Page::Delete => self.ss_delete_page(cx),
             other => self.list_page(other, window, cx),
@@ -401,6 +339,8 @@ impl Waffle {
         }
         let community = self.with_access(guild_id, |me| me.feature("COMMUNITY")).unwrap_or(false);
         let nav = self.with_access(guild_id, |me| me.nav()).unwrap_or_default();
+        let waiting = self.join.requests.unseen(guild_id);
+        let stale = matches!(&view.lists.templates, Load::Ready(t) if t.first().is_some_and(|t| t.dirty));
         for (title, pages) in nav {
             if let Some(title) = title {
                 out.push(div().px_2p5().pt_3p5().pb_1().text_size(ui::TEXT_XS).font_weight(FontWeight::MEDIUM).text_color(palette::muted(cx)).child(title).into_any_element());
@@ -411,9 +351,9 @@ impl Waffle {
                 let item = if page == Page::Delete {
                     ui::DropdownMenuItem::new("ss-nav-Delete", cx).plays(ui::IconPlay::Always).danger(cx).toggled(view.page == page, cx).child(Icon::new(Glyph::Trash).size(ui::ICON_LG)).child(page.label(community))
                 } else {
-                    ui::settings_nav_item(SharedString::from(format!("ss-nav-{page:?}")), glyph(page), page.label(community), view.page == page, cx)
+                    ui::settings_nav_item(SharedString::from(format!("ss-nav-{page:?}")), glyph(page), page.label(community), view.page == page, cx).children((page == Page::Applications && waiting > 0).then(|| ui::Badge::count(waiting))).children((page == Page::Template && stale).then(ui::Badge::dot))
                 };
-                out.push(item.on_click(cx.listener(move |this, _, _, cx| this.open_server_page(page, cx))).into_any_element());
+                out.push(item.on_click(cx.listener(move |this, _, _, cx| this.switch_server_page(page, cx))).into_any_element());
             }
         }
         ui::settings_sidebar("server-settings-nav", &self.settings_nav_scroll, cx).children(out)
@@ -437,7 +377,7 @@ impl Waffle {
                             view.search.update(cx, |s, cx| s.set_value("", window, cx));
                         }
                         cx.set_global(ui::SettingsHighlight(Some(SharedString::from(setting.row_id()))));
-                        this.open_server_page(setting.page, cx);
+                        this.switch_server_page(setting.page, cx);
                     }))
                     .into_any_element()
             })
@@ -457,8 +397,8 @@ impl Waffle {
         let description_focus = view.description.read(cx).focus_handle(cx);
         let count = view.description.read(cx).value().chars().count();
         let description = ui::Field::new("Description", cx)
-            .child(ui::Textarea::new("ss-description", Textarea::new(&view.description).appearance(false).px_0().text_size(ui::TEXT_SM), &description_focus).error(count > 120))
-            .child(ui::FieldDescription::new("Shows on invites and in Server Discovery.", Some(format!("{count} / 120").into()), cx));
+            .child(ui::Textarea::new("ss-description", Textarea::new(&view.description).appearance(false).px_0().text_size(ui::TEXT_SM), &description_focus).error(count > super::save::DESCRIPTION_MAX))
+            .child(ui::FieldDescription::new("Shows on invites and in Server Discovery.", Some(format!("{count} / {}", super::save::DESCRIPTION_MAX).into()), cx));
         vec![
             ui::settings_group("Icon and banner", cx).child(ui::Card::new(cx).child(icon_row).child(banner_row)).into_any_element(),
             ui::settings_group("Name", cx).child(ui::Card::new(cx).p_4().gap_4().child(name).child(description)).into_any_element(),
@@ -479,10 +419,6 @@ impl Waffle {
             let on = draft.system_channel_flags & bit == 0;
             ui::settings_switch(id, title, detail, on, true, window, cx).on_click(cx.listener(move |this, _, _, cx| this.edit_server_draft(cx, |d| d.system_channel_flags ^= bit))).into_any_element()
         });
-        let notifications = [(0u8, "All messages", "Every new message counts as unread"), (1, "Only @mentions", "Recommended once a server has more than a few dozen people")].map(|(level, title, detail)| {
-            let row = ui::Item::setting(SharedString::from(format!("ss-notify-{level}")), level > 0, cx).child(ui::RadioGroupItem::mark(draft.default_message_notifications == level)).child(ui::settings_text(title, Some(detail), cx));
-            ui::settings_choice(row, cx).on_click(cx.listener(move |this, _, _, cx| this.edit_server_draft(cx, |d| d.default_message_notifications = level))).into_any_element()
-        });
         let mut afk = vec![(String::new(), "No inactive channel".to_owned())];
         afk.extend(voice);
         let timeouts: Vec<(String, String)> = api::AFK_TIMEOUTS.iter().map(|s| (s.to_string(), minutes(*s))).collect();
@@ -490,47 +426,12 @@ impl Waffle {
         let afk_timeout = ui::Item::setting("ss-afk-timeout", true, cx).child(ui::settings_text("Move after", Some("Counted from their last sound"), cx)).child(div().w(px(SELECT_WIDTH)).flex_none().child(self.ss_select(Select::AfkTimeout, &timeouts, &draft.afk_timeout.to_string(), cx)));
         let mut out = vec![
             ui::settings_group("System messages", cx).child(ui::Card::new(cx).child(system).children(flag_rows)).into_any_element(),
-            ui::settings_group("Default notifications", cx).child(ui::Card::new(cx).children(notifications)).child(ui::settings_caption("New members start here; anyone can change it for themselves.", cx)).into_any_element(),
             ui::settings_group("Inactive voice", cx).child(ui::Card::new(cx).child(afk_channel).child(afk_timeout)).into_any_element(),
         ];
+        out.splice(1..1, self.ss_default_notifications(cx));
+        out.extend(self.ss_activity_feed(window, cx));
         out.push(self.ss_widget_group(&channels, window, cx));
         out
-    }
-
-    // The widget saves at once: it's a separate endpoint from the server's own settings.
-    fn ss_widget_group(&self, channels: &[(String, String)], window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let view = self.server_settings.as_ref().expect("server settings are open");
-        let card = match &view.widget {
-            Load::Loading => ui::Card::new(cx).child(ui::Item::setting("ss-widget-loading", false, cx).child(ui::Skeleton::new("ss-widget-skel").h_3().w(gpui_kit::relative(0.4)))),
-            Load::Failed(error) => ui::Card::new(cx).child(ui::Item::setting("ss-widget-error", false, cx).child(ui::settings_text("Couldn't load the widget", Some(error.clone()), cx))),
-            Load::Ready((enabled, channel)) => {
-                let (enabled, channel) = (*enabled, channel.clone());
-                let toggle = {
-                    let channel = channel.clone();
-                    ui::settings_switch("ss-widget", "Show a widget on your website", "Online members, voice channels and an invite", enabled, false, window, cx).on_click(cx.listener(move |this, _, _, cx| this.set_widget(!enabled, channel.clone(), cx)))
-                };
-                let mut options = vec![(String::new(), "No invite".to_owned())];
-                options.extend(channels.iter().cloned());
-                let invite = ui::Item::setting("ss-widget-channel", true, cx).child(ui::settings_text("Invite channel", Some("Where people who join from the widget land"), cx)).child(div().w(px(SELECT_WIDTH)).flex_none().child(self.ss_select(Select::WidgetChannel, &options, channel.as_deref().unwrap_or_default(), cx)));
-                ui::Card::new(cx).child(toggle).child(invite)
-            }
-        };
-        ui::settings_group("Server widget", cx).child(card).into_any_element()
-    }
-
-    pub(crate) fn set_widget(&mut self, enabled: bool, channel: Option<String>, cx: &mut Context<Self>) {
-        let Some(view) = &mut self.server_settings else { return };
-        let before = std::mem::replace(&mut view.widget, Load::Ready((enabled, channel.clone())));
-        let call = api::edit_widget(&view.guild_id, enabled, channel.as_deref());
-        self.server_call(call, move |this, result, cx| {
-            if let Err(error) = result {
-                if let Some(view) = &mut this.server_settings {
-                    view.widget = before;
-                }
-                this.show_toast(error, cx);
-            }
-        }, cx);
-        cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
     }
 
     fn ss_boost_page(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -550,6 +451,7 @@ impl Waffle {
         let vanity_open = info.features.iter().any(|f| f == access::VANITY_URL.0);
         let vanity = ui::Item::setting("ss-vanity", false, cx).child(ui::settings_text(
             match &info.vanity {
+                Some(_) if crate::streamer_mode::hides(crate::streamer_mode::Hide::Invites) => crate::streamer_mode::INVITES_HIDDEN.into(),
                 Some(code) => format!("discord.gg/{code}"),
                 None => "No custom link".into(),
             },
@@ -570,30 +472,6 @@ impl Waffle {
         ]
     }
 
-    fn ss_safety_page(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let view = self.server_settings.as_ref().expect("server settings are open");
-        let draft = view.draft.clone();
-        let levels = [(0u8, "Anyone", "No checks"), (1, "Verified email", "Their account has a confirmed email"), (2, "Verified email, on Discord 5 minutes", "Their account is older than five minutes"), (3, "Verified email, here 10 minutes", "They've been a member for ten minutes; slows raids the most"), (4, "Verified phone", "Their account has a confirmed phone number")];
-        let level_rows = levels.map(|(value, title, detail)| {
-            let row = ui::Item::setting(SharedString::from(format!("ss-verify-{value}")), value > 0, cx).child(ui::RadioGroupItem::mark(draft.verification_level == value)).child(ui::settings_text(title, Some(detail), cx));
-            ui::settings_choice(row, cx).on_click(cx.listener(move |this, _, _, cx| this.edit_server_draft(cx, |d| d.verification_level = value))).into_any_element()
-        });
-        let filters = [(0u8, "Don't scan", "Images aren't checked"), (1, "Members without a role", "Images from members with no role are scanned"), (2, "Everyone", "Every image is scanned before it posts")];
-        let filter_rows = filters.map(|(value, title, detail)| {
-            let row = ui::Item::setting(SharedString::from(format!("ss-filter-{value}")), value > 0, cx).child(ui::RadioGroupItem::mark(draft.explicit_content_filter == value)).child(ui::settings_text(title, Some(detail), cx));
-            ui::settings_choice(row, cx).on_click(cx.listener(move |this, _, _, cx| this.edit_server_draft(cx, |d| d.explicit_content_filter = value))).into_any_element()
-        });
-        let channels = self.text_channels(&view.guild_id, ChannelKind::Text);
-        let mut alerts = vec![(String::new(), "No alerts channel".to_owned())];
-        alerts.extend(channels);
-        let alerts_row = ui::Item::setting("ss-safety-alerts", false, cx).child(ui::settings_text("Safety alerts channel", Some("Where Discord sends raid and spam alerts to moderators"), cx)).child(div().w(px(SELECT_WIDTH)).flex_none().child(self.ss_select(Select::SafetyChannel, &alerts, draft.safety_alerts_channel_id.as_deref().unwrap_or_default(), cx)));
-        vec![
-            ui::settings_group("Who can chat", cx).child(ui::Card::new(cx).children(level_rows)).child(ui::settings_caption("Members with a role skip these checks.", cx)).into_any_element(),
-            ui::settings_group("Sensitive images", cx).child(ui::Card::new(cx).children(filter_rows)).into_any_element(),
-            ui::settings_group("Alerts", cx).child(ui::Card::new(cx).child(alerts_row)).into_any_element(),
-        ]
-    }
-
     fn ss_delete_page(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let view = self.server_settings.as_ref().expect("server settings are open");
         let name = self.guilds.iter().find(|g| g.id == view.guild_id).map(|g| g.name.clone()).unwrap_or_default();
@@ -601,21 +479,28 @@ impl Waffle {
         let matches = typed.trim() == name.trim() && !name.is_empty();
         let focus = view.delete_name.read(cx).focus_handle(cx);
         let guild_id = view.guild_id.clone();
+        // Discord asks an account with 2FA for its code instead of the server's name.
+        let coded = self.my_account.mfa_enabled.unwrap_or(false);
+        let asked = name.clone();
         let field = ui::Field::new(format!("Type {name} to confirm"), cx).child(ui::Input::new("ss-delete-name", Input::new(&view.delete_name).appearance(false), &focus));
-        let delete = ui::Button::new("ss-delete-server").variant(ui::ButtonVariant::Destructive).disabled(!matches).child("Delete server").on_click(cx.listener(move |this, _, _, cx| {
+        let delete = ui::Button::new("ss-delete-server").variant(ui::ButtonVariant::Destructive).disabled(!matches && !coded).child("Delete server").on_click(cx.listener(move |this, _, _, cx| {
             let guild_id = guild_id.clone();
-            this.server_call(api::delete_guild(&guild_id), move |this, result, cx| match result {
-                Ok(_) => {
-                    this.server_settings = None;
-                    this.guilds.retain(|g| g.id != guild_id);
-                }
-                Err(error) => this.show_toast(error, cx),
-            }, cx);
+            if coded {
+                return this.confirm(format!("Delete '{asked}'"), format!("Are you sure you want to delete {asked}? This action cannot be undone."), "Delete Server", move |this, _, cx| this.delete_server(guild_id.clone(), cx), cx);
+            }
+            this.delete_server(guild_id, cx);
         }));
         vec![
             ui::Alert::new(Notice::Danger, Glyph::Trash, format!("Deleting {name} can't be undone"), "Every channel, message and role goes, for everyone.", cx).into_any_element(),
-            ui::Card::new(cx).p_4().gap_4().child(field).child(ui::row().items_stretch().justify_end().child(delete)).into_any_element(),
+            ui::Card::new(cx).p_4().gap_4().children((!coded).then_some(field)).child(ui::row().items_stretch().justify_end().child(delete)).into_any_element(),
         ]
+    }
+
+    fn delete_server(&mut self, guild_id: String, cx: &mut Context<Self>) {
+        self.server_call(api::delete_guild(&guild_id), move |this, result, cx| match result {
+            Ok(_) => this.guild_removed(&guild_id, cx),
+            Err(error) => this.show_failure(error, cx),
+        }, cx);
     }
 
     // Text or voice channels of the server as (id, "#name") options, in channel order.
@@ -668,95 +553,22 @@ impl Waffle {
                 }
                 self.set_widget(enabled, some, cx);
             }
-            Select::AuditUser | Select::AuditAction | Select::PruneDays => self.list_pick(select, id, cx),
         }
     }
 
-    // Pick an image, then hold it in the draft as a data URI until the save goes out.
+    // Pick an image and crop it, then hold it in the draft as a data URI until the save goes out.
     fn pick_image(&mut self, field: ImageField, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else { return };
-            let Some(path) = paths.into_iter().next() else { return };
-            let read_path = path.clone();
-            let Ok(bytes) = cx.background_spawn(async move { std::fs::read(read_path) }).await else { return };
-            let data = api::image_data(mime(&path), &bytes);
-            this.update(cx, |this, cx| this.edit_server_draft(cx, |d| *field.slot(d) = Some(data))).ok();
-        })
-        .detach(); // lint-allow(detached-task): holds a WeakEntity and ends when its work finishes or the update fails
-    }
-
-    fn server_save_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let view = self.server_settings.as_ref()?;
-        let dirty = self.server_dirty(cx);
-        if !dirty && view.save == Save::Idle {
-            return None;
-        }
-        let saving = view.save == Save::Saving;
-        let (glyph, ink, title, detail): (Glyph, _, &str, Option<String>) = match &view.save {
-            Save::Failed(error) => (Glyph::WarningCircle, palette::danger_ink(cx), "Couldn't save", Some(error.clone())),
-            Save::Saving => (Glyph::Pen, palette::muted(cx), "Saving…", None),
-            Save::Idle if view.closing => (Glyph::Pen, palette::accent_ink(cx), "Save before you close?", Some("Your changes are lost otherwise.".into())),
-            Save::Idle => (Glyph::Pen, palette::muted(cx), "Unsaved changes", None),
-        };
-        let closing = view.closing;
-        let reset = ui::Button::new("ss-reset").variant(ui::ButtonVariant::Ghost).disabled(saving).child(if closing { "Discard changes" } else { "Reset" }).on_click(cx.listener(move |this, _, window, cx| {
-            if closing {
-                this.close_server_settings(true, cx);
-            } else {
-                this.reset_server_draft(window, cx);
+        let session = self.settings_session();
+        let (mask, output) = field.shape();
+        self.pick_cropped(mask, output, move |this, cut, cx| {
+            if this.settings_session() == session {
+                if let Some(view) = this.server_settings.as_mut().filter(|_| field == ImageField::Icon) {
+                    view.icon_picked = Some(cut.picked());
+                }
+                this.edit_server_draft(cx, |d| *field.slot(d) = Some(cut.data));
             }
-        }));
-        let save = ui::Button::new("ss-save").loading(saving.then_some("Saving")).child("Save changes").on_click(cx.listener(move |this, _, _, cx| this.save_server_settings(closing, cx)));
-        let bar = ui::Popover::bar("ss-savebar", cx)
-            .child(div().text_color(ink).flex_none().child(Icon::new(glyph).size(ui::ICON_XL)))
-            .child(ui::col().min_h_0().flex_1().child(div().font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)).child(title)).children(detail.map(|d| div().text_size(ui::TEXT_XS).line_height(px(DETAIL_LINE)).text_color(palette::muted(cx)).child(d))))
-            .child(ui::row().items_stretch().gap_2().flex_none().child(reset).child(save));
-        Some(ui::foot_dock(bar, "ss-savebar-in"))
+        }, cx);
     }
-
-    // The last reversible change on this page, with its Undo.
-    fn undo_bar(&self, page: Page, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let undo = self.server_settings.as_ref()?.undo.clone().filter(|u| u.page == page)?;
-        let button = ui::Button::new("ss-undo").variant(ui::ButtonVariant::Secondary).child("Undo").on_click(cx.listener(move |this, _, _, cx| {
-            if let Some(view) = &mut this.server_settings {
-                view.undo = None;
-            }
-            this.server_call(undo.call.clone(), move |this, result, cx| match result {
-                Ok(_) => this.reload_server_page(page, cx),
-                Err(error) => this.show_toast(error, cx),
-            }, cx);
-        }));
-        let dismiss = ui::Button::new("ss-undo-dismiss").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Dismiss").on_click(cx.listener(|this, _, _, cx| {
-            if let Some(view) = &mut this.server_settings {
-                view.undo = None;
-            }
-            cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
-        }));
-        Some(ui::Alert::with_actions(Notice::Info, Glyph::CheckCircle, self.server_settings.as_ref()?.undo.as_ref()?.label.clone(), "", ui::row().items_stretch().gap_1().child(button).child(dismiss), cx).into_any_element())
-    }
-
-    pub(crate) fn offer_undo(&mut self, label: impl Into<String>, call: Call, cx: &mut Context<Self>) {
-        if let Some(view) = &mut self.server_settings {
-            view.undo = Some(Undo { label: label.into(), call, page: view.page });
-        }
-        cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
-    }
-
-    pub(crate) fn reload_server_page(&mut self, page: Page, cx: &mut Context<Self>) {
-        if let Some(view) = &mut self.server_settings {
-            view.loaded.remove(&page);
-        }
-        if self.server_settings.as_ref().is_some_and(|v| v.page == page) {
-            self.open_server_page(page, cx);
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-enum Saved {
-    Guild,
-    Role,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -767,6 +579,15 @@ pub enum ImageField {
 }
 
 impl ImageField {
+    // The crop's shape and the most pixels it is sent at.
+    fn shape(self) -> (ui::CropMask, (u32, u32)) {
+        match self {
+            ImageField::Icon => (ui::CropMask::Ratio(1.), (1024, 1024)),
+            ImageField::Banner => (ui::CropMask::Ratio(16. / 9.), (2400, 1350)),
+            ImageField::Splash => (ui::CropMask::Ratio(16. / 9.), (1920, 1080)),
+        }
+    }
+
     fn slot(self, draft: &mut Overview) -> &mut Option<String> {
         match self {
             ImageField::Icon => &mut draft.icon,
@@ -808,6 +629,7 @@ pub fn glyph(page: Page) -> Glyph {
         Page::Stickers => Glyph::Image,
         Page::Soundboard => Glyph::Soundboard,
         Page::Members => Glyph::Users,
+        Page::Applications => Glyph::Clock,
         Page::Roles => Glyph::Id,
         Page::Invites => Glyph::Link,
         Page::Access => Glyph::DoorOpen,
@@ -835,9 +657,7 @@ pub fn loading_rows() -> AnyElement {
     ui::Skeleton::rows("ss-loading", 4, true).into_any_element()
 }
 
-pub fn failed(title: &'static str, error: &str, cx: &App) -> AnyElement {
-    ui::Alert::load_failed(title, error.to_owned(), cx).into_any_element()
-}
+pub use super::session::failed;
 
 // A row that sends the member to Discord for what a user client can't do through the API.
 pub fn link_out(id: &'static str, title: &'static str, detail: &'static str, url: impl Into<String>, cx: &mut Context<Waffle>) -> AnyElement {
@@ -859,7 +679,7 @@ fn minutes(seconds: u32) -> String {
 
 // A snowflake's creation time, in the reader's local time.
 pub fn snowflake_time(id: &str) -> String {
-    chrono::DateTime::from_timestamp_millis(snowflake_ms(id)).map(|t| t.with_timezone(&chrono::Local).format("%-d %b %Y, %H:%M").to_string()).unwrap_or_default()
+    chrono::DateTime::from_timestamp_millis(snowflake_ms(id)).map(|t| t.with_timezone(&chrono::Local).format(&format!("%-d %b %Y at {}", crate::chat::time_format(false))).to_string()).unwrap_or_default()
 }
 
 // When a snowflake was made, in epoch milliseconds.

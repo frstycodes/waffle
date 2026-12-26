@@ -6,12 +6,20 @@
 // Not verified: the ramp speeds are ours, Discord's native ramp is unread; the Windows backend
 // has not been compiled or run on Windows from this change.
 
-use std::time::Duration;
+use std::{
+    sync::{
+        Condvar, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::Duration,
+};
 
 pub const SUPPORTED: bool = cfg!(target_os = "windows");
 // Gain change per second while ducking and while restoring.
 const DUCK_PER_SECOND: f32 = 10.0;
 const RESTORE_PER_SECOND: f32 = 2.0;
+const DUCK_TICK: Duration = Duration::from_millis(20);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Attenuation {
@@ -56,6 +64,70 @@ impl Ramp {
         let max_step = rate * elapsed.as_secs_f32();
         self.current += (target - self.current).clamp(-max_step, max_step);
         self.current
+    }
+}
+
+// The threads lowering other apps, one per call. Each puts the volumes back when its call ends; `finish` has them
+// do it now and waits, since the process exiting would end them first and leave other apps turned down.
+pub struct Duckers {
+    quitting: AtomicBool,
+    running: Mutex<usize>,
+    stopped: Condvar,
+}
+
+pub static DUCKERS: Duckers = Duckers::new();
+
+impl Duckers {
+    const fn new() -> Self {
+        Self { quitting: AtomicBool::new(false), running: Mutex::new(0), stopped: Condvar::new() }
+    }
+
+    // Follows `target` until it returns None, the call being gone.
+    pub fn spawn(&'static self, target: impl Fn() -> Option<f32> + Send + 'static) {
+        self.count(1);
+        if thread::Builder::new().name("waffle-attenuation".into()).spawn(move || self.duck(target)).is_err() {
+            self.count(-1);
+        }
+    }
+
+    fn duck(&'static self, target: impl Fn() -> Option<f32>) {
+        let _counted = Counted(self);
+        // After `_counted`, so the volumes are back by the time this no longer counts.
+        let mut ducking = Ducking::new();
+        let mut ramp = Ramp::default();
+        let mut applied = 1.0;
+        while !self.quitting.load(Ordering::Acquire)
+            && let Some(target) = target()
+        {
+            let factor = ramp.step(target, DUCK_TICK);
+            if factor != applied {
+                ducking.apply(factor);
+                applied = factor;
+            }
+            thread::sleep(DUCK_TICK);
+        }
+    }
+
+    // Whether every thread was done within `wait`.
+    pub fn finish(&self, wait: Duration) -> bool {
+        self.quitting.store(true, Ordering::Release);
+        let Ok(running) = self.running.lock() else { return false };
+        self.stopped.wait_timeout_while(running, wait, |running| *running > 0).is_ok_and(|(running, _)| *running == 0)
+    }
+
+    fn count(&self, by: isize) {
+        if let Ok(mut running) = self.running.lock() {
+            *running = running.saturating_add_signed(by);
+        }
+        self.stopped.notify_all();
+    }
+}
+
+struct Counted(&'static Duckers);
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        self.0.count(-1);
     }
 }
 
@@ -171,6 +243,17 @@ mod tests {
         assert!((both.target(true, false) - 0.2).abs() < 1e-6);
         assert_eq!(both.target(false, true), 1.0, "others switched off");
         assert_eq!(Attenuation { strength: 100, ..half }.target(false, true), 0.0);
+    }
+
+    #[test]
+    fn quitting_waits_for_other_apps_to_get_their_volume_back() {
+        static CALLS: Duckers = Duckers::new();
+        assert!(CALLS.finish(Duration::ZERO), "no call, nothing to wait for");
+        CALLS.quitting.store(false, Ordering::Release);
+        CALLS.spawn(|| Some(0.5));
+        assert_eq!(*CALLS.running.lock().unwrap(), 1);
+        assert!(CALLS.finish(Duration::from_secs(5)), "a call still going is no reason to keep them down");
+        assert_eq!(*CALLS.running.lock().unwrap(), 0);
     }
 
     #[test]

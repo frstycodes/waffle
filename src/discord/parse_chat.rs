@@ -116,7 +116,8 @@ pub(super) fn parse_embed(e: &Value) -> Embed {
     // A video's still is its thumbnail; it plays large, so it never sits small at the right. Discord's client draws
     // an article's or image's thumbnail large too (a GitHub pull request's card), and the small one only elsewhere.
     let large = video || e["type"] == "article" || e["type"] == "image";
-    let image = embed_media(&e["image"]).or_else(|| large.then(|| embed_media(&e["thumbnail"])).flatten());
+    let sensitive = e["flags"].as_u64().unwrap_or(0) & SENSITIVE_EMBED;
+    let image = embed_media(&e["image"]).or_else(|| large.then(|| embed_media(&e["thumbnail"])).flatten()).map(|media| Media { sensitive, ..media });
     Embed {
         url: text(&e["url"]),
         color: e["color"].as_u64().map(|c| c as u32),
@@ -136,7 +137,7 @@ pub(super) fn parse_embed(e: &Value) -> Embed {
         thumbnail: (!large).then(|| embed_media(&e["thumbnail"])).flatten(),
         images: image.into_iter().collect(),
         video,
-        sensitive: e["flags"].as_u64().unwrap_or(0) & SENSITIVE_EMBED != 0,
+        sensitive: sensitive != 0,
         footer: text(&e["footer"]["text"]),
         footer_icon: text(&e["footer"]["proxy_icon_url"]).or_else(|| text(&e["footer"]["icon_url"])),
         timestamp: text(&e["timestamp"]),
@@ -191,11 +192,11 @@ pub(super) fn parse_poll_result(e: &Value) -> PollResult {
 
 pub(super) fn parse_presence(p: &Value) -> Presence {
     let activities = p["activities"].as_array().cloned().unwrap_or_default();
-    let custom = activities.iter().find(|a| a["type"] == 4).and_then(|a| {
-        let text = a["state"].as_str().filter(|t| !t.is_empty())?;
-        let emoji = a["emoji"]["name"].as_str().filter(|_| a["emoji"]["id"].is_null()).map(|e| format!("{e} ")).unwrap_or_default();
-        Some(format!("{emoji}{text}"))
-    });
+    let status = activities.iter().find(|a| a["type"] == 4);
+    let emoji = status.map(|a| &a["emoji"]).and_then(|e| Some(Emoji { id: e["id"].as_str().map(str::to_owned), name: e["name"].as_str()?.to_owned(), animated: e["animated"].as_bool().unwrap_or(false) }));
+    let (custom_emoji, character) = emoji.map_or((None, None), |e| if e.id.is_some() { (Some(e), None) } else { (None, Some(e.name)) });
+    let text = status.and_then(|a| a["state"].as_str()).filter(|t| !t.is_empty());
+    let custom = Some([character.as_deref(), text].into_iter().flatten().collect::<Vec<_>>().join(" ")).filter(|line| !line.is_empty());
     let others: Vec<&Value> = activities.iter().filter(|a| a["type"] != 4).collect();
     let line = |a: &Value| {
         let name = a["name"].as_str()?;
@@ -212,9 +213,32 @@ pub(super) fn parse_presence(p: &Value) -> Presence {
     let first = lines.next().map(|(kind, text)| Activity { kind, text, rest: lines.collect() });
     let activities = others.iter().filter_map(|a| parse_rich(a)).collect();
     let clients = &p["client_status"];
-    let mobile_only = !clients["mobile"].is_null() && clients["desktop"].is_null() && clients["web"].is_null();
+    let online = |device: &str| clients[device] == "online";
+    let vr = online("vr");
+    // A browser tab beside the phone doesn't count, nor a desktop gone idle.
+    let mobile_only = online("mobile") && !online("desktop") && !vr;
+    let console = online("embedded") && !online("desktop") && !online("web") && !vr && !mobile_only;
     let streaming = others.iter().any(|a| a["type"] == 1);
-    Presence { status: Status::parse(p["status"].as_str().unwrap_or("offline")), custom, activity: first, activities, mobile_only, streaming }
+    Presence { status: Status::parse(p["status"].as_str().unwrap_or("offline")), custom, custom_emoji, activity: first, activities, mobile_only, vr, console, streaming }
+}
+
+fn parse_bot_app(app: &Value) -> Option<BotApp> {
+    let text = |k: &str| app[k].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+    Some(BotApp {
+        id: text("id")?,
+        flags: app["flags"].as_u64().unwrap_or_default(),
+        install_url: text("custom_install_url"),
+        installable: app["install_params"].is_object() || app["integration_types_config"].as_object().is_some_and(|c| !c.is_empty()),
+        terms: text("terms_of_service_url"),
+        privacy: text("privacy_policy_url"),
+    })
+}
+
+// Whether they set anything of their own for this server.
+fn has_server_profile(body: &Value) -> bool {
+    let (member, server) = (&body["guild_member"], &body["guild_member_profile"]);
+    let set = |v: &Value| v.as_str().is_some_and(|s| !s.is_empty()) || v.is_number() || v.as_array().is_some_and(|a| !a.is_empty());
+    ["nick", "avatar", "banner"].iter().any(|k| set(&member[*k])) || ["bio", "pronouns", "banner", "accent_color", "theme_colors"].iter().any(|k| set(&server[*k]))
 }
 
 // Field names from the diself crate's model (src/model/user.rs), not from Discord's docs (the endpoint is undocumented).
@@ -258,14 +282,23 @@ pub(crate) fn parse_profile(user_id: &str, body: &Value) -> Profile {
         mutual_server_count: mutual_guilds.len(),
         mutual_guilds,
         note: None,
+        note_failed: false,
+        private: body["private"].as_bool() == Some(true) || body["is_private"].as_bool() == Some(true) || profile["is_private"].as_bool() == Some(true),
+        account: user.is_object().then(|| Box::new(parse_user(user))),
+        per_server: has_server_profile(body),
+        app: parse_bot_app(&body["application"]),
+        server_name: text(&body["guild_member"]["nick"]),
+        server_avatar: text(&body["guild_member"]["avatar"]).zip(server["guild_id"].as_str()).map(|(hash, guild)| format!("{CDN}/guilds/{guild}/users/{user_id}/avatars/{hash}.png?size=128")),
         games: Vec::new(),
+        widgets: parse_widgets(&body["widgets"]),
+        linked_apps: parse_linked_apps(&body["application_role_connections"]),
         joined: body["guild_member"]["joined_at"].as_str().map(str::to_owned),
         connections: body["connected_accounts"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|c| {
-                Some(Connection { kind: c["type"].as_str()?.to_owned(), id: c["id"].as_str()?.to_owned(), name: c["name"].as_str().unwrap_or_default().to_owned(), verified: c["verified"].as_bool() == Some(true), twitter_verified: c["metadata"]["twitter_verified"].as_str() == Some("1") })
+                Connection::parse(c)
             })
             .collect(),
         effect_sku: effect_sku(&body["guild_member_profile"]["collectibles"]).or_else(|| effect_sku(&profile["collectibles"])),
@@ -274,8 +307,14 @@ pub(crate) fn parse_profile(user_id: &str, body: &Value) -> Profile {
     }
 }
 
+// The picture of a custom status's own emoji; none for a standard one, whose id is 0 or missing.
+fn custom_emoji(extra: &Value) -> Option<String> {
+    let id = extra["emoji_id"].as_str().map(str::to_owned).or_else(|| extra["emoji_id"].as_u64().map(|id| id.to_string())).filter(|id| id != "0" && !id.is_empty())?;
+    Some(format!("{CDN}/emojis/{id}.webp?size=64"))
+}
+
 // A user's content outbox as Recent activity rows. Discord's `content_type`: 1 played and 3 top game, 2 watched,
-// 4 listened and 5 a listening session; its trait types: 1 first time, 2 duration in seconds, 8 days in a row.
+// 4 listened, 5 a listening session, 6 top artist, 7 a custom status, 8 an activity played inside Discord; its trait types: 1 first time, 2 duration in seconds, 8 days in a row.
 // Not verified against a live response: read from Discord's client, which renders these fields.
 pub(crate) fn parse_outbox(body: &Value) -> Vec<RecentEntry> {
     let trait_of = |e: &Value, kind: u64| e["traits"].as_array().and_then(|t| t.iter().find(|t| t["type"].as_u64() == Some(kind))).cloned();
@@ -285,6 +324,7 @@ pub(crate) fn parse_outbox(body: &Value) -> Vec<RecentEntry> {
         .flatten()
         .filter_map(|e| {
             let extra = &e["extra"];
+            let track = if extra["media"].is_object() { &extra["media"] } else { &extra["entries"][0]["media"] };
             let (kind, title, subtitle) = match e["content_type"].as_u64()? {
                 1 | 3 => (RecentKind::Played, extra["game_name"].as_str()?.to_owned(), None),
                 2 => (RecentKind::Watched, extra["media_title"].as_str()?.to_owned(), extra["media_subtitle"].as_str().map(str::to_owned)),
@@ -293,11 +333,25 @@ pub(crate) fn parse_outbox(body: &Value) -> Vec<RecentEntry> {
                     let media = if media.is_object() { media } else { &extra["media"] };
                     (RecentKind::Listened, media["title"].as_str()?.to_owned(), media["artists"][0]["name"].as_str().map(str::to_owned))
                 }
+                6 => (RecentKind::Listened, extra["artist"]["name"].as_str()?.to_owned(), None),
+                7 => {
+                    // One in a server's own emoji has its picture instead.
+                    let emoji = extra["emoji_name"].as_str().filter(|_| custom_emoji(extra).is_none()).unwrap_or_default();
+                    let text = format!("{emoji} {}", extra["status"].as_str().unwrap_or_default().trim()).trim().to_owned();
+                    let text = if text.is_empty() { extra["emoji_name"].as_str().map(|name| format!(":{name}:")).filter(|_| custom_emoji(extra).is_some())? } else { text };
+                    (RecentKind::Status, text, None)
+                }
+                8 => (RecentKind::Launched, extra["activity_name"].as_str()?.to_owned(), None),
                 _ => return None,
             };
             let hours = trait_of(e, 2).and_then(|t| t["duration_seconds"].as_u64()).map(|s| (s + 1800) / 3600).filter(|h| *h > 0);
             Some(RecentEntry {
                 id: e["id"].as_str()?.to_owned(),
+                url: match kind {
+                    RecentKind::Listened => track["external_id"].as_str().map(|id| format!("https://open.spotify.com/track/{id}")),
+                    _ => extra["url"].as_str().filter(|u| u.starts_with("https://")).map(str::to_owned),
+                },
+                image: [&track["image_url"], &extra["media_assets_large_image"]].into_iter().find_map(|i| i.as_str().filter(|u| u.starts_with("https://"))).map(str::to_owned).or_else(|| (kind == RecentKind::Status).then(|| custom_emoji(extra)).flatten()),
                 kind,
                 title,
                 subtitle,
@@ -414,6 +468,9 @@ pub(super) fn activity_image(a: &Value, slot: &str) -> Option<String> {
     Some(format!("{CDN}/app-assets/{}/{key}.png", a["application_id"].as_str()?))
 }
 
+// The application Xbox reports games under.
+const XBOX_APP: &str = "438122941302046720";
+
 pub fn parse_rich(a: &Value) -> Option<RichPresence> {
     const JOIN: u64 = 1 << 1;
     let text = |k: &str| a[k].as_str().filter(|t| !t.is_empty()).map(str::to_owned);
@@ -445,6 +502,8 @@ pub fn parse_rich(a: &Value) -> Option<RichPresence> {
         started: a["timestamps"]["start"].as_i64(),
         ends: a["timestamps"]["end"].as_i64(),
         party_id: a["party"]["id"].as_str().map(str::to_owned),
+        platform: text("platform").or_else(|| (a["application_id"].as_str() == Some(XBOX_APP)).then(|| "xbox".to_owned())),
+        session_id: text("session_id"),
         joinable: a["party"]["id"].is_string() && (a["flags"].as_u64().unwrap_or(0) & JOIN != 0 || a["secrets"]["join"].is_string()),
     })
 }

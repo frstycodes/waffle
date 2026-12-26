@@ -21,6 +21,9 @@ use crate::{
     user_menu::{TIMEOUTS, role_choices},
 };
 
+// How long Discord says a mass ban can take.
+const BAN_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
 // What the signed-in member may do to many members at once.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BulkPowers {
@@ -80,9 +83,8 @@ pub fn outcome(verb: &str, done: usize, asked: usize) -> String {
     format!("{verb} {done} of {asked}")
 }
 
-// Not verified: `banned_users` as the public API documents it; an answer without it counts every id.
-pub fn banned_ids(body: &Value, asked: &[String]) -> Vec<String> {
-    match body["banned_users"].as_array() {
+fn applied_ids(body: &Value, asked: &[String]) -> Vec<String> {
+    match body["applied_user_ids"].as_array() {
         Some(ids) => ids.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
         None => asked.to_vec(),
     }
@@ -137,26 +139,20 @@ impl Waffle {
         }
     }
 
-    // One call per member, one after another so a hundred don't land at once; one toast at the end.
-    fn run_each(&mut self, verb: &'static str, calls: Vec<(String, Call)>, change: impl Fn(&mut Vec<Member>, usize) + 'static, cx: &mut Context<Self>) {
-        let Some(client) = self.client.clone() else { return self.show_toast("Not connected to Discord.", cx) };
+    // One call for all of them; a toast says how many Discord took.
+    fn run_bulk(&mut self, verb: &'static str, call: Call, ids: Vec<String>, change: impl Fn(&mut Vec<Member>, usize) + 'static, cx: &mut Context<Self>) {
         self.set_bulk_busy(true);
-        cx.spawn(async move |this, cx| {
-            let asked = calls.len();
-            let mut done = Vec::new();
-            for (id, call) in calls {
-                if call.send(&client).await.is_ok() {
-                    done.push(id);
-                }
-            }
-            this.update(cx, |this, cx| {
+        self.settings_call(call, move |this, result, cx| match result {
+            Ok(body) => {
+                let done = applied_ids(&body, &ids);
                 this.bulk_settled(&done, change);
-                this.show_toast(outcome(verb, done.len(), asked), cx);
-                cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
-            })
-            .ok();
-        })
-        .detach(); // lint-allow(detached-task): holds a WeakEntity and ends when its work finishes or the update fails
+                this.show_toast(outcome(verb, done.len(), ids.len()), cx);
+            }
+            Err(error) => {
+                this.set_bulk_busy(false);
+                this.show_failure(error, cx);
+            }
+        }, cx);
     }
 
     fn ask_bulk_ban(&mut self, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
@@ -166,42 +162,58 @@ impl Waffle {
         self.ask_ban_with(format!("Ban {n}?"), body, "their".into(), format!("Ban {n}"), true, move |this, choice, cx| {
             this.set_bulk_busy(true);
             let ids = ids.clone();
-            this.server_call(api::bulk_ban(&guild_id, &ids, choice.seconds).reason(choice.reason), move |this, result, cx| {
-                let done = match result {
-                    Ok(body) => banned_ids(&body, &ids),
-                    Err(error) => {
-                        this.set_bulk_busy(false);
-                        return this.show_toast(error, cx);
-                    }
-                };
-                this.bulk_settled(&done, |rows, i| drop(rows.remove(i)));
-                this.show_toast(outcome("Banned", done.len(), ids.len()), cx);
+            this.settings_call(api::bulk_ban(&guild_id, &ids, choice.seconds).reason(choice.reason), move |this, result, cx| {
+                if let Err(error) = result {
+                    this.set_bulk_busy(false);
+                    return this.show_failure(error, cx);
+                }
+                this.bulk_settled(&[], |_, _| {});
+                this.wait_for_bans(cx);
             }, cx);
         }, window, cx);
     }
 
-    fn ask_bulk_kick(&mut self, cx: &mut Context<Self>) {
+    // The list says it's being updated until the outcome arrives, or until Discord's two minutes are up.
+    fn wait_for_bans(&mut self, cx: &mut Context<Self>) {
+        let session = self.settings_session();
+        let Some(m) = self.server_settings.as_mut().map(|v| &mut v.lists.members) else { return };
+        m.banning = true;
+        cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(BAN_WAIT).await;
+            this.update(cx, |this, cx| {
+                let same = this.settings_session() == session;
+                if let Some(m) = this.server_settings.as_mut().map(|v| &mut v.lists.members).filter(|m| same && m.banning) {
+                    m.banning = false;
+                    this.load_members(cx);
+                }
+            })
+            .ok();
+        })
+        .detach(); // lint-allow(detached-task): one timer that ends on its own, holding only a WeakEntity
+    }
+
+    fn ask_bulk_kick(&mut self, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
         let Some((guild_id, ids)) = self.bulk_target() else { return };
         let n = plural(ids.len() as u64, "member", "members");
-        self.confirm(format!("Kick {n}?"), "They can rejoin with a new invite.", format!("Kick {n}"), move |this, _, cx| {
-            let calls = ids.iter().map(|id| (id.clone(), api::kick(&guild_id, id))).collect();
-            this.run_each("Kicked", calls, |rows, i| drop(rows.remove(i)), cx);
-        }, cx);
+        self.ask_kick_many(format!("Kick {n}?"), "They can rejoin with a new invite.".into(), format!("Kick {n}"), move |this, reason, cx| {
+            this.run_bulk("Kicked", api::bulk_kick(&guild_id, &ids).reason(reason), ids.clone(), |rows, i| drop(rows.remove(i)), cx);
+        }, window, cx);
     }
 
     fn bulk_timeout(&mut self, seconds: i64, cx: &mut Context<Self>) {
         let Some((guild_id, ids)) = self.bulk_target() else { return };
         let until = Utc::now() + chrono::Duration::seconds(seconds);
         let wire = until.to_rfc3339();
-        let calls = ids.iter().map(|id| (id.clone(), api::timeout(&guild_id, id, Some(&wire)))).collect();
-        self.run_each("Timed out", calls, move |rows, i| rows[i].timed_out_until = Some(until), cx);
+        self.run_bulk("Timed out", api::bulk_timeout(&guild_id, &ids, &wire), ids, move |rows, i| rows[i].timed_out_until = Some(until), cx);
     }
 
-    fn bulk_add_role(&mut self, role_id: String, cx: &mut Context<Self>) {
+    fn bulk_role(&mut self, role_id: String, add: bool, cx: &mut Context<Self>) {
         let Some((guild_id, ids)) = self.bulk_target() else { return };
-        let calls = ids.iter().map(|id| (id.clone(), api::add_member_role(&guild_id, id, &role_id))).collect();
-        self.run_each("Gave the role to", calls, move |rows, i| {
-            if !rows[i].roles.contains(&role_id) {
+        let verb = if add { "Gave the role to" } else { "Took the role from" };
+        self.run_bulk(verb, api::bulk_role(&guild_id, &ids, &role_id, add), ids, move |rows, i| {
+            rows[i].roles.retain(|r| *r != role_id);
+            if add {
                 rows[i].roles.push(role_id.clone());
             }
         }, cx);
@@ -212,8 +224,8 @@ impl Waffle {
         self.open_live_menu(event.position(), |_, _| TIMEOUTS.iter().map(|&(label, seconds)| item(label, move |this, _, cx| this.bulk_timeout(seconds, cx)).entry()).collect(), cx);
     }
 
-    // The roles we can hand out: below our highest role.
-    fn open_bulk_roles(&mut self, event: &ClickEvent, cx: &mut Context<Self>) {
+    // The roles we can hand out or take back: below our highest role.
+    fn open_bulk_roles(&mut self, event: &ClickEvent, add: bool, cx: &mut Context<Self>) {
         let Some(guild_id) = self.server_settings.as_ref().map(|v| v.guild_id.clone()) else { return };
         self.open_live_menu(event.position(), move |this, _| {
             let (Some(me), Some(guild)) = (this.me.as_ref(), this.guilds.iter().find(|g| g.id == guild_id)) else { return Vec::new() };
@@ -223,7 +235,7 @@ impl Waffle {
                 .filter(|r| r.position < top)
                 .map(|role| {
                     let rid = role.id.clone();
-                    item(role.name.clone(), move |this, _, cx| this.bulk_add_role(rid.clone(), cx)).dot((role.color != 0).then_some(role.color)).entry()
+                    item(role.name.clone(), move |this, _, cx| this.bulk_role(rid.clone(), add, cx)).dot((role.color != 0).then_some(role.color)).entry()
                 })
                 .collect()
         }, cx);
@@ -239,9 +251,10 @@ impl Waffle {
         let powers = self.with_access(&view.guild_id, |me| BulkPowers::new(|bits| me.has(bits))).unwrap_or_default();
         let (count, busy) = (m.selected.len(), m.bulk_busy);
         let button = |id: &'static str, glyph: Glyph, label: &'static str, _cx: &mut Context<Self>| ui::Button::new(id).variant(ui::ButtonVariant::Secondary).disabled(busy).child(crate::ui::Icon::new(glyph).size(ui::ICON_MD)).child(label);
-        let role = powers.role.then(|| button("ss-bulk-role", Glyph::Plus, "Add role", cx).on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.open_bulk_roles(event, cx))));
+        let role = powers.role.then(|| button("ss-bulk-role", Glyph::Plus, "Add role", cx).on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.open_bulk_roles(event, true, cx))));
+        let unrole = powers.role.then(|| button("ss-bulk-unrole", Glyph::MinusBold, "Remove role", cx).on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.open_bulk_roles(event, false, cx))));
         let timeout = powers.timeout.then(|| button("ss-bulk-timeout", Glyph::Timer, "Time out", cx).on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.open_bulk_timeout(event, cx))));
-        let kick = powers.kick.then(|| button("ss-bulk-kick", Glyph::DoorExit, "Kick", cx).danger().on_click(cx.listener(|this, _, _, cx| this.ask_bulk_kick(cx))));
+        let kick = powers.kick.then(|| button("ss-bulk-kick", Glyph::DoorExit, "Kick", cx).danger().on_click(cx.listener(|this, _, window, cx| this.ask_bulk_kick(window, cx))));
         let too_many = count > api::BULK_BAN_MAX;
         let ban = powers.ban.then(|| {
             let ban = button("ss-bulk-ban", Glyph::Prohibit, "Ban", cx).danger().disabled(busy || too_many).on_click(cx.listener(|this, _, window, cx| this.ask_bulk_ban(window, cx)));
@@ -251,13 +264,17 @@ impl Waffle {
         let clear = ui::Button::new("ss-bulk-clear").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Clear selection").on_click(cx.listener(|this, _, _, cx| this.clear_member_selection(cx)));
         let bar = ui::Popover::bar("ss-bulk", cx)
             .child(ui::line(format!("{count} selected")).flex_1().font_weight(FontWeight::SEMIBOLD).text_color(crate::palette::strong(cx)))
-            .child(ui::row().items_stretch().flex_none().gap_2().children(role).children(timeout).children(kick).children(ban).child(clear));
+            .child(ui::row().items_stretch().flex_none().gap_2().children(role).children(unrole).children(timeout).children(kick).children(ban).child(clear));
         Some(ui::foot_dock(bar, "ss-bulk-in").into_any_element())
     }
 
     // A row's or the header's checkbox.
     pub(super) fn member_select_box(&self, id: SharedString, state: Check, on_toggle: impl Fn(&mut Waffle, &mut Context<Waffle>) + 'static, cx: &mut Context<Self>) -> AnyElement {
-        div().id(id).cursor_pointer().child(ui::Checkbox::mark(state)).on_click(cx.listener(move |this, _, _, cx| on_toggle(this, cx))).into_any_element()
+        div().id(id).cursor_pointer().child(ui::Checkbox::mark(state)).on_click(cx.listener(move |this, _, _, cx| {
+            // The row it sits in opens the member.
+            cx.stop_propagation();
+            on_toggle(this, cx);
+        })).into_any_element()
     }
 }
 
@@ -303,7 +320,7 @@ mod tests {
         assert_eq!(outcome("Banned", 1, 1), "Banned 1 member");
         assert_eq!(outcome("Banned", 12, 14), "Banned 12 of 14");
         let asked = vec!["1".to_owned(), "2".to_owned()];
-        assert_eq!(banned_ids(&json!({ "banned_users": ["2"], "failed_users": ["1"] }), &asked), vec!["2".to_owned()]);
-        assert_eq!(banned_ids(&json!({}), &asked), asked);
+        assert_eq!(applied_ids(&json!({ "applied_user_ids": ["1"] }), &asked), vec!["1".to_owned()]);
+        assert_eq!(applied_ids(&Value::Null, &asked), asked);
     }
 }

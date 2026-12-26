@@ -59,7 +59,8 @@ impl Waffle {
         let named: Vec<(String, String)> = ids.iter().map(|id| (id.clone(), known.get(id).map(|u| u.name.clone()).unwrap_or_else(|| format!("Member {id}")))).filter(|(_, name)| query.is_empty() || name.to_lowercase().contains(&query)).collect();
         let search = ui::InputGroup::search("ss-role-members-search", &view.roles.members_search, cx);
         let add = editable.then(|| ui::Button::new("ss-role-members-add").child("Add Members").on_click(cx.listener(|this, _, window, cx| this.open_member_picker(window, cx))));
-        let toolbar = ui::row().gap_3().child(div().flex_1().min_w_0().child(search)).children(add).into_any_element();
+        let managed = row.managed.then(|| ui::settings_caption("Members cannot be manually added or removed from this role", cx));
+        let toolbar = ui::col().gap_2().child(ui::row().gap_3().child(div().flex_1().min_w_0().child(search)).children(add)).children(managed).into_any_element();
         if named.is_empty() {
             let text = if ids.is_empty() { "Nobody has this role yet." } else { "No members match." };
             return vec![toolbar, ui::settings_caption(text, cx).into_any_element()];
@@ -77,14 +78,17 @@ impl Waffle {
                     ui::Button::new(SharedString::from(format!("ss-role-member-x-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text(format!("Remove {name} from {}", row.role.name)).on_click(cx.listener(move |this, _, _, cx| {
                         let (gid, uid, rid) = (guild_id.clone(), user_id.clone(), role_id.clone());
                         let label = format!("Removed {name_for} from {role_name}");
-                        this.server_call(api::remove_member_role(&gid, &uid, &rid), move |this, result, cx| match result {
+                        this.settings_call(api::remove_member_role(&gid, &uid, &rid), move |this, result, cx| match result {
                             Ok(_) => {
-                                if let Some(Load::Ready(ids)) = this.server_settings.as_mut().and_then(|v| v.roles.open.as_mut()).map(|e| &mut e.members) {
+                                if let Some(Load::Ready(ids)) = this.server_settings.as_mut().and_then(|v| v.roles.open.as_mut()).filter(|e| e.id == rid).map(|e| &mut e.members) {
                                     ids.retain(|i| *i != uid);
+                                }
+                                if let Some(count) = this.server_settings.as_mut().and_then(|v| v.roles.counts.get_mut(&rid)) {
+                                    *count = count.saturating_sub(1);
                                 }
                                 this.offer_undo(label, api::add_member_role(&gid, &uid, &rid), cx);
                             }
-                            Err(error) => this.show_toast(error, cx),
+                            Err(error) => this.show_failure(error, cx),
                         }, cx);
                     }))
                 });
@@ -117,11 +121,12 @@ impl Waffle {
         }
     }
 
-    fn close_member_picker(&mut self, cx: &mut Context<Self>) {
-        if let Some(view) = &mut self.server_settings {
-            view.roles.picker = None;
+    pub(crate) fn close_member_picker(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.server_settings.as_mut().and_then(|v| v.roles.picker.take()).is_none() {
+            return false;
         }
         cx.notify(); // lint-allow(global-notify): the server settings window is built by the root render over the columns, so every column's draw reads it
+        true
     }
 
     fn debounce_picker_search(&mut self, cx: &mut Context<Self>) {
@@ -147,7 +152,7 @@ impl Waffle {
         let (usernames, user_ids) = search_terms(&picker.search.read(cx).value());
         let generation = picker.generation;
         let call = api::members_search(&view.guild_id, &MemberSearch { usernames, user_ids, ..Default::default() }, ADD_LIMIT, None, Utc::now().timestamp_millis());
-        self.server_call(call, move |this, result, _| {
+        self.settings_call(call, move |this, result, _| {
             let Some(picker) = this.server_settings.as_mut().and_then(|v| v.roles.picker.as_mut()).filter(|p| p.generation == generation) else { return };
             picker.results = match result {
                 Ok(body) => answer(&body),
@@ -174,7 +179,7 @@ impl Waffle {
         }
         picker.adding = true;
         let (guild_id, role_id, picked) = (view.guild_id.clone(), edit.id.clone(), picker.picked.clone());
-        self.server_call(add_role_members(&guild_id, &role_id, &picked), move |this, result, cx| {
+        self.settings_call(add_role_members(&guild_id, &role_id, &picked), move |this, result, cx| {
             let Some(view) = &mut this.server_settings else { return };
             match result {
                 Ok(_) => {
@@ -225,7 +230,7 @@ impl Waffle {
             .items_stretch()
             .justify_end()
             .gap_2()
-            .child(ui::Button::new("ss-role-picker-cancel").variant(ui::ButtonVariant::Ghost).child("Cancel").on_click(cx.listener(|this, _, _, cx| this.close_member_picker(cx))))
+            .child(ui::Button::new("ss-role-picker-cancel").variant(ui::ButtonVariant::Ghost).child("Cancel").on_click(cx.listener(|this, _, _, cx| _ = this.close_member_picker(cx))))
             .child(ui::Button::new("ss-role-picker-add").disabled(picked.is_empty()).loading(adding.then_some("Adding")).child(label).on_click(cx.listener(|this, _, _, cx| this.add_picked(cx))));
         let body = ui::DialogContent::new()
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
@@ -234,11 +239,11 @@ impl Waffle {
                     cx.stop_propagation();
                 }
             }))
-            .child(ui::dialog_header("ss-role-picker-head", "Add Members").subtitle(role_name).on_close(cx.listener(|this, _, _, cx| this.close_member_picker(cx))))
+            .child(ui::dialog_header("ss-role-picker-head", "Add Members").subtitle(role_name).on_close(cx.listener(|this, _, _, cx| _ = this.close_member_picker(cx))))
             .child(ui::InputGroup::search("ss-role-picker-search", &picker.search, cx))
             .child(list)
             .child(actions);
-        let backdrop = div().id("ss-role-picker-backdrop").absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.close_member_picker(cx)));
+        let backdrop = div().id("ss-role-picker-backdrop").absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| _ = this.close_member_picker(cx)));
         Some(ui::Dialog::modal(backdrop, div().id("ss-role-picker").occlude().child(ui::Dialog::new("ss-role-picker-card", PICKER_WIDTH, body, window, cx)), cx))
     }
 }

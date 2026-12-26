@@ -68,7 +68,10 @@ impl Rate {
 }
 
 fn label(per_sec: f64) -> Option<String> {
-    (per_sec >= SHOWN_FROM).then(|| format!("{}/s", crate::chat::format_size(per_sec as u64)))
+    // One decimal, unlike a file's size: a second one would flicker, and redraw the card, on every sample.
+    const UNITS: [(f64, &str); 3] = [((1 << 30) as f64, "GB"), ((1 << 20) as f64, "MB"), ((1 << 10) as f64, "KB")];
+    let (size, unit) = UNITS.into_iter().find(|(size, _)| per_sec >= *size).unwrap_or((1., "bytes"));
+    (per_sec >= SHOWN_FROM).then(|| format!("{:.1} {unit}/s", per_sec / size))
 }
 
 #[cfg(test)]

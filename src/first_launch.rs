@@ -120,7 +120,7 @@ impl FirstLaunch {
 
 impl Waffle {
     pub(crate) fn begin_first_launch(&mut self, cx: &mut Context<Self>) {
-        let signed_out = self.prefs.accounts.iter().filter(|account| auth::stored_token(&account.id).is_none()).map(|account| account.id.clone()).collect();
+        let signed_out = self.prefs.accounts.iter().filter(|account| matches!(auth::stored_token(&account.id), Ok(None))).map(|account| account.id.clone()).collect();
         let waffle = cx.entity().downgrade();
         let intro = cx.new(|cx| Intro::new(waffle, false, cx));
         self.first_launch = Some(self.new_first_launch(Some(intro), signed_out, cx));
@@ -223,7 +223,7 @@ impl Waffle {
     // picture is on screen.
     fn pick_account(&mut self, account: Account, face: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(launch) = self.first_launch.as_ref().filter(|launch| launch.going.is_none()) else { return };
-        let token = auth::stored_token(&account.id).filter(|_| !launch.expired(&account.id));
+        let token = auth::stored_token(&account.id).ok().flatten().filter(|_| !launch.expired(&account.id));
         let Some(token) = token else { return self.first_launch_turn(false, Some(account), cx) };
         self.go_in(Some(account.id.clone()), Some(account.avatar.into()), face, cx);
         self.prefs.account = Some(account.id);
@@ -248,7 +248,7 @@ impl Waffle {
     fn go_in(&mut self, who: Option<String>, face: Option<SharedString>, at: Bounds<Pixels>, cx: &mut Context<Self>) {
         let page = match &self.status {
             Status::SignedOut(page) => page.clone(),
-            Status::Connecting | Status::Online | Status::Reconnecting => Login::Preparing,
+            Status::Connecting | Status::Online | Status::Reconnecting | Status::Stopped => Login::Preparing,
         };
         let Some(launch) = &mut self.first_launch else { return };
         launch.going = Some(Going { who, page, held: false, ready: false, entered: false, slow: false, tossed: None });
@@ -403,7 +403,7 @@ impl Waffle {
         let page = match (&launch.going, &self.status) {
             (Some(going), _) => going.page.clone(),
             (None, Status::SignedOut(page)) => page.clone(),
-            (None, Status::Connecting | Status::Online | Status::Reconnecting) => Login::Preparing,
+            (None, Status::Connecting | Status::Online | Status::Reconnecting | Status::Stopped) => Login::Preparing,
         };
         let (away, greeter) = (launch.going.is_some(), launch.greeter.clone());
         let mood = login::mood(&page, window, cx);

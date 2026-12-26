@@ -6,13 +6,13 @@ use super::*;
 
 impl Waffle {
     pub(super) fn typed_command(&self, cx: &App) -> Option<Typed> {
-        if self.editing.is_some() {
-            return None;
-        }
         let index = self.ready_index()?;
         let state = self.composer.read(cx);
         let content = state.content();
         let line = command_line::parse(content.text(), &marks(&content), &index.commands, self.command_picker.preferred.as_deref())?;
+        if super::adult::is_adult(&index.commands[line.command]) && !self.takes_adult_commands() {
+            return None;
+        }
         Some(Typed { index, line, caret: state.cursor(), content })
     }
 
@@ -98,7 +98,9 @@ impl Waffle {
             return;
         }
         self.command_picker.selection = selection;
+        self.extras.format_bar = false;
         self.command_picker.names_chosen = false;
+        self.leave_suggestions(cx);
         let Some(typed) = self.typed_command(cx) else { return };
         let focused = typed.arg().map(|(_, a)| a.option);
         if self.command_picker.focused != focused {
@@ -112,7 +114,7 @@ impl Waffle {
             self.command_picker.highlighted = 0;
             self.schedule_autocomplete(cx);
         }
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
     }
 
     /// The composer's text changed: false when it isn't a command. Option keys become chips, a command
@@ -132,6 +134,7 @@ impl Waffle {
         }
         self.keep_errors(&typed, cx);
         self.schedule_autocomplete(cx);
+        self.follow_finds(cx);
         true
     }
 
@@ -240,7 +243,7 @@ impl Waffle {
             true => 0,
             false => (picker.highlighted as isize + delta).rem_euclid(count as isize) as usize,
         };
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
         true
     }
 
@@ -248,7 +251,7 @@ impl Waffle {
     pub(super) fn select_box(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
         self.command_picker.highlighted = 0;
         self.composer.update(cx, |state, cx| state.set_selected_range(range, cx));
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
     }
 
     // Past the last box, Discord puts the caret at the end of the text, outside every box, where the
@@ -264,7 +267,7 @@ impl Waffle {
                 state.insert(" ", window, cx);
             }
         });
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
     }
 
     // The name typed outside the boxes becomes `option`'s empty box, the caret in it.
@@ -281,7 +284,7 @@ impl Waffle {
             insert_boxes(state, at, std::slice::from_ref(&key), window, cx);
             state.set_selected_range(at + key.len()..at + key.len(), cx);
         });
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
     }
 
     // Adds `option`'s empty box at the end, the caret in it: the hint bar's optional chips.
@@ -300,7 +303,7 @@ impl Waffle {
             state.set_selected_range(at + key.len()..at + key.len(), cx);
             state.focus(window, cx);
         });
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
     }
 
     // The highlighted choice replaces the value (a person, channel or role as a mention chip), then on to
@@ -399,8 +402,9 @@ impl Waffle {
         let Some(file) = PendingFile::new(path) else { return };
         let limit = crate::discord::upload_limit(self.my_account.premium_type, self.guild().map_or(0, |g| g.premium_tier));
         let mut admitted = Vec::new();
-        self.send_error = attachments::admit(&mut admitted, vec![file], limit).map(Into::into);
-        let Some(file) = admitted.pop() else { return self.redraw(Column::Main, cx) };
+        let refused = attachments::admit_whole(&mut admitted, vec![file], limit);
+        self.tell_refused(refused, cx);
+        let Some(file) = admitted.pop() else { return self.redraw_main(cx) };
         let Some(typed) = self.typed_command(cx) else { return };
         let Some((n, arg)) = typed.line.args.iter().enumerate().find(|(_, a)| typed.option(a).name == option) else { return };
         let token = InlineToken::new(format!("{FILE_TOKEN}{option}"), file.name.clone());
@@ -486,17 +490,29 @@ impl Waffle {
     }
 
     pub(super) fn run_command(&mut self, typed: Typed, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((_, channel_id, _)) = self.command_scope() else { return };
+        let Some((_, channel_id, guild_id)) = self.command_scope() else { return };
         let command = typed.command().clone();
         let values = match command_line::validate(&command, &typed.line, |a| self.arg_value(&typed, a, cx)) {
             Ok(values) => values,
             Err(problems) => return self.block_command(&typed, problems, window, cx),
         };
+        if command.application_id == crate::builtin_commands::APP {
+            let words = |(name, value): (String, Value)| {
+                let arg = typed.line.args.iter().find(|a| typed.option(a).name == name && typed.option(a).kind == OptionKind::String && typed.option(a).choices.is_empty());
+                let value = arg.map_or(value, |a| json!(crate::builtin_commands::wire_in(&typed.content, a.inner())));
+                (name, value)
+            };
+            let values: Vec<(String, Value)> = values.into_iter().map(words).collect();
+            self.command_picker.recent.record(&command, guild_id.as_deref(), now_ms());
+            return self.run_built_in(&command.name(), &values, window, cx);
+        }
+        let (id, picks) = self.command_draft(cx);
+        self.extras.last_command = Some((channel_id.clone(), crate::drafts::Draft::new(&self.composer.read(cx).content(), None).with_command(id, picks)));
         let (values, uploads) = self.staged_values(&command, values);
         let app = typed.index.apps.iter().find(|a| a.id == command.application_id).cloned();
         let app = app.unwrap_or_else(|| app_commands::App { id: command.application_id.clone(), name: "App".into(), icon: None });
         if uploads.is_empty() {
-            return self.send_command(command, app, values, Vec::new(), window, cx);
+            return self.send_command(command, app, values, Vec::new(), (channel_id, guild_id), window, cx);
         }
         let Some(client) = self.client.clone() else { return };
         self.command_picker.staging = true;
@@ -506,17 +522,17 @@ impl Waffle {
             this.update_in(cx, |this, window, cx| {
                 this.command_picker.staging = false;
                 match staged {
-                    Ok(files) => this.send_command(command, app, values, files, window, cx),
+                    Ok(files) => this.send_command(command, app, values, files, (channel_id, guild_id), window, cx),
                     Err(error) => {
                         this.send_error = Some(format!("Couldn't upload the file: {error}").into());
-                        this.redraw(Column::Main, cx);
+                        this.redraw_main(cx);
                     }
                 }
             })
             .ok();
         })
         .detach(); // lint-allow(detached-task): a one-shot upload holding a WeakEntity; it ends when the staged files return
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
     }
 
     // Attachment values hold an index into the picker's files; on the wire it's the file's index among
@@ -532,8 +548,10 @@ impl Waffle {
         (values, uploads)
     }
 
-    pub(super) fn send_command(&mut self, command: AppCommand, app: app_commands::App, values: Vec<(String, Value)>, files: Vec<app_commands::CommandAttachment>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((_, channel_id, guild_id)) = self.command_scope() else { return };
+    // `place`: the channel and server it was run in; its files may have taken a while to upload.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn send_command(&mut self, command: AppCommand, app: app_commands::App, values: Vec<(String, Value)>, files: Vec<app_commands::CommandAttachment>, place: (String, Option<String>), window: &mut Window, cx: &mut Context<Self>) {
+        let (channel_id, guild_id) = place;
         let nonce = crate::nonce();
         let session = self.gateway_session.clone();
         let origin = Origin { channel_id: &channel_id, guild_id: guild_id.as_deref(), session_id: &session, nonce: &nonce };
@@ -541,9 +559,11 @@ impl Waffle {
         app_commands::attach_files(&mut body, &files);
         self.command_picker.recent.record(&command, guild_id.as_deref(), now_ms());
         self.interact(nonce, app, InteractionKind::Command, body, cx);
-        self.command_picker.reset();
-        self.composer.update(cx, |state, cx| state.set_value("", window, cx));
-        self.has_draft = !self.pending_files.is_empty();
+        if self.compose_channel().is_some_and(|c| c.id == channel_id) {
+            self.command_picker.reset();
+            self.composer.update(cx, |state, cx| state.set_value("", window, cx));
+            self.has_draft = !self.pending_files.is_empty();
+        }
         self.drafts.clear(&channel_id);
         self.save_drafts_soon(cx);
         cx.notify(); // lint-allow(global-notify): clears the draft the channel list marks and adds the pending message to the feed
@@ -575,6 +595,6 @@ impl Waffle {
             let value = arg.inner();
             self.composer.update(cx, |state, cx| state.set_selected_range(value, cx));
         }
-        self.redraw(Column::Main, cx);
+        self.redraw_main(cx);
     }
 }

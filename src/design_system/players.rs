@@ -51,16 +51,25 @@ pub(super) fn pip_frames(window: &mut Window, cx: &mut App) -> Vec<Frame> {
             .bg(ground)
             .child(ui::edge_fade(true, FADE_HEAD, ink, 0.5).squircle(ui::RADIUS_LG))
             .child(ui::edge_fade(false, FADE_FOOT, ink, 0.5).squircle(ui::RADIUS_LG))
-            .child(ui::row().absolute().left_3().bottom_1().h_8().text_size(ui::TEXT_SM).text_color(gpui_kit::white()).child(ui::line("toma reed")));
+            .child(
+                ui::row()
+                    .absolute()
+                    .left_2()
+                    .bottom_1p5()
+                    .h_8()
+                    .gap_1()
+                    .child(ui::media_chip(false).child(Icon::new(Glyph::MicOff).size(ui::ICON_MD).text_color(palette::stage::muted_ink())))
+                    .child(ui::media_chip(false).child(ui::line("toma reed"))),
+            );
         captioned(tile, caption, cx)
     };
     let fades = row()
         .gap_6()
         .flex_wrap()
-        .child(faded("ds-fade-white", gpui_kit::white(), "Over white · the name holds ~5:1", cx))
+        .child(faded("ds-fade-white", gpui_kit::white(), "Over white · the name holds 7:1", cx))
         .child(faded("ds-fade-ground", palette::stage::ended(), "Over the stage's ground", cx));
     vec![
-        frame(Kind::Variants, "Edge fade", "ui::edge_fade: ink at a box's edge, held part of the way in, then clear. A call tile's name and buttons sit bare on a 56px foot and a 44px head of 65% black held halfway, so white text holds AA even over a white picture.", fades, cx),
+        frame(Kind::Variants, "Edge fade and media chip", "ui::edge_fade: ink at a box's edge, held part of the way in, then clear; a call tile's buttons sit bare on a 56px foot and a 44px head of it under the pointer. ui::media_chip: a tile's name and its mute marks, always white on 65% black.", fades, cx),
         frame(Kind::Variants, "Picture-in-picture / Owner", "One card for everything, alone or stacked. Hovered, whose it is shows top left (yours the accent You badge), the way back to the call bottom left, who's watching a stream top right. Bottom right ends only what the card shows: Stream Settings and Stop Streaming on your stream, Turn Off Camera on your camera, Stop Watching on someone's stream, Hide Video on their camera. Never the call.", owners, cx),
         frame(Kind::States, "Picture-in-picture / Chrome", "Hovered, the header and foot fade in over 200ms on the ease-out curve while sliding 8px in from their edges, and leave the same way, whose it is with them.", chrome, cx),
         frame(Kind::States, "Picture-in-picture / Viewers", "The call stage's stack of faces, capped at four with +n, the full list on hover.", viewer_counts, cx),

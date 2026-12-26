@@ -21,9 +21,7 @@ use windows::{
     core::{HSTRING, PCWSTR},
 };
 
-use super::{super::video::VideoFrame, fit};
-
-type OnFrame = Box<dyn Fn(VideoFrame) + Send>;
+use super::{super::video::VideoFrame, OnEnd, OnFrame, STOPPED, fit};
 
 const STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 
@@ -31,13 +29,14 @@ const STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 pub struct Running(#[allow(dead_code)] Sender<()>);
 
 // Opens the device whose symbolic link is `link` and reads frames on a thread of its own.
-pub fn start(link: &str, max: (u32, u32), on_frame: OnFrame) -> Result<Running, String> {
+pub fn start(link: &str, max: (u32, u32), on_frame: OnFrame, on_end: OnEnd) -> Result<Running, String> {
     let (stop, stopped) = mpsc::channel::<()>();
     let (ready_tx, ready_rx) = mpsc::channel();
     let link = link.to_owned();
     thread::Builder::new()
         .name("waffle-camera".into())
         .spawn(move || {
+            let mut died = false;
             // SAFETY: COM and Media Foundation are set up for this thread, and shut down after the reader is dropped.
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -47,11 +46,14 @@ pub fn start(link: &str, max: (u32, u32), on_frame: OnFrame) -> Result<Running, 
                 match open(&link, max) {
                     Ok((reader, size)) => {
                         let _ = ready_tx.send(Ok(()));
-                        read_loop(&reader, size, max, &on_frame, &stopped);
+                        died = !read_loop(&reader, size, max, &on_frame, &stopped);
                     }
                     Err(e) => drop(ready_tx.send(Err(e))),
                 }
                 let _ = MFShutdown();
+            }
+            if died && matches!(stopped.try_recv(), Err(TryRecvError::Empty)) {
+                on_end(STOPPED.to_owned());
             }
         })
         .map_err(|e| e.to_string())?;
@@ -130,17 +132,20 @@ fn pair(packed: u64) -> (u32, u32) {
     ((packed >> 32) as u32, packed as u32)
 }
 
-unsafe fn read_loop(reader: &IMFSourceReader, size: Size, max: (u32, u32), on_frame: &OnFrame, stopped: &mpsc::Receiver<()>) {
+// Reads until asked to stop (true), or until the device stops by itself, as an unplugged one does (false).
+unsafe fn read_loop(reader: &IMFSourceReader, size: Size, max: (u32, u32), on_frame: &OnFrame, stopped: &mpsc::Receiver<()>) -> bool {
     // A device that never yields a usable frame would otherwise fail without a word.
     let mut reported = false;
     while matches!(stopped.try_recv(), Err(TryRecvError::Empty)) {
         let (mut flags, mut sample): (u32, Option<IMFSample>) = (0, None);
         // SAFETY: ReadSample fills the two out-pointers, which outlive the call.
         if let Err(e) = unsafe { reader.ReadSample(STREAM, 0, None, Some(&mut flags), None, Some(&mut sample)) } {
-            return eprintln!("camera: {e}");
+            eprintln!("camera: {e}");
+            return false;
         }
         if flags & (MF_SOURCE_READERF_ERROR.0 | MF_SOURCE_READERF_ENDOFSTREAM.0) as u32 != 0 {
-            return eprintln!("camera: the device stopped (flags {flags:#x})");
+            eprintln!("camera: the device stopped (flags {flags:#x})");
+            return false;
         }
         let Some(sample) = sample else { continue };
         // SAFETY: the sample is held for the call.
@@ -153,6 +158,7 @@ unsafe fn read_loop(reader: &IMFSourceReader, size: Size, max: (u32, u32), on_fr
             Err(_) => {}
         }
     }
+    true
 }
 
 // The sample's pixels, first row first whichever way the buffer runs, scaled to fit `max`.

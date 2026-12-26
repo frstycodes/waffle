@@ -1,19 +1,17 @@
 // What sits over a stage tile (design/voice-tiles.html): the name line bottom left, the tile's actions on its
-// corners, all bare on the picture. A tile with a picture lays them on fades, a foot that comes and goes with the
-// stage chrome and a head under the hover actions; a tile without one shows them on the person's colour.
+// corners. The name and the state marks sit on dark chips, readable over any picture, as Discord's; the actions are
+// bare, on fades at the head and foot that come with them under the pointer.
 use super::*;
 use super::tiles::{COMPACT, NO_FOOT};
 use crate::ui::Icon;
 use crate::{call_issues::issue_mark, sidebar::VoiceMark, ui};
 
-// The foot's fade holds 65% black from halfway down, so white 14px text stays near 5:1 even over a white picture
-// (a fade still ramping where the name sits gives ~4:1, under AA). A compact tile's is shorter.
+// The fades hold 65% black halfway in, so the white controls read even on a white picture.
 const FADE_FOOT: f32 = 56.;
-const FADE_FOOT_COMPACT: f32 = 40.;
 const FADE_HEAD: f32 = 44.;
 const FADE_INK: f32 = 0.65;
 const FADE_HOLD: f32 = 0.5;
-// From this width the name line also names the app being shared, and our stream its quality.
+// From this width the name line also names the app being shared, and a stream its quality.
 const LABELLED_FROM: f32 = 320.;
 // Our stream's quality chip, on the overlay black.
 const QUALITY_FILL: f32 = 0.56;
@@ -49,23 +47,21 @@ impl Waffle {
     pub(super) fn tile_overlay(&self, o: &Overlay, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let compact = o.w <= COMPACT;
         let mut layers = Vec::new();
-        if o.picture {
-            let foot = if compact { FADE_FOOT_COMPACT } else { FADE_FOOT };
+        if o.picture && !compact {
             let ink = gpui_kit::black().opacity(FADE_INK);
-                        layers.push(ui::edge_fade(false, foot, ink, FADE_HOLD).squircle(o.radius).opacity(o.shown).into_any_element());
-            if !compact {
-                layers.push(ui::edge_fade(true, FADE_HEAD, ink, FADE_HOLD).squircle(o.radius).opacity(0.).group_hover(o.group.clone(), |s| s.opacity(1.)).into_any_element());
+            for (top, depth) in [(false, FADE_FOOT), (true, FADE_HEAD)] {
+                layers.push(ui::edge_fade(top, depth, ink, FADE_HOLD).squircle(o.radius).opacity(0.).group_hover(o.group.clone(), |s| s.opacity(1.)).into_any_element());
             }
         }
         if o.w <= NO_FOOT {
             layers.extend(self.status_marks(o).map(|marks| ui::row().absolute().left_1().bottom_1().child(marks).into_any_element()));
             return layers;
         }
-        let lead = ui::row().min_w_0().gap_1p5().children(self.status_marks(o)).child(self.name_line(o).opacity(o.shown));
+        let lead = ui::row().min_w_0().gap_1().children(self.status_marks(o)).child(self.name_line(o).opacity(o.shown));
         let foot = ui::row().absolute().justify_between().gap_1().child(lead);
         let foot = match compact {
-            true => foot.left_2().right_2().bottom_1().h_6(),
-            false => foot.left_3().right_1().bottom_1().h_8().child(self.foot_actions(o, cx)),
+            true => foot.left_1p5().right_1p5().bottom_1p5(),
+            false => foot.left_2().right_1p5().bottom_1p5().h_8().child(self.foot_actions(o, cx)),
         };
         layers.push(foot.into_any_element());
         if !compact {
@@ -81,22 +77,24 @@ impl Waffle {
         let server = |glyph| ui::row().size_5().flex_none().justify_center().rounded_full().bg(palette::danger()).child(Icon::new(glyph).size(ui::ICON_XS).text_color(gpui_kit::white()));
         let own = |glyph| ui::row().flex_none().child(Icon::new(glyph).size(size).text_color(stage::muted_ink()));
         let mark = o.marks.iter().filter_map(|m| match m {
-            VoiceMark::ServerMuted => Some(server(Glyph::MicOff)),
-            VoiceMark::ServerDeafened => Some(server(Glyph::HeadphonesOff)),
-            VoiceMark::Muted => Some(own(Glyph::MicOff)),
-            VoiceMark::Deafened => Some(own(Glyph::HeadphonesOff)),
-            VoiceMark::Camera | VoiceMark::Live => None,
+            VoiceMark::ServerMuted => Some(m.with_tip(&o.user_id, server(Glyph::MicOff))),
+            VoiceMark::ServerDeafened => Some(m.with_tip(&o.user_id, server(Glyph::HeadphonesOff))),
+            VoiceMark::Muted => Some(m.with_tip(&o.user_id, own(Glyph::MicOff))),
+            VoiceMark::Deafened => Some(m.with_tip(&o.user_id, own(Glyph::HeadphonesOff))),
+            VoiceMark::MutedForMe | VoiceMark::Camera | VoiceMark::Live => None,
         }).collect::<Vec<_>>();
-        let local = o.local_muted.then(|| Icon::new(Glyph::VolumeOff).size(size).text_color(stage::muted_ink()));
+        let local = o.local_muted.then(|| {
+            ui::row().id(SharedString::from(format!("mark-local-{}", o.user_id))).flex_none().child(Icon::new(Glyph::VolumeOff).size(size).text_color(stage::muted_ink())).tooltip(|window, cx| ui::Tooltip::new("Muted for me").build(window, cx))
+        });
         let issue = (!o.issues.is_empty()).then(|| issue_mark(SharedString::from(format!("issues-{}-{}", o.user_id, o.is_stream)), o.issues.clone(), size));
         if mark.is_empty() && local.is_none() && issue.is_none() {
             return None;
         }
-        let marks = ui::row().flex_none().gap_1().children(mark).children(local).children(issue);
+        let marks = ui::media_chip(o.w <= COMPACT).flex_none().children(mark).children(local).children(issue);
         Some(marks)
     }
 
-    // LIVE, the name (with "(you)", or "Your stream"), the app they're sharing, Mod, and our stream's quality.
+    // LIVE, the name (with "(you)", or "Your stream"), the app they're sharing, Mod, and a stream's quality.
     fn name_line(&self, o: &Overlay) -> Div {
         let roomy = o.w >= LABELLED_FROM;
         let name = match (o.is_stream && o.me, o.connecting, &o.app) {
@@ -106,19 +104,24 @@ impl Waffle {
             _ => o.name.clone(),
         };
         let you = o.me && !o.is_stream && !o.connecting;
-        let quality = (o.is_stream && o.me && roomy).then(|| ui::Badge::new(quality_label(self.prefs.stream_resolution, self.prefs.stream_fps)).colors(gpui_kit::black().opacity(QUALITY_FILL), stage::text()));
+        let quality = roomy.then(|| self.stream_quality(o)).flatten().map(|quality| ui::Badge::new(quality).colors(gpui_kit::black().opacity(QUALITY_FILL), stage::text()));
         let moderator = o.moderator.then(|| ui::Badge::new("Mod").icon(Glyph::Shield).colors(palette::stage::accent().opacity(0.2), palette::stage::accent()));
-        ui::row()
-            .min_w_0()
-            .gap_1p5()
-            .text_size(if o.w <= COMPACT { ui::TEXT_XS } else { ui::TEXT_SM })
-            .text_color(gpui_kit::white())
+        ui::media_chip(o.w <= COMPACT)
             .when(o.is_stream, |d| d.child(ui::Badge::live()))
             .when(o.connecting, |d| d.child(ui::Spinner::new(SharedString::from(format!("connecting-{}", o.user_id)), gpui_kit::white(), CONNECTING_WAVE)))
             .child(ui::line(name))
             .when(you, |d| d.child(div().flex_none().text_color(stage::text()).child("(you)")))
             .children(moderator)
             .children(quality)
+    }
+
+    // Our stream's chosen quality, or what someone else's is coming in at.
+    fn stream_quality(&self, o: &Overlay) -> Option<String> {
+        match (o.is_stream, o.me) {
+            (false, _) => None,
+            (true, true) => Some(quality_label(self.prefs.stream_resolution, self.prefs.stream_fps)),
+            (true, false) => self.call.as_ref()?.watched(&o.user_id).and_then(super::header::arriving_quality),
+        }
     }
 
     // Bottom right on hover: the tile's one action (Mute on a stream we watch, Turn Off Camera on ours, Hide

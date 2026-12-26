@@ -14,6 +14,9 @@ pub struct Media {
     pub description: Option<String>,
     #[serde(default)]
     pub spoiler: bool,
+    // What Discord's scan flagged it for (`sensitive::FLAGS`), 0 for nothing.
+    #[serde(default)]
+    pub sensitive: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -82,7 +85,7 @@ pub struct PollResult {
     pub total_votes: u64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Folder {
     pub id: String,
     pub name: Option<String>,
@@ -132,7 +135,7 @@ pub struct CustomStatus {
 
 impl CustomStatus {
     // A setting with neither text nor emoji, or one already past its expiry, is no status.
-    pub(super) fn parse(v: &Value, now: chrono::DateTime<chrono::Utc>) -> Option<Self> {
+    pub fn parse(v: &Value, now: chrono::DateTime<chrono::Utc>) -> Option<Self> {
         let text = v["text"].as_str().unwrap_or_default().to_owned();
         let emoji = v["emoji_name"].as_str().filter(|n| !n.is_empty()).map(|name| Emoji { id: v["emoji_id"].as_str().map(str::to_owned), name: name.to_owned(), animated: false });
         let expires_at = v["expires_at"].as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&chrono::Utc));
@@ -195,7 +198,7 @@ impl Emoji {
 pub const DEFAULT_SOUNDS: &str = "0";
 
 // A soundboard sound: a server's, or one of Discord's own (`guild_id` "0").
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SoundboardSound {
     pub id: String,
     pub name: String,
@@ -294,6 +297,9 @@ pub struct Reaction {
     pub emoji: Emoji,
     pub count: u32,
     pub me: bool,
+    // Super reactions, which count again toward which one leads.
+    #[serde(default)]
+    pub burst_count: u32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -315,6 +321,8 @@ pub struct Message {
     pub content: String,
     pub timestamp: String,
     pub edited: bool,
+    #[serde(default)]
+    pub edited_at: Option<String>,
     // Attachments plus image, GIF and video embeds, in order: what the gallery pages through.
     pub media: Vec<Media>,
     // Rich link cards (articles, YouTube, bots).
@@ -343,8 +351,14 @@ pub struct Message {
     // A DM call's record (message type 3): drawn as one line, not a message.
     #[serde(default)]
     pub call: Option<CallRecord>,
+    // A voice hangout's record (message type 65): who was there and when it ended.
+    #[serde(default)]
+    pub hangout: Option<CallRecord>,
     #[serde(default)]
     pub stickers: Vec<Sticker>,
+    // The sounds its `<sound:…>` tokens name.
+    #[serde(default)]
+    pub sounds: Vec<SoundboardSound>,
     // A forwarded message's copy of the original: its id, channel_id and guild_id are the original's; its
     // author is unknown, since Discord's snapshot leaves it out.
     #[serde(default)]
@@ -357,6 +371,8 @@ pub struct Message {
     // An activity this message stands for (a launch's post, or an invite to one).
     #[serde(default)]
     pub activity: Option<MessageActivity>,
+    #[serde(default)]
+    pub game_invite: Option<GameInvite>,
     // An app's answer to a command, button or form: who triggered it.
     #[serde(default)]
     pub interaction: Option<crate::app_commands::InteractionMeta>,
@@ -365,6 +381,9 @@ pub struct Message {
     // The app that sent it (or whose interaction it answers); `None` from a person.
     #[serde(default)]
     pub application_id: Option<String>,
+    // That app's name, when the message carries the app (one added to a DM, a server's app subscription).
+    #[serde(default)]
+    pub application_name: Option<String>,
     // Why our command's stand-in failed: Discord's `interactionError`, shown in its first 3 seconds.
     #[serde(default)]
     pub interaction_error: Option<String>,
@@ -418,6 +437,19 @@ impl Message {
     // Its audio files play in the voice player, and it can't be edited.
     pub fn is_voice(&self) -> bool {
         self.flags & message_flag::IS_VOICE_MESSAGE != 0
+    }
+
+    // Sent from inside a game that carries Discord's chat.
+    pub fn sent_by_game(&self) -> bool {
+        const SENT_BY_SOCIAL_LAYER: u64 = 1 << 16;
+        self.flags & SENT_BY_SOCIAL_LAYER != 0
+    }
+
+    const REPLY: u8 = 19;
+
+    /// Whether this answers a message that isn't there to quote.
+    pub fn lost_reply(&self) -> bool {
+        self.reply_deleted || (self.kind == Self::REPLY && self.reply_to.is_some() && self.reply.is_none())
     }
 
     pub fn silent(&self) -> bool {
@@ -482,6 +514,23 @@ pub struct PollDraft {
     pub multiselect: bool,
 }
 
+impl PollDraft {
+    // `layout_type` 1 is Discord's only layout.
+    pub(super) fn body(&self) -> Value {
+        let answers: Vec<Value> = self
+            .answers
+            .iter()
+            .map(|(text, emoji)| match emoji {
+                // Only one field: the id for a server's emoji, the character for a Unicode one.
+                Some(Emoji { id: Some(id), .. }) => json!({ "poll_media": { "text": text, "emoji": { "id": id } } }),
+                Some(e) => json!({ "poll_media": { "text": text, "emoji": { "name": e.name } } }),
+                None => json!({ "poll_media": { "text": text } }),
+            })
+            .collect();
+        json!({ "question": { "text": self.question }, "answers": answers, "duration": self.hours, "allow_multiselect": self.multiselect, "layout_type": 1 })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum StickerFormat {
     #[default]
@@ -513,9 +562,9 @@ impl Sticker {
         Some(Sticker { id: v["id"].as_str()?.to_owned(), name: v["name"].as_str().unwrap_or_default().to_owned(), format, tags: v["tags"].as_str().unwrap_or_default().to_owned() })
     }
 
-    /// The picture at `size`, or None for Lottie: the CDN serves those only as JSON, which gpui can't draw.
+    /// The picture at `size`, or None for Lottie, which is served only as a file to draw (`lottie`).
     /// APNG comes as an animated WebP, which gpui plays (checked against the media proxy, 2026-11-19).
-    // Not verified: GIF stickers at `.gif` (no GIF sticker was at hand to fetch).
+    // Not verified: GIF stickers, asked for as Discord's client does (no GIF sticker was at hand to fetch).
     pub fn url(&self, size: u32) -> Option<String> {
         let id = &self.id;
         match self.format {
@@ -524,6 +573,11 @@ impl Sticker {
             StickerFormat::Apng => Some(format!("https://media.discordapp.net/stickers/{id}.webp?size={size}&animated=true")),
             StickerFormat::Png => Some(format!("https://media.discordapp.net/stickers/{id}.png?size={size}")),
         }
+    }
+
+    /// Where a Lottie sticker's JSON is: on discord.com itself, not the media proxy.
+    pub fn lottie(&self) -> Option<String> {
+        (self.format == StickerFormat::Lottie).then(|| format!("https://discord.com/stickers/{}.json", self.id))
     }
 
     pub fn animated(&self) -> bool {

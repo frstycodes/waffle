@@ -3,12 +3,17 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    AnimationElement, AnimationExt, AnyElement, App, Bounds, Div, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement, ScrollHandle, Stateful, StatefulInteractiveElement, Styled, Window,
-    base::{Spring, spring},
+    AnimationElement, AnimationExt, AnyElement, App, Bounds, Div, ElementId, FocusHandle, InteractiveElement, IntoElement, MouseButton, ParentElement, ScrollHandle, Stateful, StatefulInteractiveElement, Styled, Window,
+    base::{FocusTrapElement as _, Spring, spring},
     canvas, div, fill, linear_color_stop, linear_gradient, prelude::FluentBuilder, px, size,
 };
 
-use super::{DUR_PANEL, DUR_POP, RADIUS_XL, Squircle, control::part, shadow_pop};
+use super::{
+    DUR_PANEL, DUR_POP, RADIUS_XL, Squircle,
+    control::part,
+    focus_layer::{HeldContent, LayerKind, hold, mark},
+    shadow_pop,
+};
 use crate::{motion, palette};
 
 // Fast and critically damped: a resize never overshoots, and a change mid-flight retargets from the live height.
@@ -21,12 +26,19 @@ const MAX_HEIGHT: f32 = 0.92;
 /// layout and springs to it, clipping while it travels. Reduced motion lands on the new height at once.
 /// `body` is laid out at its natural height (capped to the window), so a scroller inside it must carry
 /// its own `max_h` or `flex_1().min_h_0()`.
-pub fn dialog(id: impl Into<ElementId>, width: f32, body: Div, window: &mut Window, cx: &mut App) -> AnimationElement<Stateful<Div>> {
+pub fn dialog(id: impl Into<ElementId>, width: f32, body: Div, window: &mut Window, cx: &mut App) -> AnyElement {
     let id = id.into();
+    let held = hold(&id, LayerKind::Dialog, window, cx);
+    dialog_card(id, width, body, Some(held), window, cx)
+}
+
+// `held`: the layer's container and rest, for a dialog that has the keyboard.
+fn dialog_card(id: ElementId, width: f32, body: Div, held: Option<(FocusHandle, FocusHandle)>, window: &mut Window, cx: &mut App) -> AnyElement {
     let measured = window.use_keyed_state(part(&id, "measured"), cx, |_, _| None::<f32>);
     let height = measured.read(cx).map(|target| spring(part(&id, "height"), target, RESIZE, window, cx));
     let cap = f32::from(window.viewport_size().height) * MAX_HEIGHT;
-    div()
+    let (container, rest) = held.unzip();
+    let card = div()
         .w(px(width))
         .when_some(height, |d, h| d.h(px(h)))
         .overflow_hidden()
@@ -38,7 +50,7 @@ pub fn dialog(id: impl Into<ElementId>, width: f32, body: Div, window: &mut Wind
         .text_size(px(14.))
         .text_color(palette::text(cx))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(body.flex_none().max_h(px(cap)))
+        .child(body.flex_none().max_h(px(cap)).children(rest.as_ref().map(mark)))
         .on_children_prepainted(move |bounds, _, cx| {
             let Some(body) = bounds.first() else { return };
             let next = Some(f32::from(body.size.height));
@@ -49,12 +61,19 @@ pub fn dialog(id: impl Into<ElementId>, width: f32, body: Div, window: &mut Wind
                 }
             })
         })
-        .id(id.clone())
-        // Pops from the centre: scale 0.95 with its fade (CSS `pop`).
-        .with_animation(part(&id, "pop"), gpui_kit::Animation::new(DUR_PANEL), |card, t| {
-            let t = motion::ease_out().sample(t);
-            card.opacity(t).scale(0.95 + 0.05 * t)
-        })
+        .id(id.clone());
+    match container {
+        Some(container) => pop(&id, card.focus_trap(part(&id, "trap"), &container)).into_any_element(),
+        None => pop(&id, card).into_any_element(),
+    }
+}
+
+// Pops from the centre: scale 0.95 with its fade (CSS `pop`).
+fn pop<E: IntoElement + Styled + 'static>(id: &ElementId, card: E) -> AnimationElement<E> {
+    card.with_animation(part(id, "pop"), gpui_kit::Animation::new(DUR_PANEL), |card, t| {
+        let t = motion::ease_out().sample(t);
+        card.opacity(t).scale(0.95 + 0.05 * t)
+    })
 }
 
 /// A dialog of a fixed size whose content may draw past its edge (a profile's frame over the full profile): the
@@ -62,7 +81,7 @@ pub fn dialog(id: impl Into<ElementId>, width: f32, body: Div, window: &mut Wind
 // Keywords: unclipped dialog, fixed size dialog, overflowing dialog, frame dialog, modal without clipping
 pub fn dialog_fixed(id: impl Into<ElementId>, width: f32, height: f32, body: impl IntoElement, cx: &App) -> AnimationElement<Stateful<Div>> {
     let id = id.into();
-    div()
+    let card = div()
         .w(px(width))
         .h(px(height))
         .flex()
@@ -73,12 +92,9 @@ pub fn dialog_fixed(id: impl Into<ElementId>, width: f32, height: f32, body: imp
         .text_size(px(14.))
         .text_color(palette::text(cx))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(body)
-        .id(id.clone())
-        .with_animation(part(&id, "pop"), gpui_kit::Animation::new(DUR_PANEL), |card, t| {
-            let t = motion::ease_out().sample(t);
-            card.opacity(t).scale(0.95 + 0.05 * t)
-        })
+        .child(HeldContent { id: part(&id, "held"), content: body.into_any_element(), fill: true })
+        .id(id.clone());
+    pop(&id, card)
 }
 
 // How far a scrolling dialog's edge fades into the card, and how far its fields reach past the body's
@@ -150,8 +166,13 @@ impl Dialog {
     /// layout and springs to it, clipping while it travels. Reduced motion lands on the new height at once.
     /// `body` is laid out at its natural height (capped to the window), so a scroller inside it must carry
     /// its own `max_h` or `flex_1().min_h_0()`.
-    pub fn new(id: impl Into<ElementId>, width: f32, body: Div, window: &mut Window, cx: &mut App) -> AnimationElement<Stateful<Div>> {
+    pub fn new(id: impl Into<ElementId>, width: f32, body: Div, window: &mut Window, cx: &mut App) -> AnyElement {
         super::dialog(id, width, body, window, cx)
+    }
+
+    /// The same card as a picture of a dialog inside a page: it leaves the keyboard where it is.
+    pub fn sample(id: impl Into<ElementId>, width: f32, body: Div, window: &mut Window, cx: &mut App) -> AnyElement {
+        dialog_card(id.into(), width, body, None, window, cx)
     }
 
     /// A dialog of a fixed size whose content may draw past its edge (a profile's frame over the full profile): the
@@ -159,6 +180,22 @@ impl Dialog {
     // Keywords: unclipped dialog, fixed size dialog, overflowing dialog, frame dialog, modal without clipping
     pub fn fixed(id: impl Into<ElementId>, width: f32, height: f32, body: impl IntoElement, cx: &App) -> AnimationElement<Stateful<Div>> {
         super::dialog_fixed(id, width, height, body, cx)
+    }
+
+    /// A card drawn by its caller (a file's preview) held as a dialog is: it takes the keyboard, keeps Tab inside and
+    /// gives the keyboard back.
+    pub fn bare(id: impl Into<ElementId>, card: impl IntoElement) -> impl IntoElement {
+        HeldContent { id: id.into(), content: card.into_any_element(), fill: false }
+    }
+
+    /// Whether a dialog has the keyboard, with no dropdown open in it: then Esc is the dialog's.
+    pub fn has_keyboard(window: &Window, cx: &App) -> bool {
+        super::focus_layer::dialog_has_keyboard(window, cx)
+    }
+
+    /// Whether the dialog itself has the keyboard, no field or button in it: then Enter confirms it.
+    pub fn at_rest(window: &Window, cx: &App) -> bool {
+        super::focus_layer::dialog_at_rest(window, cx)
     }
 
     /// Dims the window behind `dialog` and centres it. `backdrop` is the caller's full-window catcher,

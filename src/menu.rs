@@ -6,7 +6,7 @@
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Div, Entity, FocusHandle, Focusable, FontWeight, Hsla, KeyDownEvent, MouseButton, Pixels, Point, SharedString, Stateful, Window,
+    AnyElement, App, Bounds, Context, Div, Entity, FocusHandle, Focusable, FontWeight, Hsla, MouseButton, Pixels, Point, ScrollHandle, SharedString, Stateful, Window,
     component::{
         input::{Input, InputState},
     },
@@ -24,6 +24,8 @@ use crate::{
 
 pub type Act = Rc<dyn Fn(&mut Waffle, &mut Window, &mut Context<Waffle>)>;
 pub(crate) mod dialog;
+mod keys;
+mod width;
 pub use dialog::Dialog;
 
 type Build = Rc<dyn Fn(&Waffle, &App) -> Vec<Entry>>;
@@ -31,8 +33,6 @@ type OnConfirm = Rc<dyn Fn(&mut Waffle, String, &mut Window, &mut Context<Waffle
 type SetValue = Rc<dyn Fn(&mut Waffle, f32, &mut Context<Waffle>)>;
 
 pub(crate) const WIDTH: f32 = 248.;
-// Room for key caps beside the longest label ("Copy message ID" with ⇧⌘C).
-const WIDTH_WITH_KEYS: f32 = 280.;
 const SUB_WIDTH: f32 = 208.;
 // A submenu holding checkbox rows widens so their labels fit beside the box.
 const SUB_WIDE: f32 = 236.;
@@ -152,6 +152,12 @@ impl Item {
         self
     }
 
+    // What clicking a row that also opens a submenu does.
+    pub fn run(mut self, act: impl Fn(&mut Waffle, &mut Window, &mut Context<Waffle>) + 'static) -> Self {
+        self.act = Some(Rc::new(act));
+        self
+    }
+
     pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
         self.hint = Some(hint.into());
         self
@@ -250,10 +256,6 @@ impl Entry {
         }
     }
 
-    fn has_shortcut(&self) -> bool {
-        matches!(self, Entry::Item(Item { shortcut: Some(_), .. }))
-    }
-
     fn has_lead(&self) -> bool {
         matches!(self, Entry::Item(Item { lead: Some(_), .. }))
     }
@@ -286,7 +288,7 @@ fn level_at<'a>(top: &'a [Entry], path: &[usize]) -> &'a [Entry] {
 
 // The next row the keyboard can land on, wrapping; disabled rows and non-rows are skipped.
 fn step(entries: &[Entry], from: Option<usize>, down: bool) -> Option<usize> {
-    let rows: Vec<usize> = entries.iter().enumerate().filter(|(_, e)| matches!(e, Entry::Item(item) if !item.disabled)).map(|(i, _)| i).collect();
+    let rows: Vec<usize> = entries.iter().enumerate().filter(|(_, e)| matches!(e, Entry::Slider { .. }) || matches!(e, Entry::Item(item) if !item.disabled)).map(|(i, _)| i).collect();
     let at = from.and_then(|f| rows.iter().position(|&r| r == f));
     let n = rows.len();
     if n == 0 {
@@ -299,6 +301,26 @@ fn step(entries: &[Entry], from: Option<usize>, down: bool) -> Option<usize> {
         (Some(at), false) => (at + n - 1) % n,
     };
     Some(rows[next])
+}
+
+// The rows named in `labels` run only once `first` says they may: a settings window that has to close before them.
+pub fn gated(entries: Vec<Entry>, labels: &[&str], first: fn(&mut Waffle, &mut Context<Waffle>) -> bool) -> Vec<Entry> {
+    entries
+        .into_iter()
+        .map(|entry| match entry {
+            Entry::Item(mut row) if labels.contains(&row.label.as_ref()) => {
+                row.act = row.act.map(|act| -> Act {
+                    Rc::new(move |this, window, cx| {
+                        if first(this, cx) {
+                            act(this, window, cx);
+                        }
+                    })
+                });
+                Entry::Item(row)
+            }
+            entry => entry,
+        })
+        .collect()
 }
 
 // Drops separators that would sit at the top, bottom or next to another, so menus can be built
@@ -332,13 +354,21 @@ pub struct OpenMenu {
     restore: RefCell<Option<FocusHandle>>,
     // Each open card's bounds, top level first, as last drawn.
     cards: RefCell<Vec<Bounds<Pixels>>>,
+    // Each open card's scroll, by the path that opened it.
+    scrolls: RefCell<Vec<(Vec<usize>, ScrollHandle)>>,
     tunnel: ui::Tunnel,
     // A sibling's submenu path, held back while the pointer tunnels toward the open submenu's card
     // (an index into `cards`).
     pending: Option<(usize, Vec<usize>)>,
     // The top card's width when it isn't the standard one (a select's menu spans its field).
     width: Option<f32>,
+    // What the second press of a double click where it opened does instead.
+    twice: Option<Twice>,
 }
+
+type Twice = Rc<dyn Fn(&mut Waffle, &mut Window, &mut Context<Waffle>)>;
+// How far apart the two presses can be.
+const TWICE_SLACK: Pixels = ui::ICON_XS;
 
 impl Waffle {
     pub(crate) fn open_menu(&mut self, at: Point<Pixels>, entries: Vec<Entry>, cx: &mut Context<Self>) {
@@ -347,8 +377,31 @@ impl Waffle {
 
     // A menu built from state each time it's drawn, e.g. one whose checkboxes change.
     pub(crate) fn open_live_menu(&mut self, at: Point<Pixels>, build: impl Fn(&Waffle, &App) -> Vec<Entry> + 'static, cx: &mut Context<Self>) {
-        self.menu = Some(OpenMenu { at, build: Rc::new(move |this, cx| tidy(build(this, cx))), sub: Vec::new(), cursor: None, focus: cx.focus_handle(), restore: RefCell::new(None), cards: RefCell::default(), tunnel: ui::Tunnel::default(), pending: None, width: None });
+        self.menu = Some(OpenMenu { at, build: Rc::new(move |this, cx| tidy(build(this, cx))), sub: Vec::new(), cursor: None, focus: cx.focus_handle(), restore: RefCell::new(None), cards: RefCell::default(), scrolls: RefCell::default(), tunnel: ui::Tunnel::default(), pending: None, width: None, twice: None });
         cx.notify(); // lint-allow(global-notify): the menu and its dialogs are drawn by the root, over the columns
+    }
+
+    /// Where the open menu dropped from. A row and the list around it both hear a right-click; the row's menu, opened
+    /// there first, tells the list to leave it.
+    pub(crate) fn menu_at(&self) -> Option<Point<Pixels>> {
+        self.menu.as_ref().map(|m| m.at)
+    }
+
+    /// A double click on what opened the menu does `run`: the menu's backdrop is over it by the second press.
+    pub(crate) fn set_menu_twice(&mut self, run: impl Fn(&mut Waffle, &mut Window, &mut Context<Waffle>) + 'static) {
+        if let Some(menu) = &mut self.menu {
+            menu.twice = Some(Rc::new(run));
+        }
+    }
+
+    fn on_menu_twice(&mut self, e: &gpui_kit::MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = self.menu.as_ref().filter(|_| e.button == MouseButton::Left && e.click_count == 2) else { return };
+        let away = e.position - menu.at;
+        let near = away.x.abs() <= TWICE_SLACK && away.y.abs() <= TWICE_SLACK;
+        let Some(run) = menu.twice.clone().filter(|_| near) else { return };
+        cx.stop_propagation();
+        self.shut_menu(window, cx);
+        run(self, window, cx);
     }
 
     // The open menu's top card at `width` instead of the standard 248px.
@@ -431,10 +484,6 @@ impl Waffle {
         cx.notify(); // lint-allow(global-notify): the menu and its dialogs are drawn by the root, over the columns
     }
 
-    pub(crate) fn close_menu(&mut self) -> bool {
-        self.menu.take().is_some() | self.dialog.take().is_some()
-    }
-
     fn run_menu_item(&mut self, path: &[usize], window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = &self.menu else { return };
         let top = (menu.build)(self, cx);
@@ -456,49 +505,23 @@ impl Waffle {
         cx.notify(); // lint-allow(global-notify): a menu row can run any action, which changes what any column draws
     }
 
-    // Arrows move through the deepest open card, Right or Enter opens a submenu, Left closes it,
-    // Enter or Space runs a row, Escape closes the menu.
-    fn on_menu_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(menu) = &self.menu else { return };
-        let top = (menu.build)(self, cx);
-        let (mut sub, cursor) = (menu.sub.clone(), menu.cursor);
-        let level = level_at(&top, &sub);
-        let has_sub = |i: usize| matches!(level.get(i), Some(Entry::Item(item)) if !item.sub.is_empty() && !item.disabled);
-        // A space typed into the search field is text, not a pick.
-        let typing = top.iter().any(|e| e.search().is_some());
-        let next_cursor = match (event.keystroke.key.as_str(), cursor) {
-            ("space", _) if typing => return,
-            ("down", _) => step(level, cursor, true),
-            ("up", _) => step(level, cursor, false),
-            ("right" | "enter" | "space", Some(i)) if has_sub(i) => {
-                sub.push(i);
-                step(level_at(&top, &sub), None, true)
-            }
-            ("left", _) if !sub.is_empty() => sub.pop(),
-            ("enter" | "space", Some(i)) => {
-                sub.push(i);
-                cx.stop_propagation();
-                return self.run_menu_item(&sub, window, cx);
-            }
-            ("escape", _) => {
-                cx.stop_propagation();
-                return self.shut_menu(window, cx);
-            }
-            _ => return,
-        };
-        if let Some(menu) = &mut self.menu {
-            menu.sub = sub;
-            menu.cursor = next_cursor;
-        }
-        cx.stop_propagation();
-        cx.notify(); // lint-allow(global-notify): the menu and its dialogs are drawn by the root, over the columns
-    }
-
     pub(crate) fn render_menu(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
         let entries = (menu.build)(self, cx);
+        // What it acted on is gone, e.g. a call that ended while its menu was open.
+        if entries.is_empty() {
+            let waffle = cx.weak_entity();
+            window.defer(cx, move |window, cx| {
+                _ = waffle.update(cx, |this, cx| {
+                    if this.menu.as_ref().is_some_and(|m| (m.build)(this, cx).is_empty()) {
+                        this.shut_menu(window, cx);
+                    }
+                });
+            });
+            return None;
+        }
         // The menu takes the keyboard while it's open, into its search field when it has one.
-        let target = entries.iter().find_map(Entry::search).map_or_else(|| menu.focus.clone(), |input| input.read(cx).focus_handle(cx));
+        let target = level_at(&entries, &menu.sub).iter().find_map(Entry::search).or_else(|| entries.iter().find_map(Entry::search)).map_or_else(|| menu.focus.clone(), |input| input.read(cx).focus_handle(cx));
         if !target.is_focused(window) {
             if !menu.focus.contains_focused(window, cx) {
                 *menu.restore.borrow_mut() = window.focused(cx);
@@ -509,17 +532,18 @@ impl Waffle {
         let (vw, vh) = (f32::from(viewport.width), f32::from(viewport.height));
         // Opens toward the side with room, rising from the corner at the pointer (overlays.html's live menu).
         let (at_x, at_y, height) = (f32::from(menu.at.x), f32::from(menu.at.y), card_height(&entries));
-        let width = menu.width.unwrap_or(if entries.iter().any(Entry::has_shortcut) { WIDTH_WITH_KEYS } else { WIDTH });
+        let width = menu.width.unwrap_or_else(|| width::fitting(&entries, WIDTH, window, cx));
         let (flip_x, flip_y) = (at_x + width > vw - 8., at_y + height > vh - 8.);
         // Never over the window's title line, where the traffic lights and Windows' caption buttons sit.
         let floor = f32::from(ui::FLOAT_EDGES.top);
-        let x = if flip_x { (at_x - width).max(8.) } else { at_x };
+        let x = if flip_x { at_x - width } else { at_x }.max(8.);
         let y = if flip_y { (at_y - height).max(floor) } else { at_y.max(floor) };
         // Keyed by where it opened, so a fresh right-click replays the rise.
         let open_key = format!("{at_x:.0}-{at_y:.0}");
-        let mut bounds = vec![Bounds::new(point(px(x), px(y)), size(px(width), px(height.min(vh - floor - 8.))))];
-        // lint-allow(raw-scroll): the menu card scrolls itself only when it is taller than the window; ui::ScrollArea::fading would wrap the card whose own bounds place the flyouts
-        let top = self.menu_card(&entries, &[], menu.sub.first().copied(), menu.cursor.filter(|_| menu.sub.is_empty()), width, cx).left(px(x)).top(px(y)).max_h(px(vh - floor - 8.)).overflow_y_scroll();
+        // A card taller than the window stops at its edges and scrolls.
+        let room = vh - floor - 8.;
+        let mut bounds = vec![Bounds::new(point(px(x), px(y)), size(px(width), px(height.min(room))))];
+        let top = self.menu_card(&entries, &[], menu.sub.first().copied(), menu.cursor.filter(|_| menu.sub.is_empty()), width, cx).left(px(x)).top(px(y)).max_h(px(room));
         let mut cards = vec![ui::rise(top.transform_origin(ui::corner(flip_x, flip_y)), SharedString::from(format!("menu-rise-{open_key}")), Duration::ZERO).into_any_element()];
         // One flyout per open level beside its parent row, its first row level with that row; it
         // flips to the left at the window's edge.
@@ -529,15 +553,17 @@ impl Waffle {
             if item.sub.is_empty() {
                 break;
             }
-            let sub_w = if item.sub.iter().any(Entry::has_check) { SUB_WIDE } else { SUB_WIDTH };
+            let sub_w = width::fitting(&item.sub, if item.sub.iter().any(Entry::has_check) { SUB_WIDE } else { SUB_WIDTH }, window, cx);
             let flip = card_x + card_w + 4. + sub_w >= vw;
             card_x = if flip { card_x - sub_w - 4. } else { card_x + card_w + 4. };
-            card_y = (card_y + offset(level, i)).min(vh - card_height(&item.sub) - 8.).max(floor);
+            let sub_h = card_height(&item.sub).min(room);
+            let row_y = card_y + offset(level, i) + f32::from(menu.scroll(&menu.sub[..depth]).offset().y);
+            card_y = row_y.min(vh - sub_h - 8.).max(floor);
             card_w = sub_w;
-            bounds.push(Bounds::new(point(px(card_x), px(card_y)), size(px(sub_w), px(card_height(&item.sub)))));
+            bounds.push(Bounds::new(point(px(card_x), px(card_y)), size(px(sub_w), px(sub_h))));
             let path = &menu.sub[..=depth];
             let cursor = menu.cursor.filter(|_| depth + 1 == menu.sub.len());
-            let card = self.menu_card(&item.sub, path, menu.sub.get(depth + 1).copied(), cursor, sub_w, cx).left(px(card_x)).top(px(card_y));
+            let card = self.menu_card(&item.sub, path, menu.sub.get(depth + 1).copied(), cursor, sub_w, cx).left(px(card_x)).top(px(card_y)).max_h(px(room));
             cards.push(ui::rise(card.transform_origin(ui::corner(flip, false)), SharedString::from(format!("menu-rise-{open_key}-{path:?}")), SUB_DELAY).into_any_element());
             level = &item.sub;
         }
@@ -551,9 +577,9 @@ impl Waffle {
                 .track_focus(&menu.focus)
                 .on_key_down(cx.listener(Self::on_menu_key))
                 // Before a focused search field's own Escape, which may keep the key for itself.
-                .capture_action(cx.listener(|this, _: &gpui_kit::component::input::Escape, window, cx| this.shut_menu(window, cx)))
-
+                .capture_action(cx.listener(|this, _: &gpui_kit::component::input::Escape, window, cx| this.on_menu_escape(window, cx)))
                 .on_mouse_move(cx.listener(|this, e: &gpui_kit::MouseMoveEvent, _, cx| this.track_menu_pointer(e.position, cx)))
+                .capture_any_mouse_down(cx.listener(Self::on_menu_twice))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.shut_menu(window, cx)))
                 .on_mouse_down(MouseButton::Right, cx.listener(|this, _, window, cx| this.shut_menu(window, cx)))
                 .children(cards)
@@ -570,7 +596,10 @@ impl Waffle {
             .map(|(i, entry)| match entry {
                 Entry::Separator => separator().into_any_element(),
                 Entry::Header { lead, title, subtitle } => menu_header(lead, title.clone(), subtitle.clone(), cx).into_any_element(),
-                Entry::Slider { label, key, value, scale, on_set } => self.menu_range(label.clone(), key.clone(), *value, *scale, on_set.clone(), cx).into_any_element(),
+                Entry::Slider { label, key, value, scale, on_set } => {
+                    let ring = ui::shadow(palette::accent_ink(cx), 0., 0., 0., 2., true);
+                    self.menu_range(label.clone(), key.clone(), *value, *scale, on_set.clone(), cx).when(cursor == Some(i), |d| d.squircle(RADIUS_SM).shadow(vec![ring])).into_any_element()
+                }
                 Entry::Emojis { quick, more } => quick_reactions(quick, more.clone(), cx).into_any_element(),
                 Entry::Label(text) => menu_label(text.clone(), cx).into_any_element(),
                 Entry::Search(input) => div().h(px(SEARCH_ROW)).pb_1().child(ui::InputGroup::search(SharedString::from(format!("menu-search-{path:?}")), input, cx)).into_any_element(),
@@ -581,7 +610,9 @@ impl Waffle {
                 }
             })
             .collect();
-        ui::PopoverContent::new(cx).w(px(width)).id(SharedString::from(format!("menu-{path:?}"))).absolute().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).children(rows)
+        let scroll = self.menu.as_ref().map(|menu| menu.scroll(path)).unwrap_or_default();
+        // lint-allow(raw-scroll): the menu card scrolls itself only when it is taller than the window; ui::ScrollArea::fading would wrap the card whose own bounds place the flyouts
+        ui::PopoverContent::new(cx).w(px(width)).id(SharedString::from(format!("menu-{path:?}"))).absolute().overflow_y_scroll().track_scroll(&scroll).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).children(rows)
     }
 
     fn menu_range(&self, label: SharedString, key: SharedString, value: f32, scale: f32, on_set: SetValue, cx: &mut Context<Self>) -> Div {
@@ -665,7 +696,7 @@ pub(crate) fn menu_item_row(id: SharedString, item: &Item, sub_open: bool, lead_
         )
         .when_some(item.shortcut, |d, combo| d.child(crate::settings::key_caps(&crate::feed_keys::platform_combo(combo))))
         .when_some(item.mark, |d, mark| match mark {
-            Mark::Check(on) => d.child(ui::Checkbox::mark(if on { ui::Check::On } else { ui::Check::Off }).size(ui::ICON_LG)),
+            Mark::Check(on) => d.child(ui::Checkbox::mark(if on { ui::Check::On } else { ui::Check::Off })),
             Mark::Radio(_) => d,
             Mark::RadioButton(on) => d.child(ui::RadioGroupItem::mark(on).scoped(MENU_RADIO, palette::line_strong(cx))),
         })
@@ -761,7 +792,8 @@ fn quick_reactions(quick: &[(Emoji, Act)], more: Act, cx: &mut Context<Waffle>) 
 
 pub(crate) fn emoji_face(emoji: &Emoji, size: f32) -> AnyElement {
     match emoji.url() {
-        Some(url) => img(url).size(px(size)).into_any_element(),
+        // One that won't load leaves the smiley in its place, never a gap.
+        Some(url) => img(url).size(px(size)).with_fallback(move || Icon::new(Glyph::Emoji).size(px(size)).into_any_element()).into_any_element(),
         None => div().text_size(px(size)).line_height(px(size)).child(emoji.name.clone()).into_any_element(),
     }
 }

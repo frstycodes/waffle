@@ -3,13 +3,17 @@
 // picked day or time.
 use chrono::{Month, NaiveTime, Timelike};
 use gpui_kit::{
-    AnyElement, App, Bounds, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window,
+    AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window,
     base::{Calendar, CalendarItem, CalendarItemKind, CalendarItemState, CalendarState, TimeFieldState},
-    div, point, prelude::FluentBuilder, px, size,
+    div, prelude::FluentBuilder, px,
 };
 
 use super::Icon;
-use super::{RADIUS_SM, Squircle, control::part};
+use super::{
+    Align, RADIUS_SM, Squircle,
+    control::part,
+    drop_layer::{DropBody, DropLayer},
+};
 use crate::{icons::Glyph, palette};
 
 const CELL: f32 = 36.;
@@ -29,7 +33,7 @@ pub fn date_field(id: impl Into<ElementId>, calendar: &Entity<CalendarState>, er
         let close = open.clone();
         let grid = Calendar::new(part(&id, "grid"), calendar).label(calendar_label).item(move |item, state, _, cx| calendar_item(item, state, &close, cx));
         let card = super::surface(cx).id(part(&id, "calendar")).occlude().p(px(10.)).gap(px(4.)).child(grid);
-        drop_layer(&id, card, open, 0.)
+        drop_layer(&id, DropBody::Panel(card.into_any_element()), open, None)
     });
     div().relative().w_full().child(trigger).children(popover).into_any_element()
 }
@@ -39,39 +43,34 @@ pub fn date_field(id: impl Into<ElementId>, calendar: &Entity<CalendarState>, er
 pub fn time_field(id: impl Into<ElementId>, state: &Entity<TimeFieldState>, error: bool, window: &mut Window, cx: &mut App) -> AnyElement {
     let id = id.into();
     let open = window.use_keyed_state(part(&id, "open"), cx, |_, _| false);
-    let list = window.use_keyed_state(part(&id, "list"), cx, |_, _| ScrollHandle::new()).read(cx).clone();
     let is_open = *open.read(cx);
     let picked = to_minute(state.read(cx).time());
     let times = time_options(picked);
     let toggle = open.clone();
     let at = times.iter().position(|t| *t == picked).unwrap_or(0);
-    let scroll = list.clone();
-    let trigger = super::select(part(&id, "trigger"), Some(Glyph::Clock), clock(picked), is_open, cx).invalid(error, cx).on_click(move |_, _, cx| {
-        scroll.scroll_to_item(at);
-        set_open(&toggle, None, cx);
-    });
+    let trigger = super::select(part(&id, "trigger"), Some(Glyph::Clock), clock(picked), is_open, cx).invalid(error, cx).on_click(move |_, _, cx| set_open(&toggle, None, cx));
     let popover = is_open.then(|| {
         let (strong, accent_ink) = (palette::strong(cx), palette::accent_ink(cx));
         let rows = times.into_iter().enumerate().map(|(ix, time)| {
             let (state, close, selected) = (state.clone(), open.clone(), time == picked);
             super::menu_row(SharedString::from(format!("{id:?}-time-{ix}")), cx)
                 .when(selected, |d| d.text_color(strong))
-                .child(div().flex_1().font_features(crate::call::tabular()).child(clock(time)))
+                .child(div().flex_1().font_features(super::tabular()).child(clock(time)))
                 .child(div().text_color(accent_ink).when(!selected, |d| d.invisible()).child(Icon::new(Glyph::Checkmark).size(px(16.))))
                 .on_click(move |_, window, cx| {
                     state.update(cx, |s, cx| s.set_time(time, window, cx));
                     set_open(&close, Some(false), cx);
                     window.refresh();
                 })
+                .into_any_element()
         });
-        let card = super::surface(cx).id(part(&id, "times")).occlude().w_full().max_h(px(280.)).overflow_y_scroll().track_scroll(&list).children(rows);
-        drop_layer(&id, card, open, 160.)
+        drop_layer(&id, DropBody::Rows { rows: rows.collect(), start: at }, open, Some(160.))
     });
     div().relative().w_full().child(trigger).children(popover).into_any_element()
 }
 
 fn clock(time: NaiveTime) -> String {
-    time.format("%-I:%M %p").to_string()
+    time.format(crate::chat::time_format(false)).to_string()
 }
 
 // Every quarter hour of the day, plus `picked` in its place when it falls between steps.
@@ -95,27 +94,8 @@ fn set_open(open: &Entity<bool>, to: Option<bool>, cx: &mut App) {
     });
 }
 
-// A dropdown's card under its trigger, at least `min_width` wide, rising from the trigger. The trigger
-// sits outside the card's box, so a press on it reads as outside too and would close the card just
-// before the trigger's own toggle reopened it: the card's last bounds place the trigger.
-fn drop_layer(id: &ElementId, card: impl IntoElement, open: Entity<bool>, min_width: f32) -> AnyElement {
-    let bounds = std::rc::Rc::new(std::cell::Cell::new(None::<Bounds<Pixels>>));
-    let record = bounds.clone();
-    let layer = div()
-        .absolute()
-        .top(px(TRIGGER + 4.))
-        .left_0()
-        .when(min_width > 0., |d| d.right_0().min_w(px(min_width)))
-        .child(gpui_kit::canvas(move |b, _, _| record.set(Some(b)), |_, _, _, _| {}).absolute().size_full())
-        .child(card)
-        .on_mouse_down_out(move |event, _, cx| {
-            let trigger = bounds.get().map(|b| Bounds::new(point(b.left(), b.top() - px(TRIGGER + 4.)), size(b.size.width, px(TRIGGER))));
-            if !trigger.is_some_and(|t| t.contains(&event.position)) {
-                set_open(&open, Some(false), cx);
-            }
-        });
-    let id = SharedString::from(format!("{id:?}-in"));
-    gpui_kit::deferred(super::rise(layer.transform_origin(point(gpui_kit::relative(0.5), gpui_kit::relative(0.))), id, std::time::Duration::ZERO)).with_priority(2).into_any_element()
+fn drop_layer(id: &ElementId, body: DropBody, open: Entity<bool>, min_width: Option<f32>) -> AnyElement {
+    DropLayer { id: part(id, "drop"), body, trigger: TRIGGER, align: Align::Start, min_width, on_dismiss: std::rc::Rc::new(move |_, cx| set_open(&open, Some(false), cx)) }.into_any_element()
 }
 
 fn calendar_label(kind: CalendarItemKind, value: i32) -> SharedString {
@@ -135,7 +115,7 @@ fn calendar_label(kind: CalendarItemKind, value: i32) -> SharedString {
 fn calendar_item(item: CalendarItem, state: CalendarItemState, close: &Entity<bool>, cx: &App) -> AnyElement {
     let (strong, text, faint, hover) = (palette::strong(cx), palette::text(cx), palette::faint(cx), palette::hover(cx));
     let (accent_soft, accent_ink) = (palette::accent_soft(cx), palette::accent_ink(cx));
-    let cell = item.flex().items_center().justify_center().flex_none().squircle(RADIUS_SM).text_size(px(14.)).font_features(crate::call::tabular());
+    let cell = item.flex().items_center().justify_center().flex_none().squircle(RADIUS_SM).text_size(px(14.)).font_features(super::tabular());
     let live = !state.is_disabled();
     match state.kind() {
         CalendarItemKind::Previous | CalendarItemKind::Next => {
