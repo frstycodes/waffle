@@ -57,7 +57,15 @@ pub fn replace_token(user_id: &str, token: &str) -> bool {
         let _ = security_framework::passwords::delete_generic_password(KEYRING_SERVICE, &slot);
     }
     store_token(user_id, token);
-    stored_token(user_id).as_deref() == Some(token)
+    own_token(user_id).as_deref() == Some(token)
+}
+
+// The token, if the Keychain lets this build read it. Debug builds' files and other systems have nothing to hand over.
+pub fn own_token(user_id: &str) -> Option<String> {
+    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    return keyring::Entry::new(KEYRING_SERVICE, &slot(user_id)?).ok()?.get_password().ok();
+    #[cfg(not(all(target_os = "macos", not(debug_assertions))))]
+    return slot(user_id).and(None);
 }
 
 // Runs `work` with the Keychain refusing where it would have shown its password prompt.

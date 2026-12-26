@@ -23,11 +23,8 @@ pub(super) type SignIns = BTreeMap<String, String>;
 
 // The accounts this build can read without a prompt; one it can't is left for macOS to ask about.
 pub(super) fn sign_ins() -> SignIns {
-    if !cfg!(target_os = "macos") {
-        return SignIns::new();
-    }
     let accounts = crate::settings::Prefs::load().accounts;
-    auth::without_prompts(|| accounts.into_iter().filter_map(|a| Some((a.id.clone(), auth::stored_token(&a.id)?))).collect())
+    auth::without_prompts(|| accounts.into_iter().filter_map(|a| Some((a.id.clone(), auth::own_token(&a.id)?))).collect())
 }
 
 // Hands `sign_ins` to the build now at `exe`. An account it doesn't confirm is saved again by this one, in case the
