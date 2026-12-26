@@ -451,7 +451,7 @@ fn cancel_button(id: &'static str, cx: &mut Context<Waffle>) -> ui::Button {
 // Ten segments: those already in (you first) in grey, the picks in the accent, then "N of 10".
 fn member_meter(members: usize, picked: usize, cx: &Context<Waffle>) -> gpui_kit::Div {
     let total = members + picked;
-    let (held, pick, empty) = (palette::muted(cx), palette::accent(), palette::line_strong(cx));
+    let (held, pick, empty) = (palette::muted(cx), palette::accent_mark(), palette::line_strong(cx));
     let segments = (0..LIMIT).map(|i| {
         let fill = match i {
             _ if i < members => held,

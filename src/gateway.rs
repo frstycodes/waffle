@@ -16,7 +16,7 @@ mod threads;
 
 impl Waffle {
     pub(crate) fn connect(&mut self, token: String, cx: &mut Context<Self>) {
-        self.splash_stage(0, "Signing in…", cx);
+        self.splash_stage("Signing in…", cx);
         let (client, mut events) = discord::connect(token.clone());
         self.token = Some(token);
         self.client = Some(client);
@@ -53,6 +53,7 @@ impl Waffle {
         self.close_account_views();
     }
     pub(crate) fn sign_in(&mut self, cx: &mut Context<Self>) {
+        self.first_launch_came_back(cx);
         self.clear_session(cx);
         self.status = Status::SignedOut(Login::Preparing);
         let mut events = auth::sign_in();
@@ -67,14 +68,36 @@ impl Waffle {
         // lint-allow(global-notify): starting a sign-in swaps the whole window to the login screen
         cx.notify();
     }
+    fn signed_in(&mut self, token: String, cx: &mut Context<Self>) {
+        self.first_launch_signed_in(cx);
+        self.connect(token, cx)
+    }
+    // The other way in: Discord's code stops being fetched, and the form takes its place.
+    pub(crate) fn sign_in_with_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._session = None;
+        self.settle_first_launch();
+        let (captchas, words) = (self.captcha_opener(cx), self.sign_in_words());
+        let form = cx.new(|cx| login::Form::new(captchas, words, window, cx));
+        cx.subscribe(&form, |this, _, event: &login::FormEvent, cx| match event {
+            login::FormEvent::SignedIn(token) => this.signed_in(token.clone(), cx),
+            login::FormEvent::UsePhone => this.sign_in(cx),
+            // lint-allow(global-notify, waffle-notify): the dog beside the form is drawn by the sign-in screen, which is the whole window
+            login::FormEvent::LookAway => cx.notify(),
+        })
+        // lint-allow(detached-task): the subscription ends with the form, which leaves with the sign-in screen
+        .detach();
+        self.status = Status::SignedOut(Login::Password(form));
+        // lint-allow(global-notify): the form replaces the sign-in screen's phone half, which replaces every column
+        cx.notify();
+    }
     pub(crate) fn on_auth(&mut self, event: auth::AuthEvent, cx: &mut Context<Self>) {
         let login = match event {
-            auth::AuthEvent::SignedIn(token) => return self.connect(token, cx),
+            auth::AuthEvent::SignedIn(token) => return self.signed_in(token, cx),
             auth::AuthEvent::Qr(url) => Login::qr(&url),
             auth::AuthEvent::Scanned(user) => Login::Scanned(user),
-            auth::AuthEvent::Captcha(url) => {
-                cx.open_url(&url);
-                Login::Captcha(url.into())
+            auth::AuthEvent::Captcha(page) => {
+                _ = self.captcha_opener(cx).unbounded_send(page);
+                Login::Checking
             }
             auth::AuthEvent::Blocked(why) => return self.show_blocked(why, None, cx),
             auth::AuthEvent::Failed(error) => {
@@ -214,6 +237,7 @@ impl Waffle {
                 self.presences.update(cx, |p, cx| p.reset(ready.presences, cx));
                 self.status = Status::Online;
                 self.splash_ready(cx);
+                self.first_launch_ready(cx);
                 self.rejoin_after_restart(cx);
                 self.load_channel_favorites(cx);
                 self.reconcile_ready(cx);
@@ -542,7 +566,7 @@ impl Waffle {
                 self.stream_paused.remove(&key);
             }
             Event::Disconnected(_) => {
-                self.splash_stage(0, "Reconnecting…", cx);
+                self.splash_stage("Reconnecting…", cx);
                 self.status = Status::Reconnecting;
                 self.connection_lost(cx);
             }

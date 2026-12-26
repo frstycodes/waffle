@@ -26,7 +26,7 @@ impl Waffle {
                     .child(div().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child(title))
                     .children(subtitle.map(|s| div().text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child(s))),
             )
-            .child(ui::Button::new("event-wizard-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_event_layer(cx))));
+            .child(ui::Button::new("event-wizard-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| this.close_event_layer(cx))));
         let problems = self.wizard_problems(cx);
         let step = match (w.step, w.occurrence.is_some()) {
             (_, true) => self.wizard_times_fields(w, &problems, window, cx),

@@ -31,7 +31,6 @@ mod activities;
 mod activity_feed;
 mod activity_launcher;
 mod toast;
-mod activity_frame;
 mod attachments;
 mod send_later;
 mod send_options;
@@ -200,7 +199,6 @@ mod tray;
 mod text_file;
 mod ui;
 mod setup;
-mod splash;
 mod stage;
 mod stage_audience;
 mod stage_dialogs;
@@ -210,6 +208,8 @@ mod updater;
 #[cfg(debug_assertions)]
 mod design_system;
 mod app_icon;
+mod coat;
+mod first_launch;
 mod fonts;
 mod voice;
 mod voice_gate;
@@ -295,13 +295,13 @@ fn main() {
         }
 
         #[cfg(debug_assertions)]
-        if std::env::var("WAFFLE_DEMO").as_deref() == Ok("updating") {
-            demo::updating_splash(cx);
+        if let Ok(scene @ ("updating" | "launching")) = std::env::var("WAFFLE_DEMO").as_deref() {
+            demo::splash(scene == "launching", cx);
             return;
         }
         updater::clean_up();
         cx.background_spawn(async { attachments::sweep() }).detach(); // lint-allow(detached-task): one pass over the temp folder, then it ends
-        let signed_in = accounts::startup_token(&settings::Prefs::load()).is_some();
+        let signed_in = first_launch::opens_signed_in();
         if let Some(staged) = updater::enabled().then(updater::pending).flatten() {
             startup::install_then_open(staged, signed_in, cx);
             return;
@@ -309,7 +309,7 @@ fn main() {
         // Signed in: a small splash window shows while the main window loads hidden behind it.
         let demo = cfg!(debug_assertions) && std::env::var_os("WAFFLE_DEMO").is_some();
         // A minimized start has no window to cover, so no splash either.
-        let splash = if signed_in && !demo && !autostart::start_minimized() { splash::open("Signing in…", cx) } else { None };
+        let splash = if signed_in && !demo && !autostart::start_minimized() { boot::splash::open("Signing in…", cx) } else { None };
         startup::open_main(splash, cx);
     });
 }
@@ -337,10 +337,6 @@ pub(crate) use live_call::{Call, LIVE_LAPSE, NoticeWhy, REJOIN_AFTER, STAGE_CHAN
 use store::data_dir;
 
 // The quietest mic level the meters show, in dBFS.
-const SELF_VIEW_INTERVAL: Duration = Duration::from_millis(66);
-const SPLASH_BEAT: Duration = Duration::from_millis(320);
-// The splash never outstays this: the main window opens even if Discord is slow to answer.
-const SPLASH_LIMIT: Duration = Duration::from_secs(25);
 const SILENCE_DB: f32 = -100.;
 
 // Where a picked emoji goes.
@@ -511,6 +507,9 @@ pub struct Waffle {
     talk_key_down: bool,
     prefs: settings::Prefs,
     settings: Option<settings::SettingsView>,
+    first_run: Option<settings::first_run::FirstRun>,
+    first_launch: Option<first_launch::FirstLaunch>,
+    captcha: Option<Entity<captcha::dialog::CaptchaDialog>>,
     channel_settings: Option<channel_settings::ChannelSettings>,
     server_settings: Option<server_settings::view::ServerSettings>,
     settings_search: Entity<SearchState>,
@@ -638,7 +637,7 @@ pub struct Waffle {
     // Our stream's self-view: shown, and which corner of the stage it sits in.
     // Where a released self-view glides from, and when it let go.
     // The launch window while the hidden main window signs in and loads; None once it's gone.
-    splash: Option<gpui_kit::WindowHandle<splash::Splash>>,
+    splash: Option<gpui_kit::WindowHandle<boot::splash::Splash>>,
     main_window: gpui_kit::AnyWindowHandle,
     // A server joined from an invite, opened when its GUILD_CREATE arrives.
     joining: Option<String>,

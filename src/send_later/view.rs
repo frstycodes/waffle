@@ -147,7 +147,7 @@ impl Waffle {
         let content = self.editable(&message.content, cx);
         let files = (!message.files.is_empty()).then(|| ui::line(message.files.join(", ")).text_size(ui::TEXT_SM).text_color(palette::muted(cx)));
         let picked = message.clone();
-        let more = ui::Button::new(SharedString::from(format!("later-more-{}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::More).tooltip_text("More").on_click(cx.listener(move |this, e: &gpui_kit::ClickEvent, _, cx| {
+        let more = ui::Button::new(SharedString::from(format!("later-more-{}", message.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::More).tooltip_text("More").on_click(cx.listener(move |this, e: &gpui_kit::ClickEvent, _, cx| {
             cx.stop_propagation();
             this.open_menu(e.position(), Self::later_entries(&picked), cx);
         }));

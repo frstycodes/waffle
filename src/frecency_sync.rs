@@ -114,7 +114,11 @@ impl Waffle {
         let (Some(client), Some(account)) = (self.client.clone(), self.me.as_ref().map(|me| me.id.clone())) else { return };
         cx.spawn(async move |this, cx| {
             let Ok(settings) = client.settings_proto(SETTINGS_TYPE).await else { return };
-            this.update(cx, |this, cx| this.favorites_changed(&settings, false, cx)).ok();
+            this.update(cx, |this, cx| {
+                this.favorites_changed(&settings, false, cx);
+                this.note_frequent_places(&settings, cx);
+            })
+            .ok();
             let (Some(sent), Some(reacted)) = (decode(&settings, List::Messages), decode(&settings, List::Reactions)) else { return };
             this.update(cx, |this, cx| {
                 if this.me.as_ref().is_none_or(|me| me.id != account) {

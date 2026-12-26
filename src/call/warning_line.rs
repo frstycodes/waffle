@@ -9,7 +9,7 @@ impl Waffle {
             cx.stop_propagation();
             this.press_voice_warning(warning, window, cx);
         }));
-        let close = ui::Button::new("voice-warning-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Dismiss").on_click(cx.listener(move |this, _, _, cx| {
+        let close = ui::Button::new("voice-warning-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Dismiss").on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             this.close_voice_warning(warning);
             this.redraw(crate::part::Column::Nav, cx);

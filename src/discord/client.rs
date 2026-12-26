@@ -625,20 +625,20 @@ impl Client {
 
     /// Accepts an invite (`POST /invites/{code}`): a server's, a group DM's or a friend's; already in succeeds too.
     /// Discord usually wants a captcha first (see `call_with_captcha`).
-    pub async fn join_invite(&self, code: &str, captcha_url: mpsc::UnboundedSender<String>) -> Result<Accepted, ApiError> {
-        let body = self.call_with_captcha(crate::discord::Method::POST, format!("/invites/{code}"), Some(json!({})), captcha_url).await?;
+    pub async fn join_invite(&self, code: &str, captchas: mpsc::UnboundedSender<crate::captcha::Page>) -> Result<Accepted, ApiError> {
+        let body = self.call_with_captcha(crate::discord::Method::POST, format!("/invites/{code}"), Some(json!({})), captchas).await?;
         Accepted::parse(&body).ok_or_else(|| ApiError::from("Unexpected response".to_owned()))
     }
 
     /// A call Discord may answer with a captcha (joining a server, sending a friend request): its page goes
-    /// out on `captcha_url` for the browser, and the call is retried with the solved key, as the sign-in
+    /// out on `captchas` to be shown, and the call is retried with the solved key, as the sign-in
     /// does (`auth::exchange_ticket`). Other failures read as `send` words them.
-    pub async fn call_with_captcha(&self, method: crate::discord::Method, path: String, body: Option<Value>, captcha_url: mpsc::UnboundedSender<String>) -> Result<Value, ApiError> {
+    pub async fn call_with_captcha(&self, method: crate::discord::Method, path: String, body: Option<Value>, captchas: mpsc::UnboundedSender<crate::captcha::Page>) -> Result<Value, ApiError> {
         let client = self.clone();
-        runtime().spawn(async move { client.captcha_loop(method, &path, body, captcha_url).await }).await.map_err(|e| ApiError::from(e.to_string()))?
+        runtime().spawn(async move { client.captcha_loop(method, &path, body, captchas).await }).await.map_err(|e| ApiError::from(e.to_string()))?
     }
 
-    pub(super) async fn captcha_loop(&self, method: crate::discord::Method, path: &str, body: Option<Value>, captcha_url: mpsc::UnboundedSender<String>) -> Result<Value, ApiError> {
+    pub(super) async fn captcha_loop(&self, method: crate::discord::Method, path: &str, body: Option<Value>, captchas: mpsc::UnboundedSender<crate::captcha::Page>) -> Result<Value, ApiError> {
         let mut solved: Option<(crate::captcha::Challenge, String)> = None;
         for _ in 0..3 {
             let mut req = self.request(method.clone(), path);
@@ -660,8 +660,8 @@ impl Client {
                 eprintln!("http: {status} {path} (code {}): {body}", body["code"]);
                 return Err(ApiError { status: status.as_u16(), code: body["code"].as_u64(), text: error_text(status.as_u16(), &body) });
             };
-            let pending = crate::captcha::serve(&challenge).await?;
-            let _ = captcha_url.unbounded_send(pending.url.clone());
+            let (page, pending) = crate::captcha::serve(&challenge).await?;
+            let _ = captchas.unbounded_send(page);
             solved = Some((challenge, pending.solved().await?));
         }
         Err(ApiError::from("Discord kept asking for a captcha".to_owned()))

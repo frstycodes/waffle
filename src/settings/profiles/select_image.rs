@@ -178,7 +178,7 @@ impl Render for SelectImage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::perf::probe("SelectImage");
         if let Some(gifs) = &self.gifs {
-            let back = ui::Button::new("select-gif-back").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::ArrowLeft).tooltip_text("Back").on_click(cx.listener(|view, _, _, cx| {
+            let back = ui::Button::new("select-gif-back").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::ArrowLeft).tooltip_text("Back").on_click(cx.listener(|view, _, _, cx| {
                 view.gifs = None;
                 cx.notify();
             }));

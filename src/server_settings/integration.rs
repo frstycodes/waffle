@@ -295,7 +295,7 @@ impl ManageApp {
         let switch = if locked { switch.opacity(admin_dialog::RESTING) } else { switch.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.change(flip.clone(), kind, Some(!on), cx))) };
         let remove = (explicit.is_some() && !locked).then(|| {
             let tip = if base.is_some() { "Reset" } else { "Remove" };
-            ui::Button::new(SharedString::from(format!("app-clear-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text(tip).on_click(cx.listener(move |this, _, _, cx| this.change(clear.clone(), kind, None, cx)))
+            ui::Button::new(SharedString::from(format!("app-clear-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text(tip).on_click(cx.listener(move |this, _, _, cx| this.change(clear.clone(), kind, None, cx)))
         });
         ui::row().gap_3().py_1p5().child(ui::line(self.name_of(&id)).flex_1().text_color(palette::text(cx))).children(remove).child(switch).into_any_element()
     }

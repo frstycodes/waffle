@@ -81,7 +81,7 @@ pub(super) fn upload_cards(message: &Message, ctx: &Rc<RowContext>, cx: &App) ->
                 )
                 .when(job.error.is_none(), |d| {
                     let (this, cancel) = (ctx.this.clone(), message.clone());
-                    d.child(ui::Button::new(SharedString::from(format!("cancel-upload-{}-{ix}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Cancel upload").on_click(move |_, _, cx| {
+                    d.child(ui::Button::new(SharedString::from(format!("cancel-upload-{}-{ix}", message.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Cancel upload").on_click(move |_, _, cx| {
                         cx.stop_propagation();
                         this.update(cx, |this, cx| this.delete(cancel.clone(), cx)).ok();
                     }))
@@ -138,7 +138,7 @@ pub(crate) fn file_card(message: &Message, file: &crate::discord::File, ctx: Opt
                 .child(ui::row().gap_1p5().text_size(ui::TEXT_XS).text_color(faint).when(file.size > 0, |d| d.child(format_size(file.size))).when(file.spoiler, |d| d.child(ui::Badge::new("Spoiler").variant(ui::BadgeVariant::Accent)))),
         )
         .children(ctx.and_then(|ctx| super::media::remove_button(message, &file.id, ctx, cx)))
-        .child(ui::Button::new(SharedString::from(format!("download-{}-{}", message.id, file.url))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Download).tooltip_text("Download").on_click(move |_, _, cx| { cx.stop_propagation(); cx.open_url(&download) }));
+        .child(ui::Button::new(SharedString::from(format!("download-{}-{}", message.id, file.url))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Download).tooltip_text("Download").on_click(move |_, _, cx| { cx.stop_propagation(); cx.open_url(&download) }));
     div().pt(px(ACCESSORY_GAP)).child(card).into_any_element()
 }
 
@@ -209,7 +209,7 @@ pub(super) fn reaction_pill(id: SharedString, mine: bool, cx: &App) -> ui::Press
         .cursor_pointer()
         .text_size(ui::TEXT_SM)
         .font_weight(FontWeight::SEMIBOLD)
-        .when(mine, |p| p.bg(palette::accent_soft(cx)).border_color(palette::accent().opacity(0.55)).text_color(palette::accent_ink(cx)))
+        .when(mine, |p| p.bg(palette::accent_soft(cx)).border_color(palette::accent_mark().opacity(0.55)).text_color(palette::accent_ink(cx)))
         .when(!mine, |p| p.bg(palette::selected(cx)).border_color(gpui_kit::transparent_black()).text_color(palette::muted(cx)).hover(move |s| s.border_color(edge)))
 }
 

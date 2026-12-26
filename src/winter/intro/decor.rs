@@ -6,7 +6,7 @@ use super::{BULBS, LIGHTS, Scene, dot, noise};
 use crate::{motion, palette};
 
 const STOCKINGS: &str = "illustrations/winter/stockings.png";
-// Three stockings (red, green, honey) then three presents, each stood on its cell's PRESENT_FOOT.
+// Three stockings (red, green, gold) then three presents, each stood on its cell's PRESENT_FOOT.
 const STOCKING_CELLS: usize = 6;
 const PRESENT_FOOT: f32 = 0.8;
 // A stocking's loop, at the top left of its cell.

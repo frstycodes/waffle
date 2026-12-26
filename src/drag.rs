@@ -231,6 +231,8 @@ pub struct DragMotion {
     hand: Option<Hand>,
     landing: Option<Landing>,
     spots: Rc<RefCell<HashMap<SharedString, Bounds<Pixels>>>>,
+    // A row or tile something flies to (the setup's last tile), measured as a carried one is.
+    pub awaited: Option<SharedString>,
     // The voice channel a person is held over, and which of its rows the pointer is on.
     pub voice_target: Option<(String, SharedString)>,
     // The voice channel the drag last ticked for: the gaps between a channel's rows drop the target, and coming
@@ -287,11 +289,23 @@ impl DragMotion {
 
     // Measures the carried row's place as it paints, so the landing knows where to go.
     pub fn spot(&self, key: &str) -> Option<AnyElement> {
-        if self.row(key) == RowDrag::Rest {
+        if self.row(key) == RowDrag::Rest && self.awaited.as_deref() != Some(key) {
             return None;
         }
         let (spots, key) = (self.spots.clone(), SharedString::from(key.to_owned()));
         Some(canvas(move |bounds, _, _| spots.borrow_mut().insert(key, bounds), |_, _, _, _| {}).absolute().inset_0().into_any_element())
+    }
+}
+
+impl DragMotion {
+    pub fn awaited_spot(&self) -> Option<Bounds<Pixels>> {
+        self.spots.borrow().get(self.awaited.as_ref()?).copied()
+    }
+
+    pub fn stop_awaiting(&mut self) {
+        if let Some(key) = self.awaited.take() {
+            self.spots.borrow_mut().remove(&key);
+        }
     }
 }
 

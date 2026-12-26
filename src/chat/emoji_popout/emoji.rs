@@ -135,7 +135,7 @@ impl Waffle {
         let favorite = Favorite::Emoji(card.emoji.id.clone().unwrap_or_else(|| card.emoji.name.clone()));
         let kept = self.is_favorite(&favorite);
         let star = ui::Button::new("emoji-popout-star")
-            .variant(ui::ButtonVariant::Ghost)
+            .variant(ui::ButtonVariant::Secondary)
             .size(ui::ButtonSize::IconSm)
             .icon(Glyph::Star)
             .when(kept, |b| b.text_color(palette::accent_ink(cx)))
@@ -161,7 +161,7 @@ impl Waffle {
                 let kind = if guild.has_feature(DISCOVERABLE) { "Discoverable Server" } else { "Invite-only server" };
                 let (lead, server) = row("This emoji is from", &guild.name, guild.icon.as_deref(), kind.into(), cx);
                 let id = id.clone();
-                let go = ui::Button::new("emoji-popout-go").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::ChevronRight).tooltip_text("Go to Server").on_click(cx.listener(move |this, _, window, cx| {
+                let go = ui::Button::new("emoji-popout-go").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::ChevronRight).tooltip_text("Go to Server").on_click(cx.listener(move |this, _, window, cx| {
                     this.emoji_popout = None;
                     this.open_guild(Some(id.clone()), window, cx);
                     this.redraw_overlays(cx);

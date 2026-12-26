@@ -5,7 +5,7 @@ use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Context, Div, FontWeight, Hsla, Radians, SharedString, Stateful, TooltipPlacement, Window,
     base::{Transition as Tween, transition},
     component::ActiveTheme,
-    div, img, point, prelude::*, px, relative, svg,
+    div, img, point, prelude::*, px, relative,
 };
 use gpui_motion_kit::core::{Bezier, Easing, Motion, Target, Transition};
 

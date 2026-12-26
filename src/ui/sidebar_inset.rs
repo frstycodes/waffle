@@ -2,7 +2,7 @@
 use super::*;
 use crate::palette;
 
-// The main view as a card on the app's chrome (the sidebar's fill, or the window's glass): squircled on top, running to the window's foot, set off by a faint hairline.
+// The main view as a card on the app's chrome (the sidebar's fill, or the window's backdrop): squircled on top, running to the window's foot, set off by a faint hairline.
 // Keywords: main frame, inset, page card, content frame, main view, rounded page, chrome, spotify, shadcn
 pub struct SidebarInset;
 

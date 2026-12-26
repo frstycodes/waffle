@@ -638,8 +638,8 @@ impl Waffle {
             };
             ui::Select::options("ss-member-page-size-menu", &options, &size.to_string(), 30., pick, self.member_dismiss(cx), cx)
         });
-        let prev = ui::Button::new("ss-member-prev").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::ChevronLeft).tooltip_text("Previous page").disabled(page == 0).on_click(cx.listener(move |this, _, _, cx| this.show_members_page(page.saturating_sub(1), cx)));
-        let next = ui::Button::new("ss-member-next").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::ChevronRight).tooltip_text("Next page").disabled(((page + 1) * size) as u64 >= total).on_click(cx.listener(move |this, _, _, cx| this.show_members_page(page + 1, cx)));
+        let prev = ui::Button::new("ss-member-prev").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::ChevronLeft).tooltip_text("Previous page").disabled(page == 0).on_click(cx.listener(move |this, _, _, cx| this.show_members_page(page.saturating_sub(1), cx)));
+        let next = ui::Button::new("ss-member-next").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::ChevronRight).tooltip_text("Next page").disabled(((page + 1) * size) as u64 >= total).on_click(cx.listener(move |this, _, _, cx| this.show_members_page(page + 1, cx)));
         ui::row()
             .gap_2()
             .px_1()

@@ -206,7 +206,7 @@ impl Waffle {
             .gap_1()
             .child(ui::badged(ui::Avatar::new(avatar, FACE), FACE, ui::Shape::Round, stage::bg()).when_some(place, |face, place| face.mark(ui::Spot::TopRight, ui::avatar_badge(hand_badge(place)))))
             .child(ui::line(name).max_w(relative(1.)).text_size(ui::TEXT_XS).text_color(stage::text()))
-            .children(why.map(|why| div().text_size(ui::TEXT_XXS).font_weight(FontWeight::SEMIBOLD).text_color(palette::accent()).font_features(tabular()).child(why)))
+            .children(why.map(|why| div().text_size(ui::TEXT_XXS).font_weight(FontWeight::SEMIBOLD).text_color(palette::stage::accent()).font_features(tabular()).child(why)))
             .on_click(cx.listener(move |this, e: &gpui_kit::ClickEvent, _, cx| this.open_voice_profile(&open, e.position(), cx)))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.voice_user_menu(&id, None, e.position, cx)))
     }
@@ -382,7 +382,7 @@ fn audience_tip(open: bool, hands: usize) -> String {
 // lint-allow(custom-component): built on ui::PopoverContent, placed over the stage's foot as the invite card is
 fn welcome_card(stage_width: f32, cx: &mut Context<Waffle>) -> AnyElement {
     let width = (stage_width - 24.).min(INVITE_WIDTH);
-    let line = |glyph: Glyph, text: &'static str| ui::row().items_start().gap_2().child(Icon::new(glyph).size(ui::ICON_MD).flex_none().text_color(palette::accent())).child(div().flex_1().min_w_0().child(text));
+    let line = |glyph: Glyph, text: &'static str| ui::row().items_start().gap_2().child(Icon::new(glyph).size(ui::ICON_MD).flex_none().text_color(palette::accent_mark())).child(div().flex_1().min_w_0().child(text));
     let card = ui::PopoverContent::scoped(stage::overlay(), stage::wash(0.14), cx)
         .id("stage-welcome")
         .occlude()
@@ -432,7 +432,7 @@ fn say(room: &Room, place: Option<usize>, muted: bool) -> Div {
         .text_size(ui::TEXT_XS)
         .text_color(stage::muted())
         .font_features(tabular())
-        .child(ui::line(title).text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(if asks { palette::accent() } else { stage::strong() }))
+        .child(ui::line(title).text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(if asks { palette::stage::accent() } else { stage::strong() }))
         .child(ui::line(detail))
 }
 

@@ -96,7 +96,7 @@ impl Waffle {
         };
         // Speaking rings your face as it rings your row in the voice channel; your soundboard sound takes the accent.
         let ring_color = match (self.call.is_some(), self.soundboard_playing(&me.id), !muted && self.speaking(&me.id)) {
-            (true, true, _) => Some(palette::accent()),
+            (true, true, _) => Some(palette::accent_mark()),
             (true, false, true) => Some(palette::status_in(discord::Status::Online, cx)),
             _ => None,
         };

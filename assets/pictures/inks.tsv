@@ -1,0 +1,17 @@
+coat	mode	a	b	d	l	k	m	p	v	gr	cork
+ball	light	#15321f	#ddeb3c	#b1c33b	#eff7b7	#5b7331	#5b7331	#fdfef7	#f2f7dd	#ebf4b3	#eaf5a1
+ball	dark	#d8e555	#337e40	#2e6137	#6ea049	#243a29	#a0c299	#f8fbe7	#1e2b22	#253e2a	#8db589
+puddle	light	#0a2a4a	#7cc4ff	#63a2d8	#c6e5ff	#32608a	#32608a	#f9fcff	#e3f2ff	#c3e3ff	#b6deff
+puddle	dark	#7cc2fd	#2a6bae	#275585	#4688c8	#21364d	#94b7dc	#ebf6ff	#1d2937	#213953	#82a9d4
+tongue	light	#15382a	#ff9dc0	#ce899f	#ffd3e2	#6d5f5f	#6d5f5f	#fffafc	#ffeaf0	#ffd1e0	#ffc7db
+tongue	dark	#fc9cbf	#2b7d5c	#296249	#7f8b7d	#223c30	#a3bbad	#ffeff5	#1d2d25	#234032	#8fb09e
+potato	light	#1e1f51	#ff872f	#cd7448	#ffcbaa	#6c4a56	#6c4a56	#fff9f6	#ffe7d9	#ffc9a8	#ffbd93
+potato	dark	#fb984a	#565fb2	#454c88	#8d789b	#2d314e	#aeaed1	#ffefe4	#242638	#303454	#9da0cc
+bath	light	#451f0d	#97e9c5	#8bbd9d	#d2f6e5	#6b674e	#6b674e	#fafefc	#e9f9f1	#d0f4e3	#c6f3de
+bath	dark	#8ee5bf	#a3623b	#7c4f33	#a68f68	#463426	#cfb5a0	#eefbf5	#312921	#4b3728	#c7a68d
+coat	light	#4d0e32	#fedb1d	#d9b038	#fef0b2	#8e5a41	#8e5a41	#fffdf7	#fef6dc	#feeeaf	#feec9b
+coat	dark	#f8da51	#aa437e	#823962	#c6797a	#4c293c	#dca8b7	#fefae7	#36212d	#512a40	#d496ac
+belly	light	#610722	#fec2a3	#de9c87	#ffe4d6	#9c514f	#9c514f	#fffcfa	#fff1ea	#ffe2d3	#ffdcca
+belly	dark	#fcbe9c	#b03d5b	#873549	#cb6a71	#4f272f	#e0a3a9	#fff5ef	#382125	#542932	#d9919b
+grass	light	#241a54	#7ade52	#66b55f	#c6f2b7	#406463	#406463	#f9fef7	#e3f8df	#c3f0b5	#b6eea3
+grass	dark	#88de68	#625db9	#4d4b8d	#6c8da8	#313150	#aab3d6	#edfae8	#262639	#343457	#9ca4d2

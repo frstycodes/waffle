@@ -145,7 +145,7 @@ impl Waffle {
         let key = format!("linked-{}-{}", linked.kind, linked.id);
         let unlink = {
             let linked = linked.clone();
-            ui::Button::new(SharedString::from(format!("{key}-unlink"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Unlink").on_click(cx.listener(move |this, _, _, cx| this.ask_unlink(linked.clone(), cx)))
+            ui::Button::new(SharedString::from(format!("{key}-unlink"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Unlink").on_click(cx.listener(move |this, _, _, cx| this.ask_unlink(linked.clone(), cx)))
         };
         let head = ui::Item::setting(SharedString::from(key.clone()), false, cx).child(brand_tile(&linked.kind, service, color)).child(ui::settings_text(if linked.name.is_empty() { service.to_owned() } else { linked.name.clone() }, Some(service.to_owned()), cx)).child(unlink);
         let card = ui::Card::new(cx).child(head);

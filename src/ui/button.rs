@@ -1,4 +1,4 @@
-// shadcn/ui's Button: `Button::new(id).variant(ButtonVariant::Outline).size(ButtonSize::Sm)`. Looks live in
+// shadcn/ui's Button: `Button::new(id).variant(ButtonVariant::Secondary).size(ButtonSize::Sm)`. Looks live in
 // `ButtonVariant::look`, the one place that says what each variant is, as cva's `variants` table does.
 use gpui_kit::{
     prelude::FluentBuilder,
@@ -8,19 +8,19 @@ use gpui_kit::{
 use super::{control::{self, Look}, theme};
 use crate::{icons::Glyph, palette};
 
-// What a button is for, as shadcn's cva variants: default, secondary, destructive, outline, ghost, link.
+// What a button is for, as shadcn's cva variants: default, secondary, destructive, ghost, link. No outline: a button is
+// told apart by its fill.
 // Keywords: button variant, button style, primary secondary destructive, cva, shadcn
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum ButtonVariant {
     // The accent: the action the surface is for.
     #[default]
     Default,
-    // The quiet fill: every other action.
+    // The quiet fill: every other action, and every icon button that stands on its own.
     Secondary,
     Destructive,
-    // A hairline edge, no fill until hovered.
-    Outline,
-    // No fill until hovered: low-stakes actions in dense rows.
+    // No fill until hovered: low-stakes text actions in dense rows, and an icon inside something already filled (the
+    // composer, a message's bar, a field, a chip), where a second fill would be a box in a box.
     Ghost,
     // Just the accent ink, underlined on hover.
     Link,
@@ -94,7 +94,6 @@ impl ButtonVariant {
             Self::Default => flat(theme::primary(), palette::accent_hover(), palette::accent_press(), theme::primary_foreground()),
             Self::Secondary => flat(theme::secondary(cx), palette::press(cx), palette::press(cx), theme::secondary_foreground(cx)),
             Self::Destructive => flat(theme::destructive(), palette::danger_hover(), palette::danger_hover(), theme::destructive_foreground()),
-            Self::Outline => Look { edge: Some((theme::input(cx), theme::input(cx))), ..flat(clear, theme::accent_wash(cx), palette::press(cx), theme::foreground(cx)) },
             Self::Ghost => flat(clear, theme::accent_wash(cx), palette::press(cx), theme::foreground(cx)),
             Self::Link => flat(clear, clear, clear, palette::link(cx)),
             Self::Toolbar => Look { ink_hover: palette::strong(cx), ..flat(clear, theme::accent_wash(cx), palette::press(cx), palette::muted(cx)) },
@@ -104,7 +103,7 @@ impl ButtonVariant {
 }
 
 // A text button for a verb and its object, in shadcn's variants and sizes; callers add the label and `.on_click`.
-// Keywords: button, cta, action, primary, secondary, destructive, outline, ghost, link, cva, shadcn
+// Keywords: button, cta, action, primary, secondary, destructive, ghost, link, cva, shadcn
 #[derive(IntoElement)]
 pub struct Button {
     id: ElementId,
@@ -123,7 +122,6 @@ pub struct Button {
     off: bool,
     succeeded: bool,
     round: bool,
-    bordered: bool,
     quiet: bool,
     loading: Option<SharedString>,
     autofocus: bool,
@@ -132,12 +130,12 @@ pub struct Button {
 impl Button {
     pub fn new(id: impl Into<ElementId>) -> Self {
         let id = id.into();
-        Self { base: div().id(id.clone()), id, children: Vec::new(), variant: ButtonVariant::default(), size: ButtonSize::default(), scope: ButtonScope::default(), disabled: false, toggled: false, busy: false, danger: false, highlighted: false, glyph: None, tooltip: None, off: false, succeeded: false, round: false, bordered: false, quiet: false, loading: None, autofocus: false }
+        Self { base: div().id(id.clone()), id, children: Vec::new(), variant: ButtonVariant::default(), size: ButtonSize::default(), scope: ButtonScope::default(), disabled: false, toggled: false, busy: false, danger: false, highlighted: false, glyph: None, tooltip: None, off: false, succeeded: false, round: false, quiet: false, loading: None, autofocus: false }
     }
 
-    // The one close button: a ghost X at the top right of whatever it closes (dialog, panel, popover, settings).
+    // The one close button: an X on the quiet fill at the top right of whatever it closes (dialog, panel, popover, settings).
     pub fn close(id: impl Into<ElementId>) -> Self {
-        Self::new(id).variant(ButtonVariant::Ghost).size(ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close")
+        Self::new(id).variant(ButtonVariant::Secondary).size(ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close")
     }
 
     // The one way to ask again after a load failed, the same wherever it shows.
@@ -202,12 +200,6 @@ impl Button {
         self
     }
 
-    // The hairline edge a button takes on a surface the same tone as its fill.
-    pub fn bordered(mut self) -> Self {
-        self.bordered = true;
-        self
-    }
-
     pub fn scope(mut self, scope: ButtonScope) -> Self {
         self.scope = scope;
         self
@@ -266,7 +258,6 @@ impl RenderOnce for Button {
             .off(self.off, cx)
             .succeeded(self.succeeded, cx)
             .when(self.round, |c| c.round())
-            .when(self.bordered, |c| c.bordered(cx))
             .busy(self.busy)
             .when(self.quiet, |c| c.plays(super::IconPlay::Never))
             .when(self.danger, |c| c.danger(cx))

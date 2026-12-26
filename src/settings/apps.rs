@@ -52,14 +52,14 @@ impl Waffle {
             let deauthorize = ui::Button::new(SharedString::from(format!("deauthorize-{token}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Deauthorize").on_click(cx.listener(move |this, _, _, cx| this.ask_deauthorize(token.clone(), name.clone(), cx)));
             let token = app.token_id.clone();
             let more = ui::Button::new(SharedString::from(format!("app-more-{token}")))
-                .variant(ui::ButtonVariant::Ghost)
+                .variant(ui::ButtonVariant::Secondary)
                 .size(ui::ButtonSize::IconSm)
                 .icon(if open { Glyph::ChevronUp } else { Glyph::ChevronDown })
                 .tooltip_text(if open { "Hide details" } else { "Show details" })
                 .on_click(cx.listener(move |this, _, _, cx| this.unfold_app(&token, cx)));
             let menu_app = app.clone();
             let menu = ui::Button::new(SharedString::from(format!("app-menu-{}", app.token_id)))
-                .variant(ui::ButtonVariant::Ghost)
+                .variant(ui::ButtonVariant::Secondary)
                 .size(ui::ButtonSize::IconSm)
                 .icon(Glyph::More)
                 .tooltip_text("More")

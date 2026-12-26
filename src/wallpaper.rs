@@ -1,9 +1,9 @@
 // Chat wallpaper: a faint texture tiled behind the feed, picked under Appearance. Each is one single-colour SVG
-// tile (built by tools/wallpaper_tile.py) tinted with the theme's wallpaper ink, so it follows every theme. The
+// tile (the dogs from design/rebrand/dogs.js, the rest built by tools/wallpaper_tile.py) tinted with the theme's wallpaper ink, so it follows every theme. The
 // winter edition puts the Christmas one on when it starts and gives back the one it replaced when it ends;
 // picking another in between sticks.
 use chrono::NaiveDate;
-use gpui_kit::{AnyElement, App, Bounds, ContentMask, IntoElement, Styled, TransformationMatrix, canvas, point, px, size};
+use gpui_kit::{AnyElement, App, Bounds, ContentMask, Hsla, IntoElement, Styled, TransformationMatrix, canvas, point, px, size};
 use serde::{Deserialize, Serialize};
 
 use crate::{palette, settings::Prefs};
@@ -11,20 +11,23 @@ use crate::{palette, settings::Prefs};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Wallpaper {
     None,
+    // Saved under the name of the wallpaper it replaced: a version from before the dogs resets every setting over a
+    // name it doesn't know.
     #[default]
-    Breakfast,
+    #[serde(rename = "Breakfast", alias = "Dogs")]
+    Dogs,
     Christmas,
     Dots,
     Lattice,
 }
 
 impl Wallpaper {
-    pub const ALL: [Self; 5] = [Self::None, Self::Breakfast, Self::Christmas, Self::Dots, Self::Lattice];
+    pub const ALL: [Self; 5] = [Self::None, Self::Dogs, Self::Christmas, Self::Dots, Self::Lattice];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::None => "None",
-            Self::Breakfast => "Breakfast",
+            Self::Dogs => "Dogs",
             Self::Christmas => "Christmas",
             Self::Dots => "Dots",
             Self::Lattice => "Lattice",
@@ -34,7 +37,7 @@ impl Wallpaper {
     fn path(self) -> Option<&'static str> {
         match self {
             Self::None => None,
-            Self::Breakfast => Some(ASSETS[0].0),
+            Self::Dogs => Some(ASSETS[0].0),
             Self::Christmas => Some(ASSETS[1].0),
             Self::Dots => Some(ASSETS[2].0),
             Self::Lattice => Some(ASSETS[3].0),
@@ -46,7 +49,7 @@ impl Wallpaper {
 const TILE: f32 = 360.;
 
 pub const ASSETS: [(&str, &[u8]); 4] = [
-    ("wallpapers/breakfast.svg", include_bytes!("../assets/wallpapers/breakfast.svg")),
+    ("wallpapers/dogs.svg", include_bytes!("../assets/wallpapers/dogs.svg")),
     ("wallpapers/christmas.svg", include_bytes!("../assets/wallpapers/christmas.svg")),
     ("wallpapers/dots.svg", include_bytes!("../assets/wallpapers/dots.svg")),
     ("wallpapers/lattice.svg", include_bytes!("../assets/wallpapers/lattice.svg")),
@@ -54,15 +57,24 @@ pub const ASSETS: [(&str, &[u8]); 4] = [
 
 // The wallpaper filling its positioned parent, as many tiles as cover it; it takes no pointer.
 pub fn backdrop(wallpaper: Wallpaper, cx: &App) -> Option<AnyElement> {
+    tiled(wallpaper, TILE, palette::wallpaper_ink(cx))
+}
+
+// The same for a picker's small swatch: half the size and in a stronger ink, since at the chat's own strength a tile
+// that small reads as blank.
+pub fn sample(wallpaper: Wallpaper, cx: &App) -> Option<AnyElement> {
+    tiled(wallpaper, TILE / 2., palette::wallpaper_swatch_ink(cx))
+}
+
+fn tiled(wallpaper: Wallpaper, tile: f32, ink: Hsla) -> Option<AnyElement> {
     let path = wallpaper.path()?;
-    let ink = palette::wallpaper_ink(cx);
     let paint = move |bounds: Bounds<gpui_kit::Pixels>, _: (), window: &mut gpui_kit::Window, cx: &mut App| {
-        let (cols, rows) = ((f32::from(bounds.size.width) / TILE).ceil() as usize, (f32::from(bounds.size.height) / TILE).ceil() as usize);
+        let (cols, rows) = ((f32::from(bounds.size.width) / tile).ceil() as usize, (f32::from(bounds.size.height) / tile).ceil() as usize);
         // The last row and column of tiles run past the parent; a squircled parent's clip doesn't reach a canvas's
         // sprites, so the canvas clips them to itself.
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             for (col, row) in (0..cols).flat_map(|c| (0..rows).map(move |r| (c, r))) {
-                let at = Bounds::new(bounds.origin + point(px(col as f32 * TILE), px(row as f32 * TILE)), size(px(TILE), px(TILE)));
+                let at = Bounds::new(bounds.origin + point(px(col as f32 * tile), px(row as f32 * tile)), size(px(tile), px(tile)));
                 // A tile that fails to load leaves the page plain; nothing to report.
                 window.paint_svg(at, path.into(), None, TransformationMatrix::unit(), ink, cx).ok();
             }
@@ -109,6 +121,14 @@ mod tests {
     }
 
     #[test]
+    fn the_dogs_are_saved_under_a_name_older_versions_know() {
+        assert_eq!(serde_json::to_string(&Wallpaper::Dogs).expect("json"), "\"Breakfast\"");
+        for name in ["\"Breakfast\"", "\"Dogs\""] {
+            assert_eq!(serde_json::from_str::<Wallpaper>(name).expect("a known name"), Wallpaper::Dogs);
+        }
+    }
+
+    #[test]
     fn winter_puts_on_christmas_and_gives_the_old_one_back() {
         let mut prefs = Prefs { chat_wallpaper: Wallpaper::Dots, winter_look: true, ..Prefs::default() };
         assert!(follow_season(&mut prefs, day(2026, 12, 1)));
@@ -119,12 +139,18 @@ mod tests {
     }
 
     #[test]
-    fn breakfast_is_the_default_and_comes_back_after_winter() {
+    fn dogs_are_the_default_and_comes_back_after_winter() {
         let mut prefs: Prefs = serde_json::from_str("{}").expect("an empty settings file");
-        assert_eq!(prefs.chat_wallpaper, Wallpaper::Breakfast);
+        assert_eq!(prefs.chat_wallpaper, Wallpaper::Dogs);
         follow_season(&mut prefs, day(2026, 12, 21));
         follow_season(&mut prefs, day(2027, 1, 7));
-        assert_eq!(prefs.chat_wallpaper, Wallpaper::Breakfast);
+        assert_eq!(prefs.chat_wallpaper, Wallpaper::Dogs);
+    }
+
+    #[test]
+    fn a_saved_breakfast_opens_as_the_dogs() {
+        let prefs: Prefs = serde_json::from_str(r#"{"chat_wallpaper":"Breakfast"}"#).expect("an older settings file");
+        assert_eq!(prefs.chat_wallpaper, Wallpaper::Dogs);
     }
 
     #[test]
@@ -139,11 +165,11 @@ mod tests {
 
     #[test]
     fn the_switch_takes_it_off_and_puts_it_back() {
-        let mut prefs = Prefs { chat_wallpaper: Wallpaper::Breakfast, winter_look: true, ..Prefs::default() };
+        let mut prefs = Prefs { chat_wallpaper: Wallpaper::Dogs, winter_look: true, ..Prefs::default() };
         follow_season(&mut prefs, day(2026, 12, 21));
         prefs.winter_look = false;
         follow_season(&mut prefs, day(2026, 12, 21));
-        assert_eq!(prefs.chat_wallpaper, Wallpaper::Breakfast);
+        assert_eq!(prefs.chat_wallpaper, Wallpaper::Dogs);
         prefs.winter_look = true;
         follow_season(&mut prefs, day(2026, 12, 21));
         assert_eq!(prefs.chat_wallpaper, Wallpaper::Christmas);
@@ -154,7 +180,7 @@ mod tests {
         for w in Wallpaper::ALL.into_iter().filter(|w| *w != Wallpaper::None) {
             let path = w.path().expect("a tile");
             let (_, bytes) = ASSETS.iter().find(|(p, _)| *p == path).expect("embedded");
-            assert!(path.ends_with(&format!("{}.svg", w.label().to_lowercase())) && bytes.starts_with(b"<?xml"), "{path}");
+            assert!(path.ends_with(&format!("{}.svg", w.label().to_lowercase())) && (bytes.starts_with(b"<?xml") || bytes.starts_with(b"<svg")), "{path}");
         }
     }
 }

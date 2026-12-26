@@ -507,29 +507,31 @@ impl Waffle {
     }
 
     pub(super) fn level_range(&self, slider: Slider, level: Option<f32>, cx: &mut Context<Self>) -> AnyElement {
-        let fill = match slider {
-            Slider::Sensitivity => Fill::Threshold(level),
-            _ => Fill::Accent,
-        };
-        self.range(format!("{slider:?}").into(), slider.fraction(&self.prefs), fill, move |this, f, cx| this.update_prefs(cx, |p| slider.set(p, f)), cx)
+        let (key, fraction) = (SharedString::from(format!("{slider:?}")), slider.fraction(&self.prefs));
+        let set = move |this: &mut Waffle, f: f32, cx: &mut Context<Waffle>| this.update_prefs(cx, |p| slider.set(p, f));
+        match slider {
+            Slider::Sensitivity => self.sensitivity_range(key, fraction, level, set, cx),
+            _ => self.range(key, fraction, None, set, cx),
+        }
     }
 
-    // Waffle's slider: the done part, a gap, a tall narrow thumb, a gap, the rest; click or drag anywhere
-    // on it. The sensitivity slider draws the live level under its handle instead.
-    pub(crate) fn range(
-        &self,
-        key: SharedString,
-        fraction: f32,
-        fill: Fill,
-        on_set: impl Fn(&mut Waffle, f32, &mut Context<Waffle>) + Clone + 'static,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    // A 0 to 1 setting on Waffle's slider; `step` is what an arrow key moves it by.
+    pub(crate) fn range(&self, key: SharedString, fraction: f32, step: Option<f32>, on_set: impl Fn(&mut Waffle, f32, &mut Context<Waffle>) + 'static, cx: &mut Context<Self>) -> AnyElement {
+        let this = cx.weak_entity();
+        ui::Slider::new(SharedString::from(format!("slider-{key}")))
+            .value(fraction)
+            .when_some(step, |slider, step| slider.step(step))
+            .on_value_change(move |f, _, cx| {
+                this.update(cx, |this, cx| on_set(this, f, cx)).ok();
+            })
+            .into_any_element()
+    }
+
+    // The sensitivity slider draws the live level under its handle; click or drag anywhere on it.
+    fn sensitivity_range(&self, key: SharedString, fraction: f32, level: Option<f32>, on_set: impl Fn(&mut Waffle, f32, &mut Context<Waffle>) + Clone + 'static, cx: &mut Context<Self>) -> AnyElement {
         let bounds = self.slider_bounds.clone();
         let record = bounds.clone();
-        let track = match fill {
-            Fill::Accent => ui::Slider::track(fraction).into_any_element(),
-            Fill::Threshold(level) => sensitivity_track(Some(fraction), level.unwrap_or(crate::SILENCE_DB), cx).into_any_element(),
-        };
+        let track = sensitivity_track(Some(fraction), level.unwrap_or(crate::SILENCE_DB), cx);
         let (down_key, drag_key, move_key, record_key) = (key.clone(), key.clone(), key.clone(), key.clone());
         let set = move |this: &mut Waffle, key: &SharedString, x: Pixels, cx: &mut Context<Waffle>| {
             let Some(b) = bounds.borrow().get(key).copied() else { return };

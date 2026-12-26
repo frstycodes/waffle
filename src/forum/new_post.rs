@@ -154,14 +154,14 @@ impl Waffle {
         let edit = self.can_in(&forum.id, perm::MANAGE_CHANNELS).then(|| {
             let (channel, guild_id) = (forum.clone(), self.guild_id.clone().unwrap_or_default());
             ui::Button::new("post-guidelines-edit")
-                .variant(ui::ButtonVariant::Ghost)
+                .variant(ui::ButtonVariant::Secondary)
                 .size(ui::ButtonSize::IconSm)
                 .icon(Glyph::Pen)
                 .tooltip_text("Edit Post Guidelines")
                 .on_click(cx.listener(move |this, _, window, cx| this.open_channel_settings(channel.clone(), guild_id.clone(), window, cx)))
         });
         let id = forum.id.clone();
-        let close = ui::Button::new("post-guidelines-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(move |this, _, _, cx| {
+        let close = ui::Button::new("post-guidelines-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(move |this, _, _, cx| {
             this.forums.entry(id.clone()).or_default().guidelines_open = false;
             this.redraw(Column::Main, cx);
         }));

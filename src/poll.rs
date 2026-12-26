@@ -514,7 +514,7 @@ fn answer_row(i: usize, row: &AnswerRow, removable: bool, cx: &mut Context<Waffl
     ui::row()
         .gap_1()
         .child(div().flex_1().min_w_0().child(field.error(length > ANSWER_MAX)))
-        .child(ui::Button::new(SharedString::from(format!("poll-remove-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text("Remove answer").disabled(!removable).on_click(cx.listener(move |this, _, _, cx| this.remove_poll_answer(i, cx))))
+        .child(ui::Button::new(SharedString::from(format!("poll-remove-{i}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text("Remove answer").disabled(!removable).on_click(cx.listener(move |this, _, _, cx| this.remove_poll_answer(i, cx))))
 }
 
 // The line under a field: what's wrong (if anything) at the start, the running count at the end.

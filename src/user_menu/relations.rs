@@ -61,7 +61,7 @@ impl Waffle {
     }
 
     // Friends, blocks and requests change at once; Discord's refusal restores the old relationship. It may want a
-    // captcha first, whose page opens in the browser.
+    // captcha first.
     fn change_relation(&mut self, change: Change, cx: &mut Context<Self>) {
         let Change { user_id, next, method, body, done } = change;
         let before = self.relationships.iter().find(|r| r.user.id == user_id).cloned();
@@ -71,7 +71,7 @@ impl Waffle {
         self.name_dms(&was);
         cx.notify(); // lint-allow(global-notify): a relationship shows in the DM list, the feed, the member list and any open card
         let Some(client) = self.client.clone() else { return };
-        let captcha_url = open_captcha_pages(cx);
+        let captcha_url = self.captcha_opener(cx);
         cx.spawn(async move |this, cx| {
             let result = client.call_with_captcha(method, format!("/users/@me/relationships/{user_id}"), body, captcha_url).await;
             this.update(cx, |this, cx| {
@@ -277,18 +277,6 @@ fn put_relation(relationships: &mut Vec<Relationship>, user_id: &str, next: Opti
     let since = matches!(kind, Relation::Friend | Relation::Outgoing).then(|| chrono::Utc::now().to_rfc3339());
     let known = known.unwrap_or_default();
     relationships.push(Relationship { user, kind, since, nickname: known.nickname.filter(|_| kind == Relation::Friend), stranger: false, spam: false, ..known });
-}
-
-// The browser pages Discord's captchas need; the sender goes with the request that may ask for one.
-pub(crate) fn open_captcha_pages(cx: &mut Context<Waffle>) -> futures::channel::mpsc::UnboundedSender<String> {
-    let (send, mut urls) = futures::channel::mpsc::unbounded::<String>();
-    cx.spawn(async move |_, cx| {
-        while let Some(url) = futures::StreamExt::next(&mut urls).await {
-            cx.update(|cx: &mut App| cx.open_url(&url));
-        }
-    })
-    .detach(); // lint-allow(detached-task): ends when the captcha channel closes with the request, holding no entity
-    send
 }
 
 // Discord's copy per relationship error code. No answer at all, or a signed-out session, keeps its own words

@@ -1,6 +1,6 @@
 // Adding an app without leaving Waffle: where it goes (a server you manage, or your own account), then the powers
 // its bot asks for there, each of which you can hold back. Discord may want a captcha, which opens in the browser.
-use gpui_kit::{AnyElement, App, AppContext as _, Context, IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window, div, px};
+use gpui_kit::{AnyElement, AppContext as _, Context, IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window, div, px};
 use serde_json::{Value, json};
 
 use crate::{
@@ -181,16 +181,10 @@ impl AddApp {
             Load::Ready(app) => app.name.clone(),
             _ => "The app".to_owned(),
         }, self.servers.iter().find(|(id, _)| *id == self.server).map(|(_, name)| name.clone()));
-        let (captcha_url, mut captcha_urls) = futures::channel::mpsc::unbounded::<String>();
-        cx.spawn(async move |_, cx| {
-            while let Some(url) = futures::StreamExt::next(&mut captcha_urls).await {
-                cx.update(|cx: &mut App| cx.open_url(&url));
-            }
-        })
-        .detach(); // lint-allow(detached-task): ends when the captcha channel closes, which is when the request finishes
+        let Ok(captchas) = self.waffle.update(cx, |this, cx| this.captcha_opener(cx)) else { return };
         let waffle = self.waffle.clone();
         cx.spawn(async move |view, cx| {
-            let result = client.call_with_captcha(Method::POST, path, Some(body), captcha_url).await;
+            let result = client.call_with_captcha(Method::POST, path, Some(body), captchas).await;
             waffle
                 .update(cx, |this, cx| match result {
                     Ok(_) => {

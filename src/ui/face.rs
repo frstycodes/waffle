@@ -71,8 +71,8 @@ pub fn name_hue(name: &str) -> f32 {
 }
 
 // Paints `el` in the surface colour it stands in for.
-// GAP: over the native sidebar that colour is clear, so the ring is clear too and the mark sits
-// straight on what's under it; the renderer has no backdrop effects to cut through to the material.
+// GAP: over the window's backdrop that colour is clear, so the ring is clear too and the mark sits
+// straight on what's under it; the renderer has no backdrop effects to cut through to it.
 pub fn cut_out(el: Div, surface: Hsla) -> Div {
     el.bg(surface)
 }
@@ -92,19 +92,24 @@ pub fn server_tile(icon: Option<&str>, name: &str, size: f32, cx: &App) -> AnyEl
     if let Some(url) = icon {
         return img(url.to_owned()).size(px(size)).flex_none().squircle(radius).into_any_element();
     }
+    initials_tile(name, size, palette::selected(cx), palette::strong(cx)).into_any_element()
+}
+
+// A server without an icon: its initials in `ink` on a tile of `fill`, for a surface with its own colours.
+// Keywords: server icon, monogram, initials, tile, fallback
+pub fn initials_tile(name: &str, size: f32, fill: Hsla, ink: Hsla) -> Div {
     div()
         .size(px(size))
         .flex_none()
-        .squircle(radius)
-        .bg(palette::selected(cx))
-        .text_color(palette::strong(cx))
+        .squircle(size * SERVER_TILE_ROUNDING)
+        .bg(fill)
+        .text_color(ink)
         .text_size(px((size * 0.38).round()))
         .font_weight(FontWeight::SEMIBOLD)
         .flex()
         .items_center()
         .justify_center()
         .child(crate::sidebar::initials(name))
-        .into_any_element()
 }
 
 // An app's icon as a server tile, or without one its initial on the monogram gradient, hued by `id` so an

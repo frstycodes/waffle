@@ -219,8 +219,8 @@ impl Waffle {
                     this.open_emoji_picker(EmojiTarget::ServerTrait, window, cx);
                 }
             }));
-            let edit = ui::Button::new(("ss-trait-edit", at)).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Pen).tooltip_text("Edit").on_click(cx.listener(move |this, _, window, cx| this.open_trait(Some((at, label.clone())), window, cx)));
-            let remove = ui::Button::new(("ss-trait-remove", at)).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text("Remove").on_click(cx.listener(move |this, _, _, cx| {
+            let edit = ui::Button::new(("ss-trait-edit", at)).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Pen).tooltip_text("Edit").on_click(cx.listener(move |this, _, window, cx| this.open_trait(Some((at, label.clone())), window, cx)));
+            let remove = ui::Button::new(("ss-trait-remove", at)).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text("Remove").on_click(cx.listener(move |this, _, _, cx| {
                 this.edit_traits(|traits| {
                     if at < traits.len() {
                         traits.remove(at);

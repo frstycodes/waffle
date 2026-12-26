@@ -1,10 +1,10 @@
-// The sign-in window, ported from design/auth.html (.au-login): the mascot or the person, a title, one
-// line of why, the phase's card springing into place, and the promise at the bottom.
-use std::{rc::Rc, time::Duration};
+// Signing in: the question on the left, the dog on its own colour on the right. With a phone (Discord's code), or with
+// an email and password and, where the account asks for one, a two-factor code (design/rebrand/onboard.js).
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 use gpui_kit::{
-    Animation, AnimationExt, AnyElement, App, Context, Corners, Div, ElementId, FontWeight, HighlightStyle, SharedString, StyledText, Window,
-    canvas, div, fill, point, prelude::*, px, size, svg,
+    Animation, AnimationExt, AnyElement, App, Bounds, Context, ElementId, Entity, FontWeight, HighlightStyle, Pixels, SharedString, StyledText, Window, div,
+    prelude::*, px,
 };
 use qrcode::{EcLevel, QrCode};
 
@@ -12,27 +12,28 @@ use crate::ui::Icon;
 use crate::{
     Waffle,
     discord::User,
-    icons::{self, Glyph},
-    mascot::{Mood, mascot_at},
-    motion, palette,
-    ui::{self, Squircle},
-    updater::{Command, Status},
+    icons::Glyph,
+    mascot::Mood,
+    motion, palette, ui,
+    updater::Status,
 };
 
-// The code card: 204 square with 14 of white around the modules.
-const QR_SIDE: f32 = 204.;
-const QR_PAD: f32 = 14.;
-// Finder patterns are 7 modules square.
-const FINDER: usize = 7;
+pub mod frame;
+mod password;
+pub(crate) mod phone;
+mod update;
+
+pub use password::{Form, FormEvent};
 
 #[derive(Clone)]
 pub enum Login {
     Preparing,
     Qr(Rc<Modules>),
     Scanned(Box<User>),
-    /// Waiting for the captcha the browser is showing; holds that page's URL.
-    Captcha(SharedString),
+    /// Discord wants a captcha, shown over this, and then takes a moment to answer.
+    Checking,
     Failed(SharedString),
+    Password(Entity<Form>),
 }
 
 pub struct Modules {
@@ -62,285 +63,151 @@ impl Login {
     }
 }
 
-// `back` is the signed-in account to return to while adding another.
+// The two ways in, as the tabs show them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    Phone,
+    Password,
+}
+
+// What it's asking, and why.
+#[derive(Clone)]
+pub struct Words {
+    pub title: SharedString,
+    pub why: SharedString,
+}
+
+impl Default for Words {
+    fn default() -> Self {
+        Self { title: "Sign in to Discord".into(), why: "Your servers and friends are already there, so there's nothing to set up again.".into() }
+    }
+}
+
+// How the screen stands around the question.
+pub struct Look {
+    pub words: Words,
+    // Opposite the name: the way back.
+    pub back: Option<AnyElement>,
+    pub entrance: frame::Entrance,
+    // Whether it draws its own dog; the first launch has one of its own.
+    pub dog: bool,
+    // Where the scanned face is, and whether it has left.
+    pub seat: Rc<Cell<Bounds<Pixels>>>,
+    pub away: bool,
+}
+
+impl Look {
+    // Signing in from the app; `back` is the account to return to while adding another.
+    pub fn plain(back: Option<crate::accounts::Account>, cx: &mut Context<Waffle>) -> Self {
+        let back = back.map(|account| {
+            let label = format!("Back to {}", first_name(&account.name));
+            let button = ui::Button::new("back-to-account").variant(ui::ButtonVariant::Ghost).child(ui::line(label));
+            button.on_click(cx.listener(move |this, _, window, cx| this.switch_account(account.id.clone(), window, cx))).into_any_element()
+        });
+        Self { words: Words::default(), back, entrance: frame::Entrance::NONE, dog: true, seat: Rc::default(), away: false }
+    }
+}
+
+// What the dog beside it makes of it.
+pub fn mood(login: &Login, window: &Window, cx: &App) -> Mood {
+    match login {
+        Login::Preparing | Login::Checking => Mood::Waiting,
+        Login::Scanned(_) => Mood::Happy,
+        Login::Password(form) if form.read(cx).hides_typing(window, cx) => Mood::Shy,
+        Login::Qr(_) | Login::Failed(_) | Login::Password(_) => Mood::Idle,
+    }
+}
+
 // `update`: the updater's status, offered here too, so a build that can't sign in can still be replaced.
-pub fn render(login: &Login, back: Option<crate::accounts::Account>, update: &Status, _: &mut Window, cx: &mut Context<Waffle>) -> AnyElement {
-    let (phase, title, detail): (&str, SharedString, SharedString) = match login {
-        Login::Preparing => ("preparing", "Sign in with your phone".into(), "Getting a fresh code from Discord\u{2026}".into()),
-        Login::Qr(_) => ("qr", "Sign in with your phone".into(), "Scan with the Discord app on your phone.".into()),
-        Login::Scanned(user) => ("scanned", format!("Hi, {}!", first_name(&user.name)).into(), "Approve the sign-in on your phone to finish.".into()),
-        Login::Captcha(_) => ("captcha", "One more step".into(), "Discord wants a quick check. Solve the captcha in your browser and Waffle will finish signing in.".into()),
-        Login::Failed(_) => ("failed", "Sign-in didn't finish".into(), "Sign-in stopped before it was approved. Get a new code and scan it again.".into()),
+pub fn render(login: &Login, look: Look, update: &Status, window: &mut Window, cx: &mut Context<Waffle>) -> AnyElement {
+    let Look { words, back, entrance, dog, seat, away } = look;
+    let body = match login {
+        Login::Password(form) => form.clone().into_any_element(),
+        Login::Preparing | Login::Qr(_) => phone_way(login, words, entrance, cx),
+        Login::Scanned(user) => scanned(user, seat, away, cx),
+        Login::Checking => checking(cx),
+        Login::Failed(reason) => failed(reason, cx),
     };
-    let lead = match login {
-        Login::Preparing | Login::Captcha(_) => Some(mascot_at("login", Mood::Waiting, 0.6, cx)),
-        Login::Failed(_) => Some(mascot_at("login", Mood::Idle, 0.6, cx)),
-        Login::Scanned(user) => Some(arrive("card-scanned", avatar_pop(user, cx))),
-        Login::Qr(_) => None,
+    let kept = match login {
+        Login::Password(_) => "Your password only ever goes to Discord.",
+        _ => "Waffle never sees your password.",
     };
-    let card = match login {
-        Login::Preparing => Some(arrive("card-preparing", blank_card(cx))),
-        Login::Qr(modules) => Some(arrive("card-qr", qr_card(modules.clone(), cx))),
-        Login::Captcha(url) => {
-            let url = url.clone();
-            let open = ui::Button::new("open-captcha").child(Icon::new(Glyph::Open).size(ui::ICON_MD)).child("Open captcha again").on_click(move |_, _, cx| cx.open_url(&url));
-            Some(arrive("card-captcha", ui::col().items_center().gap_3().child(waiting("captcha-wait", "Waiting for the captcha\u{2026}", cx)).child(open)))
-        }
-        Login::Failed(_) => Some(arrive(
-            "card-failed",
-            ui::Button::new("retry").child(Icon::new(Glyph::TryAgain).size(ui::ICON_MD)).child("Try again").on_click(cx.listener(|this, _, _, cx| this.sign_in(cx))),
-        )),
-        Login::Scanned(_) => None,
+    let foot = ui::col().children(update::update_notice(update, matches!(login, Login::Failed(_)), cx)).child(promise(kept, cx));
+    let beside = if dog { frame::dog("login-dog", mood(login, window, cx), cx) } else { frame::ground().into_any_element() };
+    let panel = frame::panel(window, cx).child(beside);
+    let left = frame::Column { id: "login", end: back, body, foot: foot.into_any_element() };
+    frame::columns(left, panel, entrance, window, cx)
+}
+
+// The line at the foot: what happens to what you give it.
+pub fn promise(text: &'static str, cx: &App) -> gpui_kit::Div {
+    ui::row().gap_1p5().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child(Icon::new(Glyph::HashtagLock).size(ui::ICON_SM).flex_none()).child(div().flex_1().min_w_0().child(text))
+}
+
+fn phone_way(login: &Login, words: Words, entrance: frame::Entrance, cx: &mut Context<Waffle>) -> AnyElement {
+    let this = cx.entity().downgrade();
+    let code = match login {
+        Login::Qr(modules) => arrive("card-qr", phone::qr_card(modules.clone(), cx)),
+        _ => arrive("card-preparing", phone::blank_card()),
     };
-    let muted = palette::muted(cx);
-    let after = match login {
-        Login::Qr(_) => Some(steps(cx).into_any_element()),
-        Login::Scanned(_) => Some(
-            ui::col()
-                .items_center()
-                .gap_5()
-                .child(waiting("scanned-wait", "Check your phone", cx))
-                .child(ui::Button::new("new-code").variant(ui::ButtonVariant::Link).child("Not you? Get a new code").on_click(cx.listener(|this, _, _, cx| this.sign_in(cx))))
-                .into_any_element(),
-        ),
-        _ => None,
-    };
-    // What happened in plain words above, then the system's own reason verbatim.
-    let reason = match login {
-        Login::Failed(error) => Some(
-            div()
-                .max_w(px(TEXT_WIDTH))
-                .text_size(ui::TEXT_XS)
-                .text_color(muted)
-                .child(StyledText::new(format!("{REASON}{error}")).with_highlights([(REASON.len()..REASON.len() + error.len(), HighlightStyle { color: Some(palette::text(cx)), font_weight: Some(FontWeight::MEDIUM), ..Default::default() })])),
-        ),
-        _ => None,
-    };
+    let ways = ways(Way::Phone, move |window, cx| {
+        // lint-allow(waffle-notify): the other way in replaces the whole sign-in screen
+        this.update(cx, |this, cx| this.sign_in_with_password(window, cx)).ok();
+    });
     ui::col()
-        .id(SharedString::from(format!("login-{phase}")))
-        .size_full()
-        .items_center()
-        .gap_3()
-        .pt_6()
-        .px_6()
-        .pb_4()
-        .text_center()
-        .text_size(ui::TEXT_SM)
-        // lint-allow(titlebar-clearance): the whole screen drags; its content is centred, clear of both window corners
-        .window_control_area(gpui_kit::WindowControlArea::Drag)
-        .child(div().flex_1())
-        .children(lead)
-        .child(ui::line(title).max_w_full().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)))
-        .child(div().max_w(px(TEXT_WIDTH)).text_color(muted).child(detail))
-        .children(reason)
-        .children(card.map(|card| div().pt_1().child(card)))
-        .children(after)
-        .children(back.map(|account| {
-            let label = format!("Back to {}", account.name);
-            ui::Button::new("back-to-account").variant(ui::ButtonVariant::Link).child(label).on_click(cx.listener(move |this, _, window, cx| this.switch_account(account.id.clone(), window, cx)))
-        }))
-        .child(div().flex_1())
-        .children(update_notice(update, matches!(login, Login::Failed(_)), cx))
-        .child(
-            ui::row()
-                .gap_1p5()
-                .text_size(ui::TEXT_XS)
-                .text_color(muted)
-                .child(Icon::new(Glyph::HashtagLock).size(ui::ICON_SM))
-                .child("Waffle never sees your password."),
-        )
+        .child(entrance.piece(0., frame::heading(words.title, words.why, cx)))
+        .child(entrance.piece(1., ways))
+        .child(entrance.piece(2., ui::row().pt_6().gap_5().child(code).child(phone::steps(cx).flex_1())))
         .into_any_element()
 }
 
-// A newer Waffle, whatever its stage: looking, found (download it), downloading with its progress, ready
-// (restart into it), or a download that failed (try again). After a failed sign-in (`failed`) the
-// sign-in screen has already started the download, and the copy says the update may fix it.
-fn update_notice(status: &Status, failed: bool, cx: &mut Context<Waffle>) -> Option<AnyElement> {
-    // After a failure, Try again is the screen's one primary action; the update's button stays quiet.
-    let variant = if failed { ui::ButtonVariant::Secondary } else { ui::ButtonVariant::Default };
-    let download = move |id: &'static str, label: &'static str, cx: &mut Context<Waffle>| {
-        ui::Button::new(id).variant(variant).child(label).on_click(cx.listener(|this, _, _, _| {
-            if let Some(updater) = &this.updates.updater {
-                updater.send(Command::Download);
-            }
-        }))
-    };
-    let might_fix = |version: &str| format!("Waffle {version} might fix this");
-    let mut progress = None;
-    let (title, note, action): (String, Option<String>, Option<AnyElement>) = match status {
-        Status::Checking if failed => ("Looking for a newer Waffle\u{2026}".into(), Some("An update might fix this.".into()), None),
-        Status::Available(version) => {
-            let title = if failed { might_fix(version) } else { format!("Waffle {version} is available") };
-            (title, None, Some(download("login-update-download", "Download", cx).into_any_element()))
+// The two ways in, side by side; `other` runs when the one not shown is picked.
+fn ways(now: Way, other: impl Fn(&mut Window, &mut gpui_kit::App) + 'static) -> ui::Tabs {
+    ui::Tabs::new("login-ways").stretch().labels(&["Phone", "Password"]).value(now as usize).on_value_change(move |i, window, cx| {
+        if i != now as usize {
+            other(window, cx);
         }
-        Status::Downloading { version, done, total } => {
-            let fraction = total.filter(|t| *t > 0).map(|t| *done as f32 / t as f32);
-            progress = fraction;
-            let percent = fraction.map(|f| format!(" {}%", (f * 100.).round() as u32)).unwrap_or_default();
-            let title = if failed { might_fix(version) } else { format!("Downloading Waffle {version}") };
-            (title, Some(format!("Downloading it now\u{2026}{percent}")), None)
-        }
-        Status::Ready(staged) => {
-            let (title, note) = if failed { (might_fix(&staged.version), Some("It's downloaded. Restart to try it.".to_owned())) } else { (format!("Waffle {} is ready", staged.version), None) };
-            let staged = staged.clone();
-            let restart = ui::Button::new("login-update-restart").variant(variant)
-                
-                .child("Restart to update")
-                .on_click(cx.listener(move |this, _, _, cx| this.request_restart(Some(staged.clone()), cx)));
-            (title, note, Some(restart.into_any_element()))
-        }
-        Status::DownloadFailed(version) => (format!("Couldn't download Waffle {version}"), Some("Check your connection and try again.".into()), Some(download("login-update-retry", "Try again", cx).into_any_element())),
-        Status::Checking | Status::Idle | Status::UpToDate | Status::CheckFailed => return None,
-    };
-    // Straight on the window's surface like the rest of the sign-in column: no box, set apart by space.
-    let heading = ui::row()
-        .max_w_full()
-        .gap_1p5()
-        .child(Icon::new(Glyph::Download).size(ui::ICON_MD).flex_none().text_color(palette::accent_ink(cx)))
-        .child(ui::line(title).font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)));
-    let notice = ui::col()
-        // Clear of the footer line under it.
-        .pb_4()
-        // One width through every stage, so the progress bar doesn't jump as the copy changes mid-download.
-        .w(px(UPDATE_WIDTH))
-        .max_w_full()
-        .items_center()
-        .gap_1p5()
-        .child(heading)
-        .children(note.map(|note| div().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child(note)))
-        .children(progress.map(|f| div().w_full().pt_1().child(ui::Progress::new(f).thin())))
-        .children(action.map(|action| div().pt_1p5().child(action)));
-    Some(arrive("login-update", notice))
+    })
 }
 
-// The update notice's width, the QR card's give or take, so it reads as part of the column.
-const UPDATE_WIDTH: f32 = 280.;
+fn scanned(user: &User, seat: Rc<Cell<Bounds<Pixels>>>, away: bool, cx: &mut Context<Waffle>) -> AnyElement {
+    ui::col()
+        .items_start()
+        .child(div().pb_6().child(arrive("card-scanned", phone::avatar_pop(user, seat, away, cx))))
+        .child(frame::heading(format!("Hi, {}!", first_name(&user.name)), "Approve the sign-in on your phone to finish.", cx))
+        .child(phone::waiting("scanned-wait", "Check your phone", cx))
+        .child(div().pt_4().child(ui::Button::new("new-code").variant(ui::ButtonVariant::Link).px_0().child("Not you? Get a new code").on_click(cx.listener(|this, _, _, cx| this.sign_in(cx)))))
+        .into_any_element()
+}
+
+fn checking(cx: &mut Context<Waffle>) -> AnyElement {
+    ui::col()
+        .items_start()
+        .child(frame::heading("Almost there", "Discord has one quick check, then you're in.", cx))
+        .child(phone::waiting("checking-wait", "Finishing sign-in\u{2026}", cx))
+        .into_any_element()
+}
+
+// What happened in plain words, then the system's own reason verbatim.
+fn failed(reason: &SharedString, cx: &mut Context<Waffle>) -> AnyElement {
+    let said = HighlightStyle { color: Some(palette::text(cx)), font_weight: Some(FontWeight::MEDIUM), ..Default::default() };
+    ui::col()
+        .items_start()
+        .child(frame::heading("Sign-in didn't finish", "Sign-in stopped before it was approved. Get a new code and scan it again.", cx))
+        .child(div().w_full().text_size(ui::TEXT_DETAIL).text_color(palette::muted(cx)).child(StyledText::new(format!("{REASON}{reason}")).with_highlights([(REASON.len()..REASON.len() + reason.len(), said)])))
+        .child(div().pt_4().child(ui::Button::new("retry").size(ui::ButtonSize::Lg).child(Icon::new(Glyph::TryAgain).size(ui::ICON_MD)).child("Try again").on_click(cx.listener(|this, _, _, cx| this.sign_in(cx)))))
+        .into_any_element()
+}
 
 // GAP: the design reads "Discord said:", but auth.rs's errors also come from the network and the
 // captcha page, so the label doesn't name a source.
 const REASON: &str = "Reason: ";
 
-// About 34 characters of the body text.
-const TEXT_WIDTH: f32 = 270.;
-
-// First name only: the least identity the screen needs.
-fn first_name(name: &str) -> &str {
-    name.split_whitespace().next().unwrap_or(name)
-}
-
-// The code card while Discord prepares a code: its final size, shimmering.
-fn blank_card(_cx: &App) -> AnyElement {
-    ui::Skeleton::new("qr-shimmer").radius(ui::RADIUS_LG).size(px(QR_SIDE)).flex_none().into_any_element()
-}
-
-// Graphite ink squircles on white, finder patterns as rounded rings, the waffle mark in the cleared centre.
-// lint-allow(custom-component): ui::Card::interactive is a clickable raised card; this is the sign-in QR code painted on white in both themes.
-pub(crate) fn qr_card(modules: Rc<Modules>, cx: &App) -> AnyElement {
-    let inner = QR_SIDE - 2. * QR_PAD;
-    let module = inner / modules.width as f32;
-    let clear = centre_clear(modules.width);
-    let shadow = vec![
-        ui::shadow(palette::line_strong(cx), 0., 0., 0., 1., false),
-        ui::shadow(palette::shade(cx).opacity(0.18), 0., 8., 24., 0., false),
-    ];
-    let mark = (clear.end - clear.start) as f32 * module * 0.78;
-    let code = canvas(
-        |_, _, _| {},
-        move |bounds, _, window, _| {
-            let ink = palette::qr_ink();
-            let at = |x: f32, y: f32, side: f32| gpui_kit::Bounds::new(point(bounds.origin.x + px(x * module), bounds.origin.y + px(y * module)), size(px(side * module), px(side * module)));
-            let w = modules.width;
-            for (i, _) in modules.dark.iter().enumerate().filter(|(_, dark)| **dark) {
-                let (x, y) = (i % w, i / w);
-                if in_finder(x, y, w) || (clear.contains(&x) && clear.contains(&y)) {
-                    continue;
-                }
-                // A hair under a module, so neighbours read as separate squircles.
-                let inset = 0.06;
-                window.paint_quad(fill(at(x as f32 + inset, y as f32 + inset, 1. - 2. * inset), ink).corner_radii(Corners::all(px(module * 0.32))));
-            }
-            for (fx, fy) in [(0, 0), (w - FINDER, 0), (0, w - FINDER)] {
-                let ring = gpui_kit::quad(at(fx as f32, fy as f32, FINDER as f32), Corners::all(px(module * 2.3)), gpui_kit::transparent_black(), px(module), ink, gpui_kit::BorderStyle::Solid);
-                window.paint_quad(ring);
-                window.paint_quad(fill(at(fx as f32 + 2., fy as f32 + 2., 3.), ink).corner_radii(Corners::all(px(module * 1.1))));
-            }
-        },
-    )
-    .size(px(inner));
-    // lint-allow(custom-surface): ui::PopoverContent::new is the theme's overlay fill; the code sits on white in both themes so phones can read it.
-    div()
-        .relative()
-        .size(px(QR_SIDE))
-        .p(px(QR_PAD))
-        .squircle(ui::RADIUS_LG)
-        .bg(gpui_kit::white())
-        .shadow(shadow)
-        .child(code)
-        .child(ui::row().absolute().inset_0().justify_center().child(svg().path(icons::MARK).size(px(mark)).text_color(palette::logo_on_light())))
-        .into_any_element()
-}
-
-fn in_finder(x: usize, y: usize, width: usize) -> bool {
-    let near = |v: usize| v < FINDER;
-    let far = |v: usize| v >= width - FINDER;
-    (near(x) && near(y)) || (far(x) && near(y)) || (near(x) && far(y))
-}
-
-// The module rows and columns left blank for the mark: an odd span about a fifth of the code.
-fn centre_clear(width: usize) -> std::ops::Range<usize> {
-    let span = ((width as f32 / 5.).round() as usize) | 1;
-    let start = (width - span) / 2;
-    start..start + span
-}
-
-// Where the scanner lives in Discord's app.
-fn steps(cx: &App) -> Div {
-    let strong = palette::strong(cx);
-    let step = |n: &'static str, before: &'static str, bold: &'static str, after: &'static str| {
-        let text = format!("{before}{bold}{after}");
-        let range = before.len()..before.len() + bold.len();
-        ui::row()
-            .gap_2()
-            .child(ui::Badge::empty().colors(palette::selected(cx), strong).size_5().justify_center().child(n))
-            .child(StyledText::new(text).with_highlights([(range, HighlightStyle { color: Some(strong), font_weight: Some(FontWeight::MEDIUM), ..Default::default() })]))
-    };
-    ui::col()
-        .pt_1()
-        .gap_1p5()
-        .text_color(palette::text(cx))
-        .child(step("1", "In Discord, open ", "Settings", ""))
-        .child(step("2", "Choose ", "Scan QR Code", " and point it here"))
-    // GAP: the design's "Sign in with a token instead" disclosure needs a token sign-in path that
-    // auth.rs doesn't have yet.
-}
-
-// The mini wave and what it waits on.
-fn waiting(id: &'static str, text: &'static str, cx: &App) -> Div {
-    ui::row().gap_2().font_weight(FontWeight::NORMAL).text_color(palette::muted(cx)).child(ui::Spinner::new(id, palette::accent(), 12.)).child(text)
-}
-
-// The account that scanned springs in from half size, the phone it's approving on badged at its foot.
-fn avatar_pop(user: &User, cx: &App) -> AnyElement {
-    // lint-allow(custom-mark, custom-surface): ui::badged marks a corner with a count or a status; this is the 32px phone chip, ringed by a hairline.
-    let badge = ui::row()
-        .absolute()
-        .right_neg_0p5()
-        .bottom_neg_0p5()
-        .size_8()
-        .rounded_full()
-        .bg(palette::surface(palette::Level::Page, cx))
-        .text_color(palette::strong(cx))
-        .shadow(vec![ui::shadow(palette::line_strong(cx), 0., 0., 0., 1., false)])
-        .justify_center()
-        .child(Icon::new(Glyph::DeviceMobile).size(ui::ICON_LG));
-    let spring = motion::ease_spring();
-    div()
-        .relative()
-        .size_24()
-        .child(ui::Avatar::new(user.avatar.clone(), 96.))
-        .child(badge)
-        .with_animation("avatar-pop", Animation::new(Duration::from_millis(320)).with_easing(move |t| spring.sample(t)), |avatar, t| avatar.scale(0.5 + 0.5 * t).opacity(t.clamp(0., 1.)))
-        .into_any_element()
+// What to call someone: a short name whole ("not kiwi"), a long one by its first word.
+pub fn first_name(name: &str) -> &str {
+    const SHORT: usize = 16;
+    let name = name.trim();
+    if name.chars().count() <= SHORT { name } else { name.split_whitespace().next().unwrap_or(name) }
 }
 
 // Each phase's card arrives from 12px below and scale 0.97, fading in on the spring.
@@ -353,19 +220,4 @@ fn arrive(id: impl Into<ElementId>, card: impl IntoElement) -> AnyElement {
             el.translate_y(px(12. * (1. - t))).scale(0.97 + 0.03 * t).opacity(t.clamp(0., 1.))
         })
         .into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn centre_clear_is_odd_and_centred() {
-        for width in [21, 25, 33, 41] {
-            let clear = centre_clear(width);
-            assert_eq!((clear.end - clear.start) % 2, 1);
-            assert_eq!(clear.start, width - clear.end, "centred in {width}");
-            assert!(clear.start >= FINDER, "clear of the finders in {width}");
-        }
-    }
 }

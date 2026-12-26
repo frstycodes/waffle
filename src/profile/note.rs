@@ -55,7 +55,7 @@ impl Waffle {
     // Beside the name while the card is hovered: Add Note, or Edit Note when there is one, on the full profile.
     pub(super) fn note_button(&self, profile: &Profile, ink: Ink, cx: &mut Context<Self>) -> ui::Button {
         let label = if profile.note.is_some() { "Edit Note (only visible to you)" } else { "Add Note (only visible to you)" };
-        ui::Button::new("profile-note").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(Glyph::Note).tooltip_text(label)
+        ui::Button::new("profile-note").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(Glyph::Note).tooltip_text(label)
             .opacity(0.)
             .group_hover(CARD_GROUP, |s| s.opacity(1.))
             .on_click(cx.listener(|this, _, _, cx| this.edit_note_in_full(cx)))

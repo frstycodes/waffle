@@ -172,6 +172,6 @@ fn popout_sample(sample: PopoutSample, window: &mut Window, cx: &mut App) -> Div
             .mark(crate::icons::brand_mark("spotify")),
     };
     let faces = ["💀", "👍", "😂", "🥺", "🔥"].iter().map(|e| crate::menu::emoji_face(&crate::discord::Emoji::unicode(e), ui::FEED_REACTION)).collect();
-    let popout = popout.reactions(faces, |_, _, _| {}).reply(ui::Button::new(("ds-feed-popout-reply", sample as usize)).variant(ui::ButtonVariant::Outline).w_full().justify_start().child(ui::line("Message @juniper")));
+    let popout = popout.reactions(faces, |_, _, _| {}).reply(ui::Button::new(("ds-feed-popout-reply", sample as usize)).variant(ui::ButtonVariant::Secondary).w_full().justify_start().child(ui::line("Message @juniper")));
     div().child(popout)
 }

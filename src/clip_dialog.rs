@@ -132,7 +132,7 @@ impl Waffle {
             .child(div().flex_1().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child("Clip Video"))
             .child(
                 ui::Button::new("clip-close")
-                    .variant(ui::ButtonVariant::Ghost)
+                    .variant(ui::ButtonVariant::Secondary)
                     .size(ui::ButtonSize::IconSm)
                     .icon(Glyph::X)
                     .tooltip_text("Close")

@@ -541,7 +541,7 @@ impl Inks {
 pub(crate) fn stage_icon_button(id: impl Into<ElementId>, glyph: Glyph, tip: &'static str, pressed: bool, _cx: &App) -> ui::Button {
     let clear = gpui_kit::transparent_black();
     let (rest, hover, ink) = if pressed { (stage::wash(0.08), stage::wash(0.09), stage::strong()) } else { (clear, stage::wash(0.05), stage::muted()) };
-    ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).scope(ui::ButtonScope::Themed { rest, hover, ink, ink_hover: stage::strong() }).icon(glyph).tooltip_text(tip)
+    ui::Button::new(id).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).scope(ui::ButtonScope::Themed { rest, hover, ink, ink_hover: stage::strong() }).icon(glyph).tooltip_text(tip)
 }
 
 // .btn.btn--sm on the stage: the quiet fill.
@@ -664,15 +664,6 @@ pub(crate) fn stream_fill(radius: f32) -> Div {
     let glow = gpui_kit::linear_gradient(135., gpui_kit::linear_color_stop(palette::stream_glow().0.opacity(0.7), 0.), gpui_kit::linear_color_stop(palette::stream_glow().1.opacity(0.7), 1.));
     // lint-allow(custom-mark): ui::media places an image against a container's edge, and this is a gradient laid over a tile's ground
     div().relative().squircle(radius).bg(palette::stream_ground()).child(div().absolute().inset_0().squircle(radius).bg(glow))
-}
-
-#[derive(Clone)]
-struct MenuSliderDrag(SharedString);
-
-impl gpui_kit::Render for MenuSliderDrag {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-    }
 }
 
 pub(crate) use crate::ui::tabular;

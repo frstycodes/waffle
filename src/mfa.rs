@@ -233,7 +233,7 @@ impl Waffle {
         self.notices.challenges = Some(cx.spawn(async move |this, cx| {
             while let Some(challenge) = challenges.next().await {
                 let alive = this.update(cx, |this, cx| match challenge {
-                    Challenge::Captcha(url) => cx.open_url(&url),
+                    Challenge::Captcha(page) => _ = this.captcha_opener(cx).unbounded_send(page),
                     Challenge::Code(challenge) => this.open_mfa(challenge, cx),
                 });
                 if alive.is_err() {

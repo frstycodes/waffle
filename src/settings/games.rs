@@ -86,13 +86,13 @@ impl Waffle {
         let switch = ui::Switch::new(SharedString::from(format!("game-detect-{i}"))).checked(on).on_click(cx.listener(move |this, _, _, cx| this.toggle_game_detection(&id, cx)));
         let remove = (added || !playing).then(|| {
             let path = game.id.clone();
-            ui::Button::new(SharedString::from(format!("game-remove-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Remove game").on_click(cx.listener(move |this, _, _, cx| this.remove_game(&path, cx)))
+            ui::Button::new(SharedString::from(format!("game-remove-{i}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Remove game").on_click(cx.listener(move |this, _, _, cx| this.remove_game(&path, cx)))
         });
         // One Discord knows is called what Discord calls it; one you added is yours to name.
         let field = self.settings.as_ref().and_then(|s| s.renaming_game.as_ref()).filter(|r| r.path == game.id).map(|r| r.input.clone());
         let rename = (added && field.is_none()).then(|| {
             let (path, name) = (game.id.clone(), game.name.clone());
-            ui::Button::new(SharedString::from(format!("game-rename-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Pen).tooltip_text("Rename game").on_click(cx.listener(move |this, _, window, cx| {
+            ui::Button::new(SharedString::from(format!("game-rename-{i}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Pen).tooltip_text("Rename game").on_click(cx.listener(move |this, _, window, cx| {
                 this.edit_game_name(path.clone(), name.clone(), window, cx);
             }))
         });

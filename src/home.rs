@@ -355,7 +355,7 @@ impl Waffle {
             .text_color(palette::text(cx))
             .text_size(ui::TEXT_SM)
             // The main view's header: a hard edge, never a hairline.
-            .child(ui::hard_edge(|| false, cx).child(header))
+            .child(ui::hard_edge().child(header))
             .children(self.notice_bar(cx))
             .child(ui::SidebarInset::beside(
                 ui::SidebarInset::new(cx).id("inbox-page").flex_1().min_h_0().overflow_y_scrollbar().pt_4().px_4().pb_6().child(

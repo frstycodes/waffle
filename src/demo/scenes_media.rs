@@ -154,6 +154,9 @@ pub(super) fn demo_media(url: &str) -> Option<bytes::Bytes> {
     if let Some(sticker) = url.strip_prefix("https://discord.com/stickers/") {
         return if sticker.starts_with(DEMO_BROKEN_STICKER) { Some(bytes::Bytes::from_static(b"{}")) } else { std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/waving-waffle.json")).ok().map(Into::into) };
     }
+    if let Some(picture) = website::picture(url) {
+        return Some(picture);
+    }
     let rest = url.split("/attachments/demo/").nth(1)?;
     let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
     if let Some(&(_, secs)) = DEMO_AUDIO.iter().find(|(name, _)| *name == path) {

@@ -45,12 +45,12 @@ impl Waffle {
                 let text = if missing { "A message you set a reminder for could not be found.".to_owned() } else if message.content.is_empty() { "Attachment".to_owned() } else { message.content.clone() };
                 let (guild_id, channel_id, message_id) = (message.guild_id.clone(), message.channel_id.clone(), id.clone());
                 let (edited, removed) = (message.clone(), message);
-                let edit = ui::Button::new(SharedString::from(format!("reminder-edit-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Clock).tooltip_text(if due > now { "Edit Reminder" } else { "Snooze Reminder" }).on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                let edit = ui::Button::new(SharedString::from(format!("reminder-edit-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::Clock).tooltip_text(if due > now { "Edit Reminder" } else { "Snooze Reminder" }).on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     let entries = this.reminder_times(&edited);
                     this.open_menu(e.position(), entries, cx);
                 }));
-                let remove = ui::Button::new(SharedString::from(format!("reminder-remove-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Remove Reminder").on_click(cx.listener(move |this, _, _, cx| {
+                let remove = ui::Button::new(SharedString::from(format!("reminder-remove-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Remove Reminder").on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.clear_reminder(&removed, cx);
                     cx.notify(); // lint-allow(global-notify): the list draws in the Inbox popover and on its page

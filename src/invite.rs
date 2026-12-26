@@ -407,7 +407,7 @@ impl Waffle {
             (_, _, true) => ("Do Not Disturb", false),
             _ => ("Ring to Voice", true),
         };
-        let bell = ui::Button::new(SharedString::from(format!("invite-ring-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::BellRinging).toggled(ringing).disabled(!able).tooltip_text(tip);
+        let bell = ui::Button::new(SharedString::from(format!("invite-ring-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::BellRinging).toggled(ringing).disabled(!able).tooltip_text(tip);
         Some(bell.when(able, |b| b.on_click(cx.listener(move |this, _, _, cx| this.ring_person(channel.clone(), id.clone(), !ringing, cx)))))
     }
 }

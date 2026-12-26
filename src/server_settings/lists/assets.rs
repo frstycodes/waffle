@@ -151,15 +151,15 @@ impl Waffle {
         });
         let edit = (editable && page != Page::Emoji).then(|| {
             let (target, kind) = (item.clone(), if page == Page::Stickers { dialog::Kind::Sticker } else { dialog::Kind::Sound });
-            ui::Button::new(SharedString::from(format!("ss-expr-edit-{}", item.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Pen).tooltip_text(format!("Edit {}", item.name)).on_click(cx.listener(move |this, _, window, cx| this.edit_asset(kind, &target, window, cx)))
+            ui::Button::new(SharedString::from(format!("ss-expr-edit-{}", item.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Pen).tooltip_text(format!("Edit {}", item.name)).on_click(cx.listener(move |this, _, window, cx| this.edit_asset(kind, &target, window, cx)))
         });
         let copy = (page == Page::Emoji).then(|| {
             let (target, from) = (item.clone(), guild_id.to_owned());
-            ui::Button::new(SharedString::from(format!("ss-expr-clone-{}", item.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Copy).tooltip_text("Copy to another server").on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| this.open_clone_menu(&from, &target, event.position(), cx)))
+            ui::Button::new(SharedString::from(format!("ss-expr-clone-{}", item.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Copy).tooltip_text("Copy to another server").on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| this.open_clone_menu(&from, &target, event.position(), cx)))
         });
         let play = (page == Page::Soundboard).then(|| {
             let sound = SoundboardSound { id: item.id.clone(), name: item.name.clone(), guild_id: guild_id.to_owned(), volume: item.volume, emoji: None, available: true };
-            ui::Button::new(SharedString::from(format!("ss-expr-play-{}", item.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Play).tooltip_text(format!("Play {}", item.name)).on_click(cx.listener(move |this, _, _, cx| this.preview_sound(&sound, cx)))
+            ui::Button::new(SharedString::from(format!("ss-expr-play-{}", item.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Play).tooltip_text(format!("Play {}", item.name)).on_click(cx.listener(move |this, _, _, cx| this.preview_sound(&sound, cx)))
         });
         let name = self.name_field(page, item, editable, window, cx);
         let by = ui::row()

@@ -117,9 +117,9 @@ impl Waffle {
                         .child(ui::truncating(format!("ss-invite-in-{}", invite.code), detail).text_size(ui::TEXT_XS).text_color(palette::muted(cx))),
                 );
                 let link = format!("https://discord.gg/{}", invite.code);
-                let copy = ui::Button::new(SharedString::from(format!("ss-invite-copy-{}", invite.code))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Copy).tooltip_text("Copy link").on_click(cx.listener(move |this, _, _, cx| this.copy_text(link.clone(), cx)));
+                let copy = ui::Button::new(SharedString::from(format!("ss-invite-copy-{}", invite.code))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::Copy).tooltip_text("Copy link").on_click(cx.listener(move |this, _, _, cx| this.copy_text(link.clone(), cx)));
                 let code = invite.code.clone();
-                let revoke = ui::Button::new(SharedString::from(format!("ss-invite-revoke-{}", invite.code))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Revoke").on_click(cx.listener(move |this, _, _, cx| {
+                let revoke = ui::Button::new(SharedString::from(format!("ss-invite-revoke-{}", invite.code))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Revoke").on_click(cx.listener(move |this, _, _, cx| {
                     let code = code.clone();
                     this.revoke_server_invite(code, cx);
                 }));

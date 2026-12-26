@@ -236,7 +236,7 @@ impl Waffle {
     }
 
     fn gif_back(&self, cx: &mut Context<Self>) -> ui::Button {
-        ui::Button::new("gif-back").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::ArrowLeft).tooltip_text("Back").on_click(cx.listener(|this, _, window, cx| this.close_gif_results(window, cx)))
+        ui::Button::new("gif-back").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::ArrowLeft).tooltip_text("Back").on_click(cx.listener(|this, _, window, cx| this.close_gif_results(window, cx)))
     }
 
     // The tab's cells as drawn; none while loading, or where there's nothing.

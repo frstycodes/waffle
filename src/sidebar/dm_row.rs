@@ -56,10 +56,10 @@ impl Waffle {
         let ignored = person.is_some_and(|u| self.ignored.contains(&u.id));
         let presence = channel.recipient.as_ref().and_then(|u| self.presence_of(&u.id, cx));
         let hovered = self.hovered_row.as_deref() == Some(channel.id.as_str());
-        // The presence ring is the row's own fill, solid even over the native sidebar, so the mark keeps its contrast.
+        // The presence ring is the row's own fill, solid even over the window's backdrop, so the mark keeps its contrast.
         let sidebar = palette::surface(palette::Level::Sidebar, cx);
         let ring = match (selected, hovered) {
-            (true, _) => ui::over(sidebar, palette::selected(cx)),
+            (true, _) => ui::over(sidebar, palette::accent_soft(cx)),
             (false, true) => ui::over(sidebar, palette::hover(cx)),
             (false, false) => sidebar,
         };
@@ -108,7 +108,7 @@ impl Waffle {
             // The row's fills laid solid on the sidebar's own surface, as the user panel's nameplate is.
             let surface = palette::surface(palette::Level::Sidebar, cx);
             let fill = |wash: gpui_kit::Hsla| ui::mix(surface, wash.opacity(1.), wash.a);
-            let fills = if selected { (fill(palette::selected(cx)), None) } else { (surface, Some(fill(palette::hover(cx)))) };
+            let fills = if selected { (fill(palette::accent_soft(cx)), None) } else { (surface, Some(fill(palette::hover(cx)))) };
             let row = PlateRow { group: format!("dm-{}", channel.id).into(), height: dm_row_height(), width: self.channels_width - 16., fills, selected, animate: hovered && animate, dark: palette::is_dark(cx) };
             row_nameplate(plate, names("-mask", cx).flex_initial(), row)
         });

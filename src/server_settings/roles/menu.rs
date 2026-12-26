@@ -14,7 +14,7 @@ use crate::{
 impl Waffle {
     pub(super) fn role_menu_button(&self, row: &RoleRow, lock: RoleLock, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let row = row.clone();
-        ui::Button::new(SharedString::from(format!("ss-role-more-{}", row.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).flex_none().icon(Glyph::MoreVertical).tooltip_text("More options").on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+        ui::Button::new(SharedString::from(format!("ss-role-more-{}", row.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).flex_none().icon(Glyph::MoreVertical).tooltip_text("More options").on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
             cx.stop_propagation();
             this.open_role_menu(row.clone(), lock, event.position(), cx);
         }))

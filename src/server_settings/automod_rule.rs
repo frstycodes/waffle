@@ -119,7 +119,7 @@ impl Waffle {
     pub(super) fn ss_rule_edit_button(&self, rule: &Rule, cx: &mut Context<Self>) -> AnyElement {
         let target = rule.clone();
         ui::Button::new(SharedString::from(format!("ss-rule-edit-{}", rule.id)))
-            .variant(ui::ButtonVariant::Ghost)
+            .variant(ui::ButtonVariant::Secondary)
             .size(ui::ButtonSize::IconSm)
             .icon(Glyph::Pen)
             .tooltip_text(format!("Edit {}", rule.name))

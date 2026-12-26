@@ -10,13 +10,13 @@ use gpui_kit::{
     canvas, div, fill, point, prelude::FluentBuilder, px, relative, size,
 };
 
-use super::{DUR_PRESS, SQUIRCLE, Squircle, control::part, stretch};
+use super::{DUR_PRESS, SQUIRCLE, Squircle, control::part, slider::SliderInks, stretch};
 use crate::{motion, palette};
 
 // Work that can't be counted: a done-coloured stretch travels the track, gapped from the rest on both
 // sides, on the design's 1.6s move curve.
 pub(super) fn progress_indeterminate(id: impl Into<ElementId>, cx: &App) -> AnyElement {
-    let colors = (palette::accent(), palette::line_strong(cx));
+    let colors = (palette::accent_mark(), palette::line_strong(cx));
     super::Looping::new(id, gpui_kit::StyleRefinement::default().w_full().h(px(6.)), Duration::from_millis(1600), colors, |&(accent, rest), t| {
         let (from, to) = travel(t);
         let piece = |grow: f32, color: Hsla| div().h(px(6.)).flex_basis(px(0.)).flex_grow(grow).rounded(px(2.)).corner_shape(SQUIRCLE).bg(color);
@@ -64,17 +64,12 @@ struct Thumb {
     ring: Option<Hsla>,
 }
 
-/// The slider's resting look, for screens that run their own drag.
-pub(super) fn slider_track(value: f32, cx: &App) -> Div {
-    thumb_track(value.clamp(0., 1.), Thumb { hover: 0., press: 0., ring: None }, cx)
-}
-
 fn thumb_track(f: f32, thumb: Thumb, cx: &App) -> Div {
     let piece = |grow: f32, color: Hsla| div().h(px(6.)).flex_basis(px(0.)).flex_grow(grow).corner_shape(SQUIRCLE).bg(color);
     let ring = |color: Hsla, spread: f32| BoxShadow { color, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(spread), inset: false };
     let bar = stretch(div().w(px(6.)).h(px(24.)), 1. - 0.34 * thumb.press, 1. + 0.08 * thumb.hover * (1. - thumb.press))
         .squircle(3.)
-        .bg(palette::accent())
+        .bg(palette::accent_mark())
         .when_some(thumb.ring, |b, accent_ink| b.shadow(vec![ring(accent_ink, 4.), ring(palette::surface(palette::Level::Page, cx), 2.)]));
     div()
         .w_full()
@@ -82,15 +77,15 @@ fn thumb_track(f: f32, thumb: Thumb, cx: &App) -> Div {
         .flex()
         .items_center()
         .gap(px(4.))
-        .when(f > 0., |d| d.child(piece(f, palette::accent()).rounded_l(px(3.)).rounded_r(px(2.5))))
+        .when(f > 0., |d| d.child(piece(f, palette::accent_mark()).rounded_l(px(3.)).rounded_r(px(2.5))))
         .child(div().w(px(6.)).h(px(24.)).flex_none().flex().items_center().justify_center().child(bar))
         .when(f < 1., |d| d.child(piece(1. - f, palette::line_strong(cx)).rounded_r(px(3.)).rounded_l(px(2.5))))
 }
 
 // The quiet slider's track: thin and neutral at rest; `open` (hover, hold or keyboard focus, 0 to 1) parts it at the
 // thumb, warms the done part to the accent and grows a narrow thumb in the gap.
-fn quiet_track(f: f32, open: f32, cx: &App) -> Div {
-    let done = super::mix(palette::muted(cx), palette::accent(), open);
+fn quiet_track(f: f32, open: f32, inks: SliderInks) -> Div {
+    let done = super::mix(inks.done, palette::accent_mark(), open);
     let piece = |grow: f32, color: Hsla| div().h(px(4.)).flex_basis(px(0.)).flex_grow(grow).corner_shape(SQUIRCLE).bg(color);
     div()
         .w_full()
@@ -99,8 +94,8 @@ fn quiet_track(f: f32, open: f32, cx: &App) -> Div {
         .items_center()
         .gap(px(4. * open))
         .when(f > 0., |d| d.child(piece(f, done).rounded_l(px(2.)).rounded_r(px(2.))))
-        .child(div().w(px(4. * open)).h(px(14. * open)).flex_none().rounded(px(2.)).bg(palette::strong(cx)))
-        .when(f < 1., |d| d.child(piece(1. - f, palette::line_strong(cx)).rounded_r(px(2.)).rounded_l(px(2.))))
+        .child(div().w(px(4. * open)).h(px(14. * open)).flex_none().rounded(px(2.)).bg(inks.thumb))
+        .when(f < 1., |d| d.child(piece(1. - f, inks.left).rounded_r(px(2.)).rounded_l(px(2.))))
 }
 
 // The track of a scrubber or volume slider over video: a 4px wash of white, the accent filled to `fraction`
@@ -110,7 +105,7 @@ fn quiet_track(f: f32, open: f32, cx: &App) -> Div {
 // Keywords: vertical slider, volume slider, scrubber, seek bar, video progress, knob
 pub fn media_track(fraction: f32, knob: f32, vertical: bool) -> Div {
     let f = relative(fraction.clamp(0., 1.));
-    let fill = div().flex_none().rounded_xs().bg(palette::accent());
+    let fill = div().flex_none().rounded_xs().bg(palette::accent_mark());
     // A zero-length stop that centres the knob on the end of the fill, whatever the fill's length.
     let stop = div().flex_none().flex().items_center().justify_center().child(div().flex_none().size(px(knob)).rounded_full().bg(gpui_kit::white()));
     let track = div().flex().rounded_xs().bg(gpui_kit::white().opacity(0.24));
@@ -121,8 +116,8 @@ pub fn media_track(fraction: f32, knob: f32, vertical: bool) -> Div {
 }
 
 // A draggable slider for a 0..1 value: press anywhere on the track to jump there, drag to follow,
-// arrows step 1% (shift 10%) once it has focus. `on_change` gets the new value; the caller stores it.
-pub(super) fn slider_live(id: impl Into<ElementId>, value: f32, quiet: bool, on_change: impl Fn(f32, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+// arrows move it by `step` (shift by 10%) once it has focus. `quiet` holds the quiet look's colours. `on_change` gets the new value; the caller stores it.
+pub(super) fn slider_live(id: impl Into<ElementId>, value: f32, quiet: Option<SliderInks>, step: f32, on_change: impl Fn(f32, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) -> Stateful<Div> {
     let id: ElementId = id.into();
     let state = window.use_keyed_state(part(&id, "slider"), cx, |_, cx| SliderState { focus: cx.focus_handle().tab_stop(true), hovered: false, held: false, keyed: false, bounds: None });
     let (focus, hovered, held, keyed) = {
@@ -142,8 +137,8 @@ pub(super) fn slider_live(id: impl Into<ElementId>, value: f32, quiet: bool, on_
         .cursor_pointer()
         .track_focus(&focus)
         .map(|d| match quiet {
-            true => d.child(quiet_track(value, hover.max(press).max(if ring.is_some() { 1. } else { 0. }), cx)),
-            false => d.child(thumb_track(value, Thumb { hover, press, ring }, cx)),
+            Some(inks) => d.child(quiet_track(value, hover.max(press).max(if ring.is_some() { 1. } else { 0. }), inks)),
+            None => d.child(thumb_track(value, Thumb { hover, press, ring }, cx)),
         })
         .on_hover(window.listener_for(&state, |s, hovered: &bool, _, cx| {
             s.hovered = *hovered;
@@ -177,7 +172,7 @@ pub(super) fn slider_live(id: impl Into<ElementId>, value: f32, quiet: bool, on_
         .on_key_down({
             let state = state.clone();
             move |e: &KeyDownEvent, window, cx| {
-                let step = if e.keystroke.modifiers.shift { 0.1 } else { 0.01 };
+                let step = if e.keystroke.modifiers.shift { step.max(0.1) } else { step };
                 let delta = match e.keystroke.key.as_str() {
                     "left" | "down" => -step,
                     "right" | "up" => step,
@@ -270,7 +265,7 @@ pub fn meter_with(level: f32, bars: usize, [online, idle, dnd]: [Hsla; 3], rest:
 
 // A ring of two round-capped arcs, done and left, with a gap at each meeting point: 40px, 4px stroke.
 pub fn ring(fraction: f32, cx: &App) -> impl IntoElement {
-    let (accent, rest) = (palette::accent(), palette::line_strong(cx));
+    let (accent, rest) = (palette::accent_mark(), palette::line_strong(cx));
     let v = fraction.clamp(0., 1.);
     canvas(|_, _, _| {}, move |bounds, _, window, _| {
         // In percent of the circumference, as the design's pathLength 100: each gap is 6.5.

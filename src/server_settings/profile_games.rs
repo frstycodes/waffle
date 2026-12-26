@@ -153,7 +153,7 @@ impl Waffle {
             .enumerate()
             .map(|(at, (id, (name, icon)))| {
                 let gone = id.clone();
-                let remove = ui::Button::new(SharedString::from(format!("ss-game-remove-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text(format!("Remove {name}")).on_click(cx.listener(move |this, _, _, cx| this.edit_games(|games| games.retain(|g| *g != gone), cx)));
+                let remove = ui::Button::new(SharedString::from(format!("ss-game-remove-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text(format!("Remove {name}")).on_click(cx.listener(move |this, _, _, cx| this.edit_games(|games| games.retain(|g| *g != gone), cx)));
                 ui::Item::setting(SharedString::from(format!("ss-game-{id}")), at > 0, cx).child(tile(id, name, icon, cx)).child(ui::settings_text(name.to_owned(), None::<SharedString>, cx)).child(remove).into_any_element()
             })
             .collect();

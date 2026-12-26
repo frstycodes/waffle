@@ -157,7 +157,7 @@ impl Waffle {
         let group: SharedString = group.into();
         let (react_source, reply_source, user) = (source.clone(), source.clone(), card.user.clone());
         let button = |id: &str, glyph, tip: &'static str, _cx: &mut Context<Self>| {
-            ui::Button::new(SharedString::from(format!("{id}-{group}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest: ui::mix(ink.top, ink.strong, 0.06), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(glyph).tooltip_text(tip)
+            ui::Button::new(SharedString::from(format!("{id}-{group}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest: ui::mix(ink.top, ink.strong, 0.06), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(glyph).tooltip_text(tip)
         };
         let react = button("profile-react", Glyph::Emoji, "Send Reaction", cx).on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();

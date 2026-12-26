@@ -318,7 +318,7 @@ impl Waffle {
 
     fn unread_buttons(&self, unread: &Unread, open: bool, cx: &mut Context<Self>) -> Div {
         let id = unread.channel.id.clone();
-        let button = |name: &str, glyph: Glyph, tip: &'static str| ui::Button::new(SharedString::from(format!("unread-{name}-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tip);
+        let button = |name: &str, glyph: Glyph, tip: &'static str| ui::Button::new(SharedString::from(format!("unread-{name}-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tip);
         let bell = unread.guild_id.clone().filter(|_| unread.channel.thread.is_none()).map(|guild_id| {
             let channel = unread.channel.clone();
             button("bell", Glyph::Bell, "Notification Settings").on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
@@ -460,7 +460,7 @@ impl Waffle {
 // A server with events you haven't seen: its Events, opened on click.
 fn event_row((guild_id, name, icon, new): (String, String, Option<String>, u32), cx: &mut Context<Waffle>) -> AnyElement {
     let read = guild_id.clone();
-    let mark = ui::Button::new(SharedString::from(format!("unread-events-read-{guild_id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Checkmark).tooltip_text("Mark As Read").on_click(cx.listener(move |this, _, _, cx| {
+    let mark = ui::Button::new(SharedString::from(format!("unread-events-read-{guild_id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Checkmark).tooltip_text("Mark As Read").on_click(cx.listener(move |this, _, _, cx| {
         cx.stop_propagation();
         this.ack_events(&read, cx);
         this.redraw_inbox(cx);

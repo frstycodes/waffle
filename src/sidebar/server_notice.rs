@@ -73,7 +73,7 @@ impl Waffle {
     /// The × that closes a notice over the channel list for good.
     pub(crate) fn notice_close(&self, kind: &'static str, id: &str, cx: &mut Context<Self>) -> ui::Button {
         let key = format!("{kind}:{id}");
-        let close = ui::Button::new(SharedString::from(format!("notice-close-{key}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Dismiss");
+        let close = ui::Button::new(SharedString::from(format!("notice-close-{key}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Dismiss");
         close.on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             let key = key.clone();

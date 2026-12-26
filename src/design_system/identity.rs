@@ -113,7 +113,8 @@ pub(super) fn server_tile_frames(cx: &App) -> Vec<Frame> {
         .child(ui::badged(tile("Forum"), TILE, ui::Shape::Tile, rail).icon(ui::Spot::BottomRight, Icon::new(Glyph::Hashtag), ui::MarkFill::Surface))
         .child(note("Count bottom-right, voice top-right, a channel's kind", cx));
     let sizes = row().gap_4().items_end().children([ui::AVATAR_SM, ui::AVATAR_MD, ui::AVATAR_LG, ui::AVATAR_XL, TILE].map(|size| ui::server_tile(None, "Night Shift", size, cx))).child(note("Initials on the selected fill when there is no icon", cx));
-    vec![variant("Server tile / Size", "A server's icon as a squircle at any size, or its initials.", ui::col().child(sizes), cx), variant("Server tile / Marks", "On the rail, over its own surface.", ui::col().child(marks), cx)]
+    let own = row().gap_4().child(ui::initials_tile("Night Shift", TILE, palette::accent(), palette::on_accent())).child(note("Initials in a surface's own fill and ink", cx));
+    vec![variant("Server tile / Size", "A server's icon as a squircle at any size, or its initials.", ui::col().gap_4().child(sizes).child(own), cx), variant("Server tile / Marks", "On the rail, over its own surface.", ui::col().child(marks), cx)]
 }
 
 pub(super) fn app_tile_frames(cx: &App) -> Vec<Frame> {
@@ -145,7 +146,7 @@ pub(super) fn list_row_frames(cx: &App) -> Vec<Frame> {
     let rows = ui::col()
         .w_80()
         .child(ui::Item::new("ds-row-1", "Mira", cx).lead(ui::badged(face("Mira"), ui::AVATAR_XL, ui::Shape::Round, page).status(Some(Status::Online))).subtitle("Playing Waffle Quest").height(ui::RowHeight::Tall))
-        .child(ui::Item::new("ds-row-2", "Theo", cx).lead(face("Theo")).subtitle("Idle").trailing(ui::Button::new("ds-row-msg").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::ChatRound).tooltip_text("Message")))
+        .child(ui::Item::new("ds-row-2", "Theo", cx).lead(face("Theo")).subtitle("Idle").trailing(ui::Button::new("ds-row-msg").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::ChatRound).tooltip_text("Message")))
         .child(ui::Item::new("ds-row-3", "Picked", cx).height(ui::RowHeight::Dense).control(|c| c.toggled(true, cx)));
     let stamped = ui::col()
         .w_96()

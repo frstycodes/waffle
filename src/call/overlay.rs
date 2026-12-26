@@ -105,7 +105,7 @@ impl Waffle {
         };
         let you = o.me && !o.is_stream && !o.connecting;
         let quality = roomy.then(|| self.stream_quality(o)).flatten().map(|quality| ui::Badge::new(quality).colors(gpui_kit::black().opacity(QUALITY_FILL), stage::text()));
-        let moderator = o.moderator.then(|| ui::Badge::new("Mod").icon(Glyph::Shield).colors(palette::accent().opacity(0.2), palette::accent()));
+        let moderator = o.moderator.then(|| ui::Badge::new("Mod").icon(Glyph::Shield).colors(palette::stage::accent().opacity(0.2), palette::stage::accent()));
         ui::media_chip(o.w <= COMPACT)
             .when(o.is_stream, |d| d.child(ui::Badge::live()))
             .when(o.connecting, |d| d.child(ui::Spinner::new(SharedString::from(format!("connecting-{}", o.user_id)), gpui_kit::white(), CONNECTING_WAVE)))
@@ -177,6 +177,6 @@ impl Waffle {
 // A control over a tile with no fill of its own: white ink, a light wash under the pointer.
 pub(super) fn bare_button(id: SharedString, glyph: Glyph, tip: &'static str) -> ui::Button {
     let scope = ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: stage::wash(BARE_HOVER), ink: gpui_kit::white(), ink_hover: gpui_kit::white() };
-    ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).scope(scope).icon(glyph).tooltip_text(tip)
+    ui::Button::new(id).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).scope(scope).icon(glyph).tooltip_text(tip)
 }
 

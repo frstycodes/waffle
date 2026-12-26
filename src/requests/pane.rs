@@ -55,9 +55,9 @@ impl Waffle {
 
     pub(crate) fn request_pane_head(&self, pane: &ThreadPane, cx: &mut Context<Self>) -> Div {
         let full = pane.thread.id.clone();
-        let expand = ui::Button::new("request-pane-full").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).child(pane_glyph(Glyph::Fullscreen)).tooltip_text("Open in Full View").occlude()
+        let expand = ui::Button::new("request-pane-full").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).child(pane_glyph(Glyph::Fullscreen)).tooltip_text("Open in Full View").occlude()
             .on_click(cx.listener(move |this, _, window, cx| this.open_request(&full, window, cx)));
-        let close = ui::Button::new("request-pane-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).child(pane_glyph(Glyph::X)).tooltip_text("Close").occlude()
+        let close = ui::Button::new("request-pane-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).child(pane_glyph(Glyph::X)).tooltip_text("Close").occlude()
             .on_click(cx.listener(|this, _, _, cx| this.leave_request_pane(cx)));
         let glyph = if pane.thread.props.spam { Glyph::Shield } else { Glyph::Envelope };
         self.panel_frame(cx)

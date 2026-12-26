@@ -77,7 +77,7 @@ impl Waffle {
 
     // Mod View (or the profile, without its powers), then More.
     pub(super) fn member_actions(&self, member: &Member, moderator: bool, cx: &mut Context<Self>) -> AnyElement {
-        let button = |key: &str, glyph: Glyph, tip: &'static str| ui::Button::new(SharedString::from(format!("ss-member-{key}-{}", member.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(glyph).tooltip_text(tip);
+        let button = |key: &str, glyph: Glyph, tip: &'static str| ui::Button::new(SharedString::from(format!("ss-member-{key}-{}", member.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(glyph).tooltip_text(tip);
         let (glyph, tip) = if moderator { (Glyph::Shield, "Open Mod View") } else { (Glyph::UserCircle, "View Profile") };
         let (who, target) = (member.clone(), member.clone());
         let open = button("open", glyph, tip).on_click(cx.listener(move |this, _, window, cx| {

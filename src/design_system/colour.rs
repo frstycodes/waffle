@@ -55,7 +55,7 @@ pub(super) fn colour(cx: &App) -> impl IntoElement {
         .child(role("Accent wash (shadcn accent)", ui::theme::accent_wash(cx).blend(ui::theme::background(cx)), ui::theme::accent_wash_foreground(cx), "accent-wash", "accent-wash-foreground"))
         .child(role("Destructive", ui::theme::destructive(), ui::theme::destructive_foreground(), "destructive", "destructive-foreground"))
         .child(role("Sidebar", ui::theme::sidebar::background(cx), ui::theme::sidebar::foreground(cx), "sidebar", "sidebar-foreground"));
-    section("Colour", "Restrained: Graphite neutrals plus one honey. Depth in the dark theme comes from lighter surfaces, never shadows. Contrast figures are measured live against the page.", cx)
+    section("Colour", "Restrained: each coat's own surfaces plus one accent. Depth in the dark theme comes from lighter surfaces, never shadows. Contrast figures are measured live against the page.", cx)
         .child(h3("Roles: a surface and the ink that sits on it", cx))
         .child(roles)
         .child(h3("Surfaces, deepest to highest", cx))

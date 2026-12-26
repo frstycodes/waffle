@@ -33,7 +33,7 @@ impl Waffle {
     }
 
     pub(super) fn entry_tile(&self, alone: bool, w: f32, cx: &mut Context<Self>) -> AnyElement {
-        let ground = gpui_kit::linear_gradient(180., gpui_kit::linear_color_stop(palette::accent().opacity(0.22), 0.), gpui_kit::linear_color_stop(gpui_kit::transparent_black(), 0.8));
+        let ground = gpui_kit::linear_gradient(180., gpui_kit::linear_color_stop(palette::stage::accent().opacity(0.22), 0.), gpui_kit::linear_color_stop(gpui_kit::transparent_black(), 0.8));
         let card = ui::col().id("call-entry").relative().w(px(w)).h(px(w * 9. / 16.)).flex_none().squircle(RADIUS_LG).overflow_hidden().bg(stage::ended()).items_center().justify_center().gap_2p5().p_3().text_center();
         let card = card.child(div().absolute().inset_0().bg(ground));
         let invite = self.call.as_ref().and_then(|c| Some((c.guild_id.clone()?, c.channel.id.clone())));
@@ -94,7 +94,7 @@ impl Waffle {
             .pb(px(ALONE_FOOT))
             .text_center()
             .child(self.tile(own, TileSize::Card(ALONE_TILE), shown, cx))
-            .child(gpui_kit::img(Illustration::FriendsOnline.path()).w(px(ALONE_ART)).h(px(ALONE_ART * 3. / 4.)).flex_none())
+            .child(gpui_kit::img(Illustration::FriendsOnline.path(cx)).w(px(ALONE_ART)).h(px(ALONE_ART * crate::illustration::SHAPE)).flex_none())
             .child(div().text_size(ui::TEXT_LG).font_weight(FontWeight::BOLD).text_color(stage::strong()).child("No one's around to hang out with"))
             .child(div().text_size(ui::TEXT_SM).text_color(stage::muted()).child("Invite friends in, or start an activity while you wait."))
             .child(ui::row().gap_2().child(invite_button).child(choose))
@@ -142,7 +142,7 @@ impl Waffle {
         }).disabled(locked).on_click(cx.listener(move |this, _, _, cx| {
             this.join_voice(join.clone(), cx);
         }));
-        let glow = gpui_kit::linear_gradient(180., gpui_kit::linear_color_stop(palette::accent().opacity(0.18), 0.), gpui_kit::linear_color_stop(gpui_kit::transparent_black(), 0.6));
+        let glow = gpui_kit::linear_gradient(180., gpui_kit::linear_color_stop(palette::stage::accent().opacity(0.18), 0.), gpui_kit::linear_color_stop(gpui_kit::transparent_black(), 0.6));
         let head = ui::row().h(px(FOCUS_HEAD)).gap_2().text_color(stage::strong()).child(Icon::new(if topic.is_some() { Glyph::Stage } else { Glyph::VolumeHigh }).size(ui::ICON_XL).text_color(stage::muted())).child(ui::line(channel.name.clone()).text_size(ui::TEXT_MD).font_weight(FontWeight::SEMIBOLD));
         Some(
             ui::col()

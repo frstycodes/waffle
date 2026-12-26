@@ -29,6 +29,8 @@ pub use voice_state::StartFlags;
 use voice_state::send_flags_soon;
 use transport::*;
 mod handoff;
+mod join;
+pub use join::{join, join_as, pretend};
 #[allow(unused_imports)] // the app reads these; the voice example that includes this module does not
 pub use transport::{ANOTHER_LOCATION, NEW_SESSION, STREAM_DELETE_ENDED, STREAM_DELETE_FULL, STREAM_DELETE_RATE_LIMITED, STREAM_DELETE_UNAUTHORIZED, STREAM_DELETE_UNAVAILABLE};
 pub(crate) use transport::debug;
@@ -761,38 +763,6 @@ impl Shared {
             self.emit(VoiceEvent::StreamFrame { user_id: user_id.to_owned(), source });
         }
     }
-}
-
-// `guild_id` is None for DM / group calls. Safe to call from any thread; the work runs on
-// `crate::discord::runtime()`.
-pub fn join(
-    user_id: String,
-    guild_id: Option<String>,
-    channel_id: String,
-    gateway: GatewayHandle,
-    settings: VoiceSettings,
-) -> (VoiceSession, mpsc::UnboundedReceiver<VoiceEvent>) {
-    join_as(user_id, guild_id, channel_id, gateway, settings, StartFlags::default())
-}
-
-// `join`, muted, deafened or with the talk key held from the start: the first voice state already says so.
-pub fn join_as(
-    user_id: String,
-    guild_id: Option<String>,
-    channel_id: String,
-    gateway: GatewayHandle,
-    settings: VoiceSettings,
-    start: StartFlags,
-) -> (VoiceSession, mpsc::UnboundedReceiver<VoiceEvent>) {
-    let (events, rx) = mpsc::unbounded();
-    let shared = Arc::new(Shared::new(user_id, guild_id, channel_id, gateway, &settings, start, events));
-    if ATTENUATION_SUPPORTED {
-        let weak = Arc::downgrade(&shared);
-        attenuation::DUCKERS.spawn(move || weak.upgrade().map(|shared| shared.attenuation_target()));
-    }
-    let (leave_tx, leave_rx) = oneshot::channel();
-    crate::discord::runtime().spawn(run(shared.clone(), leave_rx));
-    (VoiceSession { shared, awake: Mutex::default(), _leave: leave_tx }, rx)
 }
 
 impl VoiceSession {

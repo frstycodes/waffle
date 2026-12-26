@@ -103,7 +103,7 @@ impl AudioPlayer {
                             )
                             .child(div().text_size(ui::TEXT_XS).text_color(palette::faint(cx)).child(crate::chat::format_size(self.file.size))),
                     )
-                    .child(ui::Button::new(SharedString::from(format!("audio-download-{}", self.key))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Download).tooltip_text("Download").on_click(move |_, _, cx| {
+                    .child(ui::Button::new(SharedString::from(format!("audio-download-{}", self.key))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Download).tooltip_text("Download").on_click(move |_, _, cx| {
                         cx.stop_propagation();
                         cx.open_url(&download)
                     })),

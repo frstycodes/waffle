@@ -105,7 +105,7 @@ impl Waffle {
     }
 
     pub(crate) fn dialog_open(&self) -> bool {
-        self.root_dialogs().next().is_some()
+        self.captcha.is_some() || self.root_dialogs().next().is_some()
     }
 
     // The question `Waffle::dialog` asks, with no other dialog over it.

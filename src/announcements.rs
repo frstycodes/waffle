@@ -537,7 +537,7 @@ impl Waffle {
         let into = self.channel_by_id(&followed.channel_id).map(|(_, c)| format!(", into #{}", c.name)).unwrap_or_default();
         let detail = format!("#{} from {}{into}", followed.source_channel, followed.source_guild);
         let (guild, target) = (guild_id.to_owned(), followed.clone());
-        let edit = ui::Button::new(SharedString::from(format!("ss-followed-edit-{}", followed.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Pen).tooltip_text("Edit").on_click(cx.listener(move |this, _, window, cx| this.edit_followed(&guild, &target, window, cx)));
+        let edit = ui::Button::new(SharedString::from(format!("ss-followed-edit-{}", followed.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Pen).tooltip_text("Edit").on_click(cx.listener(move |this, _, window, cx| this.edit_followed(&guild, &target, window, cx)));
         let (guild, target) = (guild_id.to_owned(), followed.clone());
         let unfollow = ui::Button::new(SharedString::from(format!("ss-unfollow-{}", followed.id))).variant(ui::ButtonVariant::Secondary)
             

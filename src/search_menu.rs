@@ -441,7 +441,7 @@ impl Waffle {
                 for (i, row) in rows.iter().enumerate() {
                     if Some(i) == first_recent {
                         out.push(div().px_2().py_1().child(ui::Separator::new().w_full()).into_any_element());
-                        let clear = ui::Button::new("search-history-clear").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Trash).tooltip_text("Clear Search History").on_click(cx.listener(|this, _, _, cx| this.clear_search_history(cx)));
+                        let clear = ui::Button::new("search-history-clear").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::Trash).tooltip_text("Clear Search History").on_click(cx.listener(|this, _, _, cx| this.clear_search_history(cx)));
                         out.push(group("History", cx).child(ui::row().flex_1().justify_end().child(clear)).into_any_element());
                     }
                     if matches!(row, Row::AllDms(false)) {
@@ -473,7 +473,7 @@ impl Waffle {
         if self.guild_id.is_some() || !self.account_settings.search_all_dms || self.prefs.all_dms_tip_seen {
             return None;
         }
-        let close = ui::Button::new("search-all-dms-tip-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Dismiss").on_click(cx.listener(|this, _, _, cx| {
+        let close = ui::Button::new("search-all-dms-tip-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Dismiss").on_click(cx.listener(|this, _, _, cx| {
             this.update_prefs(cx, |p| p.all_dms_tip_seen = true);
             this.redraw(Column::Main, cx);
         }));
@@ -556,7 +556,7 @@ impl Waffle {
                 .child(n.to_string())
         });
         let step = |id: &'static str, glyph, tip, months: i32| {
-            ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(glyph).tooltip_text(tip).on_click(cx.listener(move |this, _, _, cx| {
+            ui::Button::new(id).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(glyph).tooltip_text(tip).on_click(cx.listener(move |this, _, _, cx| {
                 let moved = if months < 0 { this.search_day.checked_sub_months(Months::new(1)) } else { this.search_day.checked_add_months(Months::new(1)) };
                 this.search_day = moved.unwrap_or(this.search_day).clamp(search::first_day(), today());
                 this.redraw(Column::Main, cx);

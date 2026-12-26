@@ -22,9 +22,8 @@ use tray_fit::{p2p_switch, size_line};
 const TYPING_TOP: f32 = -28.;
 const JUMP_TOP: f32 = -44.;
 
-// The composer row's vertical padding, and the card's hairline edge.
+// The composer row's vertical padding.
 const ROW_PAD_Y: f32 = 8.;
-const GLASS_EDGE: f32 = 0.5;
 // A tray tile's tag gap, picture height and card width.
 const TAG_GAP: f32 = 4.;
 const WELL_HEIGHT: f32 = 140.;
@@ -42,8 +41,8 @@ impl Waffle {
     // The channel's composer, or the thread pane's (`thread`), which keeps the pane's 8px inset and leaves the
     // channel's jump and Server Guide bars to the channel.
     pub(crate) fn composer_view(&mut self, thread: bool, height: Rc<std::cell::Cell<f32>>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let focused = self.composer.read(cx).focus_handle(cx).is_focused(window);
         let (strong, muted) = (palette::strong(cx), palette::muted(cx));
+        let focused = self.composer.read(cx).focus_handle(cx).is_focused(window);
         let open_picker = self.composer_picker();
         // The draft stays in `composer` underneath; the input row comes back when the guard lifts.
         let locked = self.locked_row(cx);
@@ -78,7 +77,7 @@ impl Waffle {
             // Not verified: the tooltip; Discord's chat box shows its button only when this setting is on.
             .when(self.prefs.send_button, |r| r.child(ui::Button::new("composer-send").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::PaperPlane).tooltip_text("Send Message").disabled(!self.has_draft).on_click(cx.listener(|this, _, window, cx| this.submit(false, window, cx)))))
             .children((!self.composing_post()).then(|| self.composer_activities_button(cx)));
-        let card = composer_card(focused, cx)
+        let card = composer_card(cx)
             .when(locked.is_none(), |card| {
                 card.children(suggestions)
                     .children(command)
@@ -111,7 +110,7 @@ impl Waffle {
             ui::row().absolute().left_7().top(px(TYPING_TOP - crate::winter::shelf())).max_w(gpui_kit::relative(0.6)).h_6().px_2p5().gap_2()
                 .text_size(ui::TEXT_XS)
                 .text_color(muted)
-                .child(ui::Spinner::new("typing", palette::accent_ink(cx), 12.))
+                .child(crate::mascot::marks::paws("typing", palette::accent_ink(cx), cx))
                 .child(ui::rich_line(emphasised(&typing_parts(&names), strong)))
         });
         let this = cx.weak_entity();
@@ -314,7 +313,7 @@ impl Waffle {
             return None;
         }
         let cards: Vec<AnyElement> = self.pending_files.iter().enumerate().map(|(i, file)| self.tray_card(i, file, cx)).collect();
-        Some(ui::row().id("composer-tray").items_end().gap_2().p_2p5().overflow_x_scroll().border_b_1().border_color(palette::line(cx)).children(cards))
+        Some(ui::row().id("composer-tray").items_end().gap_2().p_2p5().overflow_x_scroll().children(cards))
     }
 
     pub(super) fn tray_card(&self, i: usize, file: &crate::attachments::PendingFile, cx: &mut Context<Self>) -> AnyElement {
@@ -530,22 +529,17 @@ impl Waffle {
     }
 }
 
-// The composer's raised card, which a thread beside its channel replies in too.
-pub(crate) fn composer_card(focused: bool, cx: &App) -> Div {
-    // lint-allow(custom-surface): ui::PopoverContent::new is a floating menu surface; the composer is a raised card in the flow of the chat
+// The composer's soft card, which a thread beside its channel replies in too: told from the page by its fill alone, no
+// edge and no shadow.
+// lint-allow(custom-component): ui::Card is a pressable card padded round its content; this one holds a text field and takes the user panel's height
+pub(crate) fn composer_card(cx: &App) -> Div {
     ui::col()
         .relative()
         // The user panel's height and corners, so the two cards at the window's foot match; the input row centred.
         .min_h(px(crate::layout::PANEL_HEIGHT))
         .justify_center()
         .squircle(RADIUS_LG)
-        .bg(palette::surface(Level::Raised, cx))
-        // The ring-less elevation: the hairline below is the edge, and the pop shadow's own 1px ring
-        // on top of it drew a line three times as heavy as the design's.
-        .shadow(ui::shadow_pop_on(gpui_kit::transparent_black(), cx))
-        // A hairline: one device pixel on Retina; a full point read heavy around the glass.
-        .border(px(GLASS_EDGE))
-        .border_color(if focused { palette::line_strong(cx) } else { palette::line(cx) })
+        .bg(palette::surface(Level::Group, cx))
 }
 
 // The composer's input row: its height and padding around whatever it holds.

@@ -25,8 +25,8 @@ pub(super) fn do_dont_frames(cx: &App) -> Vec<Frame> {
         ),
         pair(
             "An icon button always has a tooltip: hover the left one.",
-            ui::Button::new("dd-do-icon").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Pin).tooltip_text("Pin message"),
-            ui::Button::new("dd-dont-icon").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Pin),
+            ui::Button::new("dd-do-icon").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Pin).tooltip_text("Pin message"),
+            ui::Button::new("dd-dont-icon").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Pin),
             cx,
         ),
         pair(

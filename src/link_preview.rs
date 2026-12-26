@@ -367,18 +367,12 @@ impl Waffle {
         }
     }
 
-    // Joins the invite's server and opens it. A captcha Discord asks for shows in the browser, as at sign-in.
+    // Joins the invite's server and opens it.
     pub(crate) fn join_invite(&mut self, code: String, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else { return };
-        let (captcha_url, mut captcha_urls) = futures::channel::mpsc::unbounded::<String>();
-        cx.spawn(async move |_, cx| {
-            while let Some(url) = futures::StreamExt::next(&mut captcha_urls).await {
-                cx.update(|cx: &mut App| cx.open_url(&url));
-            }
-        })
-        .detach(); // lint-allow(detached-task): ends when the captcha channel closes, which is when the join request finishes
+        let captchas = self.captcha_opener(cx);
         cx.spawn(async move |this, cx| {
-            let joined = client.join_invite(&code, captcha_url).await;
+            let joined = client.join_invite(&code, captchas).await;
             this.update(cx, |this, cx| match joined {
                 Ok(accepted) => this.invite_accepted(accepted, cx),
                 Err(error) => this.join_refused(&code, &error, cx),

@@ -19,7 +19,7 @@ use crate::{
     palette,
     part::Column,
     ui::{self, Icon, Squircle},
-    user_menu::relations::{befriend_error, open_captcha_pages},
+    user_menu::relations::befriend_error,
 };
 
 pub(crate) const MASCOT: &str = "add-friend-mascot-hit";
@@ -120,7 +120,7 @@ impl Waffle {
             return self.redraw(Column::Main, cx);
         }
         let Some(client) = self.client.clone() else { return };
-        let captcha_url = open_captcha_pages(cx);
+        let captcha_url = self.captcha_opener(cx);
         cx.spawn_in(window, async move |this, cx| {
             let mut body = json!({ "username": username, "discriminator": null });
             if !note.is_empty() {

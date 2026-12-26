@@ -154,7 +154,7 @@ pub fn settings_sidebar(id: impl Into<ElementId>, scroll: &ScrollHandle, cx: &Ap
 // The settings nav's header strip: the traffic lights sit over it on macOS, as in System Settings, and it
 // drags the window. The list stops under it, a hard edge, as the channel list does.
 pub fn settings_nav_edge(cx: &App) -> Div {
-    crate::ui::hard_edge(|| false, cx).bg(crate::material::sidebar_fill(cx)).child(div().h(px(SETTINGS_NAV_STRIP)).window_control_area(gpui_kit::WindowControlArea::Drag))
+    crate::ui::hard_edge().bg(crate::material::sidebar_fill(cx)).child(div().h(px(SETTINGS_NAV_STRIP)).window_control_area(gpui_kit::WindowControlArea::Drag))
 }
 
 // The strip holds the traffic lights (centred at 18); the list's first row sits a little below it.

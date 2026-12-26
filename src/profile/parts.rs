@@ -76,7 +76,7 @@ pub(crate) fn inner_radius(ink: Ink) -> f32 {
 
 // Discord's round buttons over the banner: translucent black, as over any media.
 pub(super) fn banner_button(id: &'static str, glyph: Glyph, label: &'static str, _cx: &App) -> ui::Button {
-    ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).scope(ui::ButtonScope::Media).icon(glyph).tooltip_text(label).round()
+    ui::Button::new(id).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).scope(ui::ButtonScope::Media).icon(glyph).tooltip_text(label).round()
 }
 
 pub(crate) type OnClick = std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;

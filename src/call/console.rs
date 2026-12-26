@@ -60,7 +60,7 @@ impl Render for XboxCard {
         ui::col()
             .gap_4()
             .child(ui::col().gap_2().child(step("1", "Have the mobile Xbox app installed")).child(step("2", "Scan the QR code to join!")))
-            .child(ui::row().justify_center().child(login::qr_card(self.code.clone(), cx)))
+            .child(ui::row().justify_center().child(login::phone::qr_card(self.code.clone(), cx)))
     }
 }
 

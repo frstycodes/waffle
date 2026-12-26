@@ -1,3 +1,5 @@
+pub mod password;
+
 use std::time::Duration;
 
 use base64::{
@@ -27,8 +29,8 @@ const KEYRING_USER: &str = "discord-token";
 pub enum AuthEvent {
     Qr(String),
     Scanned(Box<User>),
-    /// Discord wants a captcha; the URL is a local page that shows it in the browser.
-    Captcha(String),
+    /// Discord wants a captcha, on this page.
+    Captcha(captcha::Page),
     SignedIn(String),
     /// The account exists, but Discord won't let it be used.
     Blocked(discord::Blocked),
@@ -283,13 +285,28 @@ async fn qr_session(tx: &mpsc::UnboundedSender<AuthEvent>) -> Result<String, Out
 const LOGIN_API: &str = "https://discord.com/api/v9";
 
 async fn exchange_ticket(tx: &mpsc::UnboundedSender<AuthEvent>, key: &RsaPrivateKey, ticket: &str) -> Result<String, Outcome> {
-    let failed = |e: String| Outcome::Failed(format!("Ticket exchange: {e}"));
     let fingerprint = web_fingerprint().await;
+    let asked = |page| drop(tx.unbounded_send(AuthEvent::Captcha(page)));
+    let body = post_as_web(fingerprint.as_deref(), "users/@me/remote-auth/login", &json!({ "ticket": ticket }), asked)
+        .await
+        .map_err(|e| discord::Blocked::of(&e.body).map_or_else(|| Outcome::Failed(format!("Ticket exchange: {}", e.message)), Outcome::Blocked))?;
+    String::from_utf8(decrypt(key, &body["encrypted_token"])?).map_err(|e| Outcome::Failed(e.to_string()))
+}
+
+struct Refused {
+    message: String,
+    body: Value,
+}
+
+// POSTs to the login API as the web client, solving any captcha Discord asks for on the way: `asked` gets the page
+// that shows it. What was sent and what came back are never printed, only the status and Discord's error code.
+async fn post_as_web(fingerprint: Option<&str>, path: &str, sent: &Value, asked: impl Fn(captcha::Page)) -> Result<Value, Refused> {
+    let failed = |message: String| Refused { message, body: Value::Null };
     let mut solved: Option<(captcha::Challenge, String)> = None;
     // Discord may ask for a captcha, and occasionally asks again after one is solved.
     for attempt in 1..=3 {
-        let mut req = transport::request(Method::POST, format!("{LOGIN_API}/users/@me/remote-auth/login")).header("Referer", "https://discord.com/login").json(&json!({ "ticket": ticket }));
-        if let Some(fingerprint) = &fingerprint {
+        let mut req = transport::request(Method::POST, format!("{LOGIN_API}/{path}")).header("Referer", "https://discord.com/login").json(sent);
+        if let Some(fingerprint) = fingerprint {
             req = req.header("X-Fingerprint", fingerprint);
         }
         if let Some((challenge, answer)) = &solved {
@@ -301,20 +318,16 @@ async fn exchange_ticket(tx: &mpsc::UnboundedSender<AuthEvent>, key: &RsaPrivate
         let status = res.status();
         let body: Value = res.json().await.unwrap_or(Value::Null);
         if status.is_success() {
-            let token = decrypt(key, &body["encrypted_token"])?;
-            return String::from_utf8(token).map_err(|e| Outcome::Failed(e.to_string()));
-        }
-        if let Some(why) = discord::Blocked::of(&body) {
-            return Err(Outcome::Blocked(why));
+            return Ok(body);
         }
         let Some(challenge) = captcha::Challenge::from_response(&body) else {
-            eprintln!("http: {status} remote-auth/login (attempt {attempt}, after captcha: {}): {body}", solved.is_some());
-            return Err(failed(body["message"].as_str().map(str::to_owned).unwrap_or_else(|| status.to_string())));
+            eprintln!("http: {status} {path} (attempt {attempt}, after captcha: {}): code {}", solved.is_some(), body["code"]);
+            return Err(Refused { message: body["message"].as_str().map(str::to_owned).unwrap_or_else(|| status.to_string()), body });
         };
-        eprintln!("auth: remote-auth/login asked for a captcha (attempt {attempt})");
-        let pending = captcha::serve(&challenge).await.map_err(failed)?;
-        let _ = tx.unbounded_send(AuthEvent::Captcha(pending.url.clone()));
-        let answer = pending.solved().await.map_err(Outcome::Failed)?;
+        eprintln!("auth: {path} asked for a captcha (attempt {attempt})");
+        let (page, pending) = captcha::serve(&challenge).await.map_err(failed)?;
+        asked(page);
+        let answer = pending.solved().await.map_err(failed)?;
         solved = Some((challenge, answer));
     }
     Err(failed("Discord kept asking for a captcha".into()))

@@ -79,7 +79,7 @@ impl Waffle {
             }))
         });
         let entry_id = e.id.clone();
-        let row = ui::Item::setting(SharedString::from(format!("ss-audit-{}", e.id)), line, cx).flex_col().flex_nowrap().items_stretch().child(head).children(body).on_mouse_down(gpui_kit::MouseButton::Right, cx.listener(move |this, event: &gpui_kit::MouseDownEvent, _, cx| {
+        let row = ui::Item::setting(SharedString::from(format!("ss-audit-{}", e.id)), line, cx).flex_nowrap().flex_col().flex_nowrap().items_stretch().child(head).children(body).on_mouse_down(gpui_kit::MouseButton::Right, cx.listener(move |this, event: &gpui_kit::MouseDownEvent, _, cx| {
             let id = entry_id.clone();
             this.open_menu(event.position, vec![crate::menu::item("Copy ID", move |this, _, cx| this.copy_text(id.clone(), cx)).icon(Glyph::Id).entry()], cx);
         }));

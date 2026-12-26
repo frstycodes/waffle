@@ -95,7 +95,7 @@ pub(super) fn message_row(message: &Message, only_yours: &[Message], starts_grou
         .when_some(official.and_then(|o| o.fill).filter(|_| !mention && !ephemeral), |r, fill| r.bg(fill))
         // Mentioning you: the tint and a 2px accent bar down the left edge, square like Discord's.
         // `hovered` too: the toolbar occludes the row, so the row's own `.hover` drops while the pointer is on it.
-        .when(mention, |r| r.rounded_none().bg(rest.unwrap_or(if hovered { mention_hover } else { soft })).hover(move |s| s.bg(rest.unwrap_or(mention_hover))).child(div().absolute().left_0().top_0().bottom_0().w_0p5().bg(palette::accent())))
+        .when(mention, |r| r.rounded_none().bg(rest.unwrap_or(if hovered { mention_hover } else { soft })).hover(move |s| s.bg(rest.unwrap_or(mention_hover))).child(div().absolute().left_0().top_0().bottom_0().w_0p5().bg(palette::accent_mark())))
         .when(replying && !mention, |r| r.child(div().absolute().left_0().top_0().bottom_0().w_0p5().bg(palette::line_strong(cx))))
         .when(!mention, |r| r.when(held || focused || hovered, |r| r.bg(rest.unwrap_or(hover))).hover(move |s| s.bg(rest.unwrap_or(hover))))
         .on_hover(track_message_hover(message, ctx));

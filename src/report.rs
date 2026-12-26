@@ -22,8 +22,8 @@ use crate::{
 const DIALOG_WIDTH: f32 = ui::DIALOG_MD;
 const PREVIEW_AVATAR: f32 = 32.;
 // The thank-you illustration's size.
-const SENT_ART_WIDTH: f32 = 200.;
-const SENT_ART_HEIGHT: f32 = 150.;
+const SENT_ART_WIDTH: f32 = 220.;
+const SENT_ART_HEIGHT: f32 = SENT_ART_WIDTH * crate::illustration::SHAPE;
 // Discord's copy when a submit fails for a reason it doesn't name.
 const SUBMIT_FAILED: &str = "There was an error trying to submit this report. Please try again!";
 
@@ -344,7 +344,7 @@ impl Waffle {
         let subheader = node.subheader.as_deref().and_then(|s| markdown(s, cx));
         let mut body = ui::DialogContent::new();
         if success {
-            body = body.child(ui::row().items_stretch().justify_center().pt_2().child(img(Illustration::ReportSent.path()).w(px(SENT_ART_WIDTH)).h(px(SENT_ART_HEIGHT))));
+            body = body.child(ui::row().items_stretch().justify_center().pt_2().child(img(Illustration::ReportSent.path(cx)).w(px(SENT_ART_WIDTH)).h(px(SENT_ART_HEIGHT))));
         }
         body = body.child(head(node.header.clone().into(), subheader, close, cx).when(success, |h| h.text_center()));
         if let Some(info) = node.info.as_deref().and_then(|s| markdown(s, cx)) {

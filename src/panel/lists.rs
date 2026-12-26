@@ -83,7 +83,7 @@ impl Waffle {
             RightPanel::Pins => (Glyph::Pin, "Pinned Messages"),
             _ => return None,
         };
-        let close = ui::Button::new("close-side-list").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).child(super::thread::pane_glyph(Glyph::X)).tooltip_text("Close").occlude().on_click(cx.listener(|this, _, _, cx| this.close_panel(cx)));
+        let close = ui::Button::new("close-side-list").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).child(super::thread::pane_glyph(Glyph::X)).tooltip_text("Close").occlude().on_click(cx.listener(|this, _, _, cx| this.close_panel(cx)));
         Some(
             self.panel_frame(cx)
                 .child(Icon::new(glyph).size(ui::ICON_LG).flex_none().text_color(palette::muted(cx)))

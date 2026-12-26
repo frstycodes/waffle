@@ -13,7 +13,7 @@ const MIN_HEIGHT: f32 = 520.;
 // An update downloaded in the background last run goes in before anything signs in, then this run
 // relaunches as the new build. A failed install opens Waffle as usual.
 pub(crate) fn install_then_open(staged: updater::Staged, signed_in: bool, cx: &mut gpui_kit::App) {
-    let splash = splash::open(format!("Installing {}…", staged.version), cx);
+    let splash = boot::splash::open(format!("Installing {}…", staged.version), cx);
     cx.spawn(async move |cx| {
         match cx.background_spawn(async move { updater::install(&staged) }).await {
             // Opens the new build once this process is gone, so the two never overlap.
@@ -51,7 +51,7 @@ pub(crate) fn opening_size(default: (f32, f32)) -> gpui_kit::Size<gpui_kit::Pixe
     size(px(width), px(height))
 }
 
-pub(crate) fn open_main(splash: Option<gpui_kit::WindowHandle<splash::Splash>>, cx: &mut gpui_kit::App) {
+pub(crate) fn open_main(splash: Option<gpui_kit::WindowHandle<boot::splash::Splash>>, cx: &mut gpui_kit::App) {
     let (window_bounds, display_id) = window_place::main_opening(opening_size((WINDOW_WIDTH, WINDOW_HEIGHT)), (MIN_WIDTH, MIN_HEIGHT), cx);
     let options = WindowOptions {
         show: splash.is_none(),
@@ -80,9 +80,9 @@ pub(crate) fn open_main(splash: Option<gpui_kit::WindowHandle<splash::Splash>>, 
         cx.new(|cx| shell::Shell::new(window, splash, cx))
     })
     .expect("open window");
-    if material::setting_name().is_some() {
-        // gpui-component's root paints the theme background over the whole window, hiding the native
-        // material; Root's own style is applied last, so it can clear that.
+    if material::supported() {
+        // gpui-component's root paints the theme background over the whole window, hiding the
+        // backdrop; Root's own style is applied last, so it can clear that.
         handle
             .0
             .downcast::<gpui_kit::base::Root>()

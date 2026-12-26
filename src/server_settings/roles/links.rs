@@ -176,7 +176,7 @@ impl Waffle {
                 let (role, now) = (row.id.clone(), groups.clone());
                 let gone = first.clone();
                 let remove = editable.then(|| {
-                    ui::Button::new(SharedString::from(format!("ss-link-remove-{g}-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text("Remove").on_click(cx.listener(move |this, _, _, cx| this.save_links(role.clone(), without(now.clone(), g, &gone), cx)))
+                    ui::Button::new(SharedString::from(format!("ss-link-remove-{g}-{i}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text("Remove").on_click(cx.listener(move |this, _, _, cx| this.save_links(role.clone(), without(now.clone(), g, &gone), cx)))
                 });
                 card = card.child(ui::Item::setting(SharedString::from(format!("ss-link-{g}-{i}")), i > 0, cx).child(brand_tile(&first.connection, &name, color)).child(ui::settings_text(name, Some(detail), cx)).children(remove));
             }

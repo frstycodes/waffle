@@ -1,35 +1,54 @@
 <!doctype html>
-<!-- The disk image window's background (660x400 points). Rendered by render-dmg-background.sh; Finder
-     draws the two icons (centres 220,200 and 440,200) and their labels on top, so this holds only the
-     scene. The label band stays #A66800: Finder's labels are black in light mode and white in dark, and
-     that amber is 4.6:1 against both. -->
+<!-- The disk image window's background, drawn at its 2x size (1320x800). render-dmg-background.sh serves the repository
+     and takes its picture. The valley is the website's own (site/public/js/meadow.js). Finder draws the two icons (128pt,
+     centres 220,200 and 440,200) and their labels on top. Labels are black in light mode and white in dark, so the
+     signs under them are a brown that reads about 4.5:1 against both. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@600&display=block" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&display=block" rel="stylesheet">
 <style>
-  html, body { margin: 0; width: 660px; height: 400px; overflow: hidden; }
-  .dmg { position: relative; width: 660px; height: 400px; overflow: hidden; isolation: isolate;
-    background:
-      radial-gradient(120% 90% at 8% -10%, #f7c561 0%, #e9a632 28%, transparent 58%),
-      radial-gradient(90% 70% at 50% 118%, #7a4c00 0%, transparent 60%),
-      #a66800; }
-  .dmg::before { content: ""; position: absolute; inset: -60%; z-index: -1; transform: rotate(-10deg); opacity: .22;
-    background:
-      repeating-linear-gradient(0deg, transparent 0 86px, rgb(255 236 196 / .07) 86px 100px),
-      repeating-linear-gradient(90deg, transparent 0 86px, rgb(255 236 196 / .07) 86px 100px); }
-  .dipper { position: absolute; width: 300px; right: -78px; top: -92px; transform: rotate(8deg); filter: drop-shadow(0 18px 24px rgb(74 40 0 / .45)); }
-  .waffle { position: absolute; width: 146px; left: -28px; bottom: -36px; transform: rotate(-16deg); filter: drop-shadow(0 14px 18px rgb(74 40 0 / .45)); }
-  .arrow { position: absolute; left: 300px; top: 170px; overflow: visible; }
-  .hint { position: absolute; left: 0; right: 0; bottom: 34px; text-align: center; font: 600 14px/1.3 "Figtree", sans-serif; letter-spacing: .005em; color: rgb(255 244 222 / .82); }
+  html, body { margin: 0; width: 1320px; height: 800px; overflow: hidden; background: #B4DFEC; }
+  .field, .field canvas, .grass-front, .dog, .over { position: absolute; left: 0; top: 0; }
+  .field { width: 1320px; height: 800px; overflow: hidden; }
+  .things > *, .clouds > * { position: absolute; }
+  .bird svg { display: block; overflow: visible; } .bird path { fill: none; stroke: #2F5B52; stroke-width: 1.5; stroke-linecap: round; }
+  .smoke { width: 0; height: 0; } .smoke i { position: absolute; left: -6px; top: -10px; width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle at 55% 40%, rgb(255 255 252/.95), rgb(236 243 240/.55) 45%, transparent 72%); }
+  .smoke i:nth-child(n+2) { translate: calc(6px * var(--n, 1)) -26px; scale: 1.5; opacity: .6; } .smoke i:nth-child(n+3) { translate: 20px -58px; scale: 2.1; opacity: .35; } .smoke i:nth-child(n+4) { display: none; }
+  text { font: 400 31px "Bagel Fat One"; letter-spacing: .01em; fill: #FBFDF0; text-anchor: middle; }
 </style>
 </head>
 <body>
-<div class="dmg">
-  <img class="dipper" src="../../assets/illustrations/installer-dipper.png" alt="">
-  <img class="waffle" src="../../assets/illustrations/installer-waffle.png" alt="">
-  <svg class="arrow" width="62" height="44" viewBox="0 0 62 44" aria-hidden="true"><path d="M6 30C20 12 40 10 54 20M43 19.9 54 20l-3.7-10.4" stroke="rgb(255 244 222 / .9)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
-  <div class="hint">Drag Waffle into Applications</div>
-</div>
+<div class="field"></div>
+<canvas class="dog" width="1320" height="800"></canvas>
+<svg class="over" width="1320" height="800" viewBox="0 0 1320 800" style="z-index:3">
+  <defs>
+    <radialGradient id="shade"><stop stop-color="#15321F" stop-opacity=".5"/><stop offset="1" stop-color="#15321F" stop-opacity="0"/></radialGradient>
+    <g id="sign">
+      <ellipse cy="92" rx="118" ry="13" fill="url(#shade)"/>
+      <path fill="#5F3A1C" d="M-86 4h15v84q-7 5-15 0zM71 4h15v84q-7 5-15 0z"/><path fill="#84542B" d="M-86 4h5v84l-5-1zM71 4h5v84l-5-1z"/>
+      <path fill="#4E2E15" d="M-116-24Q0-29 115-25q6 1 6 8l-1 48q0 7-7 7Q0 42-113 38q-7 0-7-7l-2-47q0-8 6-8z"/>
+      <path fill="#A66631" d="M-116-29Q0-34 115-30q6 1 6 8l-1 48q0 7-7 7Q0 37-113 33q-7 0-7-7l-2-47q0-8 6-8z"/>
+      <path fill="none" stroke="#AC6933" stroke-width="2.4" stroke-linecap="round" d="M-113-26.500Q0-31 112-27.500"/>
+      <g fill="none" stroke="#A26330" stroke-width="2" stroke-linecap="round"><path d="M-108-13Q-60-19-8-14T104-15M-112 5Q-70 0-30 4T60 1 112 4M-104 22Q-40 17 10 22T106 19M-60-3q22-3 40 0M34 12q24-4 48-1"/></g>
+      <g fill="#4E2E15"><circle cx="-104" cy="-16" r="3.200"/><circle cx="-104" cy="19" r="3.200"/><circle cx="104" cy="-17" r="3.200"/><circle cx="104" cy="18" r="3.200"/></g>
+      <g fill="none" stroke="#6FA63A" stroke-width="3.400" stroke-linecap="round"><path d="M-92 92q-2-12-9-19M-84 93q0-16 2-25M-76 92q3-11 9-16M66 92q-2-13-8-18M74 93q1-15 3-26M82 92q3-12 10-18"/></g>
+    </g>
+    <linearGradient id="foot" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#15321F" stop-opacity="0"/><stop offset="1" stop-color="#15321F" stop-opacity=".78"/></linearGradient>
+  </defs>
+  <path fill="url(#foot)" d="M0 600h1320v200H0z"/>
+  <use href="#sign" x="440" y="547"/><use href="#sign" x="880" y="547"/>
+  <!-- The logo, leaping from one icon to the other. -->
+  <g transform="translate(586 292) scale(1.5)" fill="#15321F" fill-rule="evenodd"><path d="M67.599 8.826L77.708 10.929A3.4 3.4 0 0 0 78.584 10.995L78.584 10.995A60 60 0 0 1 85.377 11.011L85.377 11.011A6.4 6.4 0 0 1 89.365 22.08L89.365 22.08A34 34 0 0 1 75.421 29.936L75.421 29.936A3.6 3.6 0 0 0 76.527 36.998L76.527 36.998A400 400 0 0 0 88.277 36.41L88.277 36.41A5 5 0 0 1 89.635 46.292L78.951 48.552A7 7 0 0 0 74.335 51.905L74.335 51.905A71.978 71.978 0 0 1 33.87 84.532L33.87 84.532A7 7 0 0 0 31.138 86.164L25.395 91.709A4.6 4.6 0 0 1 18.398 85.811L22.674 79.532A1.3 1.3 0 0 0 20.6 77.969L16.138 83.34A4.6 4.6 0 1 1 9.137 77.372L14.08 71.719A1.7 1.7 0 0 0 13.422 69.018L13.422 69.018A11.557 11.557 0 0 1 14.269 47.209L14.269 47.209A2.5 2.5 0 0 1 17.162 50.855L17.162 50.855A8.5 8.5 0 0 0 17.443 59.842L17.443 59.842A6.2 6.2 0 0 0 24.766 62.209L24.766 62.209A57.999 57.999 0 0 0 60.309 23.653L60.309 23.653A2.4 2.4 0 1 0 55.646 22.531L55.646 22.531A30 30 0 0 1 38.053 44.244L38.053 44.244A11.8 11.8 0 1 1 32.335 21.648L32.335 21.648A90 90 0 0 1 44.889 21.39L44.889 21.39A10.4 10.4 0 0 0 53.923 16.965L56.551 13.209A10.8 10.8 0 0 1 67.599 8.826ZM67.7 16.8a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0Z"/></g>
+  <text x="660" y="722">Drag Waffle into Applications</text>
+</svg>
+<script type="module">
+  import { meadow } from "/site/public/js/meadow.js";
+  const field = meadow(document.querySelector(".field"), true), dog = document.querySelector(".dog"), W = 1320, H = 800;
+  await document.fonts.load('31px "Bagel Fat One"');
+  field.fit({ W, H, V: 800, crest: 372, under: 0, home: 660, clear: [280, 1030] });
+  field.paint(1 / 60, dog, 0, 1, [-999, -999, 1, 1]);
+  document.title = "ready";
+</script>
 </body>
 </html>

@@ -297,11 +297,11 @@ impl Waffle {
         let message_id = m.id.clone();
         let saved = (self.inbox_tab == crate::inbox::InboxTab::Saved).then(|| m.clone());
         let read = match saved {
-            Some(saved) => ui::Button::new(SharedString::from(format!("inbox-unsave-{}", m.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Remove Bookmark").on_click(cx.listener(move |this, _, _, cx| {
+            Some(saved) => ui::Button::new(SharedString::from(format!("inbox-unsave-{}", m.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Remove Bookmark").on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.toggle_saved(&saved, cx);
             })),
-            None => ui::Button::new(SharedString::from(format!("inbox-read-{}", m.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Checkmark).tooltip_text("Mark As Read").on_click(cx.listener(move |this, _, _, cx| {
+            None => ui::Button::new(SharedString::from(format!("inbox-read-{}", m.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::Checkmark).tooltip_text("Mark As Read").on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             this.mark_mention_read(message_id.clone(), cx);
         })),
@@ -505,7 +505,7 @@ fn pin_card(m: &Message, can_unpin: bool, ctx: &std::rc::Rc<crate::chat::RowCont
         .ok();
     });
     let (this, pinned) = (ctx.this(), m.clone());
-    let unpin = can_unpin.then(|| ui::Button::new(SharedString::from(format!("pin-unpin-{}", m.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Unpin").on_click(move |_, window, cx| {
+    let unpin = can_unpin.then(|| ui::Button::new(SharedString::from(format!("pin-unpin-{}", m.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Unpin").on_click(move |_, window, cx| {
         this.update(cx, |this, cx| this.run_message_action(crate::message_menu::MessageAction::Pin, &pinned, false, window, cx)).ok();
     }));
     let actions = ui::row().flex_none().gap_1().opacity(0.).group_hover(group.clone(), |s| s.opacity(1.)).child(jump).children(unpin);

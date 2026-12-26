@@ -59,7 +59,7 @@ impl Waffle {
             .map(|(key, title, text)| {
                 let id = SharedString::from(format!("ss-widget-{key}"));
                 let copied = text.clone();
-                let copy = ui::Button::new(SharedString::from(format!("{id}-copy"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Copy).tooltip_text("Copy").on_click(cx.listener(move |this, _, _, cx| this.copy_text(copied.clone(), cx)));
+                let copy = ui::Button::new(SharedString::from(format!("{id}-copy"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Copy).tooltip_text("Copy").on_click(cx.listener(move |this, _, _, cx| this.copy_text(copied.clone(), cx)));
                 ui::Item::setting(id, true, cx).child(ui::settings_text(title, None::<&str>, cx)).child(div().w(px(SELECT_WIDTH)).flex_none().child(ui::line(text).text_size(ui::TEXT_SM).text_color(crate::palette::muted(cx)))).child(copy).into_any_element()
             })
             .collect()

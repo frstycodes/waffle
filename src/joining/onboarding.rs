@@ -432,7 +432,7 @@ impl Waffle {
         };
         let page = palette::surface(palette::Level::Page, cx);
         let close_click = cx.listener(|this, _, _, cx| this.close_onboarding(cx));
-        let close = if on_splash_cover { ui::round_button("onboarding-close", Glyph::X, "Close", 40.).on_click(close_click).into_any_element() } else { ui::Button::new("onboarding-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconLg).icon(Glyph::X).tooltip_text("Close").on_click(close_click).into_any_element() };
+        let close = if on_splash_cover { ui::round_button("onboarding-close", Glyph::X, "Close", 40.).on_click(close_click).into_any_element() } else { ui::Button::new("onboarding-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconLg).icon(Glyph::X).tooltip_text("Close").on_click(close_click).into_any_element() };
         let close = div().absolute().top_4().right_4().child(close);
         let footer = self.onboarding_footer(&prompts, &rules, on_splash_cover, cx);
         // Over a splash the questions are a dialog card that springs to each step's height (as the share
@@ -625,7 +625,7 @@ fn progress_dots(step: Step, total: usize, cx: &App) -> Div {
     };
     ui::row().items_stretch().flex_none().gap_1p5().children((0..total).map(|i| {
         let fill = match i.cmp(&now) {
-            std::cmp::Ordering::Less => palette::accent(),
+            std::cmp::Ordering::Less => palette::accent_mark(),
             std::cmp::Ordering::Equal => palette::strong(cx),
             std::cmp::Ordering::Greater => palette::line_strong(cx),
         };

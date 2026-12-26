@@ -10,7 +10,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 # A clone, so signing the bundle leaves cargo's own binary alone.
 cp -c "$bin" "$app/Contents/MacOS/waffle" 2>/dev/null || cp "$bin" "$app/Contents/MacOS/waffle"
 root=$(cd "$(dirname "$0")/.." && pwd)
-cp "$root/assets/macos/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
+cp "$root/assets/macos/AppIcon.icns" "$root/assets/macos/Assets.car" "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -19,8 +19,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>com.frstycodes.waffle.dev</string>
   <key>CFBundleExecutable</key><string>waffle</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
   <key>NSMicrophoneUsageDescription</key><string>Waffle uses the microphone for voice calls.</string>
   <key>NSCameraUsageDescription</key><string>Waffle uses the camera for video calls.</string>
 </dict></plist>

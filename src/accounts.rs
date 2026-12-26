@@ -133,19 +133,27 @@ impl Waffle {
         if self.demo_guard(cx) {
             return;
         }
-        if let Ok(Some(token)) = auth::stored_token(&id) {
-            crate::discord::log_out(&token);
-        }
-        auth::forget_token(&id);
-        forget_caches(&id);
-        let next = remove(&mut self.prefs.accounts, &id);
-        if self.prefs.account.as_deref() != Some(id.as_str()) {
-            self.prefs.save();
+        if !self.log_out_of(&id) {
             return cx.notify(); // lint-allow(global-notify): the account list in the status menu (an overlay, which only follows the app) lost a row
         }
-        self.prefs.account = next.clone();
-        let token = next.as_deref().and_then(|id| auth::stored_token(id).ok().flatten());
+        let token = self.prefs.account.as_deref().and_then(|id| auth::stored_token(id).ok().flatten());
         self.restart(token, window, cx);
+    }
+
+    // Ends an account's session at Discord and forgets it here. Whether it was the one to start as; the first left is now.
+    pub(crate) fn log_out_of(&mut self, id: &str) -> bool {
+        if let Ok(Some(token)) = auth::stored_token(id) {
+            crate::discord::log_out(&token);
+        }
+        auth::forget_token(id);
+        forget_caches(id);
+        let next = remove(&mut self.prefs.accounts, id);
+        let current = self.prefs.account.as_deref() == Some(id);
+        if current {
+            self.prefs.account = next;
+        }
+        self.prefs.save();
+        current
     }
 
     pub(crate) fn sign_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -183,7 +191,7 @@ impl Waffle {
     }
 
     // The demo's accounts are fixtures: acting on them would write them into the real settings and keyring.
-    fn demo_guard(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn demo_guard(&mut self, cx: &mut Context<Self>) -> bool {
         if !(cfg!(debug_assertions) && std::env::var_os("WAFFLE_DEMO").is_some()) {
             return false;
         }

@@ -46,6 +46,8 @@ impl Waffle {
                     return;
                 }
                 match verdict(answer.as_ref().map(|_| ()).map_err(String::as_str), this.auth_retried) {
+                    // The first launch keeps the account and asks to sign it in again.
+                    Verdict::Dead if this.first_launch_refused(cx) => eprintln!("gateway: token refused at the first launch"),
                     Verdict::Dead => {
                         eprintln!("gateway: token refused, signing out");
                         this.notices.signed_out = this.forget_rejected_account(&token);

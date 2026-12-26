@@ -207,13 +207,13 @@ impl Waffle {
         let leave_tip = if crate::discord::STAGE_TYPE == call.channel.raw_type { "Disconnect Quietly" } else { "Disconnect" };
         // Noise suppression and Disconnect, as Discord's; noise suppression opens its popover.
         let noise_open = self.voice_popover == Some(VoicePopover::Noise);
-        let noise = ui::Button::new("voice-noise").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Soundwave).tooltip_text("Noise Suppression")
+        let noise = ui::Button::new("voice-noise").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Soundwave).tooltip_text("Noise Suppression")
             .toggled(noise_open)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.toggle_voice_popover(VoicePopover::Noise);
                 cx.notify(); // lint-allow(global-notify): the button lights in the nav dock and its popover is an overlay
             }));
-        let top = ui::row().gap_1().child(status).child(noise).child(ui::Button::new("hang-up").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::CallEnd).tooltip_text(leave_tip).on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| {
+        let top = ui::row().gap_1().child(status).child(noise).child(ui::Button::new("hang-up").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::CallEnd).tooltip_text(leave_tip).on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| {
             cx.stop_propagation();
             this.open_leave_menu(e.position, cx);
         })).on_click(cx.listener(|this, _, _, cx| this.leave_call_asking(cx))));
@@ -270,7 +270,7 @@ impl Waffle {
             None => ui::app_tile(None, &label, &label, ui::AVATAR_XL, cx),
         };
         let face = ui::badged(tile, ui::AVATAR_XL, ui::Shape::Tile, crate::material::card(cx)).icon(ui::Spot::BottomRight, Icon::new(Glyph::Screen), ui::MarkFill::Surface);
-        let stop = ui::Button::new("panel-stop-stream").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::ScreenOff).tooltip_text("Stop Streaming").flex_none()
+        let stop = ui::Button::new("panel-stop-stream").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::ScreenOff).tooltip_text("Stop Streaming").flex_none()
             .on_click(cx.listener(|this, _, _, cx| this.toggle_screen_share(cx)));
         Some(
             ui::row()
@@ -308,7 +308,7 @@ impl Waffle {
                         .child(ui::row().h_5().text_size(ui::TEXT_SM).font_weight(FontWeight::MEDIUM).text_color(tone).child("Voice disconnected"))
                         .child(why_line(error, tone)),
                 )
-                .child(ui::Button::new("dismiss-voice").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Dismiss").on_click(cx.listener(|this, _, _, cx| {
+                .child(ui::Button::new("dismiss-voice").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Dismiss").on_click(cx.listener(|this, _, _, cx| {
                     this.voice_error = None;
                     this.redraw(Column::Nav, cx);
                 })))

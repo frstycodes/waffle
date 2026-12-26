@@ -196,7 +196,7 @@ impl Waffle {
                 Err(error) => this.show_toast(error, cx),
             }, cx);
         }));
-        let dismiss = ui::Button::new("ss-undo-dismiss").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Dismiss").on_click(cx.listener(|this, _, _, cx| {
+        let dismiss = ui::Button::new("ss-undo-dismiss").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Dismiss").on_click(cx.listener(|this, _, _, cx| {
             if let Some(view) = &mut this.server_settings {
                 view.undo = None;
             }

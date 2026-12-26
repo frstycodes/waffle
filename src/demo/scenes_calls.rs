@@ -48,7 +48,7 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         "voice-join" => {
             waffle.restore = None;
             let Some(lounge) = waffle.guild().and_then(|g| g.channels.iter().find(|c| c.id == "lounge").cloned()) else { return };
-            waffle.stream_previews.insert("12582912".into(), (crate::illustration::Illustration::FriendsOnline.path().into(), std::time::Instant::now() + std::time::Duration::from_secs(3600), 0));
+            waffle.stream_previews.insert("12582912".into(), (crate::illustration::Illustration::FriendsOnline.path(cx).to_string(), std::time::Instant::now() + std::time::Duration::from_secs(3600), 0));
             waffle.stage_ui.join = Some(lounge);
             waffle.call_view = true;
         }
@@ -154,37 +154,17 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         // Wren calls: the strip rings in her DM; "call-banner" takes the call while #general is open.
         // "call-dm": we're in Wren's call, its window floating over the DM; "call-dm-camera" with her camera on.
         "call-incoming" | "call-banner" | "call-joinable" | "call-dm" | "call-dm-camera" => demo_dm_call(waffle, scene, window, cx),
-        // The foot of the sidebar stacked full (an update over the voice panel, then its disconnected
-        // state), with the channel list scrolled so rows run under the header's blur.
-        // The channel list resized back and forth, as if its edge were being dragged: the traffic lights
-        // must hold still.
-        "sidebar-resize" => {
-            cx.spawn(async move |this, cx| {
-                for step in 0.. {
-                    cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
-                    let width = 240. + 80. * ((step as f32) / 30.).sin().abs();
-                    if this.update(cx, |this, cx| {
-                        this.channels_width = width;
-                        cx.notify();
-                    })
-                    .is_err()
-                    {
-                        return;
-                    }
-                }
-            })
-            .detach(); // lint-allow(detached-task): the loop returns once the view is gone and the update fails
-        }
         // Another client of ours took the call: the notice bar over the chat, with Reconnect.
         "voice-elsewhere" => {
             let channel = waffle.guilds.iter().flat_map(|g| &g.channels).find(|c| c.kind == crate::discord::ChannelKind::Voice).cloned();
             waffle.voice_notice = channel.map(|channel| crate::VoiceNotice { guild_id: Some("1".into()), channel, at: std::time::Instant::now(), why: crate::NoticeWhy::Elsewhere });
         }
-        "sidebar-voice" | "sidebar-voice-error" | "sidebar-voice-solid" | "sidebar-voice-fullscreen" => {
-            waffle.prefs.native_sidebar = scene != "sidebar-voice-solid";
+        // The foot of the sidebar stacked full (an update over the voice panel, then its disconnected
+        // state), with the channel list scrolled so rows run under the header's blur.
+        "sidebar-voice" | "sidebar-voice-error" | "sidebar-voice-fullscreen" => {
             waffle.updates.status = crate::updater::Status::Ready(crate::updater::Staged::demo("0.8.0"));
             match scene {
-                "sidebar-voice" | "sidebar-voice-solid" | "sidebar-voice-fullscreen" => demo_call(waffle),
+                "sidebar-voice" | "sidebar-voice-fullscreen" => demo_call(waffle),
                 _ => waffle.voice_error = Some("Moved to a voice channel Waffle can't show".into()),
             }
             demo_games(waffle, cx);

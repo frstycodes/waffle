@@ -354,7 +354,7 @@ impl Waffle {
     }
 
     pub(super) fn new_thread_head(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
-        let close = ui::Button::new("thread-pane-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).child(super::thread::pane_glyph(Glyph::X)).tooltip_text("Close").occlude()
+        let close = ui::Button::new("thread-pane-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).child(super::thread::pane_glyph(Glyph::X)).tooltip_text("Close").occlude()
             .on_click(cx.listener(|this, _, _, cx| this.close_thread_pane(cx)));
         self.panel_frame(cx)
             .child(ui::Icon::new(Glyph::ThreadNew).size(ui::ICON_LG).flex_none().text_color(palette::muted(cx)))

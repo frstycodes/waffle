@@ -602,7 +602,7 @@ impl Waffle {
         let toolbar = self.interaction_toolbar(card, Source::Status(text.clone()), BUBBLE_GROUP, ink, cx).map(|t| t.absolute().top_neg_4().right_neg_2());
         let chevron = long.then(|| {
             let (glyph, tip) = if card.status_expanded { (Glyph::ChevronUp, "Collapse custom status") } else { (Glyph::ChevronDown, "Expand custom status") };
-            ui::Button::new("profile-status-expand").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).scope(ui::ButtonScope::Themed { rest: ui::mix(ink.top, ink.strong, 0.08), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(glyph).tooltip_text(tip)
+            ui::Button::new("profile-status-expand").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).scope(ui::ButtonScope::Themed { rest: ui::mix(ink.top, ink.strong, 0.08), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(glyph).tooltip_text(tip)
                 .size_6()
                 .rounded_full()
                 .absolute()

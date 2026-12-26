@@ -9,8 +9,8 @@ const MFA_REQUIRED: u64 = 60003;
 
 pub enum Challenge {
     Code(CodeChallenge),
-    // A page to open in the browser; the request carries on once it's solved there.
-    Captcha(String),
+    // A page to show; the request carries on once it's solved there.
+    Captcha(captcha::Page),
 }
 
 pub struct CodeChallenge {
@@ -83,8 +83,8 @@ pub(super) async fn answer(asked: Asked, body: &Value) -> Result<Vec<(&'static s
     match asked {
         Asked::Captcha => {
             let challenge = captcha::Challenge::from_response(body).ok_or("Discord asked for an unknown captcha")?;
-            let pending = captcha::serve(&challenge).await?;
-            ask(Challenge::Captcha(pending.url.clone()))?;
+            let (page, pending) = captcha::serve(&challenge).await?;
+            ask(Challenge::Captcha(page))?;
             let key = pending.solved().await?;
             Ok(challenge.headers(&key))
         }

@@ -154,7 +154,7 @@ impl Waffle {
             .flex_none()
             .rounded_full()
             .cursor_pointer()
-            .when(chosen, |d| d.shadow(vec![ui::shadow(palette::accent(), 0., 0., 0., 2., false)]))
+            .when(chosen, |d| d.shadow(vec![ui::shadow(palette::accent_mark(), 0., 0., 0., 2., false)]))
             .child(ui::Avatar::new(avatar.url.clone(), SLOT))
             .child(remove)
             .on_click(cx.listener(move |this, _, _, cx| this.edit_profile(cx, |e| e.avatar = AvatarChoice::Recent(id.clone()))))

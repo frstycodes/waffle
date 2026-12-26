@@ -10,7 +10,7 @@ use gpui_kit::{
     div, prelude::FluentBuilder, px,
 };
 
-use super::{RADIUS_MD, RADIUS_SM, Squircle, control::{TabKind, part, tab_option}, Badge, seg_lift};
+use super::{RADIUS_MD, RADIUS_SM, Squircle, control::{TabKind, part, tab_option}, Badge};
 use crate::{icons::Glyph, motion, palette};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -18,6 +18,8 @@ enum Style {
     Underline,
     Pills,
     Segmented,
+    // Segmented, its options sharing the width evenly.
+    Stretched,
 }
 
 // One option in a strip: its label, with an optional lead glyph and trailing count.
@@ -61,7 +63,7 @@ fn pills(id: impl Into<ElementId>, items: &[Tab], selected: usize, on_select: im
     strip(id.into(), Style::Pills, items, selected, Rc::new(on_select), window, cx)
 }
 
-// A recessed track with one raised thumb that springs between options sized to their labels.
+// A track with one lighter thumb, flat, that springs between options sized to their labels.
 fn segmented(id: impl Into<ElementId>, items: &[Tab], selected: usize, on_select: impl Fn(usize, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) -> Div {
     // A row wrapper takes whatever width the parent stretches it to, so the track itself hugs its options.
     div().flex().child(strip(id.into(), Style::Segmented, items, selected, Rc::new(on_select), window, cx))
@@ -81,11 +83,12 @@ fn strip(id: ElementId, style: Style, items: &[Tab], selected: usize, on_select:
     let kind = match style {
         Style::Underline => TabKind::Underline,
         Style::Pills => TabKind::Pill,
-        Style::Segmented => TabKind::Segment,
+        Style::Segmented | Style::Stretched => TabKind::Segment,
     };
     let options = items.iter().enumerate().map(|(i, tab)| {
         let on_select = on_select.clone();
         tab_option(part_n(&id, i), kind, i == selected, tab.glyph, cx)
+            .when(style == Style::Stretched, |o| o.flex_1().min_w_0().justify_center())
             .child(tab.label.clone())
             .when_some(tab.count, |o, n| o.child(Badge::count(n)))
             .when(tab.accent, |o| o.text_color(accent_ink).when(i != selected, |o| o.squircle(RADIUS_SM).bg(accent_tint)))
@@ -94,7 +97,7 @@ fn strip(id: ElementId, style: Style, items: &[Tab], selected: usize, on_select:
     let frame = match style {
         Style::Underline => div().flex().gap(px(16.)).border_b_1().border_color(palette::line(cx)),
         Style::Pills => div().flex().flex_wrap().gap(px(4.)),
-        Style::Segmented => div().flex().p(px(3.)).gap(px(2.)).squircle(RADIUS_MD).bg(palette::seg_track(cx)),
+        Style::Segmented | Style::Stretched => div().flex().when(style == Style::Stretched, |d| d.w_full()).p(px(3.)).gap(px(2.)).squircle(RADIUS_MD).bg(palette::seg_track(cx)),
     };
     frame
         .relative()
@@ -123,7 +126,7 @@ fn slide(id: &ElementId, style: Style, measured: &Entity<Measured>, selected: us
     };
     let size = measured.read(cx).0[selected + 1].size;
     let (duration, easing): (Duration, Easing) = match style {
-        Style::Segmented => (Duration::from_millis(280), motion::ease_spring()),
+        Style::Segmented | Style::Stretched => (Duration::from_millis(280), motion::ease_spring()),
         _ => (Duration::from_millis(220), motion::ease_move()),
     };
     let channel = |name: &'static str, value: f32, window: &mut Window, cx: &mut App| transition(part(id, name), value, Transition::new(duration).easing(easing.clone()), window, cx);
@@ -133,9 +136,9 @@ fn slide(id: &ElementId, style: Style, measured: &Entity<Measured>, selected: us
     let h = channel("h", size.height.into(), window, cx);
     let base = div().absolute().left(px(x)).w(px(w));
     Some(match style {
-        Style::Underline => base.bottom_0().h(px(2.)).squircle(2.).bg(palette::accent()),
+        Style::Underline => base.bottom_0().h(px(2.)).squircle(2.).bg(palette::accent_mark()),
         Style::Pills => base.top(px(y)).h(px(h)).squircle(RADIUS_SM).bg(if accent { palette::accent().opacity(0.3) } else { palette::selected(cx) }),
-        Style::Segmented => base.top(px(y)).h(px(h)).squircle(RADIUS_MD - 3.).bg(palette::seg_thumb(cx)).shadow(seg_lift(cx)),
+        Style::Segmented | Style::Stretched => base.top(px(y)).h(px(h)).squircle(RADIUS_MD - 3.).bg(palette::seg_thumb(cx)),
     })
 }
 
@@ -143,11 +146,11 @@ fn part_n(id: &ElementId, i: usize) -> ElementId {
     ElementId::NamedChild(std::sync::Arc::new(id.clone()), SharedString::from(format!("option-{i}")))
 }
 
-// How tabs look: the recessed segmented track, or the underline strip.
+// How tabs look: the segmented track, or the underline strip.
 // Keywords: tabs variant, segmented, underline, line tabs, shadcn
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum TabsVariant {
-    // A recessed track with one raised thumb that springs between options sized to their labels.
+    // A track with one lighter thumb, flat, that springs between options sized to their labels.
     #[default]
     Default,
     // Underline tabs split a page into views.
@@ -166,12 +169,19 @@ pub struct Tabs {
     variant: TabsVariant,
     items: Vec<Tab>,
     value: usize,
+    stretch: bool,
     on_value_change: Option<OnValueChange>,
 }
 
 impl Tabs {
     pub fn new(id: impl Into<ElementId>) -> Self {
-        Self { base: div(), id: id.into(), variant: TabsVariant::default(), items: Vec::new(), value: 0, on_value_change: None }
+        Self { base: div(), id: id.into(), variant: TabsVariant::default(), items: Vec::new(), value: 0, stretch: false, on_value_change: None }
+    }
+
+    // Segments that share the full width evenly, for a choice that heads a form.
+    pub fn stretch(mut self) -> Self {
+        self.stretch = true;
+        self
     }
 
     pub fn variant(mut self, variant: TabsVariant) -> Self {
@@ -206,6 +216,7 @@ impl gpui_kit::RenderOnce for Tabs {
         let change = self.on_value_change.unwrap_or_else(|| Box::new(|_, _, _| {}));
         let strip = match self.variant {
             TabsVariant::Line => underline(self.id, &self.items, self.value, change, window, cx),
+            TabsVariant::Default if self.stretch => strip(self.id, Style::Stretched, &self.items, self.value, Rc::new(change), window, cx),
             TabsVariant::Default => segmented(self.id, &self.items, self.value, change, window, cx),
         };
         self.base.child(strip)

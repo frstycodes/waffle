@@ -116,7 +116,7 @@ fn get_started(done: usize, total: usize, cx: &mut Context<Waffle>) -> AnyElemen
 }
 
 fn progress_dots(answered: usize, total: usize, cx: &mut Context<Waffle>) -> Div {
-    let (accent, rest) = (palette::accent(), palette::line_strong(cx));
+    let (accent, rest) = (palette::accent_mark(), palette::line_strong(cx));
     ui::row().items_stretch().flex_none().gap_1().children((0..total).map(|i| div().size_1p5().rounded_full().bg(if i < answered { accent } else { rest })))
 }
 

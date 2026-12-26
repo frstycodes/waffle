@@ -61,7 +61,7 @@ impl Waffle {
                 .on_click(cx.listener(|this, _, _, cx| this.show_all_roles(true, cx)))
         });
         let add = can_manage.then(|| {
-            ui::Button::new("profile-add-role").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(Glyph::Plus).tooltip_text("Add role")
+            ui::Button::new("profile-add-role").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(Glyph::Plus).tooltip_text("Add role")
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.open_role_picker(event.position(), window, cx)))
         });
         Some(ui::row().flex_wrap().gap_1().children(chips).children(more).children(add))

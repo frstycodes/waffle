@@ -141,7 +141,7 @@ impl Waffle {
         let query = panel.search.read(cx).value().to_string();
         let rows = rows(people(asking), people(listening), &query);
         let theme = cx.theme().clone();
-        let close = ui::Button::new("stage-audience-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Hide Audience").occlude().on_click(cx.listener(|this, _, window, cx| this.toggle_audience(window, cx)));
+        let close = ui::Button::new("stage-audience-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Hide Audience").occlude().on_click(cx.listener(|this, _, window, cx| this.toggle_audience(window, cx)));
         let head = ui::row()
             .h(px(HEADER_HEIGHT))
             .flex_none()
@@ -228,7 +228,7 @@ fn person_row(person: &Person, place: Option<&(String, String)>, this: gpui_kit:
             .child(if person.invited { "Invite Sent" } else { "Invite to Speak" })
             .disabled(person.invited || person.fresh)
             .when(!person.invited && !person.fresh, |b| b.on_click(answer(true)));
-        let dismiss = ui::Button::new(SharedString::from(format!("stage-dismiss-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Dismiss").on_click(answer(false));
+        let dismiss = ui::Button::new(SharedString::from(format!("stage-dismiss-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Dismiss").on_click(answer(false));
         ui::row().flex_none().gap_1().child(invite).child(dismiss)
     });
     let (open, menu) = ((this.clone(), id.clone()), (this, id.clone()));

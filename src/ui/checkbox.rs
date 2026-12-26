@@ -45,7 +45,7 @@ impl Checkbox {
 
 impl RenderOnce for Checkbox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let (state, accent) = (self.checked, palette::accent());
+        let (state, accent) = (self.checked, palette::accent_mark());
         let Some(id) = self.id else {
             let filled = state != Check::Off;
             return check_box(self.base, state, if filled { accent } else { palette::line_strong(cx) }, if filled { accent } else { gpui_kit::transparent_black() })
@@ -54,7 +54,7 @@ impl RenderOnce for Checkbox {
         let filled = hover_fade(control::part(&id, "fill"), state != Check::Off, window, cx);
         let tick = transition(control::part(&id, "tick"), if state == Check::On { 1. } else { 0. }, Transition::new(DUR_POP).easing(motion::ease_spring()), window, cx);
         check_box(self.base, state, mix(palette::line_strong(cx), accent, filled), accent.opacity(filled))
-            .when(state != Check::Mixed && tick > 0.01, |d| d.child(Icon::new(Glyph::Checkmark).size(px(13.)).scale(0.5 + 0.5 * tick).text_color(palette::on_accent().opacity(tick.min(1.)))))
+            .when(state != Check::Mixed && tick > 0.01, |d| d.child(Icon::new(Glyph::Checkmark).size(px(13.)).scale(0.5 + 0.5 * tick).text_color(palette::on_accent_mark().opacity(tick.min(1.)))))
     }
 }
 
@@ -72,10 +72,10 @@ fn check_box(base: Div, state: Check, edge: Hsla, fill: Hsla) -> Div {
         .border(px(1.5))
         .border_color(edge)
         .bg(fill)
-        .text_color(palette::on_accent())
+        .text_color(palette::on_accent_mark())
         .flex()
         .items_center()
         .justify_center()
-        .when(state == Check::Mixed, |d| d.child(div().w(px(10.)).h(px(2.)).squircle(1.).bg(palette::on_accent())))
+        .when(state == Check::Mixed, |d| d.child(div().w(px(10.)).h(px(2.)).squircle(1.).bg(palette::on_accent_mark())))
 }
 

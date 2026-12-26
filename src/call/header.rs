@@ -89,7 +89,7 @@ impl Waffle {
                     .child(Icon::new(if pins { Glyph::Pin } else { Glyph::VolumeHigh }).size(ui::ICON_XL).text_color(theme.muted_foreground))
                     .child(ui::line(if pins { "Pinned Messages".to_owned() } else { channel.name.clone() }).flex_1().font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)))
                     .children(self.chat_tools(channel, cx))
-                    .child(ui::Button::new("call-chat-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close Chat").occlude().on_click(cx.listener(|this, _, _, cx| {
+                    .child(ui::Button::new("call-chat-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close Chat").occlude().on_click(cx.listener(|this, _, _, cx| {
                         this.call_chat = false;
                         cx.notify(); // lint-allow(global-notify): closing the call chat reshapes the stage (main) and the columns beside it
                     })))

@@ -229,7 +229,7 @@ impl SearchFilters {
             };
             ui::Select::options(SharedString::from(format!("search-date-kinds-{id}")), &options, row.key.word(), ui::CONTROL_MD, choose, Self::dismiss(cx), cx)
         });
-        let remove = ui::Button::new(("search-date-remove", id)).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text(format!("Remove date filter {number}")).on_click(cx.listener(move |this, _, _, cx| {
+        let remove = ui::Button::new(("search-date-remove", id)).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text(format!("Remove date filter {number}")).on_click(cx.listener(move |this, _, _, cx| {
             this.dates.retain(|r| r.id != id);
             cx.notify(); // lint-allow(global-notify): notifies this dialog's own view, not Waffle
         }));

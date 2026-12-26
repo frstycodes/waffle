@@ -556,7 +556,7 @@ fn file_row(ix: usize, i: usize, file: &PendingFile, cx: &mut Context<Waffle>) -
         .py_1()
         .child(div().flex_none().text_color(palette::muted(cx)).child(crate::ui::Icon::new(Glyph::File).size(ui::ICON_LG)))
         .child(ui::line(file.name.clone()).flex_1().text_size(ui::TEXT_SM).text_color(palette::strong(cx)))
-        .child(ui::Button::new(SharedString::from(format!("app-modal-file-{ix}-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Trash).tooltip_text("Remove").on_click(cx.listener(move |this, _, _, cx| this.remove_app_modal_file(ix, i, cx))))
+        .child(ui::Button::new(SharedString::from(format!("app-modal-file-{ix}-{i}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::Trash).tooltip_text("Remove").on_click(cx.listener(move |this, _, _, cx| this.remove_app_modal_file(ix, i, cx))))
         .into_any_element()
 }
 

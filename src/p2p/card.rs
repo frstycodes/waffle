@@ -106,7 +106,7 @@ impl Transfer {
     // so it never reads as this file's setting.
     fn more_button(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (waffle, me) = (self.waffle.clone(), cx.entity());
-        let more = ui::Button::new(SharedString::from(format!("p2p-more-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::More).tooltip_text("More");
+        let more = ui::Button::new(SharedString::from(format!("p2p-more-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::More).tooltip_text("More");
         Some(
             more.on_click(move |event, _, cx: &mut App| {
                 cx.stop_propagation();
@@ -188,7 +188,7 @@ impl Transfer {
     }
 
     fn action(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let button = |key: &str, glyph: Glyph, tip: &'static str| ui::Button::new(SharedString::from(format!("p2p-{key}-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tip);
+        let button = |key: &str, glyph: Glyph, tip: &'static str| ui::Button::new(SharedString::from(format!("p2p-{key}-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tip);
         let text = |key: &str, glyph: Glyph, label: &'static str| ui::Button::new(SharedString::from(format!("p2p-{key}-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).icon(glyph).child(label);
         let sender = self.is_sender();
         match &self.phase {

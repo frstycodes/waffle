@@ -196,7 +196,7 @@ pub use notice::{StripFill, number_mark, panel, thought_bubble};
 use notice::{strip, surface_in, toast_text};
 pub use kit::{Heading, RowHeight, dialog_header, edge_fade, media_chip, media_label, section_label, toolbar};
 use kit::{list_row};
-pub use face::{Badged, MarkFill, Shape, Spot, app_tile, avatar_badge, badged, dm_face, gap, name_hue, server_tile};
+pub use face::{Badged, MarkFill, Shape, Spot, app_tile, avatar_badge, badged, dm_face, gap, initials_tile, name_hue, server_tile};
 use face::{avatar, monogram};
 pub use status_mark::{avatar_ring, status_mark};
 pub use layout::{FLOAT_EDGES, clamped, rich_line, room_above, col, line, row, sized, tabular, visible_rows};
@@ -239,22 +239,9 @@ pub fn by_density(compact: f32, default: f32, spacious: f32) -> f32 {
     }
 }
 
-/// Whether a list has scrolled down from its top. A pull on a list with no room to scroll still dips the offset below 0.
-pub fn scrolled(scroll: &gpui_kit::ScrollHandle) -> bool {
-    scroll.max_offset().y > px(0.) && scroll.offset().y < px(0.)
-}
-
-/// A header with a hard edge over the list below it: a faint hairline along that edge shows once the list has scrolled
-/// under it. `scrolled` is asked as the frame paints, after the list's layout: asked while rendering, it answers for
-/// the frame before, and a list that settles without a re-render (a pull with no room to scroll) leaves it stale.
-pub fn hard_edge(scrolled: impl Fn() -> bool + 'static, cx: &App) -> Div {
-    let line = palette::line(cx);
-    let rule = gpui_kit::canvas(|_, _, _| {}, move |bounds, _, window, _| {
-        if scrolled() {
-            window.paint_quad(gpui_kit::fill(bounds, line));
-        }
-    });
-    div().relative().flex_none().w_full().child(rule.absolute().bottom_0().left_0().right_0().h(px(1.)))
+/// A header over a list that stops at its edge: no line between them, whether or not the list has scrolled.
+pub fn hard_edge() -> Div {
+    div().relative().flex_none().w_full()
 }
 
 /// A vertical scroll area moving `list` on `scroll`, with the kit's scrollbar over it. Not `overflow_y_scrollbar`: that
@@ -365,15 +352,6 @@ pub fn pill(cx: &App) -> Div {
 // What a key does, after its caps: "[Esc] Cancel".
 pub fn key_hint(caps: impl IntoElement, label: impl Into<SharedString>, cx: &App) -> Div {
     div().flex_none().flex().items_center().gap(px(6.)).text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(palette::muted(cx)).child(caps).child(label.into())
-}
-
-// The segmented thumb's lift: a soft drop plus, on dark, a lit top edge; on light, a hairline.
-pub(crate) fn seg_lift(cx: &App) -> Vec<BoxShadow> {
-    let shade = palette::shade(cx);
-    if dark(cx) {
-        return vec![shadow(shade.opacity(0.4), 0., 1., 3., 0., false), shadow(gpui_kit::white().opacity(0.14), 0., 0.5, 0., 0., true)];
-    }
-    vec![shadow(shade.opacity(0.2), 0., 1., 3., 0., false), shadow(shade.opacity(0.1), 0., 0., 0., 0.5, false)]
 }
 
 // What floats (menus, popovers, toasts): a long soft drop and a hairline ring in place of a border.
@@ -671,12 +649,15 @@ fn toast_with(id: impl Into<ElementId>, glyph: Glyph, ink: Hsla, title: impl Int
         .into_any_element()
 }
 
+// The width of an empty state's picture.
+const EMPTY_ART: f32 = 240.;
+
 // An empty or waiting state: spot art (the mascot, or an illustration where Discord leads with one), what's
 // missing, and room for one action.
 fn empty_state(id: &'static str, art: impl Into<Art>, title: impl Into<SharedString>, body: impl Into<SharedString>, cx: &App) -> Div {
     let art = match art.into() {
         Art::Mascot(mood) => mascot::mascot_at(id, mood, 0.6, cx),
-        Art::Illustration(art) => img(art.path()).w(px(200.)).h(px(150.)).into_any_element(),
+        Art::Illustration(art) => img(art.path(cx)).w(px(EMPTY_ART)).h(px(EMPTY_ART * crate::illustration::SHAPE)).into_any_element(),
     };
     // Centred in the space it empties (`flex_1` in a column that has room), with its own type sizes so the
     // surface around it can't change how it reads.

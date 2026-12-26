@@ -196,7 +196,7 @@ impl RenderOnce for TextField {
         } else {
             palette::line_strong(cx)
         };
-        let focus_edge = if self.error { palette::danger_ink(cx) } else { palette::accent() };
+        let focus_edge = if self.error { palette::danger_ink(cx) } else { palette::accent_mark() };
         let edge = if self.disabled { gpui_kit::transparent_black() } else { mix(rest_edge, focus_edge, t) };
         // A click elsewhere takes focus away, as on the web: gpui leaves it in the field. On release rather than
         // press, so a press on a list the field drives (search results) still lands before the list hides, and
@@ -290,7 +290,7 @@ pub fn code_cell(digit: Option<char>, focused: bool, cx: &App) -> Div {
         .justify_center()
         .squircle(RADIUS_MD)
         .border_1()
-        .border_color(if focused { palette::accent() } else { palette::line_strong(cx) })
+        .border_color(if focused { palette::accent_mark() } else { palette::line_strong(cx) })
         .bg(palette::surface(palette::Level::Page, cx))
         .font_family(cx.theme().mono_font_family.clone())
         .text_size(px(20.))
@@ -311,7 +311,7 @@ pub fn drop_zone(over: bool, glyph: Glyph, title: impl Into<SharedString>, cx: &
         .squircle(RADIUS_LG)
         .border(px(1.5))
         .border_dashed()
-        .border_color(if over { palette::accent() } else { palette::line_strong(cx) })
+        .border_color(if over { palette::accent_mark() } else { palette::line_strong(cx) })
         .when(over, |d| d.bg(palette::accent_soft(cx)))
         .text_color(palette::muted(cx))
         .text_center()

@@ -225,13 +225,15 @@ pub static SETTINGS: &[Setting] = &[
     s("ignored-accounts", ContentSocial, "Ignored accounts", "Ignored accounts", Some("The people you ignore, and Unignore"), &["ignore", "ignored", "unignore"], Custom),
     s("trusted-links", ContentSocial, "Trusted links", "Trusted links", Some("The sites and apps that open without asking first, and Remove"), &["link", "leaving discord", "domain", "website", "trust", "url"], Custom),
     // Appearance
-    s("theme", Appearance, "Theme", "Theme", Some("Light, dark or midnight"), &["dark", "light", "midnight", "mode", "colour", "color", "night"], Custom),
+    s("theme", Appearance, "Theme", "Theme", Some("Light, dark or whatever your system uses"), &["dark", "light", "midnight", "mode", "night"], Custom),
     s("dark-sidebar", Appearance, "Theme", "Dark sidebar", None, &["sidebar", "channel list", "light"], Switch(Toggle::Pick(Pick::DarkSidebar))),
     s("theme-profiles", Appearance, "Theme", "Apply theme to other users' profiles", None, &["profile", "theme", "profile color", "sync"], Switch(Toggle::Own(Own::ThemeProfiles))),
     s("theme-sync", Appearance, "Theme", "Sync theme across my devices", None, &["sync", "devices", "account", "phone"], Switch(Toggle::Own(Own::ThemeSync))),
+    s("coat", Appearance, "Colour", "Colour", Some("Eight colours for all of Waffle"), &["colour", "color", "accent", "palette", "theme", "tennis ball", "puddle", "tongue", "raincoat"], Custom),
     on_row(s("winter-look", Appearance, "Christmas", "Winter edition", Some("Hats, a reindeer and friends on the composer, and the Christmas wallpaper, from 1 December to 6 January"), &["christmas", "holiday", "winter", "xmas", "festive", "snow", "reindeer", "decorations", "season"], Custom), "row-set-winter-look"),
     on_row(s("winter-sounds", Appearance, "Christmas", "Winter sounds", Some("Sleigh bells and fairy dust on Waffle's sounds"), &["christmas", "holiday", "winter", "xmas", "festive", "sleigh bells", "jingle", "sound pack", "soundpack"], Custom), "row-set-winter-sounds"),
-    s("native-sidebar", Appearance, "Sidebar", "Sidebar material", Some("Mica, Mica Alt or Liquid Glass behind the sidebar"), &["mica", "mica alt", "backdrop", "liquid glass", "glass", "translucent", "transparent", "vibrancy", "blur", "wallpaper"], Custom),
+    #[cfg(target_os = "windows")]
+    s("native-sidebar", Appearance, "Sidebar", "Sidebar material", Some("Mica or Mica Alt behind the sidebar"), &["mica", "mica alt", "backdrop", "glass", "translucent", "transparent", "vibrancy", "blur", "wallpaper"], Custom),
     s("ui-font", Appearance, "Text", "Interface font", Some("Menus, messages and everything else"), &["font", "typeface", "text", "figtree", "type"], Custom),
     s("mono-font", Appearance, "Text", "Code font", Some("Code blocks and inline code"), &["font", "monospace", "mono", "code", "roboto mono", "typeface"], Custom),
     s("chat-wallpaper", Appearance, "Chat wallpaper", "Chat wallpaper", Some("A faint texture behind your messages"), &["wallpaper", "background", "texture", "pattern", "doodles", "theme"], Custom),

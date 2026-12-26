@@ -27,10 +27,11 @@ use section::Section;
 mod backdrop;
 mod clock;
 mod app_icon;
+mod look;
 mod christmas;
 mod wallpaper;
 mod mini;
-use mini::{MINI_DARK, MINI_LIGHT, mini_sync, mini_window};
+pub mod first_run;
 mod games;
 mod overlay;
 pub(crate) mod profile;
@@ -516,7 +517,7 @@ impl Waffle {
         // instead of an identity block stacked over the field.
         let search = div().flex_none().pb_3().child(ui::InputGroup::search("settings-search", &self.settings_search, cx).on_sidebar());
         let me = (!searching).then(|| self.me.clone()).flatten().map(|me| {
-            // The presence ring is the row's own fill, solid even over the native sidebar, as a DM row's is.
+            // The presence ring is the row's own fill, solid even over the window's backdrop, as a DM row's is.
             let current = view.page == Page::Account;
             let sidebar = palette::surface(palette::Level::Sidebar, cx);
             let ring = if current { ui::over(sidebar, palette::selected(cx)) } else { sidebar };
@@ -599,11 +600,6 @@ impl Waffle {
         cx.notify();
     }
 
-}
-
-pub(crate) enum Fill {
-    Accent,
-    Threshold(Option<f32>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -734,8 +730,10 @@ fn card_pad(cx: &App) -> Div {
 }
 
 // A row whose control sits under its text, full width.
+// A settings row wraps so its control can drop under its text; stacked, that wrapping would let its longest line set
+// its width.
 fn stack_row(id: &'static str, line: bool, cx: &App) -> Stateful<Div> {
-    ui::Item::setting(id, line, cx).flex_col().items_stretch().flex_nowrap().gap_3()
+    ui::Item::setting(id, line, cx).flex_nowrap().flex_col().items_stretch().flex_nowrap().gap_3()
 }
 
 // A label over its value, as Account info lists them.
@@ -922,8 +920,8 @@ mod tests {
         assert!(settings.echo_cancellation && settings.auto_gain && !settings.qos);
         assert_eq!(settings.attenuation, voice::Attenuation { strength: 0, when_self_speaks: false, when_others_speak: true });
 
-        // A settings file from before this change: no attenuation, VAD, warning or QoS fields.
-        let old = r#"{"theme":"Dark","input_profile":"Custom","sensitivity_auto":false,"sensitivity_db":-42.0,
+        // An older settings file: no attenuation, VAD, warning or QoS fields, and a sidebar switch since removed.
+        let old = r#"{"theme":"Dark","native_sidebar":true,"input_profile":"Custom","sensitivity_auto":false,"sensitivity_db":-42.0,
             "noise_suppression":true,"noise_mode":"Standard","echo_cancellation":false,"auto_gain":true,"push_to_talk":false}"#;
         let prefs: Prefs = serde_json::from_str(old).unwrap();
         assert_eq!((prefs.sensitivity_db, prefs.noise_mode, prefs.echo_cancellation), (-42., NoiseMode::Standard, false), "kept");

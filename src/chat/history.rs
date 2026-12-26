@@ -56,7 +56,7 @@ pub(super) fn history_foot(failed: bool, channel_id: &str, ctx: &RowContext, cx:
 
 fn failed_page(id: &'static str, channel_id: &str, again: fn(&mut Waffle, String, &mut Context<Waffle>), ctx: &RowContext, cx: &App) -> AnyElement {
     let (this, channel_id) = (ctx.this.clone(), channel_id.to_owned());
-    let retry = ui::Button::new(id).variant(ui::ButtonVariant::Outline).size(ui::ButtonSize::Sm).child("Try Again").on_click(move |_, _, cx| {
+    let retry = ui::Button::new(id).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Try Again").on_click(move |_, _, cx| {
         cx.stop_propagation();
         this.update(cx, |this, cx| again(this, channel_id.clone(), cx)).ok();
     });

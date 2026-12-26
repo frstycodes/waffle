@@ -127,7 +127,7 @@ impl Waffle {
             })
             .ok();
         });
-        let new_group = ui::Button::new("new-group-dm").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::ThreadNew).tooltip_text("New Group DM").occlude().on_click(cx.listener(|this, _, window, cx| this.open_group_picker(None, window, cx)));
+        let new_group = ui::Button::new("new-group-dm").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::ThreadNew).tooltip_text("New Group DM").occlude().on_click(cx.listener(|this, _, window, cx| this.open_group_picker(None, window, cx)));
         let header = ui::row()
             .occlude()
             .h(px(crate::layout::HEADER_HEIGHT))
@@ -164,7 +164,7 @@ impl Waffle {
             .bg(crate::material::sidebar_fill(cx))
             .text_color(palette::text(cx))
             .text_size(ui::TEXT_SM)
-            .child(ui::hard_edge(|| false, cx).child(header))
+            .child(ui::hard_edge().child(header))
             .children(self.notice_bar(cx))
             .child(ui::SidebarInset::beside(ui::SidebarInset::new(cx).child(body), self.active_now_column(window, cx).map(IntoElement::into_any_element)))
             .into_any_element()
@@ -499,7 +499,7 @@ pub(super) fn heading_line(heading: &str, count: usize, cx: &App) -> Div {
 // A friend row's action: a raised tile with a hairline; `tone` is the ink it hovers to (accept green, ignore coral).
 fn friend_action(id: (&'static str, &str), glyph: Glyph, tooltip: &'static str, tone: Option<Hsla>, cx: &App) -> ui::Button {
     let ink = tone.unwrap_or(palette::strong(cx));
-    ui::Button::new(SharedString::from(format!("{}-{}", id.0, id.1))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tooltip).bordered().hover(move |s| s.text_color(ink))
+    ui::Button::new(SharedString::from(format!("{}-{}", id.0, id.1))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tooltip).hover(move |s| s.text_color(ink))
 }
 
 #[cfg(test)]

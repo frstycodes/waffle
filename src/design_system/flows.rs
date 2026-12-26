@@ -189,7 +189,7 @@ impl DesignSystem {
         let toast = self.flow.copied.then(|| ui::Sonner::toast("fl-copied", Glyph::Checkmark, palette::positive_ink(cx), "Invite link copied", None, cx));
         let notice = match self.flow.dismissed {
             false => ui::Alert::new(Notice::Info, Glyph::InfoFill, "Slowmode is on", "You can send one message every 10 seconds.", cx)
-                .child(ui::Button::new("fl-dismiss").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Dismiss").self_center().on_click(cx.listener(|this, _, _, cx| {
+                .child(ui::Button::new("fl-dismiss").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Dismiss").self_center().on_click(cx.listener(|this, _, _, cx| {
                     this.flow.dismissed = true;
                     cx.notify();
                 })))
@@ -233,7 +233,7 @@ impl DesignSystem {
             .p_4()
             .gap_2()
             .child(ui::section_label("Channels", ui::Heading::Muted, cx))
-            .child(ui::DropdownMenuItem::new("fl-ch-1", cx).child(glyph(Glyph::Hashtag)).child("general").child(div().flex_1()).child(ui::Button::new("fl-ch-trash").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Trash).tooltip_text("Delete channel").on_click(cx.listener(|this, _, _, cx| {
+            .child(ui::DropdownMenuItem::new("fl-ch-1", cx).child(glyph(Glyph::Hashtag)).child("general").child(div().flex_1()).child(ui::Button::new("fl-ch-trash").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::Trash).tooltip_text("Delete channel").on_click(cx.listener(|this, _, _, cx| {
                 this.flow.dialog = true;
                 this.flow.deleted = false;
                 cx.notify();

@@ -144,7 +144,7 @@ impl Waffle {
         let favorite = Favorite::Sticker(card.sticker.id.clone());
         let kept = self.is_favorite(&favorite);
         let star = ui::Button::new("sticker-popout-star")
-            .variant(ui::ButtonVariant::Ghost)
+            .variant(ui::ButtonVariant::Secondary)
             .size(ui::ButtonSize::IconSm)
             .icon(Glyph::Star)
             .when(kept, |b| b.text_color(palette::accent_ink(cx)))

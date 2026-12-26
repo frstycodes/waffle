@@ -163,7 +163,7 @@ impl Waffle {
         let dialog = self.crop.as_ref()?;
         let head = ui::row()
             .child(div().flex_1().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child("Edit Image"))
-            .child(ui::Button::new("crop-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| _ = this.close_crop(cx))));
+            .child(ui::Button::new("crop-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close").on_click(cx.listener(|this, _, _, cx| _ = this.close_crop(cx))));
         let foot = ui::row()
             .gap_2()
             .child(ui::Button::new("crop-skip").variant(ui::ButtonVariant::Ghost).disabled(dialog.busy).child("Skip").on_click(cx.listener(|this, _, _, cx| this.skip_crop(cx))))

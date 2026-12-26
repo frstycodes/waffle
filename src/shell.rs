@@ -13,7 +13,7 @@ pub struct Shell {
 }
 
 impl Shell {
-    pub fn new(window: &mut Window, splash: Option<gpui_kit::WindowHandle<crate::splash::Splash>>, cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, splash: Option<gpui_kit::WindowHandle<crate::boot::splash::Splash>>, cx: &mut Context<Self>) -> Self {
         let app = cx.new(|cx| Waffle::new(window, splash, cx));
         let fps = cx.new(|cx| FrameRate::new(&app, cx));
         crate::autoscroll::start(&app, cx);

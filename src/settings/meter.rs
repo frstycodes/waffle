@@ -21,7 +21,7 @@ pub(super) fn mic_wave(level_db: f32, live: bool, cx: &App) -> Div {
     let level = ((level_db + 100.) / 100.).clamp(0., 1.);
     // Quieter than a whisper reads as silence, so the wave stays flat in a quiet room.
     let voice = ((level - 0.35) / 0.55).clamp(0., 1.);
-    let (rest, on) = (palette::line_strong(cx), palette::accent());
+    let (rest, on) = (palette::line_strong(cx), palette::accent_mark());
     ui::row().flex_1().h_10().gap(px(WAVE_GAP)).children((0..BARS).map(move |i| {
         let shape = (i as f32 / BARS as f32 * std::f32::consts::PI).sin();
         let jitter = 0.6 + 0.6 * ((i as f32 * 12.9898 + level_db * 78.233).sin() * 0.5 + 0.5);
@@ -54,7 +54,7 @@ pub(super) fn sensitivity_track(threshold: Option<f32>, level_db: f32, cx: &App)
         .h_6()
         .child(bar)
         // lint-allow(raw-margin): the handle's centre sits on the threshold, so it shifts back half its width, which no gap or padding can do
-        .children(threshold.map(|th| div().absolute().top_0().left(relative(th.clamp(0., 1.))).ml(px(-HANDLE_HALF)).w_1p5().h_6().rounded(px(HANDLE_HALF)).bg(palette::accent())))
+        .children(threshold.map(|th| div().absolute().top_0().left(relative(th.clamp(0., 1.))).ml(px(-HANDLE_HALF)).w_1p5().h_6().rounded(px(HANDLE_HALF)).bg(palette::accent_mark())))
 }
 
 // The recorder's listening ring: 3px of accent tint 4px out, breathing.
