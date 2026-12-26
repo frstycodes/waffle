@@ -13,6 +13,6 @@ The scenery is painted in code when the page opens; there are no image files. `j
 
 ## Before it goes live
 
-- Measure the memory figures again on the release the page ships with.
+- Measure both apps again, side by side on the same release, and add the minimised and in-a-call states back.
 - Ship it with the rebrand. The page shows its window, colours and Dock icons, which the released app doesn't have.
 - Host the display font (Bagel Fat One) here instead of loading it from Google Fonts.
