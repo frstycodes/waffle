@@ -1,6 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "design", "runtimeExecutable": "python3", "runtimeArgs": ["-m", "http.server", "4319", "--bind", "127.0.0.1"], "port": 4319 }
+    { "name": "design", "runtimeExecutable": "python3", "runtimeArgs": ["-m", "http.server", "4319", "--bind", "127.0.0.1"], "port": 4319 },
+    { "name": "site", "runtimeExecutable": "python3", "runtimeArgs": ["site/serve.py"], "port": 4320 }
   ]
 }
