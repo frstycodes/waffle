@@ -133,6 +133,8 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 objc2-video-toolbox = { version = "0.3", default-features = false, features = ["std", "objc2-core-media", "objc2-core-video", "VTCompressionSession", "VTCompressionProperties", "VTDecompressionSession", "VTDecompressionProperties", "VTSession", "VTErrors"] }
 dispatch2 = { version = "0.3", default-features = false, features = ["std", "objc2"] }
 screencapturekit = { version = "11", features = ["macos_14_0"] }
+# Keychain entries `keyring` can only delete by reading them first (src/auth.rs).
+security-framework = "3"
 # Process footprint for the memory report (proc_pid_rusage) and game detection (libproc, sysctl).
 libc = "0.2"
 # The sidebar's native material: the window's NSView, to put an NSVisualEffectView under it.

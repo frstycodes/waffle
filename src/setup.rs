@@ -28,8 +28,11 @@ const POLL: Duration = Duration::from_millis(50);
 // How long "Opening Waffle" stays up once the installed Waffle is starting.
 const LINGER: Duration = Duration::from_millis(900);
 
-// Runs the installer or the uninstaller when this launch is one; false for an ordinary launch.
+// Runs the installer, the uninstaller or an update's handover when this launch is one; false for an ordinary launch.
 pub fn run_instead() -> bool {
+    if crate::updater::adopt_instead() {
+        return true;
+    }
     #[cfg(target_os = "windows")]
     if std::env::args().any(|arg| arg == "--uninstall") {
         windows::uninstall();
