@@ -71,6 +71,7 @@ impl Waffle {
             };
             let copy = ui::Button::new(SharedString::from(format!("cs-invite-copy-{code}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Copy).tooltip_text("Copy link").on_click(cx.listener(move |this, _, _, cx| this.copy_text(link.clone(), cx)));
             ui::Item::setting(SharedString::from(format!("cs-invite-{code}")), i > 0, cx)
+                .flex_nowrap()
                 .child(face)
                 .child(ui::settings_text(invite.inviter.clone(), Some(crate::streamer_mode::invite_code(&code).to_owned()), cx))
                 .child(div().w_20().flex_none().text_color(palette::text(cx)).child(uses))
