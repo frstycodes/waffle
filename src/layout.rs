@@ -1,7 +1,7 @@
 // Waffle's frame (design/navigation.html): the rail, channel list, chat and side panel run to the window's
 // top, each column's own header doubling as the title bar; the user area sits at the foot of the channel list.
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, Hsla, IntoElement, MouseButton, MouseMoveEvent, NavigationDirection,
+    AnyElement, Context, Div, Hsla, IntoElement, MouseButton, MouseMoveEvent, NavigationDirection,
     Render, SharedString, Stateful, StyleRefinement, Window,
     component::ActiveTheme,
     div, img, linear_color_stop, linear_gradient, prelude::*, px,
@@ -11,11 +11,9 @@ mod keys;
 mod resize;
 mod root_dialog;
 
-use crate::ui::Icon;
 use crate::{
     Waffle, Edge, Status,
     discord,
-    icons::Glyph,
     login, palette,
     part::Column,
     ui,
@@ -32,7 +30,6 @@ pub const PANEL_WIDTH: f32 = 264.;
 // The user area: its 42px row (name 18 + status 16 beside a 32px avatar, in a 4px-padded button), inset 6px
 // all round.
 pub const PANEL_HEIGHT: f32 = 54.;
-const UPDATE_HEIGHT: f32 = 42.;
 pub(crate) const CHANNELS_RANGE: (f32, f32) = (200., 440.);
 pub(crate) const PANEL_RANGE: (f32, f32) = (200., 380.);
 pub(crate) const SETTINGS_RANGE: (f32, f32) = (200., 360.);
@@ -261,33 +258,9 @@ impl Waffle {
         }
     }
 
-    /// The user area's height with the update row and voice panel above it, for overlays that open just over it.
+    /// The user area's height with the update card and voice panel above it, for overlays that open just over it.
     pub fn panel_stack_height(&self) -> f32 {
-        let update = if self.updates.staged().is_some() { UPDATE_HEIGHT } else { 0. };
-        PANEL_HEIGHT + update + self.voice_panel_height()
-    }
-
-    // Tops the user area once an update has downloaded: which version, and the restart that installs it.
-    // Left alone, it installs on the next launch. In a call, Restart asks before leaving it.
-    pub(crate) fn update_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let staged = self.updates.staged()?;
-        let restart = ui::Button::new("restart-to-update")
-            
-            .child("Restart")
-            .tooltip(ui::Tooltip::text("Installs the update and reopens Waffle"))
-            .on_click(cx.listener(|this, _, _, cx| this.request_restart(this.updates.staged().cloned(), cx)));
-        let row = ui::row()
-            .h(px(UPDATE_HEIGHT))
-            .flex_none()
-            .pl_3()
-            .pr_1p5()
-            .gap_2()
-            .relative()
-            .child(ui::Separator::new().inset(crate::call::PANEL_PAD))
-            .child(Icon::new(Glyph::Download).size(ui::ICON_MD).flex_none().text_color(palette::accent_ink(cx)))
-            .child(ui::line(format!("Waffle {} is ready", staged.version)).flex_1().font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)))
-            .child(restart);
-        Some(row.into_any_element())
+        PANEL_HEIGHT + self.update_card_height() + self.voice_panel_height()
     }
 
     pub(crate) fn watch_for_updates(&mut self, cx: &mut Context<Self>) {
@@ -300,7 +273,7 @@ impl Waffle {
             while let Some(status) = futures::StreamExt::next(&mut statuses).await {
                 let shown = this.update(cx, |this, cx| {
                     this.updates.apply(status, std::time::SystemTime::now());
-                    cx.notify(); // lint-allow(global-notify): the update row (nav) and the Updates settings page (an overlay, which only follows the app) both show the status
+                    cx.notify(); // lint-allow(global-notify): the update card (nav) and the Updates settings page (an overlay, which only follows the app) both show the status
                 });
                 if shown.is_err() {
                     return;

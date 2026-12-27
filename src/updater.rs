@@ -105,7 +105,7 @@ pub fn pending() -> Option<Staged> {
     tidy(&dir()?, CURRENT)
 }
 
-// Where the updater is, for the user card's row and the Updates page.
+// Where the updater is, for the user card's update card and the Updates page.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub enum Status {
     // No check has finished since launch.
@@ -117,6 +117,8 @@ pub enum Status {
     Available(String),
     Downloading { version: String, done: u64, total: Option<u64> },
     Ready(Staged),
+    // The restart was asked for: this version is being put in place.
+    Installing(String),
     CheckFailed,
     DownloadFailed(String),
 }
@@ -125,7 +127,7 @@ impl Status {
     // The version a check found, for its release notes.
     pub fn version(&self) -> Option<&str> {
         match self {
-            Status::Available(v) | Status::Downloading { version: v, .. } | Status::DownloadFailed(v) => Some(v),
+            Status::Available(v) | Status::Downloading { version: v, .. } | Status::DownloadFailed(v) | Status::Installing(v) => Some(v),
             Status::Ready(staged) => Some(&staged.version),
             _ => None,
         }
@@ -139,6 +141,8 @@ pub struct Updates {
     pub checked_at: Option<SystemTime>,
     // None where updates are off (debug and demo builds without `WAFFLE_UPDATE_FEED`).
     pub updater: Option<Updater>,
+    // The update card's picture, from the first time the card shows.
+    pub scene: Option<gpui_kit::Entity<crate::update_card::Scene>>,
 }
 
 impl Updates {
@@ -151,6 +155,10 @@ impl Updates {
 
     // A check has finished once the status leaves Checking; download progress isn't one.
     pub fn apply(&mut self, status: Status, now: SystemTime) {
+        // Nothing a check finds offers a second install while one runs.
+        if matches!(self.status, Status::Installing(_)) {
+            return;
+        }
         // Over a build that waits for its restart, a check reports only its end.
         let quiet = matches!((&self.status, &status), (Status::Ready(_), Status::Ready(_)));
         if quiet || self.status == Status::Checking && status != Status::Checking {

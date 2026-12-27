@@ -85,7 +85,7 @@ impl Waffle {
         let settings = me_button("settings", Glyph::Settings, false, false, "User Settings", cx).on_click(cx.listener(move |this, _, window, cx| this.open_settings(page, window, cx)))
             .on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| this.open_settings_menu(e.position, cx)));
         // The card's bottom corners, and its top ones too when nothing sits above; outside them, the sidebar.
-        let stacked = self.panel_stack_height() > PANEL_HEIGHT;
+        let stacked = self.voice_panel_height() > 0.;
         let top = if stacked { 0. } else { ui::RADIUS_LG };
         let corners = [top, top, ui::RADIUS_LG, ui::RADIUS_LG];
         let nameplate = me.nameplate.as_ref().map(|plate| nameplate(plate, palette::surface(palette::Level::Sidebar, cx), corners, palette::is_dark(cx), animate));
@@ -120,16 +120,12 @@ impl Waffle {
             .title_element(ui::truncating("me-name", shown).line_height(ui::LINE_DETAIL))
             .subtitle(div().w_full().text_color(palette::faint(cx)).child(second));
         let voice = self.voice_panel(window, cx);
-        ui::col() // lint-allow(custom-badge, custom-mark): ui::PopoverContent::new adds a ring and shadow this docked card doesn't draw
-            .absolute()
-            .left_2()
-            .right_2()
-            .bottom_2()
+        let update = self.update_card(cx);
+        let user = ui::col() // lint-allow(custom-badge, custom-mark): ui::PopoverContent::new adds a ring and shadow this docked card doesn't draw
             .squircle(ui::RADIUS_LG)
             .overflow_hidden()
             .bg(card)
             .text_size(ui::TEXT_SM)
-            .children(self.update_row(cx))
             .children(voice)
             .child(
                 div()
@@ -149,8 +145,8 @@ impl Waffle {
                             .child(who)
                             .child(ui::row().relative().gap_2().child(split_control("me-mic", mic, mic_options).children(self.muted_cue.showing().then(muted_cue))).child(split_control("me-deafen", headphones, output_options)).child(settings)),
                     ),
-            )
-            .into_any_element()
+            );
+        ui::col().absolute().left_2().right_2().bottom_2().children(update).child(user).into_any_element()
     }
 
     // Your own voice state in the call you're in: what a moderator did to it (server mute, server deafen, stage

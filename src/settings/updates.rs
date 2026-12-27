@@ -52,7 +52,7 @@ impl Waffle {
             }
             Status::Available(_) | Status::DownloadFailed(_) => ui::Button::new("download-update").child("Download update").on_click(cx.listener(|this, _, _, cx| this.ask_updater(Command::Download, cx))).into_any_element(),
             status => {
-                let busy = matches!(status, Status::Checking | Status::Downloading { .. });
+                let busy = matches!(status, Status::Checking | Status::Downloading { .. } | Status::Installing(_));
                 ui::Button::new("check-for-updates").variant(ui::ButtonVariant::Secondary)
                     .child("Check for updates")
                     .disabled(busy)
@@ -112,6 +112,7 @@ fn status_line(status: &Status, enabled: bool) -> String {
         Status::Available(version) => format!("Waffle {version} is available"),
         Status::Downloading { version, done, total: Some(total) } => format!("Downloading {version}… {}%", done * 100 / (*total).max(1)),
         Status::Downloading { version, done, total: None } => format!("Downloading {version}… {} MB", done >> 20),
+        Status::Installing(version) => format!("Installing Waffle {version}\u{2026}"),
         Status::Ready(staged) => format!("Waffle {} is ready to install", staged.version),
         Status::CheckFailed => "Couldn't reach GitHub. Waffle will try again within the hour.".into(),
         Status::DownloadFailed(version) => format!("Couldn't download {version}. Waffle will try again within the hour."),
