@@ -73,11 +73,16 @@ fn open(cx: &mut App) {
             setup
         })
     });
-    if opened.is_err() {
-        return cx.quit();
-    }
-    // Launched from a download or a browser, the installer comes to the front rather than opening behind it.
-    cx.activate(true);
+    cx.spawn(async move |cx| {
+        let opened = opened.await;
+        cx.update(|cx| match opened {
+            // Launched from a download or a browser, the installer comes to the front rather than opening behind it.
+            Ok(_) => cx.activate(true),
+            Err(_) => cx.quit(),
+        });
+    })
+    // lint-allow(detached-task): ends once the window is open
+    .detach();
 }
 
 enum Phase {

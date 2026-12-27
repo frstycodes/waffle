@@ -26,8 +26,8 @@ use crate::{
             policy::{self, Decision},
             record::LayerRecord,
             scene::{
-                LayerContent, LayerFrame, LayerKey, decode_layer_tile, layer_tile_id,
-                layer_tile_texture_id, translate_primitive, visible_bounds,
+                LayerContent, LayerFrame, LayerKey, decode_layer_tile, insert_clipped,
+                layer_tile_id, layer_tile_texture_id, translate_primitive, visible_bounds,
             },
             tiles::{dirty_tiles, tile_hashes},
         },
@@ -36,7 +36,7 @@ use crate::{
     scene::{PaintOperation, Primitive},
     size as size2,
 };
-use collections::FxHashMap;
+use gpui_util::collections::FxHashMap;
 use std::{mem, ops::Range, rc::Rc};
 
 /// The side of a tile, in device pixels.
@@ -90,6 +90,9 @@ pub(crate) enum Prepainted {
 pub(crate) struct Children {
     decision: Decision,
     scroll_offset: Point<Pixels>,
+    /// Whether the container has a layer entry and bypasses it this frame:
+    /// its prepaint ends noting whether its content placed a surface.
+    without_layer: bool,
 }
 
 /// Whether the content of a layer is being prepainted or painted: nested
@@ -98,6 +101,33 @@ pub(crate) struct Children {
 #[inline]
 pub(crate) fn inside_layer(window: &Window) -> bool {
     window.fast_layers.painting.is_some()
+}
+
+impl Window {
+    /// The bounds a native or external GPU surface placed by the element
+    /// being prepainted shows within, for the element to clip the surface
+    /// to rather than [`Window::content_mask`]. While a scroll layer's
+    /// content is painted, the content mask also covers the overscan painted
+    /// around the viewport, which a surface clipped to it would show over;
+    /// hitboxes are clipped to the viewport the same way
+    /// (`fast::layers::input::hitbox_mask`).
+    pub fn surface_clip(&self) -> Bounds<Pixels> {
+        let mask = self.content_mask().bounds;
+        match &self.fast_layers.painting {
+            Some(painting) => mask.intersect(&painting.viewport),
+            None => mask,
+        }
+    }
+
+    /// Notes that the element being prepainted placed a native view it
+    /// manages itself, such as a child window, at its bounds. A frame that
+    /// composites a scroll layer does not prepaint the layer's content, so a
+    /// view placed from it would stay where it was; content that notes a
+    /// placement is kept off its layer and prepainted on every scroll.
+    /// Composition surfaces and [`crate::NativeView`] note theirs already.
+    pub fn note_native_view_placement(&self) {
+        crate::fast::composition::note_native_view_placement(self);
+    }
 }
 
 /// Decides what the container `id`, prepainting its children at
@@ -121,6 +151,7 @@ pub(crate) fn begin_children(
         return Children {
             decision: Decision::Bypass,
             scroll_offset,
+            without_layer: false,
         };
     }
     begin_scrolling_children(
@@ -151,6 +182,7 @@ fn begin_scrolling_children(
     let bypass = Children {
         decision: Decision::Bypass,
         scroll_offset,
+        without_layer: false,
     };
     if !COMPILED {
         return bypass;
@@ -174,7 +206,12 @@ fn begin_scrolling_children(
         decision = Decision::Repaint;
     }
     match decision {
-        Decision::Bypass => return bypass,
+        Decision::Bypass => {
+            return Children {
+                without_layer: true,
+                ..bypass
+            };
+        }
         Decision::Composite => {
             layer_mut(window, id).prepainted = Some(Prepainted::Composite {
                 viewport,
@@ -218,6 +255,7 @@ fn begin_scrolling_children(
     Children {
         decision,
         scroll_offset,
+        without_layer: false,
     }
 }
 
@@ -237,7 +275,17 @@ pub(crate) fn prepaint_children(
 
 /// Ends what [`begin_children`] began, once the children are prepainted.
 #[inline(always)]
-pub(crate) fn end_children(window: &mut Window, cx: &mut App, children: Children) {
+pub(crate) fn end_children(
+    window: &mut Window,
+    cx: &mut App,
+    id: Option<&GlobalElementId>,
+    children: Children,
+) {
+    if children.without_layer
+        && let Some(id) = id
+    {
+        policy::note_surfaces_without_layer(window, id);
+    }
     if children.decision != Decision::Repaint {
         return;
     }
@@ -252,6 +300,7 @@ fn end_repainted_children(window: &mut Window, cx: &mut App) {
         return;
     };
     painting.prepaint_range.end = window.prepaint_index();
+    policy::note_surfaces_placed(window, &painting.id);
     painting.a11y = crate::fast::a11y::capture(window, &painting.prepaint_range);
     if let Some(recording) = painting.recording.take() {
         painting.dependencies = cx.finish_recording_dependencies(recording).all;
@@ -282,26 +331,56 @@ fn paint_children_of_layers(
     id: Option<&GlobalElementId>,
     f: impl FnOnce(&mut Window, &mut App),
 ) {
-    let prepainted = match id {
-        Some(id) if !window.fast_layers.layers.is_empty() => window
-            .fast_layers
-            .layers
-            .get_mut(id)
-            .and_then(|layer| layer.prepainted.take()),
-        _ => None,
-    };
+    // Ordinary child paint recurses through here: keep it to a lookup, and
+    // a layer's prepainted state off this frame.
+    match id {
+        Some(id)
+            if window
+                .fast_layers
+                .layers
+                .get(id)
+                .is_some_and(|layer| layer.prepainted.is_some()) =>
+        {
+            paint_prepainted_children(window, cx, id, f)
+        }
+        _ => f(window, cx),
+    }
+}
+
+#[inline(never)]
+fn paint_prepainted_children(
+    window: &mut Window,
+    cx: &mut App,
+    id: &GlobalElementId,
+    f: impl FnOnce(&mut Window, &mut App),
+) {
+    let prepainted = window
+        .fast_layers
+        .layers
+        .get_mut(id)
+        .and_then(|layer| layer.prepainted.take());
     match prepainted {
         None => f(window, cx),
-        Some(Prepainted::Repaint(painting)) => match bake_background(window) {
-            Some(background) => repaint(window, cx, painting, background, f),
-            None => paint_unbaked(window, cx, painting, f),
-        },
+        Some(Prepainted::Repaint(painting)) => repaint_children(window, cx, painting, f),
         Some(Prepainted::Composite { scroll_offset, .. }) => {
-            if let Some(id) = id {
-                crate::fast::layers::reuse::carry_paint(window, id);
-                composite(window, id, scroll_offset);
-            }
+            crate::fast::layers::reuse::carry_paint(window, id);
+            composite(window, id, scroll_offset);
         }
+    }
+}
+
+// Only a layer that repaints needs this frame: keep it out of the paint of
+// one that composites.
+#[inline(never)]
+fn repaint_children(
+    window: &mut Window,
+    cx: &mut App,
+    painting: Painting,
+    f: impl FnOnce(&mut Window, &mut App),
+) {
+    match bake_background(window) {
+        Some(background) => repaint(window, cx, painting, background, f),
+        None => paint_unbaked(window, cx, painting, f),
     }
 }
 
@@ -543,9 +622,7 @@ fn insert_overlay(
     viewports: Viewports,
 ) {
     for primitive in overlay {
-        let mut primitive = translate_primitive(primitive, translation);
-        clip_primitive(&mut primitive, viewports);
-        scene.insert_primitive(primitive);
+        insert_clipped(scene, primitive, translation, &viewports);
     }
 }
 
@@ -554,9 +631,9 @@ fn insert_overlay(
 /// primitive's but a path's, and on [`snap_path`]'s grid, as
 /// `Window::paint_path` takes it, for paths.
 #[derive(Clone, Copy)]
-struct Viewports {
-    snapped: Bounds<ScaledPixels>,
-    exact: Bounds<ScaledPixels>,
+pub(super) struct Viewports {
+    pub(super) snapped: Bounds<ScaledPixels>,
+    pub(super) exact: Bounds<ScaledPixels>,
 }
 
 fn viewports(window: &Window) -> Viewports {
@@ -570,26 +647,105 @@ fn viewports(window: &Window) -> Viewports {
 /// as fine as a GPU rasterizer resolves a vertex's position.
 const PATH_GRID: f32 = 256.;
 
-/// `path`, in device pixels, with its vertices and bounds moved to the
-/// nearest 1/256 of a device pixel where layers are compiled.
+/// `curve`, scaled to device pixels, with its end and control points on the
+/// grid of [`PATH_GRID`] steps a device pixel where layers are compiled.
 ///
 /// A path painted into a layer is drawn moved by whole device pixels, while
 /// drawn without a layer it is painted where it is now: at a fractional
 /// scale factor the two differ by rounding error in the last bits of each
 /// position (a snapped scroll offset is not a whole number of logical
-/// pixels). On the grid they land on the same positions.
-pub(crate) fn snap_path(mut path: crate::Path<ScaledPixels>) -> crate::Path<ScaledPixels> {
+/// pixels). On the grid they land on the same positions, as the curve's
+/// coefficients worked out from them again do.
+pub(crate) fn snap_curve(curve: crate::PathCurve) -> crate::PathCurve {
     if !COMPILED {
-        return path;
+        return curve;
     }
-    for vertex in &mut path.vertices {
-        vertex.xy_position = snap_point(vertex.xy_position);
+    let snap_f32 = |p: Point<f32>| Point {
+        x: snap(ScaledPixels(p.x)).0,
+        y: snap(ScaledPixels(p.y)).0,
+    };
+    // `PathCurve::new`: a = p0 - 2·ctrl + p1, b = 2·(ctrl - p0).
+    let (p0, p1) = (snap_f32(curve.p0), snap_f32(curve.p1));
+    if curve.a.x == 0. && curve.a.y == 0. {
+        // A line stays one: its control point is halfway, off the grid.
+        return crate::PathCurve {
+            p0,
+            p1,
+            b: Point {
+                x: p1.x - p0.x,
+                y: p1.y - p0.y,
+            },
+            ..curve
+        };
     }
-    path.bounds = snap_bounds(path.bounds);
-    // Its mask too: a layer's overlay clips the path to the viewport where
-    // it is drawn, which must come out as the mask painted there.
-    path.content_mask.bounds = snap_bounds(path.content_mask.bounds);
-    path
+    let ctrl = snap_f32(Point {
+        x: curve.p0.x + curve.b.x / 2.,
+        y: curve.p0.y + curve.b.y / 2.,
+    });
+    crate::PathCurve {
+        p0,
+        p1,
+        a: Point {
+            x: p0.x - 2. * ctrl.x + p1.x,
+            y: p0.y - 2. * ctrl.y + p1.y,
+        },
+        b: Point {
+            x: 2. * (ctrl.x - p0.x),
+            y: 2. * (ctrl.y - p0.y),
+        },
+        ..curve
+    }
+}
+
+/// A path's content mask, in device pixels, on the grid of [`PATH_GRID`]
+/// steps a device pixel where layers are compiled.
+///
+/// A path painted into a layer is drawn moved by whole device pixels, while
+/// drawn without a layer it is painted where it is now: at a fractional
+/// scale factor the two masks differ by rounding error in the last bits (a
+/// snapped scroll offset is not a whole number of logical pixels), and a
+/// layer's overlay clips the path to the viewport where it is drawn, which
+/// must come out as the mask painted there. On the grid they agree.
+pub(crate) fn snap_mask(
+    mask: crate::ContentMask<ScaledPixels>,
+) -> crate::ContentMask<ScaledPixels> {
+    if !COMPILED {
+        return mask;
+    }
+    crate::ContentMask {
+        bounds: snap_bounds(mask.bounds),
+    }
+}
+
+/// `bounds`, the interior a quad's border is split around, shrunk to the
+/// grid of [`PATH_GRID`] steps a device pixel where layers are compiled.
+///
+/// The interior is worked out from the quad's position: a quad painted into
+/// a layer and moved by whole device pixels would otherwise split a rounding
+/// error away from the same quad painted where it is now. Shrinking keeps
+/// the interior inside the border; the strips around it still cover the rest.
+pub(crate) fn snap_inside(bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
+    if !COMPILED || bounds.is_empty() {
+        return bounds;
+    }
+    let on_grid = |value: ScaledPixels, round: fn(f32) -> f32| {
+        let steps = value.0 * PATH_GRID;
+        if steps.abs() < 4_194_304. {
+            ScaledPixels(round(steps) / PATH_GRID)
+        } else {
+            value
+        }
+    };
+    let origin = Point {
+        x: on_grid(bounds.origin.x, f32::ceil),
+        y: on_grid(bounds.origin.y, f32::ceil),
+    };
+    let corner = bounds.bottom_right();
+    let corner = Point {
+        x: on_grid(corner.x, f32::floor),
+        y: on_grid(corner.y, f32::floor),
+    };
+    Bounds::from_corners(origin, corner)
 }
 
 /// `value` on the grid of [`PATH_GRID`] steps a device pixel.
@@ -653,12 +809,24 @@ pub(crate) fn draw_into_frame<'a>(
     let viewports = viewports(window);
     let viewport = viewports.snapped;
     let scene = &mut window.next_frame.scene;
-    for operation in operations {
+    // A split quad's pieces are inserted together, as they were painted.
+    let mut quads = crate::fast::scene::QuadRun::default();
+    let mut operations = operations.into_iter().peekable();
+    while let Some(operation) = operations.next() {
+        if let PaintOperation::Primitive(Primitive::Quad(quad)) = operation {
+            let mut quad = *quad;
+            quad.bounds.origin = quad.bounds.origin + delta;
+            quad.content_mask.bounds.origin = quad.content_mask.bounds.origin + delta;
+            quad.content_mask.bounds = quad.content_mask.bounds.intersect(&viewport);
+            quads.push(scene, quad);
+            continue;
+        }
+        quads.flush(scene);
         match operation {
             PaintOperation::Primitive(primitive) => {
-                let mut primitive = translate_primitive(primitive, delta);
-                clip_primitive(&mut primitive, viewports);
-                scene.insert_primitive(primitive);
+                if !scene.insert_text_run(primitive, &mut operations, delta, viewport) {
+                    insert_clipped(scene, primitive, delta, &viewports);
+                }
             }
             PaintOperation::StartLayer(bounds) => {
                 let bounds = Bounds {
@@ -673,34 +841,7 @@ pub(crate) fn draw_into_frame<'a>(
             }
         }
     }
-}
-
-/// Narrows every content mask `primitive` carries to `viewports`.
-fn clip_primitive(primitive: &mut Primitive, viewports: Viewports) {
-    let mask = match primitive {
-        Primitive::Path(_) => &viewports.exact,
-        _ => &viewports.snapped,
-    };
-    let clip = |content_mask: &mut ContentMask<ScaledPixels>| {
-        content_mask.bounds = content_mask.bounds.intersect(mask);
-    };
-    match primitive {
-        Primitive::Shadow(p) => clip(&mut p.content_mask),
-        Primitive::Quad(p) => clip(&mut p.content_mask),
-        Primitive::Path(p) => {
-            clip(&mut p.content_mask);
-            for vertex in &mut p.vertices {
-                if !vertex.content_mask.bounds.is_empty() {
-                    clip(&mut vertex.content_mask);
-                }
-            }
-        }
-        Primitive::Underline(p) => clip(&mut p.content_mask),
-        Primitive::MonochromeSprite(p) => clip(&mut p.content_mask),
-        Primitive::SubpixelSprite(p) => clip(&mut p.content_mask),
-        Primitive::PolychromeSprite(p) => clip(&mut p.content_mask),
-        Primitive::Surface(p) => clip(&mut p.content_mask),
-    }
+    quads.flush(scene);
 }
 
 /// Every tile of `hashes`, sorted.
@@ -798,6 +939,7 @@ fn repaint(
         hovers,
         dependencies: painting.dependencies.union(&paint_dependencies),
         views,
+        handing: RenderDependencies::default(),
         has_paths,
         overlay,
         view_layouts: Rc::new(mem::take(&mut painting.view_layouts)),
@@ -913,7 +1055,7 @@ pub(crate) fn translation(window: &Window, scroll_offset: Point<Pixels>) -> Poin
 }
 
 /// `scene` moved by `delta`, finished.
-fn translated_scene(scene: &Scene, delta: Point<ScaledPixels>) -> Scene {
+pub(crate) fn translated_scene(scene: &Scene, delta: Point<ScaledPixels>) -> Scene {
     let mut translated = Scene::default();
     for operation in &scene.paint_operations {
         match operation {

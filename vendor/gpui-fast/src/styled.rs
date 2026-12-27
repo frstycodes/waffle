@@ -1,8 +1,8 @@
 use crate::{
-    self as gpui, AbsoluteLength, AlignContent, AlignItems, AlignSelf, BorderStyle, CornerShape,
-    CursorStyle, DefiniteLength, Display, Fill, FlexDirection, FlexWrap, Font, FontFeatures,
-    FontStyle, FontWeight, GridPlacement, GridTemplate, GridTemplateMinSize, Hsla, JustifyContent,
-    Length, Pixels, Point, PointRefinement, Radians, SharedString, SizeRefinement,
+    AbsoluteLength, AlignContent, AlignItems, AlignSelf, BorderStyle, CornerShape, CursorStyle,
+    DefiniteLength, Display, Fill, FlexDirection, FlexWrap, Font, FontFeatures, FontStyle,
+    FontWeight, GridPlacement, GridTemplate, GridTemplateMinSize, Hsla, JustifyContent, Length,
+    Pixels, Point, PointRefinement, Radians, SharedString, SizeRefinement,
     StrikethroughStyle, StyleRefinement, TextAlign, TextOverflow, TextStyleRefinement,
     UnderlineStyle, WhiteSpace, px, relative, rems,
 };

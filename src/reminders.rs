@@ -300,15 +300,15 @@ impl Waffle {
 
     fn open_custom_reminder(&mut self, message: Message, window: &mut Window, cx: &mut Context<Self>) {
         let at = Local::now() + Duration::hours(1);
-        let today = Local::now().date_naive();
+        let today = ui::calendar_day(Local::now().date_naive());
         let date = cx.new(|cx| {
             let mut state = CalendarState::new(window, cx).disabled_matcher(Matcher::custom(move |d| *d < today));
-            state.set_date(at.date_naive(), window, cx);
+            state.set_date(ui::calendar_day(at.date_naive()), window, cx);
             state
         });
         let time = cx.new(|cx| {
             let mut state = TimeFieldState::new(window, cx).precision(TimePrecision::Minute).hour_cycle(HourCycle::H12);
-            state.set_time(at.time(), window, cx);
+            state.set_time(ui::field_time(at.time()), window, cx);
             state
         });
         // lint-allow(detached-task): the subscription ends when the date picker, held by the dialog, drops
@@ -321,8 +321,8 @@ impl Waffle {
 
     fn picked_reminder(&self, cx: &gpui_kit::App) -> Option<DateTime<Utc>> {
         let custom = self.reminders.custom.as_ref()?;
-        let day = custom.date.read(cx).date().start()?;
-        let local = Local.from_local_datetime(&day.and_time(custom.time.read(cx).time())).earliest()?;
+        let day = ui::picked_day(custom.date.read(cx))?;
+        let local = Local.from_local_datetime(&day.and_time(ui::picked_time(custom.time.read(cx)))).earliest()?;
         Some(local.with_timezone(&Utc))
     }
 

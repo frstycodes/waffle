@@ -39,15 +39,15 @@ impl Waffle {
             Timed::Poll => self.poll_time(),
         };
         let start = set.unwrap_or(now + Duration::hours(1));
-        let (first, last) = (now.date_naive(), last(&timed, now).date_naive());
+        let (first, last) = (ui::calendar_day(now.date_naive()), ui::calendar_day(last(&timed, now).date_naive()));
         let date = cx.new(|cx| {
             let mut state = CalendarState::new(window, cx).disabled_matcher(Matcher::custom(move |d| *d < first || *d > last));
-            state.set_date(start.date_naive(), window, cx);
+            state.set_date(ui::calendar_day(start.date_naive()), window, cx);
             state
         });
         let time = cx.new(|cx| {
             let mut state = TimeFieldState::new(window, cx).precision(TimePrecision::Minute).hour_cycle(HourCycle::H12);
-            state.set_time(start.time(), window, cx);
+            state.set_time(ui::field_time(start.time()), window, cx);
             state
         });
         // lint-allow(detached-task): the subscription ends when the date picker, held by the dialog, drops
@@ -61,8 +61,8 @@ impl Waffle {
 
     fn picked_schedule(&self, cx: &gpui_kit::App) -> Option<DateTime<Local>> {
         let picker = self.desk.later.picker.as_ref()?;
-        let day = picker.date.read(cx).date().start()?;
-        Local.from_local_datetime(&day.and_time(picker.time.read(cx).time())).earliest()
+        let day = ui::picked_day(picker.date.read(cx))?;
+        Local.from_local_datetime(&day.and_time(ui::picked_time(picker.time.read(cx)))).earliest()
     }
 
     fn schedule_problem(&self, at: DateTime<Local>) -> Option<&'static str> {

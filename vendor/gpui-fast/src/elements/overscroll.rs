@@ -93,7 +93,8 @@ impl Axis {
     /// the real offset takes. Pushing further out goes through [`rubber_band`]; pulling back
     /// takes the stretch in one to one, as AppKit does.
     fn drag(&mut self, position: f32, delta: f32, max: f32, d: f32) -> f32 {
-        if max <= 0. || d <= 0. {
+        // An axis the wheel leaves alone may hold an offset meant for the next layout's extent.
+        if max <= 0. || d <= 0. || delta == 0. {
             return delta;
         }
         if self.shown * delta < 0. {
@@ -127,7 +128,7 @@ impl Axis {
         if self.momentum_spent || self.rebound.is_some() {
             return 0.;
         }
-        if max <= 0. || d <= 0. {
+        if max <= 0. || d <= 0. || delta == 0. {
             return delta;
         }
         let next = (position + delta).clamp(-max, 0.);

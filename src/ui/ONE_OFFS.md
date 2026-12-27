@@ -1165,6 +1165,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/activities/bridge.rs` — a one-shot upload that ends when the request returns, holding a WeakEntity
 - `src/activities/frame.rs` — a one-shot turn of the main thread that ends when it runs, holding no entity
 - `src/activities/invite.rs` — a one-shot icon load that ends when it returns, holding a WeakEntity
+- `src/activities/views.rs` — ends once the window is open
 - `src/activity_feed/popout.rs` — ends when the send returns, and holds only a WeakEntity.
 - `src/activity_feed/popout.rs` — the subscription lives as long as the field, dropped with the popout.
 - `src/activity_feed/popout.rs` — two requests that end when they return, holding only a WeakEntity.
@@ -1218,6 +1219,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/call/console.rs` — a one-shot request that ends when it returns, holding a WeakEntity
 - `src/call/console.rs` — a one-shot request that ends when it returns, holding a WeakEntity
 - `src/call/console.rs` — two requests and a minute's wait, holding a WeakEntity
+- `src/call/feed_popout.rs` — ends once the window is open
+- `src/call/popout.rs` — ends once the window is open
 - `src/call/previews.rs` — a one-shot colour fetch holding a WeakEntity; it ends when the response lands
 - `src/call/previews.rs` — a one-shot fetch holding a WeakEntity; it ends when the response lands or the update fails
 - `src/call/previews.rs` — the preview loop holds a WeakEntity and returns when the generation changes or the share ends
@@ -1286,7 +1289,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/crop_dialog.rs` — ends once the file prompt resolves, and holds only a weak handle
 - `src/crop_dialog.rs` — ends once the picture is encoded, and holds only a weak handle
 - `src/crop_dialog.rs` — ends when the cropper drops; dialogs are drawn by the app's root
-- `src/demo.rs` — one timer, then it ends
+- `src/demo.rs` — one window and one timer, then it ends
 - `src/demo/catch_up_feed.rs` — a demo script of three timed steps, then it ends
 - `src/demo/scenes_apps.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_apps.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
@@ -1308,6 +1311,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/demo/scenes_people.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_video.rs` — one-shot fixture step; ends after its timers, or when the view is gone
 - `src/demo/website.rs` — one timer, then it ends
+- `src/design_system.rs` — ends once the window is open
 - `src/design_system/flows.rs` — ends itself after its timer and holds only a weak handle
 - `src/device_prompt.rs` — one look at the camera list, then it ends, holding a WeakEntity
 - `src/device_prompt.rs` — one look at the device list, then it ends, holding a WeakEntity
@@ -1351,6 +1355,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/frecency_sync.rs` — a one-shot sync that ends when the request returns, holding a WeakEntity
 - `src/game_invites.rs` — ends once the message is sent, and holds only a WeakEntity
 - `src/game_invites/stream.rs` — one request, ended by its answer, holding a WeakEntity
+- `src/game_overlay.rs` — ends once the window is open
 - `src/game_overlay.rs` — ends when the send returns, holding a WeakEntity
 - `src/game_profile.rs` — ends itself once its request resolves, and holds only a weak handle
 - `src/game_profile.rs` — ends itself once its requests resolve, and holds only a weak handle
@@ -1575,6 +1580,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/settings/username.rs` — ends when its one request answers, and holds only WeakEntities
 - `src/settings/view.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
 - `src/settings/voice_reset.rs` — a one-shot task that ends when its request answers, and it updates through a WeakEntity so a closed view drops the result
+- `src/setup.rs` — ends once the window is open
 - `src/shortcuts/shadow.rs` — a key listener that lives as long as the process
 - `src/shortcuts/step.rs` — ends itself after SHAKE_FOR
 - `src/shots.rs` — runs once, then quits the app
@@ -1592,6 +1598,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/stage_floor.rs` — ends after its one timer fires, holding a WeakEntity
 - `src/startup.rs` — an app-lifetime sweep owned by the process, not a view
 - `src/startup.rs` — an app-lifetime watcher owned by the process; it returns when the presence channel closes
+- `src/startup.rs` — ends once the window is open
+- `src/startup.rs` — ends once the window is open
 - `src/startup.rs` — one 100ms wait then a compaction, then the task ends
 - `src/startup.rs` — polls for at most SHOW_WAIT, then ends
 - `src/startup.rs` — runs once to install the update, then the app restarts or opens the window

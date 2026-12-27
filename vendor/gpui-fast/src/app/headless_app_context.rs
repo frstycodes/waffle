@@ -13,7 +13,7 @@ use crate::{
     Context, Entity, EntityId, ForegroundExecutor, Global, Pixels, PlatformHeadlessRenderer,
     PlatformTextSystem, Render, Reservation, Size, Task, TestDispatcher, TestPlatform, TextSystem,
     Window, WindowBounds, WindowHandle, WindowOptions,
-    app::{GpuiBorrow, GpuiMode},
+    app::{GpuiBorrow, GpuiMode, test_context::test_window},
 };
 use anyhow::Result;
 use image::RgbaImage;
@@ -28,7 +28,7 @@ use std::{future::Future, rc::Rc, sync::Arc, time::Duration};
 /// # Usage
 ///
 /// ```ignore
-/// let text_system = Arc::new(gpui_wgpu::CosmicTextSystem::new("fallback"));
+/// let text_system = Arc::new(gpui_renderer_wgpu::CosmicTextSystem::new("fallback"));
 /// let mut cx = HeadlessAppContext::with_platform(
 ///     text_system,
 ///     Arc::new(Assets),
@@ -73,14 +73,12 @@ impl HeadlessAppContext {
             .unwrap_or(0);
 
         let dispatcher = TestDispatcher::new(seed);
-        let arc_dispatcher = Arc::new(dispatcher.clone());
-        let background_executor = BackgroundExecutor::new(arc_dispatcher.clone());
-        let foreground_executor = ForegroundExecutor::new(arc_dispatcher);
+        let foreground_executor = ForegroundExecutor::new(Arc::new(dispatcher.clone()));
+        let background_executor = foreground_executor.background_executor();
 
         let renderer_factory: Box<dyn Fn() -> Result<Option<Box<dyn PlatformHeadlessRenderer>>>> =
             Box::new(renderer_factory);
         let platform = TestPlatform::with_platform(
-            background_executor.clone(),
             foreground_executor.clone(),
             platform_text_system.clone(),
             Some(renderer_factory),
@@ -114,7 +112,7 @@ impl HeadlessAppContext {
         };
 
         let mut cx = self.app.borrow_mut();
-        cx.open_window(
+        cx.open_window_sync(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 focus: false,
@@ -128,6 +126,15 @@ impl HeadlessAppContext {
     /// Runs all pending tasks until parked.
     pub fn run_until_parked(&self) {
         self.dispatcher.run_until_parked();
+    }
+
+    /// Simulates the window moving to a display with a different scale factor.
+    pub fn simulate_window_scale_factor_change(
+        &mut self,
+        window: AnyWindowHandle,
+        scale_factor: f32,
+    ) {
+        test_window(&self.app, window).simulate_scale_factor_change(scale_factor);
     }
 
     /// Advances the simulated clock.

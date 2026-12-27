@@ -215,7 +215,7 @@ impl Waffle {
         let prefs = &self.prefs.game_overlay;
         let want = prefs.enabled && !crate::streamer_mode::hides(crate::streamer_mode::Hide::Overlay) && self.games.mine.as_ref().is_some_and(|g| !prefs.off.contains(&g.app_id));
         match (want, self.games.overlay) {
-            (true, None) => self.open_game_overlay(cx),
+            (true, None) if !self.games.overlay_opening => self.open_game_overlay(cx),
             (false, Some(handle)) => {
                 (self.games.overlay, self.games.overlay_video) = (None, None);
                 cx.defer(move |cx| _ = handle.update(cx, |_, window, _| window.remove_window()));
@@ -227,6 +227,7 @@ impl Waffle {
     fn open_game_overlay(&mut self, cx: &mut Context<Self>) {
         // The primary display until the game's own window is found (`keep_over_game`).
         let Some(bounds) = cx.primary_display().map(|d| d.bounds()) else { return };
+        self.games.overlay_opening = true;
         let waffle = cx.entity();
         cx.defer(move |cx| {
             let options = WindowOptions {
@@ -240,22 +241,30 @@ impl Waffle {
                 window_background: WindowBackgroundAppearance::Transparent,
                 ..Default::default()
             };
-            let opened = cx.open_window(options, |window, cx| {
+            let view_waffle = waffle.clone();
+            let opened = cx.open_window(options, move |window, cx| {
                 native::pass_pointer(window, true);
                 cx.new(|cx| {
-                    let observe = cx.observe(&waffle, |this: &mut GameOverlay, waffle, cx| {
+                    let observe = cx.observe(&view_waffle, |this: &mut GameOverlay, waffle, cx| {
                         let snap = waffle.read(cx).overlay_snapshot(this.open, cx);
                         this.take(snap, cx);
                     });
-                    GameOverlay::new(waffle.downgrade(), waffle.read(cx).overlay_snapshot(false, cx), observe, window, cx)
+                    GameOverlay::new(view_waffle.downgrade(), view_waffle.read(cx).overlay_snapshot(false, cx), observe, window, cx)
                 })
             });
-            if let Ok(handle) = opened {
+            cx.spawn(async move |cx| {
+                let opened = opened.await;
                 waffle.update(cx, |this, cx| {
+                    this.games.overlay_opening = false;
+                    let Ok(handle) = opened else { return };
                     this.games.overlay = Some(handle);
                     this.overlay_opened(cx);
+                    // The game can have stopped while its overlay opened.
+                    this.sync_game_overlay(cx);
                 });
-            }
+            })
+            // lint-allow(detached-task): ends once the window is open
+            .detach();
         });
     }
 

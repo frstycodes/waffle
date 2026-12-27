@@ -35,7 +35,7 @@ pub fn rich_line(text: impl IntoElement) -> Div {
 /// Digits of one width, so a number that counts or lines up in a column doesn't jump: `.font_features(ui::tabular())`.
 // Keywords: tabular numbers, tnum, monospaced digits, timer, count, column of numbers
 pub fn tabular() -> gpui_kit::FontFeatures {
-    gpui_kit::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))
+    gpui_kit::FontFeatures::new([(gpui_kit::FontFeatureTag::expect_valid(*b"tnum"), 1)])
 }
 
 /// Text that wraps to at most `lines` lines, the last ending in an ellipsis when there's more.

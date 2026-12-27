@@ -17,7 +17,9 @@
 //! shifted to where the copy landed, so that any of them can be drawn again
 //! on its own later, when what is around it has to be built.
 
-use crate::fast::dependencies::{DependencyRecording, RecordedDependencies, RenderDependencies};
+use crate::fast::dependencies::{
+    DependencyRecording, RecordedDependencies, RenderDependencies, StateReadSpan,
+};
 use crate::fast::splice::{Prebuilt, Rebuild, Splice, SplicedPrepaint};
 use crate::window::{PaintIndex, PrepaintStateIndex};
 use crate::{
@@ -25,7 +27,7 @@ use crate::{
     HitboxId, LayoutId, Pixels, PlatformInputHandler, Size, Style, TextStyle, View, ViewElement,
     Window,
 };
-use collections::{FxHashMap, FxHashSet};
+use gpui_util::collections::{FxHashMap, FxHashSet};
 use refineable::Refineable;
 use smallvec::SmallVec;
 use std::{any::TypeId, cell::RefCell, mem, ops::Range, rc::Rc};
@@ -36,6 +38,16 @@ use std::{any::TypeId, cell::RefCell, mem, ops::Range, rc::Rc};
 pub(crate) fn begin_frame(window: &mut Window, cx: &App) {
     window.fast_layout.phase_times.begin();
     crate::fast::a11y::new_frame(window);
+    let font_generation = window.text_system.layout_index().font_generation;
+    if window
+        .retained_state
+        .font_generation
+        .replace(font_generation)
+        .is_some_and(|previous| previous != font_generation)
+    {
+        window.refreshing = true;
+        window.fast_layers.layers.clear();
+    }
     window.mark_changed_retained_views_dirty(cx);
 }
 
@@ -150,9 +162,19 @@ pub(crate) enum PaintStatus {
 #[derive(Clone, PartialEq)]
 pub(crate) struct RetainedContext {
     pub(crate) composition_surface: Option<crate::fast::composition::CompositionSurfaceId>,
+    /// The popup band it was drawn in (`fast::beyond_window::bands`).
+    pub(crate) popup_band: u32,
     pub(crate) bounds: Bounds<Pixels>,
+    /// The element offset it was prepainted under, which the bounds of what
+    /// it laid out are shifted by: equal bounds under another offset (an
+    /// anchored element moved to stay in the window, say) put the layout
+    /// nodes of the views nested in it, and how to build them again on their
+    /// own, somewhere else.
+    pub(crate) element_offset: crate::Point<Pixels>,
     pub(crate) content_mask: ContentMask<Pixels>,
     pub(crate) text_style: TextStyle,
+    /// The rem size it was drawn with (upstream keys a cached view on it too).
+    pub(crate) rem_size: Pixels,
     pub(crate) opacity: f32,
     // Waffle patch: painting bakes the inherited transform into primitives and hitboxes, so a view
     // replayed under a different one would draw where it used to be.
@@ -267,6 +289,11 @@ pub(crate) struct RetainedState {
     /// Room to sort out the layout keys a spliced view keeps, kept from one
     /// splice to the next. See [`crate::fast::splice`].
     pub(crate) splice_keys: FxHashSet<u64>,
+    /// A splice may retry prepaint, so its replay must leave the source intact.
+    pub(crate) retryable_splice: bool,
+    /// Layer changes in retryable prepaint, in order. A nested splice
+    /// checkpoints the same log so its caller can undo a successful carry.
+    pub(crate) splice_layer_undo: Vec<crate::fast::layers::reuse::UndoPrepaint>,
     /// Where in the write generation each view rendered this frame began to
     /// render: what it writes from then on is part of building it, not a
     /// change of what it read. See [`note_rendering`].
@@ -279,6 +306,10 @@ pub(crate) struct RetainedState {
     /// The focus of the input handler last given to the platform window, if
     /// one was. See [`note_restored_input_handler`].
     pub(crate) installed_input_focus: Option<Option<crate::FocusId>>,
+    /// The text system's font generation at the start of the last frame drawn.
+    /// When [`crate::TextSystem::add_fonts`] bumps it, retained subtrees and
+    /// scroll layers cannot be reused from earlier frames.
+    pub(crate) font_generation: Option<usize>,
 }
 
 impl RetainedState {
@@ -295,9 +326,12 @@ impl RetainedState {
             notified_entities: FxHashSet::default(),
             view_retention: std::env::var("GPUI_VIEW_RETENTION").map_or(true, |value| value != "0"),
             splice_keys: FxHashSet::default(),
+            retryable_splice: false,
+            splice_layer_undo: Vec::new(),
             rendering_since: FxHashMap::default(),
             render_writes: FxHashMap::default(),
             installed_input_focus: None,
+            font_generation: None,
         }
     }
 
@@ -383,8 +417,10 @@ impl PartialEq for PaintIndex {
             accessed_element_states_index,
             tab_handle_index,
             line_layout_index,
+            painted_images_index,
         } = self;
         *fast == other.fast
+            && *painted_images_index == other.painted_images_index
             && *scene_index == other.scene_index
             && *mouse_listeners_index == other.mouse_listeners_index
             && *input_handlers_index == other.input_handlers_index
@@ -430,6 +466,8 @@ impl PaintIndex {
             line_layout_index: self
                 .line_layout_index
                 .shifted(&from.line_layout_index, &to.line_layout_index),
+            painted_images_index: self.painted_images_index - from.painted_images_index
+                + to.painted_images_index,
         }
     }
 }
@@ -512,10 +550,10 @@ impl RetainedSubtrees {
         // Two subtrees with one id can only both be drawn; neither can be
         // found to be drawn again.
         match self.by_id.entry(record.id.clone()) {
-            collections::hash_map::Entry::Vacant(entry) => {
+            std::collections::hash_map::Entry::Vacant(entry) => {
                 entry.insert(index);
             }
-            collections::hash_map::Entry::Occupied(entry) => {
+            std::collections::hash_map::Entry::Occupied(entry) => {
                 let other = *entry.get();
                 self.records[other].paint = PaintStatus::Unpainted;
             }
@@ -608,10 +646,20 @@ impl Window {
         self.reusable_record(id, cx, true)
     }
 
+    /// Whether [`crate::TextSystem::add_fonts`] bumped `font_generation` after
+    /// this frame began, invalidating line layout ranges recorded earlier.
+    #[inline]
+    pub(crate) fn fonts_stale(&self) -> bool {
+        self.retained_state
+            .font_generation
+            .is_some_and(|generation| generation != self.text_system.layout_index().font_generation)
+    }
+
     fn reusable_record(&self, id: &GlobalElementId, cx: &App, cached: bool) -> Option<usize> {
         if self.refreshing
             || cx.has_active_drag()
             || crate::fast::a11y::stale(&self.a11y)
+            || self.fonts_stale()
             || self.is_inspector_picking(cx)
             || self.retained_state.dirty_subtrees.contains(id)
             || self.next_frame.retained.by_id.contains_key(id)
@@ -640,12 +688,16 @@ impl Window {
     pub(crate) fn retained_context_matches(&self, previous: usize, bounds: Bounds<Pixels>) -> bool {
         let context = &self.rendered_frame.retained.records[previous].context;
         !crate::fast::layers::paint::inside_layer(self)
+            && !self.fonts_stale()
             && context.bounds == bounds
+            && context.element_offset == self.element_offset()
             && context.opacity == self.element_opacity
             && context.transformation == self.element_transformation()
             && context.content_mask == self.content_mask()
             && context.text_style == self.text_style()
+            && context.rem_size == self.rem_size()
             && context.composition_surface == crate::fast::composition::input_surface(self)
+            && context.popup_band == crate::fast::beyond_window::bands::prepaint_band(self)
     }
 
     /// Lays out the view last frame's record `previous` stands for as it was
@@ -655,9 +707,13 @@ impl Window {
         &mut self,
         previous: usize,
         cx: &mut App,
-    ) -> Option<LayoutId> {
+    ) -> Option<(LayoutId, Option<StateReadSpan>)> {
         let record = &self.rendered_frame.retained.records[previous];
         let layout = record.layout.as_ref()?;
+        // A record over no keys cannot keep its root.
+        if layout.keys.is_empty() {
+            return None;
+        }
         if layout.rem_size != self.rem_size() || layout.text_style != self.text_style() {
             return None;
         }
@@ -673,8 +729,9 @@ impl Window {
             .accessed_element_states
             .extend(layout.element_states.iter().cloned());
         let root = layout.root;
+        let start = cx.state_read_position();
         cx.replay_dependencies(&record.dependencies);
-        Some(root)
+        Some((root, cx.state_reads_since(start)))
     }
 
     /// Gives back the layout nodes [`Window::reuse_retained_layout`] kept, for
@@ -724,7 +781,9 @@ impl Window {
         cx: &mut App,
     ) -> (Option<Rc<RetainedLayout>>, RecordedDependencies) {
         let keys = self.finish_recording_claimed_layout_keys(recording.keys);
+        let pending = cx.pending_layout_reads(&recording.dependencies);
         let mut dependencies = cx.finish_recording_dependencies(recording.dependencies);
+        dependencies.pending = pending;
         dependencies.render = recording.render;
         // A node nothing retains is gone at the end of the frame.
         if self.layout_engine.as_ref().unwrap().transient_count() != recording.transient {
@@ -765,6 +824,7 @@ impl Window {
             .views_reused += 1;
         let start = self.prepaint_index();
         self.reuse_prepaint(prepaint_range.clone());
+        self.keep_splice_replay_source(&prepaint_range, &start);
         let end = self.prepaint_index();
         if !layout_reused {
             cx.replay_dependencies(&self.rendered_frame.retained.records[previous].dependencies);
@@ -772,8 +832,20 @@ impl Window {
 
         // The nested records can be shifted into this frame only if the copy
         // is what it was copied from, entry for entry.
-        let copied_whole = end == prepaint_range.end.shifted(&prepaint_range.start, &start);
-        debug_assert!(copied_whole, "a reused prepaint range changed length");
+        let expected = prepaint_range.end.shifted(&prepaint_range.start, &start);
+        let copied_whole = end == expected;
+        #[cfg(debug_assertions)]
+        {
+            let generation = end.line_layout_index.font_generation;
+            let fonts_changed = prepaint_range.start.line_layout_index.font_generation
+                != generation
+                || prepaint_range.end.line_layout_index.font_generation != generation
+                || start.line_layout_index.font_generation != generation;
+            debug_assert!(
+                copied_whole || prepaint_mismatch_explained(&end, &expected, fonts_changed),
+                "a reused prepaint range changed length"
+            );
+        }
         if copied_whole {
             crate::fast::layers::reuse::follow_prepaint(self, &prepaint_range, &start);
         }
@@ -846,12 +918,25 @@ impl Window {
         let hovers = record.hover_dependencies.clone();
         let id = record.id.clone();
         let opacity_changed = record.context.opacity.to_bits() != self.element_opacity.to_bits();
+        let offset_changed =
+            crate::fast::layers::invalidate::offset_read_changed(self, &record.dependencies);
 
         let start = self.paint_index();
         self.reuse_paint(source.clone());
         let end = self.paint_index();
-        let copied_whole = end == source.end.shifted(&source.start, &start);
-        debug_assert!(copied_whole, "a reused paint range changed length");
+        let expected = source.end.shifted(&source.start, &start);
+        let copied_whole = end == expected;
+        #[cfg(debug_assertions)]
+        {
+            let generation = end.line_layout_index.font_generation;
+            let fonts_changed = source.start.line_layout_index.font_generation != generation
+                || source.end.line_layout_index.font_generation != generation
+                || start.line_layout_index.font_generation != generation;
+            debug_assert!(
+                copied_whole || paint_mismatch_explained(&end, &expected, fonts_changed),
+                "a reused paint range changed length"
+            );
+        }
         if copied_whole {
             crate::fast::layers::reuse::follow_paint(self, &source, &start);
         }
@@ -864,10 +949,10 @@ impl Window {
         // The hovers were checked against last frame's hitboxes; this
         // frame's could put something over the subtree. That is found out
         // only now, too late to build it again, so it is built on the next
-        // frame, which is asked for. The same goes for paint drawn again
-        // under another opacity than it was painted with, as an ancestor's
-        // hover style can change it after prepaint.
-        if opacity_changed || !self.hovers_unchanged(&hovers) {
+        // frame, which is asked for. An ancestor's hover style can also
+        // change opacity after prepaint, and another view can change an
+        // offset after the reuse check.
+        if opacity_changed || offset_changed || !self.hovers_unchanged(&hovers) {
             self.retained_state
                 .subtrees_dirty_next_frame
                 .extend(self.retained_state.subtree_stack.iter().cloned());
@@ -919,9 +1004,12 @@ impl Window {
                 nested: 0,
                 context: Rc::new(RetainedContext {
                     composition_surface: None,
+                    popup_band: 0,
                     bounds: Bounds::default(),
+                    element_offset: crate::Point::default(),
                     content_mask: ContentMask::default(),
                     text_style: TextStyle::default(),
+                    rem_size: Pixels::default(),
                     opacity: 1.,
                     transformation: crate::TransformationMatrix::unit(),
                 }),
@@ -956,12 +1044,15 @@ impl Window {
         recording: RetainedRecording,
         bounds: Bounds<Pixels>,
         layout: Option<Rc<RetainedLayout>>,
-        layout_dependencies: Option<RecordedDependencies>,
+        mut layout_dependencies: Option<RecordedDependencies>,
         rebuild: Option<Rebuild>,
         cx: &mut App,
     ) -> Option<usize> {
         let layout_keys = self.finish_recording_claimed_layout_keys(recording.layout_keys);
         let mut dependencies = cx.finish_recording_dependencies(recording.dependencies);
+        if let Some(layout) = &mut layout_dependencies {
+            layout.finish_layout_reads(cx);
+        }
         let id = self.retained_state.subtree_stack.pop();
         let Some(index) = recording.index else {
             // Inside a layer's content: the layer keeps how it was laid out.
@@ -983,6 +1074,7 @@ impl Window {
             .map(|layout| layout.own.offset_reads.clone());
         if let Some(layout_dependencies) = layout_dependencies {
             dependencies = RecordedDependencies {
+                pending: None,
                 all: layout_dependencies.all.union(&dependencies.all),
                 own: layout_dependencies.own.union(&dependencies.own),
                 render: layout_dependencies.render,
@@ -990,9 +1082,12 @@ impl Window {
         }
         let context = RetainedContext {
             composition_surface: crate::fast::composition::input_surface(self),
+            popup_band: crate::fast::beyond_window::bands::prepaint_band(self),
             bounds,
+            element_offset: self.element_offset(),
             content_mask: self.content_mask(),
             text_style: self.text_style(),
+            rem_size: self.rem_size(),
             opacity: self.element_opacity,
             transformation: self.element_transformation(),
         };
@@ -1292,6 +1387,7 @@ pub(crate) fn begin_deferred_prepaint(
     deferred_draw_ix: usize,
     cx: &mut App,
 ) -> Option<DeferredRetainedRecording> {
+    crate::fast::beyond_window::begin_prepaint(window, deferred_draw_ix);
     let enclosing = &window.next_frame.deferred_draws[deferred_draw_ix].enclosing_retained;
     if enclosing.0.is_empty() {
         return None;
@@ -1336,6 +1432,151 @@ pub(crate) fn begin_deferred_paint(
     })
 }
 
+/// The retained records a deferred draw's prepaint left in the frame it was
+/// drawn in, copied along with it when it is drawn from that frame.
+///
+/// The views a deferred draw holds are prepainted after the subtrees it was
+/// deferred from, so their records are not nested in any of them and are not
+/// copied along when one is drawn from last frame. Without copying them with
+/// the deferred draw they would be missing from the frame that drew it from
+/// last frame, and a cached view in it would be built again on the next frame
+/// that builds the deferred draw, though nothing it reads changed.
+#[derive(Clone, Default)]
+pub(crate) struct DeferredRecords(Range<usize>);
+
+/// The prepaint of one deferred draw, for the records it leaves to be noted
+/// as its own. See [`DeferredRecords`].
+pub(crate) struct DeferredRecording {
+    records_start: usize,
+    prepaint_start: PrepaintStateIndex,
+}
+
+impl DeferredRecording {
+    /// Starts recording the deferred draw about to be prepainted.
+    #[inline(always)]
+    pub(crate) fn start(window: &Window) -> Self {
+        Self {
+            records_start: window.next_frame.retained.records.len(),
+            prepaint_start: window.prepaint_index(),
+        }
+    }
+}
+
+/// Ends `recording` of the deferred draw at `deferred_draw_ix`, right after
+/// it was prepainted. When it was drawn from last frame rather than built,
+/// the records it left there are copied along with it first.
+#[inline(always)]
+pub(crate) fn end_deferred_records(
+    recording: DeferredRecording,
+    window: &mut Window,
+    deferred_draw_ix: usize,
+    cx: &App,
+) {
+    if window.next_frame.deferred_draws[deferred_draw_ix]
+        .element
+        .is_none()
+    {
+        reuse_deferred_prepaint(window, deferred_draw_ix, &recording.prepaint_start, cx);
+    }
+    let end = window.next_frame.retained.records.len();
+    window.next_frame.deferred_draws[deferred_draw_ix].retained_records =
+        DeferredRecords(recording.records_start..end);
+}
+
+/// Copies the records last frame's deferred draw at `deferred_draw_ix` left
+/// into this frame, now that its prepaint was drawn again from last frame
+/// starting at `start`.
+fn reuse_deferred_prepaint(
+    window: &mut Window,
+    deferred_draw_ix: usize,
+    start: &PrepaintStateIndex,
+    cx: &App,
+) {
+    let deferred_draw = &window.next_frame.deferred_draws[deferred_draw_ix];
+    let records = deferred_draw.retained_records.0.clone();
+    if records.is_empty() {
+        return;
+    }
+    // Still last frame's: it is set once the draw is prepainted.
+    let source = deferred_draw.prepaint_range.clone();
+    // The records can be shifted into this frame only if the copy is what
+    // it was copied from, entry for entry.
+    if window.prepaint_index() != source.end.shifted(&source.start, start) {
+        return;
+    }
+    for index in records.clone() {
+        let layout_keys = window.rendered_frame.retained.records[index]
+            .layout_keys
+            .clone();
+        window.keep_retained_layout(&layout_keys);
+    }
+    // Nothing written since the records were built changed what they read,
+    // or the deferred draw would not be drawn again from them.
+    let writes_now = cx.entities.write_generation();
+    let source_records = &window.rendered_frame.retained;
+    let target = &mut window.next_frame.retained;
+    target.reused_any = true;
+    for index in records {
+        let record = &source_records.records[index];
+        // Its own anchor: painted by `reuse_deferred_paint`, or forgotten
+        // when the frame finishes.
+        let paint = match record.paint {
+            PaintStatus::Painted { .. } => PaintStatus::Pending {
+                anchor: target.records.len(),
+            },
+            _ => PaintStatus::Unpainted,
+        };
+        target.push(RetainedSubtree {
+            id: record.id.clone(),
+            prepaint_range: record.prepaint_range.start.shifted(&source.start, start)
+                ..record.prepaint_range.end.shifted(&source.start, start),
+            paint_range: record.paint_range.clone(),
+            paint,
+            nested: record.nested,
+            context: record.context.clone(),
+            dependencies: record.dependencies.written_up_to(writes_now),
+            own_dependencies: record.own_dependencies.written_up_to(writes_now),
+            render_offset_reads: record.render_offset_reads.clone(),
+            render_dependencies: record
+                .render_dependencies
+                .as_ref()
+                .map(|render| render.written_up_to(writes_now)),
+            hover_dependencies: record.hover_dependencies.clone(),
+            own_hovers: record.own_hovers.clone(),
+            layout_keys: record.layout_keys.clone(),
+            layout: record.layout.clone(),
+            rebuild: record.rebuild.clone(),
+        });
+    }
+}
+
+/// Shifts the paint of the records [`reuse_deferred_prepaint`] copied for
+/// `deferred_draw`, now that its paint, still last frame's, was drawn again
+/// from last frame starting at `start`.
+pub(crate) fn reuse_deferred_paint(
+    window: &mut Window,
+    deferred_draw: &crate::window::DeferredDraw,
+    start: &PaintIndex,
+) {
+    let records = deferred_draw.retained_records.0.clone();
+    if records.is_empty() {
+        return;
+    }
+    let source = &deferred_draw.paint_range;
+    let copied_whole = window.paint_index() == source.end.shifted(&source.start, start);
+    for record in &mut window.next_frame.retained.records[records] {
+        if let PaintStatus::Pending { .. } = record.paint {
+            if copied_whole {
+                record.paint_range = record.paint_range.start.shifted(&source.start, start)
+                    ..record.paint_range.end.shifted(&source.start, start);
+                record.paint = PaintStatus::Painted { source: None };
+            } else {
+                record.paint = PaintStatus::Unpainted;
+            }
+        }
+    }
+}
+
 /// Ends `recording`, adding what the deferred draw read, and the hovers it
 /// was painted by, to the retained subtrees it was deferred from.
 #[inline]
@@ -1344,6 +1585,7 @@ pub(crate) fn finish_deferred(
     recording: Option<DeferredRetainedRecording>,
     cx: &mut App,
 ) {
+    crate::fast::beyond_window::finish_deferred(window);
     let Some(recording) = recording else {
         return;
     };
@@ -1383,6 +1625,39 @@ pub(crate) fn finish_retained_frame(window: &mut Window) {
     window.next_frame.retained.finish_frame();
     crate::fast::layers::paint::finish_frame(window);
     crate::fast::layers::finish_frame(window);
+    crate::fast::dynamic_textures::finish_frame(window);
+    if window.fonts_stale() {
+        window.fast_layers.layers.clear();
+        window.on_next_frame(|window, _| window.refresh());
+    }
+}
+
+#[cfg(debug_assertions)]
+fn prepaint_mismatch_explained(
+    actual: &PrepaintStateIndex,
+    expected: &PrepaintStateIndex,
+    fonts_changed: bool,
+) -> bool {
+    if !fonts_changed {
+        return false;
+    }
+    let mut normalized = actual.clone();
+    normalized.line_layout_index = expected.line_layout_index.clone();
+    normalized == *expected
+}
+
+#[cfg(debug_assertions)]
+fn paint_mismatch_explained(
+    actual: &PaintIndex,
+    expected: &PaintIndex,
+    fonts_changed: bool,
+) -> bool {
+    if !fonts_changed {
+        return false;
+    }
+    let mut normalized = actual.clone();
+    normalized.line_layout_index = expected.line_layout_index.clone();
+    normalized == *expected
 }
 
 // These reach into the window's layout state, for views drawn again at the
@@ -1398,6 +1673,17 @@ impl Window {
     /// [`crate::taffy::TaffyLayoutEngine::remeasures`].
     pub(crate) fn layout_remeasures(&self) -> u64 {
         self.layout_engine.as_ref().unwrap().remeasures()
+    }
+
+    /// Takes the measurements given to the nodes under `layout_id` again,
+    /// against what they measured before, and whether one came out otherwise:
+    /// only then does the subtree have to be laid out again.
+    pub(crate) fn remeasure_changes_layout(&mut self, layout_id: LayoutId, cx: &mut App) -> bool {
+        let mut layout_engine = self.layout_engine.take().unwrap();
+        crate::fast::layout::replay_pending_measures(&mut layout_engine, self, cx);
+        let dirty = layout_engine.taffy.dirty(layout_id.into()).unwrap_or(true);
+        self.layout_engine = Some(layout_engine);
+        dirty
     }
 
     /// See [`crate::taffy::TaffyLayoutEngine::relayout_in_place`].
@@ -1441,7 +1727,10 @@ enum ViewLayout {
     },
     /// Laid out as it was last frame without being built, from the record
     /// it left then, which it is drawn again from if nothing moved it.
-    Retained { previous: usize },
+    Retained {
+        previous: usize,
+        reads: Option<StateReadSpan>,
+    },
     /// Laid out as it was last frame around the nested views that changed,
     /// which were built again. See [`crate::fast::splice`].
     Spliced(Splice),
@@ -1497,9 +1786,10 @@ impl<V: View> ViewElement<V> {
                         }
                         if !window.dirty_views.contains(&entity_id)
                             && let Some(previous) = window.reusable_retained(global_id, cx)
-                            && let Some(layout_id) = window.reuse_retained_layout(previous, cx)
+                            && let Some((layout_id, reads)) =
+                                window.reuse_retained_layout(previous, cx)
                         {
-                            return (layout_id, ViewLayout::Retained { previous });
+                            return (layout_id, ViewLayout::Retained { previous, reads });
                         }
                         if !window.dirty_views.contains(&entity_id)
                             && let Some((layout_id, kept)) =
@@ -1548,7 +1838,7 @@ impl<V: View> ViewElement<V> {
         } else {
             // Stateless path: isolate subtree via type name (no entity identity).
             window.with_id(
-                ElementId::Name(std::any::type_name::<V>().into()),
+                ElementId::Name(crate::SharedString::new_static(std::any::type_name::<V>())),
                 |window| {
                     let mut element =
                         crate::view::render_view(self.view.take().unwrap(), window, cx);
@@ -1579,7 +1869,7 @@ impl<V: View> ViewElement<V> {
                 unreachable!("a stateless view is always built");
             };
             window.with_id(
-                ElementId::Name(std::any::type_name::<V>().into()),
+                ElementId::Name(crate::SharedString::new_static(std::any::type_name::<V>())),
                 |window| {
                     element.prepaint(window, cx);
                 },
@@ -1606,13 +1896,14 @@ impl<V: View> ViewElement<V> {
                 }
                 ViewLayout::Built {
                     mut element,
-                    retained: Some((layout, dependencies)),
+                    retained: Some((layout, mut dependencies)),
                 } => {
                     let rebuild = window.rebuild_here(
                         &self.rebuild,
                         None,
                         layout.as_ref().and_then(|layout| layout.parent_layout_key),
                     );
+                    dependencies.before_prepaint(cx);
                     let recording = window.begin_retained(global_id, cx);
                     element.prepaint(window, cx);
                     let record = window.finish_retained_prepaint(
@@ -1625,12 +1916,13 @@ impl<V: View> ViewElement<V> {
                     );
                     ViewPrepaint::Built { element, record }
                 }
-                ViewLayout::Retained { previous } => {
+                ViewLayout::Retained { previous, reads } => {
                     if window.retained_context_matches(previous, bounds) {
                         return ViewPrepaint::Reused(
                             window.reuse_retained_prepaint(previous, true, cx),
                         );
                     }
+                    cx.discard_state_reads(reads);
                     self.build_at_retained_layout(previous, global_id, bounds, window, cx)
                 }
                 ViewLayout::Kept(layout) => {
@@ -1659,9 +1951,12 @@ impl<V: View> ViewElement<V> {
                     if window.retained_context_matches(previous, bounds)
                         && window.splice_layout_holds(&splice)
                     {
-                        return window.splice_prepaint(global_id, splice, cx);
+                        if let Some(prepaint) = window.splice_prepaint(global_id, splice, cx) {
+                            return prepaint;
+                        }
+                    } else {
+                        window.abandon_splice(splice, cx);
                     }
-                    window.abandon_splice(splice);
                     self.build_at_retained_layout(previous, global_id, bounds, window, cx)
                 }
                 ViewLayout::Cached {
@@ -1678,12 +1973,13 @@ impl<V: View> ViewElement<V> {
                             self.cached_style.as_ref(),
                             layout.as_ref().and_then(|layout| layout.parent_layout_key),
                         );
-                        let prepaint = window.splice_prepaint(global_id, splice, cx);
-                        if let ViewPrepaint::Spliced(spliced) = &prepaint {
-                            window.next_frame.retained.records[spliced.index()].rebuild =
-                                rebuild.map(Rc::new);
+                        if let Some(prepaint) = window.splice_prepaint(global_id, splice, cx) {
+                            if let ViewPrepaint::Spliced(spliced) = &prepaint {
+                                window.next_frame.retained.records[spliced.index()].rebuild =
+                                    rebuild.map(Rc::new);
+                            }
+                            return prepaint;
                         }
-                        return prepaint;
                     }
                     if !window.dirty_views.contains(&entity_id)
                         && let Some(previous) = window.reusable_cached(global_id, cx)
@@ -1800,7 +2096,7 @@ impl<V: View> ViewElement<V> {
             // Measurements taken again are laid out again within the view,
             // which is held at its size. Only a layout that changed can
             // change that size, which the next frame lays out from scratch.
-            if !unchanged || remeasured {
+            if !unchanged || (remeasured && window.remeasure_changes_layout(layout_id, cx)) {
                 window.relayout_in_place(layout_id, bounds.size.into(), cx);
             }
             if !unchanged {
@@ -1876,7 +2172,7 @@ pub(crate) fn request_view_layout<V: View>(
 #[cfg(feature = "profiler")]
 fn end_view_profile<V: View>(
     view: &ViewElement<V>,
-    start: Option<scheduler::Instant>,
+    start: Option<gpui_scheduler::Instant>,
     phase: crate::profiler::ViewPhase,
     window: &mut Window,
 ) {
@@ -1984,9 +2280,12 @@ fn paint_component(
     let ViewPrepaint::Built { element, .. } = prepaint else {
         unreachable!("a stateless view is always built");
     };
-    window.with_id(ElementId::Name(name.into()), |window| {
-        element.paint(window, cx);
-    });
+    window.with_id(
+        ElementId::Name(crate::SharedString::new_static(name)),
+        |window| {
+            element.paint(window, cx);
+        },
+    );
 }
 
 impl HitboxId {

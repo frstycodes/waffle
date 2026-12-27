@@ -15,23 +15,22 @@ const MIN_HEIGHT: f32 = 520.;
 pub(crate) fn install_then_open(staged: updater::Staged, signed_in: bool, cx: &mut gpui_kit::App) {
     let splash = boot::splash::open(format!("Installing {}…", staged.version), cx);
     cx.spawn(async move |cx| {
+        let splash = splash.await;
         match cx.background_spawn(async move { updater::install(&staged) }).await {
             // Opens the new build once this process is gone, so the two never overlap.
             Ok(()) => return cx.update(|cx| cx.restart()),
             Err(e) => eprintln!("[updater] install failed: {e}"),
         }
-        cx.update(|cx| {
-            if signed_in {
-                return open_main(splash, cx);
-            }
-            // Signing in happens in the main window, so the splash steps aside, after the main
-            // window exists: on Windows gpui quits when its last window closes, and closing the
-            // splash first left none open for a moment, so signed-out starts quit at once.
-            open_main(None, cx);
-            if let Some(splash) = splash {
-                splash.update(cx, |_, window, _| window.remove_window()).ok();
-            }
-        });
+        if signed_in {
+            return cx.update(|cx| open_main(splash, cx)).await;
+        }
+        // Signing in happens in the main window, so the splash steps aside, after the main
+        // window exists: on Windows gpui quits when its last window closes, and closing the
+        // splash first left none open for a moment, so signed-out starts quit at once.
+        cx.update(|cx| open_main(None, cx)).await;
+        if let Some(splash) = splash {
+            splash.update(cx, |_, window, _| window.remove_window()).ok();
+        }
     })
     // lint-allow(detached-task): runs once to install the update, then the app restarts or opens the window
     .detach();
@@ -51,7 +50,21 @@ pub(crate) fn opening_size(default: (f32, f32)) -> gpui_kit::Size<gpui_kit::Pixe
     size(px(width), px(height))
 }
 
-pub(crate) fn open_main(splash: Option<gpui_kit::WindowHandle<boot::splash::Splash>>, cx: &mut gpui_kit::App) {
+// The splash while the main window loads behind it when `with_splash`, then the main window.
+pub(crate) fn open_behind_splash(with_splash: bool, cx: &mut gpui_kit::App) {
+    if !with_splash {
+        return open_main(None, cx).detach(); // lint-allow(detached-task): ends once the window is open
+    }
+    let splash = boot::splash::open("Signing in…", cx);
+    cx.spawn(async move |cx| {
+        let splash = splash.await;
+        cx.update(|cx| open_main(splash, cx)).await;
+    })
+    // lint-allow(detached-task): ends once the window is open
+    .detach();
+}
+
+fn open_main(splash: Option<gpui_kit::WindowHandle<boot::splash::Splash>>, cx: &mut gpui_kit::App) -> gpui_kit::Task<()> {
     let (window_bounds, display_id) = window_place::main_opening(opening_size((WINDOW_WIDTH, WINDOW_HEIGHT)), (MIN_WIDTH, MIN_HEIGHT), cx);
     let options = WindowOptions {
         show: splash.is_none(),
@@ -68,7 +81,7 @@ pub(crate) fn open_main(splash: Option<gpui_kit::WindowHandle<boot::splash::Spla
         inactive_frame_interval: None,
         ..Default::default()
     };
-    let handle = gpui_kit::open_window(options, cx, |window, cx| {
+    let opened = gpui_kit::open_window(options, cx, move |window, cx| {
         palette::sync(window, cx);
         if quiet_launch() {
             material::show_behind(window);
@@ -78,13 +91,18 @@ pub(crate) fn open_main(splash: Option<gpui_kit::WindowHandle<boot::splash::Spla
         #[cfg(target_os = "macos")]
         keep_running_in_dock(window, cx);
         cx.new(|cx| shell::Shell::new(window, splash, cx))
+    });
+    cx.spawn(async move |cx| {
+        let (window, _) = opened.await.expect("open window");
+        cx.update(|cx| main_opened(window, cx));
     })
-    .expect("open window");
+}
+
+fn main_opened(window: gpui_kit::AnyWindowHandle, cx: &mut gpui_kit::App) {
     if material::supported() {
         // gpui-component's root paints the theme background over the whole window, hiding the
         // backdrop; Root's own style is applied last, so it can clear that.
-        handle
-            .0
+        window
             .downcast::<gpui_kit::base::Root>()
             .expect("kit root")
             .update(cx, |root, _, _| {
@@ -94,15 +112,15 @@ pub(crate) fn open_main(splash: Option<gpui_kit::WindowHandle<boot::splash::Spla
             .expect("clear root background");
     }
     if autostart::take_minimized_start() {
-        handle.0.update(cx, |_, window, _| window.minimize_window()).ok();
+        window.update(cx, |_, window, _| window.minimize_window()).ok();
     } else if !quiet_launch() {
         cx.activate(true);
     }
-    background_watch(handle.0, cx);
+    background_watch(window, cx);
     idle_sweep(cx);
     deep_links::start(cx);
     #[cfg(feature = "shots")]
-    crate::shots::schedule(handle.0, cx);
+    crate::shots::schedule(window, cx);
 }
 
 // In view, images are only swept when a column redraws, so what was browsed before the window went

@@ -474,7 +474,7 @@ impl Waffle {
             focus: true,
             ..Default::default()
         };
-        let opened = cx.open_window(options, |window, cx| {
+        let opened = cx.open_window(options, move |window, cx| {
             frame.update(cx, |frame, cx| frame.move_to(window, cx));
             window.on_window_should_close(cx, move |_, cx| {
                 _ = this.update(cx, |this, cx| this.pop_in(cx));
@@ -482,10 +482,15 @@ impl Waffle {
             });
             cx.new(|_| ActivityPopout { frame: frame.clone() })
         });
-        if let Ok(handle) = opened {
-            self.activities.popout = Some(handle.into());
-            cx.notify(); // lint-allow(global-notify): the stage's slot and the root's visibility both change
-        }
+        cx.spawn(async move |this, cx| {
+            let Ok(handle) = opened.await else { return };
+            _ = this.update(cx, |this, cx| {
+                this.activities.popout = Some(handle.into());
+                cx.notify(); // lint-allow(global-notify): the stage's slot and the root's visibility both change
+            });
+        })
+        // lint-allow(detached-task): ends once the window is open
+        .detach();
     }
 
     #[cfg(not(target_os = "macos"))]

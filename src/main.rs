@@ -312,8 +312,7 @@ fn main() {
         // Signed in: a small splash window shows while the main window loads hidden behind it.
         let demo = cfg!(debug_assertions) && std::env::var_os("WAFFLE_DEMO").is_some();
         // A minimized start has no window to cover, so no splash either.
-        let splash = if signed_in && !demo && !autostart::start_minimized() { boot::splash::open("Signing in…", cx) } else { None };
-        startup::open_main(splash, cx);
+        startup::open_behind_splash(signed_in && !demo && !autostart::start_minimized(), cx);
     });
 }
 

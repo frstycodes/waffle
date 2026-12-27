@@ -1,8 +1,6 @@
 // Modified by Longbridge for gpui-fast.
 //! Build-time injection keeps the upstream Metal shader source unchanged.
-//! Each colour-producing fragment evaluates its immutable clip stack. Path
-//! rasterization itself is unmasked; its premultiplied result is masked when
-//! the path sprite is composited, avoiding applying coverage twice.
+//! Path tiles apply clip coverage directly to their straight-alpha output.
 
 pub fn source(source: &str) -> String {
     let mut source = source.to_owned();
@@ -12,8 +10,9 @@ pub fn source(source: &str) -> String {
         "underline_fragment",
         "monochrome_sprite_fragment",
         "polychrome_sprite_fragment",
-        "path_sprite_fragment",
+        "path_tile_fragment",
         "surface_fragment",
+        "native_view_fragment",
     ] {
         let start = source
             .find(&format!("fragment float4 {name}("))
@@ -34,9 +33,9 @@ pub fn source(source: &str) -> String {
             }
         }
         let body = &source[body_start + 1..body_end];
-        // Waffle patch: quads, shadows and images now hand back premultiplied colour too (`blend_out`), so the
-        // clip scales their colour with their alpha, or an additive one's light would pass the clip.
-        let premultiplied = matches!(name, "path_sprite_fragment" | "quad_fragment" | "shadow_fragment" | "polychrome_sprite_fragment");
+        // Waffle patch: quads, shadows and images hand back premultiplied colour (`blend_out`), so the clip scales
+        // their colour with their alpha, or an additive one's light would pass the clip.
+        let premultiplied = matches!(name, "quad_fragment" | "shadow_fragment" | "polychrome_sprite_fragment");
         let body = mask_returns(body, premultiplied);
         source.replace_range(body_start + 1..body_end, &body);
         source.insert_str(signature_end, ", constant FastRoundedClip *fast_clip_shapes [[buffer(28)]], constant uint &fast_clip_enabled [[buffer(29)]]");
@@ -91,6 +90,7 @@ float4 fast_rounded_clip_color(float4 color, float2 position, constant FastRound
     source
 }
 
+#[cfg(not(feature = "runtime_shaders"))]
 pub fn stage(input: impl AsRef<std::path::Path>, output: impl AsRef<std::path::Path>) {
     std::fs::write(output, source(&std::fs::read_to_string(input).unwrap())).unwrap();
 }

@@ -2,7 +2,7 @@
 // loads, over the name and one line naming the real loading stage. When there's something to open it leaps into the
 // logo. `Waffle` advances it and closes it, then brings the main window forward.
 use gpui_kit::{
-    App, AppContext, Bounds, Context, FontWeight, IntoElement, ParentElement, Render, SharedString, Styled, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
+    App, AppContext, Bounds, Context, FontWeight, IntoElement, ParentElement, Render, SharedString, Styled, Task, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
     component::ActiveTheme, div, px, size, svg,
 };
 
@@ -44,7 +44,7 @@ impl Splash {
     }
 }
 
-pub fn open(stage: impl Into<SharedString>, cx: &mut App) -> Option<WindowHandle<Splash>> {
+pub fn open(stage: impl Into<SharedString>, cx: &mut App) -> Task<Option<WindowHandle<Splash>>> {
     let stage = stage.into();
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(WINDOW_WIDTH), px(WINDOW_HEIGHT)), cx))),
@@ -57,11 +57,11 @@ pub fn open(stage: impl Into<SharedString>, cx: &mut App) -> Option<WindowHandle
         window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     };
-    cx.open_window(options, |window, cx| {
+    let opened = cx.open_window(options, |window, cx| {
         palette::sync(window, cx);
         cx.new(|_| Splash { stage, dog: Runner::new(RUN_IN_FROM) })
-    })
-    .ok()
+    });
+    cx.spawn(async move |_| opened.await.ok())
 }
 
 impl Render for Splash {

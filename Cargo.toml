@@ -25,7 +25,7 @@ backtrace = "0.3"
 bytes = "1"
 # Code blocks are coloured by syntect (regex grammars, as text) through gpui-kit: the tree-sitter grammars were
 # compiled parse tables, tens of MB of the binary.
-gpui-kit = { version = "=0.10.0", features = ["component", "assets", "gpui-fast", "syntect"] }
+gpui-kit = { version = "=1.1.0", features = ["component", "assets", "gpui-fast", "syntect"] }
 gpui-motion-kit = "0.5"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "fs", "net", "io-util"] }
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
@@ -44,6 +44,8 @@ brotli-decompressor = "6"
 ttf-parser = "0.25"
 regex = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# The civil dates and times gpui-base's calendar and time field hold (src/ui/date.rs).
+jiff = { version = "1", default-features = false }
 rsa = { version = "0.9", features = ["sha2"] }
 sha2 = "0.10"
 rand = "0.8"
@@ -122,7 +124,7 @@ iroh = { version = "1.7", optional = true }
 
 [dev-dependencies]
 # Headless windows for the tests/gpui_*.rs checks of the vendored gpui patches.
-gpui-kit = { version = "=0.10.0", features = ["test-support"] }
+gpui-kit = { version = "=1.1.0", features = ["test-support"] }
 # Signs the updater tests' downloads.
 minisign = "0.7"
 # Makes the animated PNGs tests/gpui_apng_cap.rs loads.
@@ -249,9 +251,11 @@ gpui-fast-apple = { path = "vendor/gpui-fast-apple" }
 gpui-fast-macos = { path = "vendor/gpui-fast-macos" }
 gpui-fast-wgpu = { path = "vendor/gpui-fast-wgpu" }
 gpui-fast-windows = { path = "vendor/gpui-fast-windows" }
+# The Direct3D renderer gpui-fast-windows draws with.
+gpui-fast-d3d11 = { path = "vendor/gpui-fast-d3d11" }
 # Links in rendered markdown carry no underline; scrollbars ignore a pixel of layout rounding.
 gpui-base = { path = "vendor/gpui-base" }
-# gpui-motion-kit 0.5 pins gpui-kit 0.7.3 and has no release for 0.10; this copy lifts that pin.
+# gpui-motion-kit 0.5 pins gpui-kit 0.7.3 and has no release for 1.1; this copy lifts that pin.
 gpui-motion-kit = { path = "vendor/gpui-motion-kit" }
 # gpui-fast implements IntoElement for every Element, so these copies drop their own identity impls.
 gpui-ce-motion = { path = "vendor/gpui-ce-motion" }

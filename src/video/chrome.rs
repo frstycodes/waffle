@@ -43,12 +43,11 @@ impl VideoPlayer {
             Stage::Ready(playback) => playback.unheard().map(|name| format!("No sound: it's in {name}, which Waffle can't play.")),
             _ => None,
         };
-        let tabular = FontFeatures(Arc::new(vec![("tnum".into(), 1)]));
         let time = ui::row().items_stretch()
             .flex_none()
             .gap_1()
             .text_size(ui::TEXT_XS)
-            .font_features(tabular)
+            .font_features(ui::tabular())
             .text_color(gpui_kit::white())
             .child(crate::playback::time_label(position))
             .child(div().text_color(gpui_kit::white().opacity(0.6)).child("/"))
