@@ -149,7 +149,8 @@ impl Waffle {
                     .child("Friends"),
             )
             .child(div().min_w_0().overflow_hidden().occlude().child(tabs))
-            .child(ui::row().flex_1().justify_end().child(new_group).child(self.caption_clearance(true)));
+            .child(ui::row().flex_1().justify_end().child(new_group).child(self.caption_clearance(true)))
+            .map(|bar| ui::drag_through(bar, None));
         let body = match tab {
             FriendsTab::AddFriend => div().id("add-friend-page").flex_1().min_h_0().overflow_y_scrollbar().pt_4().px_4().pb_6().child(self.add_friend_page(cx)).into_any_element(),
             FriendsTab::Suggestions if suggested > 0 => self.suggestions_body(window, cx),

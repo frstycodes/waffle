@@ -125,7 +125,8 @@ impl Waffle {
                     .child("Message Requests"),
             )
             .child(div().min_w_0().overflow_hidden().occlude().child(tabs))
-            .child(ui::row().flex_1().justify_end().child(self.caption_clearance(true)));
+            .child(ui::row().flex_1().justify_end().child(self.caption_clearance(true)))
+            .map(|bar| ui::drag_through(bar, None));
         let dms = self.requests_in(tab);
         let body = match (dms.is_empty(), tab) {
             (true, RequestsTab::Requests) => ui::Empty::new("requests-empty", Mood::Idle, "No pending requests", "There are no pending message requests.", cx).into_any_element(),

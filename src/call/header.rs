@@ -93,7 +93,8 @@ impl Waffle {
                         this.call_chat = false;
                         cx.notify(); // lint-allow(global-notify): closing the call chat reshapes the stage (main) and the columns beside it
                     })))
-                    .child(self.caption_clearance(true)),
+                    .child(self.caption_clearance(true))
+                    .map(|bar| ui::drag_through(bar, None)),
             )
             .child(body)
             .child(self.resize_handle(crate::Edge::CallChat, cx))
@@ -145,6 +146,7 @@ impl Waffle {
             .window_control_area(gpui_kit::WindowControlArea::Drag)
             .child(div().flex_1().min_w_0().child(header))
             .child(self.caption_clearance(reaches_edge))
+            .map(|bar| ui::drag_through(bar, None))
     }
 
     // Whether the stage reaches the window's right edge: no chat docked beside it, or one still sliding in (its
