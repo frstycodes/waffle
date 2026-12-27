@@ -30,6 +30,10 @@ pub(crate) struct Desk {
     pub tray: std::cell::RefCell<Vec<gpui_kit::FocusHandle>>, // lint-allow(unbounded-growth): one per file attached at once, ten at most
     pub outbox: crate::sending::outbox::Outbox,
     pub later: Later,
+    // When the linked storages were last asked how much room they have.
+    pub cloud_asked: Option<std::time::Instant>,
+    // Deletes files from the linked storages while there are any to delete.
+    pub cloud_clearing: Option<gpui_kit::Task<()>>,
     pub favorites: crate::expression_favorites::Favorites,
     // One recording at a time, whichever channel it's for.
     pub voice_note: Option<gpui_kit::Entity<crate::voice_message::VoiceNote>>,

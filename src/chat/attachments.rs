@@ -50,8 +50,7 @@ pub(super) fn upload_cards(message: &Message, ctx: &Rc<RowContext>, cx: &App) ->
     }
     let Some(job) = message.nonce.as_ref().and_then(|n| ctx.uploads.get(n)) else { return Vec::new() };
     let (strong, faint) = (palette::strong(cx), palette::faint(cx));
-    job.files
-        .iter()
+    job.all_files()
         .enumerate()
         .map(|(ix, file)| {
             let sent = file.sent.load(std::sync::atomic::Ordering::Relaxed).min(file.size);
@@ -60,6 +59,8 @@ pub(super) fn upload_cards(message: &Message, ctx: &Rc<RowContext>, cx: &App) ->
             let picture = file_picture(ctx.previews.get(&file.path).cloned().flatten(), kind, 40., file.spoiler, cx);
             let status = match job.error.is_some() {
                 true => format_size(file.size),
+                // It's all up; its link is next.
+                false if sent == file.size && ix >= job.files.len() => "Finishing…".into(),
                 false => format!("{} of {}", format_size(sent), format_size(file.size)),
             };
             let card = ui::row()

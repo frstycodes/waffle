@@ -92,7 +92,7 @@ impl AssetSource for Assets {
         if let Some(picture) = crate::illustration::load(path) {
             return Ok(Some(Cow::Owned(picture)));
         }
-        match BRAND.iter().chain(BRAND_MARKS.iter()).chain(crate::settings::first_run::PICTURES.iter()).chain(crate::app_icon::BRAND_ICONS.iter()).chain(crate::chat::code_lang::ICONS.iter()).chain(crate::winter::ASSETS.iter()).chain(crate::wallpaper::ASSETS.iter()).find(|(p, _)| *p == path) {
+        match BRAND.iter().chain(BRAND_MARKS.iter()).chain(crate::settings::first_run::PICTURES.iter()).chain(crate::app_icon::BRAND_ICONS.iter()).chain(crate::chat::code_lang::ICONS.iter()).chain(crate::winter::ASSETS.iter()).chain(crate::wallpaper::ASSETS.iter()).chain(crate::cloud::logo::LOGOS.iter()).find(|(p, _)| *p == path) {
             Some((_, bytes)) => Ok(Some(Cow::Borrowed(bytes))),
             None => gpui_kit::assets::Assets.load(path),
         }
@@ -101,7 +101,7 @@ impl AssetSource for Assets {
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
         let mut paths = gpui_kit::assets::Assets.list(path)?;
         paths.extend(SHOWN.iter().map(|(p, ..)| *p).filter(|p| p.starts_with(path)).map(SharedString::from));
-        paths.extend(BRAND.iter().chain(BRAND_MARKS.iter()).chain(crate::settings::first_run::PICTURES.iter()).chain(crate::app_icon::BRAND_ICONS.iter()).chain(crate::chat::code_lang::ICONS.iter()).chain(crate::winter::ASSETS.iter()).chain(crate::wallpaper::ASSETS.iter()).map(|(p, _)| *p).filter(|p| p.starts_with(path)).map(SharedString::from));
+        paths.extend(BRAND.iter().chain(BRAND_MARKS.iter()).chain(crate::settings::first_run::PICTURES.iter()).chain(crate::app_icon::BRAND_ICONS.iter()).chain(crate::chat::code_lang::ICONS.iter()).chain(crate::winter::ASSETS.iter()).chain(crate::wallpaper::ASSETS.iter()).chain(crate::cloud::logo::LOGOS.iter()).map(|(p, _)| *p).filter(|p| p.starts_with(path)).map(SharedString::from));
         Ok(paths)
     }
 }

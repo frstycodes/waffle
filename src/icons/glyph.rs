@@ -194,10 +194,11 @@ pub enum Glyph {
     Activities,
     ActivitiesFill,
     P2p,
+    Cloud,
 }
 
 impl Glyph {
-    pub const ALL: [Glyph; 191] = [
+    pub const ALL: [Glyph; 192] = [
         Glyph::Hashtag,
         Glyph::HashtagLock,
         Glyph::TextLocked,
@@ -389,11 +390,12 @@ impl Glyph {
         Glyph::Activities,
         Glyph::ActivitiesFill,
         Glyph::P2p,
+        Glyph::Cloud,
     ];
 }
 
 // The asset path, drawing and state of each glyph, in `Glyph` order.
-pub(super) const SHOWN: [(&str, usize, usize); 191] = [
+pub(super) const SHOWN: [(&str, usize, usize); 192] = [
     ("icons/hashtag.svg", 0, 0),
     ("icons/hashtag-lock.svg", 0, 1),
     ("icons/text-locked.svg", 0, 1),
@@ -449,12 +451,12 @@ pub(super) const SHOWN: [(&str, usize, usize); 191] = [
     ("icons/pause.svg", 16, 1),
     ("icons/fullscreen.svg", 17, 0),
     ("icons/fullscreen-exit.svg", 17, 1),
-    ("icons/repeat.svg", 101, 0),
-    ("icons/record.svg", 102, 0),
-    ("icons/stop.svg", 102, 1),
-    ("icons/soundwave.svg", 103, 0),
-    ("icons/music.svg", 104, 0),
-    ("icons/tv.svg", 105, 0),
+    ("icons/repeat.svg", 102, 0),
+    ("icons/record.svg", 103, 0),
+    ("icons/stop.svg", 103, 1),
+    ("icons/soundwave.svg", 104, 0),
+    ("icons/music.svg", 105, 0),
+    ("icons/tv.svg", 106, 0),
     ("icons/reply.svg", 18, 0),
     ("icons/forward.svg", 19, 0),
     ("icons/pen.svg", 20, 0),
@@ -569,20 +571,21 @@ pub(super) const SHOWN: [(&str, usize, usize); 191] = [
     ("icons/note.svg", 85, 0),
     ("icons/signature.svg", 86, 0),
     ("icons/archive.svg", 87, 0),
-    ("icons/envelope.svg", 88, 0),
-    ("icons/at.svg", 89, 0),
-    ("icons/at-fill.svg", 89, 0),
-    ("icons/at-bold.svg", 89, 0),
-    ("icons/keyboard.svg", 90, 0),
-    ("icons/device-mobile.svg", 91, 0),
-    ("icons/usb.svg", 92, 0),
-    ("icons/palette.svg", 93, 0),
-    ("icons/map-point.svg", 94, 0),
-    ("icons/scissors.svg", 95, 0),
-    ("icons/leaf.svg", 96, 0),
-    ("icons/soccer-ball.svg", 97, 0),
-    ("icons/airplane.svg", 98, 0),
-    ("icons/activities.svg", 99, 0),
-    ("icons/activities-fill.svg", 99, 0),
-    ("icons/p2p.svg", 100, 0),
+    ("icons/envelope.svg", 89, 0),
+    ("icons/at.svg", 90, 0),
+    ("icons/at-fill.svg", 90, 0),
+    ("icons/at-bold.svg", 90, 0),
+    ("icons/keyboard.svg", 91, 0),
+    ("icons/device-mobile.svg", 92, 0),
+    ("icons/usb.svg", 93, 0),
+    ("icons/palette.svg", 94, 0),
+    ("icons/map-point.svg", 95, 0),
+    ("icons/scissors.svg", 96, 0),
+    ("icons/leaf.svg", 97, 0),
+    ("icons/soccer-ball.svg", 98, 0),
+    ("icons/airplane.svg", 99, 0),
+    ("icons/activities.svg", 100, 0),
+    ("icons/activities-fill.svg", 100, 0),
+    ("icons/p2p.svg", 101, 0),
+    ("icons/cloud.svg", 88, 0),
 ];

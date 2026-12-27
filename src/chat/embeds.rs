@@ -24,7 +24,7 @@ pub(super) fn link_cards(message: &Message, ctx: &Rc<RowContext>, cx: &mut App) 
     let from = ctx.name_of(&message.author);
     let mine = ctx.me.as_ref().is_some_and(|me| me.id == message.author.id);
     let cards = crate::link_preview::CardContext { from: &from, mine, this: ctx.this.clone(), previews: &ctx.link_previews, joined: &ctx.joined, followed_events: &ctx.followed_events, channel_names: &ctx.channel_names, quote: &quote, stamp: format_stamp };
-    crate::link_preview::cards(&message.id, &spoiler_links::in_the_open(&message.content), &cards, cx)
+    crate::link_preview::cards(&message.id, &spoiler_links::in_the_open(&crate::cloud::card::text(&message.content)), &cards, cx)
 }
 
 // Settings › Chat can turn embeds off, and Discord's SUPPRESS_EMBEDS flag removes a message's for everyone.

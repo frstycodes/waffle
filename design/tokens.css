@@ -18,6 +18,7 @@
   --text-md: 16px;   /* message body */
   --text-lg: 20px;   /* panel and dialog titles */
   --text-xl: 28px;   /* empty states, onboarding */
+  --text-figure: 40px; /* the one figure a page is about */
   --text-display: 48px; /* a full-window moment's headline */
   /* The winter welcome's lights, the same in both themes */
   --winter-bulb-red: #E5243B;
@@ -36,6 +37,7 @@
   --line-lead: 22px;
   --line-lg: 24px;
   --line-xl: 28px;
+  --line-figure: 44px;
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;

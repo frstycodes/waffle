@@ -403,6 +403,9 @@ const ICONS = [
   { id: "archive", name: "Archive", group: "Things", says: "The lid presses down and the label slides across",
     body: G("lid", Q(1.800, 3, 20.4, 5.2, 2.1)) + G("box", P("M3.200 9.700H20.800V16c0 3.400-1.600 5-5 5H8.200c-3.400 0-5-1.600-5-5Z")), cut: G("slot", L("M9.800 13.600H14.200", 2)),
     a: { lid: { d: 500, o: [12, 8.2], k: ["0", "34 y-1.500", "60 y.6 sx1.03", "80 y-.1", "100"] }, box: { d: 500, o: [12, 21], k: ["0", "46", "62 sy.94 sx1.02", "100"] }, slot: { d: 500, o: [12, 13.6], k: ["0", "34 sx.55", "66 sx1.300", "100"] } } },
+  { id: "cloud", name: "Cloud", group: "Things", says: "Drifts over and puffs up as it settles",
+    body: G("puff", P("M6.900 20C3.800 20 1.400 17.700 1.400 14.800C1.400 12.200 3.200 10.100 5.700 9.600C6.500 6.300 9.400 4 12.800 4C16.600 4 19.700 6.800 20.200 10.500C21.800 11.300 22.600 13 22.600 14.900C22.600 17.800 20.400 20 17.500 20Z")),
+    a: { puff: { d: 560, o: [12, 20], k: ["0", "34 x1.200 sy.94 sx1.03", "68 x-.400 sy1.05 sx.98", "100"] } } },
   { id: "envelope", name: "Mail", group: "Things", says: "The flap flutters",
     body: G("body", Q(1.6, 4, 20.8, 16, 4.800)), cut: G("flap", V("M1.4 5.6L10.2 12.4C11.3 13.2 12.7 13.2 13.8 12.4L22.6 5.6", "M2.6 10L10.2 14.9C11.3 15.6 12.7 15.6 13.8 14.9L21.4 10", 1.7)), top: G("lift", VP("M12 10L12 10L12 10L12 10L12 10Z", "M3.4 7.700L11 2.500C11.600 2.100 12.400 2.100 13 2.500L20.6 7.700Z".replace(/C[^L]*/, "L13 2.5L13 2.5")) ),
     on: [{ name: "Opened", says: "The front drops and the flap stands up behind it", o: { body: [12, 21.2], lift: [12, 8] }, from: { lift: "sy0" }, to: { body: "sy.74 y1", lift: "sy1" }, a: { lift: { d: 480, o: [12, 7.7], k: ["0", "38 sy.7", "72 sy1.08", "100"] } } }],
@@ -482,7 +485,7 @@ const GLYPHS = {
   settings: "Settings", inbox: "Inbox", bell: "Bell BellSlash:1 BellRinging:2 BellZ:3", dm: "ChatRound", download: "Download Upload:2", eye: "Eye EyeSlash:1 EyeBold", favourite: "Star", heart: "Heart", idle: "Moon", folder: "Folder FolderPlus:2", image: "Image Gallery MediaLocked:1 MediaAlert:2 MediaSpoiler:3", refresh: "Retry TryAgain ArrowCounterClockwise:1", more: "More MoreVertical:1", done: "Checkmark Checks:1", chevron: "ChevronRight ChevronDown:1 ChevronUp:2 ChevronUpBold:2 ChevronLeft:3", close: "X", leave: "DoorExit DoorOpen SignIn:1", clock: "Clock Recent", streak: "Fire", discover: "Compass",
   menu: "Hamburger", filter: "Filter SortDesc:1", view: "Rows:1", grip: "Grip", apps: "Apps", arrow: "ArrowRight ArrowLeft:1 ArrowUp:2 ArrowDown:3", toedge: "MoveTo ArrowLineUp:1 ArrowLineDown:2", open: "Open", collapse: "Collapse CollapseAll",
   status: "Info InfoFill WarningCircle:1 CheckCircle:2 XCircle:3 PlusCircle:4", warning: "Warning WarningBold", prohibit: "Prohibit", timer: "Timer", bulb: "Lightbulb", bolt: "Bolt",
-  window: "AppWindow", file: "File", note: "Note", signature: "Signature", archive: "Archive", envelope: "Envelope", at: "At AtFill AtBold", keyboard: "Keyboard", phone: "DeviceMobile", usb: "Usb", palette: "Palette", place: "MapPoint", scissors: "Scissors", leaf: "Leaf", ball: "SoccerBall", airplane: "Airplane", rocket: "Activities ActivitiesFill", p2p: "P2p",
+  window: "AppWindow", file: "File", note: "Note", signature: "Signature", archive: "Archive", envelope: "Envelope", at: "At AtFill AtBold", keyboard: "Keyboard", phone: "DeviceMobile", usb: "Usb", palette: "Palette", place: "MapPoint", scissors: "Scissors", leaf: "Leaf", ball: "SoccerBall", airplane: "Airplane", rocket: "Activities ActivitiesFill", p2p: "P2p", cloud: "Cloud",
 };
 
 const CURVES = { o: "cubic-bezier(.3,.55,.3,1)", e: "cubic-bezier(.2,.6,.35,1)", i: "cubic-bezier(.5,0,.9,.5)", m: "cubic-bezier(.77,0,.175,1)", l: "linear", d: "cubic-bezier(.37,0,.63,1)" };

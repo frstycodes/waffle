@@ -320,6 +320,7 @@ impl Waffle {
             activity_cards: Rc::new(self.chat_cards(messages, cx)),
             me: self.me.clone(),
             uploads: self.uploads.clone(),
+            went: crate::cloud::note::notes(self.cloud(), messages),
             refusals: self.desk.refusals.clone(),
             gif_links: self.desk.favorites.gif_links.clone(),
             previews: self.file_previews.clone(),
@@ -452,6 +453,7 @@ pub(crate) struct RowContext {
     pub(crate) me: Option<User>,
     // Files going out with pending messages, by nonce, and their tile pictures.
     uploads: HashMap<String, crate::UploadJob>,
+    went: crate::cloud::note::Notes,
     gif_links: std::rc::Rc<std::collections::HashSet<String>>, // lint-allow(unbounded-growth): shared with the favorites, not grown here
     refusals: HashMap<String, crate::sending::refusals::Refusal>, // lint-allow(unbounded-growth): a snapshot cloned per frame, one entry per failed message
     previews: HashMap<std::path::PathBuf, Option<std::sync::Arc<gpui_kit::RenderImage>>>, // lint-allow(unbounded-growth): a snapshot cloned per frame, one entry per pending upload

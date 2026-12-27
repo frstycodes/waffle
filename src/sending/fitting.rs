@@ -39,8 +39,8 @@ impl Waffle {
         self.redraw_main(cx);
     }
 
-    /// Sends the waiting video `i` as it is, with Waffle P2P, instead of a compressed copy.
-    pub(crate) fn send_with_p2p(&mut self, i: usize, cx: &mut Context<Self>) {
+    /// Sends the waiting file `i` as it was added, some other way than an upload, instead of a compressed copy.
+    pub(crate) fn send_original(&mut self, i: usize, way: Fit, cx: &mut Context<Self>) {
         let Some(file) = self.pending_files.get_mut(i) else { return };
         // ponytail: a compression still running finishes in the background and is thrown away; cancel it if the
         // wasted encode shows up on battery.
@@ -48,7 +48,7 @@ impl Waffle {
             Fit::Compressed { from, .. } => from,
             _ => file.size,
         };
-        file.fit = Fit::P2p;
+        file.fit = way;
         file.name = renamed(&file.name, &file.source);
         if file.path != file.source {
             attachments::discard(&file.path);
@@ -57,7 +57,7 @@ impl Waffle {
         self.redraw_main(cx);
     }
 
-    /// Compresses the waiting video `i` to fit the upload limit, instead of sending it with Waffle P2P.
+    /// Compresses the waiting video `i` to fit the upload limit, instead of sending the original another way.
     pub(crate) fn compress_instead(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(source) = self.pending_files.get(i).map(|f| f.source.clone()) else { return };
         let limit = self.upload_limit();

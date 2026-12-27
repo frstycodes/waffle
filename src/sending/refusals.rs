@@ -1,5 +1,6 @@
 //! A send Discord refused, said in the right words: under the message that failed, or as a dialog when it's about
 //! you and not the message.
+use crate::attachments::{Fit, PendingFile};
 use std::time::Duration;
 
 use gpui_kit::Context;
@@ -13,10 +14,12 @@ use crate::{
 pub(crate) const REASONS_URL: &str = "https://support.discord.com/hc/en-us/articles/360060145013";
 
 /// What the failed message says of why, and whether Discord's page of reasons goes with it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Refusal {
     pub text: String,
     pub reasons: bool,
+    // Your own storage didn't take a file: what to do about it.
+    pub cloud: Option<crate::cloud::note::Way>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -38,8 +41,8 @@ struct Place {
 
 // Discord's words by its error code; its own text for a code it doesn't word.
 fn verdict(error: &SendError, place: &Place) -> Verdict {
-    let says = |text: &str| Verdict::Says(Refusal { text: text.to_owned(), reasons: false });
-    let undelivered = |text: &str| Verdict::Says(Refusal { text: text.to_owned(), reasons: true });
+    let says = |text: &str| Verdict::Says(Refusal { text: text.to_owned(), reasons: false, cloud: None });
+    let undelivered = |text: &str| Verdict::Says(Refusal { text: text.to_owned(), reasons: true, cloud: None });
     if let Some(text) = crate::thread_state::send_refusal(error.code, place.post) {
         return says(text);
     }
@@ -48,7 +51,7 @@ fn verdict(error: &SendError, place: &Place) -> Verdict {
         Some(200000 | 200001) => Verdict::AutoMod(error.text.clone()),
         Some(20009) if place.dm => says("Your message could not be sent. Discord detected that it may contain sensitive content, which is not allowed in this conversation."),
         Some(20009) => says("Your message could not be sent. Discord detected that it may contain sensitive content, which is not allowed in this server."),
-        Some(30053) => Verdict::Says(Refusal { text: format!("Your attachment(s) are too large. Maximum total size is {} MB.", place.limit_mb), reasons: false }),
+        Some(30053) => Verdict::Says(Refusal { text: format!("Your attachment(s) are too large. Maximum total size is {} MB.", place.limit_mb), reasons: false, cloud: None }),
         Some(40002) => says("You need to verify your email or phone before you can send messages here."),
         Some(40003) => says("You are sending too many new direct messages. Hold off for a few minutes before trying to message this person again."),
         Some(40004) => says("Sending messages to this channel has been temporarily disabled. Try again in a bit."),
@@ -76,18 +79,18 @@ impl Waffle {
                 if let Some(wait) = wait {
                     self.start_countdown(channel_id, wait, cx);
                 }
-                Refusal { text: "Slowmode is on.".into(), reasons: false }
+                Refusal { text: "Slowmode is on.".into(), reasons: false, cloud: None }
             }
             Verdict::TooFast => {
                 self.notice("WOAH THERE. WAY TOO SPICY", "You're sending messages too quickly!", "Enter the chill zone", cx);
-                Refusal { text: "You're sending messages too quickly!".into(), reasons: false }
+                Refusal { text: "You're sending messages too quickly!".into(), reasons: false, cloud: None }
             }
             Verdict::AutoMod(text) => {
                 self.notice("Message not sent", text.clone(), "Okay", cx);
                 if self.return_text(channel_id, nonce, cx) {
                     return;
                 }
-                Refusal { text, reasons: false }
+                Refusal { text, reasons: false, cloud: None }
             }
         };
         if self.return_files(channel_id, nonce, &refusal.text, cx) {
@@ -123,10 +126,12 @@ impl Waffle {
         let Some(message) = self.feeds.get(channel_id).and_then(|f| f.messages.iter().find(failed)).cloned() else { return false };
         let open = self.compose_channel().is_some_and(|c| c.id == channel_id);
         let holding = if open { !self.pending_files.is_empty() } else { self.drafts.holds_files(channel_id) };
-        if !message.stickers.is_empty() || holding {
+        // A file already in your storage keeps its link here, for Resend, rather than going up again.
+        if !message.stickers.is_empty() || holding || job.cloud.iter().any(|file| file.placed.is_some()) {
             return false;
         }
-        let files = job.files.into_iter().map(crate::attachments::PendingFile::again).collect();
+        let cloud = job.cloud.into_iter().map(|file| PendingFile { fit: Fit::Cloud, cloud: file.pick, ..PendingFile::again(file.upload) });
+        let files = job.files.into_iter().map(PendingFile::again).chain(cloud).collect();
         if !self.give_back(channel_id, &job.content, files, message.reply.as_deref().cloned(), cx) {
             return false;
         }

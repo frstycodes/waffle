@@ -86,6 +86,7 @@ mod icon;
 mod textarea;
 mod kbd;
 mod progress;
+mod share_bar;
 mod checkbox;
 mod color_picker;
 mod combobox;
@@ -177,8 +178,9 @@ pub use feedback::{media_track, meter, meter_with, ring, squiggle};
 pub use slider::{Slider, SliderVariant};
 pub use slider_range::SliderRange;
 pub use progress::{Progress};
+pub use share_bar::{Share, ShareBar};
 pub use skeleton::{Skeleton};
-pub use field::{Align, InputSize, drop_zone};
+pub use field::{Align, InputSize, drop_zone, select_led};
 use field::{check_options, code_cell, dropdown, field, field_error, field_marked, field_frame, field_hint, menu_dropdown, search_button, search_field, search_frame, select, select_options, stepper, text_area, text_field};
 pub use group::{settings_caption, settings_choice, settings_close, settings_column, settings_group, SettingsHighlight, settings_warning, settings_nav_item, settings_page, SETTINGS_NAV_WIDTH, SETTINGS_WIDTH, settings_nav_edge, settings_sidebar, settings_switch, settings_text, settings_title, settings_window};
 use group::{settings_card, settings_row};
@@ -596,47 +598,6 @@ fn callout_text(title: impl Into<SharedString>, body: impl Into<SharedString>, c
         .text_size(px(14.))
         .child(div().font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)).child(title.into()))
         .child(div().text_color(palette::text(cx)).child(body.into()))
-}
-
-// A toast: one line (and an optional detail) on the floating surface, rising in over 240ms from 8px lower
-// and 0.97. GAP: the design also un-blurs it from 4px (`filter: blur`); gpui has no element blur.
-fn toast(id: impl Into<ElementId>, glyph: Glyph, ink: Hsla, title: impl Into<SharedString>, detail: Option<SharedString>, cx: &App) -> AnyElement {
-    toast_with(id, glyph, ink, title, detail, None, cx)
-}
-
-// A toast with its one action (Undo) at the end.
-fn toast_with(id: impl Into<ElementId>, glyph: Glyph, ink: Hsla, title: impl Into<SharedString>, detail: Option<SharedString>, action: Option<AnyElement>, cx: &App) -> AnyElement {
-    let (strong, muted) = (palette::strong(cx), palette::muted(cx));
-    div()
-        .relative()
-        .w_full()
-        .max_w(px(380.))
-        .flex()
-        .items_center()
-        .gap(px(12.))
-        .py(px(10.))
-        .pr(px(10.))
-        .pl(px(14.))
-        .squircle(RADIUS_LG)
-        .bg(palette::surface(palette::Level::Overlay, cx))
-        .shadow(shadow_pop(cx))
-        .child(div().flex_none().text_color(ink).child(Icon::new(glyph).size(px(20.))))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .text_size(TEXT_SM)
-                .line_height(LINE_SM)
-                .font_weight(FontWeight::NORMAL)
-                .text_color(strong)
-                .child(title.into())
-                .when_some(detail, |d, detail| d.child(div().text_size(px(12.)).font_weight(FontWeight::NORMAL).text_color(muted).child(detail))),
-        )
-        .children(action)
-        .with_animation(id, Animation::new(Duration::from_millis(240)).with_easing(|t| motion::ease_out().sample(t)), |toast, t| toast.opacity(t).translate_y(px(8. * (1. - t))).scale(0.97 + 0.03 * t))
-        .into_any_element()
 }
 
 // The width of an empty state's picture.

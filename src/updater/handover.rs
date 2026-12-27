@@ -21,10 +21,12 @@ const POLL: Duration = Duration::from_millis(20);
 // Tokens by user id.
 pub(super) type SignIns = BTreeMap<String, String>;
 
-// The accounts this build can read without a prompt; one it can't is left for macOS to ask about.
+// The accounts, and the secrets of their cloud storage, this build can read without a prompt; one it can't is left for macOS to ask about.
 pub(super) fn sign_ins() -> SignIns {
-    let accounts = crate::settings::Prefs::load().accounts;
-    auth::without_prompts(|| accounts.into_iter().filter_map(|a| Some((a.id.clone(), auth::own_token(&a.id)?))).collect())
+    let prefs = crate::settings::Prefs::load();
+    let storages = prefs.cloud.iter().flat_map(|(account, cloud)| cloud.storages.iter().map(move |kept| crate::cloud::storage::secret_name(account, &kept.id)));
+    let ids: Vec<String> = prefs.accounts.iter().map(|a| a.id.clone()).chain(storages).collect();
+    auth::without_prompts(|| ids.into_iter().filter_map(|id| Some((id.clone(), auth::own_token(&id)?))).collect())
 }
 
 // Hands `sign_ins` to the build now at `exe`. An account it doesn't confirm is saved again by this one, in case the
