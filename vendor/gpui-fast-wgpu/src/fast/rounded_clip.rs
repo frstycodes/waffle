@@ -5,14 +5,17 @@
 //! binding keeps ordinary frames on the same pipelines without mask passes.
 
 use gpui::{AtlasTextureId, LayerFrame, Scene};
-/// Three RGBA32Float texels per padding edge: bounds, horizontal radii and
-/// vertical radii. Texture transport also works on WebGL without storage buffers.
+/// Four RGBA32Float texels per padding edge: bounds, horizontal radii,
+/// vertical radii and the corner shape. Texture transport also works on WebGL without storage buffers.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct Clip {
     bounds: [f32; 4],
     horizontal: [f32; 4],
     vertical: [f32; 4],
+    // Waffle patch: the corner's superellipse exponent in x, then how far the content fades at the top and bottom
+    // edges; four floats keep the 16-byte stride.
+    corner: [f32; 4],
 }
 
 impl Clip {
@@ -35,6 +38,7 @@ impl Clip {
                 r.bottom_left.0,
             ],
             vertical: [v.r, v.g, v.b, v.a],
+            corner: [sprite.corner_exponent, child.clip_fade()[0], child.clip_fade()[1], 0.],
         }
     }
 }
@@ -116,7 +120,7 @@ impl Bindings {
             row[1] = start;
             flags.extend(row);
         }
-        let texels = all.len() as u32 * 3;
+        let texels = all.len() as u32 * 4;
         let width = texels.min(device.limits().max_texture_dimension_2d).max(1);
         let height = texels.div_ceil(width).max(1);
         let data_texture = texture(device, wgpu::TextureFormat::Rgba32Float, width, height);
@@ -315,9 +319,11 @@ fn fast_clip_texel(index: u32) -> vec4<f32> {
     return textureLoad(fast_clip_texture, vec2<i32>(i32(index % width), i32(index / width)), 0);
 }
 fn fast_clip_shape(position: vec2<f32>, index: u32) -> f32 {
-    let bounds = fast_clip_texel(index * 3u);
-    let horizontal = fast_clip_texel(index * 3u + 1u);
-    let vertical = fast_clip_texel(index * 3u + 2u);
+    let bounds = fast_clip_texel(index * 4u);
+    let horizontal = fast_clip_texel(index * 4u + 1u);
+    let vertical = fast_clip_texel(index * 4u + 2u);
+    let corner_and_fade = fast_clip_texel(index * 4u + 3u);
+    let exponent = corner_and_fade.x;
     let extent = bounds.zw - bounds.xy;
     if (extent.x <= 0.0 || extent.y <= 0.0) { return 0.0; }
     let local = position - bounds.xy;
@@ -328,14 +334,21 @@ fn fast_clip_shape(position: vec2<f32>, index: u32) -> f32 {
         let right = corner == 1u || corner == 2u;
         let bottom = corner >= 2u;
         let inward = vec2<f32>(select(local.x, extent.x - local.x, right), select(local.y, extent.y - local.y, bottom));
-        if (inward.x < radius.x && inward.y < radius.y) {
+        // Waffle patch: a squircle (exponent other than 2) clips along the curve the quad shader paints.
+        if (inward.x < radius.x && inward.y < radius.y && exponent != 2.0) {
+            distance = max(distance, corner_superellipse_sdf(radius - inward, radius, exponent));
+        } else if (inward.x < radius.x && inward.y < radius.y) {
             let q = (inward - radius) / radius;
             let length_q = length(q);
             let gradient = length(q / radius) / max(length_q, 0.000001);
             distance = max(distance, (length_q - 1.0) / max(gradient, 0.000001));
         }
     }
-    return clamp(0.5 - distance, 0.0, 1.0);
+    // Waffle patch: the content fades out towards an edge it scrolls past (see `Style::scroll_fade`).
+    var fade = 1.0;
+    if (corner_and_fade.y > 0.0) { fade = min(fade, clamp(local.y / corner_and_fade.y, 0.0, 1.0)); }
+    if (corner_and_fade.z > 0.0) { fade = min(fade, clamp((extent.y - local.y) / corner_and_fade.z, 0.0, 1.0)); }
+    return clamp(0.5 - distance, 0.0, 1.0) * fade;
 }
 fn fast_clip_coverage(position: vec2<f32>) -> f32 {
     var coverage = 1.0;

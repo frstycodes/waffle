@@ -10,7 +10,8 @@
 use std::ops::Range;
 
 use crate::{
-    App, Bounds, Corners, Overflow, Pixels, ScaledPixels, Scene, Size, Style, Window, point, size,
+    App, Bounds, Corners, Overflow, Pixels, ScaledPixels, Scene, Size, Style, TransformationMatrix, Window,
+    point, size,
 };
 
 /// The curved padding edge, in device pixels. Adjacent borders can have
@@ -19,6 +20,11 @@ use crate::{
 pub(crate) struct Shape {
     pub(crate) bounds: Bounds<ScaledPixels>,
     pub(crate) radii: Corners<Size<ScaledPixels>>,
+    // Waffle patch: the element's corner shape, so a squircle clips its children along the curve it paints
+    // (a circular clip cut further in and left slivers of the fill in each corner). See `CornerShape::exponent`.
+    pub(crate) exponent: f32,
+    // Waffle patch: how far the content fades out at the top and bottom edges (see `Style::scroll_fade`).
+    pub(crate) fade: [ScaledPixels; 2],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -55,6 +61,9 @@ impl ClipOperation {
                     shape.radii.bottom_right.height,
                     shape.radii.bottom_left.width,
                     shape.radii.bottom_left.height,
+                    ScaledPixels(shape.exponent),
+                    shape.fade[0],
+                    shape.fade[1],
                 ] {
                     hasher.write_u32(value.0.to_bits());
                 }
@@ -100,7 +109,25 @@ impl Shape {
                 bottom_right: inner(radii.bottom_right, widths.right, widths.bottom),
                 bottom_left: inner(radii.bottom_left, widths.left, widths.bottom),
             },
+            exponent: style.corner_shape.exponent(),
+            fade: [ScaledPixels::default(); 2],
         })
+    }
+
+    // Waffle patch: the shape where the element is painted under `scale` and `translate`, corners scaled with it
+    // (it stayed at the layout bounds, so a card popping in showed its children's square corners). A turned
+    // element keeps its layout shape: the clip has no rotation.
+    fn transformed(self, matrix: &TransformationMatrix) -> Self {
+        let [[x, skew_x], [skew_y, y]] = matrix.rotation_scale;
+        if matrix.is_unit() || skew_x != 0. || skew_y != 0. || x <= 0. || y <= 0. {
+            return self;
+        }
+        Self {
+            bounds: matrix.transform_bounds(self.bounds),
+            radii: self.radii.map(|radius| size(ScaledPixels(radius.width.0 * x), ScaledPixels(radius.height.0 * y))),
+            exponent: self.exponent,
+            fade: self.fade.map(|length| ScaledPixels(length.0 * y)),
+        }
     }
 
     /// CPU reference for testing the geometric intersection independently of
@@ -126,7 +153,16 @@ impl Shape {
             }
             let x = (position.x.0 - corner.x.0) * dx;
             let y = (position.y.0 - corner.y.0) * dy;
-            x >= rx || y >= ry || ((x - rx) / rx).powi(2) + ((y - ry) / ry).powi(2) <= 1.
+            if x >= rx || y >= ry {
+                return true;
+            }
+            // Waffle patch: the corner's own curve, mirrored for a concave one.
+            let n = self.exponent;
+            if n < 0. {
+                (x / rx).powf(-n) + (y / ry).powf(-n) >= 1.
+            } else {
+                ((rx - x) / rx).powf(n) + ((ry - y) / ry).powf(n) <= 1.
+            }
         })
     }
 }
@@ -185,6 +221,50 @@ pub(crate) fn paint_children(
     let Some(shape) = Shape::for_style(style, bounds, window.rem_size(), window.scale_factor())
     else {
         return paint(window, cx);
+    };
+    let shape = shape.transformed(&window.element_transformation());
+    record(&mut window.next_frame.scene, ClipOperation::Begin(shape));
+    paint(window, cx);
+    record(&mut window.next_frame.scene, ClipOperation::End);
+}
+
+/// Waffle patch: how far each edge of a scrolling viewport fades, given the content past the top and the bottom one.
+pub(crate) fn scroll_fades(length: Pixels, above: Pixels, below: Pixels) -> [Pixels; 2] {
+    [above, below].map(|past| past.min(length).max(Pixels::ZERO))
+}
+
+/// Waffle patch: paints a scrolling viewport's content fading out over `fade` at its top and bottom edges. Only the
+/// height is the element's: sideways it keeps the clip it already has, so a row may still reach past its list.
+pub(crate) fn paint_faded(
+    bounds: Bounds<Pixels>,
+    fade: [Pixels; 2],
+    window: &mut Window,
+    cx: &mut App,
+    paint: impl FnOnce(&mut Window, &mut App),
+) {
+    if fade == [Pixels::ZERO; 2] {
+        return paint(window, cx);
+    }
+    let scale = window.scale_factor();
+    let across = window.content_mask().bounds;
+    let shape = Shape {
+        bounds: Bounds {
+            origin: point(across.origin.x, bounds.origin.y),
+            size: size(across.size.width, bounds.size.height),
+        }
+        .scale(scale),
+        radii: Corners::default(),
+        exponent: crate::CornerShape::Round.exponent(),
+        fade: fade.map(|length| length.scale(scale)),
+    };
+    // The content mask is already where the window shows it; only the height moves with the element.
+    let painted = shape.transformed(&window.element_transformation());
+    let shape = Shape {
+        bounds: Bounds {
+            origin: point(shape.bounds.origin.x, painted.bounds.origin.y),
+            size: size(shape.bounds.size.width, painted.bounds.size.height),
+        },
+        ..painted
     };
     record(&mut window.next_frame.scene, ClipOperation::Begin(shape));
     paint(window, cx);
@@ -326,6 +406,35 @@ mod tests {
         );
         assert!(!shape.contains(at(17., 9.)));
         assert!(shape.contains(at(48., 9.)));
+    }
+
+    // Waffle patch: a squircle keeps what a circle of the same radius would cut.
+    #[test]
+    fn a_squircle_clips_along_its_own_corner() {
+        let bounds = Bounds::new(point(px(0.), px(0.)), size(px(64.), px(64.)));
+        let mut style = style(24.);
+        style.corner_shape = crate::CornerShape::Superellipse(1.4);
+        let squircle = Shape::for_style(&style, bounds, px(16.), 1.).unwrap();
+        for corner in [at(6., 6.), at(58., 6.), at(58., 58.), at(6., 58.)] {
+            assert!(squircle.contains(corner) && !shape().contains(corner));
+        }
+        assert!(!squircle.contains(at(1., 1.)));
+    }
+
+    // Waffle patch: a scaled element clips where it's drawn, not where it was laid out.
+    #[test]
+    fn a_scaled_element_clips_where_it_is_painted() {
+        let middle = at(32., 32.);
+        let half = TransformationMatrix::unit()
+            .translate(middle)
+            .scale(size(0.5, 0.5))
+            .translate(at(-32., -32.));
+        let scaled = shape().transformed(&half);
+        assert_eq!(scaled.bounds.origin, at(16., 16.));
+        assert_eq!(scaled.radii.top_left.width.0, shape().radii.top_left.width.0 / 2.);
+        assert!(scaled.contains(middle) && !scaled.contains(at(17., 17.)) && !scaled.contains(at(8., 32.)));
+        let turned = TransformationMatrix::unit().rotate(crate::radians(0.5));
+        assert_eq!(shape().transformed(&turned), shape());
     }
 
     #[test]

@@ -1911,17 +1911,35 @@ impl Element for List {
             }
         });
 
+        // Waffle patch: see `Style::scroll_fade`. A row not measured yet has no height to count, and means there is more
+        // past its edge.
+        let fade = self.style.scroll_fade.filter(|length| *length > px(0.)).map_or([px(0.); 2], |length| {
+            let length = length.min(bounds.size.height / 2.);
+            let state = self.state.0.borrow();
+            let padding = state.last_padding.unwrap_or_default();
+            let mut cursor = state.items.cursor::<ListItemSummary>(());
+            let before: ListItemSummary = cursor.summary(&Count(scroll_top.item_ix), Bias::Right);
+            let rest: ListItemSummary = cursor.summary(&Count(state.items.summary().count), Bias::Right);
+            let above = if before.has_unknown_height { length } else { scroll_top_px };
+            let below = match rest.has_unknown_height {
+                true => length,
+                false => rest.height - scroll_top.offset_in_item + padding.top + padding.bottom - bounds.size.height,
+            };
+            crate::fast::rounded_clip::scroll_fades(length, above, below)
+        });
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            crate::fast::layers::lists::begin_paint_list(window, cx, &self.state);
-            for item in &mut prepaint.layout.item_layouts {
-                crate::fast::layers::lists::paint_row(
-                    window,
-                    cx,
-                    Some(item.index),
-                    |window, cx| item.element.paint(window, cx),
-                );
-            }
-            crate::fast::layers::lists::end_paint_list(window, cx, &self.state);
+            crate::fast::rounded_clip::paint_faded(bounds, fade, window, cx, |window, cx| {
+                crate::fast::layers::lists::begin_paint_list(window, cx, &self.state);
+                for item in &mut prepaint.layout.item_layouts {
+                    crate::fast::layers::lists::paint_row(
+                        window,
+                        cx,
+                        Some(item.index),
+                        |window, cx| item.element.paint(window, cx),
+                    );
+                }
+                crate::fast::layers::lists::end_paint_list(window, cx, &self.state);
+            });
         });
     }
 }

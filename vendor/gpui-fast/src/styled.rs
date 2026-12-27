@@ -959,6 +959,13 @@ pub trait Styled: Sized {
         self
     }
 
+    /// Waffle patch: fades what this element scrolls over `length` at its top and bottom edges, each only as far as
+    /// there is more to scroll to. For anything that scrolls vertically: a div, `list` or `uniform_list`.
+    fn scroll_fade(mut self, length: impl Into<Pixels>) -> Self {
+        self.style().scroll_fade = Some(length.into());
+        self
+    }
+
     /// Draws a debug border around this element.
     #[cfg(debug_assertions)]
     fn debug(mut self) -> Self {

@@ -31,6 +31,9 @@ struct Clip {
     bounds: [f32; 4],
     horizontal: [f32; 4],
     vertical: [f32; 4],
+    // Waffle patch: the corner's superellipse exponent in x, then how far the content fades at the top and bottom
+    // edges; four floats keep the 16-byte stride.
+    corner: [f32; 4],
 }
 
 fn group(scene: &Scene, texture: AtlasTextureId) -> Option<&LayerFrame> {
@@ -54,12 +57,12 @@ pub(crate) fn has_groups(scene: &Scene) -> bool {
 
 pub(crate) fn default_mask(encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>) {
     let count = 0u32;
-    let empty = [0f32; 12];
+    let empty = [0f32; 16];
     // SAFETY: Both values are live for the call, which copies their bytes into
     // the fragment slots the injected clip parameters read.
     unsafe {
         encoder.setFragmentBytes_length_atIndex(NonNull::from(&count).cast(), 4, 29);
-        encoder.setFragmentBytes_length_atIndex(NonNull::from(&empty).cast(), 48, 28);
+        encoder.setFragmentBytes_length_atIndex(NonNull::from(&empty).cast(), 64, 28);
     }
 }
 
@@ -242,6 +245,7 @@ fn encode(
                                 r.bottom_left.0,
                             ],
                             vertical: [radii.r, radii.g, radii.b, radii.a],
+                            corner: [sprite.corner_exponent, child.clip_fade()[0], child.clip_fade()[1], 0.],
                         });
                         let child_bindings = write_instances(child, writer)?;
                         encoder = encode(
