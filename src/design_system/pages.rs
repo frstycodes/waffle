@@ -32,7 +32,7 @@ macro_rules! pages {
 }
 
 pages! {
-    Colour, Foundations, "Color", "Roles as surface and foreground pairs with measured contrast, then the palette. Eight coats, each with its own surfaces and one accent, light and dark.", [("Surface", "Rail · Sidebar · Page · Raised · Overlay"), ("Ink", "Strong · Default · Muted · Faint · Accent · Danger"), ("Status", "Online · Idle · Dnd · Offline")];
+    Colour, Foundations, "Color", "Roles as surface and foreground pairs with measured contrast, then the palette. One set of greys, light and dark, under eight primary colours.", [("Surface", "Rail · Sidebar · Page · Raised · Overlay"), ("Ink", "Strong · Default · Muted · Faint · Accent · Danger"), ("Status", "Online · Idle · Dnd · Offline")];
     Type, Foundations, "Typography", "One interface family and a mono for code, on a fixed scale.", [("Size", "XXS · XS · SM · MD · LG · XL"), ("Weight", "Normal · Medium · Semibold")];
     Space, Foundations, "Spacing, radius and elevation", "The spacing scale, the radius ladder and the elevation tiers, each naming what uses it.", [("Radius", "XS · SM · MD · LG · XL"), ("Icon", "XS · SM · MD · LG · XL"), ("Avatar", "XS · SM · MD · LG · XL")];
     Motion, Foundations, "Motion", "Six timings: press, hover, pop, spring, panel, move.", [("Timing", "Press · Hover · Pop · Spring · Panel · Move")];

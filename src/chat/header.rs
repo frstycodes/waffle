@@ -171,7 +171,7 @@ impl Waffle {
             .squircle(RADIUS_MD)
             .child(
                 ui::InputGroup::search_around("channel-search", Input::new(&self.search_input).text_size(ui::TEXT_SM).token(move |token, _, cx| crate::search_menu::render_token(token, &avatars, cx)), &handle)
-                    .size(ui::InputSize::Sm).on_sidebar()
+                    .size(ui::InputSize::Sm)
                     .quiet(!open),
             )
             .capture_key_down(cx.listener(Self::on_search_key))

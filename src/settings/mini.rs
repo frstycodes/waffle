@@ -1,11 +1,8 @@
-// The theme and colour pickers' previews: a tiny Waffle window in a coat's own shades, as wide as the real one is to
+// The theme picker's previews: a tiny Waffle window in a mode's own colours, as wide as the real one is to
 // its height, and Sync with OS's, cut in two.
 use gpui_kit::{AnyElement, Bounds, Hsla, IntoElement, PathBuilder, Pixels, Point, Styled, Window, canvas, point, px};
 
-use crate::{
-    coat::{Dyed, Shades},
-    palette, ui,
-};
+use crate::{palette, ui};
 
 // The window in its own units, so it draws the same at any width.
 const WIDE: f32 = 160.;
@@ -21,28 +18,28 @@ type Spot = (f32, f32);
 // Left, top, width, height, corner, colour.
 type Block = ([f32; 4], f32, Hsla);
 
-fn blocks(m: &Shades) -> Vec<Block> {
-    let color = palette::data_color;
-    let (side, ink) = (color(m.side), color(m.ink));
-    let (faint, quiet) = (ui::mix(color(m.page), ink, 0.24), ui::mix(side, ink, 0.18));
+fn blocks(dark: bool) -> Vec<Block> {
+    let m = palette::preview(dark);
+    let (side, ink) = (m.side, m.ink);
+    let (faint, quiet) = (ui::mix(m.page, ink, 0.24), ui::mix(side, ink, 0.18));
     vec![
         ([0., 0., WIDE, TALL], CORNER, side),
-        ([8., 12., 15., 15.], 5., color(m.fill)),
+        ([8., 12., 15., 15.], 5., m.fill),
         ([8., 32., 15., 15.], 5., quiet),
         ([8., 52., 15., 15.], 5., quiet),
         ([31., 14., 17., 4.], 2., quiet),
-        ([28., 25., 28., 11.], 4., color(m.tint)),
-        ([32., 28.5, 15., 4.], 2., color(m.accent_ink)),
+        ([28., 25., 28., 11.], 4., ui::mix(side, ink, 0.1)),
+        ([32., 28.5, 15., 4.], 2., ink),
         ([32., 43., 19., 4.], 2., quiet),
         ([32., 55., 12., 4.], 2., quiet),
-        ([62., 6., WIDE - 68., TALL - 12.], 9., color(m.page)),
-        ([71., 24., 11., 11.], 5.5, color(m.accent_ink)),
+        ([62., 6., WIDE - 68., TALL - 12.], 9., m.page),
+        ([71., 24., 11., 11.], 5.5, m.accent_ink),
         ([87., 24.5, 20., 4.], 2., ink),
         ([87., 31.5, 46., 4.], 2., faint),
         ([71., 48., 11., 11.], 5.5, faint),
         ([87., 48.5, 15., 4.], 2., ink),
         ([87., 55.5, 34., 4.], 2., faint),
-        ([71., 73., WIDE - 86., 12.], 5., color(m.raise)),
+        ([71., 73., WIDE - 86., 12.], 5., m.raise),
     ]
 }
 
@@ -98,13 +95,13 @@ fn paint(blocks: Vec<Block>, frame: Option<&[Spot]>, bounds: Bounds<Pixels>, win
     }
 }
 
-pub(super) fn mini_window(m: &Shades) -> AnyElement {
-    let drawn = blocks(m);
+pub(super) fn mini_window(dark: bool) -> AnyElement {
+    let drawn = blocks(dark);
     canvas(|_, _, _| {}, move |bounds, _, window, _| paint(drawn, None, bounds, window)).w_full().aspect_ratio(WIDE / TALL).into_any_element()
 }
 
-pub(super) fn mini_sync(coat: &Dyed) -> AnyElement {
-    let (day, night) = (blocks(&coat.light), blocks(&coat.dark));
+pub(super) fn mini_sync() -> AnyElement {
+    let (day, night) = (blocks(false), blocks(true));
     canvas(|_, _, _| {}, move |bounds, _, window, _| {
         paint(day, None, bounds, window);
         paint(night, Some(&[(CUT.0, 0.), (WIDE, 0.), (WIDE, TALL), (CUT.1, TALL)]), bounds, window);

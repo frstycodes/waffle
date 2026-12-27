@@ -53,13 +53,12 @@ pub(crate) struct RowState {
     pub strong: bool,
 }
 
-// A sidebar row (.ch): muted ink at rest; selected takes the coat's tint, unread is bold with the pill on the
+// A sidebar row (.ch): muted ink at rest; selected is a fill, unread is bold with the pill on the
 // list's edge, muted is faint. `group` names the row for its hover-revealed actions.
 pub(crate) fn channel_row(id: SharedString, group: SharedString, state: RowState, cx: &App) -> Stateful<Div> {
     let RowState { selected, unread, muted, strong } = state;
     let (hover, text) = (palette::hover(cx), palette::text(cx));
-    let ink = match (unread || strong, muted) {
-        _ if selected => palette::accent_ink(cx),
+    let ink = match (selected || unread || strong, muted) {
         (true, _) => palette::strong(cx),
         (false, true) => palette::faint(cx),
         (false, false) => palette::muted(cx),
@@ -76,13 +75,9 @@ pub(crate) fn channel_row(id: SharedString, group: SharedString, state: RowState
         .gap_2()
         .squircle(ui::RADIUS_SM)
         .cursor_pointer()
-        .font_weight(match (selected, unread) {
-            (true, _) => FontWeight::SEMIBOLD,
-            (false, true) => FontWeight::MEDIUM,
-            (false, false) => FontWeight::NORMAL,
-        })
+        .font_weight(if unread { FontWeight::MEDIUM } else { FontWeight::NORMAL })
         .text_color(ink)
-        .when(selected, |r| r.bg(palette::accent_soft(cx)))
+        .when(selected, |r| r.bg(palette::selected(cx)))
         .when(!selected, |r| r.hover(move |s| s.bg(hover).text_color(text)))
         // Pinned to the name line's centre: a two-line row (a voice status under the name) would drop it to the top.
         .when(unread && !selected, |r| r.child(div().absolute().left_neg_2().top(px((row_height() - 8.) / 2.)).w_1().h_2().rounded_r_sm().bg(palette::strong(cx))))

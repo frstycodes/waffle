@@ -38,7 +38,6 @@ mod control;
 // Unused until the call sites migrate to the shadcn names (stage c of the shadcn rewrite).
 #[allow(dead_code)]
 pub mod theme;
-mod dark_scope;
 mod date;
 mod dialog;
 mod feedback;
@@ -121,7 +120,6 @@ pub use card::{Card};
 pub use bar_card::{CARD_BAR, bar_card};
 pub use sheet::{Sheet};
 pub use sidebar_inset::{SidebarInset};
-pub use dark_scope::{DarkScope, inside_dark};
 pub use date_picker::{DatePicker};
 pub use dialog::{Dialog, DialogContent, DialogFooter};
 pub use dropdown_menu::{DropdownMenu, DropdownMenuItem};

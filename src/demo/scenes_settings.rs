@@ -59,10 +59,6 @@ pub(super) fn settings_scenes(waffle: &mut Waffle, scene: &str, window: &mut Win
             waffle.demo_dm_safety(if scene == "dm-safety" { 3 } else { 4 });
         }
         "settings-diagnostics" => waffle.demo_setting("debug-logging", window, cx),
-        "sidebar-dark" => {
-            waffle.account_settings.picks.insert(crate::settings::proto::picks::Pick::DarkSidebar, 1);
-            waffle.update_prefs(cx, |p| p.theme = crate::settings::ThemePref::Light);
-        }
         "settings-chat-bar" => waffle.demo_setting("picker-format", window, cx),
         "settings-activity" => waffle.open_settings(Page::ActivityPrivacy, window, cx),
         _ => {}

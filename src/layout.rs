@@ -61,10 +61,10 @@ impl Waffle {
         // A message select whose menu closed sends its picks (Discord's send on close).
         self.settle_select(cx);
         // First, so every fill below knows whether it sits on the window's backdrop this frame.
-        crate::material::sync_backdrop(window, cx.theme().is_dark(), self.prefs.backdrop);
+        let sidebar_width = if self.settings_open() { self.settings_width } else { RAIL_WIDTH + self.channels_width };
+        crate::material::sync_backdrop(window, sidebar_width, cx.theme().is_dark(), &self.prefs);
         crate::material::sync_appearance(window, cx.theme().is_dark(), self.prefs.theme);
         crate::window_controls::hold(window, self.intro_playing());
-        let sidebar_width = if self.settings_open() { self.settings_width } else { RAIL_WIDTH + self.channels_width };
         let theme = cx.theme().clone();
         let root = ui::col()
             .id("waffle")
@@ -137,7 +137,6 @@ impl Waffle {
             body
         } else {
             let nav = self.part(Column::Nav, StyleRefinement::default().w(px(sidebar_width)).h_full().flex_none(), cx);
-            let nav = ui::DarkScope::new(self.account_settings.pick(crate::settings::proto::picks::Pick::DarkSidebar) != 0, nav);
             let main = self.part(Column::Main, StyleRefinement::default().flex_1().min_w_0().h_full(), cx);
             body.child(self.above_game(nav)).child(main)
         };

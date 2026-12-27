@@ -531,7 +531,7 @@ impl Waffle {
                 .on_click(cx.listener(|this, _, _, cx| this.ask_delete_channel(cx)))
         });
         let rule = div().flex_none().px_2p5().py_2().child(ui::Separator::new().w_full());
-        let search = div().flex_none().pb_3().child(ui::InputGroup::search("channel-settings-search", &view.search, cx).on_sidebar());
+        let search = div().flex_none().pb_3().child(ui::InputGroup::search("channel-settings-search", &view.search, cx));
         let query = view.search.read(cx).value().to_string();
         let items = if query.trim().is_empty() { items } else { self.channel_setting_results(channel, guild_id, &query, cx) };
         ui::settings_sidebar("channel-settings-nav", &self.settings_nav_scroll, cx)

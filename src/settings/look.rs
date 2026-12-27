@@ -1,20 +1,16 @@
-// Appearance's two looks: light, dark or the system's, and the coat, each option a tiny Waffle in its own colours.
-use gpui_kit::{AnyElement, Context, FontWeight, SharedString, Window, component::ActiveTheme, div, prelude::*};
+// Appearance's two looks: light, dark or the system's, each option a tiny Waffle, and the primary colour's swatches.
+use gpui_kit::{AnyElement, Context, FontWeight, Hsla, SharedString, Window, div, prelude::*};
 
 use super::{ThemePref, meter::inset_ring, mini::{mini_sync, mini_window}};
 use crate::{Waffle, app_icon::AppIcon, coat::Coat, palette, ui::{self, Squircle}};
 
-// Coats across before the row wraps.
-const COATS_ACROSS: usize = 4;
-
 impl Waffle {
     pub(super) fn theme_picks(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let os_dark = matches!(window.appearance(), gpui_kit::WindowAppearance::Dark | gpui_kit::WindowAppearance::VibrantDark);
-        let coat = palette::coat().dyed();
         let looks = [
-            (ThemePref::Light, "Light", None, mini_window(&coat.light)),
-            (ThemePref::Dark, "Dark", None, mini_window(&coat.dark)),
-            (ThemePref::System, "Sync with OS", Some(if os_dark { "Dark now" } else { "Light now" }), mini_sync(coat)),
+            (ThemePref::Light, "Light", None, mini_window(false)),
+            (ThemePref::Dark, "Dark", None, mini_window(true)),
+            (ThemePref::System, "Sync with OS", Some(if os_dark { "Dark now" } else { "Light now" }), mini_sync()),
         ];
         ui::row()
             .items_stretch()
@@ -28,19 +24,17 @@ impl Waffle {
             .into_any_element()
     }
 
-    // The app icon goes with the coat until another is picked.
-    pub(super) fn coat_picks(&self, cx: &mut Context<Self>) -> AnyElement {
-        let dark = cx.theme().is_dark();
-        let rows = Coat::ALL.chunks(COATS_ACROSS).map(|row| {
-            ui::row().items_stretch().gap_2().children(row.iter().map(|&coat| {
-                let dyed = coat.dyed();
-                let preview = mini_window(if dark { &dyed.dark } else { &dyed.light });
-                self.look_tile(coat.label(), None, palette::coat() == coat, preview, cx).on_click(cx.listener(move |this, _, _, cx| this.wear(coat, cx)))
-            }))
-        });
-        ui::col().gap_2().children(rows).into_any_element()
+    // The primary colours as dots, each named on hover; `ring` is the surface under them.
+    pub(super) fn coat_picks(&self, ring: Hsla, cx: &mut Context<Self>) -> gpui_kit::Div {
+        ui::row().flex_none().gap_2().children(Coat::ALL.map(|coat| {
+            ui::swatch(SharedString::from(format!("coat-{}", coat.key())), palette::data_color(coat.dyed().tile), palette::coat() == coat, ring)
+                .rounded_full()
+                .tooltip(ui::Tooltip::text(coat.label()))
+                .on_click(cx.listener(move |this, _, _, cx| this.wear(coat, cx)))
+        }))
     }
 
+    // The app icon goes with the coat until another is picked.
     pub(crate) fn wear(&mut self, coat: Coat, cx: &mut Context<Self>) {
         let matching = self.prefs.app_icon == AppIcon::of(self.prefs.coat);
         self.update_prefs(cx, |prefs| {

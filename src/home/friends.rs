@@ -362,7 +362,7 @@ impl Waffle {
             Relation::Friend => presence.custom.clone().or_else(|| presence.custom_emoji.as_ref().map(|_| String::new())).or_else(|| presence.activity.as_ref().map(|a| a.text.clone())).unwrap_or_else(|| if presence.status == Status::Offline { "Offline".into() } else { presence.status.label().into() }),
         };
         let status_emoji = presence.custom_emoji.as_ref().filter(|_| relation.kind == Relation::Friend);
-        let page = palette::surface(palette::Level::Page, cx);
+        let page = crate::material::behind_frame(cx);
         let status = (relation.kind == Relation::Friend).then_some(presence.mark());
         let read_note = (relation.kind == Relation::Incoming && note.is_some() && !note_shown).then(|| {
             let id = user.id.clone();

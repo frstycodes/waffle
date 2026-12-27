@@ -10,7 +10,6 @@ use crate::{
     Waffle,
     discord::{Method, Relation, User, parse_user},
     layout::avatar_with_status,
-    palette,
     part::Column,
     ui::{self},
 };
@@ -130,7 +129,7 @@ impl Waffle {
 
     fn suggestion_row(&self, s: &Suggestion, cx: &mut Context<Self>) -> AnyElement {
         let id = s.user.id.clone();
-        let page = palette::surface(palette::Level::Page, cx);
+        let page = crate::material::behind_frame(cx);
         let (accept, open) = (s.user.clone(), s.user.clone());
         let ignore = id.clone();
         let actions = ui::row()

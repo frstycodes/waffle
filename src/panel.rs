@@ -722,7 +722,7 @@ pub(crate) fn row_nameplate(plate: &crate::discord::Nameplate, names: Div, row: 
     // The mask ends where the names do: an invisible copy of them, laid out as the row lays out the real
     // ones (and stopping as short of the end), sizes the held part, which shows the row's own fill and
     // tint at the row's width, clipped to that part.
-    let backdrop = ui::edge(tint_layer().w(px(row_width)).bg(rest), left).when_some(hovered, |d, h| d.group_hover(group, move |s| s.bg(h)));
+    let backdrop = tint_layer().w(px(row_width)).bg(rest).when_some(hovered, |d, h| d.group_hover(group, move |s| s.bg(h)));
     let held = ui::row()
         .relative()
         .overflow_hidden()

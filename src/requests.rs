@@ -157,7 +157,7 @@ impl Waffle {
     }
 
     fn message_request_row(&self, dm: &Channel, tab: RequestsTab, cx: &mut Context<Self>) -> AnyElement {
-        let page = palette::surface(palette::Level::Page, cx);
+        let page = crate::material::behind_frame(cx);
         let name = dm.recipient.as_ref().map_or(dm.name.clone(), |u| u.name.clone());
         let group = SharedString::from(format!("request-row-{}", dm.id));
         let last = self.last_message_of(dm);

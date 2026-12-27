@@ -123,7 +123,7 @@ const FORWARD_WIDTH: f32 = 520.;
 impl Waffle {
     pub fn render_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The header and side panel sit on the chrome (the sidebar's fill, or the window's backdrop); the feed is a frame on it.
-        let (main, page) = (ui::col().min_h_0().relative().flex_1().h_full().bg(crate::material::sidebar_fill(cx)), palette::surface(Level::Page, cx));
+        let (main, page) = (ui::col().min_h_0().relative().flex_1().h_full().bg(crate::material::sidebar_fill(cx)), crate::material::frame(cx));
         let Some(channel) = self.channel.clone() else {
             if let Some(unreachable) = self.outage_page(cx) {
                 return main.bg(page).child(unreachable).child(crate::layout::title_drag_band());

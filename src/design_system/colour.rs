@@ -55,7 +55,7 @@ pub(super) fn colour(cx: &App) -> impl IntoElement {
         .child(role("Accent wash (shadcn accent)", ui::theme::accent_wash(cx).blend(ui::theme::background(cx)), ui::theme::accent_wash_foreground(cx), "accent-wash", "accent-wash-foreground"))
         .child(role("Destructive", ui::theme::destructive(), ui::theme::destructive_foreground(), "destructive", "destructive-foreground"))
         .child(role("Sidebar", ui::theme::sidebar::background(cx), ui::theme::sidebar::foreground(cx), "sidebar", "sidebar-foreground"));
-    section("Colour", "Restrained: each coat's own surfaces plus one accent. Depth in the dark theme comes from lighter surfaces, never shadows. Contrast figures are measured live against the page.", cx)
+    section("Colour", "Restrained: one set of greys under every primary colour, plus that one accent. Depth in the dark theme comes from lighter surfaces, never shadows. Contrast figures are measured live against the page.", cx)
         .child(h3("Roles: a surface and the ink that sits on it", cx))
         .child(roles)
         .child(h3("Surfaces, deepest to highest", cx))
@@ -97,19 +97,6 @@ pub(super) fn colour(cx: &App) -> impl IntoElement {
                 .child(swatch("--dnd", "Do not disturb · Bar", palette::status_in(Status::Dnd, cx), false))
                 .child(swatch("--offline", "Offline · Ring", palette::status_in(Status::Offline, cx), false)),
         )
-        .child(h3("Dark scope: one part drawn dark whatever the theme", cx))
-        .child(ui::row().gap_4().items_stretch().child(ui::DarkScope::new(false, ScopeSample)).child(ui::DarkScope::new(true, ScopeSample)))
-}
-
-// Built inside the scope, so its colours are the scope's.
-#[derive(IntoElement)]
-struct ScopeSample;
-
-impl RenderOnce for ScopeSample {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let words = ui::col().child(div().text_color(palette::strong(cx)).child("Lounge")).child(div().text_color(palette::muted(cx)).child("3 people"));
-        ui::row().gap_3().p_3().squircle(ui::RADIUS_MD).bg(palette::surface(Level::Sidebar, cx)).child(words).child(ui::Button::new("ds-scope-join").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child("Join"))
-    }
 }
 
 pub(super) fn edge_top(el: gpui_kit::Div) -> gpui_kit::Div {

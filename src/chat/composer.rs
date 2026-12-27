@@ -539,7 +539,7 @@ pub(crate) fn composer_card(cx: &App) -> Div {
         .min_h(px(crate::layout::PANEL_HEIGHT))
         .justify_center()
         .squircle(RADIUS_LG)
-        .bg(palette::surface(Level::Group, cx))
+        .bg(crate::material::on_frame(palette::surface(Level::Group, cx), cx))
 }
 
 // The composer's input row: its height and padding around whatever it holds.
