@@ -276,14 +276,15 @@ fn next_todo<'a>(todos: &[&'a MemberAction], done: &HashSet<String>) -> Option<&
 // The guild's splash under a scrim, else a gradient from its name's hue (white reads on both ends).
 fn banner(guild: &Guild) -> impl IntoElement + use<> {
     let hue = ui::name_hue(&guild.name);
-    let cover = guild.splash.clone().map(|url| ui::media(url, ui::all(RADIUS_LG)).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Cover));
+    let cover = guild.splash.clone().map(|url| gpui_kit::img(url).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Cover));
     // gpui has no text shadow: the scrim alone keeps the title legible over a bright splash.
-    let scrim = ui::edge(div().absolute().inset_0(), ui::all(RADIUS_LG)).bg(linear_gradient(180., linear_color_stop(gpui_kit::transparent_black(), 0.3), linear_color_stop(gpui_kit::black().opacity(0.55), 1.)));
+    let scrim = div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(gpui_kit::transparent_black(), 0.3), linear_color_stop(gpui_kit::black().opacity(0.55), 1.)));
     div()
         .relative()
         .h(px(BANNER_HEIGHT))
         .flex_none()
         .squircle(RADIUS_LG)
+        .overflow_hidden()
         .bg(linear_gradient(135., linear_color_stop(palette::oklch(0.53, 0.12, hue), 0.), linear_color_stop(palette::oklch(0.41, 0.13, hue + 35.), 1.)))
         .children(cover)
         .child(scrim)

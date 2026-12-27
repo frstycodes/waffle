@@ -31,8 +31,7 @@ pub fn pip_shade(angle: f32) -> gpui_kit::Background {
     gpui_kit::linear_gradient(angle, gpui_kit::linear_color_stop(gpui_kit::black().opacity(0.7), 0.), gpui_kit::linear_color_stop(gpui_kit::transparent_black(), 0.4))
 }
 
-// The player with every layer cut to the squircle itself and nothing clipped, so no fill shows at the
-// corners; the picture must carry the same `radius`.
+// The player: its picture and the shades under its controls, clipped to one squircle.
 // Keywords: pip shaped, picture in picture radius, squircle player
 pub fn pip_shaped(id: impl Into<ElementId>, picture: AnyElement, chrome: PipChrome, shown: f32, radius: f32, cx: &App) -> Stateful<Div> {
     let drift = CHROME_DRIFT * (1. - shown);
@@ -43,12 +42,11 @@ pub fn pip_shaped(id: impl Into<ElementId>, picture: AnyElement, chrome: PipChro
         .inset_0()
         .p_2()
         .justify_between()
-        .squircle(radius)
         .bg(pip_shade(180.))
         .opacity(shown)
         .child(edge(top_left, top_right, -drift))
         .child(edge(bottom_left, bottom_right, drift));
-    let foot = div().absolute().left_0().right_0().bottom_0().h_1_2().squircle(radius).bg(pip_shade(0.)).opacity(shown);
+    let foot = div().absolute().left_0().right_0().bottom_0().h_1_2().bg(pip_shade(0.)).opacity(shown);
     div()
         .id(id)
         // Floats over the app: what's under it must not take the hover or the click.
@@ -58,6 +56,7 @@ pub fn pip_shaped(id: impl Into<ElementId>, picture: AnyElement, chrome: PipChro
         .h(px(PIP_SIZE.1))
         .flex_none()
         .squircle(radius)
+        .overflow_hidden()
         .shadow(shadow_pop(cx))
         .cursor_pointer()
         .child(picture)

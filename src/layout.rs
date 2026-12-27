@@ -288,37 +288,35 @@ impl Waffle {
 /// left-to-right tint (10% → 40%) on `surface` laid solid, as Discord's sits on the panel's own base (over
 /// a clear one it reads washed out), and the art at 40%, `height: 100%; width: auto` pinned to the right edge,
 /// so the art's own transparent edge is the fade. `corners` are the radii of the shape it fills (top-left,
-/// top-right, bottom-right, bottom-left); every layer rounds itself, since over a clear base nothing behind
-/// can paint the corners off.
+/// top-right, bottom-right, bottom-left).
 pub fn nameplate(plate: &discord::Nameplate, surface: Hsla, corners: [f32; 4], dark: bool, animate: bool) -> AnyElement {
     let tint = nameplate_tint(plate, dark);
     let [tl, tr, br, bl] = corners.map(px);
     let shape = gpui_kit::Corners { top_left: tl, top_right: tr, bottom_right: br, bottom_left: bl };
-    let wash = ui::edge(div().absolute().inset_0(), shape).bg(linear_gradient(90., linear_color_stop(tint.opacity(0.1), 0.), linear_color_stop(tint.opacity(0.4), 1.)));
-    ui::edge(div(), shape).absolute().inset_0().overflow_hidden().bg(surface).child(wash).child(nameplate_art(plate, PANEL_HEIGHT, tr, br, animate).opacity(0.4)).into_any_element()
+    let wash = div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(tint.opacity(0.1), 0.), linear_color_stop(tint.opacity(0.4), 1.)));
+    ui::edge(div(), shape).absolute().inset_0().overflow_hidden().bg(surface).child(wash).child(nameplate_art(plate, PANEL_HEIGHT, animate).opacity(0.4)).into_any_element()
 }
 
 pub fn nameplate_tint(plate: &discord::Nameplate, dark: bool) -> Hsla {
     palette::data_color(if dark { plate.tint.0 } else { plate.tint.1 })
 }
 
-/// Discord's `height: 100%; width: auto` art, pinned to the right edge and rounding its own right corners.
+/// Discord's `height: 100%; width: auto` art, pinned to the right edge of a parent that clips it.
 /// gpui sizes an image's width from its aspect only when the height is absolute, so the row's height
 /// stands in for 100%.
 // `animate` swaps in the moving art while it loads and plays, the still standing in until then.
 // It carries an id either way, since gpui animates only an image with one; the still has one frame.
-pub fn nameplate_art(plate: &discord::Nameplate, height: f32, top_right: gpui_kit::Pixels, bottom_right: gpui_kit::Pixels, animate: bool) -> Stateful<gpui_kit::Img> {
-    let corners = gpui_kit::Corners { top_left: gpui_kit::Pixels::ZERO, top_right, bottom_right, bottom_left: gpui_kit::Pixels::ZERO };
+pub fn nameplate_art(plate: &discord::Nameplate, height: f32, animate: bool) -> Stateful<gpui_kit::Img> {
     let still = plate.art.clone();
     let Some(animated) = plate.animated.clone().filter(|_| animate) else {
-        return ui::edge(img(still).absolute().top_0().right_0().h(px(height)), corners).id("nameplate-art");
+        return img(still).absolute().top_0().right_0().h(px(height)).id("nameplate-art");
     };
     let fallback = still.clone();
     let moving = img(animated)
         .loading_at_once()
         .with_loading(move || img(still.clone()).h(px(height)).into_any_element())
         .with_fallback(move || img(fallback.clone()).h(px(height)).into_any_element());
-    ui::edge(moving.absolute().top_0().right_0().h(px(height)), corners).id("nameplate-art")
+    moving.absolute().top_0().right_0().h(px(height)).id("nameplate-art")
 }
 
 /// An avatar with Discord's status shape cut into its bottom-right corner: a dot for online, a moon for

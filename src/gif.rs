@@ -19,7 +19,7 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Corners, Entity, ImageSource, ObjectFit, Pixels, Render, RenderImage, StyleRefinement, Window, canvas, div, img,
+    AnyElement, App, Bounds, Context, Entity, ImageSource, ObjectFit, Pixels, Render, RenderImage, StyleRefinement, Window, canvas, div, img,
     prelude::*,
 };
 
@@ -63,7 +63,6 @@ struct Placed {
 struct Props {
     url: String,
     poster: String,
-    corners: Corners<Pixels>,
     // Off holds the still: GIF autoplay is off and the GIF isn't hovered.
     moving: bool,
 }
@@ -76,8 +75,8 @@ thread_local! {
 // The GIF for `url` where the app shows it: the still (`poster`) until a frame is in, playing while `moving`.
 // `key` must be unique to where it's shown; `cell` is the size the caller laid it out at.
 // lint-allow(custom-component): ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
-pub fn rounded_tile(key: String, url: &str, poster: &str, cell: gpui_kit::Size<Pixels>, corners: Corners<Pixels>, moving: bool, cx: &mut App) -> AnyElement {
-    let props = Props { url: url.to_owned(), poster: poster.to_owned(), corners, moving };
+pub fn tile(key: String, url: &str, poster: &str, cell: gpui_kit::Size<Pixels>, moving: bool, cx: &mut App) -> AnyElement {
+    let props = Props { url: url.to_owned(), poster: poster.to_owned(), moving };
     let tile = TILES.with(|tiles| {
         let mut tiles = tiles.borrow_mut();
         let placed = tiles.entry(key).or_insert_with(|| {
@@ -101,8 +100,8 @@ pub fn rounded_tile(key: String, url: &str, poster: &str, cell: gpui_kit::Size<P
 
 // The media viewer's GIF: always playing.
 // lint-allow(custom-component): ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
-pub fn top_tile(key: String, url: &str, poster: &str, cell: gpui_kit::Size<Pixels>, corners: Corners<Pixels>, cx: &mut App) -> AnyElement {
-    rounded_tile(key, url, poster, cell, corners, true, cx)
+pub fn top_tile(key: String, url: &str, poster: &str, cell: gpui_kit::Size<Pixels>, cx: &mut App) -> AnyElement {
+    tile(key, url, poster, cell, true, cx)
 }
 
 // When a tile was painted, and the part of it on screen then.
@@ -223,7 +222,7 @@ impl Render for GifTile {
         div()
             .relative()
             .size_full()
-            .child(crate::ui::edge(source.size_full().object_fit(ObjectFit::Cover), self.props.corners))
+            .child(source.size_full().object_fit(ObjectFit::Cover))
             // Where it landed and what of it shows, recorded as it paints, where positions are final.
             .child(
                 canvas(|_, _, _| {}, move |bounds, _, window, _| painted.set(Some((Instant::now(), window.content_mask().bounds.intersect(&bounds)))))
@@ -489,7 +488,7 @@ mod tests {
     // A tile plays only once a paint after it was asked to says it is on screen.
     #[test]
     fn a_tile_plays_only_where_its_last_paint_shows_it() {
-        let props = Props { url: "u".into(), poster: "p".into(), corners: Corners::default(), moving: true };
+        let props = Props { url: "u".into(), poster: "p".into(), moving: true };
         let mut tile = GifTile::new(props, Rc::default());
         let shown = Bounds::new(Default::default(), gpui_kit::size(Pixels::from(10.), Pixels::from(10.)));
         assert_eq!(tile.plays(), None, "never painted: not known yet");

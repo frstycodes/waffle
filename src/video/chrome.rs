@@ -61,10 +61,9 @@ impl VideoPlayer {
             .right_0()
             .bottom_0()
             .opacity(alpha)
-            .when(!self.fullscreen, |d| d.rounded_b(px(RADIUS)))
             // CSS's three-stop linear-gradient(180deg, transparent, rgba(0,0,0,.68) 45%, rgba(0,0,0,.92)), as two halves.
             .child(div().absolute().top_0().left_0().right_0().h(relative(0.45)).bg(shade(0., 0.68)))
-            .child(div().absolute().top(relative(0.45)).bottom_0().left_0().right_0().bg(shade(0.68, 0.92)).when(!self.fullscreen, |d| d.rounded_b(px(RADIUS))))
+            .child(div().absolute().top(relative(0.45)).bottom_0().left_0().right_0().bg(shade(0.68, 0.92)))
             .child(
                 ui::row()
                     .relative()

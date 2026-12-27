@@ -97,7 +97,7 @@ pub(super) fn file_picture(picture: Option<std::sync::Arc<gpui_kit::RenderImage>
     let well = div().relative().size(px(side)).flex_none().squircle(RADIUS_XS).overflow_hidden();
     let well = match picture {
         // Thumbnails fill the tile; icons keep their own transparent margins.
-        Some(image) => well.child(ui::media(image, ui::all(RADIUS_XS)).size_full().object_fit(gpui_kit::ObjectFit::Cover)),
+        Some(image) => well.child(gpui_kit::img(image).size_full().object_fit(gpui_kit::ObjectFit::Cover)),
         None => well.bg(palette::surface(Level::Raised, cx)).text_color(palette::muted(cx)).flex().items_center().justify_center().child(Icon::new(kind.glyph()).size(px(side * 0.5))),
     };
     well.when(spoiler, |w| {

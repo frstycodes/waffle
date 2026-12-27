@@ -69,7 +69,7 @@ impl Waffle {
         };
         let backdrop_art = profile.banner.clone().map(|url| {
             let fade = palette::surface(palette::Level::Page, cx);
-            div()
+            ui::edge(div(), ui::top(ui::RADIUS_XL))
                 .absolute()
                 .top_0()
                 .left_0()

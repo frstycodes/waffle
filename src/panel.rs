@@ -689,12 +689,10 @@ pub(crate) struct PlateRow {
 // while selected), masked to 30% up to 2px past the names (name line and activity, whichever is wider)
 // and rising to full over the next 50px. gpui has no masks, so the mask is laid over the art instead: the
 // row as it looks without art (its fill, `fills`: at rest and on hover, under the tint) at 70% to the
-// names' end, fading out over 50px. Every layer rounds itself, so nothing has to paint the corners off.
+// names' end, fading out over 50px.
 pub(crate) fn row_nameplate(plate: &crate::discord::Nameplate, names: Div, row: PlateRow) -> AnyElement {
     let PlateRow { group, height, width: row_width, fills, selected, animate, dark } = row;
     let tint = nameplate_tint(plate, dark);
-    let r = px(ui::RADIUS_SM);
-    let left = gpui_kit::Corners { top_left: r, bottom_left: r, ..Default::default() };
     // gpui gradients take two stops, so the four-stop tint is three pieces side by side.
     let piece = |width: f32, from: f32, to: f32| div().h_full().w(relative(width)).bg(linear_gradient(90., linear_color_stop(tint.opacity(from), 0.), linear_color_stop(tint.opacity(to), 1.)));
     let tint_layer = || {
@@ -703,9 +701,9 @@ pub(crate) fn row_nameplate(plate: &crate::discord::Nameplate, names: Div, row: 
             .top_0()
             .bottom_0()
             .left_0()
-            .child(ui::edge(piece(0.2, 0., 0.08), left))
+            .child(piece(0.2, 0., 0.08))
             .child(piece(0.3, 0.08, 0.08))
-            .child(ui::edge(piece(0.5, 0.08, 0.2), gpui_kit::Corners { top_right: r, bottom_right: r, ..Default::default() }))
+            .child(piece(0.5, 0.08, 0.2))
     };
     let (rest, hovered) = fills;
     // Past the names the tint sits near its flat 8%, so the fade's colour is the fill under that.
@@ -733,11 +731,14 @@ pub(crate) fn row_nameplate(plate: &crate::discord::Nameplate, names: Div, row: 
         .child(div().w(px(NAMEPLATE_LEAD)).flex_none())
         .child(names.opacity(0.))
         .child(div().w_0p5().flex_none());
+    // lint-allow(custom-mark): ui::badged marks a face's corner; this is the whole row's backdrop, clipped to the row's shape
     div()
         .absolute()
         .inset_0()
+        .squircle(ui::RADIUS_SM)
+        .overflow_hidden()
         .child(tint_layer().right_0())
-        .child(nameplate_art(plate, height, r, r, animate).opacity(if selected { 0.9 } else { 0.6 }))
+        .child(nameplate_art(plate, height, animate).opacity(if selected { 0.9 } else { 0.6 }))
         // Clipped to the row: on a long name the fade runs past its end.
         .child(ui::row().items_stretch().absolute().inset_0().overflow_hidden().pr(px(NAMEPLATE_END - 2.)).child(ui::row().items_stretch().relative().child(held).child(ramp)))
         .into_any_element()

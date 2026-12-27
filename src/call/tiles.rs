@@ -38,12 +38,11 @@ impl TileSize {
         }
     }
 
-    // The clip stays square: gpui clips children to round corners, never squircles, which cut the tile and its
-    // speaking ring round. Whatever paints to the tile's edge carries the squircle itself (`ui::media`, fills).
+    // The tile's own corners: it clips everything in it, a zoomed picture included.
     fn shape(self, d: Stateful<Div>) -> Stateful<Div> {
         match self {
-            TileSize::Card(w) => d.w(px(w)).h(px(w * 9. / 16.)).flex_none().overflow_hidden(),
-            TileSize::Focus { w, h, .. } => d.w(px(w)).h(px(h)).flex_none().overflow_hidden(),
+            TileSize::Card(w) => d.w(px(w)).h(px(w * 9. / 16.)).flex_none().squircle(self.radius()).overflow_hidden(),
+            TileSize::Focus { w, h, .. } => d.w(px(w)).h(px(h)).flex_none().squircle(self.radius()).overflow_hidden(),
             TileSize::Fill => d.size_full(),
         }
     }
@@ -60,7 +59,7 @@ impl Waffle {
             (true, None) => format!("{name} stopped streaming"),
         };
         let close = streamer.to_owned();
-        let held = self.stream_preview(streamer).map(|url| held_picture(url.into(), size.radius()).into_any_element());
+        let held = self.stream_preview(streamer).map(|url| held_picture(url.into()).into_any_element());
         self.notice_over(format!("ended-{streamer}"), size, ("Stream ended", line, "Close Stream"), held, move |this, cx| this.close_ended_stream(&close, cx), cx)
     }
 
@@ -84,7 +83,7 @@ impl Waffle {
     // A notice over what the tile last showed (`held`, faint and grey), or over the plain ground.
     fn notice_over(&self, key: String, size: TileSize, text: (&'static str, String, &'static str), held: Option<AnyElement>, close: impl Fn(&mut Self, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> AnyElement {
         let (heading, line, button) = text;
-        let card = size.shape(ui::col().id(SharedString::from(key.clone()))).relative().squircle(size.radius()).bg(stage::ended()).items_center().justify_center().gap_1().p_3().text_center().children(held);
+        let card = size.shape(ui::col().id(SharedString::from(key.clone()))).relative().bg(stage::ended()).items_center().justify_center().gap_1().p_3().text_center().children(held);
         if size.width() <= COMPACT {
             return card.child(Icon::new(Glyph::ScreenOff).size_6().text_color(stage::muted())).into_any_element();
         }
@@ -129,6 +128,7 @@ impl Waffle {
     // .tile: a person (camera, or their avatar on their colour) or someone's Go Live. Its foot carries the name
     // chip and, on hover, Options (and Mute on a watched stream); streams say LIVE. Speaking draws the green ring
     // above everything. Click focuses, double-click goes full screen on it.
+    // lint-allow(custom-component): ui::Card has no face that fills it with live video or an avatar's colour, nor a 16:9 size worked out by the call grid
     pub(super) fn tile(&self, tile: &Tile, size: TileSize, shown: f32, cx: &mut Context<Self>) -> AnyElement {
         let call = self.call.as_ref().expect("in a call");
         let (w, radius, big) = (size.width(), size.radius(), !matches!(size, TileSize::Card(_)));
@@ -190,14 +190,14 @@ impl Waffle {
         let face: AnyElement = match (is_stream, camera) {
             // Playing, the picture letterboxes on black; the gradient only holds the place before it.
             (true, _) => match big || live_frame.is_some() || loading {
-                true => div().relative().size_full().squircle(radius).bg(gpui_kit::black()),
+                true => div().relative().size_full().bg(gpui_kit::black()),
                 false => stream_fill(radius).size_full(),
             }
             .map(|f| match live_frame {
-                Some(frame) => f.child(ui::media(ImageSource::Render(frame), ui::all(radius)).absolute().inset_0().size_full().object_fit(fit)),
+                Some(frame) => f.child(gpui_kit::img(ImageSource::Render(frame)).absolute().inset_0().size_full().object_fit(fit)),
                 // Discord's preview is a stale, soft still: once we're waiting on the real picture, say so.
                 None if loading => f
-                    .children(held.map(|frame| held_picture(ImageSource::Render(frame), radius)))
+                    .children(held.map(|frame| held_picture(ImageSource::Render(frame))))
                     .flex()
                     .flex_col()
                     .items_center()
@@ -208,14 +208,13 @@ impl Waffle {
                     .when(watch_state == Some(crate::WatchState::Reconnecting) && w > COMPACT, |f| {
                         f.child(div().text_size(ui::TEXT_XS).text_color(stage::muted()).child(format!("Reconnecting… Error code: {}", crate::STREAM_RECONNECTING)))
                     }),
-                None => f.children(self.stream_preview(&state.user_id).map(|url| ui::media(url, ui::all(radius)).absolute().inset_0().size_full().object_fit(fit).when(watchable, |m| m.opacity(UNWATCHED_PREVIEW)))),
+                None => f.children(self.stream_preview(&state.user_id).map(|url| gpui_kit::img(url).absolute().inset_0().size_full().object_fit(fit).when(watchable, |m| m.opacity(UNWATCHED_PREVIEW)))),
             })
             .into_any_element(),
             // Our own camera reads as a mirror, as every call app shows it; others see it unflipped.
-            (false, Some(frame)) => ui::media(ImageSource::Render(frame.clone()), ui::all(radius)).absolute().inset_0().size_full().object_fit(picture_fit(frame, !big)).when(me, mirrored).into_any_element(),
+            (false, Some(frame)) => gpui_kit::img(ImageSource::Render(frame.clone())).absolute().inset_0().size_full().object_fit(picture_fit(frame, !big)).when(me, mirrored).into_any_element(),
             (false, None) => ui::row()
                 .size_full()
-                .squircle(radius)
                 .bg(self.tile_fill(&state.user_id))
                 .justify_center()
                 .child(self.tile_face(&user, if w < TILE_AVATAR_FROM { ui::AVATAR_XL } else { TILE_AVATAR }, talking).when(local_muted, |a| a.opacity(0.5)).when(connecting, |a| a.opacity(CONNECTING_FACE)))
@@ -248,7 +247,7 @@ impl Waffle {
             connecting,
             group: group.clone(),
         };
-        let paused = (is_stream && (me || watching) && w > COMPACT && self.stream_paused(&state.user_id)).then(|| paused_notice(me, &user.name, radius));
+        let paused = (is_stream && (me || watching) && w > COMPACT && self.stream_paused(&state.user_id)).then(|| paused_notice(me, &user.name));
         let (card, double, menu_user) = (tile.clone(), tile.clone(), state.user_id.clone());
         let streamer = state.user_id.clone();
         size.shape(div().id(group.clone()))
@@ -354,8 +353,8 @@ pub(crate) fn picture_fit(frame: &gpui_kit::RenderImage, crop: bool) -> gpui_kit
 }
 
 // A stream's last picture, faint and grey, behind what happened to it (reconnecting, ended).
-fn held_picture(source: ImageSource, radius: f32) -> gpui_kit::Img {
-    ui::media(source, ui::all(radius)).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Contain).grayscale(true).opacity(HELD_PICTURE)
+fn held_picture(source: ImageSource) -> gpui_kit::Img {
+    gpui_kit::img(source).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Contain).grayscale(true).opacity(HELD_PICTURE)
 }
 
 // The tile a soundboard effect plays across.
@@ -384,12 +383,12 @@ pub(super) fn tile_ring(sounding: bool, local_muted: bool, radius: f32) -> Div {
 }
 
 // Discord's paused stream: the streamer's app is out of sight, so its last picture stays under this.
-fn paused_notice(mine: bool, name: &str, radius: f32) -> gpui_kit::Div {
+fn paused_notice(mine: bool, name: &str) -> gpui_kit::Div {
     let line = match mine {
         true => "Swap to your application to resume.".to_owned(),
         false => format!("{name} has minimized their application... sit tight!"),
     };
-    // lint-allow(custom-mark): ui::badged places marks on a corner; this scrim covers the whole tile and rounds itself because the tile's clip can't be a squircle
+    // lint-allow(custom-mark): ui::badged places marks on a corner; this scrim covers the whole tile
     ui::col()
         .absolute()
         .inset_0()
@@ -398,7 +397,6 @@ fn paused_notice(mine: bool, name: &str, radius: f32) -> gpui_kit::Div {
         .gap_1()
         .p_3()
         .text_center()
-        .squircle(radius)
         .bg(stage::ended().opacity(PAUSED_SCRIM))
         .child(div().text_size(ui::TEXT_MD).font_weight(FontWeight::MEDIUM).text_color(stage::strong()).child("Stream Paused"))
         .child(div().text_size(ui::TEXT_XS).text_color(stage::muted()).child(line))

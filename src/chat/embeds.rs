@@ -322,7 +322,7 @@ pub(super) fn embed_media(embed: &Embed, row: Option<&Message>, key: &str, inner
             .bg(palette::selected(cx))
             .cursor_pointer()
             .hover(|s| s.opacity(0.92))
-            .child(or_broken(ui::edge(img(crate::discord::sized_image(&m.url, w, h, (m.width, m.height))), corners), palette::muted(cx)).size_full().object_fit(gpui_kit::ObjectFit::Cover))
+            .child(or_broken(img(crate::discord::sized_image(&m.url, w, h, (m.width, m.height))), palette::muted(cx)).size_full().object_fit(gpui_kit::ObjectFit::Cover))
             .when(video, |d| {
                 d.child(ui::row().absolute().inset_0().justify_center().child(
                     ui::row().size(px(PLAY_DISC)).rounded_full().justify_center().bg(on_media(0.62)).text_color(gpui_kit::white()).child(Icon::new(Glyph::Play).size(px(PLAY_ICON))),

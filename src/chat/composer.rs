@@ -344,7 +344,7 @@ impl Waffle {
             .justify_center()
             .map(|w| match picture {
                 // Thumbnails fill the well; icons keep their own transparent margins.
-                Some(image) => w.child(ui::media(image, ui::all(RADIUS_MD)).size_full().object_fit(gpui_kit::ObjectFit::Cover)),
+                Some(image) => w.child(gpui_kit::img(image).size_full().object_fit(gpui_kit::ObjectFit::Cover)),
                 None => w.child(Icon::new(file.kind().glyph()).size_10()),
             })
             .when(veiled, |w| w.child(spoiler_veil()))

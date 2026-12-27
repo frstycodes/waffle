@@ -9,15 +9,13 @@ use crate::ui::Icon;
 use crate::{
     call::Viewer,
     icons::Glyph,
-    ui::{self, Squircle},
+    ui,
 };
 
 // A camera's face in the middle of its picture.
 const CAMERA_FACE: f32 = 64.;
 // The label's widest, so a long name stops short of the controls.
 const LABEL_WIDTH: f32 = 200.;
-// How far from 16:9 a frame may be and still fill the card edge to edge.
-const FILL_SLACK: f32 = 0.02;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Feed {
@@ -130,15 +128,13 @@ fn chrome(id: &ElementId, c: &Card, on_act: Option<OnAct>) -> ui::PipChrome {
     }
 }
 
-// The picture cut to the card's squircle; one that isn't 16:9 letterboxes on black, inside the corners. With no
+// The picture; one that isn't 16:9 letterboxes on black, inside the corners. With no
 // frame yet, the stream's ground: a camera shows their face in the middle, a stream on its way a line.
 fn picture(c: &Card) -> AnyElement {
     if let Some(frame) = &c.frame {
-        let size = frame.size(0);
-        let fills = (size.width.0 as f32 / size.height.0.max(1) as f32 - ui::PIP_SIZE.0 / ui::PIP_SIZE.1).abs() < FILL_SLACK;
-        let media = ui::media(ImageSource::Render(frame.clone()), ui::all(0.)).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Contain).when(fills, |m| m.squircle(ui::RADIUS_LG));
+        let media = gpui_kit::img(ImageSource::Render(frame.clone())).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Contain);
         // lint-allow(custom-mark): ui::pip_shaped takes this as its picture layer; it fills the card as the letterbox ground, it marks no corner
-        return div().absolute().inset_0().squircle(ui::RADIUS_LG).bg(gpui_kit::black()).child(media).into_any_element();
+        return div().absolute().inset_0().bg(gpui_kit::black()).child(media).into_any_element();
     }
     let face = (c.waiting.is_none() && matches!(c.feed, Feed::OwnCamera | Feed::Camera)).then(|| ui::AvatarFallback::new(&c.name, CAMERA_FACE));
     crate::call::stream_fill(ui::RADIUS_LG)
