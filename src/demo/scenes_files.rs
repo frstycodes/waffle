@@ -248,6 +248,7 @@ pub(super) fn demo_attachments_fit(waffle: &mut Waffle, window: &mut Window, cx:
         waffle.add_files(files.split(':').map(std::path::PathBuf::from).collect(), window, cx);
     }
     // `WAFFLE_DEMO_SEND_P2P=1` switches the last file to Waffle P2P while it compresses.
+    #[cfg(feature = "p2p")]
     if std::env::var("WAFFLE_DEMO_SEND_P2P").is_ok() {
         waffle.send_with_p2p(waffle.pending_files.len().saturating_sub(1), cx);
     }
@@ -260,6 +261,7 @@ pub(super) fn demo_attachments_fit(waffle: &mut Waffle, window: &mut Window, cx:
 
 // Every Waffle P2P card: a file offered by someone, one downloading from three people, one saved, and one of
 // your own being shared. Held in place, with no network.
+#[cfg(feature = "p2p")]
 pub(super) fn demo_p2p(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
     use crate::p2p::{
         app::share_text,

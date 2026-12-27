@@ -338,7 +338,9 @@ pub static SETTINGS: &[Setting] = &[
     s("keybinds", Keybinds, "Your keybinds", "Your keybinds", Some("Shortcuts that work while another app is in front"), &["shortcut", "hotkey", "global", "push to talk key"], Custom),
     s("default-keybinds", Keybinds, "Default keybinds", "Default keybinds", None, &["shortcut", "hotkey", "keyboard"], Custom),
     // Waffle P2P
+    #[cfg(feature = "p2p")]
     s("p2p-auto", WaffleP2p, "Auto-download", "Auto-download", Some("Fetch Waffle P2P files before you open them, from the people you choose"), &["p2p", "peer", "auto download", "big files", "large files"], Custom),
+    #[cfg(feature = "p2p")]
     s("p2p-cache", WaffleP2p, "Cache", "Cache", Some("How much space Waffle P2P files may take, and Clear Cache"), &["p2p", "cache", "storage", "disk", "space", "clear"], Custom),
     // Advanced
     s("developer-mode", Advanced, "Developer", "Developer mode", Some("Adds Copy ID to the menus of servers, channels, people and messages"), &["copy id", "developer", "debug", "ids"], Switch(Toggle::DeveloperMode)),
@@ -453,7 +455,7 @@ fn word_score<P: Scope>(setting: &Setting<P>, word: &str) -> Option<u32> {
 mod tests {
     use super::*;
 
-    const ALL: [Page; 18] = [Account, Profiles, ContentSocial, AuthorizedApps, Devices, Connections, Appearance, Accessibility, VoiceVideo, Chat, Notifications, Keybinds, WaffleP2p, Advanced, Updates, ActivityPrivacy, GameOverlay, Experiments];
+    const ALL: &[Page] = &[Account, Profiles, ContentSocial, AuthorizedApps, Devices, Connections, Appearance, Accessibility, VoiceVideo, Chat, Notifications, Keybinds, #[cfg(feature = "p2p")] WaffleP2p, Advanced, Updates, ActivityPrivacy, GameOverlay, Experiments];
 
     #[test]
     fn ids_and_rows_are_unique() {
@@ -478,14 +480,14 @@ mod tests {
     #[test]
     fn every_page_has_settings() {
         // Experiments is empty between trials; the nav leaves it out then (Page::listed).
-        for page in ALL.into_iter().filter(|&page| page != Experiments) {
+        for page in ALL.iter().copied().filter(|&page| page != Experiments) {
             assert!(!groups(SETTINGS, page).is_empty(), "{page:?} lists nothing");
         }
     }
 
     #[test]
     fn a_page_keeps_each_group_together() {
-        for page in ALL {
+        for &page in ALL {
             let order: Vec<&str> = SETTINGS.iter().filter(|s| s.page == page).map(|s| s.group).collect();
             let mut seen: Vec<&str> = Vec::new();
             for (i, group) in order.iter().enumerate() {

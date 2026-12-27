@@ -41,6 +41,7 @@ pub enum Fit {
     // A video no compression can fit: it waits to be clipped.
     TooLong,
     // Too big to upload and nothing can shrink it: it goes from this computer with Waffle P2P.
+    #[cfg(feature = "p2p")]
     P2p,
 }
 
@@ -54,6 +55,15 @@ pub struct Look {
 impl Fit {
     pub fn compressing(self) -> bool {
         matches!(self, Fit::Compressing { .. })
+    }
+
+    /// Reaches people as a card of its own instead of an attachment, so it has no alt text or spoiler.
+    pub fn elsewhere(self) -> bool {
+        #[cfg(feature = "p2p")]
+        if self == Fit::P2p {
+            return true;
+        }
+        false
     }
 }
 
@@ -115,6 +125,17 @@ pub fn clippable(path: &Path) -> bool {
 }
 
 /// Why a file was left out.
+// What becomes of a file over the limit that nothing can shrink.
+#[cfg(feature = "p2p")]
+fn past_limit(_: &PendingFile, _: u64) -> Result<Fit, Refused> {
+    Ok(Fit::P2p)
+}
+
+#[cfg(not(feature = "p2p"))]
+fn past_limit(file: &PendingFile, limit: u64) -> Result<Fit, Refused> {
+    Err(Refused::TooBig { name: file.name.clone(), limit })
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Refused {
     TooMany,
@@ -151,9 +172,9 @@ pub fn admit_whole(pending: &mut Vec<PendingFile>, new: Vec<PendingFile>, limit:
 }
 
 /// Adds `new` to `pending` within Discord's cap of MAX_FILES a message. A file over `limit` that can be
-/// compressed comes in as compressing; one that can't goes with Waffle P2P. Returns why any were left out.
+/// compressed comes in as compressing; one that can't is `past_limit`. Returns why any were left out.
 pub fn admit(pending: &mut Vec<PendingFile>, new: Vec<PendingFile>, limit: u64) -> Option<Refused> {
-    let (mut full, mut empty) = (false, false);
+    let (mut full, mut empty, mut refused) = (false, false, None);
     for file in new {
         if file.size == 0 {
             empty = true;
@@ -169,14 +190,20 @@ pub fn admit(pending: &mut Vec<PendingFile>, new: Vec<PendingFile>, limit: u64) 
         let fit = match (file.size > limit, compressible(&file)) {
             (false, _) => Fit::Original,
             (true, true) => Fit::Compressing { done: 0 },
-            (true, false) => Fit::P2p,
+            (true, false) => match past_limit(&file, limit) {
+                Ok(fit) => fit,
+                Err(why) => {
+                    refused = Some(why);
+                    continue;
+                }
+            },
         };
         pending.push(PendingFile { fit, ..file });
     }
     match (full, empty) {
         (true, _) => Some(Refused::TooMany),
         (false, true) => Some(Refused::Empty),
-        (false, false) => None,
+        (false, false) => refused,
     }
 }
 
@@ -310,6 +337,17 @@ mod tests {
         assert_eq!(note.map(|why| why.dialog()), Some(("Too many uploads!", "You can only upload 10 files at a time!".to_owned())));
     }
 
+    #[cfg(not(feature = "p2p"))]
+    #[test]
+    fn what_nothing_can_shrink_is_refused() {
+        let mut pending = Vec::new();
+        let note = admit(&mut pending, vec![file("small.png", 1 << 20), file("huge.zip", 11 << 20), file("photo.jpg", 24 << 20)], 10 << 20);
+        assert_eq!(note, Some(Refused::TooBig { name: "huge.zip".into(), limit: 10 << 20 }));
+        let fits: Vec<(&str, Fit)> = pending.iter().map(|f| (f.name.as_str(), f.fit)).collect();
+        assert_eq!(fits, vec![("small.png", Fit::Original), ("photo.jpg", Fit::Compressing { done: 0 })]);
+    }
+
+    #[cfg(feature = "p2p")]
     #[test]
     fn what_nothing_can_shrink_goes_with_waffle_p2p() {
         let mut pending = Vec::new();
@@ -319,6 +357,7 @@ mod tests {
         assert_eq!(fits, vec![("small.png", Fit::Original), ("huge.zip", Fit::P2p)]);
     }
 
+    #[cfg(feature = "p2p")]
     #[test]
     fn a_picture_over_the_limit_comes_in_to_be_compressed() {
         let mut pending = Vec::new();

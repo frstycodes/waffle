@@ -21,6 +21,7 @@ mod standing;
 mod accessibility;
 mod activity;
 mod advanced;
+#[cfg(feature = "p2p")]
 mod p2p;
 mod section;
 use section::Section;
@@ -455,6 +456,7 @@ impl Waffle {
             Page::Appearance => self.appearance_page(window, cx),
             Page::Updates => self.updates_page(window, cx),
             Page::Advanced => self.advanced_page(cx),
+            #[cfg(feature = "p2p")]
             Page::WaffleP2p => self.p2p_page(cx),
             Page::Accessibility => self.accessibility_page(window, cx),
             Page::ActivityPrivacy => [self.activity_sharing_page(window, cx), self.games_page(window, cx)].into_iter().flatten().collect(),

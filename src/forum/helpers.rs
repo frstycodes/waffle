@@ -289,7 +289,7 @@ pub(super) fn files_error(files: &[PendingFile], limit: u64) -> Option<String> {
     if let Some(file) = files.iter().find(|f| f.fit == Fit::TooLong) {
         return Some(format!("{} is too long to fit your {limit} upload limit. Clip it to post.", file.name));
     }
-    files.iter().find(|f| f.fit == Fit::P2p).map(|file| format!("{} is over your {limit} upload limit.", file.name))
+    files.iter().find(|f| f.fit.elsewhere()).map(|file| format!("{} is over your {limit} upload limit.", file.name))
 }
 
 // A media post's thumbnail is its first file.

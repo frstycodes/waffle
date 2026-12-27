@@ -16,6 +16,7 @@ impl HoverCard {
     }
 
     // As `new`, with "Show all" opening a dialog with more about everyone (the Reactions dialog's way).
+    #[cfg_attr(not(feature = "p2p"), allow(dead_code))]
     pub fn with_dialog<E: StatefulInteractiveElement>(el: E, title: impl Into<SharedString>, entries: Vec<Entry>, show_all: impl Fn(&mut Window, &mut App) + 'static) -> E {
         super::overflow_list_with_dialog(el, title, entries, show_all)
     }
@@ -23,6 +24,7 @@ impl HoverCard {
     // Any card on hover: `card` builds the view (usually a `PopoverContent` that occludes), kept up while the
     // pointer is on it. For details richer than a list: a transfer's speeds and peers.
     // Keywords: hovercard content, rich hover card, details on hover, hover details, custom hover card
+    #[cfg_attr(not(feature = "p2p"), allow(dead_code))]
     pub fn content<E: StatefulInteractiveElement>(el: E, card: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> E {
         el.hoverable_tooltip(card)
     }

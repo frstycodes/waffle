@@ -173,6 +173,7 @@ impl Waffle {
         self.stop_ringing_in();
         self.end_call(cx);
         self.end_activities(cx);
+        #[cfg(feature = "p2p")]
         crate::p2p::transfer::reset(cx);
         *self = Self::build(window, None, cx);
         self.hotkeys = hotkeys;

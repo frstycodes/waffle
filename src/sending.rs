@@ -41,8 +41,8 @@ impl Waffle {
         if self.composer_guard().is_some() || self.hold_for_slowmode(&channel.id, cx) {
             return;
         }
-        let p2p = |f: &attachments::PendingFile| f.fit == attachments::Fit::P2p;
-        if self.scheduled_at().is_some() && self.pending_files.iter().any(p2p) {
+        #[cfg(feature = "p2p")]
+        if self.scheduled_at().is_some() && self.pending_files.iter().any(|f| f.fit == attachments::Fit::P2p) {
             self.send_error = Some("Files sent with Waffle P2P can't be scheduled.".into());
             return self.redraw_main(cx);
         }
@@ -51,6 +51,7 @@ impl Waffle {
             return self.redraw_main(cx);
         }
         // Waffle P2P files leave the tray here and post their own message once ready.
+        #[cfg(feature = "p2p")]
         if self.pending_files.iter().any(|f| f.fit == attachments::Fit::P2p) {
             if self.p2p_explain_first(channel.id.clone(), confirmed, cx) {
                 return;

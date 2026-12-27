@@ -36,6 +36,7 @@ pub fn overflow_list<E: StatefulInteractiveElement>(el: E, title: impl Into<Shar
 
 // As `overflow_list`, with Show all opening `show_all` (a dialog with more about each) instead of unfolding.
 // Keywords: show all dialog, hover list, who's in it, people list, seeders, reactors, overflow list
+#[cfg_attr(not(feature = "p2p"), allow(dead_code))]
 pub fn overflow_list_with_dialog<E: StatefulInteractiveElement>(el: E, title: impl Into<SharedString>, entries: Vec<Entry>, show_all: impl Fn(&mut Window, &mut App) + 'static) -> E {
     let (title, show_all): (SharedString, ShowAll) = (title.into(), Rc::new(show_all));
     el.hoverable_tooltip(move |_, cx| list_view(title.clone(), entries.clone(), Some(show_all.clone()), cx))

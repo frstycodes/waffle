@@ -39,6 +39,7 @@ impl Waffle {
         self.redraw_main(cx);
     }
 
+    #[cfg(feature = "p2p")]
     /// Sends the waiting video `i` as it is, with Waffle P2P, instead of a compressed copy.
     pub(crate) fn send_with_p2p(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(file) = self.pending_files.get_mut(i) else { return };
@@ -57,6 +58,7 @@ impl Waffle {
         self.redraw_main(cx);
     }
 
+    #[cfg(feature = "p2p")]
     /// Compresses the waiting video `i` to fit the upload limit, instead of sending it with Waffle P2P.
     pub(crate) fn compress_instead(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(source) = self.pending_files.get(i).map(|f| f.source.clone()) else { return };

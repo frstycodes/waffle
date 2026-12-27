@@ -45,6 +45,7 @@ mod scenes_threads;
 mod scenes_video;
 mod scenes_settings;
 mod system_lines;
+#[cfg(feature = "p2p")]
 mod scenes_p2p;
 mod website;
 
@@ -54,6 +55,7 @@ use scenes_apps::*;
 use scenes_calls::*;
 pub(crate) use scenes_overlay::invite_from_call;
 use scenes_overlay::*;
+#[cfg(feature = "p2p")]
 use scenes_p2p::*;
 use scenes_chat::*;
 use scenes_files::*;

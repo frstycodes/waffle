@@ -41,6 +41,7 @@ mod admin_dialog;
 mod create_channel;
 mod create_server;
 mod modify_attachment;
+#[cfg_attr(not(feature = "p2p"), path = "p2p_off.rs")]
 mod p2p;
 mod clip_dialog;
 mod crop_dialog;

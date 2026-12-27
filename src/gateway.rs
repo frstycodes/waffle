@@ -180,6 +180,7 @@ impl Waffle {
                 self.places = crate::switcher::Places::load(&ready.me.id);
                 self.load_emoji_frecency(cx);
                 self.me = Some(ready.me);
+                #[cfg(feature = "p2p")]
                 self.p2p_restore(cx);
                 self.custom_status = ready.custom_status;
                 self.expire_custom_status_later(cx);

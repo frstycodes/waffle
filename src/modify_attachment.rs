@@ -46,7 +46,7 @@ impl Waffle {
     pub(crate) fn open_modify_pending(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(file) = self.pending_files.get(index).cloned() else { return };
         self.fill_modify_inputs(&file.name, file.description.as_deref(), false, window, cx);
-        self.modify_attachment = Some(ModifyAttachment { target: Target::Pending(file.source.clone()), kind: file.kind(), spoiler: file.spoiler, name_only: file.fit == crate::attachments::Fit::P2p });
+        self.modify_attachment = Some(ModifyAttachment { target: Target::Pending(file.source.clone()), kind: file.kind(), spoiler: file.spoiler, name_only: file.fit.elsewhere() });
         cx.notify(); // lint-allow(global-notify): the attachment dialog is drawn by the root's overlays, over every column
     }
 

@@ -15,7 +15,9 @@ mod spell;
 pub(crate) mod suggestions;
 mod text_menu;
 mod tray_fit;
-use tray_fit::{p2p_switch, size_line};
+#[cfg(feature = "p2p")]
+use tray_fit::p2p_switch;
+use tray_fit::size_line;
 
 // Where the typing line and the Jump To Present capsule sit above the composer, raised over the winter cast when
 // it stands there.
@@ -322,7 +324,7 @@ impl Waffle {
         let track = track_tile_hover(cx.weak_entity(), key);
         let picture = self.file_previews.get(&file.path).cloned().flatten();
         // Waffle P2P carries neither alt text nor a spoiler, and its card shows no picture to veil.
-        let p2p = file.fit == crate::attachments::Fit::P2p;
+        let p2p = file.fit.elsewhere();
         let spoiler = file.spoiler && !p2p;
         let veiled = spoiler && file.kind() != crate::attachments::FileKind::Other;
         let has_alt = !p2p && file.description.as_deref().is_some_and(|d| !d.is_empty());
@@ -360,7 +362,10 @@ impl Waffle {
             false => (Glyph::Eye, "Spoiler Attachment"),
         };
         let clippable = crate::attachments::clippable(&file.source) && !file.fit.compressing();
+        #[cfg(feature = "p2p")]
         let switch = p2p_switch(i, file, cx);
+        #[cfg(not(feature = "p2p"))]
+        let switch = None::<AnyElement>;
         let actions = hovered.then(|| {
             floating_bar(SharedString::from(format!("tray-actions-{i}")), cx)
                 .top_3()

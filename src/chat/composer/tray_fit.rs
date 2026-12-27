@@ -20,7 +20,7 @@ pub(super) fn size_line(i: usize, file: &PendingFile, limit: u64, cx: &App) -> A
         }
         Fit::Compressed { from, look: Some(look) } if look.tier <= Tier::Blurry => line
             .text_color(palette::warning_ink(cx))
-            .tooltip(ui::Tooltip::text(format!("Compressed to fit your {limit} upload limit, so it may be hard to watch. Clip it to keep it sharp, or send the original with Waffle P2P.")))
+            .tooltip(ui::Tooltip::text(format!("Compressed to fit your {limit} upload limit, so it may be hard to watch. Clip it to keep it sharp.")))
             .child(Icon::new(Glyph::Warning).size(ui::ICON_XS))
             .child(ui::line(describe(look)))
             .child(div().text_color(palette::faint(cx)).child(format!("· {}", format_size(from))))
@@ -38,6 +38,7 @@ pub(super) fn size_line(i: usize, file: &PendingFile, limit: u64, cx: &App) -> A
                 )
                 .into_any_element()
         }
+        #[cfg(feature = "p2p")]
         Fit::P2p => line
             .text_color(palette::accent_ink(cx))
             .tooltip(ui::Tooltip::text(format!("Over your {limit} upload limit, so it goes from your computer with Waffle P2P. People download it from you, and from each other.")))
@@ -46,7 +47,7 @@ pub(super) fn size_line(i: usize, file: &PendingFile, limit: u64, cx: &App) -> A
             .into_any_element(),
         Fit::TooLong => line
             .text_color(palette::danger_ink(cx))
-            .tooltip(ui::Tooltip::text(format!("Even at the lowest quality it won't fit your {limit} upload limit. Clip it, or send the original with Waffle P2P.")))
+            .tooltip(ui::Tooltip::text(format!("Even at the lowest quality it won't fit your {limit} upload limit. Clip it.")))
             .child(Icon::new(Glyph::WarningCircle).size(ui::ICON_XS))
             .child(ui::line("Too long to fit"))
             .into_any_element(),
@@ -59,6 +60,7 @@ fn describe(look: Look) -> String {
 }
 
 // A video over the limit goes either way: compressed to upload, or as it is with Waffle P2P.
+#[cfg(feature = "p2p")]
 pub(super) fn p2p_switch(i: usize, file: &PendingFile, cx: &mut Context<Waffle>) -> Option<AnyElement> {
     if !crate::attachments::clippable(&file.source) {
         return None;
