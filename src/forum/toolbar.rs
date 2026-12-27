@@ -23,7 +23,7 @@ impl Waffle {
         let guidelines = guidelines_text(forum).map(|_| {
             let id = forum.id.clone();
             ui::Button::new("forum-guidelines")
-                .variant(ui::ButtonVariant::Secondary)
+                .variant(ui::ButtonVariant::Ghost)
                 .size(ui::ButtonSize::IconSm)
                 .icon(Glyph::BookOpen)
                 .tooltip_text("Post Guidelines")

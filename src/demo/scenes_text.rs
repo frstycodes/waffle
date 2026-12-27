@@ -1,7 +1,7 @@
 // What a message's own text can hold: mentions, times, spoilers and emoji, and the marks around an author's name.
 use super::*;
 
-pub(super) const TEXT_SCENES: [&str; 6] = ["message-kinds", "message-text", "message-text-emoji", "message-text-spoilers", "message-replying", "channel-topic"];
+pub(super) const TEXT_SCENES: [&str; 5] = ["message-kinds", "message-text", "message-text-emoji", "message-text-spoilers", "message-replying"];
 
 const NITA: &str = "33554432";
 const HELPER: &str = "37748736";
@@ -127,11 +127,6 @@ pub(super) fn text_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         }
         "message-marks" | "message-marks-emoji-menu" => mark_scene(waffle, scene, cx),
         "dm-nickname" => nickname_scene(waffle, window, cx),
-        "channel-topic" => {
-            if let Some(channel) = waffle.channel.clone() {
-                waffle.open_channel_topic(&channel, cx);
-            }
-        }
         _ => {}
     }
 }

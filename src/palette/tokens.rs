@@ -1,4 +1,4 @@
-// Each coat's colours by role, worked out once from its day and night shades.
+// The app's colours by role: one set of greys, text and status colours a theme, and the coat's accent over them.
 use std::sync::LazyLock;
 
 use super::{from_oklch, to_oklch};
@@ -44,7 +44,7 @@ pub(super) struct Tokens {
     pub(super) selected: f32,
     pub(super) line: f32,
     pub(super) line_strong: f32,
-    // The accent as a tint, which over the page gives the coat's own `tint`.
+    // The accent as a tint.
     pub(super) accent_soft: (u32, f32),
     pub(super) shade: u32,
     pub(super) shimmer: (u32, f32),
@@ -52,15 +52,9 @@ pub(super) struct Tokens {
     pub(super) seg_thumb: (u32, f32),
 }
 
-// How far a surface the coats don't name sits from the one it's worked out from, in OKLCH lightness.
-const RAIL_STEP: f32 = 0.03;
-const RAIL_STEP_LIGHT: f32 = 0.045;
-const OVERLAY_STEP: f32 = 0.015;
+// Past the hover by this much, in OKLCH lightness; further on light, and the darkest labels stop reading.
 const PRESS_STEP: f32 = 0.035;
-// Past the hover by this much; further, and the darkest labels stop reading.
 const PRESS_STEP_LIGHT: f32 = 0.012;
-const TRACK_STEP: f32 = 0.07;
-const TRACK_STEP_LIGHT: f32 = 0.09;
 
 fn lighter(color: u32, by: f32) -> u32 {
     let (l, c, h) = to_oklch(color);
@@ -74,137 +68,111 @@ fn between(a: u32, b: u32, t: f32) -> u32 {
     })
 }
 
-// How much of `fill` over `page` comes closest to `tint`, over the three channels.
-fn share(fill: u32, page: u32, tint: u32) -> f32 {
-    let (mut along, mut whole) = (0., 0.);
-    for shift in [16, 8, 0] {
-        let at = |color: u32| ((color >> shift) & 0xFF) as f32;
-        let span = at(fill) - at(page);
-        along += (at(tint) - at(page)) * span;
-        whole += span * span;
-    }
-    (along / whole).clamp(0., 1.)
-}
-
-fn dye(s: &Shades, dark: bool) -> Tokens {
-    let common = |t: Tokens| Tokens {
-        sidebar: s.side,
-        page: s.page,
-        group: s.raise,
-        strong: s.ink,
-        text: between(s.ink, s.mute, 0.12),
-        muted: s.mute,
-        faint: between(s.mute, s.page, if dark { 0.1 } else { 0.02 }),
-        accent: s.fill,
-        accent_hover: s.fill_hover,
-        on_accent: s.on_fill,
-        accent_mark: s.mark,
-        accent_ink: s.accent_ink,
-        dog: s.dog,
-        alert: s.alert,
-        danger_ink: s.danger_ink,
-        online: s.online,
-        link: s.link,
-        accent_soft: (s.fill, share(s.fill, s.page, s.tint)),
-        ..t
-    };
-    if dark { common(night(s)) } else { common(day(s)) }
-}
-
-const BLANK: Tokens = Tokens {
-    rail: 0,
-    sidebar: 0,
-    page: 0,
-    raised: 0,
-    group: 0,
-    overlay: 0,
-    strong: 0,
-    text: 0,
-    muted: 0,
-    faint: 0,
+const DARK: Tokens = Tokens {
+    rail: 0x0A0B0D,
+    sidebar: 0x111213,
+    page: 0x17181A,
+    raised: 0x202224,
+    group: 0x25272A,
+    overlay: 0x26282A,
+    strong: 0xF3F5F8,
+    text: 0xD4D8DD,
+    muted: 0xA0A5AC,
+    faint: 0x8B8F97,
+    danger_ink: 0xFF7A8C,
+    online: 0x3EC87D,
+    online_ink: 0x59D38C,
+    streaming_ink: 0xA98BFF,
+    idle: 0xF2B036,
+    info_ink: 0x65B4E9,
+    warning_ink: 0xF3B94C,
+    link: 0x6AABF1,
+    track: 0x33353A,
+    ink_wash: 0xFFFFFF,
+    hover: 0.05,
+    press: 0.09,
+    selected: 0.08,
+    line: 0.08,
+    line_strong: 0.14,
+    shade: 0x000000,
+    shimmer: (0xFFFFFF, 0.06),
+    seg_track: (0x000000, 0.3),
+    seg_thumb: (0xFFFFFF, 0.15),
+    alert: ALERT,
+    on_accent_mark: 0,
+    accent_soft: (0, 0.16),
+    // The coat's, filled in by `dye`.
     accent: 0,
     accent_hover: 0,
     accent_press: 0,
     on_accent: 0,
     accent_mark: 0,
-    on_accent_mark: 0,
     accent_ink: 0,
     dog: 0,
-    alert: 0,
-    danger_ink: 0,
-    online: 0,
-    online_ink: 0,
-    streaming_ink: 0,
-    idle: 0,
-    info_ink: 0,
-    warning_ink: 0,
-    link: 0,
-    track: 0,
-    ink_wash: 0,
-    hover: 0.,
-    press: 0.,
-    selected: 0.,
-    line: 0.,
-    line_strong: 0.,
-    accent_soft: (0, 0.),
-    shade: 0,
-    shimmer: (0, 0.),
-    seg_track: (0, 0.),
-    seg_thumb: (0, 0.),
 };
 
-fn night(s: &Shades) -> Tokens {
-    Tokens {
-        rail: lighter(s.side, -RAIL_STEP),
-        raised: between(s.page, s.raise, 0.55),
-        overlay: lighter(s.raise, OVERLAY_STEP),
-        accent_press: lighter(s.fill, -PRESS_STEP),
-        on_accent_mark: s.on_fill,
-        online_ink: 0x59D38C,
-        streaming_ink: 0xA98BFF,
-        idle: 0xF2B036,
-        info_ink: 0x65B4E9,
-        warning_ink: 0xF3B94C,
-        track: lighter(s.raise, TRACK_STEP),
-        ink_wash: 0xFFFFFF,
-        hover: 0.05,
-        press: 0.09,
-        selected: 0.09,
-        line: 0.08,
-        line_strong: 0.14,
-        shade: 0x000000,
-        shimmer: (0xFFFFFF, 0.06),
-        seg_track: (0x000000, 0.3),
-        seg_thumb: (0xFFFFFF, 0.15),
-        ..BLANK
-    }
-}
+const LIGHT: Tokens = Tokens {
+    rail: 0xDEE0E3,
+    sidebar: 0xECEEF0,
+    page: 0xF8F9FB,
+    raised: 0xFDFDFE,
+    // Darker than the page, not lighter: a borderless group one step lighter than F8F9FB can't be seen.
+    group: 0xF0F1F3,
+    overlay: 0xFEFEFF,
+    strong: 0x14161A,
+    text: 0x2B2E32,
+    muted: 0x55585E,
+    faint: 0x5D6166,
+    danger_ink: 0xB0182F,
+    online: 0x00A159,
+    online_ink: 0x00723B,
+    streaming_ink: 0x7C3AED,
+    idle: 0xDA950B,
+    info_ink: 0x0068A7,
+    warning_ink: 0x975800,
+    link: 0x1F6BBF,
+    track: 0xD1D4DA,
+    ink_wash: 0x2B2E32,
+    hover: 0.06,
+    press: 0.1,
+    selected: 0.09,
+    line: 0.1,
+    line_strong: 0.18,
+    shade: 0x2B2E32,
+    shimmer: (0xFFFFFF, 0.6),
+    seg_track: (0x2B2E32, 0.1),
+    seg_thumb: (0xFFFFFF, 1.),
+    alert: ALERT,
+    // A tick or a knob on the accent, which is deep in every coat's light look.
+    on_accent_mark: 0xFFFFFF,
+    // Deeper than dark's: these accents are light, and a thin tint of one is lost on a light page.
+    accent_soft: (0, 0.24),
+    // The coat's, filled in by `dye`.
+    accent: 0,
+    accent_hover: 0,
+    accent_press: 0,
+    on_accent: 0,
+    accent_mark: 0,
+    accent_ink: 0,
+    dog: 0,
+};
 
-fn day(s: &Shades) -> Tokens {
+// What asks for you: counts, LIVE.
+const ALERT: u32 = 0xDB2B33;
+
+fn dye(s: &Shades, dark: bool) -> Tokens {
+    let base = if dark { DARK } else { LIGHT };
     Tokens {
-        rail: lighter(s.side, -RAIL_STEP_LIGHT),
-        // Lighter than the page, not darker: a dialog and a server's tile lift off what's under them.
-        raised: 0xFEFEFF,
-        overlay: 0xFEFEFF,
-        accent_press: lighter(s.fill_hover, -PRESS_STEP_LIGHT),
-        on_accent_mark: 0xFFFFFF,
-        online_ink: 0x00723B,
-        streaming_ink: 0x7C3AED,
-        idle: 0xDA950B,
-        info_ink: 0x0068A7,
-        warning_ink: 0x8A5000,
-        track: lighter(s.raise, -TRACK_STEP_LIGHT),
-        ink_wash: s.ink,
-        hover: 0.06,
-        press: 0.1,
-        selected: 0.1,
-        line: 0.1,
-        line_strong: 0.18,
-        shade: s.ink,
-        shimmer: (0xFFFFFF, 0.6),
-        seg_track: (s.ink, 0.1),
-        seg_thumb: (0xFFFFFF, 1.),
-        ..BLANK
+        accent: s.fill,
+        accent_hover: s.fill_hover,
+        accent_press: if dark { lighter(s.fill, -PRESS_STEP) } else { lighter(s.fill_hover, -PRESS_STEP_LIGHT) },
+        on_accent: s.on_fill,
+        accent_mark: s.mark,
+        on_accent_mark: if dark { s.on_fill } else { base.on_accent_mark },
+        accent_ink: s.accent_ink,
+        dog: s.dog,
+        accent_soft: (s.fill, base.accent_soft.1),
+        ..base
     }
 }
 
@@ -215,7 +183,7 @@ const HIGH_CONTRAST_FILL: f32 = 1.75;
 fn high_contrast(t: Tokens) -> Tokens {
     Tokens {
         muted: t.text,
-        // A deeper chosen row needs deeper ink than the coat's quiet text to read on it.
+        // A deeper chosen row needs deeper ink than the quiet text to read on it.
         faint: between(t.strong, t.muted, 0.6),
         hover: t.hover * HIGH_CONTRAST_FILL,
         press: t.press * HIGH_CONTRAST_FILL,

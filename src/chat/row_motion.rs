@@ -54,7 +54,7 @@ pub(super) fn animate(row: AnyElement, message: &Message, arrivals: &Rc<RefCell<
         .left_0()
         .w_full()
         // Starts at the composer's top edge, below the feed's foot, and rises into its place.
-        .translate_y(px(FEED_FOOT * (1. - e)))
+        .translate_y(FEED_FOOT * (1. - e))
         .scale(ARRIVE_SCALE + (1. - ARRIVE_SCALE) * e)
         .transform_origin(point(relative(0.), relative(1.)))
         .opacity(e)

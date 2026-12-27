@@ -190,17 +190,17 @@ impl Waffle {
             (false, true) => "Watch Stream",
             (false, false) => "Join Voice Channel",
         };
-        let preview = div()
+        let preview = crate::call::stream_fill(fit.inner_radius())
             .id("profile-stream-preview")
             .relative()
+            .overflow_hidden()
             .group("profile-stream-preview")
             .flex_none()
             .map(|d| match fit {
                 Fit::Compact => d.w_full().aspect_ratio(16. / 9.),
                 Fit::Wide => d.size(px(ART_WIDE)),
             })
-            .child(crate::call::stream_fill(fit.inner_radius()).absolute().inset_0())
-            .children(self.stream_preview(&user_id).map(|url| ui::media(url, ui::all(fit.inner_radius())).absolute().size_full().object_fit(gpui_kit::ObjectFit::Cover)))
+            .children(self.stream_preview(&user_id).map(|url| gpui_kit::img(url).absolute().size_full().object_fit(gpui_kit::ObjectFit::Cover)))
             .when(fit == Fit::Compact, |d| d.child(ui::row().absolute().inset_0().justify_center().child(crate::active_now::watch_label("profile-stream-preview", label))))
             .when(!is_me, |d| {
                 d.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {

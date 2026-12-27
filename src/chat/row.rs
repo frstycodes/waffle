@@ -135,7 +135,7 @@ pub(super) fn message_row(message: &Message, only_yours: &[Message], starts_grou
                 .gap(px(GUTTER))
                 // lint-allow(raw-margin): optical, lines the avatar's top with the name's cap height
                 .child(author_trigger(format!("avatar-{}", message.id), message, ctx).flex_none().mt_0p5().child(crate::winter::hatted(
-                    crate::layout::decorated_avatar(&message.author.avatar, message.author.decoration.as_deref(), AVATAR, None, palette::surface(Level::Page, cx)),
+                    crate::layout::decorated_avatar(&message.author.avatar, message.author.decoration.as_deref(), AVATAR, None, crate::material::behind_frame(cx)),
                     AVATAR,
                     &message.author.id,
                 )))
@@ -202,7 +202,7 @@ pub(super) fn fold_line(fold: &[Message], run: &Run, ctx: &Rc<RowContext>, cx: &
         Fold::Skimmed => {
             let people = crate::chat::skim::chatter_people(fold);
             let faces = people.iter().take(3).map(|u| u.avatar.clone());
-            let lead = ui::AvatarGroup::new(faces, ui::AVATAR_XS, palette::surface(palette::Level::Page, cx)).flex_none();
+            let lead = ui::AvatarGroup::new(faces, ui::AVATAR_XS, crate::material::behind_frame(cx)).flex_none();
             (lead.into_any_element(), crate::chat::skim::chatter_label(run.len, &people, ctx))
         }
     };

@@ -410,7 +410,7 @@ impl Waffle {
                         })).into_any_element()
                     }).collect::<Vec<_>>()
                 }));
-                list.h(px((count as f32 * PICK_ROW).min(PICK_LIST))).into_any_element()
+                list.h(px((count as f32 * PICK_ROW).min(PICK_LIST))).scroll_fade(ui::SCROLL_FADE).into_any_element()
             }
         };
         let suggested = (!typed && picker.found.as_ref().is_some_and(|f| !f.is_empty())).then(|| div().text_size(ui::TEXT_SM).font_weight(FontWeight::MEDIUM).text_color(palette::muted(cx)).child("Suggested for you"));

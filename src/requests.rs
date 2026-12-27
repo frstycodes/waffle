@@ -4,7 +4,6 @@
 // request's composer, and the calls.
 use std::collections::HashSet;
 
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::{AnyElement, Context, Div, FontWeight, SharedString, Window, WindowControlArea, div, prelude::*, px};
 use crate::ui::Icon;
 use crate::discord::Method;
@@ -150,14 +149,14 @@ impl Waffle {
             .bg(crate::material::sidebar_fill(cx))
             .text_color(palette::text(cx))
             .text_size(ui::TEXT_SM)
-            .child(ui::hard_edge().child(header))
+            .child(ui::list_header().child(header))
             .children(self.notice_bar(cx))
-            .child(ui::SidebarInset::beside_sliding(ui::SidebarInset::new(cx).child(div().id("requests-list").flex_1().min_h_0().overflow_y_scrollbar().pt_4().px_4().pb_6().child(body)), panel, reveal))
+            .child(ui::SidebarInset::beside_sliding(ui::SidebarInset::new(cx).child(ui::ScrollArea::fading("requests-list", div().size_full().pt_4().px_4().pb_6().child(body)).flex_1()), panel, reveal))
             .into_any_element()
     }
 
     fn message_request_row(&self, dm: &Channel, tab: RequestsTab, cx: &mut Context<Self>) -> AnyElement {
-        let page = palette::surface(palette::Level::Page, cx);
+        let page = crate::material::behind_frame(cx);
         let name = dm.recipient.as_ref().map_or(dm.name.clone(), |u| u.name.clone());
         let group = SharedString::from(format!("request-row-{}", dm.id));
         let last = self.last_message_of(dm);

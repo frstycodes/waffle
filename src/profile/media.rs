@@ -20,11 +20,11 @@ pub(crate) fn banner(profile: &Profile, ink: Ink, radius: f32, playing: bool, he
     let fill = |color: Hsla| ui::edge(div().w_full().h(px(height)).bg(color), ui::top(radius)).into_any_element();
     let el = match (&profile.banner, ink.border, profile.accent) {
         (Some(url), _, _) => {
-            let picture = ui::media(url.clone(), ui::top(radius)).w_full().h(px(height)).object_fit(gpui_kit::ObjectFit::Cover);
+            let picture = img(url.clone()).w_full().h(px(height)).object_fit(gpui_kit::ObjectFit::Cover);
             let picture = if playing { picture.id("profile-banner").into_any_element() } else { picture.into_any_element() };
             // A still animated banner says so, as Discord's GIF tag does.
             let tag = (!playing && is_animated(url)).then(|| ui::Badge::empty().colors(gpui_kit::black().opacity(0.6), gpui_kit::white()).absolute().top_2().left_2().child("GIF"));
-            div().relative().w_full().h(px(height)).child(picture).children(tag).into_any_element()
+            ui::edge(div(), ui::top(radius)).relative().overflow_hidden().w_full().h(px(height)).child(picture).children(tag).into_any_element()
         }
         (None, Some((color, _)), _) => fill(color),
         (None, None, Some(accent)) => fill(palette::data_color(accent)),

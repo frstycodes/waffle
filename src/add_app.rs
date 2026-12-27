@@ -241,7 +241,7 @@ impl AddApp {
         let list = ui::col().max_h(px(LIST)).children(rows);
         vec![
             div().text_color(palette::text(cx)).child(format!("Confirm that you want to grant {} the following permissions on {server}:", app.name)).into_any_element(),
-            ui::ScrollArea::fading("add-app-perms", list, palette::surface(palette::Level::Raised, cx)).into_any_element(),
+            ui::ScrollArea::fading("add-app-perms", list).into_any_element(),
         ]
     }
 }

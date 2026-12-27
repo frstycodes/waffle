@@ -187,7 +187,7 @@ impl LinkedRoles {
                 let rows: Vec<AnyElement> = accounts(groups).iter().enumerate().map(|(i, a)| self.account_row(i, a, cx)).collect();
                 // lint-allow(unvirtualized-list): the accounts one role asks for, a handful
                 let list = ui::col().id("linked-accounts").gap_4().max_h(px(LIST_HEIGHT)).children(rows);
-                (ui::ScrollArea::faded(list, &self.scroll, palette::surface(palette::Level::Overlay, cx)).into_any_element(), intro(groups, &role.name), earned(groups))
+                (ui::ScrollArea::faded(list, &self.scroll).into_any_element(), intro(groups, &role.name), earned(groups))
             }
         };
         let back = ui::Button::new("linked-back").variant(ui::ButtonVariant::Secondary).child("Back").on_click(cx.listener(|this, _, _, cx| {
@@ -234,7 +234,7 @@ impl Render for LinkedRoles {
         ui::col()
             .gap_4()
             .child(admin_dialog::head("Linked Roles", "Connect your accounts or apps to get Linked Roles in this server.", cx))
-            .child(ui::ScrollArea::faded(list, &self.scroll, palette::surface(palette::Level::Overlay, cx)))
+            .child(ui::ScrollArea::faded(list, &self.scroll))
             .child(ui::DialogFooter::new().child(close))
             .into_any_element()
     }

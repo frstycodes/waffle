@@ -161,10 +161,11 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         }
         // The foot of the sidebar stacked full (an update over the voice panel, then its disconnected
         // state), with the channel list scrolled so rows run under the header's blur.
-        "sidebar-voice" | "sidebar-voice-error" | "sidebar-voice-fullscreen" => {
+        "sidebar-voice" | "sidebar-voice-error" | "sidebar-voice-solid" | "sidebar-voice-fullscreen" => {
+            waffle.prefs.native_sidebar = scene != "sidebar-voice-solid";
             waffle.updates.status = crate::updater::Status::Ready(crate::updater::Staged::demo("0.8.0"));
             match scene {
-                "sidebar-voice" | "sidebar-voice-fullscreen" => demo_call(waffle),
+                "sidebar-voice" | "sidebar-voice-solid" | "sidebar-voice-fullscreen" => demo_call(waffle),
                 _ => waffle.voice_error = Some("Moved to a voice channel Waffle can't show".into()),
             }
             demo_games(waffle, cx);

@@ -253,7 +253,7 @@ fn rules_list(form: &Form, scroll: &gpui_kit::ScrollHandle, cx: &mut Context<Waf
                 .child(div().text_size(ui::TEXT_XS).font_weight(FontWeight::MEDIUM).text_color(palette::muted(cx)).child(count)),
         )
         .children(form.description.clone().map(|d| div().px_1().pb_2().text_size(ui::TEXT_SM).text_color(palette::text(cx)).child(d)))
-        .child(div().p_1().squircle(RADIUS_LG).bg(palette::surface(Level::Group, cx)).child(ui::ScrollArea::faded(ui::col().id("rules-list").max_h(px(RULES_HEIGHT)).children(rows), scroll, palette::surface(Level::Group, cx))))
+        .child(div().p_1().squircle(RADIUS_LG).bg(palette::surface(Level::Group, cx)).child(ui::ScrollArea::faded(ui::col().id("rules-list").max_h(px(RULES_HEIGHT)).children(rows), scroll)))
 }
 
 // A rule's number: an accent-soft disc in the 24px column the agree row's checkbox shares.

@@ -85,7 +85,7 @@ impl AppIcon {
         let custom = (self != AppIcon::default()).then(|| self.bytes());
         #[cfg(target_os = "macos")]
         {
-            macos::set_dock_icon(custom.or_else(|| (!macos::bundled()).then(|| self.bytes())));
+            macos::set_dock_icon(self.bytes(), custom.is_none());
             macos::set_bundle_icon(custom);
         }
         #[cfg(target_os = "windows")]

@@ -220,7 +220,7 @@ pub(super) fn thread_card(thread: &Channel, ctx: &Rc<RowContext>, cx: &App) -> A
     let count = thread.thread.as_ref().map_or(0, |t| t.message_count);
     let faces = ctx.thread_faces.get(&thread.id).cloned().unwrap_or_default();
     let (this, open) = (ctx.this.clone(), thread.clone());
-    let ring = palette::surface(Level::Page, cx);
+    let ring = crate::material::behind_frame(cx);
     let people = (!faces.is_empty()).then(|| ui::AvatarGroup::listed(SharedString::from(format!("thread-faces-{}", thread.id)), "In this thread", faces, THREAD_FACES, ui::AVATAR_MD, ring, palette::surface(Level::Raised, cx), palette::muted(cx)));
     let replies = match count {
         0 => "There are no messages in this thread yet.".to_owned(),

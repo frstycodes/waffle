@@ -11,6 +11,7 @@ pub mod marks;
 mod run;
 
 use dog::Pose;
+pub use run::paint_stride;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mood {

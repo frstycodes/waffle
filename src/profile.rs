@@ -352,8 +352,7 @@ impl Waffle {
         let y = f32::from(card.at.y).clamp(top, (f32::from(viewport.height) - ESTIMATED_HEIGHT - 8.).max(top));
         let max_height = f32::from(viewport.height) - top - 8.;
         let is_me = self.me.as_ref().is_some_and(|me| me.id == card.user.id);
-        // lint-allow(raw-scroll): the popout's fill is the person's two-colour profile gradient; ui::ScrollArea::fading fades into one flat fill
-        let body = self.popout_sections(card, &profile, ink, cx).id("profile-body").min_h_0().overflow_y_scroll();
+        let body = ui::ScrollArea::fading("profile-body", self.popout_sections(card, &profile, ink, cx));
         let (outer, inner) = themed_card(ink, max_height, cx);
         let footer = match is_me {
             true => Some(self.edit_profile_button(card.guild_id.clone(), cx).into_any_element()),
@@ -602,7 +601,7 @@ impl Waffle {
         let toolbar = self.interaction_toolbar(card, Source::Status(text.clone()), BUBBLE_GROUP, ink, cx).map(|t| t.absolute().top_neg_4().right_neg_2());
         let chevron = long.then(|| {
             let (glyph, tip) = if card.status_expanded { (Glyph::ChevronUp, "Collapse custom status") } else { (Glyph::ChevronDown, "Expand custom status") };
-            ui::Button::new("profile-status-expand").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).scope(ui::ButtonScope::Themed { rest: ui::mix(ink.top, ink.strong, 0.08), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(glyph).tooltip_text(tip)
+            ui::Button::new("profile-status-expand").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).scope(ui::ButtonScope::Themed { rest: ui::mix(ink.top, ink.strong, 0.08), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(glyph).tooltip_text(tip)
                 .size_6()
                 .rounded_full()
                 .absolute()

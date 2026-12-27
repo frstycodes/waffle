@@ -219,7 +219,7 @@ impl Waffle {
         let similar: Vec<GameInfo> = page.similar.iter().filter_map(|id| self.game(id)).take(SIMILAR).cloned().collect();
         let similar = (!similar.is_empty()).then(|| block("Similar Games", ui::row().items_start().gap_2().children(similar.iter().map(|g| self.cover_tile("game-similar", g, cx)).collect::<Vec<_>>()), cx));
         let content = ui::col().gap_5().pr_2().children(friends).children(about).child(ui::col().gap_2().children(facts)).children(links).children(shots).children(similar);
-        ui::DialogContent::new().child(head).child(ui::ScrollArea::faded(div().id("game-profile-body").max_h(px(HEIGHT)).child(content), &scroll, ui::theme::popover(cx)))
+        ui::DialogContent::new().child(head).child(ui::ScrollArea::faded(div().id("game-profile-body").max_h(px(HEIGHT)).child(content), &scroll))
     }
 
     // A cover that opens its game, the name in a tooltip.
@@ -270,7 +270,7 @@ fn block(title: &'static str, content: impl IntoElement, cx: &gpui_kit::App) -> 
 pub(crate) fn game_cover(game: Option<&GameInfo>, width: f32, cx: &gpui_kit::App) -> Div {
     let tile = ui::row().flex_none().w(px(width)).h(px(width * TALL)).justify_center().squircle(ui::RADIUS_SM).bg(palette::selected(cx)).text_color(palette::muted(cx));
     match game.map(|g| (&g.cover, &g.icon)) {
-        Some((Some(url), _)) => tile.child(ui::media(url.clone(), ui::all(ui::RADIUS_SM)).size_full().object_fit(ObjectFit::Cover)),
+        Some((Some(url), _)) => tile.overflow_hidden().child(gpui_kit::img(url.clone()).size_full().object_fit(ObjectFit::Cover)),
         Some((None, Some(url))) => tile.child(ui::media(url.clone(), ui::all(ui::RADIUS_XS)).size(px(width / 2.)).object_fit(ObjectFit::Cover)),
         _ => tile.child(Icon::new(Glyph::Game).size(ui::ICON_XL)),
     }

@@ -70,7 +70,7 @@ pub(crate) fn suggestion_list(id: &'static str, auto: &Autocomplete, scroll: &gp
             .max_h(px(LIST_MAX_H))
             // The rows scroll inside the popup's height rather than spilling out over the box.
             // lint-allow(unvirtualized-list): ten people, or fifty channels at most (composer/suggest.rs caps them)
-            .child(ui::ScrollArea::faded(ui::col().id(SharedString::from(format!("{id}-list"))).flex_1().gap_0p5().children(rows), scroll, ui::theme::popover(cx)).flex_1()),
+            .child(ui::ScrollArea::faded(ui::col().id(SharedString::from(format!("{id}-list"))).flex_1().gap_0p5().children(rows), scroll).flex_1()),
         id,
     )
 }

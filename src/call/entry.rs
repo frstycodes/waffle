@@ -176,13 +176,13 @@ impl Waffle {
 impl Waffle {
     // Someone live in the channel: their stream's latest thumbnail under LIVE, their name below it.
     fn join_stream(&self, streamer: &str, cx: &mut Context<Self>) -> Div {
-        let thumb = div()
+        let thumb = super::stream_fill(ui::RADIUS_MD)
             .relative()
+            .overflow_hidden()
             .w(px(JOIN_STREAM))
             .aspect_ratio(16. / 9.)
             .flex_none()
-            .child(super::stream_fill(ui::RADIUS_MD).absolute().inset_0())
-            .children(self.stream_preview(streamer).map(|url| ui::media(url, ui::all(ui::RADIUS_MD)).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Cover)))
+            .children(self.stream_preview(streamer).map(|url| gpui_kit::img(url).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Cover)))
             .child(ui::Badge::live().absolute().top_2().left_2());
         ui::col().w(px(JOIN_STREAM)).gap_1().child(thumb).child(ui::line(self.user_name(streamer, cx)).text_size(ui::TEXT_SM).text_color(stage::strong()))
     }

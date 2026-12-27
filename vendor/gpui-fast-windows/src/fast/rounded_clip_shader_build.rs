@@ -83,7 +83,9 @@ struct FastRoundedClip {{
   float4 bounds;
   float4 horizontal;
   float4 vertical;
+  float4 corner;
 }};
+float corner_superellipse_sdf(float2 corner_center_to_point, float2 radii, float corner_exponent);
 float fast_rounded_clip_coverage(float2 position, FastRoundedClip shape) {{
   float2 extent = shape.bounds.zw - shape.bounds.xy;
   if (extent.x <= 0 || extent.y <= 0) return 0;
@@ -95,14 +97,21 @@ float fast_rounded_clip_coverage(float2 position, FastRoundedClip shape) {{
     bool right = corner == 1 || corner == 2;
     bool bottom = corner >= 2;
     float2 inward = float2(right ? extent.x - local.x : local.x, bottom ? extent.y - local.y : local.y);
-    if (inward.x < radius.x && inward.y < radius.y) {{
+    // Waffle patch: a squircle (exponent other than 2) clips along the curve the quad shader paints.
+    if (inward.x < radius.x && inward.y < radius.y && shape.corner.x != 2.0f) {{
+      distance = max(distance, corner_superellipse_sdf(radius - inward, radius, shape.corner.x));
+    }} else if (inward.x < radius.x && inward.y < radius.y) {{
       float2 q = (inward - radius) / radius;
       float length_q = length(q);
       float gradient = length(q / radius) / max(length_q, 0.000001f);
       distance = max(distance, (length_q - 1) / max(gradient, 0.000001f));
     }}
   }}
-  return clamp(0.5f - distance, 0.0f, 1.0f);
+  // Waffle patch: the content fades out towards an edge it scrolls past (see `Style::scroll_fade`).
+  float fade = 1;
+  if (shape.corner.y > 0) fade = min(fade, saturate(local.y / shape.corner.y));
+  if (shape.corner.z > 0) fade = min(fade, saturate((extent.y - local.y) / shape.corner.z));
+  return clamp(0.5f - distance, 0.0f, 1.0f) * fade;
 }}
 Texture2D<float4> fast_clip_shapes : register(t15);
 cbuffer FastClipParams : register(b2) {{ uint fast_clip_enabled; uint3 fast_clip_pad; }};
@@ -116,6 +125,7 @@ float fast_clip_coverage(float2 position) {{
         shape.bounds = fast_clip_shapes.Load(int3(0, index, 0));
         shape.horizontal = fast_clip_shapes.Load(int3(1, index, 0));
         shape.vertical = fast_clip_shapes.Load(int3(2, index, 0));
+        shape.corner = fast_clip_shapes.Load(int3(3, index, 0));
         coverage = min(coverage, fast_rounded_clip_coverage(position, shape));
     }}
     return coverage;

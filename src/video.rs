@@ -627,7 +627,7 @@ impl Render for VideoPlayer {
             .when(!self.fullscreen, |d| d.rounded(px(RADIUS)))
             .cursor_pointer()
             .child(canvas(move |bounds, _, _| (painted.set(None), size.set((bounds.size.width.into(), bounds.size.height.into()))), |_, _, _, _| {}).absolute().size_full())
-            .children(picture.map(|picture| picture.absolute().inset_0().size_full().object_fit(ObjectFit::Contain).when(!self.fullscreen, |i| i.rounded(px(RADIUS)))))
+            .children(picture.map(|picture| picture.absolute().inset_0().size_full().object_fit(ObjectFit::Contain)))
             .children(waiting)
             .child(center)
             .children(subtitles)

@@ -177,7 +177,7 @@ impl Waffle {
         let stage = match &item.kind {
             // Drawn by `zoom`, over the window rather than in this row; its place here is kept clear.
             MediaKind::Image => div().w(px(w)).h(px(h)).into_any_element(),
-            MediaKind::Gif { poster } => div().w(px(w)).h(px(h)).squircle(ui::RADIUS_MD).overflow_hidden().child(crate::gif::top_tile(format!("viewer-{}", item.url), &item.url, poster, gpui_kit::size(px(w), px(h)), ui::all(ui::RADIUS_MD), cx)).into_any_element(),
+            MediaKind::Gif { poster } => div().w(px(w)).h(px(h)).squircle(ui::RADIUS_MD).overflow_hidden().child(crate::gif::top_tile(format!("viewer-{}", item.url), &item.url, poster, gpui_kit::size(px(w), px(h)), cx)).into_any_element(),
             MediaKind::Video { poster } => div().w(px(w)).h(px(h)).child(crate::video::tile(video_key(&item), &item.url, poster, cx)).into_any_element(),
         };
         let picture = matches!(item.kind, MediaKind::Image);

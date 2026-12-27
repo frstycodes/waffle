@@ -386,7 +386,7 @@ impl Waffle {
             .on_scroll(cx.listener(|this, _, _, cx| this.reactions_scrolled(cx)))
             .p_2()
             .children(self.reactor_rows(&message, &selected, cx));
-        let body = ui::col().h(px(DIALOG_HEIGHT)).child(head).child(ui::row().items_stretch().flex_1().min_h_0().child(ui::ScrollArea::fading("reactions-rail", rail, palette::surface(palette::Level::Raised, cx)).w(px(RAIL_WIDTH)).flex_none().h_full().border_r_1().border_color(line)).child(ui::ScrollArea::faded(people, &dialog.scroll, palette::surface(palette::Level::Raised, cx)).flex_1().h_full()));
+        let body = ui::col().h(px(DIALOG_HEIGHT)).child(head).child(ui::row().items_stretch().flex_1().min_h_0().child(ui::ScrollArea::fading("reactions-rail", rail).w(px(RAIL_WIDTH)).flex_none().h_full().border_r_1().border_color(line)).child(ui::ScrollArea::faded(people, &dialog.scroll).flex_1().h_full()));
         let (channel_id, message_id) = (message.channel_id.clone(), message.id.clone());
         self.load_reactors(&channel_id, &message_id, &selected, cx);
         Some(ui::Dialog::modal(backdrop("reactions-backdrop", cx), ui::Dialog::new("reactions-dialog", DIALOG_WIDTH, body, window, cx), cx))

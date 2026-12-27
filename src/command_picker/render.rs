@@ -75,7 +75,7 @@ impl Waffle {
                 self.tts_row(name.clone(), chosen == Some(row), pick, cx).into_any_element()
             }
         });
-        let list = ui::ScrollArea::faded(ui::col().id("command-list").flex_1().p_1p5().gap_0p5().children(list), &self.command_picker.scroll, ui::theme::popover(cx)).flex_1().max_h(px(LIST_HEIGHT));
+        let list = ui::ScrollArea::faded(ui::col().id("command-list").flex_1().p_1p5().gap_0p5().children(list), &self.command_picker.scroll).flex_1().max_h(px(LIST_HEIGHT));
         if !query.is_empty() {
             return list.into_any_element();
         }
@@ -206,7 +206,7 @@ impl Waffle {
                 let choices = self.option_choices(typed, cx);
                 (!choices.is_empty()).then(|| {
                     let rows = choices.into_iter().enumerate().map(|(i, choice)| self.choice_row(i, choice, i == highlighted, cx));
-                    ui::ScrollArea::fading("command-choices", ui::col().max_h(px(CHOICE_LIST_MAX)).p_1p5().gap_0p5().children(rows), ui::theme::popover(cx)).into_any_element()
+                    ui::ScrollArea::fading("command-choices", ui::col().max_h(px(CHOICE_LIST_MAX)).p_1p5().gap_0p5().children(rows)).into_any_element()
                 })
             }
         };
@@ -241,7 +241,7 @@ impl Waffle {
             let on = self.names_on(query) && i == self.command_picker.highlighted;
             rows.push(self.name_row(&command.options[option], option, on, cx).into_any_element());
         }
-        let body = ui::ScrollArea::fading("command-option-names", ui::col().max_h(px(CHOICE_LIST_MAX)).p_1p5().gap_0p5().children(rows), ui::theme::popover(cx));
+        let body = ui::ScrollArea::fading("command-option-names", ui::col().max_h(px(CHOICE_LIST_MAX)).p_1p5().gap_0p5().children(rows));
         let foot = popup_foot(cx)
             .child(ui::key_hint(ui::row().items_stretch().gap_1().child(ui::Kbd::glyph(Glyph::ArrowUp)).child(ui::Kbd::glyph(Glyph::ArrowDown)), "Move", cx))
             .child(div().flex_1())

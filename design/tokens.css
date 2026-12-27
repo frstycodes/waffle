@@ -1,7 +1,7 @@
 /* Waffle design tokens: the source of truth `src/palette.rs` and `src/ui.rs` are ported from.
    Themes: [data-theme=dark|light] on <html>, following the system when unset.
-   Colours are the default coat's, Tennis ball; the other seven are in `src/coat.rs`, and `src/palette/tokens.rs` works
-   the roles out from a coat (its test keeps this file in step). */
+   The accent is the default coat's, Tennis ball; the other seven are in `src/coat.rs`, and everything else is the same
+   under all of them (`src/palette/tokens.rs`, whose test keeps this file in step). */
 
 :root {
   --n-h: 260;
@@ -82,6 +82,7 @@
   --scrollbar-hover: 6px;
   --scrollbar-active: 8px;
   --scrollbar-inset: 3px;
+  --scroll-fade: 32px;
 
   /* Status: hue never alone, always with a shape (dot, moon, bar, minus) */
   --dnd: var(--alert);
@@ -96,16 +97,16 @@
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg-rail: #0b0c0d;
+  --bg-rail: #0a0b0d;
   --bg-sidebar: #111213;
   --bg-page: #17181a;
-  --bg-raised: #1f2023;
+  --bg-raised: #202224;
   --bg-group: #25272a;
-  --bg-overlay: #292b2e;
+  --bg-overlay: #26282a;
   --text-strong: #f3f5f8;
-  --text: #e9ebef;
+  --text: #d4d8dd;
   --text-muted: #a0a5ac;
-  --text-faint: #92979d;
+  --text-faint: #8b8f97;
   --logo: #d8e555;
   --accent: #d8e555;
   --accent-hover: #e3f072;
@@ -113,13 +114,13 @@
   --on-accent: #102d1a;
   --accent-mark: #d8e555;
   --accent-ink: #dde96b;
-  --link: #7abefd;
-  --alert: #db313d;
-  --danger-ink: #f98284;
-  --online: #3ec873;
+  --link: #6aabf1;
+  --alert: #db2b33;
+  --danger-ink: #ff7a8c;
+  --online: #3ec87d;
   --online-ink: #59d38c;
   --idle: #f2b036;
-  --track-rest: #36393c;
+  --track-rest: #33353a;
   --hover: oklch(1 0 0 / 0.05);
   --press: oklch(1 0 0 / 0.09);
   --selected: oklch(1 0 0 / 0.08);
@@ -139,16 +140,16 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg-rail: #dddfe1;
+  --bg-rail: #dee0e3;
   --bg-sidebar: #eceef0;
   --bg-page: #f8f9fb;
-  --bg-raised: #fefeff;
+  --bg-raised: #fdfdfe;
   --bg-group: #f0f1f3;
   --bg-overlay: #fefeff;
   --text-strong: #14161a;
-  --text: #1c1e22;
+  --text: #2b2e32;
   --text-muted: #55585e;
-  --text-faint: #585b61;
+  --text-faint: #5d6166;
   --logo: #15321f;
   --accent: #dbe512;
   --accent-hover: #d0d90c;
@@ -156,19 +157,19 @@
   --on-accent: #15321f;
   --accent-mark: #5c8900;
   --accent-ink: #355c0a;
-  --link: #1161bb;
-  --alert: #d72c3a;
-  --danger-ink: #be222d;
-  --online: #129953;
+  --link: #1f6bbf;
+  --alert: #db2b33;
+  --danger-ink: #b0182f;
+  --online: #00a159;
   --online-ink: #00723b;
   --idle: #da950b;
-  --track-rest: #d2d3d5;
+  --track-rest: #d1d4da;
   --hover: oklch(0.3 0.008 var(--n-h) / 0.06);
   --press: oklch(0.3 0.008 var(--n-h) / 0.1);
   --selected: oklch(0.3 0.008 var(--n-h) / 0.09);
   --line: oklch(0.3 0.008 var(--n-h) / 0.1);
   --line-strong: oklch(0.3 0.008 var(--n-h) / 0.18);
-  --accent-soft: rgb(from var(--accent) r g b / 0.30);
+  --accent-soft: rgb(from var(--accent) r g b / 0.24);
   --streaming-ink: #7c3aed;
   --info-ink: oklch(0.50 0.13 245);
   --warning-ink: oklch(0.52 0.12 65);
@@ -183,16 +184,16 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
     color-scheme: light;
-    --bg-rail: #dddfe1;
+    --bg-rail: #dee0e3;
     --bg-sidebar: #eceef0;
     --bg-page: #f8f9fb;
-    --bg-raised: #fefeff;
+    --bg-raised: #fdfdfe;
     --bg-group: #f0f1f3;
     --bg-overlay: #fefeff;
     --text-strong: #14161a;
-    --text: #1c1e22;
+    --text: #2b2e32;
     --text-muted: #55585e;
-    --text-faint: #585b61;
+    --text-faint: #5d6166;
     --logo: #15321f;
     --accent: #dbe512;
     --accent-hover: #d0d90c;
@@ -200,19 +201,19 @@
     --on-accent: #15321f;
     --accent-mark: #5c8900;
     --accent-ink: #355c0a;
-    --link: #1161bb;
-    --alert: #d72c3a;
-    --danger-ink: #be222d;
-    --online: #129953;
+    --link: #1f6bbf;
+    --alert: #db2b33;
+    --danger-ink: #b0182f;
+    --online: #00a159;
     --online-ink: #00723b;
     --idle: #da950b;
-    --track-rest: #d2d3d5;
+    --track-rest: #d1d4da;
     --hover: oklch(0.3 0.008 var(--n-h) / 0.06);
     --press: oklch(0.3 0.008 var(--n-h) / 0.1);
     --selected: oklch(0.3 0.008 var(--n-h) / 0.09);
     --line: oklch(0.3 0.008 var(--n-h) / 0.1);
     --line-strong: oklch(0.3 0.008 var(--n-h) / 0.18);
-    --accent-soft: rgb(from var(--accent) r g b / 0.30);
+    --accent-soft: rgb(from var(--accent) r g b / 0.24);
     --streaming-ink: #7c3aed;
     --info-ink: oklch(0.50 0.13 245);
     --warning-ink: oklch(0.52 0.12 65);

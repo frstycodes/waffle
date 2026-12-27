@@ -32,7 +32,7 @@ impl Waffle {
 
     pub(super) fn sticker_tray(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let sticker = self.staged_sticker()?;
-        let remove = ui::Button::new("staged-sticker-remove").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text(format!("Remove attached {} sticker from message", sticker.name)).on_click(cx.listener(|this, _, _, cx| {
+        let remove = ui::Button::new("staged-sticker-remove").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text(format!("Remove attached {} sticker from message", sticker.name)).on_click(cx.listener(|this, _, _, cx| {
             this.extras.sticker = None;
             this.redraw_main(cx);
         }));

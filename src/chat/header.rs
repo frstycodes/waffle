@@ -50,9 +50,10 @@ impl Waffle {
             .when_some(parent, |c, parent| c.child(parent).child(Icon::new(Glyph::ChevronRight).size(ui::ICON_SM).text_color(faint)))
             .child(here);
         let topic = channel.topic.clone().filter(|t| !t.trim().is_empty()).map(|topic| {
-            let (open, menu) = (channel.clone(), channel.clone());
-            // lint-allow(custom-button): ui::Button centres its label, and the topic is a line of text that stretches
-            ui::pressable(div().id("header-topic-line"), 1.)
+            let (menu, about, this) = (channel.clone(), channel.clone(), cx.entity());
+            // Nothing here takes a left press, so the header still drags and zooms by it.
+            let line = div()
+                .id("header-topic-line")
                 .flex_1()
                 .min_w_0()
                 .pl_3()
@@ -60,11 +61,9 @@ impl Waffle {
                 .border_color(palette::line_strong(cx))
                 .text_size(ui::TEXT_SM)
                 .text_color(palette::muted(cx))
-                .occlude()
-                .cursor_pointer()
                 .child(self.header_topic(&topic, cx))
-                .on_click(cx.listener(move |this, _, _, cx| this.open_channel_topic(&open, cx)))
-                .on_mouse_down(gpui_kit::MouseButton::Right, cx.listener(move |this, event: &gpui_kit::MouseDownEvent, _, cx| this.open_topic_menu(menu.clone(), event.position, cx)))
+                .on_mouse_down(gpui_kit::MouseButton::Right, cx.listener(move |this, event: &gpui_kit::MouseDownEvent, _, cx| this.open_topic_menu(menu.clone(), event.position, cx)));
+            ui::HoverCard::content(line, move |_, cx| this.update(cx, |this, cx| this.topic_card(&about, &topic, cx)))
         });
         let threads = (crate::panel::has_threads(channel) && self.guild_id.is_some()).then(|| {
             ui::Button::new("threads-button").variant(ui::ButtonVariant::Toolbar).size(ui::ButtonSize::IconSm).icon(Glyph::Thread).tooltip_text("Threads")
@@ -171,7 +170,7 @@ impl Waffle {
             .squircle(RADIUS_MD)
             .child(
                 ui::InputGroup::search_around("channel-search", Input::new(&self.search_input).text_size(ui::TEXT_SM).token(move |token, _, cx| crate::search_menu::render_token(token, &avatars, cx)), &handle)
-                    .size(ui::InputSize::Sm).on_sidebar()
+                    .size(ui::InputSize::Sm)
                     .quiet(!open),
             )
             .capture_key_down(cx.listener(Self::on_search_key))
@@ -277,38 +276,43 @@ impl Waffle {
         topic_line("header-topic", topic, f32::from(ui::TEXT_SM), &ctx)
     }
 
-    pub(crate) fn open_channel_topic(&mut self, channel: &Channel, cx: &mut Context<Self>) {
-        let Some(topic) = channel.topic.clone() else { return };
+    fn topic_card(&self, channel: &Channel, topic: &str, cx: &mut Context<Self>) -> gpui_kit::AnyView {
         // The topic names channels of its own, so its lookups are its own too.
-        let named = [Message { content: topic.clone(), ..Default::default() }];
+        let named = [Message { content: topic.to_owned(), ..Default::default() }];
         let ctx = self.row_context(&named, None, false, COLUMN, cx);
-        self.alert("Channel Topic", "", cx);
-        let view = cx.new(|_| TopicBody { channel: channel.clone(), topic, ctx, scroll: Default::default() });
-        self.set_dialog_view(view.into());
+        cx.new(|_| TopicCard { channel: channel.clone(), topic: topic.to_owned(), ctx, scroll: Default::default() }).into()
     }
 }
 
-// The Channel Topic dialog's text.
-struct TopicBody {
+// The whole topic, on hovering its line in the header.
+struct TopicCard {
     channel: Channel,
     topic: String,
     ctx: Rc<RowContext>,
     scroll: gpui_kit::ScrollHandle,
 }
 
-// The topic scrolls past this in its dialog.
+const TOPIC_WIDTH: f32 = 420.;
+// The topic scrolls past this in its card.
 const TOPIC_HEIGHT: f32 = 320.;
 
-impl gpui_kit::Render for TopicBody {
+impl gpui_kit::Render for TopicCard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crate::perf::probe("TopicBody");
-        let text = ui::col().id("channel-topic").text_size(ui::TEXT_MD).line_height(gpui_kit::relative(ui::LEADING_BODY)).child(rich_text("channel-topic", &self.topic, BODY_TEXT, &self.ctx, cx));
+        crate::perf::probe("TopicCard");
+        let text = ui::col().id("channel-topic").text_size(ui::TEXT_SM).line_height(gpui_kit::relative(ui::LEADING_BODY)).child(rich_text("channel-topic", &self.topic, f32::from(ui::TEXT_SM), &self.ctx, cx));
         let of = ui::row()
             .gap_1()
-            .text_size(ui::TEXT_SM)
+            .text_size(ui::TEXT_XS)
             .text_color(palette::muted(cx))
             .child(crate::sidebar::channel_glyph(&self.channel).size(ui::ICON_SM))
             .child(ui::line(self.channel.name.clone()));
-        ui::col().gap_2().child(of).child(ui::col().max_h(px(TOPIC_HEIGHT)).child(ui::ScrollArea::new(text, &self.scroll)))
+        ui::PopoverContent::new(cx)
+            .id("topic-card")
+            .occlude()
+            .w(px(TOPIC_WIDTH))
+            .p_3()
+            .gap_2()
+            .child(of)
+            .child(ui::col().max_h(px(TOPIC_HEIGHT)).child(ui::ScrollArea::new(text, &self.scroll)))
     }
 }

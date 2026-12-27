@@ -2,7 +2,6 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::{AnyElement, App, Context, Div, Entity, FontWeight, Hsla, SharedString, Subscription, WeakEntity, Window, WindowControlArea, div, prelude::*, px, uniform_list, ScrollStrategy, UniformListScrollHandle};
 use serde_json::json;
 
@@ -127,7 +126,7 @@ impl Waffle {
             })
             .ok();
         });
-        let new_group = ui::Button::new("new-group-dm").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::ThreadNew).tooltip_text("New Group DM").occlude().on_click(cx.listener(|this, _, window, cx| this.open_group_picker(None, window, cx)));
+        let new_group = ui::Button::new("new-group-dm").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::ThreadNew).tooltip_text("New Group DM").occlude().on_click(cx.listener(|this, _, window, cx| this.open_group_picker(None, window, cx)));
         let header = ui::row()
             .occlude()
             .h(px(crate::layout::HEADER_HEIGHT))
@@ -152,11 +151,11 @@ impl Waffle {
             .child(ui::row().flex_1().justify_end().child(new_group).child(self.caption_clearance(true)))
             .map(|bar| ui::drag_through(bar, None));
         let body = match tab {
-            FriendsTab::AddFriend => div().id("add-friend-page").flex_1().min_h_0().overflow_y_scrollbar().pt_4().px_4().pb_6().child(self.add_friend_page(cx)).into_any_element(),
+            FriendsTab::AddFriend => ui::ScrollArea::fading("add-friend-page", div().size_full().pt_4().px_4().pb_6().child(self.add_friend_page(cx))).flex_1().into_any_element(),
             FriendsTab::Suggestions if suggested > 0 => self.suggestions_body(window, cx),
             _ => self.friends_body(tab, window, cx),
         };
-        // The list stops under the header, a hard edge (the main view's never takes a hairline).
+        // The main view's header never takes a hairline.
         ui::col()
             .min_h_0()
             .relative()
@@ -165,7 +164,7 @@ impl Waffle {
             .bg(crate::material::sidebar_fill(cx))
             .text_color(palette::text(cx))
             .text_size(ui::TEXT_SM)
-            .child(ui::hard_edge().child(header))
+            .child(ui::list_header().child(header))
             .children(self.notice_bar(cx))
             .child(ui::SidebarInset::beside(ui::SidebarInset::new(cx).child(body), self.active_now_column(window, cx).map(IntoElement::into_any_element)))
             .into_any_element()
@@ -198,7 +197,7 @@ impl Waffle {
                 let label = heading_line(heading, people.len(), cx);
                 let keys = self.people_keys("friends-keys", people.iter().map(|r| r.user.clone()).collect(), tab != FriendsTab::Blocked, window, cx);
                 let ring = keys.clone();
-                let rows = uniform_list("friends-list", people.len(), cx.processor(move |this: &mut Waffle, range: Range<usize>, _, cx| range.map(|i| ringed(&ring, i, this.friend_row(&people[i], cx))).collect::<Vec<_>>())).track_scroll(&self.friends.scroll);
+                let rows = uniform_list("friends-list", people.len(), cx.processor(move |this: &mut Waffle, range: Range<usize>, _, cx| range.map(|i| ringed(&ring, i, this.friend_row(&people[i], cx))).collect::<Vec<_>>())).track_scroll(&self.friends.scroll).scroll_fade(ui::SCROLL_FADE);
                 keys.list(ui::col().id("friends-list-keys").min_h_0().flex_1()).child(label).child(rows.flex_1().min_h_0().pb_6()).children(others.map(|link| div().flex_none().pb_4().child(link))).into_any_element()
             }
         };
@@ -362,7 +361,7 @@ impl Waffle {
             Relation::Friend => presence.custom.clone().or_else(|| presence.custom_emoji.as_ref().map(|_| String::new())).or_else(|| presence.activity.as_ref().map(|a| a.text.clone())).unwrap_or_else(|| if presence.status == Status::Offline { "Offline".into() } else { presence.status.label().into() }),
         };
         let status_emoji = presence.custom_emoji.as_ref().filter(|_| relation.kind == Relation::Friend);
-        let page = palette::surface(palette::Level::Page, cx);
+        let page = crate::material::behind_frame(cx);
         let status = (relation.kind == Relation::Friend).then_some(presence.mark());
         let read_note = (relation.kind == Relation::Incoming && note.is_some() && !note_shown).then(|| {
             let id = user.id.clone();
@@ -473,7 +472,7 @@ impl Render for OtherRequests {
             })
             .collect();
         // lint-allow(unvirtualized-list): requests Discord filtered and you haven't answered, a few dozen at most.
-        let list = ui::ScrollArea::fading("other-requests", ui::col().gap_0p5().max_h(px(OTHER_REQUESTS_HEIGHT)).children(rows), ui::theme::popover(cx));
+        let list = ui::ScrollArea::fading("other-requests", ui::col().gap_0p5().max_h(px(OTHER_REQUESTS_HEIGHT)).children(rows));
         ui::col().gap_2().child(ui::row().justify_end().children(clear)).child(list)
     }
 }

@@ -1,6 +1,6 @@
 // The invite screen: what you see before joining from an invite link (design/explore-joining.html §0).
 use gpui_kit::{
-    AnyElement, App, AppContext, Context, Corners, Div, Entity, Focusable, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window,
+    AnyElement, App, AppContext, Context, Div, Entity, Focusable, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window,
     base::{Transition, transition},
     component::{
         input::{Input, InputState},
@@ -20,7 +20,7 @@ use crate::{
     icons::Glyph,
     link_preview::grouped,
     motion, palette,
-    ui::{self, RADIUS_XL, Squircle},
+    ui::{self, Squircle},
 };
 
 // Discord's limit on the nickname field.
@@ -217,14 +217,13 @@ fn shell(splash: Option<(&str, &str)>, wide: bool, left: Div, window: &mut Windo
     let two_columns = wide && splash.is_some();
     let room = f32::from(window.viewport_size().width) - 32.;
     let width = if two_columns { WIDE } else { NARROW }.min(room);
-    let right_corners = Corners { top_left: Pixels::ZERO, top_right: px(RADIUS_XL), bottom_right: px(RADIUS_XL), bottom_left: Pixels::ZERO };
     let panel = splash.filter(|_| two_columns).map(|(url, name)| {
         // Under the image while it loads, and in its place if it fails: the server name's hue, as the
         // Server Guide banner does, so the column is never a blank hole.
         let hue = ui::name_hue(name);
         let fallback = gpui_kit::linear_gradient(135., gpui_kit::linear_color_stop(palette::oklch(0.53, 0.12, hue), 0.), gpui_kit::linear_color_stop(palette::oklch(0.41, 0.13, hue + 35.), 1.));
-        ui::edge(div().flex_1().relative().bg(fallback), right_corners)
-            .child(ui::media(url.to_owned(), right_corners).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Cover))
+        div().flex_1().relative().bg(fallback)
+            .child(gpui_kit::img(url.to_owned()).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Cover))
     });
     let body = ui::row()
         .items_stretch()

@@ -102,7 +102,6 @@ pub fn columns(left: Column, panel: impl IntoElement, entrance: Entrance, window
 fn column(Column { id, end, body, foot }: Column, entrance: Entrance, window: &Window, cx: &mut Context<Waffle>) -> Div {
     let height = f32::from(window.viewport_size().height);
     let lead = LEAD.0 + (LEAD.1 - LEAD.0) * ((height - SHORT.0) / (SHORT.1 - SHORT.0)).clamp(0., 1.);
-    let page = palette::surface(palette::Level::Page, cx);
     let name = svg().path(icons::NAME).w(px(NAME.0)).h(px(NAME.1)).flex_none().text_color(palette::logo_ink(cx));
     let header = ui::row()
         .h_10()
@@ -124,7 +123,7 @@ fn column(Column { id, end, body, foot }: Column, entrance: Entrance, window: &W
         .gap_2()
         .child(header)
         // lint-allow(raw-px): the title's lead grows with the window's height
-        .child(ui::ScrollArea::fading(id, ui::col().size_full().px_3().pb_2().pt(px(lead)).child(body), page).flex_1().min_h_0().w_full())
+        .child(ui::ScrollArea::fading(id, ui::col().size_full().px_3().pb_2().pt(px(lead)).child(body)).flex_1().min_h_0().w_full())
         .child(div().flex_none().px_3().child(foot))
 }
 

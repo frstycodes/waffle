@@ -71,7 +71,7 @@ impl Waffle {
             .bg(crate::material::sidebar_fill(cx))
             .text_color(palette::text(cx))
             .text_size(ui::TEXT_SM)
-            .child(ui::hard_edge().child(header))
+            .child(ui::list_header().child(header))
             .children(self.notice_bar(cx))
             .child(ui::SidebarInset::beside(ui::SidebarInset::new(cx).child(ui::ScrollArea::new(div().id("guide-page").pt_2().px_6().pb_8().child(column), &self.join.guide.scroll).flex_1().min_h_0()), None))
             .into_any_element()
@@ -276,14 +276,15 @@ fn next_todo<'a>(todos: &[&'a MemberAction], done: &HashSet<String>) -> Option<&
 // The guild's splash under a scrim, else a gradient from its name's hue (white reads on both ends).
 fn banner(guild: &Guild) -> impl IntoElement + use<> {
     let hue = ui::name_hue(&guild.name);
-    let cover = guild.splash.clone().map(|url| ui::media(url, ui::all(RADIUS_LG)).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Cover));
+    let cover = guild.splash.clone().map(|url| gpui_kit::img(url).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Cover));
     // gpui has no text shadow: the scrim alone keeps the title legible over a bright splash.
-    let scrim = ui::edge(div().absolute().inset_0(), ui::all(RADIUS_LG)).bg(linear_gradient(180., linear_color_stop(gpui_kit::transparent_black(), 0.3), linear_color_stop(gpui_kit::black().opacity(0.55), 1.)));
+    let scrim = div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(gpui_kit::transparent_black(), 0.3), linear_color_stop(gpui_kit::black().opacity(0.55), 1.)));
     div()
         .relative()
         .h(px(BANNER_HEIGHT))
         .flex_none()
         .squircle(RADIUS_LG)
+        .overflow_hidden()
         .bg(linear_gradient(135., linear_color_stop(palette::oklch(0.53, 0.12, hue), 0.), linear_color_stop(palette::oklch(0.41, 0.13, hue + 35.), 1.)))
         .children(cover)
         .child(scrim)

@@ -257,6 +257,7 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
             waffle.open_status_editor(window, cx);
         }
         "update-ready" => waffle.updates.status = crate::updater::Status::Ready(crate::updater::Staged::demo("0.8.0")),
+        "update-installing" => waffle.updates.status = crate::updater::Status::Installing("0.8.0".into()),
         // The Updates page in each state the updater reports.
         "updates" | "updates-downloading" | "updates-ready" => {
             use crate::updater::{Staged, Status};

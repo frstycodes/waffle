@@ -112,7 +112,7 @@ impl Waffle {
                 .p_2()
                 .gap_2()
                 .child(ui::InputGroup::search("cs-add-search", &picker.search, cx))
-                .child(ui::ScrollArea::fading("cs-add-list", list, ui::theme::popover(cx)));
+                .child(ui::ScrollArea::fading("cs-add-list", list));
             ui::DropdownMenu::panel("cs-add-drop", card, TRIGGER, move |_, cx| this.update(cx, |this, cx| this.close_target_adder(cx)))
         });
         div().relative().flex_none().child(toggle).children(menu).into_any_element()

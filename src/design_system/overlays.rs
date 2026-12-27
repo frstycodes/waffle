@@ -8,7 +8,7 @@ fn variant(title: &'static str, lede_text: &'static str, content: Div, cx: &App)
 
 pub(super) fn tooltip_frames(cx: &App) -> Vec<Frame> {
     let button = |id: &'static str, text: &'static str, _cx: &App| ui::Button::new(id).variant(ui::ButtonVariant::Secondary).child("Hover me").tooltip(move |window, cx| ui::Tooltip::new(text).build(window, cx));
-    let content = row().gap_4().child(button("tt-short", "Mute", cx)).child(button("tt-long", "Turn off your microphone so nobody in Lounge can hear you", cx)).child(ui::Button::new("tt-icon").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::Settings).tooltip_text("User settings"));
+    let content = row().gap_4().child(button("tt-short", "Mute", cx)).child(button("tt-long", "Turn off your microphone so nobody in Lounge can hear you", cx)).child(ui::Button::new("tt-icon").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Settings).tooltip_text("User settings"));
     let titled = ui::Button::new("tt-titled").variant(ui::ButtonVariant::Secondary).child("Titled").tooltip(ui::Tooltip::titled(":100:", "Click to react with :100:"));
     let led = ui::Button::new("tt-lead").variant(ui::ButtonVariant::Secondary).child("With a picture").tooltip(|window, cx| ui::Tooltip::new("Click to react with :waffle:").title(":waffle:").lead(|| glyph(Glyph::EmojiAdd).into_any_element()).build(window, cx));
     vec![

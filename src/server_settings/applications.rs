@@ -233,7 +233,7 @@ impl Render for Review {
         ui::col()
             .gap_4()
             .child(who)
-            .child(ui::ScrollArea::faded(list, &self.scroll, palette::surface(palette::Level::Overlay, cx)))
+            .child(ui::ScrollArea::faded(list, &self.scroll))
             .children(ended)
             .children(reason)
             .children(self.error.clone().map(|e| ui::FieldError::new(e, cx)))

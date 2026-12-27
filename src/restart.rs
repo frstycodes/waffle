@@ -33,10 +33,13 @@ impl Waffle {
 
     // Installs first, so a failed install keeps the call; then leaves voice and goes.
     fn restart_now(&mut self, update: Option<Staged>, cx: &mut Context<Self>) {
-        // Hides the row, so a second click can't install twice; a failed install leaves nothing to retry.
-        if update.is_some() {
-            self.updates.status = crate::updater::Status::Idle;
-            cx.notify(); // lint-allow(global-notify): the update row draws in the user panel and in settings
+        // Says so in place of the offer, so a second click can't install twice.
+        if let Some(staged) = &update {
+            self.updates.status = crate::updater::Status::Installing(staged.version.clone());
+            if let Some(scene) = &self.updates.scene {
+                scene.update(cx, |scene, cx| scene.install(cx));
+            }
+            cx.notify(); // lint-allow(global-notify): the update card draws in the user panel and in settings
         }
         self.prefs.save();
         cx.spawn(async move |this, cx| {
@@ -44,7 +47,14 @@ impl Waffle {
                 && let Err(e) = cx.background_spawn(async move { crate::updater::install(&staged) }).await
             {
                 eprintln!("[updater] install failed: {e}");
-                this.update(cx, |this, cx| this.show_failure("Couldn't install the update. Waffle will try again later.", cx)).ok();
+                this.update(cx, |this, cx| {
+                    // Nothing is left to retry.
+                    this.updates.status = crate::updater::Status::Idle;
+                    this.updates.scene = None;
+                    cx.notify(); // lint-allow(global-notify): the update card draws in the user panel and in settings
+                    this.show_failure("Couldn't install the update. Waffle will try again later.", cx);
+                })
+                .ok();
                 return;
             }
             let in_call = this

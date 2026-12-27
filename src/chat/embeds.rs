@@ -249,7 +249,7 @@ pub(super) fn remove_embeds_shown(message: &Message, ctx: &RowContext) -> bool {
 // Occludes so the title or thumbnail under it stays still, and reports hover so the row keeps it.
 pub(super) fn remove_embeds_button(message: &Message, key: &str, ctx: &RowContext, _cx: &App) -> AnyElement {
     let (this, m) = (ctx.this.clone(), message.clone());
-    ui::Button::new(SharedString::from(format!("{key}-remove"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Remove all embeds")
+    ui::Button::new(SharedString::from(format!("{key}-remove"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::X).tooltip_text("Remove all embeds")
         .absolute()
         .top_2()
         .right_2()
@@ -322,7 +322,7 @@ pub(super) fn embed_media(embed: &Embed, row: Option<&Message>, key: &str, inner
             .bg(palette::selected(cx))
             .cursor_pointer()
             .hover(|s| s.opacity(0.92))
-            .child(or_broken(ui::edge(img(crate::discord::sized_image(&m.url, w, h, (m.width, m.height))), corners), palette::muted(cx)).size_full().object_fit(gpui_kit::ObjectFit::Cover))
+            .child(or_broken(img(crate::discord::sized_image(&m.url, w, h, (m.width, m.height))), palette::muted(cx)).size_full().object_fit(gpui_kit::ObjectFit::Cover))
             .when(video, |d| {
                 d.child(ui::row().absolute().inset_0().justify_center().child(
                     ui::row().size(px(PLAY_DISC)).rounded_full().justify_center().bg(on_media(0.62)).text_color(gpui_kit::white()).child(Icon::new(Glyph::Play).size(px(PLAY_ICON))),
@@ -373,7 +373,7 @@ pub(super) fn embed_media(embed: &Embed, row: Option<&Message>, key: &str, inner
 // Discord's Open Link corner on a video still. In a feed row it reports hover, since occluding takes it from the row.
 pub(super) fn open_link_button(url: String, row: Option<&Message>, id: &str, ctx: &RowContext, _cx: &App) -> AnyElement {
     let this = ctx.this.clone();
-    ui::Button::new(SharedString::from(id.to_owned())).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Square(OPEN_LINK_SIZE)).scope(ui::ButtonScope::Media).icon(Glyph::Open).tooltip_text("Open Link")
+    ui::Button::new(SharedString::from(id.to_owned())).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Square(OPEN_LINK_SIZE)).scope(ui::ButtonScope::Media).icon(Glyph::Open).tooltip_text("Open Link")
         .absolute()
         .top_2()
         .right_2()

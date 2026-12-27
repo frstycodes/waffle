@@ -285,7 +285,7 @@ impl Waffle {
             .when(!dialog.people.is_empty(), |d| {
                 let rows = dialog.people.iter().map(|(avatar, name)| ui::row().gap_2().child(ui::Avatar::new(avatar.clone(), ui::AVATAR_SM)).child(ui::line(name.clone()).text_size(ui::TEXT_SM).text_color(palette::text(cx))));
                 // lint-allow(unvirtualized-list): the blocked or ignored people in one voice channel, a few at most
-                d.child(ui::ScrollArea::fading("dialog-people", ui::col().gap_2().max_h(px(PEOPLE_MAX)).children(rows), palette::surface(palette::Level::Raised, cx)))
+                d.child(ui::ScrollArea::fading("dialog-people", ui::col().gap_2().max_h(px(PEOPLE_MAX)).children(rows)))
             })
             .children(dialog.check.as_ref().map(|(label, on, _)| {
                 let mark = ui::Checkbox::mark(if *on { ui::Check::On } else { ui::Check::Off });

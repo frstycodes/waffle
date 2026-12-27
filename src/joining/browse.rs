@@ -2,7 +2,6 @@
 // pick your own (design/explore-joining.html §4).
 use std::{collections::{HashMap, HashSet}, time::Duration};
 
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::{
     AnyElement, Context, Div, Entity, FontWeight, SharedString, Task, Window, WindowControlArea,
     component::{
@@ -76,10 +75,10 @@ impl Waffle {
             .bg(crate::material::sidebar_fill(cx))
             .text_color(palette::text(cx))
             .text_size(ui::TEXT_SM)
-            // The main view's header: a hard edge, never a hairline.
-            .child(ui::hard_edge().child(self.channels_roles_header(has_prompts, tab, window, cx)))
+            // The main view's header: never a hairline.
+            .child(ui::list_header().child(self.channels_roles_header(has_prompts, tab, window, cx)))
             .children(self.notice_bar(cx))
-            .child(ui::SidebarInset::beside(ui::SidebarInset::new(cx).child(div().id("channels-roles").flex_1().min_h_0().overflow_y_scrollbar().pt_4().px_4().pb_6().child(ui::col().w_full().items_center().child(div().w_full().max_w(px(PAGE_WIDTH)).child(body)))), None))
+            .child(ui::SidebarInset::beside(ui::SidebarInset::new(cx).child(ui::ScrollArea::fading("channels-roles", div().size_full().pt_4().px_4().pb_6().child(ui::col().w_full().items_center().child(div().w_full().max_w(px(PAGE_WIDTH)).child(body)))).flex_1()), None))
             .into_any_element()
     }
 

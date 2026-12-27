@@ -295,7 +295,7 @@ impl ManageApp {
         let switch = if locked { switch.opacity(admin_dialog::RESTING) } else { switch.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.change(flip.clone(), kind, Some(!on), cx))) };
         let remove = (explicit.is_some() && !locked).then(|| {
             let tip = if base.is_some() { "Reset" } else { "Remove" };
-            ui::Button::new(SharedString::from(format!("app-clear-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text(tip).on_click(cx.listener(move |this, _, _, cx| this.change(clear.clone(), kind, None, cx)))
+            ui::Button::new(SharedString::from(format!("app-clear-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text(tip).on_click(cx.listener(move |this, _, _, cx| this.change(clear.clone(), kind, None, cx)))
         });
         ui::row().gap_3().py_1p5().child(ui::line(self.name_of(&id)).flex_1().text_color(palette::text(cx))).children(remove).child(switch).into_any_element()
     }
@@ -362,7 +362,7 @@ impl ManageApp {
             .gap_4()
             .child(admin_dialog::head(title.unwrap_or_else(|| "Command Permissions".into()), body, cx))
             .children(self.needs(target, cx))
-            .child(ui::ScrollArea::faded(content, &self.scroll, palette::surface(palette::Level::Overlay, cx)))
+            .child(ui::ScrollArea::faded(content, &self.scroll))
             .children(self.error.clone().map(|e| ui::FieldError::new(e, cx)))
             .child(ui::DialogFooter::new().child(back).child(save))
             .into_any_element()
@@ -404,7 +404,7 @@ impl Render for ManageApp {
                     let rows = self.command_rows(cx);
                     // lint-allow(unvirtualized-list): one app's commands, 100 slash and 10 menu ones at most
                     let list = ui::col().id("app-commands").max_h(px(LIST_HEIGHT)).children(rows);
-                    ui::ScrollArea::faded(list, &self.scroll, palette::surface(palette::Level::Overlay, cx)).into_any_element()
+                    ui::ScrollArea::faded(list, &self.scroll).into_any_element()
                 }
             };
             ui::Field::new("Command Permissions", cx).child(inner)

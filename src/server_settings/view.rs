@@ -330,7 +330,7 @@ impl Waffle {
             .pb_3()
             .child(icon)
             .child(ui::col().min_h_0().flex_1().line_height(ui::LINE_DETAIL).child(ui::line(name).font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx))).child(ui::line("Server settings").text_size(ui::TEXT_XS).text_color(palette::muted(cx))));
-        let search = ui::InputGroup::search("ss-search", &view.search, cx).on_sidebar().into_any_element();
+        let search = ui::InputGroup::search("ss-search", &view.search, cx).into_any_element();
         let query = view.search.read(cx).value().to_string();
         let mut out = vec![head.into_any_element(), div().pb_2().child(search).into_any_element()];
         if !query.trim().is_empty() {

@@ -46,6 +46,7 @@ pub(super) fn update_notice(status: &Status, failed: bool, cx: &mut Context<Waff
                 .on_click(cx.listener(move |this, _, _, cx| this.request_restart(Some(staged.clone()), cx)));
             (title, note, Some(restart.into_any_element()))
         }
+        Status::Installing(version) => (format!("Installing Waffle {version}"), Some("Waffle will be right back.".into()), None),
         Status::DownloadFailed(version) => (format!("Couldn't download Waffle {version}"), Some("Check your connection and try again.".into()), Some(download("login-update-retry", "Try again", cx).into_any_element())),
         Status::Checking | Status::Idle | Status::UpToDate | Status::CheckFailed => return None,
     };

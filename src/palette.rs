@@ -40,7 +40,7 @@ fn tokens(cx: &App) -> &'static Tokens {
 
 // The tokens on screen, for colours asked for without an App: `apply` keeps the mode.
 fn now() -> &'static Tokens {
-    look(coat(), crate::ui::inside_dark() || DARK.load(Ordering::Relaxed), HIGH_CONTRAST.load(Ordering::Relaxed))
+    look(coat(), DARK.load(Ordering::Relaxed), HIGH_CONTRAST.load(Ordering::Relaxed))
 }
 
 // The coat's dark tokens, for what stays dark in both themes (a call, a picture).
@@ -52,9 +52,8 @@ fn day_tokens() -> &'static Tokens {
     look(coat(), false, false)
 }
 
-// The app's theme, or the dark one inside a dark part of it (`ui::DarkScope`).
 pub fn is_dark(cx: &App) -> bool {
-    crate::ui::inside_dark() || cx.theme().is_dark()
+    cx.theme().is_dark()
 }
 
 // The coat being worn.
@@ -320,6 +319,21 @@ pub fn apply(cx: &mut App) {
     crate::ui::ScrollArea::install_look(cx);
 }
 
+// What the theme picker's previews are drawn with: a mode's greys under the accent being worn.
+pub struct Preview {
+    pub side: Hsla,
+    pub page: Hsla,
+    pub raise: Hsla,
+    pub ink: Hsla,
+    pub fill: Hsla,
+    pub accent_ink: Hsla,
+}
+
+pub fn preview(dark: bool) -> Preview {
+    let t = look(coat(), dark, false);
+    Preview { side: data_color(t.sidebar), page: data_color(t.page), raise: data_color(t.group), ink: data_color(t.strong), fill: data_color(t.accent), accent_ink: data_color(t.accent_ink) }
+}
+
 // The accent as a fill, with `on_accent` on it.
 pub fn accent() -> Hsla {
     hex(now().accent)
@@ -413,6 +427,12 @@ pub fn wallpaper_ink(cx: &App) -> Hsla {
 // The same pattern on a picker's swatch, where it has to be told from its neighbours at a glance.
 pub fn wallpaper_swatch_ink(cx: &App) -> Hsla {
     if cx.theme().is_dark() { strong(cx).opacity(0.14) } else { strong(cx).opacity(0.16) }
+}
+
+// A search box's fill, the same on the page, a sidebar and glass: a wash, so it reads lighter than dark ground and
+// darker than light ground.
+pub fn field(cx: &App) -> Hsla {
+    hex(tokens(cx).ink_wash).opacity(if is_dark(cx) { 0.08 } else { 0.07 })
 }
 
 // The skeleton's sweep.
@@ -868,16 +888,13 @@ mod tests {
         }
     }
 
-    // Neutrals come from the coat being worn: a near-grey with a warm cast (the old ink-and-bone or plum ramps)
-    // anywhere else in src/ fails here. Belly rub and Raincoat are warm on purpose, so coat.rs is left out.
+    // One grey family, faintly cool, whatever the coat: a near-grey with a warm cast (the old ink-and-bone or plum
+    // ramps) anywhere in src/ fails here.
     #[test]
     fn no_warm_neutrals_in_src() {
         let mut warm = Vec::new();
         for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
             let path = entry.unwrap().path();
-            if path.ends_with("coat.rs") {
-                continue;
-            }
             let Ok(source) = std::fs::read_to_string(&path) else { continue };
             for (i, line) in source.lines().enumerate() {
                 for hex in line.split("0x").skip(1).filter_map(|rest| rest.get(..6)) {

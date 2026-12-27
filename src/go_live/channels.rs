@@ -106,6 +106,7 @@ impl Render for ChannelPicker {
                         .collect::<Vec<_>>()
                 })
                 .size_full()
+                .scroll_fade(ui::SCROLL_FADE)
                 .into_any_element()
             }
         };
@@ -160,7 +161,7 @@ impl Waffle {
         let game = self.games.mine.as_ref()?;
         let icon = game.icon_url();
         let tip = format!("Stream {}", game.name);
-        let stream = ui::Button::new("panel-stream-game").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::ShareScreen).tooltip_text(tip).flex_none().on_click(cx.listener(|this, _, window, cx| this.pick_stream_channel(window, cx)));
+        let stream = ui::Button::new("panel-stream-game").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::ShareScreen).tooltip_text(tip).flex_none().on_click(cx.listener(|this, _, window, cx| this.pick_stream_channel(window, cx)));
         Some(
             ui::row()
                 .h(px(self.game_panel_height()))

@@ -347,10 +347,12 @@ fn favorite_star(message: &Message, i: usize, ctx: &RowContext) -> gpui_kit::Div
 // veiled until clicked.
 pub(super) fn media_tile(message: &Message, i: usize, (w, h): (f32, f32), corners: Corners<Pixels>, paging: Paging, ctx: &Rc<RowContext>, cx: &mut App) -> AnyElement {
     let item = &message.media[i];
+    // Only a video's tile leaves its cover to round itself; a picture's clips it.
+    let cover_corners = if matches!(item.kind, MediaKind::Video { .. }) { corners } else { Corners::default() };
     let cover = ctx.cover(message, i).map(|cover| match cover {
-        MediaCover::Spoiler => reveal_veil(message, i, corners, ctx),
-        MediaCover::Sensitive => media_veil(spoiler_key(message, i), SENSITIVE, corners, ctx).into_any_element(),
-        MediaCover::Blocked => blocked_cover(format!("blocked-{}-{i}", message.id), corners).into_any_element(),
+        MediaCover::Spoiler => reveal_veil(message, i, cover_corners, ctx),
+        MediaCover::Sensitive => media_veil(spoiler_key(message, i), SENSITIVE, cover_corners, ctx).into_any_element(),
+        MediaCover::Blocked => blocked_cover(format!("blocked-{}-{i}", message.id), cover_corners).into_any_element(),
     });
     // A video plays where it is; clicks on it belong to its player.
     if let MediaKind::Video { poster } = &item.kind {
@@ -376,14 +378,14 @@ pub(super) fn media_tile(message: &Message, i: usize, (w, h): (f32, f32), corner
             .group(star_group(message, i))
             .relative()
             .size_full()
-            .child(crate::gif::rounded_tile(format!("{}-{i}-{}", message.id, item.url), &item.url, &sized(poster), gpui_kit::size(px(w), px(h)), corners, plays, cx))
+            .child(crate::gif::tile(format!("{}-{i}-{}", message.id, item.url), &item.url, &sized(poster), gpui_kit::size(px(w), px(h)), plays, cx))
             .child(media_tag("GIF").top_2().left_2())
             .child(favorite_star(message, i, ctx))
             .into_any_element(),
         _ => div()
             .relative()
             .size_full()
-            .child(moving(or_broken(ui::edge(img(sized(&item.url)), corners), palette::muted(cx)).size_full().object_fit(gpui_kit::ObjectFit::Cover), plays))
+            .child(moving(or_broken(img(sized(&item.url)), palette::muted(cx)).size_full().object_fit(gpui_kit::ObjectFit::Cover), plays))
             .when(!plays && is_gif(&item.url), |d| d.child(media_tag("GIF").top_2().left_2()))
             .into_any_element(),
     };

@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Restart to update</title>
+<style>
+@font-face{font-family:Figtree;font-weight:400;src:url(../assets/fonts/Figtree-Regular.ttf)}
+@font-face{font-family:Figtree;font-weight:500;src:url(../assets/fonts/Figtree-Medium.ttf)}
+@font-face{font-family:Figtree;font-weight:600;src:url(../assets/fonts/Figtree-SemiBold.ttf)}
+@font-face{font-family:Figtree;font-weight:700;src:url(../assets/fonts/Figtree-Bold.ttf)}
+*{box-sizing:border-box;margin:0}
+:root{--page:#17181a;--strong:#f3f5f8;--text:#d4d8dd;--muted:#a0a5ac;--side:#2b2a28;--card:rgb(255 255 255/.08);--card-hover:rgb(255 255 255/.12);--wash:rgb(255 255 255/.07);--shot:url(update-card/dark.jpg);--out:cubic-bezier(.23,1,.32,1);--spring:cubic-bezier(.3,1.25,.5,1)}
+[data-theme=light]{--page:#f8f9fb;--strong:#14161a;--text:#2b2e32;--muted:#55585e;--side:#f2f2f2;--card:rgb(255 255 255/.55);--card-hover:rgb(255 255 255/.8);--wash:rgb(43 46 50/.07);--shot:url(update-card/light.jpg)}
+body{background:var(--page);color:var(--text);font:400 14px/20px Figtree,system-ui;-webkit-font-smoothing:antialiased;padding:28px 32px 64px}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0;text-align:left}
+:focus-visible{outline:2px solid var(--mark);outline-offset:2px}
+.sq{corner-shape:superellipse(1.4)}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;margin:0 auto 32px;max-width:1080px}
+h1{font-size:20px;line-height:28px;font-weight:700;color:var(--strong);margin-right:auto}
+.coats{display:flex;gap:2px}.coats button{width:28px;height:28px;display:grid;place-items:center;border-radius:50%}
+.coats button::before{content:"";width:18px;height:18px;border-radius:50%;background:var(--c)}
+.coats [aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--strong)}
+.plain{height:32px;padding:0 12px;border-radius:14px;background:var(--wash);color:var(--strong);font-weight:500}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,308px);gap:44px 40px;justify-content:center;max-width:1080px;margin:auto}
+h2{font-size:16px;line-height:24px;font-weight:600;color:var(--strong);margin-top:14px}
+.grid p{color:var(--muted);max-width:300px;margin-top:2px}
+
+/* The real sidebar, from the app: everything over the user card moves up by the update's height. */
+.side{position:relative;width:308px;height:400px;background:var(--side);border-radius:14px 14px 14px 26px;overflow:hidden}
+.side .over,.side .me{position:absolute;left:0;width:308px;background:var(--shot) 0 0/360px 400px no-repeat}
+.side .over{top:0;height:330px;transform:translateY(calc(-1*var(--h)));transition:transform .28s var(--out)}
+.side .me{bottom:0;height:68px;background-position:0 -332px}
+.slot{position:absolute;left:8px;right:8px;bottom:70px;height:calc(var(--h) - 8px)}
+.side.gone{--h:0px!important}.side.gone .slot>*{opacity:0}
+.side.arrive .slot>*{animation:rise .34s var(--spring)}
+@keyframes rise{from{opacity:0;transform:translateY(24px) scale(.97)}}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 14px;border-radius:14px;background:var(--fill);color:var(--on);font-weight:600;transition:background .12s,scale .12s var(--out)}
+.btn:hover{background:var(--fill-hover)}.btn:active{scale:.97}
+.btn[disabled]{pointer-events:none}
+.t{font-size:15px;line-height:20px;font-weight:700;color:var(--strong)}
+.s{font-size:12px;line-height:16px;font-weight:500;color:var(--muted)}
+.card{position:relative;display:block;width:100%;height:100%;border-radius:20px;background:var(--card);overflow:hidden}
+
+/* 1. The long dog */
+.long{--u:1.5px;position:absolute;inset:0;width:100%;color:var(--dog);transition:scale .16s var(--out);transform-origin:50% 100%}
+.long:active{scale:1.02 .94}
+.longdog{display:flex;height:calc(60*var(--u));align-items:flex-start;position:absolute;left:0;right:0;bottom:-9px}
+.longdog svg{display:block;height:100%;flex:none;overflow:visible}.hind{width:calc(44*var(--u))}.fore{width:calc(64*var(--u))}
+.mid{height:100%;position:relative;flex:1;min-width:2px;margin:0 -.5px}.mid svg{position:absolute;inset:0;width:100%}
+.long .on{position:absolute;left:34px;right:60px;bottom:calc(17.5*var(--u) - 9px);height:calc(18.5*var(--u));display:grid;place-items:center;color:var(--on-dog);font-weight:700;font-size:15px;white-space:nowrap}
+.long .up{position:absolute;left:38px;right:92px;top:13px;text-align:center;color:var(--muted);font-size:12px;line-height:16px;font-weight:500;white-space:nowrap}
+.long:hover .wag{animation:wag .28s ease-in-out infinite alternate}@keyframes wag{from{rotate:-12deg}to{rotate:14deg}}
+.arrive .longdog{animation:none}.side.arrive .slot>.long{animation:none}
+.arrive .mid{animation:grow .5s var(--spring)}@keyframes grow{from{flex:0 0 2px}}
+.arrive .long .on,.arrive .long .up{animation:fade .2s .22s both}@keyframes fade{from{opacity:0}}
+.busy .long .longdog{animation:inch .42s ease-in-out infinite alternate}
+@keyframes inch{from{left:0;translate:0 0}50%{translate:0 -5px}to{left:26px;translate:0 0}}
+.busy .long .on{animation:shift .42s ease-in-out infinite alternate}@keyframes shift{from{translate:0 0}50%{translate:4px -5px}to{translate:8px 0}}
+.busy .wag{animation:wag .16s ease-in-out infinite alternate}
+
+/* 2. The run */
+.run{background:var(--sky)}
+.run svg.view{position:absolute;inset:0;width:100%;height:100%}
+.run .head{position:absolute;left:16px;right:10px;top:10px;display:flex;align-items:center;gap:12px}
+.run .head div{flex:1;min-width:0}
+.run .s{color:var(--sky-ink)}
+
+/* 3. The parcel */
+.parcel{overflow:visible}
+.parcel .say{position:absolute;left:16px;top:14px;bottom:14px;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start}
+.parcel svg.box{position:absolute;right:10px;bottom:0;width:124px;height:132px;overflow:visible}
+.pop{transform:translateY(16px);transition:transform .3s var(--spring)}
+.lid{transform-box:fill-box;transition:transform .3s var(--spring)}
+.parcel:hover .pop{transform:translateY(0)}
+.parcel:hover .lid.l{transform:rotate(-14deg)}.parcel:hover .lid.r{transform:rotate(14deg)}
+.lid.l{transform-origin:100% 100%}.lid.r{transform-origin:0 100%}
+.busy .pop{animation:bounce .5s ease-in-out infinite}@keyframes bounce{50%{transform:translateY(-6px)}}
+
+/* 4. The close-up */
+.close{background:var(--tile);color:var(--tile-ink);transition:scale .16s var(--out)}
+.close:active{scale:.98}
+.close .say{position:absolute;left:18px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;gap:1px}
+.close .t{color:inherit;font-size:17px;line-height:22px}.close .s{color:inherit;opacity:.78;font-size:13px;line-height:18px}
+.close svg{position:absolute;width:136px;height:84px;right:2px;top:0;overflow:visible;transition:transform .32s var(--spring);transform-origin:40% 60%}
+.close:hover svg{transform:translate(-5px,-5px) rotate(-4deg)}
+.busy .close svg{animation:leap .9s var(--out) infinite}
+@keyframes leap{0%{transform:translate(-50px,96px) rotate(16deg)}55%{transform:none}70%{transform:none}100%{transform:translate(150px,-40px) rotate(-10deg)}}
+
+/* 5. What's inside */
+.notes{padding:14px 14px 12px 16px;display:flex;flex-direction:column}
+.notes .h{display:flex;align-items:center;gap:10px}
+.notes .icon{width:32px;height:32px;border-radius:9px;background:var(--tile);color:var(--tile-ink);overflow:hidden;flex:none}
+.notes .icon svg{width:100%;height:100%;display:block}
+.notes ul{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:6px;color:var(--text)}
+.notes li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;gap:10px;align-items:center}
+.notes li svg{width:14px;height:14px;flex:none;color:var(--ink)}
+.notes .foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between}
+.link{color:var(--muted);font-weight:500}.link:hover{color:var(--strong)}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top"><h1>Restart to update</h1><div class="coats" id="coats"></div><button class="plain sq" id="again">Play arrival</button><button class="plain sq" id="theme">Light</button></header>
+<main class="grid" id="grid"></main>
+<script type="module">
+import { COATS } from "./update-card/coats.js";
+import { longDog, dogHead } from "./rebrand/dog.js";
+import { gallop, AREA } from "./rebrand/gallop.js";
+const root = document.documentElement, $ = (q, el = document) => el.querySelector(q), $$ = (q, el = document) => [...el.querySelectorAll(q)];
+const VERSION = "0.46.0";
+
+// The app icon's crop, whose paw hangs lower so it never reads as a mouth.
+const ICON = await fetch("./rebrand/waffle-icon.svg").then(r => r.text()).then(s => s.match(/class="wf-body"[^>]* d="([^"]+)"/)[1]);
+const icon = box => `<svg viewBox="${box}" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${ICON}"/></svg>`;
+
+// A strip of hills that repeats every `w`.
+const hills = (w, base, humps, h = 140) => { const at = x => base - humps.reduce((s, [a, n, p]) => s + a * Math.sin(2 * Math.PI * (n * x / w + p)), 0); let d = `M0 ${h}`; for (let x = 0; x <= w * 2; x += 4) d += `L${x} ${at(x).toFixed(2)}`; return d + `L${w * 2} ${h}Z`; };
+const tuft = (x, y, s = 1) => `<path transform="translate(${x} ${y}) scale(${s})" d="M-9 0c0-7-2-11-5-14 6 1 9 4 10 8 0-7 1-13 5-18 2 6 2 12 1 18 2-4 5-7 11-7-4 4-5 8-5 13z"/>`;
+const twice = (w, f) => [0, w].map(x => `<g transform="translate(${x} 0)">${f}</g>`).join("");
+const VIEW = 292, TALL = 132, SPOT = [92, 0], SIZE = .7;
+const scene = `<svg class="view" viewBox="0 0 ${VIEW} ${TALL}" aria-hidden="true">
+  <circle cx="232" cy="84" r="34" fill="var(--sun)"/>
+  <g data-go=".16"><path fill="var(--far)" d="${hills(VIEW, 94, [[8, 1, .1], [5, 2, .4]])}"/></g>
+  <g data-go=".42"><path fill="var(--near)" d="${hills(VIEW, 107, [[5, 1, .55], [3, 3, .2]])}"/></g>
+  <g data-go="1"><path fill="var(--ground)" d="M0 119H${VIEW * 2}V${TALL}H0z"/><g fill="var(--grass)">${twice(VIEW, tuft(34, 121, .62) + tuft(118, 121, .42) + tuft(266, 121, .55))}</g></g>
+  <g class="ball"><circle r="9" fill="var(--ball)"/><path d="M-4.500-7.500q6 7.500 0 15M4.500-7.500q-6 7.500 0 15" stroke="var(--seam)" stroke-width="1.700" fill="none" stroke-linecap="round"/></g>
+  <path class="dog" fill="var(--runner)" fill-rule="evenodd" transform="translate(${SPOT[0]} ${120 - 105 * SIZE}) scale(${SIZE})"/></svg>`;
+
+const parcel = `<svg class="box" viewBox="0 0 124 132" aria-hidden="true">
+  <clipPath id="open"><path d="M-20-60h170v142H-20z"/></clipPath>
+  <path fill="var(--p-k)" d="M22 72h84v14H22z"/>
+  <g clip-path="url(#open)"><g class="pop"><g transform="translate(26 2) scale(1.42)" color="var(--dog)">${dogHead({ c: "currentColor" }, 'width="60" height="60"')}</g></g></g>
+  <path class="lid l" fill="var(--p-l)" d="M22 80 4 66q-2-2 1-3l19 0z"/><path class="lid r" fill="var(--p-d)" d="M106 80l18-14q2-2-1-3l-19 0z"/>
+  <path fill="var(--p-b)" d="M20 80h88v44q0 8-8 8H28q-8 0-8-8z"/><path fill="var(--p-d)" d="M96 80h12v44q0 8-8 8h-4z"/><path fill="var(--p-l)" d="M56 80h16v18l-4-3-4 3-4-3-4 3z"/></svg>`;
+const tick = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.500 6.500 12 13 4.500"/></svg>`;
+
+const OPTIONS = [
+  ["Long dog", "The button is the dog, standing on your card. It wags when you point at it.", 84,
+    `<button class="long" data-go-restart aria-label="Restart to update to ${VERSION}">${longDog()}<span class="up">${VERSION} is ready</span><span class="on" data-busy="Be right back">Restart to update</span></button>`],
+  ["Off for a run", "Point at it and the dog chases its ball. Press Restart and it runs until Waffle reopens.", 132,
+    `<div class="card run sq">${scene}<div class="head"><div><div class="t">Waffle ${VERSION}</div><div class="s" data-busy="Be right back">Ready when you are</div></div><button class="btn sq" data-go-restart data-busy="Restarting">Restart</button></div></div>`],
+  ["Special delivery", "The update arrives in a box, with Waffle in it.", 104,
+    `<div class="card parcel sq"><div class="say"><div><div class="t">Waffle ${VERSION}</div><div class="s" data-busy="Be right back">Just arrived</div></div><button class="btn sq" data-go-restart data-busy="Restarting">Restart</button></div>${parcel}</div>`],
+  ["Close-up", "Your app icon, as wide as the sidebar. The whole card is the button.", 84,
+    `<button class="card close sq" data-go-restart>${icon("30 -24 100 62")}<span class="say"><span class="t" data-busy="Be right back">Restart to update</span><span class="s" data-busy="Waffle ${VERSION}">Waffle ${VERSION} is ready</span></span></button>`],
+  ["What’s inside", "Leads with what you get, so you can decide if it’s worth restarting now.", 186,
+    `<div class="card notes sq"><div class="h"><div class="icon sq">${icon("51.2 -27.4 74 74")}</div><div><div class="t">New in ${VERSION}</div></div></div><ul><li>${tick}Liquid Glass is back</li><li>${tick}Pick your own primary color</li><li>${tick}Switches you can see in the dark</li></ul><div class="foot"><button class="link">All changes</button><button class="btn sq" data-go-restart data-busy="Restarting">Restart</button></div></div>`],
+];
+$("#grid").innerHTML = OPTIONS.map(([name, line, h, body], i) => `<section><div class="side" style="--h:${h + 8}px"><div class="over"></div><div class="slot">${body}</div><div class="me"></div></div><h2>${i + 1}. ${name}</h2><p>${line}</p></section>`).join("");
+
+// The run: still until you point at it, faster while it restarts.
+const card = $(".run"), runner = $(".dog", card), ball = $(".ball", card), side = card.closest(".side"), layers = $$("[data-go]", card);
+const STRIDE = .52, STILL = .62, still = matchMedia("(prefers-reduced-motion:reduce)").matches;
+let t = STILL, far = 0, pace = 0, last = 0, hot = false;
+const draw = () => { const up = Math.abs(Math.sin(Math.PI * (t + .13))); ball.setAttribute("transform", `translate(${236 + 6 * Math.sin(far / 90)} ${110 - 30 * up}) rotate(${far * 2.2 - 24})`); runner.setAttribute("d", gallop(t)); layers.forEach(g => g.setAttribute("transform", `translate(${-(far * g.dataset.go % VIEW)} 0)`)); };
+const step = now => { const dt = Math.min(.05, (now - last) / 1000), want = side.classList.contains("busy") ? 1.25 : hot ? 1 : 0; last = now; pace += (want - pace) * Math.min(1, dt * 7);
+  // Slowing down, it stops only in the stretched pose it started from.
+  if (!want && pace < .45) { const left = ((STILL - t) % 1 + 1) % 1; if (left < .04 || left > .97) { t = STILL; pace = 0; draw(); return; } pace = .45; }
+  t += dt / STRIDE * pace; far += dt / STRIDE * pace * 122 * SIZE; draw(); requestAnimationFrame(step); };
+const wake = () => { if (still || pace) return; pace = .02; last = performance.now(); requestAnimationFrame(step); };
+card.onpointerenter = () => { hot = true; wake(); }; card.onpointerleave = () => { hot = false; };
+draw();
+
+const arrive = side => { side.classList.add("gone"); setTimeout(() => { side.classList.remove("gone"); side.classList.add("arrive"); setTimeout(() => side.classList.remove("arrive"), 700); }, 420); };
+const restart = side => { if (side.classList.contains("busy")) return; side.classList.add("busy"); wake(); const words = $$("[data-busy]", side).map(el => [el, el.textContent]); words.forEach(([el]) => el.textContent = el.dataset.busy);
+  setTimeout(() => { side.classList.remove("busy"); words.forEach(([el, w]) => el.textContent = w); arrive(side); }, 2600); };
+$$("[data-go-restart]").forEach(b => b.onclick = () => restart(b.closest(".side")));
+$("#again").onclick = () => $$(".side").forEach(arrive);
+
+let coat = "ball";
+const dress = () => { const dark = root.dataset.theme === "dark", c = COATS[coat], s = c[dark ? "dark" : "light"], set = { fill: s.fill, "fill-hover": s.fill_hover, on: s.on_fill, ink: s.accent_ink, mark: s.mark, dog: s.dog, "on-dog": dark ? s.on_fill : c.tile, tile: c.tile, "tile-ink": c.light.dog,
+  sky: s["p-v"], "sky-ink": dark ? s["p-m"] : s["p-k"], sun: dark ? s["p-d"] : s["p-p"], ball: dark ? s["p-p"] : s.mark, seam: dark ? s["p-b"] : s["p-p"], far: dark ? s["p-k"] : s["p-gr"], near: dark ? s["p-d"] : s["p-l"], ground: dark ? s["p-b"] : s["p-b"], grass: dark ? s["p-b"] : s["p-b"], runner: s.dog };
+  for (const [k, v] of Object.entries(s)) if (k.startsWith("p-")) set[k] = v;
+  for (const k in set) root.style.setProperty("--" + k, set[k]);
+  $$("#coats button").forEach(b => b.setAttribute("aria-pressed", b.dataset.k === coat)); $("#theme").textContent = dark ? "Light" : "Dark"; };
+$("#coats").innerHTML = Object.entries(COATS).map(([k, c]) => `<button data-k="${k}" aria-label="${k}" style="--c:${c.tile}"></button>`).join("");
+$$("#coats button").forEach(b => b.onclick = () => { coat = b.dataset.k; dress(); });
+$("#theme").onclick = () => { root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark"; dress(); };
+dress();
+</script>
+</body>
+</html>

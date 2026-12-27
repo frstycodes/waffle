@@ -76,7 +76,7 @@ impl ManageApp {
         });
         // lint-allow(unvirtualized-list): one app's webhooks, fifteen a channel at most and a handful in practice
         let list = ui::col().max_h(px(WEBHOOKS_HEIGHT)).children(rows);
-        Some(ui::Field::new("Webhooks", cx).child(ui::ScrollArea::fading("app-hooks", list, palette::surface(palette::Level::Overlay, cx))).into_any_element())
+        Some(ui::Field::new("Webhooks", cx).child(ui::ScrollArea::fading("app-hooks", list)).into_any_element())
     }
 
     // Over a command's lists while Discord itself asks for permissions to use it.
@@ -119,7 +119,7 @@ impl ManageApp {
         ui::col()
             .gap_4()
             .child(admin_dialog::head(title, body, cx))
-            .child(ui::ScrollArea::faded(list, &self.scroll, palette::surface(palette::Level::Overlay, cx)))
+            .child(ui::ScrollArea::faded(list, &self.scroll))
             .child(ui::DialogFooter::new().child(back))
             .into_any_element()
     }
