@@ -124,7 +124,7 @@ pub(crate) fn open(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &m
             waffle.open_new_post("forum".into(), window, cx);
             waffle.forums.entry("forum".into()).or_default().guidelines_open = scene == "forum-new-post";
             waffle.ensure_forum_search("forum", window, cx).update(cx, |s, cx| s.set_value("Night versions of the smaller maps", window, cx));
-            waffle.pending_files = vec![PendingFile { path: "brand/icons/blueprint.png".into(), name: "night-map-mockup.png".into(), size: 184_320, spoiler: false, description: None, fit: crate::attachments::Fit::Original, source: "brand/icons/blueprint.png".into() }];
+            waffle.pending_files = vec![PendingFile { path: "brand/icons/blueprint.png".into(), name: "night-map-mockup.png".into(), size: 184_320, spoiler: false, description: None, fit: crate::attachments::Fit::Original, source: "brand/icons/blueprint.png".into(), cloud: Default::default() }];
             if let Some(composer) = waffle.composer_mut() {
                 composer.tags = vec!["t-idea".into()];
                 composer.picking_tags = scene == "forum-new-post-tags";

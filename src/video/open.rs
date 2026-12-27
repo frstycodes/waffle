@@ -3,10 +3,13 @@
 use std::sync::Arc;
 
 use gpui_kit::RenderImage;
-use image::imageops::thumbnail;
+use image::{RgbaImage, imageops::thumbnail};
 use tokio::{runtime::Handle, sync::Semaphore};
 
-use crate::playback::{Failure, Playback, Source, still};
+use crate::{
+    cloud::{shared::SharedFile, stream},
+    playback::{Failure, Playback, Source, still},
+};
 
 // A server that ignores ranges sends whole files; past this one isn't worth holding.
 const MOST_WHOLE: u64 = 128 << 20;
@@ -22,11 +25,18 @@ fn source(url: &str, most_whole: u64, runtime: Handle) -> Result<Arc<Source>, Fa
     }
 }
 
-pub async fn open(url: String) -> Result<Playback, Failure> {
+// A clip in someone's storage is played from there; its `url` is only the page it's shared by.
+pub async fn open(url: String, shared: Option<SharedFile>) -> Result<Playback, Failure> {
     let runtime = Handle::current();
     let opened =
-        tokio::task::spawn_blocking(move || Playback::open(source(&url, MOST_WHOLE, runtime)?))
-            .await;
+        tokio::task::spawn_blocking(move || {
+            let shared = shared.filter(|_| crate::discord::demo_media(&url).is_none());
+            Playback::open(match shared {
+                Some(file) => stream::source(&file, runtime).map_err(Failure::Other)?,
+                None => source(&url, MOST_WHOLE, runtime)?,
+            })
+        })
+        .await;
     opened.unwrap_or_else(|_| Err(Failure::File("this file, which is damaged".into())))
 }
 
@@ -39,12 +49,45 @@ pub async fn poster(url: String) -> Option<Arc<RenderImage>> {
         let source = source(&url, POSTER_BYTES, runtime).ok()?;
         source.allow(POSTER_BYTES);
         let picture = still(source)?;
-        let (width, height) = picture.dimensions();
-        let scale = (POSTER_SIDE as f32 / width.max(height) as f32).min(1.);
-        let side = |length: u32| ((length as f32 * scale) as u32).max(1);
-        Some(thumbnail(&picture, side(width), side(height)))
+        Some(shrunk(&picture))
     });
     Some(Arc::new(RenderImage::new([image::Frame::new(
         drawn.await.ok()??,
     )])))
+}
+
+fn shrunk(picture: &RgbaImage) -> RgbaImage {
+    let (width, height) = picture.dimensions();
+    let scale = (POSTER_SIDE as f32 / width.max(height) as f32).min(1.);
+    let side = |length: u32| ((length as f32 * scale) as u32).max(1);
+    thumbnail(picture, side(width), side(height))
+}
+
+// A picture off the screen, as small as a poster.
+pub fn small(frame: &RenderImage) -> Option<Arc<RenderImage>> {
+    let size = frame.size(0);
+    let picture = RgbaImage::from_raw(
+        size.width.0 as u32,
+        size.height.0 as u32,
+        frame.as_bytes(0)?.to_vec(),
+    )?;
+    Some(Arc::new(RenderImage::new([image::Frame::new(shrunk(
+        &picture,
+    ))])))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_left_picture_keeps_its_shape_and_colours() {
+        let full = RgbaImage::from_pixel(1920, 1080, image::Rgba([10, 20, 30, 255]));
+        let small = small(&RenderImage::new([image::Frame::new(full)])).unwrap();
+        assert_eq!(
+            (small.size(0).width.0, small.size(0).height.0),
+            (POSTER_SIDE as i32, 360)
+        );
+        assert_eq!(small.as_bytes(0).unwrap()[..4], [10, 20, 30, 255]);
+    }
 }

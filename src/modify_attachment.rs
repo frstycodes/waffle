@@ -31,7 +31,7 @@ pub(crate) struct ModifyAttachment {
     target: Target,
     kind: FileKind,
     spoiler: bool,
-    // A Waffle P2P file, which carries neither alt text nor a spoiler.
+    // A file that goes as a link or a card, which carries neither alt text nor a spoiler.
     name_only: bool,
 }
 

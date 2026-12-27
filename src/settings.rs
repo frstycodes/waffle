@@ -21,6 +21,7 @@ mod standing;
 mod accessibility;
 mod activity;
 mod advanced;
+mod cloud;
 #[cfg(feature = "p2p")]
 mod p2p;
 mod section;
@@ -447,7 +448,7 @@ impl Waffle {
         self.ensure_find_field(page, window, cx);
         let scroll = self.settings.as_ref()?.scroll.clone();
         let mut sections: Vec<Section> = match page {
-            Page::Account | Page::Devices | Page::Connections if crate::streamer_mode::hides(crate::streamer_mode::Hide::Personal) => vec![Section::new(crate::streamer_mode::hidden_page(cx))],
+            Page::Account | Page::Devices | Page::Connections | Page::CloudStorage if crate::streamer_mode::hides(crate::streamer_mode::Hide::Personal) => vec![Section::new(crate::streamer_mode::hidden_page(cx))],
             Page::Account => self.account_page(cx),
             Page::Profiles => self.profiles_page(window, cx),
             Page::Notifications => self.notifications_page(window, cx),
@@ -456,6 +457,7 @@ impl Waffle {
             Page::Appearance => self.appearance_page(window, cx),
             Page::Updates => self.updates_page(window, cx),
             Page::Advanced => self.advanced_page(cx),
+            Page::CloudStorage => self.cloud_page(window, cx),
             #[cfg(feature = "p2p")]
             Page::WaffleP2p => self.p2p_page(cx),
             Page::Accessibility => self.accessibility_page(window, cx),

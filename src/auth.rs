@@ -25,6 +25,8 @@ const REMOTE_AUTH: &str = "wss://remote-auth-gateway.discord.gg/?v=2";
 #[cfg(not(debug_assertions))]
 const KEYRING_SERVICE: &str = "waffle";
 const KEYRING_USER: &str = "discord-token";
+// Leads the user id, and the storage's own, for the secret of one of that account's cloud storages, kept and handed over as its sign-in is.
+pub const CLOUD: &str = "cloud-";
 
 pub enum AuthEvent {
     Qr(String),
@@ -88,7 +90,12 @@ pub fn forget_token(user_id: &str) {
 
 // Ids are snowflakes; anything else never names a Keychain entry or a file.
 fn slot(user_id: &str) -> Option<String> {
-    (!user_id.is_empty() && user_id.bytes().all(|b| b.is_ascii_digit())).then(|| format!("{KEYRING_USER}-{user_id}"))
+    let snowflake = |id: &str| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit());
+    let named = match user_id.strip_prefix(CLOUD) {
+        Some(rest) => rest.split_once('-').is_some_and(|(account, storage)| snowflake(account) && snowflake(storage)),
+        None => snowflake(user_id),
+    };
+    named.then(|| format!("{KEYRING_USER}-{user_id}"))
 }
 
 #[cfg(not(debug_assertions))]
@@ -389,6 +396,10 @@ mod tests {
         assert_eq!(slot("80351110224678912").as_deref(), Some("discord-token-80351110224678912"));
         assert!(slot("").is_none());
         assert!(slot("../dev-token").is_none());
+        assert_eq!(slot("cloud-80351110224678912-1300").as_deref(), Some("discord-token-cloud-80351110224678912-1300"));
+        for wrong in ["cloud-80351110224678912", "cloud--1", "cloud-1-", "cloud-1-../x", "cloud-1-2-3"] {
+            assert!(slot(wrong).is_none(), "{wrong}");
+        }
     }
 
     #[test]

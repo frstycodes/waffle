@@ -15,9 +15,7 @@ mod spell;
 pub(crate) mod suggestions;
 mod text_menu;
 mod tray_fit;
-#[cfg(feature = "p2p")]
-use tray_fit::p2p_switch;
-use tray_fit::size_line;
+use tray_fit::{original_switch, size_line};
 
 // Where the typing line and the Jump To Present capsule sit above the composer, raised over the winter cast when
 // it stands there.
@@ -323,11 +321,11 @@ impl Waffle {
         let hovered = self.hovered_tile.as_deref() == Some(key.as_str());
         let track = track_tile_hover(cx.weak_entity(), key);
         let picture = self.file_previews.get(&file.path).cloned().flatten();
-        // Waffle P2P carries neither alt text nor a spoiler, and its card shows no picture to veil.
-        let p2p = file.fit.elsewhere();
-        let spoiler = file.spoiler && !p2p;
+        // A link or a Waffle P2P card carries neither alt text nor a spoiler, and shows no picture to veil.
+        let elsewhere = file.fit.elsewhere();
+        let spoiler = file.spoiler && !elsewhere;
         let veiled = spoiler && file.kind() != crate::attachments::FileKind::Other;
-        let has_alt = !p2p && file.description.as_deref().is_some_and(|d| !d.is_empty());
+        let has_alt = !elsewhere && file.description.as_deref().is_some_and(|d| !d.is_empty());
         let tags = ui::row().items_stretch()
             .absolute()
             .left_1p5()
@@ -356,22 +354,19 @@ impl Waffle {
             .pb_0p5()
             .gap_px()
             .child(ui::line(file.name.clone()).text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)))
-            .child(size_line(i, file, self.upload_limit(), cx));
+            .child(self.cloud_line(i, file, cx).unwrap_or_else(|| size_line(i, file, self.upload_limit(), cx)));
         let (spoiler_glyph, spoiler_tip) = match file.spoiler {
             true => (Glyph::EyeSlash, "Remove Spoiler"),
             false => (Glyph::Eye, "Spoiler Attachment"),
         };
         let clippable = crate::attachments::clippable(&file.source) && !file.fit.compressing();
-        #[cfg(feature = "p2p")]
-        let switch = p2p_switch(i, file, cx);
-        #[cfg(not(feature = "p2p"))]
-        let switch = None::<AnyElement>;
+        let switch = original_switch(i, file, cx);
         let actions = hovered.then(|| {
             floating_bar(SharedString::from(format!("tray-actions-{i}")), cx)
                 .top_3()
                 .right_3()
                 .on_hover(track_tile_hover(cx.weak_entity(), format!("tray-{i}")))
-                .when(!p2p, |bar| bar.child(ui::Button::new(SharedString::from(format!("spoiler-file-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(spoiler_glyph).tooltip_text(spoiler_tip).on_click(cx.listener(move |this, _, _, cx| this.toggle_spoiler(i, cx)))))
+                .when(!elsewhere, |bar| bar.child(ui::Button::new(SharedString::from(format!("spoiler-file-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(spoiler_glyph).tooltip_text(spoiler_tip).on_click(cx.listener(move |this, _, _, cx| this.toggle_spoiler(i, cx)))))
                 .children(switch)
                 .when(clippable, |bar| bar.child(ui::Button::new(SharedString::from(format!("clip-file-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Scissors).tooltip_text("Clip Video").on_click(cx.listener(move |this, _, window, cx| this.open_clip(i, window, cx)))))
                 .child(ui::Button::new(SharedString::from(format!("modify-file-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Pen).tooltip_text("Modify Attachment").on_click(cx.listener(move |this, _, window, cx| this.open_modify_pending(i, window, cx))))

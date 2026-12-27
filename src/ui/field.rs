@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 
 use super::{
-    DUR_POP, RADIUS_LG, RADIUS_MD, Squircle,
+    DUR_POP, LINE_XS, RADIUS_LG, RADIUS_MD, Squircle,
     control::{Control, hover_fade, icon_control, part},
     drop_layer::{DropBody, DropLayer},
     mix,
@@ -44,7 +44,8 @@ pub fn field_hint(text: impl Into<SharedString>, end: Option<SharedString>, cx: 
 
 // What went wrong and how to fix it, under the field, led by the filled warning mark.
 pub fn field_error(text: impl Into<SharedString>, cx: &App) -> Div {
-    div().flex().items_center().gap(px(4.)).text_size(px(12.)).text_color(palette::danger_ink(cx)).child(Icon::new(Glyph::WarningCircle).size(px(14.))).child(text.into())
+    let mark = div().flex_none().h(LINE_XS).flex().items_center().child(Icon::new(Glyph::WarningCircle).size(px(14.)));
+    div().flex().items_start().min_w_0().gap(px(4.)).text_size(px(12.)).line_height(LINE_XS).text_color(palette::danger_ink(cx)).child(mark).child(div().min_w_0().child(text.into()))
 }
 
 // The static frame of a text input (`.input`): 40px, the page fill, a strong hairline, 16px strong text.
@@ -238,9 +239,15 @@ impl RenderOnce for TextField {
 
 // A dropdown's trigger: the chosen value, a caret that turns over while its list is open, the accent edge.
 pub fn select(id: impl Into<ElementId>, glyph: Option<Glyph>, value: impl Into<SharedString>, open: bool, cx: &App) -> Control {
+    select_led(id, glyph.map(|glyph| div().flex_none().text_color(palette::muted(cx)).child(Icon::new(glyph).size(px(18.)))), value, open, cx)
+}
+
+// A dropdown's trigger led by any element (a service's logo) instead of a glyph.
+// Keywords: select, trigger, picture, logo, avatar, lead
+pub fn select_led(id: impl Into<ElementId>, lead: Option<impl IntoElement>, value: impl Into<SharedString>, open: bool, cx: &App) -> Control {
     let id = id.into();
     super::control::field_trigger(id.clone(), open, cx)
-        .when_some(glyph, |c, glyph| c.child(div().flex_none().text_color(palette::muted(cx)).child(Icon::new(glyph).size(px(18.)))))
+        .children(lead)
         .child(div().flex_1().min_w_0().truncate().child(value.into()))
         .child(Caret { id: part(&id, "caret"), open, ink: palette::faint(cx) })
 }

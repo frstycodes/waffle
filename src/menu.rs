@@ -71,6 +71,8 @@ pub enum Entry {
     Search(Entity<InputState>),
     // A group's name over its rows (Sort & View's "Sort by").
     Label(SharedString),
+    // The same, led by whose they are: a service's bundled logo.
+    Brand { picture: &'static str, name: SharedString },
 }
 
 #[derive(Clone)]
@@ -120,14 +122,16 @@ pub struct Item {
     disabled: bool,
     // A key combo in saved-keybind form, drawn as key caps at the row's end.
     shortcut: Option<&'static str>,
+    // A quiet value at the row's end (how much room an account has).
+    end: Option<SharedString>,
 }
 
 pub fn item(label: impl Into<SharedString>, act: impl Fn(&mut Waffle, &mut Window, &mut Context<Waffle>) + 'static) -> Item {
-    Item { label: label.into(), hint: None, tone: Tone::Plain, mark: None, lead: None, sub: Vec::new(), act: Some(Rc::new(act)), disabled: false, shortcut: None }
+    Item { label: label.into(), hint: None, tone: Tone::Plain, mark: None, lead: None, sub: Vec::new(), act: Some(Rc::new(act)), disabled: false, shortcut: None, end: None }
 }
 
 pub fn submenu(label: impl Into<SharedString>, entries: Vec<Entry>) -> Item {
-    Item { label: label.into(), hint: None, tone: Tone::Plain, mark: None, lead: None, sub: entries, act: None, disabled: false, shortcut: None }
+    Item { label: label.into(), hint: None, tone: Tone::Plain, mark: None, lead: None, sub: entries, act: None, disabled: false, shortcut: None, end: None }
 }
 
 pub fn slider(label: impl Into<SharedString>, key: impl Into<SharedString>, value: f32, on_set: impl Fn(&mut Waffle, f32, &mut Context<Waffle>) + 'static) -> Entry {
@@ -160,6 +164,11 @@ impl Item {
 
     pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
         self.hint = Some(hint.into());
+        self
+    }
+
+    pub fn end(mut self, end: impl Into<SharedString>) -> Self {
+        self.end = Some(end.into());
         self
     }
 
@@ -244,7 +253,7 @@ impl Entry {
             Entry::Header { .. } => HEADER,
             Entry::Slider { .. } => SLIDER_ROW,
             Entry::Emojis { .. } => EMOJI_ROW,
-            Entry::Label(_) => LABEL,
+            Entry::Label(_) | Entry::Brand { .. } => LABEL,
             Entry::Search(_) => SEARCH_ROW,
         }
     }
@@ -602,6 +611,7 @@ impl Waffle {
                 }
                 Entry::Emojis { quick, more } => quick_reactions(quick, more.clone(), cx).into_any_element(),
                 Entry::Label(text) => menu_label(text.clone(), cx).into_any_element(),
+                Entry::Brand { picture, name } => menu_label(SharedString::default(), cx).flex().items_center().gap_2().child(img(*picture).size(ui::ICON_SM).flex_none().object_fit(gpui_kit::ObjectFit::Contain)).child(ui::line(name.clone())).into_any_element(),
                 Entry::Search(input) => div().h(px(SEARCH_ROW)).pb_1().child(ui::InputGroup::search(SharedString::from(format!("menu-search-{path:?}")), input, cx)).into_any_element(),
                 Entry::Item(item) => {
                     let mut item_path = path.to_vec();
@@ -694,6 +704,7 @@ pub(crate) fn menu_item_row(id: SharedString, item: &Item, sub_open: bool, lead_
                         .child(text)
                 })),
         )
+        .children(item.end.clone().map(|end| div().flex_none().text_size(ui::TEXT_XS).font_weight(FontWeight::NORMAL).text_color(palette::faint(cx)).child(end)))
         .when_some(item.shortcut, |d, combo| d.child(crate::settings::key_caps(&crate::feed_keys::platform_combo(combo))))
         .when_some(item.mark, |d, mark| match mark {
             Mark::Check(on) => d.child(ui::Checkbox::mark(if on { ui::Check::On } else { ui::Check::Off })),

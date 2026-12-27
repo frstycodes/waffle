@@ -12,6 +12,13 @@ mod trackers;
 // Discord's flag on a message whose role mentions didn't all reach the thread.
 const ROLES_LEFT_OUT: u64 = 1 << 8;
 
+impl UploadJob {
+    /// The files Discord takes, then the ones going to your cloud storage.
+    pub(crate) fn all_files(&self) -> impl Iterator<Item = &discord::Upload> {
+        self.files.iter().chain(self.cloud.iter().map(|file| &file.upload))
+    }
+}
+
 impl Waffle {
     /// Enter in the composer sends (optimistically). A mass ping
     /// first opens Hold Up!, unless it's `confirmed` there.
@@ -44,6 +51,10 @@ impl Waffle {
         #[cfg(feature = "p2p")]
         if self.scheduled_at().is_some() && self.pending_files.iter().any(|f| f.fit == attachments::Fit::P2p) {
             self.send_error = Some("Files sent with Waffle P2P can't be scheduled.".into());
+            return self.redraw_main(cx);
+        }
+        if self.scheduled_at().is_some() && self.pending_files.iter().any(|f| f.fit == attachments::Fit::Cloud) {
+            self.send_error = Some("Files going to your cloud storage can't be scheduled.".into());
             return self.redraw_main(cx);
         }
         if self.scheduled_at().is_some() && self.staged_sticker().is_some() {
@@ -264,6 +275,7 @@ impl Waffle {
             if let Some(nonce) = message.nonce.as_deref() {
                 self.desk.outbox.leave(&message.channel_id, nonce);
                 self.upload_tasks.remove(nonce);
+                self.take_back_cloud(nonce, cx);
                 self.forget_upload(nonce);
             }
             return;
@@ -306,9 +318,14 @@ impl Waffle {
         }
         let limit = self.upload_limit();
         let before = self.pending_files.len();
-        let refused = attachments::admit(&mut self.pending_files, files, limit);
+        let cloud = self.cloud().is_some() && !self.composing_post();
+        let too_big = files.iter().filter(|f| f.size > limit && !attachments::compressible(f)).map(|f| f.source.clone()).collect();
+        let refused = attachments::admit(&mut self.pending_files, files, limit, cloud);
         self.send_error = None;
-        self.tell_refused(refused, cx);
+        match refused {
+            Some(attachments::Refused::TooBig { name, limit }) if crate::cloud::rclone::supported() && !cloud && !self.composing_post() => self.offer_cloud(&name, limit, too_big, cx),
+            refused => self.tell_refused(refused, cx),
+        }
         self.fit_pending(before, limit, cx);
         self.has_draft |= !self.pending_files.is_empty();
         self.load_previews(cx);
@@ -388,7 +405,9 @@ impl Waffle {
         for file in pending_files.iter().filter(|f| f.source != f.path) {
             attachments::discard(&file.source);
         }
-        let files: Vec<discord::Upload> = pending_files.iter().map(attachments::PendingFile::upload).collect();
+        let (cloud, files): (Vec<_>, Vec<_>) = pending_files.iter().partition(|f| f.fit == attachments::Fit::Cloud);
+        let cloud = cloud.into_iter().map(|f| crate::cloud::share::CloudFile::new(f.upload(), f.cloud.clone())).collect();
+        let files: Vec<discord::Upload> = files.into_iter().map(attachments::PendingFile::upload).collect();
         let nonce = nonce();
         let reply = self.replying.take();
         let pending = Message {
@@ -407,7 +426,7 @@ impl Waffle {
             tts: options.tts,
             ..Default::default()
         };
-        let job = UploadJob { channel_id: channel.id.clone(), files, content, reply_to: reply.map(|r| r.id), ping: self.reply_ping, options, error: None };
+        let job = UploadJob { channel_id: channel.id.clone(), files, cloud, content, reply_to: reply.map(|r| r.id), ping: self.reply_ping, options, error: None };
         self.uploads.insert(nonce.clone(), job);
         self.push_local(pending, cx);
         self.start_upload(nonce, cx);
@@ -427,7 +446,7 @@ impl Waffle {
                 cx.background_executor().timer(Duration::from_millis(100)).await;
                 let sending = this.update(cx, |this, cx| {
                     let Some(job) = this.uploads.get(&ticking).filter(|job| job.error.is_none()) else { return false };
-                    let sent: u64 = job.files.iter().map(|file| file.sent.load(std::sync::atomic::Ordering::Relaxed)).sum();
+                    let sent: u64 = job.all_files().map(|file| file.sent.load(std::sync::atomic::Ordering::Relaxed)).sum();
                     if shown.replace(sent) != Some(sent) {
                         this.redraw_main(cx);
                     }
@@ -443,15 +462,39 @@ impl Waffle {
         let task = cx.spawn({
             let nonce = nonce.clone();
             async move |this, cx| {
-                let result = client.post(&job.channel_id, &job.content, &stickers, &job.files, &nonce, job.reply_to.as_deref().map(|id| (id, job.ping)), job.options).await;
-                this.update(cx, |this, cx| this.settle(&job.channel_id, &nonce, result, cx)).ok();
+                let mut parts = match crate::cloud::share::contents(&this, &nonce, &job.channel_id, &job.content, job.cloud, cx).await {
+                    Ok(parts) => parts.into_iter(),
+                    Err(stuck) => {
+                        this.update(cx, |this, cx| this.cloud_stuck(&job.channel_id, &nonce, stuck, cx)).ok();
+                        return;
+                    }
+                };
+                let first = parts.next().unwrap_or_default();
+                let result = client.post(&job.channel_id, &first.text, &stickers, &job.files, &nonce, job.reply_to.as_deref().map(|id| (id, job.ping)), job.options).await;
+                let sent = result.is_ok();
+                this.update(cx, |this, cx| {
+                    if let Ok(message) = &result {
+                        this.cloud_posted(&first.paths, &message.id, cx);
+                    }
+                    this.settle(&job.channel_id, &nonce, result, cx)
+                })
+                .ok();
+                // Links too long for one message.
+                for more in parts.filter(|_| sent) {
+                    let result = client.post(&job.channel_id, &more.text, &[], &[], &crate::nonce(), None, Default::default()).await;
+                    this.update(cx, |this, cx| match result {
+                        Ok(message) => this.cloud_posted(&more.paths, &message.id, cx),
+                        Err(why) => this.show_failure(String::from(why), cx),
+                    })
+                    .ok();
+                }
             }
         });
         self.upload_tasks.insert(nonce, task);
         self.redraw_main(cx);
     }
     pub(crate) fn forget_upload(&mut self, nonce: &str) {
-        for file in self.uploads.remove(nonce).into_iter().flat_map(|job| job.files) {
+        for file in self.uploads.remove(nonce).iter().flat_map(UploadJob::all_files) {
             self.file_previews.remove(&file.path);
             attachments::discard(&file.path);
         }

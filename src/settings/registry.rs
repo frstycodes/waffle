@@ -337,6 +337,9 @@ pub static SETTINGS: &[Setting] = &[
     // Keybinds
     s("keybinds", Keybinds, "Your keybinds", "Your keybinds", Some("Shortcuts that work while another app is in front"), &["shortcut", "hotkey", "global", "push to talk key"], Custom),
     s("default-keybinds", Keybinds, "Default keybinds", "Default keybinds", None, &["shortcut", "hotkey", "keyboard"], Custom),
+    // Cloud storage
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    s("cloud-storage", CloudStorage, "Files over your upload limit", "Cloud storage", Some("Send files too big for Discord as links to your own Google Drive, OneDrive, pCloud or S3 bucket"), &["google drive", "onedrive", "pcloud", "s3", "bucket", "r2", "big files", "large files", "upload limit", "rclone"], Custom),
     // Waffle P2P
     #[cfg(feature = "p2p")]
     s("p2p-auto", WaffleP2p, "Auto-download", "Auto-download", Some("Fetch Waffle P2P files before you open them, from the people you choose"), &["p2p", "peer", "auto download", "big files", "large files"], Custom),
@@ -455,7 +458,7 @@ fn word_score<P: Scope>(setting: &Setting<P>, word: &str) -> Option<u32> {
 mod tests {
     use super::*;
 
-    const ALL: &[Page] = &[Account, Profiles, ContentSocial, AuthorizedApps, Devices, Connections, Appearance, Accessibility, VoiceVideo, Chat, Notifications, Keybinds, #[cfg(feature = "p2p")] WaffleP2p, Advanced, Updates, ActivityPrivacy, GameOverlay, Experiments];
+    const ALL: &[Page] = &[Account, Profiles, ContentSocial, AuthorizedApps, Devices, Connections, Appearance, Accessibility, VoiceVideo, Chat, Notifications, Keybinds, #[cfg(any(target_os = "macos", target_os = "windows"))] CloudStorage, #[cfg(feature = "p2p")] WaffleP2p, Advanced, Updates, ActivityPrivacy, GameOverlay, Experiments];
 
     #[test]
     fn ids_and_rows_are_unique() {

@@ -56,6 +56,7 @@ impl Waffle {
             Page::ContentSocial => self.fetch_list(client, "/users/@me/consent", |a| &mut a.consents, super::privacy::parse_consents, cx),
             // The entrance sound's choices are the soundboard's: servers' sounds come once asked for.
             Page::VoiceVideo => self.fetch_soundboard(cx),
+            Page::CloudStorage => self.refresh_cloud(cx),
             _ => {}
         }
     }

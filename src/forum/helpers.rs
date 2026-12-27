@@ -280,7 +280,7 @@ pub(super) fn attachment_entry(index: usize, file: &crate::discord::Upload) -> V
     entry
 }
 
-// Why these files can't start a post: a post can't carry a Waffle P2P file, whose bytes wait on this computer.
+// Why these files can't start a post: a post can't carry a Waffle P2P file or a link to your storage in place of its files.
 pub(super) fn files_error(files: &[PendingFile], limit: u64) -> Option<String> {
     if files.iter().any(|f| f.fit.compressing()) {
         return Some("Your files are being prepared. Please wait.".to_owned());

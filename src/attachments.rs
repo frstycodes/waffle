@@ -26,6 +26,8 @@ pub struct PendingFile {
     pub fit: Fit,
     // The file as it was added: compressing and clipping always start from it, never from an earlier copy.
     pub source: PathBuf,
+    // Which linked storage it goes to when it's too big to upload.
+    pub cloud: crate::cloud::choice::Pick,
 }
 
 // A picture or video over the upload limit is compressed to fit before it can be sent; a video can also be
@@ -43,6 +45,8 @@ pub enum Fit {
     // Too big to upload and nothing can shrink it: it goes from this computer with Waffle P2P.
     #[cfg(feature = "p2p")]
     P2p,
+    // Too big to upload: it goes to your own cloud storage, and the message carries a link.
+    Cloud,
 }
 
 // How watchable a compressed video came out: its tier and the short side of its frame.
@@ -57,27 +61,27 @@ impl Fit {
         matches!(self, Fit::Compressing { .. })
     }
 
-    /// Reaches people as a card of its own instead of an attachment, so it has no alt text or spoiler.
+    /// Reaches people as a link or a card of its own instead of an attachment, so it has no alt text or spoiler.
     pub fn elsewhere(self) -> bool {
         #[cfg(feature = "p2p")]
         if self == Fit::P2p {
             return true;
         }
-        false
+        self == Fit::Cloud
     }
 }
 
 impl PendingFile {
     /// A file that couldn't be sent, waiting in the box again.
     pub fn again(upload: Upload) -> Self {
-        Self { source: upload.path.clone(), path: upload.path, name: upload.name, size: upload.size, spoiler: upload.spoiler, description: upload.description, fit: Fit::Original }
+        Self { source: upload.path.clone(), path: upload.path, name: upload.name, size: upload.size, spoiler: upload.spoiler, description: upload.description, fit: Fit::Original, cloud: Default::default() }
     }
 
     /// None for anything that isn't a readable file (a folder, a dead path).
     pub fn new(path: PathBuf) -> Option<Self> {
         let meta = std::fs::metadata(&path).ok().filter(|m| m.is_file())?;
         let name = path.file_name()?.to_string_lossy().into_owned();
-        Some(Self { source: path.clone(), path, name, size: meta.len(), spoiler: false, description: None, fit: Fit::Original })
+        Some(Self { source: path.clone(), path, name, size: meta.len(), spoiler: false, description: None, fit: Fit::Original, cloud: Default::default() })
     }
 
     pub fn kind(&self) -> FileKind {
@@ -125,17 +129,6 @@ pub fn clippable(path: &Path) -> bool {
 }
 
 /// Why a file was left out.
-// What becomes of a file over the limit that nothing can shrink.
-#[cfg(feature = "p2p")]
-fn past_limit(_: &PendingFile, _: u64) -> Result<Fit, Refused> {
-    Ok(Fit::P2p)
-}
-
-#[cfg(not(feature = "p2p"))]
-fn past_limit(file: &PendingFile, limit: u64) -> Result<Fit, Refused> {
-    Err(Refused::TooBig { name: file.name.clone(), limit })
-}
-
 #[derive(Debug, PartialEq)]
 pub enum Refused {
     TooMany,
@@ -157,7 +150,7 @@ impl Refused {
 /// As `admit`, for a form or a slash command, which take a file only as it is: one over `limit` is refused.
 pub fn admit_whole(pending: &mut Vec<PendingFile>, new: Vec<PendingFile>, limit: u64) -> Option<Refused> {
     let before = pending.len();
-    let full = admit(pending, new, limit);
+    let full = admit(pending, new, limit, false);
     let mut too_big = None;
     let mut at = 0;
     pending.retain(|file| {
@@ -172,8 +165,8 @@ pub fn admit_whole(pending: &mut Vec<PendingFile>, new: Vec<PendingFile>, limit:
 }
 
 /// Adds `new` to `pending` within Discord's cap of MAX_FILES a message. A file over `limit` that can be
-/// compressed comes in as compressing; one that can't is `past_limit`. Returns why any were left out.
-pub fn admit(pending: &mut Vec<PendingFile>, new: Vec<PendingFile>, limit: u64) -> Option<Refused> {
+/// compressed comes in as compressing; one that can't goes to your storage with `cloud`, else is `past_limit`. Returns why any were left out.
+pub fn admit(pending: &mut Vec<PendingFile>, new: Vec<PendingFile>, limit: u64, cloud: bool) -> Option<Refused> {
     let (mut full, mut empty, mut refused) = (false, false, None);
     for file in new {
         if file.size == 0 {
@@ -190,6 +183,7 @@ pub fn admit(pending: &mut Vec<PendingFile>, new: Vec<PendingFile>, limit: u64) 
         let fit = match (file.size > limit, compressible(&file)) {
             (false, _) => Fit::Original,
             (true, true) => Fit::Compressing { done: 0 },
+            (true, false) if cloud => Fit::Cloud,
             (true, false) => match past_limit(&file, limit) {
                 Ok(fit) => fit,
                 Err(why) => {
@@ -205,6 +199,17 @@ pub fn admit(pending: &mut Vec<PendingFile>, new: Vec<PendingFile>, limit: u64) 
         (false, true) => Some(Refused::Empty),
         (false, false) => refused,
     }
+}
+
+// What becomes of a file over the limit that nothing can shrink.
+#[cfg(feature = "p2p")]
+fn past_limit(_: &PendingFile, _: u64) -> Result<Fit, Refused> {
+    Ok(Fit::P2p)
+}
+
+#[cfg(not(feature = "p2p"))]
+fn past_limit(file: &PendingFile, limit: u64) -> Result<Fit, Refused> {
+    Err(Refused::TooBig { name: file.name.clone(), limit })
 }
 
 #[derive(Debug, PartialEq)]
@@ -318,7 +323,7 @@ mod tests {
     use super::*;
 
     fn file(name: &str, size: u64) -> PendingFile {
-        PendingFile { path: PathBuf::from(format!("/tmp/{name}")), source: PathBuf::from(format!("/tmp/{name}")), name: name.into(), size, spoiler: false, description: None, fit: Fit::Original }
+        PendingFile { path: PathBuf::from(format!("/tmp/{name}")), source: PathBuf::from(format!("/tmp/{name}")), name: name.into(), size, spoiler: false, description: None, fit: Fit::Original, cloud: Default::default() }
     }
 
     #[test]
@@ -332,16 +337,23 @@ mod tests {
     #[test]
     fn admits_up_to_ten_files() {
         let mut pending = Vec::new();
-        let note = admit(&mut pending, (0..12).map(|i| file(&format!("{i}.txt"), 1)).collect(), 10 << 20);
+        let note = admit(&mut pending, (0..12).map(|i| file(&format!("{i}.txt"), 1)).collect(), 10 << 20, false);
         assert_eq!(pending.len(), MAX_FILES);
         assert_eq!(note.map(|why| why.dialog()), Some(("Too many uploads!", "You can only upload 10 files at a time!".to_owned())));
+    }
+
+    #[test]
+    fn what_nothing_can_shrink_goes_to_a_linked_storage() {
+        let mut pending = Vec::new();
+        assert_eq!(admit(&mut pending, vec![file("huge.zip", 11 << 20), file("photo.jpg", 24 << 20)], 10 << 20, true), None);
+        assert_eq!(pending.iter().map(|f| f.fit).collect::<Vec<_>>(), [Fit::Cloud, Fit::Compressing { done: 0 }]);
     }
 
     #[cfg(not(feature = "p2p"))]
     #[test]
     fn what_nothing_can_shrink_is_refused() {
         let mut pending = Vec::new();
-        let note = admit(&mut pending, vec![file("small.png", 1 << 20), file("huge.zip", 11 << 20), file("photo.jpg", 24 << 20)], 10 << 20);
+        let note = admit(&mut pending, vec![file("small.png", 1 << 20), file("huge.zip", 11 << 20), file("photo.jpg", 24 << 20)], 10 << 20, false);
         assert_eq!(note, Some(Refused::TooBig { name: "huge.zip".into(), limit: 10 << 20 }));
         let fits: Vec<(&str, Fit)> = pending.iter().map(|f| (f.name.as_str(), f.fit)).collect();
         assert_eq!(fits, vec![("small.png", Fit::Original), ("photo.jpg", Fit::Compressing { done: 0 })]);
@@ -351,7 +363,7 @@ mod tests {
     #[test]
     fn what_nothing_can_shrink_goes_with_waffle_p2p() {
         let mut pending = Vec::new();
-        let note = admit(&mut pending, vec![file("small.png", 1 << 20), file("huge.zip", 11 << 20)], 10 << 20);
+        let note = admit(&mut pending, vec![file("small.png", 1 << 20), file("huge.zip", 11 << 20)], 10 << 20, false);
         assert_eq!(note, None);
         let fits: Vec<(&str, Fit)> = pending.iter().map(|f| (f.name.as_str(), f.fit)).collect();
         assert_eq!(fits, vec![("small.png", Fit::Original), ("huge.zip", Fit::P2p)]);
@@ -361,7 +373,7 @@ mod tests {
     #[test]
     fn a_picture_over_the_limit_comes_in_to_be_compressed() {
         let mut pending = Vec::new();
-        let note = admit(&mut pending, vec![file("photo.jpg", 24 << 20), file("anim.gif", 24 << 20), file("clip.mov", 24 << 20), file("clip.webm", 24 << 20)], 10 << 20);
+        let note = admit(&mut pending, vec![file("photo.jpg", 24 << 20), file("anim.gif", 24 << 20), file("clip.mov", 24 << 20), file("clip.webm", 24 << 20)], 10 << 20, false);
         assert_eq!(note, None);
         let fits: Vec<(&str, Fit)> = pending.iter().map(|f| (f.name.as_str(), f.fit)).collect();
         let squeeze = Fit::Compressing { done: 0 };
@@ -372,21 +384,21 @@ mod tests {
     #[test]
     fn a_file_exactly_at_the_limit_goes() {
         let mut pending = Vec::new();
-        assert_eq!(admit(&mut pending, vec![file("edge.bin", 10 << 20)], 10 << 20), None);
+        assert_eq!(admit(&mut pending, vec![file("edge.bin", 10 << 20)], 10 << 20, false), None);
         assert_eq!(pending.len(), 1);
     }
 
     #[test]
     fn an_empty_file_is_left_out() {
         let mut pending = Vec::new();
-        assert_eq!(admit(&mut pending, vec![file("nothing.txt", 0), file("some.txt", 5)], 10 << 20), Some(Refused::Empty));
+        assert_eq!(admit(&mut pending, vec![file("nothing.txt", 0), file("some.txt", 5)], 10 << 20, false), Some(Refused::Empty));
         assert_eq!(pending.len(), 1);
     }
 
     #[test]
     fn the_same_file_twice_is_added_once() {
         let mut pending = vec![file("a.txt", 1)];
-        assert_eq!(admit(&mut pending, vec![file("a.txt", 1)], 10 << 20), None);
+        assert_eq!(admit(&mut pending, vec![file("a.txt", 1)], 10 << 20, false), None);
         assert_eq!(pending.len(), 1);
     }
 
@@ -394,7 +406,7 @@ mod tests {
     fn a_file_compressed_meanwhile_is_still_the_same_file() {
         let fitted = PendingFile { path: "/tmp/waffle-fit-1/a.jpg".into(), fit: Fit::Compressed { from: 20 << 20, look: None }, ..file("a.png", 1) };
         let mut pending = vec![fitted];
-        assert_eq!(admit(&mut pending, vec![file("a.png", 20 << 20)], 10 << 20), None);
+        assert_eq!(admit(&mut pending, vec![file("a.png", 20 << 20)], 10 << 20, false), None);
         assert_eq!(pending.len(), 1);
     }
 

@@ -146,6 +146,9 @@ impl Waffle {
             crate::discord::log_out(&token);
         }
         auth::forget_token(id);
+        for kept in self.prefs.cloud.remove(id).into_iter().flat_map(|cloud| cloud.storages) {
+            crate::cloud::storage::forget(id, &kept.id, &kept.linked);
+        }
         forget_caches(id);
         let next = remove(&mut self.prefs.accounts, id);
         let current = self.prefs.account.as_deref() == Some(id);

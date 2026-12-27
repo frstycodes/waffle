@@ -162,6 +162,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 ## src/ui/field.rs
 
 - `ui::InputSize` — How tall a single-line field is, on the shared control scale: the 40px form field, or 32px where it sits among default buttons (a header).
+- `ui::select_led` — A dropdown's trigger led by any element (a service's logo) instead of a glyph.
 - `ui::drop_zone` — Where files can be dropped: a dashed edge that takes the accent while something is over it.
 - `ui::Align` — Which edge of its trigger a dropdown lines up with.
 - `ui::Field` — A labelled field: the label, then whatever the caller adds (a frame, a hint, an error).
@@ -303,6 +304,11 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::Orientation` — Which way a separator runs.
 - `ui::WaveFrom` — Which end a wavy separator's wave grows from: that end sits flat on the centre line, so it meets a label beside it cleanly, and the wave's p
 - `ui::Separator` — A hairline between groups: horizontal runs as long as its parent gives it (`.w_full()`, `.flex_1()`, `.w_5()`); vertical is 20px tall with 2
+
+## src/ui/share_bar.rs
+
+- `ui::Share` — One stretch of a `ShareBar`: its size against the others, and how much of it (0 to 1) is `main` and is `other`.
+- `ui::ShareBar` — A bar cut into a stretch per thing, each showing its main part, the rest that's used and what's left, in one ink.
 
 ## src/ui/sheet.rs
 

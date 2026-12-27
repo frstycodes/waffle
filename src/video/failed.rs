@@ -15,7 +15,7 @@ impl VideoPlayer {
             true => Button::new(id).scope(ui::ButtonScope::Media).child(label),
             false => ui::pip_button(id, glyph, label),
         };
-        let url = self.url.clone();
+        let (url, shared) = (self.url.clone(), self.shared.is_some());
         let again = failure.may_pass().then(|| {
             button("video-again", Glyph::Retry, "Try Again").on_click(cx.listener(
                 |this, _, _, cx| {
@@ -33,7 +33,10 @@ impl VideoPlayer {
         let open =
             button("video-open", Glyph::Link, "Open in Browser").on_click(move |_, _, cx| {
                 cx.stop_propagation();
-                cx.open_url(&url);
+                match shared {
+                    true => crate::link_preview::open_web(&url, cx),
+                    false => cx.open_url(&url),
+                }
             });
         ui::col()
             .absolute()
@@ -82,6 +85,10 @@ impl VideoPlayer {
         let Some(waffle) = cx.try_global::<Main>().and_then(|main| main.0.upgrade()) else {
             return;
         };
+        if let Some(file) = self.shared.clone() {
+            // Its card is what redraws, and the card's own update would find this one under way.
+            return cx.defer(move |cx| crate::cloud::card::start(file, waffle.downgrade(), cx));
+        }
         let (url, name) = (self.url.clone(), file_name(&self.url));
         waffle.update(cx, |waffle, cx| {
             waffle.save_download(url, move |_| name.clone(), cx)
