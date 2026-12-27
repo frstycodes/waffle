@@ -19,6 +19,17 @@ impl Waffle {
         self.show(Toast { tone: ToastTone::Failed, ..Toast::plain(text) }, cx);
     }
 
+    /// Something the user started is still under way; it stays until the next toast, which says how it went.
+    pub(crate) fn show_working(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.toast = Some(Toast { tone: ToastTone::Working, ..Toast::plain(text) });
+        self.toast_action = None;
+        cx.notify(); // lint-allow(global-notify): the toast is drawn by the root, over every column
+    }
+
+    pub(crate) fn show_done(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.show(Toast { tone: ToastTone::Done, ..Toast::plain(text) }, cx);
+    }
+
     fn show(&mut self, toast: Toast, cx: &mut Context<Self>) {
         self.toast = Some(toast.clone());
         self.toast_action = None;
@@ -67,11 +78,13 @@ impl Waffle {
                 ui::Sonner::toast_with(id, action.glyph, palette::muted(cx), text, action.detail.clone(), Some(button.into_any_element()), cx)
             }
             None => {
-                let (glyph, ink) = match tone {
-                    ToastTone::Plain => (Glyph::Info, palette::muted(cx)),
-                    ToastTone::Failed => (Glyph::WarningCircle, palette::danger_ink(cx)),
-                };
-                ui::Sonner::toast(id, glyph, ink, text, None, cx)
+                let led = |glyph, ink| ui::Sonner::toast(id.clone(), glyph, ink, text.clone(), None, cx);
+                match tone {
+                    ToastTone::Plain => led(Glyph::Info, palette::muted(cx)),
+                    ToastTone::Failed => led(Glyph::WarningCircle, palette::danger_ink(cx)),
+                    ToastTone::Done => led(Glyph::CheckCircle, palette::positive_ink(cx)),
+                    ToastTone::Working => ui::Sonner::loading(id.clone(), text.clone(), cx),
+                }
             }
         };
         // The band is as wide as the window and takes no pointer; the toast itself does, so nothing under it lights up.
@@ -101,6 +114,8 @@ impl Toast {
 enum ToastTone {
     Plain,
     Failed,
+    Done,
+    Working,
 }
 
 // Space between the composer's top edge and a toast.

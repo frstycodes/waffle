@@ -20,7 +20,7 @@ pub(super) fn size_line(i: usize, file: &PendingFile, limit: u64, cx: &App) -> A
         }
         Fit::Compressed { from, look: Some(look) } if look.tier <= Tier::Blurry => line
             .text_color(palette::warning_ink(cx))
-            .tooltip(ui::Tooltip::text(format!("Compressed to fit your {limit} upload limit, so it may be hard to watch. Clip it to keep it sharp, or send the original with Waffle P2P.")))
+            .tooltip(ui::Tooltip::text(format!("Compressed to fit your {limit} upload limit, so it may be hard to watch. Clip it to keep it sharp, or send the original with your cloud storage.")))
             .child(Icon::new(Glyph::Warning).size(ui::ICON_XS))
             .child(ui::line(describe(look)))
             .child(div().text_color(palette::faint(cx)).child(format!("· {}", format_size(from))))
@@ -38,6 +38,9 @@ pub(super) fn size_line(i: usize, file: &PendingFile, limit: u64, cx: &App) -> A
                 )
                 .into_any_element()
         }
+        // Its storage was unlinked while it waited; a linked one draws its own line (cloud/pick.rs).
+        Fit::Cloud => line.child(format_size(file.size)).child(ui::line("· no storage linked")).into_any_element(),
+        #[cfg(feature = "p2p")]
         Fit::P2p => line
             .text_color(palette::accent_ink(cx))
             .tooltip(ui::Tooltip::text(format!("Over your {limit} upload limit, so it goes from your computer with Waffle P2P. People download it from you, and from each other.")))
@@ -46,7 +49,7 @@ pub(super) fn size_line(i: usize, file: &PendingFile, limit: u64, cx: &App) -> A
             .into_any_element(),
         Fit::TooLong => line
             .text_color(palette::danger_ink(cx))
-            .tooltip(ui::Tooltip::text(format!("Even at the lowest quality it won't fit your {limit} upload limit. Clip it, or send the original with Waffle P2P.")))
+            .tooltip(ui::Tooltip::text(format!("Even at the lowest quality it won't fit your {limit} upload limit. Clip it, or send the original with your cloud storage.")))
             .child(Icon::new(Glyph::WarningCircle).size(ui::ICON_XS))
             .child(ui::line("Too long to fit"))
             .into_any_element(),
@@ -58,17 +61,25 @@ fn describe(look: Look) -> String {
     format!("{} · {}p", look.tier.label(), look.short_side)
 }
 
-// A video over the limit goes either way: compressed to upload, or as it is with Waffle P2P.
-pub(super) fn p2p_switch(i: usize, file: &PendingFile, cx: &mut Context<Waffle>) -> Option<AnyElement> {
-    if !crate::attachments::clippable(&file.source) {
-        return None;
+// A picture or video over the limit goes either way: compressed to upload, or as it is to your own storage (or with
+// Waffle P2P).
+pub(super) fn original_switch(i: usize, file: &PendingFile, cx: &mut Context<Waffle>) -> Vec<AnyElement> {
+    if !crate::attachments::compressible(file) {
+        return Vec::new();
     }
     let button = |key: &str, glyph: Glyph, tip: &'static str| ui::Button::new(SharedString::from(format!("{key}-{i}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(glyph).tooltip_text(tip);
-    match file.fit {
-        Fit::Original => None,
-        Fit::P2p => Some(button("compress-file", Glyph::FullscreenExit, "Compress Instead").on_click(cx.listener(move |this, _, _, cx| this.compress_instead(i, cx))).into_any_element()),
-        Fit::Compressing { .. } | Fit::Compressed { .. } | Fit::TooLong => {
-            Some(button("p2p-file", Glyph::P2p, "Send Original with Waffle P2P").on_click(cx.listener(move |this, _, _, cx| this.send_with_p2p(i, cx))).into_any_element())
-        }
+    if file.fit.elsewhere() {
+        return vec![button("compress-file", Glyph::FullscreenExit, "Compress Instead").on_click(cx.listener(move |this, _, _, cx| this.compress_instead(i, cx))).into_any_element()];
     }
+    if file.fit == Fit::Original {
+        return Vec::new();
+    }
+    let mut ways = Vec::new();
+    if crate::cloud::rclone::supported() {
+        let source = file.source.clone();
+        ways.push(button("cloud-file", Glyph::Cloud, "Send Original with Cloud Storage").on_click(cx.listener(move |this, _, window, cx| this.send_with_cloud(&source, window, cx))).into_any_element());
+    }
+    #[cfg(feature = "p2p")]
+    ways.push(button("p2p-file", Glyph::P2p, "Send Original with Waffle P2P").on_click(cx.listener(move |this, _, _, cx| this.send_original(i, Fit::P2p, cx))).into_any_element());
+    ways
 }

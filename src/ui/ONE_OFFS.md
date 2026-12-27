@@ -13,6 +13,7 @@ _Spacing: gpui's scale (gap_2, p_1p5, mt_3 … see ui/tokens.rs). Sizes: a ui to
 - `src/chat/feed_edge.rs` — the composer's measured height
 - `src/chat/row_motion.rs` — the closing row's height, from its measured height
 - `src/chat/row_motion.rs` — the opening slot's height, from the row's measured height
+- `src/cloud/pick.rs` — optical, so the logo sits on the file name's text edge and only the hover fill reaches past it
 - `src/demo.rs` — fixture coordinates for where a demo menu opens, not layout
 - `src/drag.rs` — the slide's distance is computed from the animation's progress.
 - `src/first_launch/greeter.rs` — where the throw has got to
@@ -223,6 +224,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/clip_dialog.rs` — the dialog is drawn by the dialogs view, which closing one swaps out
 - `src/clip_dialog.rs` — the dialog is drawn by the dialogs view, which closing one swaps out
 - `src/clip_dialog.rs` — the dialog is drawn by the dialogs view, which opening one swaps in
+- `src/cloud/links.rs` — the settings window is built in Waffle's own render_root, not in a column
 - `src/command_picker/typing.rs` — clears the draft the channel list marks and adds the pending message to the feed
 - `src/components.rs` — a message's price tag draws in the feed, the thread panel and the pins popover
 - `src/components.rs` — a message's select draws in the feed, the thread panel and the pins popover
@@ -672,6 +674,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/toast.rs` — the toast is drawn by the root, over every column
 - `src/toast.rs` — the toast is drawn by the root, over every column
 - `src/toast.rs` — the toast is drawn by the root, over every column
+- `src/toast.rs` — the toast is drawn by the root, over every column
 - `src/user_menu/relations.rs` — a relationship shows in the DM list, the feed, the member list and any open card
 - `src/user_menu/relations.rs` — an ignored person's messages, rows and mentions change in every column
 - `src/user_menu/relations.rs` — the relationship is back wherever it was drawn
@@ -736,6 +739,7 @@ _Clickable: ui::Button (an icon button is size Icon), ui::round_button, ui::Togg
 - `src/profile/note.rs` — ui::Textarea::new is the editor itself; this is the note at rest, plain text a click from becoming one, as Discord's.
 - `src/profile/parts.rs` — the username is a link, as Discord's; ui::Button would give it a fill and padding.
 - `src/settings.rs` — ui::settings_nav_item has no icon-less, indented sub-entry
+- `src/settings/cloud.rs` — ui::settings_choice makes the whole row one button; here only a right click and the dots act
 - `src/sidebar/channels.rs` — ui::Item::new has fixed heights (36/48/60) and no unread pill; a channel row follows UI density.
 - `src/sidebar/server_header.rs` — ui::Button (Ghost) is 36px with a 14px label; this one is the header's full-width name button, 16px semibold.
 - `src/sidebar/tiles.rs` — ui::icon_button(...).sized(44) takes a Glyph and fills on hover; the rail's actions use Nav icons on the lifted raised tone.
@@ -881,6 +885,7 @@ _Space between siblings is the parent's gap (gap_*, gap_x_*, gap_y_*) on a ui::r
 - `src/chat/row.rs` — the gap between groups is the reader's setting, and rows are list items with no parent gap to carry it
 - `src/chat/row.rs` — the gap between groups is the reader's setting, and rows are list items with no parent gap to carry it
 - `src/chat/skim.rs` — insets the bar from the composer column it is returned into, as the guide bar does
+- `src/cloud/pick.rs` — optical, so the logo sits on the file name's text edge and only the hover fill reaches past it
 - `src/command_picker/render.rs` — the rail's gap is too tight around its one rule; the margin is its optical gap
 - `src/components.rs` — the gap under the message body, whose row is stacked in chat.rs outside this component
 - `src/components/status.rs` — Discord's gap under the command line, as under a reply; the row's children have no parent gap
@@ -1084,6 +1089,7 @@ _A function handed Waffle (Entity, WeakEntity or Context<Waffle>) that notifies 
 - `src/server_settings/integration.rs` — notifies the dialog's own entity, not Waffle
 - `src/server_settings/roles/display.rs` — the entity is this button's own open flag, not Waffle
 - `src/settings.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
+- `src/settings/cloud.rs` — `shown` is this list's own number, not Waffle
 - `src/shortcuts/step.rs` — the whole window moves, for a fifth of a second
 - `src/text_file.rs` — the full-size viewer is drawn by the root, over the columns
 - `src/text_file.rs` — the open menu is drawn by the root's overlays, over every column
@@ -1256,6 +1262,13 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/chat/thread_line.rs` — one request, then it ends; holds only a WeakEntity
 - `src/chat_guard.rs` — the loop ends itself when tick_slowmode says the countdowns are done, or when the app is gone
 - `src/clip_dialog.rs` — one read of the video, then it ends; a closed dialog drops the result
+- `src/cloud/card.rs` — deletes one file, then ends
+- `src/cloud/linking.rs` — one small upload to a storage, then it ends
+- `src/cloud/links.rs` — one link, then it ends
+- `src/cloud/links.rs` — one question to a storage, then it ends
+- `src/cloud/links.rs` — one question to a storage, then it ends
+- `src/cloud/note.rs` — this runs inside that task, so it ends itself
+- `src/cloud/setup.rs` — the subscription ends when the field drops with its dialog
 - `src/command_picker.rs` — one index fetch: ends when the request returns, or when Waffle is dropped
 - `src/command_picker.rs` — one sync: ends when the request returns, or when Waffle is dropped
 - `src/command_picker/autocomplete.rs` — a one-shot interact call holding a WeakEntity; it ends when the request returns
@@ -1287,6 +1300,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/demo/scenes_chat.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_chat.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_chat.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
+- `src/demo/scenes_cloud.rs` — one-shot fixture step; ends after its timer
 - `src/demo/scenes_composer.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_files.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_media.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
@@ -1623,6 +1637,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/user_menu/relations.rs` — the subscription ends with the form that owns the field
 - `src/video.rs` — one open: ends when it returns, or when the player is dropped
 - `src/video.rs` — one picture: ends when it arrives, or when the player is dropped
+- `src/video.rs` — one picture: ends when it's made small
 - `src/video.rs` — the tick loop ends when tick says stop or the player is dropped
 - `src/voice_calls.rs` — a one-shot request that ends when it returns
 - `src/voice_calls.rs` — a one-shot request that ends when it returns
@@ -1671,6 +1686,8 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/chat/tables.rs` — the sounds the slice's messages carry, rebuilt on each data change
 - `src/chat/thread_line.rs` — one id per thread whose card was drawn
 - `src/chat/thread_line.rs` — one message per thread whose card was drawn
+- `src/cloud/choice.rs` — one per linked storage, for as long as one file is on its way
+- `src/cloud/share.rs` — one per file in one message, ten at most
 - `src/command_picker.rs` — one index per server or DM the user opened the picker in, a few dozen at most
 - `src/components.rs` — a copy of the picks above for one render, dropped with the frame; it holds the same few dozen at most
 - `src/components.rs` — one entry per select the user changed, a few dozen at most

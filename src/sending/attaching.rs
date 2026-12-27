@@ -47,7 +47,7 @@ impl Waffle {
     }
 
     /// Files dropped with Shift held go out on their own, leaving the draft, its files and its reply. One that has
-    /// to be made smaller first, or goes with Waffle P2P, waits in the tray like any other.
+    /// to be made smaller first, or goes to your cloud storage, waits in the tray like any other.
     pub(crate) fn send_at_once(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         if self.composing_post() {
             return self.add_files(paths, window, cx);
@@ -67,7 +67,8 @@ impl Waffle {
             let dropped = std::mem::replace(&mut self.pending_files, waiting);
             let limit = self.upload_limit();
             let before = self.pending_files.len();
-            let refused = attachments::admit(&mut self.pending_files, dropped, limit);
+            let cloud = self.cloud().is_some();
+            let refused = attachments::admit(&mut self.pending_files, dropped, limit, cloud);
             self.tell_refused(refused, cx);
             self.fit_pending(before, limit, cx);
         }

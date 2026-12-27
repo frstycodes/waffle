@@ -50,6 +50,7 @@ impl Waffle {
         self.dm_requests.clear();
         self.feeds.clear();
         self.settings = None;
+        self.desk.cloud_clearing = None;
         self.close_account_views();
     }
     pub(crate) fn sign_in(&mut self, cx: &mut Context<Self>) {
@@ -180,6 +181,8 @@ impl Waffle {
                 self.places = crate::switcher::Places::load(&ready.me.id);
                 self.load_emoji_frecency(cx);
                 self.me = Some(ready.me);
+                self.clear_cloud(cx);
+                #[cfg(feature = "p2p")]
                 self.p2p_restore(cx);
                 self.custom_status = ready.custom_status;
                 self.expire_custom_status_later(cx);
@@ -384,6 +387,7 @@ impl Waffle {
             Event::MessageDelete { channel_id, id } => {
                 self.preview_deleted(&channel_id, &id);
                 self.thread_line_deleted(&channel_id, &id, cx);
+                self.cloud_message_deleted(&id, cx);
                 self.message_deleted(&channel_id, &id, cx)
             }
             Event::Reaction { channel_id, message_id, user_id, emoji, added } => {

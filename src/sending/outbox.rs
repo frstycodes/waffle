@@ -64,7 +64,7 @@ fn start(line: &mut VecDeque<(String, Option<oneshot::Sender<()>>)>) {
 }
 
 impl Waffle {
-    pub(super) fn next_in_line(&mut self, channel_id: &str, nonce: &str, sent: bool, cx: &mut Context<Self>) {
+    pub(crate) fn next_in_line(&mut self, channel_id: &str, nonce: &str, sent: bool, cx: &mut Context<Self>) {
         let dropped = self.desk.outbox.settled(channel_id, nonce, sent);
         if dropped.is_empty() {
             return;

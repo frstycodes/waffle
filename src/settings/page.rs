@@ -15,6 +15,8 @@ pub enum Page {
     Notifications,
     Keybinds,
     Advanced,
+    CloudStorage,
+    #[cfg(feature = "p2p")]
     WaffleP2p,
     Updates,
     ActivityPrivacy,
@@ -38,6 +40,8 @@ impl Page {
             Page::Notifications => "Notifications",
             Page::Keybinds => "Keybinds",
             Page::Advanced => "Advanced",
+            Page::CloudStorage => "Cloud storage",
+            #[cfg(feature = "p2p")]
             Page::WaffleP2p => "Waffle P2P",
             Page::Updates => "Updates",
             Page::ActivityPrivacy => "Activity privacy",
@@ -61,6 +65,8 @@ impl Page {
             Page::Notifications => Glyph::Bell,
             Page::Keybinds => Glyph::Keyboard,
             Page::Advanced => Glyph::Settings,
+            Page::CloudStorage => Glyph::Cloud,
+            #[cfg(feature = "p2p")]
             Page::WaffleP2p => Glyph::P2p,
             Page::Updates => Glyph::Download,
             Page::ActivityPrivacy => Glyph::Game,
@@ -87,7 +93,7 @@ impl Page {
 // is listed while Developer mode is on, as Discord's is.
 pub(super) const NAV: [(&str, &[Page]); 4] = [
     ("User settings", &[Page::Profiles, Page::ContentSocial, Page::Connections, Page::AuthorizedApps, Page::Devices]),
-    ("App settings", &[Page::Appearance, Page::Accessibility, Page::VoiceVideo, Page::Chat, Page::Notifications, Page::Keybinds, Page::WaffleP2p, Page::Advanced, Page::Updates]),
+    ("App settings", &[Page::Appearance, Page::Accessibility, Page::VoiceVideo, Page::Chat, Page::Notifications, Page::Keybinds, Page::CloudStorage, #[cfg(feature = "p2p")] Page::WaffleP2p, Page::Advanced, Page::Updates]),
     ("Activity settings", &[Page::ActivityPrivacy, Page::GameOverlay]),
     (DEVELOPER_ONLY, &[Page::Experiments]),
 ];

@@ -12,7 +12,7 @@ mod details;
 pub mod disk;
 pub mod manifest;
 pub mod node;
-pub mod rate;
+pub use crate::cloud::rate;
 pub mod swarm;
 pub mod transfer;
 pub mod wire;

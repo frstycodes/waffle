@@ -154,7 +154,11 @@ pub(crate) fn content(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> Opti
     if message.content.is_empty() || (ctx.media.links && only_media_link(message)) || crate::p2p::app::is_share_message(message) {
         return None;
     }
-    if let Some(parts) = jumbo_parts(&message.content) {
+    let text = crate::cloud::card::text(&message.content);
+    if text.is_empty() {
+        return None;
+    }
+    if let Some(parts) = jumbo_parts(&text) {
         let parts = parts.into_iter().enumerate().map(|(i, part)| {
             let emoji = match &part {
                 JumboPart::Custom(e) => e.clone(),
@@ -168,7 +172,7 @@ pub(crate) fn content(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> Opti
         });
         return Some(ui::row().items_stretch().flex_wrap().gap_1().children(parts).into_any_element());
     }
-    let mut blocks = text_blocks(&format!("md-{}", message.id), &message.content, ctx.font_size, ctx, cx);
+    let mut blocks = text_blocks(&format!("md-{}", message.id), &text, ctx.font_size, ctx, cx);
     // Only "(edited)" needs the last block sized to its content, so it can sit beside it. Unedited text stays a
     // column child at the feed's width: a content-sized block once measured near zero wide and wrapped every
     // glyph onto its own line.
@@ -187,6 +191,9 @@ pub(crate) fn content(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> Opti
 
 // Not sent: the text stays, with why and the two ways out inline.
 pub(super) fn send_failure(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> AnyElement {
+    if let Some(crate::sending::refusals::Refusal { text, cloud: Some(way), .. }) = message.nonce.as_ref().and_then(|n| ctx.refusals.get(n)) {
+        return crate::cloud::note::failure(message, text, way, &ctx.this, cx);
+    }
     let (retry_this, retry) = (ctx.this.clone(), message.clone());
     let (delete_this, delete) = (ctx.this.clone(), message.clone());
     let action = |id: String, label: &'static str| ui::Button::new(SharedString::from(id)).variant(ui::ButtonVariant::Ghost).h_7().child(label);

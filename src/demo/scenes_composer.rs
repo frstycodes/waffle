@@ -65,7 +65,7 @@ pub(super) fn composer_scenes(waffle: &mut Waffle, scene: &str, window: &mut Win
         "send-refused" => {
             let me = me_user();
             waffle.push_local(Message { id: "pending-refused".into(), channel_id: "general".into(), nonce: Some("refused".into()), author: me, content: "are you around later?".into(), timestamp: chrono::Utc::now().to_rfc3339(), state: SendState::Failed, ..Default::default() }, cx);
-            waffle.desk.refusals.insert("refused".into(), crate::sending::refusals::Refusal { text: "Your message could not be delivered.".into(), reasons: true });
+            waffle.desk.refusals.insert("refused".into(), crate::sending::refusals::Refusal { text: "Your message could not be delivered.".into(), reasons: true, cloud: None });
         }
         // Locked, with a moderator's Unlock in the bar over its composer.
         "thread-locked" => {

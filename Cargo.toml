@@ -15,6 +15,8 @@ path = "src/main.rs"
 dhat-heap = ["dep:dhat"]
 # `cargo build --features shots`: WAFFLE_SHOT=<file.png> draws the window to that file and quits (src/shots.rs).
 shots = ["gpui-kit/test-support"]
+# Waffle P2P: files over the upload limit, shared between computers (src/p2p). Not in the app people download.
+p2p = ["dep:iroh"]
 
 [dependencies]
 dhat = { version = "0.3", optional = true }
@@ -117,7 +119,8 @@ miniz_oxide = "0.8"
 # Discord's API, gateway and voice connect through wreq (discord/transport.rs). Builds BoringSSL from source.
 wreq = { version = "0.16.4", features = ["json", "multipart", "stream", "cookies", "ws", "query", "gzip", "brotli", "zstd", "deflate"] }
 hmac = "0.12"
-iroh = "1.7"
+# Waffle P2P only (the `p2p` feature).
+iroh = { version = "1.7", optional = true }
 
 [dev-dependencies]
 # Headless windows for the tests/gpui_*.rs checks of the vendored gpui patches.

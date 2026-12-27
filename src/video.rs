@@ -21,6 +21,7 @@ use gpui_motion_kit::{
 };
 
 use crate::{
+    cloud::shared::SharedFile,
     icons::Glyph,
     palette,
     playback::{Failure, Playback},
@@ -99,9 +100,25 @@ pub fn tile(key: String, url: &str, poster: &str, cx: &mut App) -> AnyElement {
     }
     let (url, poster) = (url.to_owned(), poster.to_owned());
     // lint-allow(render-work): built once per attachment, then every later render takes it from the map above
-    let player = cx.new(|cx| VideoPlayer::new(url, poster, cx));
+    let player = cx.new(|cx| VideoPlayer::new(url, poster, None, cx));
     cx.default_global::<Videos>().players.insert(key, player.clone());
     player.cached(StyleRefinement::default().size_full()).into_any_element()
+}
+
+/// Plays a clip from someone's storage in a player of its own, drawn by `shared_player` from here on.
+pub fn play_shared(key: String, file: &SharedFile, cx: &mut App) {
+    let player = cx.new(|cx| VideoPlayer::new(file.url.clone(), String::new(), Some(file.clone()), cx));
+    cx.default_global::<Videos>().players.insert(key, player.clone());
+    player.update(cx, VideoPlayer::toggle);
+}
+
+pub fn has_player(key: &str, cx: &App) -> bool {
+    cx.try_global::<Videos>().is_some_and(|videos| videos.players.contains_key(key))
+}
+
+pub fn shared_player(key: &str, cx: &App) -> Option<AnyElement> {
+    let player = cx.try_global::<Videos>()?.players.get(key)?.clone();
+    Some(player.cached(StyleRefinement::default().size_full()).into_any_element())
 }
 
 // The shared volume and mute, for the audio players.
@@ -163,6 +180,13 @@ pub fn unload_paused(cx: &mut App) {
     });
 }
 
+// Pauses and unloads whatever plays, for the demo.
+pub fn put_away(cx: &mut App) {
+    if let Some(player) = cx.try_global::<Videos>().and_then(|v| v.playing.as_ref()?.upgrade()) {
+        player.update(cx, VideoPlayer::unload);
+    }
+}
+
 // The video shown alone over the whole window, when one is fullscreen.
 pub fn fullscreen(cx: &App) -> Option<AnyElement> {
     cx.try_global::<Videos>()?.fullscreen.clone().map(|player| player.into_any_element())
@@ -170,6 +194,8 @@ pub fn fullscreen(cx: &App) -> Option<AnyElement> {
 
 pub struct VideoPlayer {
     url: String,
+    // Set where the clip is in someone's storage, and `url` its page.
+    shared: Option<SharedFile>,
     poster: String,
     // The clip's own first picture, where Discord has no poster for it.
     still: Option<Arc<RenderImage>>,
@@ -251,10 +277,11 @@ impl Render for VolumeDrag {
 }
 
 impl VideoPlayer {
-    fn new(url: String, poster: String, cx: &mut Context<Self>) -> Self {
+    fn new(url: String, poster: String, shared: Option<SharedFile>, cx: &mut Context<Self>) -> Self {
         let level = cx.default_global::<Videos>().level;
         let mut player = Self {
             url,
+            shared,
             poster,
             still: None,
             stage: Stage::Poster { resume: Duration::ZERO },
@@ -298,31 +325,35 @@ impl VideoPlayer {
 
     // The clip's first picture stands in for the poster Discord doesn't have.
     fn find_still(&mut self, cx: &mut Context<Self>) {
-        if !self.poster.is_empty() {
+        // Nothing is asked of a storage before Play is pressed.
+        if !self.poster.is_empty() || self.shared.is_some() {
             return;
         }
         let drawn = crate::discord::runtime().spawn(open::poster(self.url.clone()));
         cx.spawn(async move |this, cx| {
             let Ok(Some(still)) = drawn.await else { return };
-            this.update(cx, |this, cx| {
-                this.still = Some(still);
-                let me = cx.entity().downgrade();
-                let stills = &mut cx.default_global::<Videos>().stills;
-                stills.retain(|player| *player != me);
-                stills.push_back(me);
-                let oldest = if stills.len() > STILLS { stills.pop_front().and_then(|player| player.upgrade()) } else { None };
-                if let Some(oldest) = oldest {
-                    oldest.update(cx, |oldest, cx| {
-                        if let Some(still) = oldest.still.take() {
-                            cx.drop_image(still, None);
-                        }
-                    });
-                }
-                cx.notify();
-            })
-            .ok();
+            this.update(cx, |this, cx| this.keep_still(still, cx)).ok();
         })
         .detach(); // lint-allow(detached-task): one picture: ends when it arrives, or when the player is dropped
+    }
+
+    fn keep_still(&mut self, still: Arc<RenderImage>, cx: &mut Context<Self>) {
+        if let Some(before) = self.still.replace(still) {
+            cx.drop_image(before, None);
+        }
+        let me = cx.entity().downgrade();
+        let stills = &mut cx.default_global::<Videos>().stills;
+        stills.retain(|player| *player != me);
+        stills.push_back(me);
+        let oldest = if stills.len() > STILLS { stills.pop_front().and_then(|player| player.upgrade()) } else { None };
+        if let Some(oldest) = oldest {
+            oldest.update(cx, |oldest, cx| {
+                if let Some(still) = oldest.still.take() {
+                    cx.drop_image(still, None);
+                }
+            });
+        }
+        cx.notify();
     }
 
     fn playback(&mut self) -> Option<&mut Playback> {
@@ -349,9 +380,9 @@ impl VideoPlayer {
 
     fn load(&mut self, resume: Duration, cx: &mut Context<Self>) {
         self.stage = Stage::Loading;
-        let url = self.url.clone();
+        let (url, shared) = (self.url.clone(), self.shared.clone());
         cx.spawn(async move |this, cx| {
-            let opened = crate::discord::runtime().spawn(open::open(url)).await.unwrap_or_else(|e| Err(Failure::Other(e.to_string())));
+            let opened = crate::discord::runtime().spawn(open::open(url, shared)).await.unwrap_or_else(|e| Err(Failure::Other(e.to_string())));
             this.update(cx, |this, cx| match opened {
                 Ok(mut playback) => {
                     playback.set_volume(this.level.heard());
@@ -394,6 +425,18 @@ impl VideoPlayer {
         self.stage = Stage::Poster { resume };
         (self.menu_open, self.said, self.starved) = (false, None, false);
         if let Some(frame) = self.frame.take() {
+            // A clip from a storage has no other picture to go back to than the one it was left at.
+            if self.shared.is_some() {
+                let small = cx.background_spawn({
+                    let frame = frame.clone();
+                    async move { open::small(&frame) }
+                });
+                cx.spawn(async move |this, cx| {
+                    let Some(still) = small.await else { return };
+                    this.update(cx, |this, cx| this.keep_still(still, cx)).ok();
+                })
+                .detach(); // lint-allow(detached-task): one picture: ends when it's made small
+            }
             cx.drop_image(frame, None);
         }
         cx.notify();

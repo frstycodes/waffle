@@ -41,7 +41,9 @@ mod admin_dialog;
 mod create_channel;
 mod create_server;
 mod modify_attachment;
+#[cfg_attr(not(feature = "p2p"), path = "p2p_off.rs")]
 mod p2p;
+mod cloud;
 mod clip_dialog;
 mod crop_dialog;
 mod restart;
@@ -885,6 +887,7 @@ fn channel_mention(channel: &Channel) -> String {
 struct UploadJob {
     channel_id: String,
     files: Vec<discord::Upload>,
+    cloud: Vec<cloud::share::CloudFile>,
     content: String,
     reply_to: Option<String>,
     ping: bool,

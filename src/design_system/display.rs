@@ -61,6 +61,11 @@ pub(super) fn icon_tile_frames(cx: &App) -> Vec<Frame> {
     vec![variant("Icon tile / Fill", "Leads rows that need more presence than a bare icon.", tiles, cx)]
 }
 
+fn share_bar() -> gpui_kit::Div {
+    let share = |id: &'static str, size, main, other, ink, off| ui::Share { id: id.into(), size, main, other, ink: palette::data_color(ink), off };
+    ui::col().w_full().child(ui::ShareBar::new(vec![share("a", 15., 0.15, 0.3, 0x0ebc5f, false), share("b", 15., 0.1, 0.8, 0xf2a90c, false), share("c", 5., 0., 0.2, 0x1c91ff, true)]))
+}
+
 impl DesignSystem {
     pub(super) fn progress_frames(&self, _window: &mut Window, cx: &mut Context<Self>) -> Vec<Frame> {
         let strong = |text: &'static str, cx: &App| div().font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)).child(text);
@@ -72,7 +77,10 @@ impl DesignSystem {
             .child(stack().child(strong("Connecting to Lounge…", cx)).child(ui::Progress::indeterminate("p-connect").into_any_element()))
             .child(row().child(ui::ring(0.72, cx)).child(div().text_color(palette::muted(cx)).child("18 of 25 uploaded")))
             .child(stack().child(strong("Thin", cx)).child(div().w_40().child(ui::Progress::new(0.62).fill(palette::positive_ink(cx)).track(palette::line(cx)).thin())));
-        vec![variant("Progress / Kind", "Progress shows a count when the work is countable. Waits look alive: the wave, or a calm shimmer that sweeps then rests.", content, cx)]
+        vec![
+            variant("Progress / Kind", "Progress shows a count when the work is countable. Waits look alive: the wave, or a calm shimmer that sweeps then rests.", content, cx),
+            variant("Share bar / Accounts", "Things of one kind that hold different amounts, each a stretch as long as it is big: its main part, the rest that's used, what's left. One that can't be used stands back.", share_bar(), cx),
+        ]
     }
 
     pub(super) fn meter_frames(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Frame> {
