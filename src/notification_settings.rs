@@ -139,7 +139,7 @@ impl Waffle {
             .child(ns_switches(&settings, window, cx))
             .child(ns_push_card(&settings, window, cx))
             .child(self.ns_overrides(view, guild, &settings, window, cx));
-        let scroller = ui::ScrollArea::fading("ns-scroll", scroller, crate::palette::surface(crate::palette::Level::Raised, cx)).flex_1();
+        let scroller = ui::ScrollArea::fading("ns-scroll", scroller).flex_1();
         let done = ui::row().items_stretch().justify_end().px_6().pt_3().pb_5().child(ui::Button::new("ns-done").child("Done").on_click(cx.listener(|this, _, _, cx| this.close_notification_settings(cx))));
         let height = (f32::from(window.viewport_size().height) * 0.85).min(MAX_HEIGHT);
         let body = ui::col().h(px(height)).child(ns_head(guild, cx)).child(scroller).child(done);
@@ -253,7 +253,7 @@ impl Waffle {
                     .on_click(cx.listener(move |this, _, _, cx| this.add_override(&id, cx)))
             }));
         }
-        let panel = ui::PopoverContent::new(cx).id("ns-pick-panel").occlude().gap_1().child(ui::InputGroup::search("ns-pick-search", &view.search, cx)).child(ui::ScrollArea::fading("ns-pick-list", list, ui::theme::popover(cx)));
+        let panel = ui::PopoverContent::new(cx).id("ns-pick-panel").occlude().gap_1().child(ui::InputGroup::search("ns-pick-search", &view.search, cx)).child(ui::ScrollArea::fading("ns-pick-list", list));
         let this = cx.entity();
         ui::DropdownMenu::panel("ns-pick-dropdown", panel, SELECT_HEIGHT, move |_, cx| this.update(cx, |this, cx| this.close_popover(cx)))
     }
@@ -371,11 +371,11 @@ fn ns_override_row(row: &OverrideRow, line: bool, guild_muted: bool, _window: &m
     });
     let (mute_id, is_muted) = (id.clone(), row.muted);
     let mute_tip = if is_muted { format!("Unmute {name}") } else { format!("Mute {name}") };
-    let mute = ui::Button::new(SharedString::from(format!("ns-override-mute-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(if is_muted { Glyph::BellSlash } else { Glyph::Bell }).tooltip_text(mute_tip.clone())
+    let mute = ui::Button::new(SharedString::from(format!("ns-override-mute-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(if is_muted { Glyph::BellSlash } else { Glyph::Bell }).tooltip_text(mute_tip.clone())
         .toggled(is_muted)
         .aria_label(mute_tip)
         .on_click(cx.listener(move |this, _, _, cx| this.patch_open_override(&mute_id, json!({ "muted": !is_muted }), cx)));
-    let remove = ui::Button::new(SharedString::from(format!("ns-override-remove-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Remove override")
+    let remove = ui::Button::new(SharedString::from(format!("ns-override-remove-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Remove override")
         .aria_label(format!("Remove notification override for {name}"))
         .on_click(cx.listener(move |this, _, _, cx| this.remove_override(&id, cx)));
     ui::Item::setting(SharedString::from(format!("ns-override-{}", row.channel.id)), line, cx)

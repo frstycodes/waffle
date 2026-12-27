@@ -5,9 +5,7 @@ use std::path::PathBuf;
 use gpui_kit::{
     AnyElement, Context, Entity, Focusable, SharedString, Subscription, Window,
     component::input::{Input, InputEvent, InputState},
-    div,
     prelude::*,
-    px,
 };
 use serde_json::json;
 
@@ -348,13 +346,12 @@ impl Waffle {
             Some(Problem::Name) | None => None,
         };
         let form = ui::col().px_2().py_4().gap_4().child(name).children(private).children(invite).children(starter).children(error.map(|e| ui::FieldError::new(e, cx)));
-        // lint-allow(raw-px): the composer's measured height, which the form scrolls clear of
-        let body = ui::col().id("new-thread").size_full().pb(px(pane.composer_height.get())).child(form);
-        div().size_full().child(ui::ScrollArea::new(body, &self.panel_scroll).size_full()).into_any_element()
+        let body = ui::ScrollArea::new(ui::col().id("new-thread").child(form), &self.panel_scroll).size_full();
+        crate::chat::feed_edge::feed_above(body, pane.composer_height.get()).size_full().into_any_element()
     }
 
     pub(super) fn new_thread_head(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
-        let close = ui::Button::new("thread-pane-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).child(super::thread::pane_glyph(Glyph::X)).tooltip_text("Close").occlude()
+        let close = ui::Button::new("thread-pane-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).child(super::thread::pane_glyph(Glyph::X)).tooltip_text("Close").occlude()
             .on_click(cx.listener(|this, _, _, cx| this.close_thread_pane(cx)));
         self.panel_frame(cx)
             .child(ui::Icon::new(Glyph::ThreadNew).size(ui::ICON_LG).flex_none().text_color(palette::muted(cx)))

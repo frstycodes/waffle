@@ -141,7 +141,7 @@ impl Waffle {
         let query = panel.search.read(cx).value().to_string();
         let rows = rows(people(asking), people(listening), &query);
         let theme = cx.theme().clone();
-        let close = ui::Button::new("stage-audience-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Hide Audience").occlude().on_click(cx.listener(|this, _, window, cx| this.toggle_audience(window, cx)));
+        let close = ui::Button::new("stage-audience-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Hide Audience").occlude().on_click(cx.listener(|this, _, window, cx| this.toggle_audience(window, cx)));
         let head = ui::row()
             .h(px(HEADER_HEIGHT))
             .flex_none()
@@ -154,7 +154,8 @@ impl Waffle {
             .child(ui::Icon::new(Glyph::Users).size(ui::ICON_XL).text_color(theme.muted_foreground))
             .child(ui::line("Audience").flex_1().font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)))
             .child(close)
-            .child(self.caption_clearance(true));
+            .child(self.caption_clearance(true))
+            .map(|bar| ui::drag_through(bar, None));
         let body = match rows.is_empty() {
             true => audience_empty(room.audience.is_empty(), cx).into_any_element(),
             false => self.audience_list(rows, &room, cx),
@@ -188,6 +189,7 @@ impl Waffle {
                 })
                 .collect()
         })
+        .scroll_fade(ui::SCROLL_FADE)
         .size_full()
         .px_1()
         .into_any_element()
@@ -228,7 +230,7 @@ fn person_row(person: &Person, place: Option<&(String, String)>, this: gpui_kit:
             .child(if person.invited { "Invite Sent" } else { "Invite to Speak" })
             .disabled(person.invited || person.fresh)
             .when(!person.invited && !person.fresh, |b| b.on_click(answer(true)));
-        let dismiss = ui::Button::new(SharedString::from(format!("stage-dismiss-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Dismiss").on_click(answer(false));
+        let dismiss = ui::Button::new(SharedString::from(format!("stage-dismiss-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Dismiss").on_click(answer(false));
         ui::row().flex_none().gap_1().child(invite).child(dismiss)
     });
     let (open, menu) = ((this.clone(), id.clone()), (this, id.clone()));

@@ -68,7 +68,7 @@ pub fn field_frame(cx: &App) -> Div {
 // The frame around a text input with its focus fade; focus takes the accent edge and ring. `input` is
 // the editor (gpui-component's `Input` with `.appearance(false)`), `focus` its handle.
 pub fn text_field(id: impl Into<ElementId>, input: impl IntoElement, focus: &FocusHandle) -> TextField {
-    TextField { id: id.into(), input: input.into_any_element(), focus: focus.clone(), leading: Vec::new(), trailing: Vec::new(), error: false, disabled: false, multiline: false, quiet: false, search: false, sidebar: false, size: InputSize::Default }
+    TextField { id: id.into(), input: input.into_any_element(), focus: focus.clone(), leading: Vec::new(), trailing: Vec::new(), error: false, disabled: false, multiline: false, quiet: false, search: false, size: InputSize::Default }
 }
 
 // The one search box: the regular input's size, edge-free on a translucent fill, the magnifier first, the accent
@@ -83,21 +83,17 @@ pub fn search_frame(id: impl Into<ElementId>, input: Input, focus: &FocusHandle)
     TextField { search: true, ..text_field(id, input.appearance(false).px_0(), focus) }.leading(Icon::new(Glyph::Search).size(px(16.)))
 }
 
-// The search box's fill: the rail tone at 60%.
-fn search_fill(cx: &App) -> Hsla {
-    palette::surface(palette::Level::Rail, cx).opacity(0.6)
-}
-
 // A button that opens a search somewhere else (the switcher), drawn as the search box with its label in the
 // placeholder ink: no caret, a hover fill and a pointer.
 pub fn search_button(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
-    let fill = crate::material::card(cx);
+    let fill = palette::field(cx);
     let (strong, hover) = (palette::strong(cx), fill.blend(palette::hover(cx)));
     super::control::tab_stop(field_frame(cx).id(id.into()))
         .w_full()
         .bg(fill)
         .border_color(gpui_kit::transparent_black())
         .cursor_pointer()
+        .text_size(super::TEXT_SM)
         .text_color(palette::faint(cx))
         .hover(move |s| s.bg(hover).text_color(strong))
         .child(div().flex_none().child(Icon::new(Glyph::Search).size(px(16.))))
@@ -140,7 +136,6 @@ pub struct TextField {
     multiline: bool,
     quiet: bool,
     search: bool,
-    sidebar: bool,
     size: InputSize,
 }
 
@@ -178,12 +173,6 @@ impl TextField {
         self
     }
 
-
-    // A search box on a sidebar: the sidebar cards' lighter wash instead of the page's darker fill.
-    pub fn on_sidebar(mut self) -> Self {
-        self.sidebar = true;
-        self
-    }
 }
 
 impl RenderOnce for TextField {
@@ -224,7 +213,7 @@ impl RenderOnce for TextField {
             })
             .border_color(edge)
             .when(self.disabled, |d| d.bg(palette::selected(cx)).text_color(palette::faint(cx)))
-            .when(self.search, |d| d.bg(if self.sidebar { crate::material::card(cx) } else { search_fill(cx) }))
+            .when(self.search, |d| d.bg(palette::field(cx)))
             .when(self.quiet && t <= 0., |d| d.bg(gpui_kit::transparent_black()).border_color(gpui_kit::transparent_black()))
             .when(!self.multiline, |d| {
                 let (h, pad, text) = self.size.look();

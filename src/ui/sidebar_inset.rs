@@ -18,7 +18,7 @@ impl SidebarInset {
         edge(super::col().relative().flex_1().min_w_0().min_h_0(), top(FRAME_RADIUS))
             // The feed clips to its own rectangle; this clips what scrolls past the squircled corners.
             .overflow_hidden()
-            .bg(palette::surface(palette::Level::Page, cx))
+            .bg(crate::material::frame(cx))
             // Half the usual divider: just enough to find the edge where the page meets a chrome of near its shade.
             .border_t_1()
             .border_l_1()

@@ -421,7 +421,7 @@ impl Waffle {
             ShareTab::Devices => self.device_sources(picker, cx),
         };
         // Bled 4px past the column so a tile's hover fill and selection ring aren't clipped by the scroller.
-        ui::ScrollArea::fading("share-list", div().max_h(px(SOURCES_HEIGHT)).child(div().p_1().child(body)), palette::surface(palette::Level::Raised, cx)).mx_neg_1() // lint-allow(raw-margin): an optical bleed, so a tile's hover fill and ring aren't clipped by the scroller
+        ui::ScrollArea::fading("share-list", div().max_h(px(SOURCES_HEIGHT)).child(div().p_1().child(body))).mx_neg_1() // lint-allow(raw-margin): an optical bleed, so a tile's hover fill and ring aren't clipped by the scroller
     }
 
     // .src: a 16:10 still under a hairline; picked, it's ringed in accent and its name turns strong.

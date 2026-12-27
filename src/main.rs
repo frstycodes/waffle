@@ -206,6 +206,7 @@ mod stage_audience;
 mod stage_dialogs;
 mod stage_floor;
 mod stage_view;
+mod update_card;
 mod updater;
 #[cfg(debug_assertions)]
 mod design_system;

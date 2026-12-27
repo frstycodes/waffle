@@ -41,13 +41,10 @@ impl Waffle {
 
     pub(crate) fn whats_new_overlay(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let notes = self.whats_new.as_ref()?;
-        // The card clips to a rectangle, so the hero's tint takes the dialog's top corners itself.
-        let hero = ui::edge(div(), ui::top(ui::RADIUS_XL))
+        let hero = ui::row()
             .relative()
             .h(px(HERO_HEIGHT))
             .flex_none()
-            .flex()
-            .items_center()
             .justify_center()
             .bg(gpui_kit::linear_gradient(180., gpui_kit::linear_color_stop(palette::accent_soft(cx), 0.), gpui_kit::linear_color_stop(palette::accent_soft(cx).opacity(0.), 1.)))
             .child(img(crate::illustration::Illustration::WhatsNew.path(cx)).w(px(ART_WIDTH)).h(px(ART_WIDTH * crate::illustration::SHAPE)))

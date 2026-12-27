@@ -100,3 +100,5 @@ pub const SCROLLBAR_THIN: Pixels = px(3.);
 pub const SCROLLBAR_HOVER: Pixels = px(6.);
 pub const SCROLLBAR_ACTIVE: Pixels = px(8.);
 pub const SCROLLBAR_INSET: Pixels = px(3.);
+// How far a scrolling list fades out at an edge it runs on past.
+pub const SCROLL_FADE: Pixels = px(32.);

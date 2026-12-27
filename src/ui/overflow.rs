@@ -82,7 +82,7 @@ impl Render for OverflowList {
                     cx.notify();
                 }))
         });
-        let list = div().id("overflow-rows").flex().flex_col().gap(px(2.)).max_h(px(MAX_HEIGHT)).overflow_y_scroll().children(rows);
+        let list = div().id("overflow-rows").flex().flex_col().gap(px(2.)).max_h(px(MAX_HEIGHT)).overflow_y_scroll().scroll_fade(crate::ui::SCROLL_FADE).children(rows);
         // The gap to the trigger is the tooltip feel's, kept by the framework (the pointer may cross it).
         div().child(
             surface(cx)

@@ -32,7 +32,7 @@ impl Waffle {
             .flex_1()
             .child(ui::line(title(&names)).text_size(ui::TEXT_MD).line_height(ui::LINE_SM).font_weight(FontWeight::SEMIBOLD).text_color(palette::text(cx)))
             .children(subtitle(party, now_ms()).map(|s| ui::line(s).text_size(ui::TEXT_SM).line_height(ui::LINE_DETAIL).text_color(palette::muted(cx))));
-        let head = ui::edge(ui::row().p_4().gap_3().bg(header_fill(cx)), ui::top(ui::RADIUS_LG)).child(face).child(who).children(self.head_mark(party, cx));
+        let head = ui::row().p_4().gap_3().bg(header_fill(cx)).child(face).child(who).children(self.head_mark(party, cx));
         let mut sections: Vec<AnyElement> = self.party_voice(party, cx).into_iter().collect();
         for id in &party.streamers {
             sections.extend(self.party_stream(party, id, cx));
@@ -47,6 +47,7 @@ impl Waffle {
             .stacked()
             .p_0()
             .gap_0()
+            .overflow_hidden()
             .child(head)
             .children(sections.into_iter().map(|s| div().border_t_1().border_color(palette::line(cx)).p_4().child(s)))
             .on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| {
@@ -99,13 +100,13 @@ impl Waffle {
         let doing = self.presences.read(cx).get(user_id).and_then(|p| p.activity.as_ref()).map(|a| a.text.clone()).unwrap_or_else(|| "Sharing their screen".into());
         let row = ui::row().gap_3().child(ui::Avatar::new(user.avatar.clone(), ui::AVATAR_LG)).child(two_lines(user.name.clone(), Some(doing), cx)).child(ui::Badge::live());
         let group = SharedString::from(format!("active-now-stream-{user_id}"));
-        let preview = div()
+        let preview = crate::call::stream_fill(ui::RADIUS_MD)
             .relative()
+            .overflow_hidden()
             .group(group.clone())
             .w_full()
             .aspect_ratio(16. / 9.)
-            .child(crate::call::stream_fill(ui::RADIUS_MD).absolute().inset_0())
-            .children(self.stream_preview(user_id).map(|url| ui::media(url, ui::all(ui::RADIUS_MD)).absolute().size_full().object_fit(gpui_kit::ObjectFit::Cover)))
+            .children(self.stream_preview(user_id).map(|url| gpui_kit::img(url).absolute().size_full().object_fit(gpui_kit::ObjectFit::Cover)))
             .child(ui::row().absolute().inset_0().justify_center().child(watch_label(group, "Watch Stream")));
         Some(ui::col().gap_3().child(row).child(preview).into_any_element())
     }

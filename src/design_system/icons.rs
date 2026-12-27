@@ -27,7 +27,7 @@ pub(super) fn icons(window: &mut Window, cx: &mut App) -> impl IntoElement {
         let shown = window.use_keyed_state(("icon-state", i), cx, |_, _| 0_usize);
         let (glyph, more) = (states[*shown.read(cx) % states.len()], states.len() > 1);
         ui::Button::new(("icon-tile", i))
-            .variant(ui::ButtonVariant::Secondary)
+            .variant(ui::ButtonVariant::Ghost)
             .size(ui::ButtonSize::Square(TILE))
             .tooltip_text(format!("{glyph:?}"))
             .child(Icon::new(glyph).size(ui::ICON_XL))

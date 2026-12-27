@@ -189,7 +189,7 @@ impl Render for CameraPreview {
         crate::perf::probe("CameraPreview");
         // A mirror, as our own camera shows everywhere.
         let picture = match &self.shown {
-            Shown::Picture(image) => ui::media(gpui_kit::ImageSource::Render(image.clone()), ui::all(RADIUS_MD)).size_full().object_fit(gpui_kit::ObjectFit::Cover).map(crate::call::mirrored).into_any_element(),
+            Shown::Picture(image) => gpui_kit::img(gpui_kit::ImageSource::Render(image.clone())).size_full().object_fit(gpui_kit::ObjectFit::Cover).map(crate::call::mirrored).into_any_element(),
             Shown::Failed(why) => failed(why.clone()).into_any_element(),
             Shown::Opening => ui::row().size_full().justify_center().child(ui::Spinner::new("camera-preview-loading", gpui_kit::white().opacity(0.7), 16.)).into_any_element(),
         };

@@ -189,7 +189,7 @@ fn column_box() -> Div {
 }
 
 fn centred(column: Div) -> AnyElement {
-    div().id("forum-scroll").size_full().overflow_y_scrollbar().child(ui::col().w_full().items_center().child(column)).into_any_element()
+    ui::ScrollArea::fading("forum-scroll", div().size_full().child(ui::col().w_full().items_center().child(column))).size_full().into_any_element()
 }
 
 // The list's width as it paints, which decides the gallery's columns; the column redraws only when it changes.

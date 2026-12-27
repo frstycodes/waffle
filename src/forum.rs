@@ -12,7 +12,6 @@ use std::{
     time::Duration,
 };
 
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::{
     AnyElement, Context, Div, Entity, Focusable, FontWeight, HighlightStyle, MouseButton, SharedString, Stateful, StyledText, Window,
     component::input::{Input, InputEvent, InputState},
@@ -260,14 +259,17 @@ impl Waffle {
         let writing = page.writing;
         let toolbar = self.forum_toolbar(&forum, &page, &search, window, cx);
         let body = match writing {
-            true => self.new_post_form(&forum, window, cx),
-            false => self.forum_feed(&forum, page, cx),
+            true => {
+                let form = self.new_post_form(&forum, window, cx);
+                self.feed_above_composer(form)
+            }
+            false => div().relative().flex_1().min_h_0().child(self.forum_feed(&forum, page, cx)),
         };
         let composer = writing.then(|| self.render_composer(window, cx));
         let drop_zone = if writing { self.drop_zone(&forum, cx).map(IntoElement::into_any_element) } else { None };
         let page = ui::SidebarInset::new(cx)
             .child(ui::col().flex_none().w_full().items_center().child(toolbar))
-            .child(div().relative().flex_1().min_h_0().w_full().child(body))
+            .child(body.w_full())
             .children(composer)
             .children(drop_zone);
         let panel = self.slid_panel(window, cx);

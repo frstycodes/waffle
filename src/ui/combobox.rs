@@ -5,7 +5,7 @@ use gpui_kit::{
     div, px,
 };
 
-use super::{DropdownMenu, InputGroup, PopoverContent, ScrollArea, TEXT_SM, col, drop_layer::step, theme};
+use super::{DropdownMenu, InputGroup, PopoverContent, ScrollArea, TEXT_SM, col, drop_layer::step};
 use crate::palette;
 
 // The tallest its rows grow before they scroll.
@@ -79,6 +79,6 @@ impl RenderOnce for ComboPanel {
                 }
             })
             .child(InputGroup::search(SharedString::from(format!("{id}-search")), &self.search, cx))
-            .child(ScrollArea::faded(list, &scroll, theme::popover(cx)))
+            .child(ScrollArea::faded(list, &scroll))
     }
 }

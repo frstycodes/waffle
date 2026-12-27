@@ -340,6 +340,11 @@ pub struct Style {
     /// The shape of this element's rounded corners, like the CSS `corner-shape` property.
     pub corner_shape: CornerShape,
 
+    /// Waffle patch: how far content that scrolls vertically fades out at the top and bottom edges while there is
+    /// more past them, like a CSS scroll-driven `mask-image`. It fades to nothing, not to a colour, so it holds over
+    /// a translucent ground.
+    pub scroll_fade: Pixels,
+
     /// Whether to draw a red debugging outline around this element
     #[cfg(debug_assertions)]
     pub debug: bool,
@@ -913,6 +918,7 @@ impl Default for Style {
             translate: Point::default(),
             transform_origin: point(relative(0.5), relative(0.5)),
             corner_shape: CornerShape::default(),
+            scroll_fade: Pixels::ZERO,
 
             #[cfg(debug_assertions)]
             debug: false,

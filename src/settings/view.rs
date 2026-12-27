@@ -146,7 +146,6 @@ impl Waffle {
             Toggle::StartMinimized if !self.prefs.open_at_login => Some("Turn on Open Waffle first"),
             Toggle::ReduceMotion if self.prefs.reduce_motion_sync => Some("Following your computer's setting"),
             Toggle::Bar(button) if button != BarButton::Apps && self.prefs.extras.chat_bar.format != PickerFormat::Flexible => Some("Choose Flexible under Expression picker format to use this."),
-            Toggle::Pick(Pick::DarkSidebar) if self.prefs.theme == ThemePref::Dark => Some("This only affects light themes."),
             Toggle::Own(Own::ThemeSync) if self.prefs.theme == ThemePref::System => Some("Following your computer's setting"),
             Toggle::HighContrast if self.prefs.extras.contrast_sync => Some("Following your computer's setting"),
             Toggle::GifAutoPlay | Toggle::AnimateEmoji if self.prefs.reduces_motion() => Some("This setting has been automatically disabled because of your reduced motion setting."),

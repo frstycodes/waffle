@@ -34,8 +34,8 @@ impl Waffle {
         let banner_fill = div().size_full().bg(gpui_kit::linear_gradient(135., gpui_kit::linear_color_stop(palette::data_color(BANNER.0), 0.), gpui_kit::linear_color_stop(palette::data_color(BANNER.1), 1.)));
         let banner_art = match &self.my_account.banner {
             // Absolute, so the picture's own size can't stretch the banner past its height.
-            Some(url) => ui::edge(crate::chat::animated_image(url.clone()).absolute().top_0().left_0().size_full().object_fit(gpui_kit::ObjectFit::Cover), ui::top(ui::RADIUS_XL)).into_any_element(),
-            None => ui::edge(banner_fill, ui::top(ui::RADIUS_XL)).into_any_element(),
+            Some(url) => crate::chat::animated_image(url.clone()).absolute().top_0().left_0().size_full().object_fit(gpui_kit::ObjectFit::Cover).into_any_element(),
+            None => banner_fill.into_any_element(),
         };
         // Over a banner Waffle doesn't choose, so its own scrim, not a theme fill.
         let banner_button = ui::Button::new("change-banner").scope(ui::ButtonScope::Media).child("Change banner").on_click(cx.listener(|this, _, _, cx| this.pick_profile_image(profile::ProfileImage::Banner, cx)));
@@ -82,7 +82,7 @@ impl Waffle {
                 ui::Alert::new(ui::Notice::Warning, Glyph::Envelope, "Unverified Email", "Please check your email and follow the instructions to verify your account.", cx).child(resend)
             }))
             .child(self.contact_row(Contact::Phone, account.phone.as_deref(), "You haven't added a phone number yet.", cx));
-        let card = ui::col().squircle(ui::RADIUS_XL).bg(fill).child(banner).child(identity).child(fields);
+        let card = ui::col().squircle(ui::RADIUS_XL).overflow_hidden().bg(fill).child(banner).child(identity).child(fields);
         vec![Section::keyed("Account info", ui::settings_group("Account info", cx).child(card)), self.standing_section(cx)]
     }
 

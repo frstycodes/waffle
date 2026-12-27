@@ -119,6 +119,7 @@ impl Waffle {
             .gap(px(rail_gap()))
             // lint-allow(raw-scroll): the server rail is a full-height column of the window, not a short box; ui::ScrollArea::new would draw a scrollbar over the tiles
             .overflow_y_scroll()
+            .scroll_fade(ui::SCROLL_FADE)
             .text_size(ui::TEXT_SM)
             // Without the lights, Home holds the slot over a drag strip; Home keeps its clicks from the strip,
             // and the rail still scrolls under it.
@@ -147,9 +148,9 @@ impl Waffle {
             .when(open, |b| b.bg(palette::selected(cx)).text_color(palette::strong(cx)))
             .when(mentions, |b| b.child(ui::Badge::dot().absolute().top_1p5().right_1p5()))
             .on_click(cx.listener(|this, _, _, cx| this.open_inbox(cx)));
-        // Under the traffic lights a strip sits above the tiles, a hard edge they scroll up to (ui::hard_edge).
+        // Under the traffic lights a strip sits above the tiles, which fade out as they scroll up to it.
         let lights = crate::layout::traffic_lights_shown(window);
-        let strip = lights.then(|| ui::hard_edge().h(px(crate::layout::HEADER_HEIGHT)).window_control_area(gpui_kit::WindowControlArea::Drag));
+        let strip = lights.then(|| ui::list_header().h(px(crate::layout::HEADER_HEIGHT)).window_control_area(gpui_kit::WindowControlArea::Drag));
         let rail = self.render_rail(window, cx).into_any_element();
         let rail = unread_bars::over(rail, &self.rail_marks, true, &self.rail_scroll.clone(), cx);
         ui::col()

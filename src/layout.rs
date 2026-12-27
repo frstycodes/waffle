@@ -1,7 +1,7 @@
 // Waffle's frame (design/navigation.html): the rail, channel list, chat and side panel run to the window's
 // top, each column's own header doubling as the title bar; the user area sits at the foot of the channel list.
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, Hsla, IntoElement, MouseButton, MouseMoveEvent, NavigationDirection,
+    AnyElement, Context, Div, Hsla, IntoElement, MouseButton, MouseMoveEvent, NavigationDirection,
     Render, SharedString, Stateful, StyleRefinement, Window,
     component::ActiveTheme,
     div, img, linear_color_stop, linear_gradient, prelude::*, px,
@@ -11,11 +11,9 @@ mod keys;
 mod resize;
 mod root_dialog;
 
-use crate::ui::Icon;
 use crate::{
     Waffle, Edge, Status,
     discord,
-    icons::Glyph,
     login, palette,
     part::Column,
     ui,
@@ -32,7 +30,6 @@ pub const PANEL_WIDTH: f32 = 264.;
 // The user area: its 42px row (name 18 + status 16 beside a 32px avatar, in a 4px-padded button), inset 6px
 // all round.
 pub const PANEL_HEIGHT: f32 = 54.;
-const UPDATE_HEIGHT: f32 = 42.;
 pub(crate) const CHANNELS_RANGE: (f32, f32) = (200., 440.);
 pub(crate) const PANEL_RANGE: (f32, f32) = (200., 380.);
 pub(crate) const SETTINGS_RANGE: (f32, f32) = (200., 360.);
@@ -61,10 +58,10 @@ impl Waffle {
         // A message select whose menu closed sends its picks (Discord's send on close).
         self.settle_select(cx);
         // First, so every fill below knows whether it sits on the window's backdrop this frame.
-        crate::material::sync_backdrop(window, cx.theme().is_dark(), self.prefs.backdrop);
+        let sidebar_width = if self.settings_open() { self.settings_width } else { RAIL_WIDTH + self.channels_width };
+        crate::material::sync_backdrop(window, sidebar_width, cx.theme().is_dark(), &self.prefs);
         crate::material::sync_appearance(window, cx.theme().is_dark(), self.prefs.theme);
         crate::window_controls::hold(window, self.intro_playing());
-        let sidebar_width = if self.settings_open() { self.settings_width } else { RAIL_WIDTH + self.channels_width };
         let theme = cx.theme().clone();
         let root = ui::col()
             .id("waffle")
@@ -137,7 +134,6 @@ impl Waffle {
             body
         } else {
             let nav = self.part(Column::Nav, StyleRefinement::default().w(px(sidebar_width)).h_full().flex_none(), cx);
-            let nav = ui::DarkScope::new(self.account_settings.pick(crate::settings::proto::picks::Pick::DarkSidebar) != 0, nav);
             let main = self.part(Column::Main, StyleRefinement::default().flex_1().min_w_0().h_full(), cx);
             body.child(self.above_game(nav)).child(main)
         };
@@ -262,33 +258,9 @@ impl Waffle {
         }
     }
 
-    /// The user area's height with the update row and voice panel above it, for overlays that open just over it.
+    /// The user area's height with the update card and voice panel above it, for overlays that open just over it.
     pub fn panel_stack_height(&self) -> f32 {
-        let update = if self.updates.staged().is_some() { UPDATE_HEIGHT } else { 0. };
-        PANEL_HEIGHT + update + self.voice_panel_height()
-    }
-
-    // Tops the user area once an update has downloaded: which version, and the restart that installs it.
-    // Left alone, it installs on the next launch. In a call, Restart asks before leaving it.
-    pub(crate) fn update_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let staged = self.updates.staged()?;
-        let restart = ui::Button::new("restart-to-update")
-            
-            .child("Restart")
-            .tooltip(ui::Tooltip::text("Installs the update and reopens Waffle"))
-            .on_click(cx.listener(|this, _, _, cx| this.request_restart(this.updates.staged().cloned(), cx)));
-        let row = ui::row()
-            .h(px(UPDATE_HEIGHT))
-            .flex_none()
-            .pl_3()
-            .pr_1p5()
-            .gap_2()
-            .relative()
-            .child(ui::Separator::new().inset(crate::call::PANEL_PAD))
-            .child(Icon::new(Glyph::Download).size(ui::ICON_MD).flex_none().text_color(palette::accent_ink(cx)))
-            .child(ui::line(format!("Waffle {} is ready", staged.version)).flex_1().font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)))
-            .child(restart);
-        Some(row.into_any_element())
+        PANEL_HEIGHT + self.update_card_height() + self.voice_panel_height()
     }
 
     pub(crate) fn watch_for_updates(&mut self, cx: &mut Context<Self>) {
@@ -301,7 +273,7 @@ impl Waffle {
             while let Some(status) = futures::StreamExt::next(&mut statuses).await {
                 let shown = this.update(cx, |this, cx| {
                     this.updates.apply(status, std::time::SystemTime::now());
-                    cx.notify(); // lint-allow(global-notify): the update row (nav) and the Updates settings page (an overlay, which only follows the app) both show the status
+                    cx.notify(); // lint-allow(global-notify): the update card (nav) and the Updates settings page (an overlay, which only follows the app) both show the status
                 });
                 if shown.is_err() {
                     return;
@@ -316,37 +288,35 @@ impl Waffle {
 /// left-to-right tint (10% → 40%) on `surface` laid solid, as Discord's sits on the panel's own base (over
 /// a clear one it reads washed out), and the art at 40%, `height: 100%; width: auto` pinned to the right edge,
 /// so the art's own transparent edge is the fade. `corners` are the radii of the shape it fills (top-left,
-/// top-right, bottom-right, bottom-left); every layer rounds itself, since over a clear base nothing behind
-/// can paint the corners off.
+/// top-right, bottom-right, bottom-left).
 pub fn nameplate(plate: &discord::Nameplate, surface: Hsla, corners: [f32; 4], dark: bool, animate: bool) -> AnyElement {
     let tint = nameplate_tint(plate, dark);
     let [tl, tr, br, bl] = corners.map(px);
     let shape = gpui_kit::Corners { top_left: tl, top_right: tr, bottom_right: br, bottom_left: bl };
-    let wash = ui::edge(div().absolute().inset_0(), shape).bg(linear_gradient(90., linear_color_stop(tint.opacity(0.1), 0.), linear_color_stop(tint.opacity(0.4), 1.)));
-    ui::edge(div(), shape).absolute().inset_0().overflow_hidden().bg(surface).child(wash).child(nameplate_art(plate, PANEL_HEIGHT, tr, br, animate).opacity(0.4)).into_any_element()
+    let wash = div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(tint.opacity(0.1), 0.), linear_color_stop(tint.opacity(0.4), 1.)));
+    ui::edge(div(), shape).absolute().inset_0().overflow_hidden().bg(surface).child(wash).child(nameplate_art(plate, PANEL_HEIGHT, animate).opacity(0.4)).into_any_element()
 }
 
 pub fn nameplate_tint(plate: &discord::Nameplate, dark: bool) -> Hsla {
     palette::data_color(if dark { plate.tint.0 } else { plate.tint.1 })
 }
 
-/// Discord's `height: 100%; width: auto` art, pinned to the right edge and rounding its own right corners.
+/// Discord's `height: 100%; width: auto` art, pinned to the right edge of a parent that clips it.
 /// gpui sizes an image's width from its aspect only when the height is absolute, so the row's height
 /// stands in for 100%.
 // `animate` swaps in the moving art while it loads and plays, the still standing in until then.
 // It carries an id either way, since gpui animates only an image with one; the still has one frame.
-pub fn nameplate_art(plate: &discord::Nameplate, height: f32, top_right: gpui_kit::Pixels, bottom_right: gpui_kit::Pixels, animate: bool) -> Stateful<gpui_kit::Img> {
-    let corners = gpui_kit::Corners { top_left: gpui_kit::Pixels::ZERO, top_right, bottom_right, bottom_left: gpui_kit::Pixels::ZERO };
+pub fn nameplate_art(plate: &discord::Nameplate, height: f32, animate: bool) -> Stateful<gpui_kit::Img> {
     let still = plate.art.clone();
     let Some(animated) = plate.animated.clone().filter(|_| animate) else {
-        return ui::edge(img(still).absolute().top_0().right_0().h(px(height)), corners).id("nameplate-art");
+        return img(still).absolute().top_0().right_0().h(px(height)).id("nameplate-art");
     };
     let fallback = still.clone();
     let moving = img(animated)
         .loading_at_once()
         .with_loading(move || img(still.clone()).h(px(height)).into_any_element())
         .with_fallback(move || img(fallback.clone()).h(px(height)).into_any_element());
-    ui::edge(moving.absolute().top_0().right_0().h(px(height)), corners).id("nameplate-art")
+    moving.absolute().top_0().right_0().h(px(height)).id("nameplate-art")
 }
 
 /// An avatar with Discord's status shape cut into its bottom-right corner: a dot for online, a moon for

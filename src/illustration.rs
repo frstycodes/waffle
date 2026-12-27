@@ -1,7 +1,7 @@
 // Waffle's pictures, where Discord leads a screen with an illustration (docs/illustrations.md): the logo's dog in a small
 // scene, two colours of the coat being worn. design/rebrand/art.js draws them and export-pictures.mjs writes them to
 // assets/pictures with their inks left open ({a}, {b}…); `load` fills in a coat's, which are in inks.tsv.
-use gpui_kit::{App, SharedString, component::ActiveTheme as _};
+use gpui_kit::{App, Hsla, SharedString, component::ActiveTheme as _};
 
 use crate::{coat::Coat, palette};
 
@@ -60,6 +60,20 @@ impl Illustration {
     }
 }
 
+// One of the pictures' inks by its letter (`v` the air, `b` a thing…; see design/rebrand/art.js), in the coat and theme on screen.
+pub fn ink(role: &str, cx: &App) -> Hsla {
+    let mode = if cx.theme().is_dark() { "dark" } else { "light" };
+    let hex = inked(role, palette::coat(), mode).expect("inks.tsv has every role for every coat and mode");
+    palette::data_color(hex)
+}
+
+fn inked(role: &str, coat: Coat, mode: &str) -> Option<u32> {
+    let mut lines = INKS.lines().map(|line| line.split('\t'));
+    let column = lines.next()?.position(|r| r == role)?;
+    let mut inks = lines.find(|line| line.clone().take(2).eq([coat.key(), mode]))?;
+    u32::from_str_radix(inks.nth(column)?.strip_prefix('#')?, 16).ok()
+}
+
 // The picture at one of `Illustration::path`'s paths, coloured in.
 pub fn load(path: &str) -> Option<Vec<u8>> {
     let (name, look) = path.strip_prefix(FOLDER)?.strip_suffix(".svg")?.split_once('/')?;
@@ -74,6 +88,15 @@ pub fn load(path: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_coat_has_every_ink() {
+        for (coat, mode) in Coat::ALL.into_iter().flat_map(|coat| [(coat, "light"), (coat, "dark")]) {
+            for role in ["v", "p", "d", "k", "gr", "l", "b", "m"] {
+                assert!(inked(role, coat, mode).is_some(), "{role} of {} {mode}", coat.key());
+            }
+        }
+    }
 
     #[test]
     fn every_picture_is_coloured_in_for_every_coat() {

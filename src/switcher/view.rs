@@ -36,7 +36,7 @@ impl Waffle {
                 .child(learn_more("switcher-empty-help", "Learn more about Quick Switcher"))
                 .into_any_element(),
             _ => {
-                let rows = uniform_list("switcher-list", count, cx.processor(|this, range: Range<usize>, _, cx| range.filter_map(|i| this.switcher_line(i, cx)).collect::<Vec<_>>())).track_scroll(&switcher.scroll).size_full();
+                let rows = uniform_list("switcher-list", count, cx.processor(|this, range: Range<usize>, _, cx| range.filter_map(|i| this.switcher_line(i, cx)).collect::<Vec<_>>())).track_scroll(&switcher.scroll).scroll_fade(ui::SCROLL_FADE).size_full();
                 div().h(px((count as f32 * ROW).min(LIST_HEIGHT))).child(rows).into_any_element()
             }
         };

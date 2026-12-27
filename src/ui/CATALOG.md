@@ -9,7 +9,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::set_density`
 - `ui::density_pad` — UI density, the space between the server, channel and member lists: `default` is the Default density's padding or gap, about a quarter less 
 - `ui::by_density` — The one of three sizes that Settings' UI density asks for.
-- `ui::hard_edge` — A header over a list that stops at its edge: no line between them, whether or not the list has scrolled.
+- `ui::list_header` — A header over a list: no line between them, whether or not the list has scrolled.
 - `ui::truncating` — A one-line label that truncates with an ellipsis and, when it does, shows its full text in a tooltip.
 - `ui::role_chip` — A role: its colour as a dot and a light tint of the capsule.
 - `ui::pill` — The role chip's capsule, for a lead mark other than a colour dot (a permission's shield).
@@ -96,11 +96,6 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::hover_state` — Whether `key`'s element is under the pointer, held beside it so a change redraws only the view that draws it; pass the listener to that elem
 - `ui::hover_fade` — How far `id`'s hover has faded in, 0 to 1, on the design's hover timing (150ms ease-out).
 
-## src/ui/dark_scope.rs
-
-- `ui::inside_dark` — Whether what's being built now is inside a dark part of a light app: `palette` answers with the dark theme there.
-- `ui::DarkScope` — Draws one part of the app (a sidebar) in the dark theme whatever the app's own is; off, it changes nothing.
-
 ## src/ui/date_picker.rs
 
 - `ui::DatePicker` — The picked day in the dropdown trigger; the calendar opens under it and closes on a pick, a click outside or the trigger again.
@@ -110,6 +105,10 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::Dialog` — A dialog's card around `body`, `width` wide.
 - `ui::DialogFooter` — A dialog's actions: at the end of the row, Cancel before the action, each at its own width.
 - `ui::DialogContent` — A dialog's usual body: 24px in, sections 16px apart.
+
+## src/ui/drag_through.rs
+
+- `ui::drag_through` — Lets a title bar be dragged by its controls too: a click still clicks them, a press that travels moves the window.
 
 ## src/ui/dropdown_menu.rs
 
@@ -270,7 +269,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::PipChrome` — What sits over the picture: each corner is optional, and the header and foot each get a shade behind them.
 - `ui::pip_reveal` — How far over a player's picture its controls are shown (0 hidden, 1 shown), easing toward `shown` over 200ms.
 - `ui::pip_shade` — The dark fade behind a player's controls: 70% black at the edge, clear by 40% of the way in.
-- `ui::pip_shaped` — The player with every layer cut to the squircle itself and nothing clipped, so no fill shows at the corners; the picture must carry the same
+- `ui::pip_shaped` — The player: its picture and the shades under its controls, clipped to one squircle.
 - `ui::pip_title` — The header's way back: a chevron and where it leads, in white.
 - `ui::pip_button` — A control over the picture with no fill of its own: white ink that brightens under the pointer.
 
@@ -293,7 +292,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 ## src/ui/scroll_area.rs
 
-- `ui::ScrollArea` — A vertical scroll area moving `list` on `scroll`, with the kit's scrollbar over it.
+- `ui::ScrollArea` — A vertical scroll area with the kit's scrollbar over it, its content fading out at the top and bottom edges wherever there is more to scroll
 
 ## src/ui/select.rs
 
@@ -395,7 +394,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 ## src/palette.rs
 
-- `palette::is_dark` — The app's theme, or the dark one inside a dark part of it (`ui::DarkScope`).
+- `palette::is_dark`
 - `palette::coat` — The coat being worn.
 - `palette::profiles_follow` — Themed profiles sit on the app's own light or dark; off, each on the one its colours suit.
 - `palette::set_look` — Stores the prefs' look; true when it changed, so the caller re-applies the theme (`apply`).
@@ -412,6 +411,8 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `palette::sync`
 - `palette::theme_override` — Debug builds' `WAFFLE_THEME` (demo scenes, screenshots): a fixed look, dark or not, whatever the pref says.
 - `palette::apply`
+- `palette::Preview` — What the theme picker's previews are drawn with: a mode's greys under the accent being worn.
+- `palette::preview`
 - `palette::accent` — The accent as a fill, with `on_accent` on it.
 - `palette::accent_mark` — The accent with nothing on it, over a surface: a switch, a slider, a ring, a tab's line.
 - `palette::on_accent_mark` — A tick or a knob on `accent_mark`.
@@ -431,6 +432,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `palette::scrim` — What dims the app behind a dialog (tokens.css --scrim): a deep Graphite veil on dark, a lighter one on light.
 - `palette::wallpaper_ink` — The chat wallpaper's ink: a faint step off the page, just enough to read as texture behind text.
 - `palette::wallpaper_swatch_ink` — The same pattern on a picker's swatch, where it has to be told from its neighbours at a glance.
+- `palette::field` — A search box's fill, the same on the page, a sidebar and glass: a wash, so it reads lighter than dark ground and darker than light ground.
 - `palette::shimmer` — The skeleton's sweep.
 - `palette::oklch` — An OKLCH colour (hue in degrees), for colours the design computes: avatar gradients, role dots, swatches.
 - `palette::picture_oklch` — An OKLCH colour standing in for a picture (an avatar's monogram), which keeps its colour at any saturation.

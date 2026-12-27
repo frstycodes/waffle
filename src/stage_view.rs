@@ -165,6 +165,7 @@ impl Waffle {
             .flex_1()
             // lint-allow(raw-scroll): the stage body is the full-height page under the stage header, not a short box
             .overflow_y_scroll()
+            .scroll_fade(ui::SCROLL_FADE)
             .px(px(STAGE_PAD))
             .pt_4()
             .pb(px(STAGE_PAD))

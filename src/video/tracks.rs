@@ -96,7 +96,6 @@ impl VideoPlayer {
             ScrollArea::fading(
                 "video-tracks",
                 ui::col().children(rows),
-                palette::surface(palette::Level::Overlay, cx),
             )
             .max_h(px(MENU_HEIGHT)),
         );

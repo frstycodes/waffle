@@ -467,17 +467,17 @@ impl Waffle {
         if let Some(watching) = call.focused() {
             let camera = call.cameras.get(&watching.streamer_id).cloned();
             let screen = match watching.frame.clone() {
-                Some(frame) => ui::media(ImageSource::Render(frame), ui::all(RADIUS_MD)).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Contain).into_any_element(),
+                Some(frame) => gpui_kit::img(ImageSource::Render(frame)).absolute().inset_0().size_full().object_fit(gpui_kit::ObjectFit::Contain).into_any_element(),
                 None => {
                     let line = format!("Joining {}'s stream…", self.user_name(&watching.streamer_id, cx));
                     crate::call::stream_fill(RADIUS_MD).absolute().inset_0().flex().items_center().justify_center().text_size(ui::TEXT_XS).text_color(gpui_kit::white().opacity(0.7)).child(line).into_any_element()
                 }
             };
-            return Some(layers.squircle(RADIUS_MD).bg(gpui_kit::black()).child(screen).children(camera.map(|f| inset(video(f, 9.), 0.28, 9. / 16.))).into_any_element());
+            return Some(layers.bg(gpui_kit::black()).child(screen).children(camera.map(|f| inset(video(f), 0.28, 9. / 16.))).into_any_element());
         }
         let theirs = self.dm_others(channel_id).iter().find_map(|v| call.cameras.get(&v.user_id)).cloned()?;
         let mine = call.cameras.get(self.my_id()).cloned();
-        Some(layers.child(video(theirs, RADIUS_MD)).children(mine.map(|f| inset(video(f, 9.), 0.32, 3. / 4.))).into_any_element())
+        Some(layers.child(video(theirs)).children(mine.map(|f| inset(video(f), 0.32, 3. / 4.))).into_any_element())
     }
 
     // A watched stream outranks a camera; with neither, the faces. Someone sharing that we aren't watching
@@ -636,7 +636,7 @@ fn window_head(title: String, sub: String) -> Div {
 }
 
 fn window_icon_button(id: &'static str, glyph: Glyph, tip: &'static str, _cx: &App) -> ui::Button {
-    ui::Button::new(id).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tip).text_color(stage::muted()).hover(|s| s.bg(stage::wash(0.08)).text_color(stage::strong()))
+    ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tip).text_color(stage::muted()).hover(|s| s.bg(stage::wash(0.08)).text_color(stage::strong()))
 }
 
 fn stage_wash_button(id: &'static str, glyph: Glyph, label: SharedString, _cx: &App) -> ui::Button {
@@ -713,15 +713,14 @@ fn faces_grid(faces: Vec<Face>, duo: bool) -> AnyElement {
     }
 }
 
-// Video inside the window, inset from its sides with its own corners.
+// Video inside the window, inset from its sides and clipped to its own corners.
 fn framed(content: Div) -> Div {
     div().size_full().px(px(INSET)).child(content.relative().squircle(RADIUS_MD).overflow_hidden())
 }
 
-// gpui clips children to the box, not its corners, so the picture carries its own radius.
-fn video(frame: Arc<RenderImage>, radius: f32) -> AnyElement {
+fn video(frame: Arc<RenderImage>) -> AnyElement {
     let fit = crate::call::tiles::picture_fit(&frame, true);
-    ui::media(ImageSource::Render(frame), ui::all(radius)).absolute().inset_0().size_full().object_fit(fit).into_any_element()
+    gpui_kit::img(ImageSource::Render(frame)).absolute().inset_0().size_full().object_fit(fit).into_any_element()
 }
 
 // A small picture in the corner: our own camera over theirs, or the sharer's camera over their screen.

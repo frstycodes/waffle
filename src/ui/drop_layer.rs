@@ -94,7 +94,7 @@ impl RenderOnce for DropLayer {
                 });
                 let max = at.map_or(LIST_MAX, |at| at.room.clamp(LIST_MIN, LIST_MAX));
                 let rows = rows.into_iter().zip(&handles).map(|(row, handle)| div().w_full().flex_none().track_focus(handle).child(row));
-                let list = super::surface(cx).id(part(&self.id, "list")).squircle(RADIUS_LG).max_h(px(max)).overflow_y_scroll().track_scroll(&state.read(cx).scroll).occlude().children(rows);
+                let list = super::surface(cx).id(part(&self.id, "list")).squircle(RADIUS_LG).max_h(px(max)).overflow_y_scroll().scroll_fade(crate::ui::SCROLL_FADE).track_scroll(&state.read(cx).scroll).occlude().children(rows);
                 (list.into_any_element(), handles, 0.)
             }
         };

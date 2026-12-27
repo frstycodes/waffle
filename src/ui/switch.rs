@@ -122,19 +122,21 @@ pub(super) fn track<E: Styled + ParentElement>(base: E, id: &ElementId, on: bool
     let swell = transition(control::part(id, "swell"), if pressed { 1. } else { 0. }, spring(), window, cx);
     let fill = transition(control::part(id, "fill"), if on { 1. } else { 0. }, Transition::new(DUR_POP).easing(motion::ease_out()), window, cx);
     let glass = hover_fade(control::part(id, "glass"), pressed, window, cx);
+    // White off; on, the ink that reads on the accent, which is dark where the accent is light.
+    let rest = mix(gpui_kit::white(), palette::on_accent_mark(), fill.clamp(0., 1.));
     let knob = stretch(div().absolute().top(px(INSET)).left(px(INSET)).w(px(KNOB.0)).h(px(KNOB.1)).translate_x(px((TRACK.0 - KNOB.0 - 2. * INSET) * travel)), 1. + 0.25 * swell, 1. + 0.4 * swell)
         .rounded_full()
-        .bg(mix(gpui_kit::white(), gpui_kit::white().opacity(0.42), glass))
+        .bg(mix(rest, rest.opacity(0.42), glass))
         .shadow(knob_glass(glass))
         .when(SWITCH_ICONS.load(Ordering::Relaxed), |k| k.flex().items_center().justify_center().child(switch_indicator(fill > 0.5)));
     // Off is a wash, so it stands out from whatever it's on, a hovered row too.
     base.w(px(TRACK.0)).h(px(TRACK.1)).flex_none().relative().rounded_full().bg(mix(palette::line_strong(cx), palette::accent_mark(), fill.clamp(0., 1.))).child(knob)
 }
 
-// "Show on/off indicators": a tick or a cross in the knob, which is white in both themes.
+// "Show on/off indicators": a tick in the accent or a cross in dark ink, each on its own knob.
 fn switch_indicator(on: bool) -> Icon {
-    let (glyph, alpha) = if on { (Glyph::Checkmark, 1.) } else { (Glyph::X, 0.6) };
-    Icon::new(glyph).size(px(12.)).text_color(palette::on_accent_mark().opacity(alpha))
+    let (glyph, ink) = if on { (Glyph::Checkmark, palette::accent_mark()) } else { (Glyph::X, gpui_kit::black().opacity(0.6)) };
+    Icon::new(glyph).size(px(12.)).text_color(ink)
 }
 
 // The knob's shadows, from resting (`t` 0) to pressed glass (`t` 1): a lit inner rim and a deeper drop.

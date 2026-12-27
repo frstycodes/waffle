@@ -99,7 +99,7 @@ impl Waffle {
         let empty = roles.is_empty().then(|| div().px_2().py_3().text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child("No roles"));
         // lint-allow(unvirtualized-list): a server's assignable roles, a few dozen at most (Discord caps a server at 250).
         let _ = window;
-        let list = ui::ScrollArea::fading("role-pick-list", ui::col().max_h(px(ROLE_LIST_MAX)).children(rows).children(empty), ui::theme::popover(cx));
+        let list = ui::ScrollArea::fading("role-pick-list", ui::col().max_h(px(ROLE_LIST_MAX)).children(rows).children(empty));
         Some(ui::col().w(px(ROLE_PICKER_WIDTH)).gap_1().child(ui::InputGroup::search("role-pick-search", search, cx)).child(list).into_any_element())
     }
 
@@ -157,7 +157,7 @@ impl Waffle {
         let group: SharedString = group.into();
         let (react_source, reply_source, user) = (source.clone(), source.clone(), card.user.clone());
         let button = |id: &str, glyph, tip: &'static str, _cx: &mut Context<Self>| {
-            ui::Button::new(SharedString::from(format!("{id}-{group}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest: ui::mix(ink.top, ink.strong, 0.06), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(glyph).tooltip_text(tip)
+            ui::Button::new(SharedString::from(format!("{id}-{group}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest: ui::mix(ink.top, ink.strong, 0.06), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(glyph).tooltip_text(tip)
         };
         let react = button("profile-react", Glyph::Emoji, "Send Reaction", cx).on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();

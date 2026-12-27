@@ -177,6 +177,6 @@ impl Waffle {
 // A control over a tile with no fill of its own: white ink, a light wash under the pointer.
 pub(super) fn bare_button(id: SharedString, glyph: Glyph, tip: &'static str) -> ui::Button {
     let scope = ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: stage::wash(BARE_HOVER), ink: gpui_kit::white(), ink_hover: gpui_kit::white() };
-    ui::Button::new(id).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).scope(scope).icon(glyph).tooltip_text(tip)
+    ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).scope(scope).icon(glyph).tooltip_text(tip)
 }
 

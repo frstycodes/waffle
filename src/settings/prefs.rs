@@ -74,6 +74,8 @@ pub struct Prefs {
     pub p2p: crate::p2p::app::P2pPrefs,
     // Each account's own storage for files over the upload limit.
     pub cloud: std::collections::HashMap<String, crate::cloud::Cloud>,
+    // macOS's Liquid Glass behind the sidebar, where the system has it.
+    pub native_sidebar: bool,
     // Windows 11's backdrop behind the chrome: Mica, Mica Alt or none.
     pub backdrop: crate::material::Backdrop,
     // Waffle winter's snow and decorations, from 1 December to 6 January.
@@ -332,6 +334,7 @@ impl Default for Prefs {
             theme: ThemePref::System,
             p2p: Default::default(),
             cloud: Default::default(),
+            native_sidebar: true,
             backdrop: crate::material::Backdrop::Mica,
             winter_look: true,
             chat_wallpaper: crate::wallpaper::Wallpaper::Dogs,

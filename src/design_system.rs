@@ -30,7 +30,6 @@ use icons::{icons, illustrations};
 use pages::{Frame, Group, Kind, Page};
 use std::time::{Duration, Instant};
 
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::{
     AnyElement, App, Context, Div, Entity, Focusable, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, Render, StatefulInteractiveElement, Styled, Window, WindowBounds, WindowOptions,
     base::{Easing, Transition, transition},
@@ -340,13 +339,7 @@ impl Render for DesignSystem {
             body.push(el);
         }
         let empty = body.is_empty();
-        let canvas = div()
-            .id(("canvas", self.page as usize))
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .overflow_y_scrollbar()
-            .child(ui::col().w_full().items_center().child(
+        let canvas = ui::ScrollArea::fading(("canvas", self.page as usize), div().size_full().child(ui::col().w_full().items_center().child(
                 ui::col()
                     .w_full()
                     .max_w(px(PAGE_WIDTH))
@@ -355,7 +348,10 @@ impl Render for DesignSystem {
                     .child(self.page_head(counts, window, cx))
                     .children(body)
                     .when(empty, |d| d.child(div().py_8().child(note("Nothing of this kind on this page yet.", cx)))),
-            ));
+            )))
+            .flex_1()
+            .min_w_0()
+            .h_full();
         ui::col()
             .size_full()
             .bg(palette::surface(Level::Page, cx))
@@ -409,6 +405,7 @@ impl DesignSystem {
             .flex_none()
             .h_full()
             .overflow_y_scroll()
+            .scroll_fade(ui::SCROLL_FADE)
             .bg(palette::surface(Level::Sidebar, cx))
             .border_r_1()
             .border_color(palette::line(cx))

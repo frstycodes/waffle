@@ -2828,7 +2828,9 @@ impl Interactivity {
                                             }
                                         }
 
-                                        f(&style, window, cx);
+                                        // Waffle patch: see `Style::scroll_fade`.
+                                        let fade = self.scroll_fades(&style, bounds, window);
+                                        crate::fast::rounded_clip::paint_faded(bounds, fade, window, cx, |window, cx| f(&style, window, cx));
 
                                         if let Some(_hitbox) = hitbox {
                                             #[cfg(any(feature = "inspector", debug_assertions))]
@@ -2852,6 +2854,16 @@ impl Interactivity {
                 ((), element_state)
             },
         );
+    }
+
+    // Waffle patch: how far the content fades at the top and bottom edges, from where it is scrolled to this frame.
+    fn scroll_fades(&self, style: &Style, bounds: Bounds<Pixels>, window: &Window) -> [Pixels; 2] {
+        let Some(offset) = self.scroll_offset.as_ref().filter(|_| style.scroll_fade > px(0.)) else {
+            return [px(0.); 2];
+        };
+        let max = crate::fast::layers::wheel::scroll_max(self, bounds, style, window).y;
+        let above = -offset.borrow().y;
+        crate::fast::rounded_clip::scroll_fades(style.scroll_fade.min(bounds.size.height / 2.), above, max - above)
     }
 
     #[cfg(debug_assertions)]

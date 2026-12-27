@@ -16,11 +16,10 @@ pub enum ButtonVariant {
     // The accent: the action the surface is for.
     #[default]
     Default,
-    // The quiet fill: every other action, and every icon button that stands on its own.
+    // The quiet fill: a labelled action beside the primary one, and an icon in a row of filled buttons.
     Secondary,
     Destructive,
-    // No fill until hovered: low-stakes text actions in dense rows, and an icon inside something already filled (the
-    // composer, a message's bar, a field, a chip), where a second fill would be a box in a box.
+    // No fill until hovered: icon buttons (close, more, back, a row's actions) and low-stakes text actions.
     Ghost,
     // Just the accent ink, underlined on hover.
     Link,
@@ -133,9 +132,9 @@ impl Button {
         Self { base: div().id(id.clone()), id, children: Vec::new(), variant: ButtonVariant::default(), size: ButtonSize::default(), scope: ButtonScope::default(), disabled: false, toggled: false, busy: false, danger: false, highlighted: false, glyph: None, tooltip: None, off: false, succeeded: false, round: false, quiet: false, loading: None, autofocus: false }
     }
 
-    // The one close button: an X on the quiet fill at the top right of whatever it closes (dialog, panel, popover, settings).
+    // The one close button: a ghost X at the top right of whatever it closes (dialog, panel, popover, settings).
     pub fn close(id: impl Into<ElementId>) -> Self {
-        Self::new(id).variant(ButtonVariant::Secondary).size(ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close")
+        Self::new(id).variant(ButtonVariant::Ghost).size(ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close")
     }
 
     // The one way to ask again after a load failed, the same wherever it shows.

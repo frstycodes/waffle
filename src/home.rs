@@ -1,6 +1,5 @@
 // The Direct Messages home: Discord's Friends page, the Friends row atop the DM list, the Inbox and the
 // GIF picker actions, and reopening the last channel on launch.
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::{AnyElement, Context, FontWeight, Window, WindowControlArea, prelude::*, px};
 use crate::ui::Icon;
 
@@ -354,13 +353,13 @@ impl Waffle {
             .bg(chrome)
             .text_color(palette::text(cx))
             .text_size(ui::TEXT_SM)
-            // The main view's header: a hard edge, never a hairline.
-            .child(ui::hard_edge().child(header))
+            // The main view's header: never a hairline.
+            .child(ui::list_header().child(header))
             .children(self.notice_bar(cx))
             .child(ui::SidebarInset::beside(
-                ui::SidebarInset::new(cx).id("inbox-page").flex_1().min_h_0().overflow_y_scrollbar().pt_4().px_4().pb_6().child(
+                ui::SidebarInset::new(cx).child(ui::ScrollArea::fading("inbox-page", gpui_kit::div().size_full().pt_4().px_4().pb_6().child(
                     ui::row().w_full().justify_center().child(ui::col().w_full().max_w(px(INBOX_WIDTH)).gap_3().child(self.inbox_head(false, window, cx)).child(self.inbox_body(None, cx))),
-                ),
+                )).flex_1()),
                 None,
             ))
             .into_any_element()

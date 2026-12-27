@@ -356,7 +356,7 @@ impl Waffle {
             false => {
                 let items: Vec<AnyElement> = rows.into_iter().map(|row| self.invite_friend_row(row, invite, can_send, cx)).collect();
                 let list = ui::col().id("invite-friends").gap_0p5().max_h(px(LIST_HEIGHT)).children(items);
-                ui::ScrollArea::faded(list, &invite.friends_scroll, palette::surface(palette::Level::Raised, cx)).into_any_element()
+                ui::ScrollArea::faded(list, &invite.friends_scroll).into_any_element()
             }
         };
         Some(ui::col().gap_2().child(ui::InputGroup::search("invite-search", &invite.search, cx)).child(list).into_any_element())
@@ -407,7 +407,7 @@ impl Waffle {
             (_, _, true) => ("Do Not Disturb", false),
             _ => ("Ring to Voice", true),
         };
-        let bell = ui::Button::new(SharedString::from(format!("invite-ring-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::BellRinging).toggled(ringing).disabled(!able).tooltip_text(tip);
+        let bell = ui::Button::new(SharedString::from(format!("invite-ring-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::BellRinging).toggled(ringing).disabled(!able).tooltip_text(tip);
         Some(bell.when(able, |b| b.on_click(cx.listener(move |this, _, _, cx| this.ring_person(channel.clone(), id.clone(), !ringing, cx)))))
     }
 }

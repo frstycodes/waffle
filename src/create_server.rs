@@ -372,7 +372,7 @@ fn templates_step(form: &CreateServer, limit: ServerLimit, window: &mut Window, 
     let templates = ui::col().gap_2().child(section_label("Start from a template", cx)).child(ui::col().gap_0p5().children(rows));
     // The head and the invite footer stay put; the rows scroll once the window is too short for them.
     let room = (f32::from(window.viewport_size().height) * 0.92 - 330.).max(200.);
-    let list = ui::ScrollArea::fading("create-server-templates", ui::col().gap_4().max_h(px(room)).child(own).child(templates), crate::palette::surface(crate::palette::Level::Raised, cx));
+    let list = ui::ScrollArea::fading("create-server-templates", ui::col().gap_4().max_h(px(room)).child(own).child(templates));
     let join = ui::Button::new("create-server-join").variant(ui::ButtonVariant::Secondary).w_full().disabled(off).child("Join a server").on_click(cx.listener(move |this, _, window, cx| {
         if !off {
             this.create_server_step(Step::Join, window, cx);

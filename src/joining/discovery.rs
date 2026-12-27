@@ -184,8 +184,8 @@ impl Discovery {
     fn card(&self, listing: &Listing, joined: bool, cx: &mut Context<Self>) -> AnyElement {
         let page = palette::surface(palette::Level::Raised, cx);
         let art = match &listing.art {
-            Some(url) => ui::media(url.clone(), ui::top(ui::RADIUS_LG)).absolute().inset_0().size_full().object_fit(ObjectFit::Cover).into_any_element(),
-            None => ui::edge(div().size_full().bg(palette::strong(cx).opacity(0.06)), ui::top(ui::RADIUS_LG)).into_any_element(),
+            Some(url) => gpui_kit::img(url.clone()).absolute().inset_0().size_full().object_fit(ObjectFit::Cover).into_any_element(),
+            None => div().size_full().bg(palette::strong(cx).opacity(0.06)).into_any_element(),
         };
         let icon = ui::server_tile(listing.icon.as_deref(), &listing.name, ui::AVATAR_XL, cx);
         let count = |dot: gpui_kit::Hsla, n: u64, word: &str| ui::row().gap_1p5().child(div().size(px(DOT)).flex_none().rounded_full().bg(dot)).child(ui::line(format!("{} {word}", grouped(n))));
@@ -271,7 +271,7 @@ impl Render for Discovery {
                 ui::Empty::new("discover-empty", Mood::Idle, "No servers found", line, cx).into_any_element()
             }
             Answer::Ready => {
-                let rows = uniform_list("discover-list", self.found.len().div_ceil(columns), cx.processor(|this: &mut Self, range: Range<usize>, _, cx| this.rows(range, cx))).track_scroll(&self.scroll).size_full();
+                let rows = uniform_list("discover-list", self.found.len().div_ceil(columns), cx.processor(|this: &mut Self, range: Range<usize>, _, cx| this.rows(range, cx))).track_scroll(&self.scroll).scroll_fade(ui::SCROLL_FADE).size_full();
                 rows.into_any_element()
             }
         };

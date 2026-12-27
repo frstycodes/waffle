@@ -60,6 +60,9 @@ struct Clip {
     bounds: [f32; 4],
     horizontal: [f32; 4],
     vertical: [f32; 4],
+    // Waffle patch: the corner's superellipse exponent in x, then how far the content fades at the top and bottom
+    // edges; four floats keep the 16-byte stride.
+    corner: [f32; 4],
 }
 
 struct PathSlot {
@@ -87,10 +90,10 @@ impl Masks {
     }
 
     fn clip_view(&self, device: &ID3D11Device) -> Result<Option<ID3D11ShaderResourceView>> {
-        // ps_4_1 does not support StructuredBuffer. Three full-precision
+        // ps_4_1 does not support StructuredBuffer. Four full-precision
         // texels per edge preserve the same geometry on the existing profile.
         let desc = D3D11_TEXTURE2D_DESC {
-            Width: 3,
+            Width: 4,
             Height: u32::try_from(self.clips.len())?,
             MipLevels: 1,
             ArraySize: 1,
@@ -220,6 +223,7 @@ pub(crate) fn draw_group(
             r.bottom_left.0,
         ],
         vertical: [radii.r, radii.g, radii.b, radii.a],
+        corner: [sprite.corner_exponent, child.clip_fade()[0], child.clip_fade()[1], 0.],
     });
     let result = (|| {
         let view = frame.rounded_masks.clip_view(target.device)?;

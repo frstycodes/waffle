@@ -75,7 +75,7 @@ impl Waffle {
                 };
                 let (user_id, role_id, role_name, name_for, guild_id) = (id.clone(), row.id.clone(), row.role.name.clone(), name.clone(), guild_id.clone());
                 let remove = editable.then(|| {
-                    ui::Button::new(SharedString::from(format!("ss-role-member-x-{id}"))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text(format!("Remove {name} from {}", row.role.name)).on_click(cx.listener(move |this, _, _, cx| {
+                    ui::Button::new(SharedString::from(format!("ss-role-member-x-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text(format!("Remove {name} from {}", row.role.name)).on_click(cx.listener(move |this, _, _, cx| {
                         let (gid, uid, rid) = (guild_id.clone(), user_id.clone(), role_id.clone());
                         let label = format!("Removed {name_for} from {role_name}");
                         this.settings_call(api::remove_member_role(&gid, &uid, &rid), move |this, result, cx| match result {
@@ -221,7 +221,7 @@ impl Waffle {
                 match rows.is_empty() {
                     true => div().py_4().text_center().text_color(palette::muted(cx)).child("No members were found.").into_any_element(),
                     // lint-allow(unvirtualized-list): one search answer, at most 100 members
-                    false => ui::col().id("ss-role-picker-list").gap_0p5().max_h(px(PICKER_LIST_HEIGHT)).overflow_y_scroll().children(rows).into_any_element(),
+                    false => ui::col().id("ss-role-picker-list").gap_0p5().max_h(px(PICKER_LIST_HEIGHT)).overflow_y_scroll().scroll_fade(ui::SCROLL_FADE).children(rows).into_any_element(),
                 }
             }
         };

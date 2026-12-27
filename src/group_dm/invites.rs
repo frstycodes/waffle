@@ -108,7 +108,7 @@ impl Waffle {
             Links::Ready(links) => {
                 let now = chrono::Utc::now();
                 // lint-allow(unvirtualized-list): the live links of a ten-person group, a handful
-                ui::ScrollArea::fading("group-invites-list", ui::col().gap_0p5().max_h(px(LIST_HEIGHT)).children(links.iter().map(|link| invite_row(link, now, cx))), ui::theme::popover(cx)).into_any_element()
+                ui::ScrollArea::fading("group-invites-list", ui::col().gap_0p5().max_h(px(LIST_HEIGHT)).children(links.iter().map(|link| invite_row(link, now, cx)))).into_any_element()
             }
         };
         ui::DialogContent::new().child(dialog_head("Invites", None, cx)).child(body)
@@ -117,7 +117,7 @@ impl Waffle {
 
 fn invite_row(link: &GroupInvite, now: chrono::DateTime<chrono::Utc>, cx: &mut Context<Waffle>) -> AnyElement {
     let (copy, revoke) = (link.code.clone(), link.code.clone());
-    let button = |name: &str, glyph: Glyph, tip: &'static str| ui::Button::new(SharedString::from(format!("group-invite-{name}-{}", link.code))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tip);
+    let button = |name: &str, glyph: Glyph, tip: &'static str| ui::Button::new(SharedString::from(format!("group-invite-{name}-{}", link.code))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tip);
     ui::Item::new(SharedString::from(format!("group-invite-{}", link.code)), format!("discord.gg/{}", link.code), cx)
         .subtitle(detail(link, now))
         .trailing(button("copy", Glyph::Copy, "Copy Link").on_click(cx.listener(move |this, _, _, cx| this.copy_text(format!("https://discord.gg/{copy}"), cx))))

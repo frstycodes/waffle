@@ -258,13 +258,10 @@ impl Waffle {
         let (strong, muted) = (palette::strong(cx), palette::muted(cx));
         let typed = dialog.input.read(cx).value().chars().count();
         let over = typed > MAX_CHARS;
-        // The card clips to a rectangle, so the hero's tint takes the dialog's top corners itself.
-        let hero = ui::edge(div(), ui::top(ui::RADIUS_XL))
+        let hero = ui::row()
             .relative()
             .h(px(HERO_HEIGHT))
             .flex_none()
-            .flex()
-            .items_center()
             .justify_center()
             .overflow_hidden()
             // Fades to the same tint at zero alpha by the hero's bottom edge: fading to transparent black

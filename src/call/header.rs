@@ -67,7 +67,7 @@ impl Waffle {
             false => {
                 let messages = self.render_messages(0., cx).into_any_element();
                 let composer = self.render_composer(window, cx).into_any_element();
-                self.feed_above_composer(messages, cx).child(composer)
+                self.feed_above_composer(messages).child(composer)
             }
         };
         ui::col()
@@ -89,11 +89,12 @@ impl Waffle {
                     .child(Icon::new(if pins { Glyph::Pin } else { Glyph::VolumeHigh }).size(ui::ICON_XL).text_color(theme.muted_foreground))
                     .child(ui::line(if pins { "Pinned Messages".to_owned() } else { channel.name.clone() }).flex_1().font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)))
                     .children(self.chat_tools(channel, cx))
-                    .child(ui::Button::new("call-chat-close").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close Chat").occlude().on_click(cx.listener(|this, _, _, cx| {
+                    .child(ui::Button::new("call-chat-close").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Close Chat").occlude().on_click(cx.listener(|this, _, _, cx| {
                         this.call_chat = false;
                         cx.notify(); // lint-allow(global-notify): closing the call chat reshapes the stage (main) and the columns beside it
                     })))
-                    .child(self.caption_clearance(true)),
+                    .child(self.caption_clearance(true))
+                    .map(|bar| ui::drag_through(bar, None)),
             )
             .child(body)
             .child(self.resize_handle(crate::Edge::CallChat, cx))
@@ -145,6 +146,7 @@ impl Waffle {
             .window_control_area(gpui_kit::WindowControlArea::Drag)
             .child(div().flex_1().min_w_0().child(header))
             .child(self.caption_clearance(reaches_edge))
+            .map(|bar| ui::drag_through(bar, None))
     }
 
     // Whether the stage reaches the window's right edge: no chat docked beside it, or one still sliding in (its

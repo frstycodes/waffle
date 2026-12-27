@@ -519,7 +519,7 @@ impl Waffle {
         let searching = !query.is_empty();
         // Search first, then you as the My account row, as macOS System Settings does: one compact row
         // instead of an identity block stacked over the field.
-        let search = div().flex_none().pb_3().child(ui::InputGroup::search("settings-search", &self.settings_search, cx).on_sidebar());
+        let search = div().flex_none().pb_3().child(ui::InputGroup::search("settings-search", &self.settings_search, cx));
         let me = (!searching).then(|| self.me.clone()).flatten().map(|me| {
             // The presence ring is the row's own fill, solid even over the window's backdrop, as a DM row's is.
             let current = view.page == Page::Account;
@@ -924,7 +924,7 @@ mod tests {
         assert!(settings.echo_cancellation && settings.auto_gain && !settings.qos);
         assert_eq!(settings.attenuation, voice::Attenuation { strength: 0, when_self_speaks: false, when_others_speak: true });
 
-        // An older settings file: no attenuation, VAD, warning or QoS fields, and a sidebar switch since removed.
+        // An older settings file: no attenuation, VAD, warning or QoS fields.
         let old = r#"{"theme":"Dark","native_sidebar":true,"input_profile":"Custom","sensitivity_auto":false,"sensitivity_db":-42.0,
             "noise_suppression":true,"noise_mode":"Standard","echo_cancellation":false,"auto_gain":true,"push_to_talk":false}"#;
         let prefs: Prefs = serde_json::from_str(old).unwrap();

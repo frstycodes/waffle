@@ -368,7 +368,7 @@ impl Waffle {
         }
         let rows = self.picker_rows(picker, members, cx);
         let list = match (rows.is_empty(), friends.is_empty()) {
-            (false, _) => ui::ScrollArea::fading("group-picker-list", ui::col().gap_0p5().max_h(px(LIST_HEIGHT)).children(rows), ui::theme::popover(cx)).into_any_element(),
+            (false, _) => ui::ScrollArea::fading("group-picker-list", ui::col().gap_0p5().max_h(px(LIST_HEIGHT)).children(rows)).into_any_element(),
             (true, true) if picker.search.read(cx).value().trim().is_empty() => div().into_any_element(),
             (true, _) => self.picker_no_results(picker, cx),
         };

@@ -28,7 +28,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Stateful, Styled, Window,
     base::InteractiveElementExt as _,
     component::scroll::ScrollableElement as _,
-    div, img, linear_color_stop, linear_gradient, point, prelude::FluentBuilder, px, relative,
+    div, img, point, prelude::FluentBuilder, px, relative,
 };
 
 use crate::{icons::Glyph, illustration::Illustration, mascot, motion, palette, settings::Density};
@@ -38,7 +38,6 @@ mod control;
 // Unused until the call sites migrate to the shadcn names (stage c of the shadcn rewrite).
 #[allow(dead_code)]
 pub mod theme;
-mod dark_scope;
 mod date;
 mod dialog;
 mod feedback;
@@ -58,6 +57,7 @@ mod sidebar_inset;
 mod date_picker;
 mod ago;
 mod char_count;
+mod drag_through;
 mod drop_layer;
 mod dropdown_menu;
 mod edge_glow;
@@ -121,10 +121,10 @@ pub use card::{Card};
 pub use bar_card::{CARD_BAR, bar_card};
 pub use sheet::{Sheet};
 pub use sidebar_inset::{SidebarInset};
-pub use dark_scope::{DarkScope, inside_dark};
 pub use date_picker::{DatePicker};
 pub use dialog::{Dialog, DialogContent, DialogFooter};
 pub use dropdown_menu::{DropdownMenu, DropdownMenuItem};
+pub use drag_through::{drag_through};
 pub use edge_glow::{EdgeLight, Glow};
 pub use countdown::Countdown;
 pub use elapsed::Elapsed;
@@ -241,8 +241,10 @@ pub fn by_density(compact: f32, default: f32, spacious: f32) -> f32 {
     }
 }
 
-/// A header over a list that stops at its edge: no line between them, whether or not the list has scrolled.
-pub fn hard_edge() -> Div {
+/// A header over a list: no line between them, whether or not the list has scrolled. The list fades out as it
+/// reaches it (`SCROLL_FADE`).
+// Keywords: header, column header, panel header, list header, title bar
+pub fn list_header() -> Div {
     div().relative().flex_none().w_full()
 }
 
@@ -256,22 +258,12 @@ fn scroll_area(list: Stateful<Div>, scroll: &gpui_kit::ScrollHandle) -> Div {
         .relative()
         .flex_1()
         .min_h_0()
-        .child(list.size_full().overflow_y_scroll().lock_scroll_axis().track_scroll(scroll))
+        .child(list.size_full().overflow_y_scroll().scroll_fade(SCROLL_FADE).lock_scroll_axis().track_scroll(scroll))
         .vertical_scrollbar(scroll)
 }
 
-/// A list that scrolls inside a fixed box, its top and bottom edges fading into `surface` wherever there is
-/// more to scroll to: a short box of rows doesn't look scrollable on its own, and the fade says it is.
-// How far a scroll area's edge fade reaches in.
-const FADE_EDGE: f32 = 32.;
-
-fn scroll_fade(list: Stateful<Div>, scroll: &gpui_kit::ScrollHandle, surface: Hsla) -> Div {
-    // gpui's offset runs negative as you scroll down; max_offset is positive.
-    let (scrolled, max) = (-f32::from(scroll.offset().y), f32::from(scroll.max_offset().y));
-    let edge = |top: bool| {
-        let fade = div().absolute().left_0().right_0().h(px(FADE_EDGE)).bg(linear_gradient(if top { 180. } else { 0. }, linear_color_stop(surface, 0.), linear_color_stop(surface.opacity(0.), 1.)));
-        if top { fade.top_0() } else { fade.bottom_0() }
-    };
+/// `scroll_area` for a box that is as tall as its rows until its parent or a `max_h` stops it.
+fn scroll_box(list: Stateful<Div>, scroll: &gpui_kit::ScrollHandle) -> Div {
     // A column whose list may shrink: boxed in by a parent (a popover at its height cap), the list scrolls
     // inside the box; without `min_h_0` it kept its content's height and drew on over whatever came next.
     div()
@@ -281,9 +273,7 @@ fn scroll_fade(list: Stateful<Div>, scroll: &gpui_kit::ScrollHandle, surface: Hs
         .flex_shrink(1.)
         .min_h_0()
         .min_w_0()
-        .child(list.min_h_0().min_w_0().overflow_y_scroll().track_scroll(scroll))
-        .children((scrolled > 1.).then(|| edge(true)))
-        .children((scrolled < max - 1.).then(|| edge(false)))
+        .child(list.min_h_0().min_w_0().overflow_y_scroll().scroll_fade(SCROLL_FADE).lock_scroll_axis().track_scroll(scroll))
         .vertical_scrollbar(scroll)
 }
 

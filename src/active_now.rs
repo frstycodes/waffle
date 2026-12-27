@@ -4,7 +4,6 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::{AnyElement, App, Context, Div, FontWeight, Window, div, prelude::*, px};
 
 use crate::part::Column;
@@ -193,13 +192,10 @@ impl Waffle {
             true => quiet_state(cx).into_any_element(),
             false => ui::col().gap_3().children(parties.iter().map(|p| self.party_card(p, cx))).into_any_element(),
         };
-        let column = div()
-            .id("active-now")
+        let column = ui::ScrollArea::fading("active-now", div().size_full().child(ui::col().pt_1p5().px_4().pb_4().gap_3().child(heading).child(body)))
             .w(px((f32::from(window.viewport_size().width) * 0.3).clamp(*WIDTH.start(), *WIDTH.end())))
             .flex_none()
-            .h_full()
-            .overflow_y_scrollbar()
-            .child(ui::col().pt_1p5().px_4().pb_4().gap_3().child(heading).child(body));
+            .h_full();
         Some(column.into_any_element())
     }
 

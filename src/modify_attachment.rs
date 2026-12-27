@@ -199,10 +199,9 @@ impl Waffle {
     // The picture as the tile shows it, or the file's type icon.
     fn modify_preview(&self, form: &ModifyAttachment, cx: &Context<Self>) -> impl IntoElement + use<> {
         let well = ui::row().h_40().flex_none().overflow_hidden().squircle(RADIUS_LG).bg(palette::selected(cx)).text_color(palette::muted(cx)).justify_center();
-        let corners = ui::all(RADIUS_LG);
         match &form.target {
             Target::Pending(path) => match self.file_previews.get(path).cloned().flatten() {
-                Some(picture) => well.child(ui::media(picture, corners).size_full().object_fit(gpui_kit::ObjectFit::Cover)),
+                Some(picture) => well.child(gpui_kit::img(picture).size_full().object_fit(gpui_kit::ObjectFit::Cover)),
                 None => well.child(Icon::new(form.kind.glyph()).size_12()),
             },
             Target::Sent { message, index } => {
@@ -211,7 +210,7 @@ impl Waffle {
                     MediaKind::Video { poster } | MediaKind::Gif { poster } => poster.clone(),
                     MediaKind::Image => item.url.clone(),
                 };
-                well.child(ui::media(crate::discord::sized_image(&url, 392., 160., (item.width, item.height)), corners).size_full().object_fit(gpui_kit::ObjectFit::Cover))
+                well.child(gpui_kit::img(crate::discord::sized_image(&url, 392., 160., (item.width, item.height))).size_full().object_fit(gpui_kit::ObjectFit::Cover))
             }
         }
     }

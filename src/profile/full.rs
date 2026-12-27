@@ -69,15 +69,15 @@ impl Waffle {
         };
         let backdrop_art = profile.banner.clone().map(|url| {
             let fade = palette::surface(palette::Level::Page, cx);
-            div()
+            ui::edge(div(), ui::top(ui::RADIUS_XL))
                 .absolute()
                 .top_0()
                 .left_0()
                 .right_0()
                 .h(px(BACKDROP_DEPTH))
                 .overflow_hidden()
-                .child(ui::media(url, ui::top(ui::RADIUS_XL)).w_full().h(px(BACKDROP_DEPTH)).object_fit(gpui_kit::ObjectFit::Cover).opacity(0.3))
-                .child(ui::edge(div().absolute().inset_0(), ui::top(ui::RADIUS_XL)).bg(gpui_kit::linear_gradient(180., gpui_kit::linear_color_stop(fade.opacity(0.4), 0.), gpui_kit::linear_color_stop(fade, 1.))))
+                .child(gpui_kit::img(url).w_full().h(px(BACKDROP_DEPTH)).object_fit(gpui_kit::ObjectFit::Cover).opacity(0.3))
+                .child(div().absolute().inset_0().bg(gpui_kit::linear_gradient(180., gpui_kit::linear_color_stop(fade.opacity(0.4), 0.), gpui_kit::linear_color_stop(fade, 1.))))
         });
         let close = ui::Button::close("full-profile-close").on_click(cx.listener(|this, _, _, cx| {
             this.dismiss_overlay(cx);
@@ -310,7 +310,7 @@ impl Waffle {
         let toolbar = self.interaction_toolbar(card, super::Source::Activity(entry.title.clone()), group.clone(), ink, cx);
         let more = (!self.recent_menu(entry, mine).is_empty()).then(|| {
             let entry = entry.clone();
-            ui::Button::new(SharedString::from(format!("recent-more-{}", entry.id))).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(Glyph::More).tooltip_text("More")
+            ui::Button::new(SharedString::from(format!("recent-more-{}", entry.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(Glyph::More).tooltip_text("More")
                 .on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| {
                     cx.stop_propagation();
                     let entry = entry.clone();
@@ -400,7 +400,7 @@ impl Waffle {
                 })
                 .collect()
         });
-        ui::col().child(list.size_full())
+        ui::col().child(list.scroll_fade(ui::SCROLL_FADE).size_full())
     }
 
     fn mutual_servers_tab(&self, card: &ProfileCard, cx: &mut Context<Self>) -> Div {
@@ -432,7 +432,7 @@ impl Waffle {
                 })
                 .collect()
         });
-        ui::col().child(list.size_full())
+        ui::col().child(list.scroll_fade(ui::SCROLL_FADE).size_full())
     }
 }
 

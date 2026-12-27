@@ -177,7 +177,7 @@ impl Waffle {
         let action = self.select_field(Select::Action(index), None, &actions, &format!("{:?}", keybind.action), sentence(keybind.action.label()).into(), 36., cx);
         let target = (keybind.action == Action::SwitchToVoiceChannel).then(|| self.voice_channel_field(index, keybind.channel.as_deref(), cx));
         let remove = ui::Button::new(SharedString::from(format!("keybind-delete-{index}")))
-            .variant(ui::ButtonVariant::Secondary)
+            .variant(ui::ButtonVariant::Ghost)
             .size(ui::ButtonSize::IconSm)
             .icon(Glyph::Trash)
             .tooltip_text("Remove keybind")

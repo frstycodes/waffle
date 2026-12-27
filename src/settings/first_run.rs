@@ -15,7 +15,6 @@ use super::{
 use crate::{
     Waffle,
     app_icon::AppIcon,
-    coat::Coat,
     icons::Glyph,
     login::frame::{self, Entrance},
     palette,
@@ -212,11 +211,8 @@ impl Waffle {
 
     fn look_step(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let page = palette::surface(palette::Level::Page, cx);
-        let colours = ui::row().justify_between().children(Coat::ALL.map(|coat| {
-            let on = palette::coat() == coat;
-            ui::swatch(SharedString::from(format!("first-run-{}", coat.label())), palette::data_color(coat.dyed().tile), on, page).rounded_full().tooltip(move |window, cx| ui::Tooltip::new(coat.label()).build(window, cx)).on_click(cx.listener(move |this, _, _, cx| this.wear(coat, cx)))
-        }));
-        ui::col().gap_6().child(part("Theme", None, self.theme_picks(window, cx), cx)).child(part("Colour", Some(palette::coat().label().into()), colours, cx)).into_any_element()
+        let colours = self.coat_picks(page, cx).w_full().justify_between();
+        ui::col().gap_6().child(part("Theme", None, self.theme_picks(window, cx), cx)).child(part("Primary colour", Some(palette::coat().label().into()), colours, cx)).into_any_element()
     }
 
     // The colour's own icon, then the one-offs; the other colours' icons are in Settings.

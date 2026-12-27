@@ -39,7 +39,6 @@ pub enum Pick {
     ThreadsBeside,
     // 1 dark, 2 light, 3 darker, 4 midnight.
     Theme,
-    DarkSidebar,
 }
 
 #[derive(Clone, Copy)]
@@ -55,7 +54,7 @@ enum Kind {
     Float,
 }
 
-const ALL: [Pick; 26] = [
+const ALL: [Pick; 25] = [
     Pick::ProfileVisibility,
     Pick::ShareProfileUpdates,
     Pick::HideRequestNotes,
@@ -81,7 +80,6 @@ const ALL: [Pick; 26] = [
     Pick::CommandSuggestions,
     Pick::ThreadsBeside,
     Pick::Theme,
-    Pick::DarkSidebar,
 ];
 
 impl Pick {
@@ -115,7 +113,6 @@ impl Pick {
             Pick::ThreadsBeside => (TEXT_AND_IMAGES, 3, Kind::Bool, 1),
             Pick::Theme => (APPEARANCE, 1, Kind::Enum { most: 4 }, 0),
             // A plain bool, unlike the rest: on is 1, off is left out.
-            Pick::DarkSidebar => (APPEARANCE, 15, Kind::Enum { most: 1 }, 0),
         }
     }
 

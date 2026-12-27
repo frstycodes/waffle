@@ -313,8 +313,7 @@ impl Waffle {
                         candidate_row(c, on, window, cx)
                     })
                     .collect();
-                let fill = palette::surface(palette::Level::Raised, cx);
-                ui::ScrollArea::fading("create-channel-access", ui::col().gap_0p5().max_h(px(ACCESS_LIST_HEIGHT)).children(rows), fill).into_any_element()
+                ui::ScrollArea::fading("create-channel-access", ui::col().gap_0p5().max_h(px(ACCESS_LIST_HEIGHT)).children(rows)).into_any_element()
             }
         };
         group(head).children(explainer).child(ui::InputGroup::search("create-channel-search", &form.search, cx)).children(pills).child(list).into_any_element()
