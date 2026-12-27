@@ -127,7 +127,7 @@ impl Waffle {
             })
             .ok();
         });
-        let new_group = ui::Button::new("new-group-dm").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::ThreadNew).tooltip_text("New Group DM").occlude().on_click(cx.listener(|this, _, window, cx| this.open_group_picker(None, window, cx)));
+        let new_group = ui::Button::new("new-group-dm").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::ThreadNew).tooltip_text("New Group DM").occlude().on_click(cx.listener(|this, _, window, cx| this.open_group_picker(None, window, cx)));
         let header = ui::row()
             .occlude()
             .h(px(crate::layout::HEADER_HEIGHT))

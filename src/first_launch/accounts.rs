@@ -165,7 +165,7 @@ impl Waffle {
         let id = account.id.clone();
         let out = (part == Part::Waiting).then(|| {
             ui::Button::new(SharedString::from(format!("log-out-{id}")))
-                .variant(ui::ButtonVariant::Secondary)
+                .variant(ui::ButtonVariant::Ghost)
                 .size(ui::ButtonSize::IconSm)
                 .icon(Glyph::DoorExit)
                 .tooltip_text(format!("Log out of {}", account.name))

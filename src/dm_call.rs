@@ -636,7 +636,7 @@ fn window_head(title: String, sub: String) -> Div {
 }
 
 fn window_icon_button(id: &'static str, glyph: Glyph, tip: &'static str, _cx: &App) -> ui::Button {
-    ui::Button::new(id).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tip).text_color(stage::muted()).hover(|s| s.bg(stage::wash(0.08)).text_color(stage::strong()))
+    ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tip).text_color(stage::muted()).hover(|s| s.bg(stage::wash(0.08)).text_color(stage::strong()))
 }
 
 fn stage_wash_button(id: &'static str, glyph: Glyph, label: SharedString, _cx: &App) -> ui::Button {

@@ -8,7 +8,7 @@ impl Waffle {
     pub(super) fn picker_content(&self, picker: &Picker, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let sections = self.sound_sections(cx);
         let muted = self.prefs.soundboard_volume <= 0.;
-        let volume = ui::Button::new("soundboard-volume").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Square(28.)).icon(if muted { Glyph::VolumeOff } else { Glyph::VolumeHigh }).tooltip_text("Control volume")
+        let volume = ui::Button::new("soundboard-volume").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Square(28.)).icon(if muted { Glyph::VolumeOff } else { Glyph::VolumeHigh }).tooltip_text("Control volume")
             .toggled(picker.volume_open)
             .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(picker) = &mut this.soundboard.picker {

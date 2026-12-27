@@ -470,7 +470,7 @@ pub(crate) fn gif_in_message(content: &str, item: &crate::discord::Media) -> Fav
 /// The star at a GIF's corner: there while the pointer is on the GIF (`group`), and always on a favorite.
 pub(crate) fn gif_star(id: impl Into<SharedString>, group: &SharedString, on: bool, toggle: impl Fn(&mut App) + 'static) -> Div {
     let button = ui::Button::new(id.into())
-        .variant(ui::ButtonVariant::Secondary)
+        .variant(ui::ButtonVariant::Ghost)
         .scope(ui::ButtonScope::Media)
         .size(ui::ButtonSize::IconSm)
         .icon(Glyph::Star)

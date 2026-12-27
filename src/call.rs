@@ -541,7 +541,7 @@ impl Inks {
 pub(crate) fn stage_icon_button(id: impl Into<ElementId>, glyph: Glyph, tip: &'static str, pressed: bool, _cx: &App) -> ui::Button {
     let clear = gpui_kit::transparent_black();
     let (rest, hover, ink) = if pressed { (stage::wash(0.08), stage::wash(0.09), stage::strong()) } else { (clear, stage::wash(0.05), stage::muted()) };
-    ui::Button::new(id).variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).scope(ui::ButtonScope::Themed { rest, hover, ink, ink_hover: stage::strong() }).icon(glyph).tooltip_text(tip)
+    ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).scope(ui::ButtonScope::Themed { rest, hover, ink, ink_hover: stage::strong() }).icon(glyph).tooltip_text(tip)
 }
 
 // .btn.btn--sm on the stage: the quiet fill.

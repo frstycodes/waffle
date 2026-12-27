@@ -206,7 +206,7 @@ fn mutual_line(start: &DmStart, this: WeakEntity<Waffle>, cx: &App) -> Option<An
 
 // Up to four buttons, by where you stand with them.
 fn actions(start: &DmStart, this: WeakEntity<Waffle>, _cx: &App) -> Option<AnyElement> {
-    use ui::ButtonVariant::{Default as Accent, Secondary};
+    use ui::ButtonVariant::{Default as Accent, Ghost, Secondary};
     let channel = start.channel.clone();
     let act = |id: &'static str, variant: ui::ButtonVariant, label: &'static str, run: fn(&mut Waffle, User, &Channel, &mut Window, &mut Context<Waffle>)| {
         let (this, person, channel) = (this.clone(), start.person.clone().unwrap_or_default(), channel.clone());
@@ -215,8 +215,8 @@ fn actions(start: &DmStart, this: WeakEntity<Waffle>, _cx: &App) -> Option<AnyEl
         })
     };
     // Discord asks nothing here: the conversation is right under it.
-    let block = || act("dm-start-block", Secondary, "Block", |this, user, _, _, cx| this.block(user, cx));
-    let report = || act("dm-start-report", Secondary, "Report Spam", |this, _, channel, _, cx| this.report_spam(channel.id.clone(), cx)).danger().disabled(!start.reportable);
+    let block = || act("dm-start-block", Ghost, "Block", |this, user, _, _, cx| this.block(user, cx));
+    let report = || act("dm-start-report", Ghost, "Report Spam", |this, _, channel, _, cx| this.report_spam(channel.id.clone(), cx)).danger().disabled(!start.reportable);
     let buttons = match start.next {
         Next::Group => vec![
             act("dm-start-invite", Accent, "Invite to Group DM", |this, _, channel, window, cx| this.open_group_picker(Some(channel.clone()), window, cx)),
@@ -226,12 +226,12 @@ fn actions(start: &DmStart, this: WeakEntity<Waffle>, _cx: &App) -> Option<AnyEl
         Next::Befriend => vec![act("dm-start-add", Accent, "Add Friend", |this, user, _, _, cx| this.befriend(user, cx)), block(), report()],
         Next::Accept => vec![
             act("dm-start-accept", Accent, "Accept Request", |this, user, _, _, cx| this.befriend(user, cx)),
-            act("dm-start-ignore", Secondary, "Ignore Request", |this, user, _, _, cx| this.drop_relation(&user.id, cx)),
+            act("dm-start-ignore", Ghost, "Ignore Request", |this, user, _, _, cx| this.drop_relation(&user.id, cx)),
             block(),
             report(),
         ],
         Next::Pending => vec![act("dm-start-pending", Secondary, "Friend Request Sent", |_, _, _, _, _| {}).disabled(true), block()],
-        Next::Blocked => vec![act("dm-start-unblock", Secondary, "Unblock", |this, user, _, _, cx| this.drop_relation(&user.id, cx)), report()],
+        Next::Blocked => vec![act("dm-start-unblock", Ghost, "Unblock", |this, user, _, _, cx| this.drop_relation(&user.id, cx)), report()],
         Next::Bot => vec![act("dm-start-mute", Secondary, if start.muted { "Unmute" } else { "Mute" }, |this, _, channel, _, cx| this.toggle_dm_mute(channel, cx)), block()],
     };
     let linked = start.linked.clone().filter(|_| start.next != Next::Blocked).map(|(token, name)| {

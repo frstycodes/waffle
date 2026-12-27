@@ -21,7 +21,7 @@ impl Waffle {
         let foldable = hidden || count > SHOWN;
         let turn = if hidden { PI } else if expanded { 0. } else { -FRAC_PI_2 };
         let gear = ui::Button::new("activity-settings")
-            .variant(ui::ButtonVariant::Secondary)
+            .variant(ui::ButtonVariant::Ghost)
             .size(ui::ButtonSize::IconXs)
             .icon(Glyph::Settings)
             .tooltip_text("Activity settings")

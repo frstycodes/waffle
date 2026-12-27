@@ -158,7 +158,7 @@ impl Waffle {
             .child(tag_emoji(props.default_reaction.as_ref(), Glyph::Emoji, cx))
             .child(if picked { "Change" } else { "Select Emoji" })
             .on_click(cx.listener(|this, _, window, cx| this.open_settings_emoji(EmojiTarget::ForumReaction, window, cx)));
-        let clear = picked.then(|| ui::Button::new("cs-reaction-clear").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Clear").on_click(cx.listener(|this, _, _, cx| this.edit_draft(cx, |d| d.props.default_reaction = None))));
+        let clear = picked.then(|| ui::Button::new("cs-reaction-clear").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Clear").on_click(cx.listener(|this, _, _, cx| this.edit_draft(cx, |d| d.props.default_reaction = None))));
         let reaction = ui::Item::setting("cs-reaction", true, cx)
             .child(ui::settings_text("Default Reaction", Some("Pick a default emoji that your members will use to react to a post from this channel."), cx))
             .child(ui::row().flex_none().gap_1().children(clear).child(pick));

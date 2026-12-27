@@ -146,7 +146,7 @@ pub(super) fn list_row_frames(cx: &App) -> Vec<Frame> {
     let rows = ui::col()
         .w_80()
         .child(ui::Item::new("ds-row-1", "Mira", cx).lead(ui::badged(face("Mira"), ui::AVATAR_XL, ui::Shape::Round, page).status(Some(Status::Online))).subtitle("Playing Waffle Quest").height(ui::RowHeight::Tall))
-        .child(ui::Item::new("ds-row-2", "Theo", cx).lead(face("Theo")).subtitle("Idle").trailing(ui::Button::new("ds-row-msg").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconXs).icon(Glyph::ChatRound).tooltip_text("Message")))
+        .child(ui::Item::new("ds-row-2", "Theo", cx).lead(face("Theo")).subtitle("Idle").trailing(ui::Button::new("ds-row-msg").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::ChatRound).tooltip_text("Message")))
         .child(ui::Item::new("ds-row-3", "Picked", cx).height(ui::RowHeight::Dense).control(|c| c.toggled(true, cx)));
     let stamped = ui::col()
         .w_96()

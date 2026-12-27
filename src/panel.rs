@@ -261,7 +261,7 @@ impl Waffle {
     }
 
     fn back_button(&self, cx: &mut Context<Self>) -> ui::Button {
-        ui::Button::new("close-panel").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Back to members").occlude().on_click(cx.listener(|this, _, _, cx| {
+        ui::Button::new("close-panel").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::X).tooltip_text("Back to members").occlude().on_click(cx.listener(|this, _, _, cx| {
             this.right_panel = RightPanel::Members;
             cx.notify(); // lint-allow(global-notify): the panel's width and header follow which panel is open
         }))
