@@ -118,6 +118,7 @@ impl Waffle {
             .child(div().min_w_0().overflow_hidden().occlude().child(strip))
             .child(div().flex_1())
             .child(self.caption_clearance(true))
+            .map(|bar| ui::drag_through(bar, None))
     }
 
     // CUSTOMIZE

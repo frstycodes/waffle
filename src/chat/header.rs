@@ -117,7 +117,8 @@ impl Waffle {
             // The header always reaches the window's right edge, over the side panel too.
             // Only on Windows: an empty clearance would still take a gap and push the tools 8px off the panel's edge.
             .children((self.caption_width() > 0.).then(|| self.caption_clearance(true)))
-            .child(self.header_room_probe(roomy, cx));
+            .child(self.header_room_probe(roomy, cx))
+            .map(|bar| ui::drag_through(bar, Some(self.search_input.read(cx).focus_handle(cx))));
         ui::col().flex_none().child(bar).children(self.notice_bar(cx)).children(self.view_as_bar(cx))
     }
 

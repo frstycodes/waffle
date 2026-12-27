@@ -154,7 +154,8 @@ impl Waffle {
             .child(ui::Icon::new(Glyph::Users).size(ui::ICON_XL).text_color(theme.muted_foreground))
             .child(ui::line("Audience").flex_1().font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)))
             .child(close)
-            .child(self.caption_clearance(true));
+            .child(self.caption_clearance(true))
+            .map(|bar| ui::drag_through(bar, None));
         let body = match rows.is_empty() {
             true => audience_empty(room.audience.is_empty(), cx).into_any_element(),
             false => self.audience_list(rows, &room, cx),

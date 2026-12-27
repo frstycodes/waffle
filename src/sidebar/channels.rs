@@ -359,7 +359,8 @@ impl Waffle {
             .px_2()
             .pl(px(HEADER_PAD + crate::layout::traffic_lights_overhang(window)))
             .window_control_area(gpui_kit::WindowControlArea::Drag)
-            .child(self.channel_list_head(cx));
+            .child(self.channel_list_head(cx))
+            .map(|bar| ui::drag_through(bar, None));
         ui::col()
             .relative()
             .w(px(self.channels_width))

@@ -111,6 +111,10 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::DialogFooter` — A dialog's actions: at the end of the row, Cancel before the action, each at its own width.
 - `ui::DialogContent` — A dialog's usual body: 24px in, sections 16px apart.
 
+## src/ui/drag_through.rs
+
+- `ui::drag_through` — Lets a title bar be dragged by its controls too: a click still clicks them, a press that travels moves the window.
+
 ## src/ui/dropdown_menu.rs
 
 - `ui::DropdownMenu` — A floating panel under its trigger (`top` is the trigger's height), dismissed by a press anywhere else: a select's list, or a picker with it
