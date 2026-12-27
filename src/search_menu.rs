@@ -464,7 +464,7 @@ impl Waffle {
                 cx.stop_propagation();
                 window.prevent_default();
             })
-            .child(ui::ScrollArea::fading("search-popover-list", ui::col().gap_px().children(body), ui::theme::popover(cx)));
+            .child(ui::ScrollArea::fading("search-popover-list", ui::col().gap_px().children(body)));
         Some(card.into_any_element())
     }
 

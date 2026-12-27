@@ -106,6 +106,7 @@ impl Render for ChannelPicker {
                         .collect::<Vec<_>>()
                 })
                 .size_full()
+                .scroll_fade(ui::SCROLL_FADE)
                 .into_any_element()
             }
         };

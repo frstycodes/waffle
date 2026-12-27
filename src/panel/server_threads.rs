@@ -40,7 +40,7 @@ impl Waffle {
             Some(Row::Thread(thread)) => this.thread_row(thread, None, None, &people, crate::thread_state::now_ms(), cx),
             None => gpui_kit::Empty.into_any_element(),
         });
-        list(browser.list.clone(), row).size_full().pt_2().pb_2().into_any_element()
+        list(browser.list.clone(), row).scroll_fade(crate::ui::SCROLL_FADE).size_full().pt_2().pb_2().into_any_element()
     }
 }
 

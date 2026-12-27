@@ -305,13 +305,12 @@ impl Waffle {
                     }));
                 line.into_iter().chain([tab.into_any_element()])
             }));
-        ui::ScrollArea::fading("sticker-rail", rail, ui::theme::popover(cx)).w_12().flex_none().border_r_1().border_color(palette::line(cx))
+        ui::ScrollArea::fading("sticker-rail", rail).w_12().flex_none().border_r_1().border_color(palette::line(cx))
     }
 }
 
 fn sticker_grid(sections: Vec<Section>, scroll: &ScrollHandle, at: Option<(usize, usize)>, cursor: &Entity<GridCursor>, motion: StickerMotion, manages: bool, cx: &mut Context<Waffle>) -> impl IntoElement {
     // lint-allow(unvirtualized-list): Discord's packs and yours, a few dozen stickers each, a few hundred cells at most
-    let fill = ui::theme::popover(cx);
     let grid = div()
         .id("sticker-scroll")
         .flex_1()
@@ -328,7 +327,7 @@ fn sticker_grid(sections: Vec<Section>, scroll: &ScrollHandle, at: Option<(usize
                 .children((section.stickers.is_empty() && !section.folded).then(|| sections::waiting(manages, cx)))
                 .child(ui::row().items_stretch().flex_wrap().children(cells))
         }));
-    ui::ScrollArea::faded(grid, scroll, fill).flex_1().h_full()
+    ui::ScrollArea::faded(grid, scroll).flex_1().h_full()
 }
 
 // Four to a row; animated ones carry a small play mark (the design's answer to "nothing says it moves"), and a locked

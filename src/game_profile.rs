@@ -219,7 +219,7 @@ impl Waffle {
         let similar: Vec<GameInfo> = page.similar.iter().filter_map(|id| self.game(id)).take(SIMILAR).cloned().collect();
         let similar = (!similar.is_empty()).then(|| block("Similar Games", ui::row().items_start().gap_2().children(similar.iter().map(|g| self.cover_tile("game-similar", g, cx)).collect::<Vec<_>>()), cx));
         let content = ui::col().gap_5().pr_2().children(friends).children(about).child(ui::col().gap_2().children(facts)).children(links).children(shots).children(similar);
-        ui::DialogContent::new().child(head).child(ui::ScrollArea::faded(div().id("game-profile-body").max_h(px(HEIGHT)).child(content), &scroll, ui::theme::popover(cx)))
+        ui::DialogContent::new().child(head).child(ui::ScrollArea::faded(div().id("game-profile-body").max_h(px(HEIGHT)).child(content), &scroll))
     }
 
     // A cover that opens its game, the name in a tooltip.

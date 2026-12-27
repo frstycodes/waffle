@@ -76,8 +76,8 @@ impl Waffle {
                 .right_0()
                 .h(px(BACKDROP_DEPTH))
                 .overflow_hidden()
-                .child(ui::media(url, ui::top(ui::RADIUS_XL)).w_full().h(px(BACKDROP_DEPTH)).object_fit(gpui_kit::ObjectFit::Cover).opacity(0.3))
-                .child(ui::edge(div().absolute().inset_0(), ui::top(ui::RADIUS_XL)).bg(gpui_kit::linear_gradient(180., gpui_kit::linear_color_stop(fade.opacity(0.4), 0.), gpui_kit::linear_color_stop(fade, 1.))))
+                .child(gpui_kit::img(url).w_full().h(px(BACKDROP_DEPTH)).object_fit(gpui_kit::ObjectFit::Cover).opacity(0.3))
+                .child(div().absolute().inset_0().bg(gpui_kit::linear_gradient(180., gpui_kit::linear_color_stop(fade.opacity(0.4), 0.), gpui_kit::linear_color_stop(fade, 1.))))
         });
         let close = ui::Button::close("full-profile-close").on_click(cx.listener(|this, _, _, cx| {
             this.dismiss_overlay(cx);
@@ -400,7 +400,7 @@ impl Waffle {
                 })
                 .collect()
         });
-        ui::col().child(list.size_full())
+        ui::col().child(list.scroll_fade(ui::SCROLL_FADE).size_full())
     }
 
     fn mutual_servers_tab(&self, card: &ProfileCard, cx: &mut Context<Self>) -> Div {
@@ -432,7 +432,7 @@ impl Waffle {
                 })
                 .collect()
         });
-        ui::col().child(list.size_full())
+        ui::col().child(list.scroll_fade(ui::SCROLL_FADE).size_full())
     }
 }
 

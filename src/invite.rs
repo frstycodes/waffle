@@ -356,7 +356,7 @@ impl Waffle {
             false => {
                 let items: Vec<AnyElement> = rows.into_iter().map(|row| self.invite_friend_row(row, invite, can_send, cx)).collect();
                 let list = ui::col().id("invite-friends").gap_0p5().max_h(px(LIST_HEIGHT)).children(items);
-                ui::ScrollArea::faded(list, &invite.friends_scroll, palette::surface(palette::Level::Raised, cx)).into_any_element()
+                ui::ScrollArea::faded(list, &invite.friends_scroll).into_any_element()
             }
         };
         Some(ui::col().gap_2().child(ui::InputGroup::search("invite-search", &invite.search, cx)).child(list).into_any_element())

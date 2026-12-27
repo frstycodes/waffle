@@ -20,13 +20,11 @@ _Spacing: gpui's scale (gap_2, p_1p5, mt_3 … see ui/tokens.rs). Sizes: a ui to
 - `src/first_launch/intro.rs` — on its way from the whole window to the sign-in's panel
 - `src/first_launch/intro.rs` — on its way from the whole window to the sign-in's panel
 - `src/first_launch/scene.rs` — as wide as the dog is drawn large
-- `src/forum/new_post.rs` — the composer's measured height
 - `src/login.rs` — the rise's distance is computed from the animation's progress.
 - `src/login/frame.rs` — how much of the way up is left
 - `src/login/frame.rs` — the title's lead grows with the window's height
 - `src/panel/keys.rs` — the offset is where the row sits in the list
 - `src/panel/keys.rs` — where the row sits on screen, for its profile to open beside
-- `src/panel/thread_new.rs` — the composer's measured height, which the form scrolls clear of
 - `src/server_settings/lists/assets/trim.rs` — the waveform's own height, shared with the audio player
 - `src/settings/accessibility.rs` — the gap before a group is the user's message-spacing setting, a size computed from data
 - `src/settings/first_run/arrivals.rs` — below the panel's own top edge, wherever the platform puts that
@@ -56,6 +54,7 @@ _Spacing: gpui's scale (gap_2, p_1p5, mt_3 … see ui/tokens.rs). Sizes: a ui to
 - `src/sidebar/unread_bars.rs` — the offset is where the row sits in the list
 - `src/toast.rs` — the composer's measured height, so the toast never covers what is being typed
 - `src/ui/rolling_number.rs` — the smear's trail, computed from the digit's speed
+- `src/update_card/scene.rs` — the sun's and the ball's radii, in the drawing's own lengths
 - `src/video/tracks.rs` — a point in the window, 8px over the button
 - `src/voice_message/view.rs` — the waveform's own height, shared with the player that will show it
 - `src/whats_new.rs` — the 14px body's 20px line, so the dot centres on its first line
@@ -330,7 +329,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/launch.rs` — disk reads land for profiles, icons, previews and feeds across every column
 - `src/launch.rs` — the whole shell appears at once, every column changes
 - `src/layout.rs` — shift swaps the actions on message rows (main), menus and popovers (overlays, which only follow the app)
-- `src/layout.rs` — the update row (nav) and the Updates settings page (an overlay, which only follows the app) both show the status
+- `src/layout.rs` — the update card (nav) and the Updates settings page (an overlay, which only follows the app) both show the status
 - `src/layout/keys.rs` — the menu is drawn by the root, over the columns
 - `src/layout/keys.rs` — the picker over a settings window is drawn by the root
 - `src/layout/resize.rs` — a dragged edge resizes columns the root's layout sizes, so all of them redraw
@@ -431,7 +430,8 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/requests.rs` — the requests count shows on the rail, in the channel list and on the page
 - `src/requests.rs` — the requests count shows on the rail, in the channel list and on the page
 - `src/requests/pane.rs` — closing the panel resizes the main column beside it
-- `src/restart.rs` — the update row draws in the user panel and in settings
+- `src/restart.rs` — the update card draws in the user panel and in settings
+- `src/restart.rs` — the update card draws in the user panel and in settings
 - `src/role_popout.rs` — the role card is drawn by Overlays, which only redraws with the app
 - `src/role_popout.rs` — the role card is drawn by Overlays, which only redraws with the app
 - `src/search_filters.rs` — notifies this dialog's own view, not Waffle
@@ -726,7 +726,6 @@ _Clickable: ui::Button (an icon button is size Icon), ui::round_button, ui::Togg
 - `src/chat.rs` — ui::Button has no scope that washes the accent over a tinted bar
 - `src/chat/embeds.rs` — ui::Button's smallest Ghost is 30px with the muted ink; this is a 26px toggle in the accent ink that hangs 6px left under the text
 - `src/chat/format.rs` — ui::Button has no breadcrumb look (ui::Breadcrumb, once it exists, is the home), muted ink that strengthens on hover and takes the surrounding type
-- `src/chat/header.rs` — ui::Button centres its label, and the topic is a line of text that stretches
 - `src/chat/pills.rs` — ui::Button is a block, and a veil must run inside a line of text at its size
 - `src/command_picker/render.rs` — ui::Button takes a glyph, and a rail tile's face is an app icon or a section mark
 - `src/joining/browse.rs` — ui::Item::new has no held state (dimmed check, no hover or click) or end-of-row note
@@ -808,7 +807,7 @@ _A mark on a face's or control's corner: ui::badged with a Spot (it places the m
 - `src/call.rs` — ui::media places an image against a container's edge, and this is a gradient laid over a tile's ground
 - `src/call/header.rs` — ui::badged lacks a stage-ringed corner badge on a control
 - `src/call/layouts.rs` — ui::media_label lacks a full-tile scrim over the focused tile's strip copy
-- `src/call/tiles.rs` — ui::badged places marks on a corner; this scrim covers the whole tile and rounds itself because the tile's clip can't be a squircle
+- `src/call/tiles.rs` — ui::badged places marks on a corner; this scrim covers the whole tile
 - `src/call/tiles.rs` — ui::speaking_ring lacks a double ring sized by the tile's computed radius
 - `src/call/zoom.rs` — ui::media_label has no buttons and ui::pill is a role chip; this is a control bar floating over the stream, not a corner mark
 - `src/chat.rs` — ui::Alert::new is inline, not floating over a list; ui::Popover::bar docks at the foot, this one hangs from the feed's top
@@ -824,6 +823,7 @@ _A mark on a face's or control's corner: ui::badged with a Spot (it places the m
 - `src/group_dm/edit.rs` — ui::badged marks a face's corner with a count or a status; this is the Edit pen, a 28px button ringed in the dialog's surface.
 - `src/joining/discovery.rs` — ui::badged marks a face's corner; this is the server's own tile straddling the art's lower edge
 - `src/login/phone.rs` — ui::badged marks a corner with a count or a status; this is the 32px phone chip, ringed by a hairline.
+- `src/panel.rs` — ui::badged marks a face's corner; this is the whole row's backdrop, clipped to the row's shape
 - `src/pip/card.rs` — ui::pip_shaped takes this as its picture layer; it fills the card as the letterbox ground, it marks no corner
 - `src/server_settings/profile_card.rs` — ui::badged marks a face's corner; this is the server's own tile straddling the banner's lower edge
 - `src/settings/first_run/arrivals.rs` — ui::badged marks a face with a ring in its surface's colour; the system draws a Dock badge with none
@@ -929,6 +929,7 @@ _A function named like a component (a split, a joined pair of controls is ui::Bu
 - `src/call.rs` — ui::Button with ButtonScope::Art needs an id, and its callers in sidebar.rs and call/tiles.rs add their own
 - `src/call/feed_popout.rs` — built on ui::Button through the stage's bare_button, the tile's own control
 - `src/call/header.rs` — ui::Button lacks a stage tone with a corner badge; this wraps it for the call header
+- `src/call/tiles.rs` — ui::Card has no face that fills it with live video or an avatar's colour, nor a 16:9 size worked out by the call grid
 - `src/call/tiles.rs` — ui::Empty::new lacks a compact stage tile with a close action
 - `src/call/tiles.rs` — ui::Empty::new lacks a compact stage tile with a close action
 - `src/chat/composer.rs` — ui::Card is a pressable card padded round its content; this one holds a text field and takes the user panel's height
@@ -1033,6 +1034,7 @@ _Work on the render path runs on every redraw: sort, parse, read files or build 
 - `src/settings/privacy.rs` — the people you ignore, a few dozen at most
 - `src/ui/icon.rs` — made once, the first time this icon moves
 - `src/ui/looping.rs` — made once per place (or when a place changes what it loops), then taken from PLACES
+- `src/update_card.rs` — made once, the first time the card shows
 - `src/video.rs` — built once per attachment, then every later render takes it from the map above
 
 ## main-thread-io
@@ -1847,7 +1849,6 @@ _A box that scrolls says so: ui::ScrollArea::fading(id, list, fill) fades the ed
 
 - `src/call/layouts.rs` — the call grid fills the stage and scrolls only past 25 tiles; tiles are pictures, a fade over them would read as a dimmed tile
 - `src/menu.rs` — the menu card scrolls itself only when it is taller than the window; ui::ScrollArea::fading would wrap the card whose own bounds place the flyouts
-- `src/profile.rs` — the popout's fill is the person's two-colour profile gradient; ui::ScrollArea::fading fades into one flat fill
 - `src/sidebar/rail.rs` — the server rail is a full-height column of the window, not a short box; ui::ScrollArea::new would draw a scrollbar over the tiles
 - `src/stage_view.rs` — the stage body is the full-height page under the stage header, not a short box
 

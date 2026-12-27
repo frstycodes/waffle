@@ -108,7 +108,7 @@ impl Waffle {
             Links::Ready(links) => {
                 let now = chrono::Utc::now();
                 // lint-allow(unvirtualized-list): the live links of a ten-person group, a handful
-                ui::ScrollArea::fading("group-invites-list", ui::col().gap_0p5().max_h(px(LIST_HEIGHT)).children(links.iter().map(|link| invite_row(link, now, cx))), ui::theme::popover(cx)).into_any_element()
+                ui::ScrollArea::fading("group-invites-list", ui::col().gap_0p5().max_h(px(LIST_HEIGHT)).children(links.iter().map(|link| invite_row(link, now, cx)))).into_any_element()
             }
         };
         ui::DialogContent::new().child(dialog_head("Invites", None, cx)).child(body)

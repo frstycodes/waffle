@@ -365,8 +365,7 @@ impl Waffle {
             .children(self.header_art(cx))
             .text_color(palette::muted(cx))
             .text_size(ui::TEXT_SM)
-            // The list stops under the header, a hard edge (ui::hard_edge).
-            .child(ui::hard_edge().child(header))
+            .child(ui::list_header().child(header))
             .child({
                 let list = ui::col()
                     .id("channels")

@@ -271,7 +271,7 @@ impl Render for Discovery {
                 ui::Empty::new("discover-empty", Mood::Idle, "No servers found", line, cx).into_any_element()
             }
             Answer::Ready => {
-                let rows = uniform_list("discover-list", self.found.len().div_ceil(columns), cx.processor(|this: &mut Self, range: Range<usize>, _, cx| this.rows(range, cx))).track_scroll(&self.scroll).size_full();
+                let rows = uniform_list("discover-list", self.found.len().div_ceil(columns), cx.processor(|this: &mut Self, range: Range<usize>, _, cx| this.rows(range, cx))).track_scroll(&self.scroll).scroll_fade(ui::SCROLL_FADE).size_full();
                 rows.into_any_element()
             }
         };

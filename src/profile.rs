@@ -352,8 +352,7 @@ impl Waffle {
         let y = f32::from(card.at.y).clamp(top, (f32::from(viewport.height) - ESTIMATED_HEIGHT - 8.).max(top));
         let max_height = f32::from(viewport.height) - top - 8.;
         let is_me = self.me.as_ref().is_some_and(|me| me.id == card.user.id);
-        // lint-allow(raw-scroll): the popout's fill is the person's two-colour profile gradient; ui::ScrollArea::fading fades into one flat fill
-        let body = self.popout_sections(card, &profile, ink, cx).id("profile-body").min_h_0().overflow_y_scroll();
+        let body = ui::ScrollArea::fading("profile-body", self.popout_sections(card, &profile, ink, cx));
         let (outer, inner) = themed_card(ink, max_height, cx);
         let footer = match is_me {
             true => Some(self.edit_profile_button(card.guild_id.clone(), cx).into_any_element()),

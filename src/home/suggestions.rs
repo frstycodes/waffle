@@ -123,7 +123,7 @@ impl Waffle {
         let keys = self.people_keys("friend-suggestion-keys", list.iter().map(|s| s.user.clone()).collect(), false, window, cx);
         let ring = keys.clone();
         let label = heading_line("Friend Suggestions", list.len(), cx);
-        let rows = uniform_list("friend-suggestions", list.len(), cx.processor(move |this: &mut Waffle, range: Range<usize>, _, cx| range.map(|i| ringed(&ring, i, this.suggestion_row(&list[i], cx))).collect::<Vec<_>>())).track_scroll(&self.friends.scroll);
+        let rows = uniform_list("friend-suggestions", list.len(), cx.processor(move |this: &mut Waffle, range: Range<usize>, _, cx| range.map(|i| ringed(&ring, i, this.suggestion_row(&list[i], cx))).collect::<Vec<_>>())).track_scroll(&self.friends.scroll).scroll_fade(ui::SCROLL_FADE);
         page.child(label).child(keys.list(ui::col().id("friend-suggestions-list").flex_1().min_h_0()).child(rows.flex_1().min_h_0().pb_6())).into_any_element()
     }
 

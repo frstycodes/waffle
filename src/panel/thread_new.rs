@@ -5,9 +5,7 @@ use std::path::PathBuf;
 use gpui_kit::{
     AnyElement, Context, Entity, Focusable, SharedString, Subscription, Window,
     component::input::{Input, InputEvent, InputState},
-    div,
     prelude::*,
-    px,
 };
 use serde_json::json;
 
@@ -348,9 +346,8 @@ impl Waffle {
             Some(Problem::Name) | None => None,
         };
         let form = ui::col().px_2().py_4().gap_4().child(name).children(private).children(invite).children(starter).children(error.map(|e| ui::FieldError::new(e, cx)));
-        // lint-allow(raw-px): the composer's measured height, which the form scrolls clear of
-        let body = ui::col().id("new-thread").size_full().pb(px(pane.composer_height.get())).child(form);
-        div().size_full().child(ui::ScrollArea::new(body, &self.panel_scroll).size_full()).into_any_element()
+        let body = ui::ScrollArea::new(ui::col().id("new-thread").child(form), &self.panel_scroll).size_full();
+        crate::chat::feed_edge::feed_above(body, pane.composer_height.get()).size_full().into_any_element()
     }
 
     pub(super) fn new_thread_head(&self, cx: &mut Context<Self>) -> gpui_kit::Div {

@@ -214,7 +214,7 @@ impl Render for Application {
         let rules = form.fields.iter().any(|f| f["field_type"] == "TERMS");
         let nudge = self.nudged.then(|| ui::FieldError::new(if rules { "All required fields must be filled, including agreeing to the rules." } else { "All required fields must be filled." }, cx));
         body.children(form.description.clone().map(|d| div().text_color(palette::text(cx)).child(d)))
-            .child(ui::ScrollArea::faded(list, &self.scroll, palette::surface(palette::Level::Overlay, cx)))
+            .child(ui::ScrollArea::faded(list, &self.scroll))
             .children(nudge)
             .children(self.error.clone().map(|e| ui::FieldError::new(e, cx)))
             .child(ui::settings_caption("By applying, you give the server admins permission to message you regarding your application.", cx))

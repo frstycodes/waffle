@@ -141,6 +141,7 @@ pub fn settings_sidebar(id: impl Into<ElementId>, scroll: &ScrollHandle, cx: &Ap
         .min_h_0()
         .w_full()
         .overflow_y_scroll()
+        .scroll_fade(crate::ui::SCROLL_FADE)
         .track_scroll(scroll)
         .bg(crate::material::sidebar_fill(cx))
         .pt(px(SETTINGS_NAV_TAIL))
@@ -152,9 +153,9 @@ pub fn settings_sidebar(id: impl Into<ElementId>, scroll: &ScrollHandle, cx: &Ap
 }
 
 // The settings nav's header strip: the traffic lights sit over it on macOS, as in System Settings, and it
-// drags the window. The list stops under it, a hard edge, as the channel list does.
+// drags the window. The list fades out under it, as the channel list does.
 pub fn settings_nav_edge(cx: &App) -> Div {
-    crate::ui::hard_edge().bg(crate::material::sidebar_fill(cx)).child(div().h(px(SETTINGS_NAV_STRIP)).window_control_area(gpui_kit::WindowControlArea::Drag))
+    crate::ui::list_header().bg(crate::material::sidebar_fill(cx)).child(div().h(px(SETTINGS_NAV_STRIP)).window_control_area(gpui_kit::WindowControlArea::Drag))
 }
 
 // The strip holds the traffic lights (centred at 18); the list's first row sits a little below it.
@@ -164,7 +165,7 @@ const SETTINGS_NAV_TAIL: f32 = 12.;
 // The scrolling column of a settings page: title, then its groups.
 // Children go in `settings_column`s, so the content centres beside the nav.
 pub fn settings_page(id: impl Into<ElementId>, scroll: &ScrollHandle) -> Stateful<Div> {
-    div().id(id.into()).size_full().overflow_y_scroll().lock_scroll_axis().track_scroll(scroll).pt(px(32.)).px(px(40.)).pb(px(96.)).flex().flex_col().items_center().gap(px(32.))
+    div().id(id.into()).size_full().overflow_y_scroll().scroll_fade(crate::ui::SCROLL_FADE).lock_scroll_axis().track_scroll(scroll).pt(px(32.)).px(px(40.)).pb(px(96.)).flex().flex_col().items_center().gap(px(32.))
 }
 
 pub const SETTINGS_WIDTH: f32 = 680.;

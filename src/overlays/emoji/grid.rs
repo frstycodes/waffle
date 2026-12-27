@@ -47,7 +47,7 @@ impl Waffle {
                     }));
                 line.into_iter().chain([tab.into_any_element()])
             }));
-        let rail = ui::ScrollArea::fading("emoji-rail", rail, ui::theme::popover(cx)).h_full().w_12().flex_none();
+        let rail = ui::ScrollArea::fading("emoji-rail", rail).h_full().w_12().flex_none();
         let rows = lines(&sizes);
         let heads: Vec<Head> = sections.iter().map(|s| Head::of(s, !query.is_empty())).collect();
         // The section you're in keeps its head over the grid.

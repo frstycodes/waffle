@@ -362,7 +362,7 @@ impl ManageApp {
             .gap_4()
             .child(admin_dialog::head(title.unwrap_or_else(|| "Command Permissions".into()), body, cx))
             .children(self.needs(target, cx))
-            .child(ui::ScrollArea::faded(content, &self.scroll, palette::surface(palette::Level::Overlay, cx)))
+            .child(ui::ScrollArea::faded(content, &self.scroll))
             .children(self.error.clone().map(|e| ui::FieldError::new(e, cx)))
             .child(ui::DialogFooter::new().child(back).child(save))
             .into_any_element()
@@ -404,7 +404,7 @@ impl Render for ManageApp {
                     let rows = self.command_rows(cx);
                     // lint-allow(unvirtualized-list): one app's commands, 100 slash and 10 menu ones at most
                     let list = ui::col().id("app-commands").max_h(px(LIST_HEIGHT)).children(rows);
-                    ui::ScrollArea::faded(list, &self.scroll, palette::surface(palette::Level::Overlay, cx)).into_any_element()
+                    ui::ScrollArea::faded(list, &self.scroll).into_any_element()
                 }
             };
             ui::Field::new("Command Permissions", cx).child(inner)

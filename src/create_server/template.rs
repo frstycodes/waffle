@@ -178,7 +178,7 @@ fn channel_list(preview: &Preview, cx: &mut Context<Waffle>) -> Div {
         let weight = if c.kind == CATEGORY { gpui_kit::FontWeight::SEMIBOLD } else { gpui_kit::FontWeight::NORMAL };
         ui::row().id(("template-channel", i)).gap_1p5().when(c.child, |r| r.pl_4()).font_weight(weight).child(div().flex_none().text_color(muted).child(Icon::new(glyph).size(ui::ICON_XS))).child(ui::line(c.name.clone()))
     });
-    labelled("Template channels", ui::col().id("template-channels").max_h(px(LIST_HEIGHT)).overflow_y_scroll().gap_0p5().children(rows), cx)
+    labelled("Template channels", ui::col().id("template-channels").max_h(px(LIST_HEIGHT)).overflow_y_scroll().scroll_fade(ui::SCROLL_FADE).gap_0p5().children(rows), cx)
 }
 
 fn roles_list(preview: &Preview, cx: &mut Context<Waffle>) -> Option<Div> {
@@ -186,7 +186,7 @@ fn roles_list(preview: &Preview, cx: &mut Context<Waffle>) -> Option<Div> {
         return None;
     }
     let rows = preview.roles.iter().enumerate().map(|(i, r)| ui::row().id(("template-role", i)).gap_1p5().child(div().flex_none().text_color(palette::muted(cx)).child(Icon::new(Glyph::Users).size(ui::ICON_XS))).child(ui::line(r.clone())));
-    Some(labelled("Template roles and permissions", ui::col().id("template-roles").max_h(px(LIST_HEIGHT)).overflow_y_scroll().gap_0p5().children(rows), cx))
+    Some(labelled("Template roles and permissions", ui::col().id("template-roles").max_h(px(LIST_HEIGHT)).overflow_y_scroll().scroll_fade(ui::SCROLL_FADE).gap_0p5().children(rows), cx))
 }
 
 fn labelled(label: &'static str, list: impl gpui_kit::IntoElement, cx: &mut Context<Waffle>) -> Div {

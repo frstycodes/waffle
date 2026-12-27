@@ -139,7 +139,7 @@ impl Waffle {
             .child(ns_switches(&settings, window, cx))
             .child(ns_push_card(&settings, window, cx))
             .child(self.ns_overrides(view, guild, &settings, window, cx));
-        let scroller = ui::ScrollArea::fading("ns-scroll", scroller, crate::palette::surface(crate::palette::Level::Raised, cx)).flex_1();
+        let scroller = ui::ScrollArea::fading("ns-scroll", scroller).flex_1();
         let done = ui::row().items_stretch().justify_end().px_6().pt_3().pb_5().child(ui::Button::new("ns-done").child("Done").on_click(cx.listener(|this, _, _, cx| this.close_notification_settings(cx))));
         let height = (f32::from(window.viewport_size().height) * 0.85).min(MAX_HEIGHT);
         let body = ui::col().h(px(height)).child(ns_head(guild, cx)).child(scroller).child(done);
@@ -253,7 +253,7 @@ impl Waffle {
                     .on_click(cx.listener(move |this, _, _, cx| this.add_override(&id, cx)))
             }));
         }
-        let panel = ui::PopoverContent::new(cx).id("ns-pick-panel").occlude().gap_1().child(ui::InputGroup::search("ns-pick-search", &view.search, cx)).child(ui::ScrollArea::fading("ns-pick-list", list, ui::theme::popover(cx)));
+        let panel = ui::PopoverContent::new(cx).id("ns-pick-panel").occlude().gap_1().child(ui::InputGroup::search("ns-pick-search", &view.search, cx)).child(ui::ScrollArea::fading("ns-pick-list", list));
         let this = cx.entity();
         ui::DropdownMenu::panel("ns-pick-dropdown", panel, SELECT_HEIGHT, move |_, cx| this.update(cx, |this, cx| this.close_popover(cx)))
     }

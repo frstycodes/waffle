@@ -50,9 +50,8 @@ impl Waffle {
             ui::row().items_stretch()
                 .flex_1()
                 .min_h_0()
-                .child(ui::ScrollArea::fading("soundboard-rail", rail, ui::theme::popover(cx)).w(px(RAIL_WIDTH)).flex_none().border_r_1().border_color(palette::line(cx)))
-                // The foot padding keeps the list's square fade clear of the card's rounded corner.
-                .child(ui::col().min_h_0().flex_1().h_full().pb_3().children(over_limit).child(ui::ScrollArea::faded(list, &picker.scroll, ui::theme::popover(cx)).flex_1()))
+                .child(ui::ScrollArea::fading("soundboard-rail", rail).w(px(RAIL_WIDTH)).flex_none().border_r_1().border_color(palette::line(cx)))
+                .child(ui::col().min_h_0().flex_1().h_full().children(over_limit).child(ui::ScrollArea::faded(list, &picker.scroll).flex_1()))
                 .into_any_element(),
         ];
         content.extend(volume_card);

@@ -234,7 +234,7 @@ impl Waffle {
                     self.forward_place_row(place, on, full && !on, window, cx)
                 })
                 .collect();
-            ui::ScrollArea::fading("forward-places", ui::col().gap_0p5().max_h(px(LIST_HEIGHT)).children(rows), crate::palette::surface(crate::palette::Level::Raised, cx)).into_any_element()
+            ui::ScrollArea::fading("forward-places", ui::col().gap_0p5().max_h(px(LIST_HEIGHT)).children(rows)).into_any_element()
         };
         let body = ui::DialogContent::new()
             .child(head)

@@ -475,7 +475,7 @@ impl Waffle {
             .bg(fill)
             .shadow(ui::shadow_pop(cx))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(ui::ScrollArea::fading("connection-scroll", content, fill).min_h_0());
+            .child(ui::ScrollArea::fading("connection-scroll", content).min_h_0());
         // It opens above the user area, so it rises from its bottom-left corner.
         let rising = ui::rise(card.transform_origin(ui::corner(false, true)), "connection-card", Duration::ZERO);
         let room = ui::col().absolute().left_2().top(ui::FLOAT_EDGES.top).bottom(px(self.panel_stack_height() + 16.)).w(px(INFO_WIDTH)).justify_end().child(rising);

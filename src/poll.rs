@@ -604,7 +604,7 @@ fn voters_popout(id: &SharedString, book: &VoterBook, key: &VoterKey, answer: &P
         .child(div().px_2().pt_1p5().pb_1().text_size(ui::TEXT_XS).font_weight(FontWeight::SEMIBOLD).text_color(palette::muted(cx)).child(format!("{} · {}", answer.text, answer.count)))
         .child(
             // lint-allow(unvirtualized-list): one page of voters, 100 at most, shown ten at a time
-            ui::col().id(SharedString::from(format!("{id}-list"))).max_h(px(VOTERS_HEIGHT)).overflow_y_scroll().children(rows),
+            ui::col().id(SharedString::from(format!("{id}-list"))).max_h(px(VOTERS_HEIGHT)).overflow_y_scroll().scroll_fade(ui::SCROLL_FADE).children(rows),
         )
         .children(status.map(|text| div().px_2().py_1p5().text_size(ui::TEXT_SM).text_color(palette::faint(cx)).child(text)))
         .when(more && status.is_none(), |d| {

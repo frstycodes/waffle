@@ -189,6 +189,7 @@ impl Waffle {
                 })
                 .collect()
         })
+        .scroll_fade(ui::SCROLL_FADE)
         .size_full()
         .px_1()
         .into_any_element()

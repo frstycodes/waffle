@@ -377,7 +377,7 @@ impl Render for Listing {
             .child(if listed { "Disable Discovery" } else { "Enable Discovery" })
             .on_click(cx.listener(move |this, _, _, cx| this.list(!listed, cx)));
         let content = ui::col().id("discovery-form").max_h(px(FORM_HEIGHT)).child(form);
-        body.child(ui::ScrollArea::faded(content, &self.scroll, palette::surface(palette::Level::Overlay, cx)))
+        body.child(ui::ScrollArea::faded(content, &self.scroll))
             .children(self.error.clone().map(|e| ui::FieldError::new(e, cx)))
             .children(why.map(|why| ui::settings_caption(why, cx)))
             .child(

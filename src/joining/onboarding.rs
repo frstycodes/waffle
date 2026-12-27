@@ -441,7 +441,7 @@ impl Waffle {
             true => {
                 let room = f32::from(window.viewport_size().height) - 2. * SPLASH_INSET;
                 let list = div().id("onboarding-body").max_h(px((room - FOOTER_ROOM).min(STEP_MAX_HEIGHT))).child(body);
-                let card = ui::col().relative().bg(page).child(ui::ScrollArea::faded(list, &view.body_scroll, page)).child(footer).child(close);
+                let card = ui::col().relative().bg(page).child(ui::ScrollArea::faded(list, &view.body_scroll)).child(footer).child(close);
                 let width = SHEET_WIDTH.min(f32::from(window.viewport_size().width) - 2. * SPLASH_INSET);
                 ui::Dialog::new("onboarding-card", width, card, window, cx).into_any_element()
             }
@@ -603,7 +603,7 @@ fn rules_list(rules: &[String], scroll: &ScrollHandle, cx: &App) -> Div {
     });
     let group = palette::surface(palette::Level::Group, cx);
     let list = ui::col().id("onboarding-rules").max_h(px(RULES_HEIGHT)).children(rows);
-    div().squircle(ui::RADIUS_LG).bg(group).p_1().child(ui::ScrollArea::faded(list, scroll, group))
+    div().squircle(ui::RADIUS_LG).bg(group).p_1().child(ui::ScrollArea::faded(list, scroll))
 }
 
 fn column() -> Div {

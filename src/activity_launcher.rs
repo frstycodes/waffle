@@ -384,7 +384,7 @@ impl Waffle {
                         .children(art)
                         .child(ui::row().gap_3().child(ui::server_tile(app.icon.as_deref(), &app.name, AVATAR_XL, cx)).child(ui::col().min_h_0().flex_1().gap_0p5().child(ui::line(app.name.clone()).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(palette::strong(cx))).child(ui::line(facts).text_size(TEXT_XS).text_color(palette::muted(cx)))))
                         .when(!app.description.is_empty(), |d| d.child(div().text_size(TEXT_SM).line_height(relative(LEADING_BODY)).text_color(palette::text(cx)).child(app.description.clone()))),
-                ), ui::theme::popover(cx)).flex_1(),
+                )).flex_1(),
             )
             .child(
                 ui::col()

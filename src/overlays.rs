@@ -247,7 +247,7 @@ impl Waffle {
                         // As the pins popover: the head lines up with the cards' content, the cards and the foot sit the
                         // surface's own inset from its edge.
                         .child(div().px_3().pt_1p5().pb_2().child(self.inbox_head(true, window, cx)))
-                        .child(ui::ScrollArea::faded(div().id("inbox-list").child(self.inbox_body(Some(PREVIEW), cx)), &scroll, crate::ui::theme::popover(cx)))
+                        .child(ui::ScrollArea::faded(div().id("inbox-list").child(self.inbox_body(Some(PREVIEW), cx)), &scroll))
                         .child(div().pt_1p5().child(see_all)),
                 )
                 .into_any_element(),

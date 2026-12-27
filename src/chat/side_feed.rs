@@ -7,13 +7,13 @@ impl Waffle {
         let feed = match self.feeds.get(&thread.id) {
             Some(feed) if feed.loaded => feed,
             Some(Feed { error: Some(error), .. }) => return self.feed_failed(&thread.id, error.clone(), cx),
-            _ => return skeleton(cx),
+            _ => return div().size_full().pb(px(composer)).child(skeleton(cx)).into_any_element(),
         };
         let messages = feed.messages.clone();
         // Nothing said yet: the intro rests at the foot, where the first reply will land.
         if messages.is_empty() {
             let start = self.row_context(&messages, Some(thread), false, column, cx).history_header(cx);
-            return ui::col().size_full().justify_end().pb(px(composer + feed_edge::FEED_FOOT)).children(start).into_any_element();
+            return ui::col().size_full().justify_end().pb(px(composer) + feed_edge::FEED_FOOT).children(start).into_any_element();
         }
         // Messages arrive from the fetch, the gateway and our own sends; the list follows here, where they're drawn.
         // A splice keeps the reader's place; only a first load starts at the foot.
@@ -56,9 +56,8 @@ impl Waffle {
         })
         .size_full()
         // Clear of the typing line and the fade, as the channel's feed.
-        .pb(px(feed_edge::FEED_FOOT));
+        .pb(feed_edge::FEED_FOOT);
         // The composer floats over the pane's foot, as the channel's does; the list stops above it and fades into it.
-        let ground = palette::surface(palette::Level::Sidebar, cx);
-        feed_edge::feed_above(ui::ScrollArea::list(rows, state).size_full(), composer, ground).size_full().into_any_element()
+        feed_edge::feed_above(ui::ScrollArea::list(rows, state).size_full(), composer).size_full().into_any_element()
     }
 }

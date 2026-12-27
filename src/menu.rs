@@ -612,7 +612,7 @@ impl Waffle {
             .collect();
         let scroll = self.menu.as_ref().map(|menu| menu.scroll(path)).unwrap_or_default();
         // lint-allow(raw-scroll): the menu card scrolls itself only when it is taller than the window; ui::ScrollArea::fading would wrap the card whose own bounds place the flyouts
-        ui::PopoverContent::new(cx).w(px(width)).id(SharedString::from(format!("menu-{path:?}"))).absolute().overflow_y_scroll().track_scroll(&scroll).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).children(rows)
+        ui::PopoverContent::new(cx).w(px(width)).id(SharedString::from(format!("menu-{path:?}"))).absolute().overflow_y_scroll().scroll_fade(ui::SCROLL_FADE).track_scroll(&scroll).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).children(rows)
     }
 
     fn menu_range(&self, label: SharedString, key: SharedString, value: f32, scale: f32, on_set: SetValue, cx: &mut Context<Self>) -> Div {

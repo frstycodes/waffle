@@ -264,7 +264,7 @@ fn card(card: Card, cx: &App) -> Stateful<Div> {
             let text_view = |source: String, style: TextViewStyle| crate::link_preview::markdown(SharedString::from(format!("{id}-text")), source).selectable(true).style(style);
             let content = if view.markdown {
                 // Rendered markdown scrolls (or clips) in a box of its own; its code blocks keep the view's own look.
-                let page = div().id(SharedString::from(format!("{id}-page"))).p_3().pl_3p5().text_size(ui::TEXT_SM).text_color(palette::text(cx)).when_some(max_h, |d, max_h| d.max_h(px(max_h)).when(clipped, |d| d.overflow_hidden()).when(!clipped, |d| d.overflow_y_scroll()));
+                let page = div().id(SharedString::from(format!("{id}-page"))).p_3().pl_3p5().text_size(ui::TEXT_SM).text_color(palette::text(cx)).when_some(max_h, |d, max_h| d.max_h(px(max_h)).when(clipped, |d| d.overflow_hidden()).when(!clipped, |d| d.overflow_y_scroll().scroll_fade(ui::SCROLL_FADE)));
                 page.child(text_view(text.to_string(), TextViewStyle::default())).into_any_element()
             } else {
                 text_view(fenced(text, view.language), TextViewStyle::default().code_block(block)).into_any_element()

@@ -29,6 +29,6 @@ impl Render for Seeders {
             ui::Item::new(SharedString::from(format!("p2p-seeder-{i}")), face.name.clone(), cx).lead(ui::Avatar::new(face.avatar.clone(), ui::AVATAR_MD)).subtitle(what)
         });
         // lint-allow(unvirtualized-list): the people in one transfer, a few dozen at most
-        ui::ScrollArea::faded(ui::col().id("p2p-seeders").max_h(gpui_kit::px(LIST_MAX_HEIGHT)).gap_0p5().children(rows), &self.scroll, palette::surface(palette::Level::Raised, cx))
+        ui::ScrollArea::faded(ui::col().id("p2p-seeders").max_h(gpui_kit::px(LIST_MAX_HEIGHT)).gap_0p5().children(rows), &self.scroll)
     }
 }

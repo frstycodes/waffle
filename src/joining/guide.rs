@@ -71,7 +71,7 @@ impl Waffle {
             .bg(crate::material::sidebar_fill(cx))
             .text_color(palette::text(cx))
             .text_size(ui::TEXT_SM)
-            .child(ui::hard_edge().child(header))
+            .child(ui::list_header().child(header))
             .children(self.notice_bar(cx))
             .child(ui::SidebarInset::beside(ui::SidebarInset::new(cx).child(ui::ScrollArea::new(div().id("guide-page").pt_2().px_6().pb_8().child(column), &self.join.guide.scroll).flex_1().min_h_0()), None))
             .into_any_element()

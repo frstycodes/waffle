@@ -70,6 +70,7 @@ impl Waffle {
                 .id("events-list")
                 .max_h(px(LIST_HEIGHT))
                 .overflow_y_scroll()
+                .scroll_fade(ui::SCROLL_FADE)
                 .gap_3()
                 .children(events.into_iter().map(|e| self.event_card(e, &now, true, cx)))
                 .into_any_element(),
@@ -426,6 +427,7 @@ impl Waffle {
             .id("event-interested")
             .max_h(px(INTERESTED_HEIGHT))
             .overflow_y_scroll()
+            .scroll_fade(ui::SCROLL_FADE)
             .gap_0p5()
             .children(rows)
             .when(more > 0, |d| d.child(div().px_2().pt_2().text_size(ui::TEXT_XS).text_color(palette::muted(cx)).child(schedule::more_interested(more))))

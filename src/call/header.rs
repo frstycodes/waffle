@@ -67,7 +67,7 @@ impl Waffle {
             false => {
                 let messages = self.render_messages(0., cx).into_any_element();
                 let composer = self.render_composer(window, cx).into_any_element();
-                self.feed_above_composer(messages, cx).child(composer)
+                self.feed_above_composer(messages).child(composer)
             }
         };
         ui::col()

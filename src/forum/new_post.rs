@@ -59,10 +59,8 @@ impl Waffle {
             .children(sticker.map(|s| ui::row().child(s)))
             .child(ui::row().gap_1().child(preview).children(reopen))
             .children(shown);
-        // The composer floats over the foot; the form scrolls clear of it.
-        // lint-allow(raw-px): the composer's measured height
-        let clear = px(self.composer_height.get());
-        div().id("new-post-scroll").size_full().overflow_y_scrollbar().child(ui::col().w_full().items_center().pb(clear).child(body)).into_any_element()
+        // The form stops above the composer and fades there, as the feed does (chat/feed_edge.rs).
+        ui::ScrollArea::fading("new-post-scroll", div().size_full().child(ui::col().w_full().items_center().child(body))).size_full().into_any_element()
     }
 
     // The tags picked, and the list to pick them from: five at most, and a moderator's only for one.
@@ -180,9 +178,8 @@ impl Waffle {
                         cx.notify(); // lint-allow(global-notify): notifies the measured height's own entity, not Waffle
                     }
                 });
-            })
-            .id("post-guidelines-text")
-            .overflow_y_scrollbar();
+            });
+        let text = ui::ScrollArea::fading("post-guidelines-text", text);
         let id = forum.id.clone();
         let expand = overflows.then(|| {
             ui::Button::new("post-guidelines-expand").variant(ui::ButtonVariant::Link).child(if full { "Collapse" } else { "Expand" }).on_click(cx.listener(move |this, _, _, cx| {

@@ -220,8 +220,8 @@ impl Waffle {
         let column = column
                 .text_color(palette::text(cx))
                 .text_size(ui::TEXT_SM)
-                // The list stops under the head, a hard edge.
-                .children(head.map(|head| ui::hard_edge().child(head)))
+                // The list fades out under the head.
+                .children(head.map(|head| ui::list_header().child(head)))
                 .child(match own_scroll {
                     true => div().flex_1().min_h_0().px_2().child(body).into_any_element(),
                     false => ui::ScrollArea::new(ui::col().id("right-panel").size_full().pt_2().px_2().pb_2().gap_0p5().child(body), &self.panel_scroll).flex_1().min_h_0().into_any_element(),

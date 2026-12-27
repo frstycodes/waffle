@@ -221,7 +221,7 @@ impl Waffle {
                 match rows.is_empty() {
                     true => div().py_4().text_center().text_color(palette::muted(cx)).child("No members were found.").into_any_element(),
                     // lint-allow(unvirtualized-list): one search answer, at most 100 members
-                    false => ui::col().id("ss-role-picker-list").gap_0p5().max_h(px(PICKER_LIST_HEIGHT)).overflow_y_scroll().children(rows).into_any_element(),
+                    false => ui::col().id("ss-role-picker-list").gap_0p5().max_h(px(PICKER_LIST_HEIGHT)).overflow_y_scroll().scroll_fade(ui::SCROLL_FADE).children(rows).into_any_element(),
                 }
             }
         };
