@@ -27,8 +27,7 @@ use crate::{
     Point, Render, ScrollEvent, SharedString, Size, Style, StyleRefinement, Styled, Task,
     TooltipId, TooltipPlacement, TouchPhase, Visibility, Window, WindowControlArea, point, px, size,
 };
-use collections::HashMap;
-use gpui_util::ResultExt;
+use gpui_util::{ResultExt, collections::FxHashMap};
 use refineable::Refineable;
 use smallvec::SmallVec;
 use std::{
@@ -43,9 +42,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::ImageCacheProvider;
 use super::overscroll::{Overscroll, coasts_into_edges, rubber_bands};
 use super::scroll_motion::{ScrollInput, ScrollMotion};
+use super::{ImageCacheProvider, uniform_list::UniformChildBounds};
 
 #[cfg(feature = "stacker")]
 type StackSafe<T> = stacksafe::StackSafe<T>;
@@ -813,30 +812,34 @@ pub trait InteractiveElement: Sized {
         Stateful { element: self }
     }
 
-    /// Track the focus state of the given focus handle on this element.
-    /// If the focus handle is focused by the application, this element will
-    /// apply its focused styles.
+    /// Track a focus handle so this element can apply its focused styles.
+    ///
+    /// To configure tab navigation, set [`FocusHandle::tab_index`] and
+    /// [`FocusHandle::tab_stop`] on the handle before passing it in.
     fn track_focus(mut self, focus_handle: &FocusHandle) -> Self {
         self.interactivity().focusable = true;
         self.interactivity().tracked_focus_handle = Some(focus_handle.clone());
         self
     }
 
-    /// Set whether this element is a tab stop.
+    /// Sets whether Tab can reach this stateful, focusable element.
     ///
-    /// When false, the element remains in tab-index order but cannot be reached via keyboard navigation.
-    /// Useful for container elements: focus the container, then call `window.focus_next(cx)` to focus
-    /// the first tab stop inside it while having the container element itself be unreachable via the keyboard.
-    /// Should only be used with `tab_index`.
+    /// A skipped element keeps its position in the tab order. For example, you can
+    /// focus a skipped tab group container programmatically and call
+    /// [`Window::focus_next`] to move focus to the first tab stop inside it.
+    ///
+    /// For an element using [`Self::track_focus`], use [`FocusHandle::tab_stop`].
     fn tab_stop(mut self, tab_stop: bool) -> Self {
         self.interactivity().tab_stop = tab_stop;
         self
     }
 
-    /// Set index of the tab stop order, and set this node as a tab stop.
-    /// This will default the element to being a tab stop. See [`Self::tab_stop`] for more information.
-    /// This should only be used in conjunction with `tab_group`
-    /// in order to not interfere with the tab index of other elements.
+    /// Sets the tab index and makes this stateful element a tab stop unless it
+    /// tracks a focus handle.
+    ///
+    /// With [`Self::track_focus`], use [`FocusHandle::tab_index`] to set the
+    /// index and [`FocusHandle::tab_stop`] to enable tab navigation. This method
+    /// still sets the group's index when paired with [`Self::tab_group`].
     fn tab_index(mut self, index: isize) -> Self {
         self.interactivity().focusable = true;
         self.interactivity().tab_index = Some(index);
@@ -1360,7 +1363,7 @@ pub trait InteractiveElement: Sized {
 pub trait StatefulInteractiveElement: InteractiveElement {
     /// Set the accessible role for this element.
     ///
-    /// See the [accessibility guide](crate::_accessibility) for an overview.
+    /// See the [accessibility guide](https://gpui.rs/docs/app/accessibility/) for an overview.
     fn role(mut self, role: accesskit::Role) -> Self {
         debug_assert!(
             role != accesskit::Role::GenericContainer,
@@ -1448,6 +1451,15 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// Set the selected state for this element.
     fn aria_selected(mut self, selected: bool) -> Self {
         self.interactivity().aria.selected = Some(selected);
+        self
+    }
+
+    /// Mark this element as disabled for assistive technology.
+    ///
+    /// Note that this does not block input events or focus on its own; it only
+    /// reports the disabled state in the accessibility tree.
+    fn aria_disabled(mut self, disabled: bool) -> Self {
+        self.interactivity().aria.disabled = disabled;
         self
     }
 
@@ -1553,7 +1565,7 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// Register a handler for an accessibility action on this element.
     /// The handler is called when a screen reader requests the given action.
     ///
-    /// See the [accessibility guide](crate::_accessibility) for an overview.
+    /// See the [accessibility guide](https://gpui.rs/docs/app/accessibility/) for an overview.
     #[inline(always)]
     fn on_a11y_action(
         mut self,
@@ -2109,17 +2121,20 @@ impl Element for Div {
             *handle.last_origin.borrow_mut() = bounds.origin - window.element_offset();
         }
         let content_size = if request_layout.child_layout_ids.is_empty() {
+            if let Some(handle) = &self.interactivity.tracked_scroll_handle {
+                handle.0.borrow_mut().child_bounds = ChildBounds::default();
+            }
             bounds.size
         } else if let Some(scroll_handle) = self.interactivity.tracked_scroll_handle.as_ref() {
             crate::fast::layers::input::track_handle(window, &scroll_handle.0);
-            let mut state = scroll_handle.0.borrow_mut();
-            state.child_bounds = Vec::with_capacity(request_layout.child_layout_ids.len());
+            let mut children = Vec::with_capacity(request_layout.child_layout_ids.len());
             for child_layout_id in &request_layout.child_layout_ids {
                 let child_bounds = window.layout_bounds(*child_layout_id);
                 child_min = child_min.min(&child_bounds.origin);
                 child_max = child_max.max(&child_bounds.bottom_right());
-                state.child_bounds.push(child_bounds);
+                children.push(child_bounds);
             }
+            scroll_handle.0.borrow_mut().child_bounds = ChildBounds::Explicit(children);
             (child_max - child_min).into()
         } else {
             for child_layout_id in &request_layout.child_layout_ids {
@@ -2133,10 +2148,6 @@ impl Element for Div {
             }
             (child_max - child_min).into()
         };
-
-        if let Some(scroll_handle) = self.interactivity.tracked_scroll_handle.as_ref() {
-            scroll_handle.scroll_to_active_item();
-        }
 
         self.interactivity.prepaint(
             global_id,
@@ -2176,7 +2187,7 @@ impl Element for Div {
                             }
                         }
                     });
-                    crate::fast::layers::paint::end_children(window, cx, fast_layer);
+                    crate::fast::layers::paint::end_children(window, cx, global_id, fast_layer);
 
                     if let Some(listener) = self.prepaint_listener.as_ref() {
                         crate::fast::layers::invalidate::note_uncarried(window);
@@ -2242,6 +2253,7 @@ pub(crate) struct AriaProperties {
     pub(crate) description: Option<SharedString>,
     pub(crate) keyshortcuts: Option<SharedString>,
     pub(crate) selected: Option<bool>,
+    pub(crate) disabled: bool,
     pub(crate) expanded: Option<bool>,
     pub(crate) toggled: Option<accesskit::Toggled>,
     pub(crate) numeric_value: Option<f64>,
@@ -2284,6 +2296,8 @@ pub struct Interactivity {
     pub(crate) tracked_scroll_handle: Option<ScrollHandle>,
     pub(crate) scroll_anchor: crate::fast::interactivity::Rare<ScrollAnchor>,
     pub(crate) scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>,
+    /// How far the content can scroll, as of this frame's prepaint.
+    pub(crate) scroll_max: Point<Pixels>,
     pub(crate) ongoing_scroll: Option<Rc<RefCell<OngoingScroll>>>,
     /// Waffle: on for divs, off for elements that position children from the scroll offset themselves
     /// (`uniform_list`), which would read the stretch as a real offset.
@@ -2560,6 +2574,19 @@ impl Interactivity {
                                     None
                                 };
 
+                                // Window prepaint checks whether the active tooltip is still hovered
+                                // after this, so it needs the bounds from this frame rather than the
+                                // ones from when the tooltip was scheduled.
+                                if self.tooltip_builder.is_some()
+                                    && let Some(hitbox) = hitbox.as_ref()
+                                    && let Some(element_state) = element_state.as_mut()
+                                {
+                                    element_state
+                                        .tooltip_source_bounds
+                                        .get_or_insert_with(Default::default)
+                                        .set(hitbox.bounds.intersect(&hitbox.content_mask.bounds));
+                                }
+
                                 let scroll_offset =
                                     self.clamp_scroll_position(bounds, &style, window, cx);
                                 let result = window.with_element_opacity(style.opacity, |window| {
@@ -2603,7 +2630,7 @@ impl Interactivity {
     }
 
     fn clamp_scroll_position(
-        &self,
+        &mut self,
         bounds: Bounds<Pixels>,
         style: &Style,
         window: &mut Window,
@@ -2616,14 +2643,22 @@ impl Interactivity {
 
         if let Some(scroll_offset) = self.scroll_offset.as_ref() {
             let mut scroll_to_bottom = false;
-            let mut tracked_scroll_handle = self
+            if let Some(scroll_handle) = self.tracked_scroll_handle.as_ref() {
+                {
+                    let mut scroll_handle_state = scroll_handle.0.borrow_mut();
+                    scroll_handle_state.overflow = style.overflow;
+                    // Scrolling to an item needs this frame's bounds and overflow.
+                    // What the handle remembers is from the last frame, and is
+                    // empty the first time the element is drawn.
+                    scroll_handle_state.bounds = bounds;
+                    scroll_to_bottom = mem::take(&mut scroll_handle_state.scroll_to_bottom);
+                }
+                scroll_handle.scroll_to_active_item();
+            }
+            let tracked_scroll_handle = self
                 .tracked_scroll_handle
                 .as_ref()
                 .map(|handle| handle.0.borrow_mut());
-            if let Some(scroll_handle_state) = tracked_scroll_handle.as_deref_mut() {
-                scroll_handle_state.overflow = style.overflow;
-                scroll_to_bottom = mem::take(&mut scroll_handle_state.scroll_to_bottom);
-            }
 
             let rem_size = window.rem_size();
             // Taffy lays the box out with the padding snapped to the device pixel
@@ -2693,9 +2728,11 @@ impl Interactivity {
                 scroll_handle_state.max_offset = scroll_max;
                 scroll_handle_state.bounds = bounds;
             }
+            let scroll_offset = *scroll_offset;
+            self.scroll_max = scroll_max;
 
             let Some(overscroll) = self.overscroll.as_ref() else {
-                return *scroll_offset;
+                return scroll_offset;
             };
             let mut overscroll = overscroll.borrow_mut();
             overscroll.set_extent(scroll_max, bounds.size);
@@ -2704,7 +2741,7 @@ impl Interactivity {
             if overscroll.tick(Instant::now()) || overscroll.offset() != Point::default() {
                 window.request_animation_frame();
             }
-            *scroll_offset + overscroll.offset()
+            scroll_offset + overscroll.offset()
         } else {
             Point::default()
         }
@@ -3092,6 +3129,7 @@ impl Interactivity {
                     .and_then(|state| state.hover_state.as_ref())
                     .cloned()
             });
+            crate::fast::pointer::note_painted_hover(&hover_state, false, &hitbox.id, window);
             let current_view = window.current_view();
             let subtrees = crate::fast::retained::enclosing_retained_subtrees(window);
 
@@ -3116,6 +3154,12 @@ impl Interactivity {
                     .as_ref()
                     .and_then(|element| element.hover_state.as_ref())
                     .cloned();
+                crate::fast::pointer::note_painted_hover(
+                    &hover_state,
+                    true,
+                    &group_hitbox_id,
+                    window,
+                );
                 let current_view = window.current_view();
                 let subtrees = crate::fast::retained::enclosing_retained_subtrees(window);
 
@@ -3206,7 +3250,6 @@ impl Interactivity {
                             && hitbox.is_hovered(window)
                         {
                             *pending_mouse_down.borrow_mut() = Some(event.clone());
-                            window.refresh();
                         }
                     }
                 });
@@ -3334,7 +3377,6 @@ impl Interactivity {
                             let mut pending_mouse_down = pending_mouse_down.borrow_mut();
                             if pending_mouse_down.is_some() && hitbox.is_hovered(window) {
                                 captured_mouse_down = pending_mouse_down.take();
-                                window.refresh();
                             } else if pending_mouse_down.is_some() {
                                 // Clear the pending mouse down event (without firing click handlers)
                                 // if the hitbox is not being hovered.
@@ -3342,7 +3384,6 @@ impl Interactivity {
                                 // immediately after being clicked.
                                 // See https://github.com/zed-industries/zed/issues/24600 for more details
                                 pending_mouse_down.take();
-                                window.refresh();
                             }
                         }
                         // Fire click handlers during the bubble phase.
@@ -3361,7 +3402,9 @@ impl Interactivity {
                                             listener(&mouse_click, window, cx);
                                         }
                                     }
-                                    _ => {
+                                    MouseButton::Right
+                                    | MouseButton::Middle
+                                    | MouseButton::Navigate(_) => {
                                         for listener in &aux_click_listeners {
                                             listener(&mouse_click, window, cx);
                                         }
@@ -3413,12 +3456,21 @@ impl Interactivity {
                         });
                     }
                 }
+                crate::fast::press::resync_hover_on_release(
+                    window,
+                    &has_mouse_down,
+                    hitbox,
+                    hover_listener_mode,
+                    update_hover.clone(),
+                );
 
                 window.on_mouse_event({
                     let update_hover = update_hover.clone();
                     let hitbox = hitbox.clone();
                     move |_: &MouseMoveEvent, phase, window, cx| {
-                        if phase == DispatchPhase::Bubble {
+                        if phase == DispatchPhase::Bubble
+                            && !crate::fast::layers::hover_freeze::frozen(window)
+                        {
                             let is_hovered = has_mouse_down.borrow().is_none()
                                 && !cx.has_active_drag()
                                 && hover_listener_mode.is_hovered(&hitbox, window);
@@ -3454,14 +3506,17 @@ impl Interactivity {
                 let build_tooltip = Rc::new(move |window: &mut Window, cx: &mut App| {
                     Some(((tooltip_builder.build)(window, cx), tooltip_is_hoverable))
                 });
-                // Use bounds instead of testing hitbox since this is called during prepaint.
+                // Use bounds instead of testing hitbox since this is called during prepaint. They
+                // are updated every prepaint, so the check follows the element when it moves.
                 let check_is_hovered_during_prepaint = Rc::new({
                     let pending_mouse_down = pending_mouse_down.clone();
-                    let source_bounds = hitbox.bounds;
+                    let source_bounds = element_state.tooltip_source_bounds.clone();
                     move |window: &Window| {
                         !window.last_input_was_keyboard()
                             && pending_mouse_down.borrow().is_none()
-                            && source_bounds.contains(&window.mouse_position())
+                            && source_bounds.as_ref().is_some_and(|bounds| {
+                                bounds.get().contains(&window.mouse_position())
+                            })
                     }
                 });
                 let check_is_hovered = Rc::new({
@@ -3488,13 +3543,16 @@ impl Interactivity {
                 .clicked_state
                 .get_or_insert_with(Default::default)
                 .clone();
+            let fast_active_redraw = crate::fast::press::ActiveRedraw::new(self, window);
 
             {
                 let active_state = active_state.clone();
+                let fast_active_redraw =
+                    crate::fast::press::ActiveRedraw::clone(&fast_active_redraw);
                 window.on_mouse_event(move |_: &MouseUpEvent, phase, window, _cx| {
                     if phase == DispatchPhase::Capture && active_state.borrow().is_clicked() {
                         *active_state.borrow_mut() = ElementClickedState::default();
-                        window.refresh();
+                        crate::fast::press::ActiveRedraw::redraw(&fast_active_redraw, window, _cx);
                     }
                 });
             }
@@ -3515,7 +3573,11 @@ impl Interactivity {
                                 group: group_hovered,
                                 element: element_hovered,
                             };
-                            window.refresh();
+                            crate::fast::press::ActiveRedraw::redraw(
+                                &fast_active_redraw,
+                                window,
+                                _cx,
+                            );
                         }
                     }
                 });
@@ -3589,20 +3651,25 @@ impl Interactivity {
             let overflow = style.overflow;
             let allow_concurrent_scroll = style.allow_concurrent_scroll;
             let restrict_scroll_to_axis = style.restrict_scroll_to_axis;
-            let line_height = window.line_height();
             let fast_scroll_max =
                 crate::fast::layers::wheel::scroll_max(self, hitbox.bounds, style, window);
             let hitbox = hitbox.clone();
             let current_view = window.current_view();
             let subtrees = crate::fast::retained::enclosing_retained_subtrees(window);
             let fast_container = crate::fast::layers::invalidate::painted_container(window, self);
+            let scroll_max = self.scroll_max;
             window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
                     let mut scroll_offset = scroll_offset.borrow_mut();
                     let old_scroll_offset = *scroll_offset;
                     // Waffle: a wheel line is a fixed distance, not the text's line height (see WHEEL_LINE).
-                    let _ = line_height;
-                    let mut delta = event.delta.pixel_delta(super::scroll_motion::wheel_line());
+                    let mut delta = crate::fast::page_wheel::div_delta(
+                        event.delta,
+                        super::scroll_motion::wheel_line(),
+                        hitbox.bounds.size,
+                        overflow,
+                        restrict_scroll_to_axis,
+                    );
 
                     if restrict_scroll_to_axis
                         && event.delta.precise()
@@ -3620,7 +3687,10 @@ impl Interactivity {
                         {
                             delta.y
                         }
-                        _ => Pixels::ZERO,
+                        Overflow::Visible
+                        | Overflow::Clip
+                        | Overflow::Hidden
+                        | Overflow::Scroll => Pixels::ZERO,
                     };
                     let mut delta_y = match overflow.y {
                         Overflow::Scroll if !delta.y.is_zero() => delta.y,
@@ -3629,7 +3699,10 @@ impl Interactivity {
                         {
                             delta.x
                         }
-                        _ => Pixels::ZERO,
+                        Overflow::Visible
+                        | Overflow::Clip
+                        | Overflow::Hidden
+                        | Overflow::Scroll => Pixels::ZERO,
                     };
                     if !allow_concurrent_scroll && !delta_x.is_zero() && !delta_y.is_zero() {
                         if delta_x.abs() > delta_y.abs() {
@@ -3661,12 +3734,20 @@ impl Interactivity {
                     if !ours && !crate::fast::layers::wheel::moves(old_scroll_offset, delta, fast_scroll_max) {
                         return;
                     }
-                    *scroll_offset = *scroll_offset + delta;
+                    // A stationary axis may have a programmatic offset for the next layout.
+                    if !delta.y.is_zero() {
+                        scroll_offset.y = (scroll_offset.y + delta.y).clamp(-scroll_max.y, px(0.));
+                    }
+                    if !delta.x.is_zero() {
+                        scroll_offset.x = (scroll_offset.x + delta.x).clamp(-scroll_max.x, px(0.));
+                    }
                     if ours || *scroll_offset != old_scroll_offset {
                         crate::fast::retained::invalidate_retained_subtrees(window, &subtrees);
                         // A plain scroll can be composited from the layer; a stretch or our stepping lays
                         // the content out again (see `clamp_scroll_position`).
-                        if !ours {
+                        if ours {
+                            crate::fast::layers::invalidate::note_nested_moved(window, &fast_container);
+                        } else {
                             crate::fast::layers::invalidate::note_scrolled(window, &fast_container);
                         }
                         cx.notify(current_view);
@@ -3833,6 +3914,9 @@ impl Interactivity {
         if let Some(selected) = self.aria.selected {
             node.set_selected(selected);
         }
+        if self.aria.disabled {
+            node.set_disabled();
+        }
         if let Some(expanded) = self.aria.expanded {
             node.set_expanded(expanded);
         }
@@ -3915,6 +3999,9 @@ pub struct InteractiveElementState {
     overscroll: Option<Rc<RefCell<Overscroll>>>,
     scroll_motion: Option<Rc<RefCell<ScrollMotion>>>,
     pub(crate) active_tooltip: Option<Rc<RefCell<Option<ActiveTooltip>>>>,
+    /// The bounds of the element's hitbox in the latest prepaint, used to check whether a pending
+    /// or visible tooltip is still hovered after the element has moved.
+    tooltip_source_bounds: Option<Rc<Cell<Bounds<Pixels>>>>,
     long_press_tooltip_active: Option<Rc<Cell<bool>>>,
 }
 
@@ -3986,7 +4073,8 @@ pub(crate) fn clear_active_tooltip_if_not_hoverable(
 ) {
     let should_clear = match active_tooltip.borrow().as_ref() {
         None => false,
-        Some(ActiveTooltip::WaitingForShow { .. }) => false,
+        // fast: a press cancels a pending show, or it lands over the menu the press opened.
+        Some(ActiveTooltip::WaitingForShow { .. }) => true,
         Some(ActiveTooltip::Visible { is_hoverable, .. }) => !is_hoverable,
         Some(ActiveTooltip::WaitingForHide { .. }) => false,
     };
@@ -4099,7 +4187,15 @@ pub(crate) fn register_tooltip_mouse_handlers(
     window.on_mouse_event({
         let active_tooltip = active_tooltip.clone();
         move |_: &ScrollEvent, _phase, window: &mut Window, cx| {
-            if !tooltip_id.is_some_and(|tooltip_id| tooltip_id.is_hovered(window)) {
+            // Scrolling moves content under a still pointer, so a pending tooltip would otherwise
+            // be shown over whatever element ends up beneath it.
+            let is_waiting_for_show = matches!(
+                active_tooltip.borrow().as_ref(),
+                Some(ActiveTooltip::WaitingForShow { .. })
+            );
+            if is_waiting_for_show {
+                active_tooltip.borrow_mut().take();
+            } else if !tooltip_id.is_some_and(|tooltip_id| tooltip_id.is_hovered(window)) {
                 clear_active_tooltip_if_not_hoverable(&active_tooltip, current_view, window, cx);
             }
         }
@@ -4203,6 +4299,10 @@ fn handle_tooltip_mouse_move(
                         return;
                     };
                     cx.update(|window, cx| {
+                        if !check_is_hovered_during_prepaint(window) {
+                            active_tooltip.borrow_mut().take();
+                            return;
+                        }
                         show_tooltip(
                             &active_tooltip,
                             &build_tooltip,
@@ -4402,12 +4502,12 @@ fn tooltip_reach(anchor: Option<Bounds<Pixels>>, tooltip: Bounds<Pixels>) -> Opt
 }
 
 #[derive(Default)]
-pub(crate) struct GroupHitboxes(HashMap<SharedString, SmallVec<[HitboxId; 1]>>);
+struct GroupHitboxes(FxHashMap<SharedString, SmallVec<[HitboxId; 1]>>);
 
 impl Global for GroupHitboxes {}
 
 impl GroupHitboxes {
-    pub fn get(name: &SharedString, cx: &mut App) -> Option<HitboxId> {
+    fn get(name: &SharedString, cx: &mut App) -> Option<HitboxId> {
         cx.default_global::<Self>()
             .0
             .get(name)
@@ -4415,7 +4515,7 @@ impl GroupHitboxes {
             .cloned()
     }
 
-    pub fn push(name: SharedString, hitbox_id: HitboxId, cx: &mut App) {
+    fn push(name: SharedString, hitbox_id: HitboxId, cx: &mut App) {
         cx.default_global::<Self>()
             .0
             .entry(name)
@@ -4423,7 +4523,7 @@ impl GroupHitboxes {
             .push(hitbox_id);
     }
 
-    pub fn pop(name: &SharedString, cx: &mut App) {
+    fn pop(name: &SharedString, cx: &mut App) {
         cx.default_global::<Self>().0.get_mut(name).unwrap().pop();
     }
 }
@@ -4579,11 +4679,102 @@ pub(crate) struct ScrollHandleState {
     scroll_motion: Rc<RefCell<ScrollMotion>>,
     bounds: Bounds<Pixels>,
     pub(crate) max_offset: Point<Pixels>,
-    child_bounds: Vec<Bounds<Pixels>>,
+    child_bounds: ChildBounds,
     pub(crate) scroll_to_bottom: bool,
     overflow: Point<Overflow>,
     active_item: Option<ScrollActiveItem>,
     pub(crate) version: crate::fast::dependencies::StateVersion,
+}
+
+#[derive(Debug)]
+enum ChildBounds {
+    Explicit(Vec<Bounds<Pixels>>),
+    Uniform(UniformChildBounds),
+}
+
+impl Default for ChildBounds {
+    fn default() -> Self {
+        Self::Explicit(Vec::new())
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ViewportEdge {
+    Top,
+    Bottom,
+}
+
+impl ViewportEdge {
+    fn position(self, bounds: &Bounds<Pixels>) -> Pixels {
+        match self {
+            Self::Top => bounds.top(),
+            Self::Bottom => bounds.bottom(),
+        }
+    }
+}
+
+impl ChildBounds {
+    fn len(&self) -> usize {
+        match self {
+            Self::Explicit(children) => children.len(),
+            Self::Uniform(children) => children.count,
+        }
+    }
+
+    fn get(&self, index: usize) -> Option<Bounds<Pixels>> {
+        match self {
+            Self::Explicit(children) => children.get(index).copied(),
+            Self::Uniform(children) => {
+                if index >= children.count {
+                    return None;
+                }
+                let mut bounds = children.first;
+                bounds.origin.y += bounds.size.height * children.flip_index(index);
+                Some(bounds)
+            }
+        }
+    }
+}
+
+impl ScrollHandleState {
+    fn logical_position(&self, edge: ViewportEdge) -> (usize, Pixels) {
+        let viewport = edge.position(&self.bounds);
+        let offset = self.offset.borrow().y;
+        match &self.child_bounds {
+            ChildBounds::Explicit(children) => {
+                let position = viewport - offset;
+                let index = match children.binary_search_by(|bounds| {
+                    if position < bounds.top() {
+                        Ordering::Greater
+                    } else if position > bounds.bottom() {
+                        Ordering::Less
+                    } else {
+                        Ordering::Equal
+                    }
+                }) {
+                    Ok(ix) => ix,
+                    Err(ix) => ix.min(children.len().saturating_sub(1)),
+                };
+                let distance = children.get(index).map_or(Pixels::ZERO, |child| {
+                    edge.position(child) + offset - viewport
+                });
+                (index, distance)
+            }
+            ChildBounds::Uniform(children) => {
+                let rows = children.visible_rows(offset);
+                if rows.is_empty() {
+                    return (0, Pixels::ZERO);
+                }
+                let (row, boundary) = match edge {
+                    ViewportEdge::Top => (rows.start, rows.start),
+                    ViewportEdge::Bottom => (rows.end - 1, rows.end),
+                };
+                let y = boundary as f64 * children.first.size.height.to_f64() + offset.to_f64();
+                let distance = children.first.top() - viewport + Pixels::from(y);
+                (children.flip_index(row), distance)
+            }
+        }
+    }
 }
 
 #[derive(Default, Debug, Clone, Copy)]
@@ -4612,6 +4803,10 @@ impl Default for ScrollHandle {
 }
 
 impl ScrollHandle {
+    pub(super) fn set_uniform_children(&self, children: UniformChildBounds) {
+        self.0.borrow_mut().child_bounds = ChildBounds::Uniform(children);
+    }
+
     /// Construct a new scroll handle.
     pub fn new() -> Self {
         Self(Rc::default())
@@ -4631,42 +4826,14 @@ impl ScrollHandle {
 
     /// Get the top child that's scrolled into view.
     pub fn top_item(&self) -> usize {
-        let state = self.0.borrow();
-        crate::fast::layers::invalidate::note_offset_read(&state.version);
-        let top = state.bounds.top() - state.offset.borrow().y;
-
-        match state.child_bounds.binary_search_by(|bounds| {
-            if top < bounds.top() {
-                Ordering::Greater
-            } else if top > bounds.bottom() {
-                Ordering::Less
-            } else {
-                Ordering::Equal
-            }
-        }) {
-            Ok(ix) => ix,
-            Err(ix) => ix.min(state.child_bounds.len().saturating_sub(1)),
-        }
+        crate::fast::layers::invalidate::note_offset_read(&self.0.borrow().version);
+        self.logical_scroll_top().0
     }
 
     /// Get the bottom child that's scrolled into view.
     pub fn bottom_item(&self) -> usize {
-        let state = self.0.borrow();
-        crate::fast::layers::invalidate::note_offset_read(&state.version);
-        let bottom = state.bounds.bottom() - state.offset.borrow().y;
-
-        match state.child_bounds.binary_search_by(|bounds| {
-            if bottom < bounds.top() {
-                Ordering::Greater
-            } else if bottom > bounds.bottom() {
-                Ordering::Less
-            } else {
-                Ordering::Equal
-            }
-        }) {
-            Ok(ix) => ix,
-            Err(ix) => ix.min(state.child_bounds.len().saturating_sub(1)),
-        }
+        crate::fast::layers::invalidate::note_offset_read(&self.0.borrow().version);
+        self.logical_scroll_bottom().0
     }
 
     /// Return the bounds into which this child is painted
@@ -4677,7 +4844,7 @@ impl ScrollHandle {
     /// Get the bounds for a specific child.
     pub fn bounds_for_item(&self, ix: usize) -> Option<Bounds<Pixels>> {
         crate::fast::layers::invalidate::note_offset_read(&self.0.borrow().version);
-        crate::fast::layers::input::moved(&self.0, self.0.borrow().child_bounds.get(ix).cloned())
+        crate::fast::layers::input::moved(&self.0, self.0.borrow().child_bounds.get(ix))
     }
 
     /// Update [ScrollHandleState]'s active item for scrolling to in prepaint
@@ -4773,32 +4940,14 @@ impl ScrollHandle {
 
     /// Get the logical scroll top, based on a child index and a pixel offset.
     pub fn logical_scroll_top(&self) -> (usize, Pixels) {
-        let ix = self.top_item();
-        let state = self.0.borrow();
-
-        if let Some(child_bounds) = state.child_bounds.get(ix) {
-            (
-                ix,
-                child_bounds.top() + state.offset.borrow().y - state.bounds.top(),
-            )
-        } else {
-            (ix, px(0.))
-        }
+        crate::fast::layers::invalidate::note_offset_read(&self.0.borrow().version);
+        self.0.borrow().logical_position(ViewportEdge::Top)
     }
 
     /// Get the logical scroll bottom, based on a child index and a pixel offset.
     pub fn logical_scroll_bottom(&self) -> (usize, Pixels) {
-        let ix = self.bottom_item();
-        let state = self.0.borrow();
-
-        if let Some(child_bounds) = state.child_bounds.get(ix) {
-            (
-                ix,
-                child_bounds.bottom() + state.offset.borrow().y - state.bounds.bottom(),
-            )
-        } else {
-            (ix, px(0.))
-        }
+        crate::fast::layers::invalidate::note_offset_read(&self.0.borrow().version);
+        self.0.borrow().logical_position(ViewportEdge::Bottom)
     }
 
     /// Get the count of children for scrollable item.
@@ -4812,8 +4961,8 @@ mod tests {
     use super::*;
     use crate::{
         AnyWindowHandle, AppContext as _, Context, GestureTuning, InputEvent, IntoElement,
-        Keystroke, MouseMoveEvent, TestAppContext, TouchEvent, TouchId, canvas,
-        util::FluentBuilder as _,
+        Keystroke, Modifiers, MouseMoveEvent, ScrollDelta, TestAppContext, TouchEvent, TouchId,
+        WindowHandle, canvas, util::FluentBuilder as _,
     };
     use std::{cell::Cell, rc::Weak};
 
@@ -5219,6 +5368,9 @@ mod tests {
     struct TooltipOwner {
         captured_active_tooltip: CapturedActiveTooltip,
         show_delay_override: Option<Duration>,
+        target_top: Pixels,
+        clip_height: Option<Pixels>,
+        hoverable: bool,
     }
 
     impl Render for TooltipOwner {
@@ -5226,12 +5378,25 @@ mod tests {
             TooltipCaptureElement {
                 child: div()
                     .size_full()
+                    .when_some(self.clip_height, |parent, height| {
+                        parent.h(height).overflow_hidden()
+                    })
                     .child(
                         div()
                             .id("target")
+                            .mt(self.target_top)
                             .w(px(50.))
                             .h(px(50.))
-                            .tooltip(|_, cx| cx.new(|_| TestTooltipView).into())
+                            .map(|target| {
+                                let build = |_: &mut Window, cx: &mut App| {
+                                    cx.new(|_| TestTooltipView).into()
+                                };
+                                if self.hoverable {
+                                    target.hoverable_tooltip(build)
+                                } else {
+                                    target.tooltip(build)
+                                }
+                            })
                             .when_some(self.show_delay_override, |this, delay| {
                                 this.tooltip_show_delay(delay)
                             }),
@@ -5243,12 +5408,33 @@ mod tests {
     }
 
     #[test]
+    fn scroll_handle_resolves_variable_height_children() {
+        let handle = ScrollHandle::new();
+        {
+            let mut state = handle.0.borrow_mut();
+            state.bounds = Bounds::new(point(px(0.), px(10.)), size(px(80.), px(40.)));
+            state.child_bounds = ChildBounds::Explicit(vec![
+                Bounds::new(point(px(0.), px(10.)), size(px(80.), px(10.))),
+                Bounds::new(point(px(0.), px(20.)), size(px(80.), px(30.))),
+                Bounds::new(point(px(0.), px(50.)), size(px(80.), px(20.))),
+            ]);
+        }
+        handle.set_offset(point(px(0.), px(-15.)));
+        assert_eq!(handle.logical_scroll_top(), (1, px(-5.)));
+        assert_eq!(handle.logical_scroll_bottom(), (2, px(5.)));
+        assert_eq!(handle.children_count(), 3);
+    }
+
+    #[test]
     fn scroll_handle_aligns_wide_children_to_left_edge() {
         let handle = ScrollHandle::new();
         {
             let mut state = handle.0.borrow_mut();
             state.bounds = Bounds::new(point(px(0.), px(0.)), size(px(80.), px(20.)));
-            state.child_bounds = vec![Bounds::new(point(px(25.), px(0.)), size(px(200.), px(20.)))];
+            state.child_bounds = ChildBounds::Explicit(vec![Bounds::new(
+                point(px(25.), px(0.)),
+                size(px(200.), px(20.)),
+            )]);
             state.overflow.x = Overflow::Scroll;
             state.active_item = Some(ScrollActiveItem {
                 index: 0,
@@ -5267,7 +5453,10 @@ mod tests {
         {
             let mut state = handle.0.borrow_mut();
             state.bounds = Bounds::new(point(px(0.), px(0.)), size(px(20.), px(80.)));
-            state.child_bounds = vec![Bounds::new(point(px(0.), px(25.)), size(px(20.), px(200.)))];
+            state.child_bounds = ChildBounds::Explicit(vec![Bounds::new(
+                point(px(0.), px(25.)),
+                size(px(20.), px(200.)),
+            )]);
             state.overflow.y = Overflow::Scroll;
             state.active_item = Some(ScrollActiveItem {
                 index: 0,
@@ -5301,6 +5490,7 @@ mod tests {
                         position: touch_position,
                         predicted_position: None,
                         force: None,
+                        timestamp: None,
                     }
                     .to_platform_input(),
                     cx,
@@ -5327,6 +5517,7 @@ mod tests {
                         position: moved_position,
                         predicted_position: None,
                         force: None,
+                        timestamp: None,
                     }
                     .to_platform_input(),
                     cx,
@@ -5348,6 +5539,7 @@ mod tests {
                         position: moved_position,
                         predicted_position: None,
                         force: None,
+                        timestamp: None,
                     }
                     .to_platform_input(),
                     cx,
@@ -5405,6 +5597,9 @@ mod tests {
             move |_, _| TooltipOwner {
                 captured_active_tooltip,
                 show_delay_override,
+                target_top: px(0.),
+                clip_height: None,
+                hoverable: false,
             }
         });
         let any_window = window.into();
@@ -5495,6 +5690,115 @@ mod tests {
         drop(active_tooltip);
 
         assert!(weak_active_tooltip.upgrade().is_none());
+    }
+
+    #[test]
+    fn tooltip_waiting_for_show_is_cancelled_by_scroll() {
+        let (mut test_app, any_window, captured_active_tooltip) = setup_tooltip_owner_test(None);
+
+        let weak_active_tooltip = captured_active_tooltip.borrow().clone().unwrap();
+        let active_tooltip = weak_active_tooltip.upgrade().unwrap();
+        assert!(matches!(
+            active_tooltip.borrow().as_ref(),
+            Some(ActiveTooltip::WaitingForShow { .. })
+        ));
+
+        test_app
+            .update_window(any_window, |_, window, cx| {
+                window.dispatch_event(
+                    ScrollEvent {
+                        position: point(px(10.), px(10.)),
+                        delta: ScrollDelta::Lines(point(0., -1.)),
+                        ..Default::default()
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+            })
+            .unwrap();
+
+        assert!(active_tooltip.borrow().is_none());
+
+        test_app
+            .dispatcher
+            .advance_clock(DEFAULT_TOOLTIP_SHOW_DELAY);
+        test_app.run_until_parked();
+
+        assert!(active_tooltip.borrow().is_none());
+    }
+
+    #[test]
+    fn tooltip_hides_when_parent_clips_the_pointer() {
+        let (mut test_app, any_window, captured_active_tooltip) = setup_tooltip_owner_test(None);
+        test_app
+            .dispatcher
+            .advance_clock(DEFAULT_TOOLTIP_SHOW_DELAY);
+        test_app.run_until_parked();
+
+        let active_tooltip = captured_active_tooltip
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .upgrade()
+            .unwrap();
+        assert!(matches!(
+            active_tooltip.borrow().as_ref(),
+            Some(ActiveTooltip::Visible { .. })
+        ));
+
+        test_app
+            .update_window(any_window, |root_view, window, cx| {
+                root_view
+                    .downcast::<TooltipOwner>()
+                    .unwrap()
+                    .update(cx, |owner, cx| {
+                        owner.clip_height = Some(px(5.));
+                        // crate::fast::retained draws a view that was not notified from last frame.
+                        cx.notify();
+                    });
+                window.draw(cx).clear(cx);
+            })
+            .unwrap();
+        assert!(active_tooltip.borrow().is_none());
+    }
+
+    #[test]
+    fn pending_hoverable_tooltip_does_not_show_after_target_moves() {
+        let (mut test_app, any_window, captured_active_tooltip) = create_tooltip_owner_test(None);
+        test_app
+            .update_window(any_window, |root_view, window, cx| {
+                root_view
+                    .downcast::<TooltipOwner>()
+                    .unwrap()
+                    .update(cx, |owner, _| owner.hoverable = true);
+                window.draw(cx).clear(cx);
+                window.simulate_mouse_move(point(px(10.), px(10.)), cx);
+            })
+            .unwrap();
+        let weak_active_tooltip = captured_active_tooltip.borrow().clone().unwrap();
+        let active_tooltip = weak_active_tooltip.upgrade().unwrap();
+        assert!(matches!(
+            active_tooltip.borrow().as_ref(),
+            Some(ActiveTooltip::WaitingForShow { .. })
+        ));
+
+        test_app
+            .update_window(any_window, |root_view, window, cx| {
+                root_view
+                    .downcast::<TooltipOwner>()
+                    .unwrap()
+                    .update(cx, |owner, _| owner.target_top = px(100.));
+                window.draw(cx).clear(cx);
+            })
+            .unwrap();
+        test_app
+            .dispatcher
+            .advance_clock(DEFAULT_TOOLTIP_SHOW_DELAY);
+        test_app.run_until_parked();
+        test_app
+            .update_window(any_window, |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+        assert!(active_tooltip.borrow().is_none());
     }
 
     #[test]
@@ -5633,6 +5937,7 @@ mod tests {
                     position: point(px(75.), px(75.)),
                     force: None,
                     predicted_position: None,
+                    timestamp: None,
                 };
                 window.dispatch_event(started.clone().to_platform_input(), cx);
                 assert_eq!(*mouse_down_out_count.borrow(), 0);
@@ -5691,6 +5996,7 @@ mod tests {
                             position: point(px(75.), px(vertical_position)),
                             predicted_position: None,
                             force: None,
+                            timestamp: None,
                         }
                         .to_platform_input(),
                         cx,
@@ -5712,6 +6018,31 @@ mod tests {
         element.interactivity().write_a11y_info(&mut node);
 
         assert_eq!(node.author_id(), Some("settings.buffer-font-size"));
+    }
+
+    #[test]
+    fn test_aria_disabled_builder_writes_disabled_flag() {
+        let default_element = div().id("switch").role(accesskit::Role::Switch);
+        let mut default_node = accesskit::Node::new(accesskit::Role::Switch);
+        default_element.write_a11y_info(&mut default_node);
+        assert!(!default_node.is_disabled());
+
+        let disabled_element = div()
+            .id("switch")
+            .role(accesskit::Role::Switch)
+            .aria_disabled(true);
+        let mut disabled_node = accesskit::Node::new(accesskit::Role::Switch);
+        disabled_element.write_a11y_info(&mut disabled_node);
+        assert!(disabled_node.is_disabled());
+
+        let reenabled_element = div()
+            .id("switch")
+            .role(accesskit::Role::Switch)
+            .aria_disabled(true)
+            .aria_disabled(false);
+        let mut reenabled_node = accesskit::Node::new(accesskit::Role::Switch);
+        reenabled_element.write_a11y_info(&mut reenabled_node);
+        assert!(!reenabled_node.is_disabled());
     }
 
     #[test]
@@ -5831,6 +6162,53 @@ mod tests {
             window.dispatch_event(KeyUpEvent { keystroke }.to_platform_input(), cx);
         })
         .unwrap();
+    }
+
+    /// A key press or auto-repeat between mouse down and mouse up must not cancel the click.
+    #[test]
+    fn key_down_does_not_cancel_mouse_click() {
+        for is_held in [false, true] {
+            let (mut cx, window, clicks, _focus_a, _focus_b) = setup_keyboard_activation_test();
+
+            cx.update_window(window, |_, window, cx| {
+                window.draw(cx).clear(cx);
+                let position = point(px(10.), px(10.));
+                window.simulate_mouse_move(position, cx);
+                window.dispatch_event(
+                    MouseDownEvent {
+                        position,
+                        button: MouseButton::Left,
+                        modifiers: Modifiers::default(),
+                        click_count: 1,
+                        first_mouse: false,
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+                window.dispatch_event(
+                    KeyDownEvent {
+                        keystroke: Keystroke::parse("a").expect("valid keystroke"),
+                        is_held,
+                        prefer_character_input: false,
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+                window.dispatch_event(
+                    MouseUpEvent {
+                        position,
+                        button: MouseButton::Left,
+                        modifiers: Modifiers::default(),
+                        click_count: 1,
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+            })
+            .unwrap();
+
+            assert_eq!(*clicks.borrow(), vec!["a"], "is_held: {is_held}");
+        }
     }
 
     /// Pressing and releasing Enter on the same focused element fires a click.
@@ -6012,6 +6390,49 @@ mod tests {
     }
 
     #[gpui::test]
+    fn tracked_focus_tab_order_uses_focus_handle_settings(cx: &mut TestAppContext) {
+        struct TrackedTabOrder([FocusHandle; 3]);
+
+        impl Render for TrackedTabOrder {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                let [second, skipped, first] = &self.0;
+                div()
+                    .child(div().id("second").track_focus(second).tab_index(0))
+                    .child(div().id("skipped").track_focus(skipped).tab_stop(true))
+                    .child(div().id("first").track_focus(first).tab_index(2))
+            }
+        }
+
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            TrackedTabOrder([
+                cx.focus_handle().tab_index(2).tab_stop(true),
+                cx.focus_handle().tab_index(1).tab_stop(false),
+                cx.focus_handle().tab_index(0).tab_stop(true),
+            ])
+        });
+
+        cx.update(|window, cx| {
+            let [second, skipped, first] = view.read(cx).0.clone();
+            window.draw(cx).clear(cx);
+
+            for expected in [&first, &second, &first] {
+                window.focus_next(cx);
+                assert_eq!(window.focused(cx).as_ref(), Some(expected));
+            }
+            window.focus_prev(cx);
+            assert_eq!(window.focused(cx).as_ref(), Some(&second));
+
+            window.focus(&skipped, cx);
+            window.focus_next(cx);
+            assert_eq!(window.focused(cx).as_ref(), Some(&second));
+        });
+    }
+
+    #[gpui::test]
     fn test_fractional_padding_does_not_make_a_fitting_container_scrollable(
         cx: &mut TestAppContext,
     ) {
@@ -6051,6 +6472,195 @@ mod tests {
             .unwrap();
 
         assert_eq!(scroll_handle.max_offset().y, px(0.));
+    }
+
+    #[gpui::test]
+    fn test_scrolls_to_an_item_requested_before_the_first_frame(cx: &mut TestAppContext) {
+        struct Strip {
+            scroll_handle: ScrollHandle,
+        }
+
+        impl Render for Strip {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                div().size_full().child(
+                    div()
+                        .id("strip")
+                        .flex()
+                        .h(px(20.))
+                        .w(px(100.))
+                        .overflow_x_scroll()
+                        .track_scroll(&self.scroll_handle)
+                        .children((0..5).map(|_| div().flex_none().w(px(40.)).h_full())),
+                )
+            }
+        }
+
+        // The handle has never been drawn, so it knows neither its element's
+        // bounds nor that the element scrolls.
+        let scroll_handle = ScrollHandle::new();
+        scroll_handle.scroll_to_item(4);
+        let window: AnyWindowHandle = cx
+            .add_window({
+                let scroll_handle = scroll_handle.clone();
+                move |_, _| Strip { scroll_handle }
+            })
+            .into();
+        cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+
+        // Five 40px items in a 100px strip: the last one ends at 200px.
+        assert_eq!(scroll_handle.offset().x, px(-100.));
+    }
+
+    #[gpui::test]
+    fn test_render_after_a_scroll_wheel_event_reads_a_clamped_offset(cx: &mut TestAppContext) {
+        struct Strip {
+            scroll_handle: ScrollHandle,
+            item_count: usize,
+            offsets_seen_in_render: Rc<RefCell<Vec<Pixels>>>,
+        }
+
+        impl Render for Strip {
+            fn render(
+                &mut self,
+                _window: &mut Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                self.offsets_seen_in_render
+                    .borrow_mut()
+                    .push(self.scroll_handle.offset().x);
+                div().size_full().child(
+                    div()
+                        .id("strip")
+                        .flex()
+                        .h(px(20.))
+                        .w(px(100.))
+                        .overflow_x_scroll()
+                        .track_scroll(&self.scroll_handle)
+                        .children(
+                            (0..self.item_count).map(|_| div().flex_none().w(px(40.)).h_full()),
+                        ),
+                )
+            }
+        }
+
+        let scroll = |cx: &mut TestAppContext, window: WindowHandle<Strip>, delta_x: f32| {
+            window
+                .update(cx, |_, window, cx| {
+                    window.dispatch_event(
+                        ScrollEvent {
+                            position: point(px(50.), px(10.)),
+                            delta: ScrollDelta::Pixels(point(px(delta_x), px(0.))),
+                            ..Default::default()
+                        }
+                        .to_platform_input(),
+                        cx,
+                    );
+                })
+                .unwrap();
+            cx.run_until_parked();
+        };
+
+        // (items, wheel delta, offset afterwards, offsets the view's render
+        // read). A scroll that doesn't move the offset doesn't re-render.
+        for (item_count, delta_x, expected, rendered) in [
+            // Two 40px items fit the 100px strip, so it can't scroll at all.
+            (2, 40., px(0.), &[][..]),
+            (2, -40., px(0.), &[]),
+            // Five 40px items overflow it by 100px.
+            (5, 40., px(0.), &[]),
+            (5, -500., px(-100.), &[px(-100.)]),
+            (5, -30., px(-30.), &[px(-30.)]),
+        ] {
+            let scroll_handle = ScrollHandle::new();
+            let offsets_seen_in_render = Rc::new(RefCell::new(Vec::new()));
+            let window = cx.open_window(size(px(200.), px(100.)), {
+                let scroll_handle = scroll_handle.clone();
+                let offsets_seen_in_render = offsets_seen_in_render.clone();
+                move |_, _| Strip {
+                    scroll_handle,
+                    item_count,
+                    offsets_seen_in_render,
+                }
+            });
+            cx.run_until_parked();
+            offsets_seen_in_render.borrow_mut().clear();
+
+            scroll(cx, window, delta_x);
+
+            assert_eq!(
+                *offsets_seen_in_render.borrow(),
+                rendered,
+                "{item_count} items, scrolled by {delta_x}px"
+            );
+            assert_eq!(scroll_handle.offset().x, expected);
+
+            if expected == px(-100.) {
+                offsets_seen_in_render.borrow_mut().clear();
+                scroll(cx, window, -40.);
+                assert!(offsets_seen_in_render.borrow().is_empty());
+                assert_eq!(scroll_handle.offset().x, expected);
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn test_scroll_preserves_pending_offset_on_stationary_axis(cx: &mut TestAppContext) {
+        struct Viewport {
+            handle: ScrollHandle,
+            content_size: Pixels,
+        }
+
+        impl Render for Viewport {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().child(
+                    div()
+                        .id("viewport")
+                        .size(px(100.))
+                        .overflow_scroll()
+                        .track_scroll(&self.handle)
+                        .child(div().size(self.content_size)),
+                )
+            }
+        }
+
+        for (pending, delta, expected) in [
+            (point(0., -250.), point(-30., 0.), point(-30., -250.)),
+            (point(-250., 0.), point(0., -30.), point(-250., -30.)),
+            (point(-250., -250.), point(0., 0.), point(-250., -250.)),
+        ] {
+            let handle = ScrollHandle::new();
+            let window = cx.open_window(size(px(200.), px(200.)), |_, _| Viewport {
+                handle: handle.clone(),
+                content_size: px(200.),
+            });
+            cx.run_until_parked();
+            assert_eq!(handle.max_offset(), point(px(100.), px(100.)));
+
+            window
+                .update(cx, |view, window, cx| {
+                    view.content_size = px(400.);
+                    view.handle.set_offset(pending.map(px));
+                    cx.notify();
+                    window.dispatch_event(
+                        ScrollEvent {
+                            position: point(px(50.), px(50.)),
+                            delta: ScrollDelta::Pixels(delta.map(px)),
+                            ..Default::default()
+                        }
+                        .to_platform_input(),
+                        cx,
+                    );
+                })
+                .unwrap();
+            cx.run_until_parked();
+            assert_eq!(handle.max_offset(), point(px(300.), px(300.)));
+            assert_eq!(handle.offset(), expected.map(px));
+        }
     }
 
     struct ContentSizedGrid;

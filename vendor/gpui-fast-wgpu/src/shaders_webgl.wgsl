@@ -1,3 +1,4 @@
+// Modified by Longbridge for gpui-fast.
 @group(1) @binding(0) var t_instances: texture_2d<u32>;
 
 // Each texel of `t_instances` packs four 32-bit words of instance data. Most
@@ -42,7 +43,13 @@ fn read_word(cursor: ptr<function, InstanceCursor>) -> u32 {
         (*cursor).texel_index = texel_index;
     }
     (*cursor).word_index = word_index + 1u;
-    return (*cursor).texel[word_index % 4u];
+    let texel = (*cursor).texel;
+    let lane = word_index % 4u;
+    return select(
+        select(texel.z, texel.w, lane == 3u),
+        select(texel.x, texel.y, lane == 1u),
+        lane < 2u,
+    );
 }
 
 fn read_f32(cursor: ptr<function, InstanceCursor>) -> f32 {
@@ -216,26 +223,50 @@ fn load_shadow(instance_id: u32) -> Shadow {
     );
 }
 
-fn load_path_vertex(vertex_id: u32) -> PathRasterizationVertex {
-    var cursor = instance_cursor(vertex_id * 26u);
-    return PathRasterizationVertex(
+fn load_path_tile(instance_id: u32) -> PathTile {
+    var cursor = instance_cursor(instance_id * 14u);
+    return PathTile(
+        read_word(&cursor),
+        read_word(&cursor),
+        read_word(&cursor),
+        read_i32(&cursor),
         read_vec2_f32(&cursor),
         read_vec2_f32(&cursor),
-        read_background(&cursor),
-        read_bounds(&cursor),
+        read_vec2_f32(&cursor),
+        read_vec2_f32(&cursor),
+        read_vec2_f32(&cursor),
     );
 }
 
-fn load_path_sprite(instance_id: u32) -> PathSprite {
-    var cursor = instance_cursor(instance_id * 4u);
-    return PathSprite(read_bounds(&cursor));
+// Tiles index this frame's paint and curve arrays, which start at the bases in `globals`.
+fn load_path_curve(index: u32) -> PathCurve {
+    var cursor = instance_cursor((globals.path_curve_base + index) * 10u);
+    return PathCurve(
+        read_vec2_f32(&cursor),
+        read_vec2_f32(&cursor),
+        read_vec2_f32(&cursor),
+        read_vec2_f32(&cursor),
+        read_f32(&cursor),
+        read_word(&cursor),
+    );
+}
+
+fn load_path_paint(index: u32) -> PathPaint {
+    var cursor = instance_cursor((globals.path_paint_base + index) * 28u);
+    return PathPaint(
+        read_bounds(&cursor),
+        read_bounds(&cursor),
+        read_background(&cursor),
+        read_word(&cursor),
+        read_word(&cursor),
+    );
 }
 
 fn load_underline(instance_id: u32) -> Underline {
     var cursor = instance_cursor(instance_id * 22u);
     return Underline(
         read_word(&cursor),
-        read_word(&cursor),
+        read_f32(&cursor),
         read_bounds(&cursor),
         read_bounds(&cursor),
         read_hsla(&cursor),
@@ -246,7 +277,7 @@ fn load_underline(instance_id: u32) -> Underline {
 }
 
 fn load_mono_sprite(instance_id: u32) -> MonochromeSprite {
-    var cursor = instance_cursor(instance_id * 28u);
+    var cursor = instance_cursor(instance_id * 30u);
     return MonochromeSprite(
         read_word(&cursor),
         read_word(&cursor),
@@ -255,6 +286,8 @@ fn load_mono_sprite(instance_id: u32) -> MonochromeSprite {
         read_bounds(&cursor),
         read_hsla(&cursor),
         read_transformation(&cursor),
+        read_f32(&cursor),
+        read_word(&cursor),
     );
 }
 

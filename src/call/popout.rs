@@ -33,8 +33,9 @@ impl Waffle {
                 inactive_frame_interval: None,
                 ..Default::default()
             };
-            let opened = cx.open_window(options, |window, cx| {
-                let back = waffle.downgrade();
+            let view_waffle = waffle.clone();
+            let opened = cx.open_window(options, move |window, cx| {
+                let back = view_waffle.downgrade();
                 window.on_window_should_close(cx, move |window, cx| {
                     let place = crate::window_place::of(window, cx);
                     _ = back.update(cx, |this, cx| {
@@ -46,15 +47,22 @@ impl Waffle {
                     });
                     true
                 });
-                cx.new(|cx| CallPopout { waffle: waffle.downgrade(), images: crate::images::new_cache(cx), _changes: redraw_with(&waffle, cx) })
+                cx.new(|cx| CallPopout { waffle: view_waffle.downgrade(), images: crate::images::new_cache(cx), _changes: redraw_with(&view_waffle, cx) })
             });
-            if let Ok(handle) = opened {
+            cx.spawn(async move |cx| {
+                let Ok(handle) = opened.await else { return };
                 waffle.update(cx, |this, cx| {
                     this.stage_ui.popout_on_top = false;
                     this.stage_ui.popout = Some(handle.into());
+                    // The call can have ended while its window opened.
+                    if this.call.is_none() {
+                        this.close_call_popout(cx);
+                    }
                     this.redraw(Column::Main, cx);
                 });
-            }
+            })
+            // lint-allow(detached-task): ends once the window is open
+            .detach();
         });
     }
 

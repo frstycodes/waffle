@@ -18,8 +18,15 @@ use std::{ops::Range, rc::Rc};
 use crate::{
     App, Bounds, EntityId, GlobalElementId, Hitbox, LayoutId, PaintIndex, Pixels, Point,
     PrepaintStateIndex, Window,
-    fast::{dependencies::RenderDependencies, layers::input::LayerInput, retained::RetainedLayout},
+    fast::{
+        dependencies::RenderDependencies,
+        layers::{Layer, input::LayerInput},
+        retained::RetainedLayout,
+    },
 };
+
+/// Restores one layer's source after a splice discards its prepaint.
+pub(crate) type UndoPrepaint = (GlobalElementId, Box<dyn FnOnce(&mut Layer)>);
 
 /// Carries the prepaint records of the content of the layer of the
 /// container `id`, composited at `scroll_offset` in `viewport`, into the
@@ -40,6 +47,26 @@ pub(crate) fn carry_prepaint(
     let range = record.prepaint_range.clone();
     let a11y = record.a11y.clone();
     let input = &mut layer.input;
+    if window.retained_state.retryable_splice {
+        let source = range.clone();
+        let stale = input.stale;
+        let scrolled = input.scrolled;
+        let viewport = input.viewport;
+        let handle_offset = input.handle_offset.get();
+        window.retained_state.splice_layer_undo.push((
+            id.clone(),
+            Box::new(move |layer| {
+                if let Some(record) = &mut layer.record {
+                    record.prepaint_range = source;
+                }
+                layer.input.stale = stale;
+                layer.input.scrolled = scrolled;
+                layer.input.viewport = viewport;
+                layer.input.handle_offset.set(handle_offset);
+                layer.prepainted = None;
+            }),
+        ));
+    }
     let moved = delta != input.stale;
     input.scrolled = delta - input.stale;
     input.stale = delta;
@@ -116,6 +143,7 @@ pub(crate) fn carry_prepaint_records(
     if subtree.contains_focus() {
         next.focus = window.focus;
     }
+    window.keep_splice_replay_source(range, &start);
     crate::fast::a11y::carry(window, a11y, delta);
     // Content that deferred draws is never composited (spec §6.5).
     debug_assert_eq!(
@@ -188,6 +216,9 @@ pub(crate) fn carry_paint_records(
         rendered.cursor_styles[range.start.cursor_styles_index..range.end.cursor_styles_index]
             .iter()
             .cloned(),
+    );
+    next.painted_images.extend_from_slice(
+        &rendered.painted_images[range.start.painted_images_index..range.end.painted_images_index],
     );
     next.input_handlers.extend(
         rendered.input_handlers[range.start.input_handlers_index..range.end.input_handlers_index]
@@ -269,24 +300,46 @@ pub(crate) fn follow_prepaint(
             && a.line_layout_index.lines_index >= c.line_layout_index.lines_index
             && b.line_layout_index.lines_index <= d.line_layout_index.lines_index
     };
-    let shift = |range: &Range<PrepaintStateIndex>| {
-        range.start.shifted(&from.start, to)..range.end.shifted(&from.start, to)
-    };
-    for layer in window.fast_layers.layers.values_mut() {
+    for (id, layer) in &mut window.fast_layers.layers {
         let current = layer
             .input
             .ranges_frame
             .is_some_and(|painted| painted + 1 == frame);
-        let Some(record) = layer.record.as_mut() else {
+        let Some(record) = layer.record.as_ref() else {
             continue;
         };
         if !current || !layer.rows.list || !inside(&record.prepaint_range) {
             continue;
         }
-        record.prepaint_range = shift(&record.prepaint_range);
-        layer.rows.follow_prepaint(&shift);
-        layer.input.prepaint_followed = Some(frame);
+        if window.retained_state.retryable_splice {
+            let source = from.start.clone();
+            let target = to.clone();
+            let followed = layer.input.prepaint_followed;
+            window.retained_state.splice_layer_undo.push((
+                id.clone(),
+                Box::new(move |layer| shift_list_prepaint(layer, &target, &source, followed)),
+            ));
+        }
+        shift_list_prepaint(layer, &from.start, to, Some(frame));
     }
+}
+
+fn shift_list_prepaint(
+    layer: &mut Layer,
+    from: &PrepaintStateIndex,
+    to: &PrepaintStateIndex,
+    followed: Option<u64>,
+) {
+    if let Some(record) = &mut layer.record {
+        let range = &record.prepaint_range;
+        record.prepaint_range = range.start.shifted(from, to)..range.end.shifted(from, to);
+        layer
+            .rows
+            .follow_prepaint(&|range: &Range<PrepaintStateIndex>| {
+                range.start.shifted(from, to)..range.end.shifted(from, to)
+            });
+    }
+    layer.input.prepaint_followed = followed;
 }
 
 /// Follows, as [`follow_prepaint`] does, the copy of the paint records the
@@ -308,6 +361,8 @@ pub(crate) fn follow_paint(window: &mut Window, from: &Range<PaintIndex>, to: &P
             && b.input_handlers_index <= d.input_handlers_index
             && a.cursor_styles_index >= c.cursor_styles_index
             && b.cursor_styles_index <= d.cursor_styles_index
+            && a.painted_images_index >= c.painted_images_index
+            && b.painted_images_index <= d.painted_images_index
             && a.accessed_element_states_index >= c.accessed_element_states_index
             && b.accessed_element_states_index <= d.accessed_element_states_index
             && a.tab_handle_index >= c.tab_handle_index
@@ -408,6 +463,10 @@ pub(crate) fn reuse_kept_layout(
         record.view_layouts.get(id)
     })?;
     let layout = kept.layout.clone();
+    // A layout over no keys cannot keep its root.
+    if layout.keys.is_empty() {
+        return None;
+    }
     if layout.rem_size != window.rem_size()
         || layout.text_style != window.text_style()
         || cx.dependencies_changed(&kept.dependencies, window.inside_notified_view())

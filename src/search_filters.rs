@@ -99,11 +99,11 @@ impl SearchFilters {
     }
 
     fn add_date(&mut self, key: Key, day: NaiveDate, window: &mut Window, cx: &mut Context<Self>) {
-        let (id, last) = (self.next_date, today());
+        let (id, first, last) = (self.next_date, ui::calendar_day(search::first_day()), ui::calendar_day(today()));
         self.next_date += 1;
         let state = cx.new(|cx| {
-            let mut state = CalendarState::new(window, cx).disabled_matcher(Matcher::custom(move |d| *d > last || *d < search::first_day()));
-            state.set_date(day, window, cx);
+            let mut state = CalendarState::new(window, cx).disabled_matcher(Matcher::custom(move |d| *d > last || *d < first));
+            state.set_date(ui::calendar_day(day), window, cx);
             state
         });
         // lint-allow(global-notify): notifies this dialog's own view, not Waffle
@@ -112,7 +112,7 @@ impl SearchFilters {
     }
 
     fn result(&self, cx: &App) -> InputContent {
-        let dates: Vec<_> = self.dates.iter().filter_map(|row| Some((row.key, row.day.read(cx).date().start()?))).collect();
+        let dates: Vec<_> = self.dates.iter().filter_map(|row| Some((row.key, ui::picked_day(row.day.read(cx))?))).collect();
         write(&self.content, &self.picks, &dates)
     }
 

@@ -66,17 +66,18 @@ use scenes_social::*;
 
 // The launch splash alone: `launching` signs in and lands after a moment, `updating` runs for as long as it's open.
 pub fn splash(landing: bool, cx: &mut gpui_kit::App) {
-    let Some(splash) = crate::boot::splash::open(if landing { "Signing in…" } else { "Installing 0.5.0…" }, cx) else { return };
-    #[cfg(feature = "shots")]
-    crate::shots::schedule(splash.into(), cx);
-    if landing {
-        cx.spawn(async move |cx| {
+    let opened = crate::boot::splash::open(if landing { "Signing in…" } else { "Installing 0.5.0…" }, cx);
+    cx.spawn(async move |cx| {
+        let Some(splash) = opened.await else { return };
+        #[cfg(feature = "shots")]
+        cx.update(|cx| crate::shots::schedule(splash.into(), cx));
+        if landing {
             cx.background_executor().timer(SIGN_IN).await;
             splash.update(cx, |splash, _, _| splash.land()).ok();
-        })
-        // lint-allow(detached-task): one timer, then it ends
-        .detach();
-    }
+        }
+    })
+    // lint-allow(detached-task): one window and one timer, then it ends
+    .detach();
 }
 
 // How long the `launching` scene signs in for.

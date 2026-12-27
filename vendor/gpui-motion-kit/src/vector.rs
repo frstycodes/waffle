@@ -126,7 +126,7 @@ impl VectorElement {
 
 impl Element for VectorElement {
     type RequestLayoutState = ();
-    type PrepaintState = Option<Path<Pixels>>;
+    type PrepaintState = Option<Path>;
 
     fn id(&self) -> Option<ElementId> {
         Some(self.id.clone())
@@ -160,7 +160,7 @@ impl Element for VectorElement {
         _: &mut (),
         w: &mut Window,
         cx: &mut App,
-    ) -> Option<Path<Pixels>> {
+    ) -> Option<Path> {
         let mut data = self.state.0.borrow_mut();
 
         let first = data.epoch.is_none();
@@ -257,7 +257,7 @@ impl Element for VectorElement {
         _: Option<&InspectorElementId>,
         _: Bounds<Pixels>,
         _: &mut (),
-        path: &mut Option<Path<Pixels>>,
+        path: &mut Option<Path>,
         w: &mut Window,
         _: &mut App,
     ) {

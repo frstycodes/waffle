@@ -90,7 +90,7 @@ features = [
 default-features = false
 
 [dependencies.gpui-kit]
-version = "0.10.0"
+version = "1.1.0"
 default-features = false
 
 [lints.clippy]

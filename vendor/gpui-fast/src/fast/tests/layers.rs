@@ -4,9 +4,9 @@
 use crate::AppContext as _;
 use crate::{
     AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, ContentMask, DevicePixels, Hsla,
-    LayerFrame, LayerKey, MonochromeSprite, Path, Pixels, Point, PolychromeSprite, Quad,
-    ScaledPixels, Scene, Shadow, SubpixelSprite, TileCoord, TileId, TransformationMatrix,
-    Underline, decode_layer_tile, fast::layers::scene::translate_primitive, layer_tile_id,
+    LayerFrame, LayerKey, MonochromeSprite, Pixels, Point, PolychromeSprite, Quad, ScaledPixels,
+    Scene, Shadow, SubpixelSprite, TileCoord, TileId, TransformationMatrix, Underline,
+    decode_layer_tile, fast::layers::scene::translate_primitive, layer_tile_id,
     layer_tile_texture_id, point, px, scene::Primitive, size,
 };
 
@@ -46,7 +46,7 @@ fn layer_tile_ids_round_trip_and_never_collide_with_the_atlas() {
     );
 }
 
-fn sp(x: f32, y: f32, w: f32, h: f32) -> Bounds<ScaledPixels> {
+pub(in crate::fast) fn sp(x: f32, y: f32, w: f32, h: f32) -> Bounds<ScaledPixels> {
     Bounds {
         origin: point(ScaledPixels(x), ScaledPixels(y)),
         size: size(ScaledPixels(w), ScaledPixels(h)),
@@ -59,7 +59,7 @@ fn wide_mask() -> ContentMask<ScaledPixels> {
     }
 }
 
-fn quad(bounds: Bounds<ScaledPixels>) -> Quad {
+pub(in crate::fast) fn quad(bounds: Bounds<ScaledPixels>) -> Quad {
     Quad {
         bounds,
         content_mask: wide_mask(),
@@ -147,7 +147,8 @@ fn a_tile_scene_keeps_layers_sharing_one_draw_order() {
     content.insert_primitive(quad(sp(10., 10., 10., 10.)));
     content.insert_primitive(quad(sp(600., 10., 10., 10.)));
     content.pop_layer();
-    content.insert_primitive(quad(sp(20., 20., 10., 10.)));
+    // Over the layer's first quad: upstream orders a layer by what it painted.
+    content.insert_primitive(quad(sp(15., 15., 10., 10.)));
     content.finish();
     let layer = layer(content);
 
@@ -166,7 +167,7 @@ fn a_tile_scene_keeps_layers_sharing_one_draw_order() {
 fn content_in_parts_draws_each_tile_as_one_scene_does() {
     use crate::fast::layers::{
         scene::{LayerContent, LayerPart},
-        tiles::part_tile_hashes,
+        tiles::{part_bounds, part_tile_hashes},
     };
     use crate::scene::PaintOperation;
     use std::rc::Rc;
@@ -208,9 +209,9 @@ fn content_in_parts_draws_each_tile_as_one_scene_does() {
                         corner_radii: Default::default(),
                         content_mask: wide_mask(),
                         color: Hsla::black(),
-                        element_bounds: sp(100., y + 150., 300., 40.),
-                        element_corner_radii: Default::default(),
-                        inset: 0,
+                        shape_bounds: sp(100., y + 150., 300., 40.),
+                        shape_corner_radii: Default::default(),
+                        inset: false.into(),
                         pad: 0,
                     }
                     .into(),
@@ -232,30 +233,27 @@ fn content_in_parts_draws_each_tile_as_one_scene_does() {
         }
     }
     whole.finish();
-    let parts = rows.iter().map(|operations| {
-        let (_, reach) = part_tile_hashes(operations, 512);
-        let mut scene = Scene::default();
-        scene.paint_operations = operations
-            .iter()
-            .map(|operation| match operation {
-                PaintOperation::Primitive(primitive) => {
-                    PaintOperation::Primitive(primitive.clone())
-                }
-                PaintOperation::StartLayer(bounds) => PaintOperation::StartLayer(*bounds),
-                PaintOperation::EndLayer => PaintOperation::EndLayer,
-                PaintOperation::FastRoundedClip(clip) => PaintOperation::FastRoundedClip(*clip),
-            })
-            .collect();
-        LayerPart {
-            bounds: Some(reach.unwrap_or_default()),
-            scene: Rc::new(scene),
-        }
-    });
+    let mut parts: Vec<_> = rows
+        .into_iter()
+        .map(|operations| {
+            let reach = part_bounds(&operations);
+            assert_eq!(reach, part_tile_hashes(&operations, 512).1);
+            LayerPart::Row {
+                bounds: Some(reach.unwrap_or_default()),
+                operations: Rc::new(operations),
+            }
+        })
+        .collect();
     let whole = layer(whole);
     let in_parts = LayerFrame {
-        content: LayerContent::from_parts(parts),
+        content: LayerContent::from_parts(parts.iter_mut()),
         ..whole.clone()
     };
+    assert!(in_parts.content.scene().is_none());
+    let single = LayerContent::from_parts(parts[..1].iter_mut());
+    let scene = single.scene().unwrap();
+    assert_eq!(scene.len(), in_parts.content.parts()[0].operations().len());
+    assert!(scene.len() > 0);
     for y in -1..4 {
         for x in -1..3 {
             let tile = TileCoord { x, y };
@@ -263,6 +261,18 @@ fn content_in_parts_draws_each_tile_as_one_scene_does() {
                 |frame: &LayerFrame| crate::fast::layers::verify::drawn(&frame.tile_scene(tile));
             assert_eq!(drawn(&in_parts), drawn(&whole), "tile {tile:?}");
         }
+    }
+}
+
+pub(in crate::fast) fn glyph(bounds: Bounds<ScaledPixels>) -> MonochromeSprite {
+    MonochromeSprite {
+        order: 99,
+        animation: Default::default(),
+        bounds,
+        content_mask: wide_mask(),
+        color: Hsla::red(),
+        tile: atlas_tile(),
+        transformation: TransformationMatrix::unit(),
     }
 }
 
@@ -282,6 +292,96 @@ fn atlas_tile() -> AtlasTile {
 }
 
 #[test]
+fn text_runs_stop_at_mask_transform_and_layer_boundaries() {
+    use crate::scene::PaintOperation;
+    let viewport = sp(0., 0., 20., 20.);
+    let delta = point(ScaledPixels(2.), ScaledPixels(3.));
+    let mut sprite = glyph(sp(1., 2., 3., 4.));
+    sprite.content_mask.bounds = sp(0., 0., 40., 40.);
+    let mut transformed = sprite;
+    transformed.transformation.translation = [1., 0.];
+    let mut different = sprite;
+    different.content_mask.bounds = viewport;
+    let at = |x, y| {
+        let mut glyph = sprite;
+        glyph.bounds = sp(x, y, 3., 4.);
+        PaintOperation::Primitive(glyph.into())
+    };
+    for stop in [
+        PaintOperation::EndLayer,
+        PaintOperation::Primitive(different.into()),
+        PaintOperation::Primitive(transformed.into()),
+        PaintOperation::Primitive(quad(viewport).into()),
+    ] {
+        let ops = [at(40., 2.), at(18., 2.), at(1., 17.), at(17., 16.), stop];
+        let first = Primitive::from(sprite);
+        let mut rest = ops.iter().peekable();
+        let mut scene = Scene::default();
+        assert!(!scene.insert_text_run(&first, &mut rest, delta, viewport));
+        scene.push_layer(viewport);
+        assert!(scene.insert_text_run(&first, &mut rest, delta, viewport));
+        assert!(std::ptr::eq(rest.next().unwrap(), ops.last().unwrap()));
+        scene.pop_layer();
+        assert_eq!(scene.paint_operations.len(), 4);
+        assert_eq!(scene.monochrome_sprites.len(), 2);
+        let a = scene.monochrome_sprites[0];
+        let b = scene.monochrome_sprites[1];
+        assert_eq!(a.bounds, sp(3., 5., 3., 4.));
+        assert_eq!(b.bounds, sp(19., 19., 3., 4.));
+        assert_eq!(a.content_mask.bounds, sp(2., 3., 18., 17.));
+        assert_eq!(a.content_mask.bounds, b.content_mask.bounds);
+        assert_eq!(a.order, b.order);
+    }
+}
+
+#[test]
+fn flat_layer_replay_records_only_row_operations() {
+    use crate::fast::layers::scene::{LayerContent, LayerPart};
+    use std::rc::Rc;
+
+    let bounds = sp(1., 2., 8., 8.);
+    let mut source = Scene::default();
+    source.push_layer(bounds);
+    source.insert_primitive(quad(bounds));
+    source.insert_primitive(glyph(bounds));
+    source.pop_layer();
+    source.finish();
+
+    let mut row = Scene::default();
+    row.fast_purpose = crate::fast::scene::ScenePurpose::RowRecording;
+    row.replay(0..source.len(), &source);
+    assert_eq!(row.len(), 4);
+    assert!(row.quads.is_empty());
+    assert!(row.monochrome_sprites.is_empty());
+    assert_eq!(
+        row.primitive_bounds.insert(bounds),
+        Scene::default().primitive_bounds.insert(bounds)
+    );
+
+    let mut frame = Scene::default();
+    frame.replay(0..row.len(), &row);
+    frame.finish();
+    assert_eq!(frame.describe(), source.describe());
+
+    let scene = Rc::new(source);
+    let content = LayerContent::from(scene.clone());
+    assert!(std::ptr::eq(content.scene().unwrap(), scene.as_ref()));
+    let original = row.paint_operations.as_ptr();
+    let mut part = LayerPart::Row {
+        bounds: Some(bounds),
+        operations: Rc::new(row.paint_operations),
+    };
+    let row = LayerContent::from_parts(std::iter::once(&mut part));
+    let single = row.scene().unwrap();
+    assert_eq!(single.paint_operations.as_ptr(), original);
+    assert_eq!(single.len(), 4);
+    let again = LayerContent::from_parts(std::iter::once(&mut part));
+    assert!(std::ptr::eq(single, again.scene().unwrap()));
+    assert_eq!(row.operations_over(bounds).count(), 4);
+    assert_eq!(row.operations_over(sp(0., 0., 1., 1.)).count(), 0);
+}
+
+#[test]
 fn translation_moves_every_position_a_primitive_carries() {
     let delta = point(ScaledPixels(7.), ScaledPixels(-3.));
     let mask = ContentMask {
@@ -297,16 +397,16 @@ fn translation_moves_every_position_a_primitive_carries() {
         corner_radii: Default::default(),
         content_mask: mask,
         color: Hsla::red(),
-        element_bounds: sp(5., 6., 7., 8.),
-        element_corner_radii: Default::default(),
-        inset: 0,
+        shape_bounds: sp(5., 6., 7., 8.),
+        shape_corner_radii: Default::default(),
+        inset: false.into(),
         pad: 0,
     };
     let Primitive::Shadow(moved) = translate(shadow.into()) else {
         unreachable!()
     };
     assert_eq!(moved.bounds, sp(8., -1., 3., 4.));
-    assert_eq!(moved.element_bounds, sp(12., 3., 7., 8.));
+    assert_eq!(moved.shape_bounds, sp(12., 3., 7., 8.));
     assert_eq!(moved.content_mask.bounds, moved_mask);
     assert_eq!(moved.blur_radius, ScaledPixels(2.));
 
@@ -322,52 +422,39 @@ fn translation_moves_every_position_a_primitive_carries() {
     assert_eq!(moved.bounds, sp(8., -1., 3., 4.));
     assert_eq!(moved.content_mask.bounds, moved_mask);
 
-    let mut path = Path::new(point(px(10.), px(20.)));
-    path.push_triangle(
-        (
-            point(px(10.), px(20.)),
-            point(px(30.), px(20.)),
-            point(px(10.), px(40.)),
-        ),
-        (point(0., 1.), point(0., 1.), point(0., 1.)),
+    let mut path = crate::PathBuilder::fill();
+    path.move_to(point(px(10.), px(20.)));
+    path.line_to(point(px(30.), px(20.)));
+    path.line_to(point(px(10.), px(40.)));
+    path.close();
+    let mut path = crate::PaintedPath::new(
+        path.build().expect("triangle"),
+        1.,
+        ContentMask {
+            bounds: mask.bounds.map(|c| px(c.0)),
+        },
+        Hsla::red().into(),
     );
-    let mut path = path.scale(1.);
-    path.content_mask = mask;
-    for vertex in &mut path.vertices {
-        vertex.content_mask = mask;
-    }
+    path.clip_content_mask(&mask.bounds);
     let bounds = path.bounds;
+    let tiles = path.tiles.clone();
     let Primitive::Path(moved) = translate(path.into()) else {
         unreachable!()
     };
     assert_eq!(moved.bounds.origin, bounds.origin + delta);
     assert_eq!(moved.bounds.size, bounds.size);
-    assert_eq!(moved.content_mask.bounds, moved_mask);
-    let positions: Vec<_> = moved.vertices.iter().map(|v| v.xy_position).collect();
+    assert_eq!(moved.content_mask().bounds, moved_mask);
+    let expected = tiles.translated(point(delta.x.0, delta.y.0));
     assert_eq!(
-        positions,
-        vec![
-            point(ScaledPixels(17.), ScaledPixels(17.)),
-            point(ScaledPixels(37.), ScaledPixels(17.)),
-            point(ScaledPixels(17.), ScaledPixels(37.)),
-        ]
+        moved.tiles.tiles(),
+        expected.tiles(),
+        "tiles moved with the path"
     );
-    assert!(
-        moved
-            .vertices
-            .iter()
-            .all(|v| v.content_mask.bounds == moved_mask)
-    );
-    assert!(
-        moved
-            .vertices
-            .iter()
-            .all(|v| v.st_position == point(0., 1.))
-    );
+    assert_eq!(moved.tiles.curves(), expected.curves());
 
     let underline = Underline {
         order: 0,
-        pad: 0,
+        wave_thickness: ScaledPixels(1.),
         bounds: sp(1., 2., 3., 4.),
         content_mask: mask,
         color: Hsla::red(),
@@ -393,7 +480,7 @@ fn translation_moves_every_position_a_primitive_carries() {
     };
     let mono = MonochromeSprite {
         order: 0,
-        pad: 0,
+        animation: Default::default(),
         bounds: sp(1., 2., 3., 4.),
         content_mask: mask,
         color: Hsla::red(),
@@ -504,6 +591,19 @@ fn glyph_quantization_is_unchanged_on_screen() {
 }
 
 #[test]
+fn glyph_y_quantization_preserves_half_pixel_boundaries() {
+    for midpoint in [-1024.5_f32, -1.5, -0.5, 0.5, 1.5, 1024.5] {
+        for y in [midpoint.next_down(), midpoint, midpoint.next_up()] {
+            let whole = y.floor();
+            let expected = whole + crate::util::round_half_toward_zero(y - whole);
+            let (origin, variant) =
+                crate::fast::glyphs::quantize_origin(point(ScaledPixels(0.), ScaledPixels(y)));
+            assert_eq!((origin.y.0, variant.y), (expected, 0), "at {y}");
+        }
+    }
+}
+
+#[test]
 fn glyph_quantization_moves_with_whole_pixel_shifts() {
     for i in 0..5_000 {
         let x = -300. + i as f32 * 0.0731;
@@ -543,6 +643,44 @@ impl crate::Render for EmptyView {
     ) -> impl crate::IntoElement {
         crate::Empty
     }
+}
+
+#[crate::test]
+fn ordinary_child_paint_keeps_a_small_stack_with_layers_present(cx: &mut crate::TestAppContext) {
+    use crate::fast::layers::paint::{layer_mut, paint_children};
+    use std::hint::black_box;
+
+    #[inline(never)]
+    fn nested_paint(window: &mut crate::Window, cx: &mut crate::App, depth: usize) -> usize {
+        let stack_byte = 0u8;
+        let address = black_box(&stack_byte) as *const u8 as usize;
+        if depth == 0 {
+            return address;
+        }
+
+        let mut deepest = address;
+        // An opaque id, as a div passes: a constant `None` lets the
+        // optimiser drop the layer branches from this instance.
+        paint_children(window, cx, black_box(None), |window, cx| {
+            deepest = nested_paint(window, cx, depth - 1);
+        });
+        black_box(&stack_byte);
+        deepest
+    }
+
+    let window = cx.add_window(|_, _| EmptyView);
+    cx.update_window(window.into(), |_, window, cx| {
+        layer_mut(window, &crate::GlobalElementId::new(&[]));
+        let stack_byte = 0u8;
+        let outer = black_box(&stack_byte) as *const u8 as usize;
+        let inner = nested_paint(window, cx, 16);
+        let stack_bytes = outer.abs_diff(inner);
+        assert!(
+            stack_bytes < 32 * 1024,
+            "16 ordinary child paint levels used {stack_bytes} stack bytes"
+        );
+    })
+    .unwrap();
 }
 
 #[crate::test]
@@ -608,14 +746,14 @@ mod paint {
     use crate::fast::layers::tiles::{dirty_tiles, tile_hashes};
     use crate::{Bounds, ContentMask, Hsla, Quad, ScaledPixels, Scene, TileCoord, point, size};
 
-    fn sp(x: f32, y: f32, w: f32, h: f32) -> Bounds<ScaledPixels> {
+    pub(in crate::fast) fn sp(x: f32, y: f32, w: f32, h: f32) -> Bounds<ScaledPixels> {
         Bounds {
             origin: point(ScaledPixels(x), ScaledPixels(y)),
             size: size(ScaledPixels(w), ScaledPixels(h)),
         }
     }
 
-    fn quad(bounds: Bounds<ScaledPixels>, color: Hsla) -> Quad {
+    pub(in crate::fast) fn quad(bounds: Bounds<ScaledPixels>, color: Hsla) -> Quad {
         Quad {
             bounds,
             content_mask: ContentMask {
@@ -1571,10 +1709,11 @@ mod paint {
                             |_, _, _| {},
                             |bounds, _, window, _| {
                                 let origin = bounds.origin;
-                                let mut path = crate::Path::new(origin);
+                                let mut path = crate::PathBuilder::fill();
+                                path.move_to(origin);
                                 path.line_to(origin + crate::point(crate::px(30.), crate::px(0.)));
                                 path.line_to(origin + crate::point(crate::px(0.), crate::px(30.)));
-                                window.paint_path(path, crate::black());
+                                window.paint_path(path.build().expect("path"), crate::black());
                             },
                         )
                         .h(crate::px(40.))
@@ -1664,9 +1803,9 @@ mod footprints {
             corner_radii: Default::default(),
             content_mask: wide_mask(),
             color,
-            element_bounds: sp(400., 100., 100., 100.),
-            element_corner_radii: Default::default(),
-            inset: 0,
+            shape_bounds: sp(400., 100., 100., 100.),
+            shape_corner_radii: Default::default(),
+            inset: false.into(),
             pad: 0,
         }
     }
@@ -1676,7 +1815,7 @@ mod footprints {
         // around its centre (475, 135): its corners reach x = 524.5.
         MonochromeSprite {
             order: 0,
-            pad: 0,
+            animation: Default::default(),
             bounds: sp(440., 100., 70., 70.),
             content_mask: wide_mask(),
             color,
@@ -2694,16 +2833,16 @@ mod decisions {
 /// Tests of which scroll containers get a layer and for how long (M4).
 mod policies {
     use super::decisions::{
-        LayerPage, decision, frame_after, page, promote, scroll, scroll_and, scroller_id,
+        LayerPage, decision, frame_after, page, promote, scroll, scroll_and, scroller_id, viewport,
     };
     use super::invalidation::{draw, with_window};
     use crate::fast::layers::policy::Decision;
     use crate::{
-        AnyElement, AnyWindowHandle, GlobalElementId, InteractiveElement as _, IntoElement,
-        ParentElement as _, Path, Styled as _, TestAppContext, WindowHandle, anchored, canvas,
-        deferred, div, point, px, size,
+        AnyElement, AnyWindowHandle, DevicePixels, GlobalElementId, InteractiveElement as _,
+        IntoElement, ParentElement as _, Styled as _, TestAppContext, WindowHandle, anchored,
+        canvas, deferred, div, point, px, size,
     };
-    use std::{ops::Range, rc::Rc};
+    use std::{cell::RefCell, ops::Range, rc::Rc};
 
     /// Puts `extra` at the top of the page's scroll container.
     fn with_extra(
@@ -2807,6 +2946,143 @@ mod policies {
     }
 
     #[crate::test]
+    fn a_native_surface_placed_inside_keeps_it_off_its_layer(cx: &mut TestAppContext) {
+        if !crate::fast::layers::COMPILED {
+            return;
+        }
+        let handle = page(cx, false);
+        let window = handle.into();
+        // A web view: placed where its element is prepainted, which a
+        // composited frame skips, leaving it where the content was.
+        let surface = with_window(cx, window, |window, _| {
+            crate::fast::composition::tests::native_surface(window)
+        });
+        let host = surface.clone();
+        with_extra(cx, handle, move || {
+            crate::fast::composition::tests::native_host(host.clone()).into_any_element()
+        });
+        // The layer is never tried while the content holds the surface: the
+        // frame trying it would prepaint the content under the layer's wider
+        // mask, which a web view takes for its clip (gpui-kit#4057).
+        for step in 0..40 {
+            let delta = if step % 20 < 10 { -20. } else { 20. };
+            let decision = scroll(cx, window, delta);
+            let offset = handle
+                .update(cx, |page, _, _| page.handle.offset())
+                .unwrap();
+            let scale = with_window(cx, window, |window, _| window.scale_factor());
+            assert_eq!(
+                surface.bounds().origin.y,
+                DevicePixels((offset.y.0 * scale).round() as i32),
+                "step {step}: the surface moves with the content"
+            );
+            assert_eq!(decision, Some(Decision::Bypass), "step {step}");
+            assert!(!has_record(cx, window), "step {step}");
+        }
+        // Once the web view leaves the content, the layer is painted again
+        // when the wait for it is over, and composited.
+        with_extra(cx, handle, || div().into_any_element());
+        let composited = (0..12).any(|_| scroll(cx, window, -20.) == Some(Decision::Composite));
+        assert!(composited, "the layer is composited again");
+    }
+
+    #[crate::test]
+    fn a_native_view_placement_noted_inside_keeps_it_off_its_layer(cx: &mut TestAppContext) {
+        if !crate::fast::layers::COMPILED {
+            return;
+        }
+        let handle = page(cx, false);
+        let window = handle.into();
+        // A web view hosted in a child window (gpui-webview on Windows):
+        // moved from its element's prepaint, which a composited frame skips,
+        // leaving it where the content was (gpui-kit#4326).
+        let placed = Rc::new(RefCell::new(Vec::new()));
+        let noted = placed.clone();
+        with_extra(cx, handle, move || {
+            let noted = noted.clone();
+            canvas(
+                move |bounds, window, _| {
+                    window.note_native_view_placement();
+                    noted.borrow_mut().push(bounds.origin.y);
+                },
+                |_, _, _, _| {},
+            )
+            .size(px(50.))
+            .into_any_element()
+        });
+        for step in 0..40 {
+            let delta = if step % 20 < 10 { -20. } else { 20. };
+            placed.borrow_mut().clear();
+            let decision = scroll(cx, window, delta);
+            assert_eq!(decision, Some(Decision::Bypass), "step {step}");
+            assert!(!has_record(cx, window), "step {step}");
+            assert!(
+                !placed.borrow().is_empty(),
+                "step {step}: the view is placed"
+            );
+        }
+    }
+
+    /// A web view appearing in content held in a layer is prepainted once
+    /// into the layer, under the mask that also covers the overscan, before
+    /// the container is kept off its layer. It places its native view within
+    /// the viewport all the same, clipped to `Window::surface_clip`.
+    #[crate::test]
+    fn a_native_surface_appearing_in_a_layer_is_clipped_to_the_viewport(cx: &mut TestAppContext) {
+        if !crate::fast::layers::COMPILED {
+            return;
+        }
+        let handle = page(cx, false);
+        let window = handle.into();
+        // Scrolled 40 px down: the top of the web view added below shows.
+        promote(cx, window);
+        let surface = with_window(cx, window, |window, _| {
+            crate::fast::composition::tests::native_surface(window)
+        });
+        // Each mask the web view is prepainted in, and where it then places
+        // its native view: its bounds within its clip, as gpui-webview does.
+        let placements = Rc::new(RefCell::new(Vec::new()));
+        let (host, noted) = (surface.clone(), placements.clone());
+        with_extra(cx, handle, move || {
+            let (host, noted) = (host.clone(), noted.clone());
+            canvas(
+                move |bounds, window, _| {
+                    let shown = bounds.intersect(&window.surface_clip());
+                    host.set_bounds(shown.to_device_pixels(window.scale_factor()))
+                        .unwrap();
+                    noted
+                        .borrow_mut()
+                        .push((window.content_mask().bounds, host.bounds()));
+                },
+                |_, _, _, _| {},
+            )
+            .size(px(50.))
+            .into_any_element()
+        });
+        for _ in 0..4 {
+            scroll(cx, window, 5.);
+        }
+        let scale = with_window(cx, window, |window, _| window.scale_factor());
+        let shown = viewport().to_device_pixels(scale);
+        let placements = placements.borrow();
+        assert!(
+            placements
+                .iter()
+                .any(|(mask, _)| mask.intersect(&viewport()) != *mask),
+            "the web view was prepainted into the layer"
+        );
+        assert!(
+            placements.iter().all(|(_, placed)| !placed.is_empty()),
+            "the web view shows"
+        );
+        let past = placements
+            .iter()
+            .map(|(_, placed)| placed)
+            .find(|placed| placed.intersect(&shown) != **placed);
+        assert_eq!(past, None, "the web view is placed within the viewport");
+    }
+
+    #[crate::test]
     fn an_animation_frame_requested_inside_the_content_makes_it_ineligible(
         cx: &mut TestAppContext,
     ) {
@@ -2830,6 +3106,61 @@ mod policies {
             assert_eq!(scroll(cx, window, -5.), Some(Decision::Bypass));
             assert!(!has_record(cx, window));
         }
+    }
+
+    /// An animated image asks for no animation frame (see
+    /// `fast::animated_image`): the content holding it stays eligible, is
+    /// composited while the image shows one frame, and is painted again, with
+    /// the image's next frame, in the frame drawn when that one is due.
+    #[crate::test]
+    fn an_animated_image_inside_the_content_keeps_it_eligible(cx: &mut TestAppContext) {
+        use super::super::animated_image::{FRAME_DELAY, gif, run_ready};
+        if !crate::fast::layers::COMPILED {
+            return;
+        }
+        let handle = page(cx, false);
+        let window = handle.into();
+        with_window(cx, window, |window, _| window.activate_window());
+        run_ready(cx);
+        let image = gif(FRAME_DELAY);
+        with_extra(cx, handle, move || {
+            crate::img(image.clone())
+                .id("gif")
+                .size(px(30.))
+                .into_any_element()
+        });
+        promote(cx, window);
+        assert_eq!(scroll(cx, window, -5.), Some(Decision::Composite));
+        let first = layer_sprites(cx, window);
+        assert_eq!(first.len(), 1, "the image is painted into the layer");
+
+        // The frame the image's wake-up draws.
+        frame_after(cx, window, |cx| {
+            cx.executor().advance_clock(FRAME_DELAY);
+            run_ready(cx);
+        });
+        assert_eq!(decision(cx, window), Some(Decision::Repaint));
+        let next = layer_sprites(cx, window);
+        assert_eq!(next.len(), 1);
+        assert_ne!(next, first, "the layer holds the image's next frame");
+        assert_eq!(scroll(cx, window, -5.), Some(Decision::Composite));
+        assert_eq!(layer_sprites(cx, window), next);
+    }
+
+    fn layer_sprites(cx: &mut TestAppContext, window: AnyWindowHandle) -> Vec<String> {
+        let id = scroller_id(cx, window);
+        with_window(cx, window, |window, _| {
+            let record = window.fast_layers.layers[&id]
+                .record
+                .as_ref()
+                .expect("the layer was painted");
+            let scene = record.content.scene().expect("the layer has one scene");
+            scene
+                .polychrome_sprites
+                .iter()
+                .map(|sprite| format!("{:?}", sprite.bounds.size))
+                .collect()
+        })
     }
 
     #[crate::test]
@@ -3041,11 +3372,12 @@ mod policies {
                     // Where it shows once scrolled by the 40 px promotion
                     // takes; out of view it is culled.
                     let origin = bounds.origin + point(px(0.), px(60.));
-                    let mut path = Path::new(origin);
+                    let mut path = crate::PathBuilder::fill();
+                    path.move_to(origin);
                     path.line_to(origin + point(px(10.), px(0.)));
                     path.line_to(origin + point(px(10.), px(10.)));
                     path.line_to(origin);
-                    window.paint_path(path, crate::red());
+                    window.paint_path(path.build().expect("path"), crate::red());
                     if cover {
                         window.paint_quad(crate::fill(
                             crate::Bounds::new(origin, size(px(5.), px(5.))),
@@ -4147,7 +4479,7 @@ mod integration {
 
     fn path_over_tiles_matches_drawing_without_layers(cx: &mut TestAppContext, scale_factor: f32) {
         use super::decisions::{LayerPage, new_page};
-        use crate::{Path, canvas, point, size};
+        use crate::{canvas, point, size};
         let composited = matches_drawing_without_layers(cx, scale_factor, |cx| LayerPage {
             extra: Some(std::rc::Rc::new(|| {
                 canvas(
@@ -4157,14 +4489,15 @@ mod integration {
                         // circle draws its track and its arc.
                         for (inset, color) in [(0., crate::red()), (3., crate::green())] {
                             let origin = bounds.origin + point(px(20. + inset), px(70.));
-                            let mut path = Path::new(origin);
+                            let mut path = crate::PathBuilder::fill();
+                            path.move_to(origin);
                             path.line_to(origin + point(px(12.), px(0.)));
                             path.curve_to(
                                 origin + point(px(0.), px(12.)),
                                 origin + point(px(14.), px(14.)),
                             );
                             path.line_to(origin);
-                            window.paint_path(path, color);
+                            window.paint_path(path.build().expect("path"), color);
                         }
                         window.paint_quad(crate::fill(
                             crate::Bounds::new(bounds.origin, size(px(10.), px(10.))),

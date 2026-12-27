@@ -43,17 +43,25 @@ impl Waffle {
                 ..Default::default()
             };
             let gone = key.clone();
-            let opened = cx.open_window(options, |window, cx| {
-                let back = waffle.downgrade();
+            let (view_key, view_waffle) = (key.clone(), waffle.clone());
+            let opened = cx.open_window(options, move |window, cx| {
+                let back = view_waffle.downgrade();
                 window.on_window_should_close(cx, move |_, cx| {
                     _ = back.update(cx, |this, _| this.stage_ui.feed_popouts.retain(|(k, _)| *k != gone));
                     true
                 });
-                cx.new(|cx| FeedPopout { key: key.clone(), feed, title, waffle: waffle.downgrade(), _changes: super::popout::redraw_with(&waffle, cx) })
+                cx.new(|cx| FeedPopout { key: view_key, feed, title, waffle: view_waffle.downgrade(), _changes: super::popout::redraw_with(&view_waffle, cx) })
             });
-            if let Ok(handle) = opened {
-                waffle.update(cx, |this, _| this.stage_ui.feed_popouts.push((key, handle.into())));
-            }
+            cx.spawn(async move |cx| {
+                let Ok(handle) = opened.await else { return };
+                waffle.update(cx, |this, cx| {
+                    this.stage_ui.feed_popouts.push((key, handle.into()));
+                    // The picture can have ended while its window opened.
+                    this.drop_ended_feeds(cx);
+                });
+            })
+            // lint-allow(detached-task): ends once the window is open
+            .detach();
         });
     }
 

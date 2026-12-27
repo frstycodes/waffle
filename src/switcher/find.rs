@@ -63,7 +63,7 @@ fn fit(name: &str, query: &str) -> Option<f32> {
         }
     }
     let spread = last + 1 - first?;
-    (letters.peek().is_none() && taken >= 3 && spread <= taken * 3).then(|| taken as f32 / spread as f32)
+    (letters.peek().is_none() && taken >= 3 && spread <= taken * 3).then_some(taken as f32 / spread as f32)
 }
 
 // As `fit`, where the words that don't fit the name may be its category's or server's: "general waffle".

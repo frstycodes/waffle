@@ -71,10 +71,10 @@ impl Waffle {
         let (start, end) = (occurrence.start.with_timezone(&Local), occurrence.end.unwrap_or(occurrence.start + Duration::hours(1)).with_timezone(&Local));
         let pickers = (w.start_date.clone(), w.start_time.clone(), w.end_date.clone(), w.end_time.clone());
         w.occurrence = Some(occurrence);
-        pickers.0.update(cx, |s, cx| s.set_date(start.date_naive(), window, cx));
-        pickers.1.update(cx, |s, cx| s.set_time(start.time(), window, cx));
-        pickers.2.update(cx, |s, cx| s.set_date(end.date_naive(), window, cx));
-        pickers.3.update(cx, |s, cx| s.set_time(end.time(), window, cx));
+        pickers.0.update(cx, |s, cx| s.set_date(ui::calendar_day(start.date_naive()), window, cx));
+        pickers.1.update(cx, |s, cx| s.set_time(ui::field_time(start.time()), window, cx));
+        pickers.2.update(cx, |s, cx| s.set_date(ui::calendar_day(end.date_naive()), window, cx));
+        pickers.3.update(cx, |s, cx| s.set_time(ui::field_time(end.time()), window, cx));
     }
 
     // Pick a cover and crop it, held as a data URI until the save goes out.
@@ -99,8 +99,8 @@ impl Waffle {
         w.has_end = !w.has_end;
         if let Some(end) = start.filter(|_| w.has_end).map(|s| (s + Duration::hours(1)).with_timezone(&Local)) {
             let (date, time) = (w.end_date.clone(), w.end_time.clone());
-            date.update(cx, |s, cx| s.set_date(end.date_naive(), window, cx));
-            time.update(cx, |s, cx| s.set_time(end.time(), window, cx));
+            date.update(cx, |s, cx| s.set_date(ui::calendar_day(end.date_naive()), window, cx));
+            time.update(cx, |s, cx| s.set_time(ui::field_time(end.time()), window, cx));
         }
         self.redraw_overlays(cx);
     }

@@ -163,6 +163,7 @@ pub struct Games {
     pub mine: Option<Game>,
     // The overlay window over `mine`, while one is open.
     pub overlay: Option<gpui_kit::WindowHandle<crate::game_overlay::GameOverlay>>,
+    pub overlay_opening: bool,
     // The stream or camera it shows over the game, by its tile's key.
     pub overlay_video: Option<String>,
     // Who you asked to stream, and when; old ones leave as new ones are asked.
@@ -174,7 +175,7 @@ pub struct Games {
 
 impl Default for Games {
     fn default() -> Self {
-        Self { mine: None, overlay: None, overlay_video: None, stream_asks: HashMap::new(), icons: Rc::new(RefCell::new(Query::new("app-icons", Duration::from_secs(24 * 60 * 60)))), watching: false }
+        Self { mine: None, overlay: None, overlay_opening: false, overlay_video: None, stream_asks: HashMap::new(), icons: Rc::new(RefCell::new(Query::new("app-icons", Duration::from_secs(24 * 60 * 60)))), watching: false }
     }
 }
 

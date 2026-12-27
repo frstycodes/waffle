@@ -536,16 +536,16 @@ pub(super) fn local_instant(day: NaiveDate, at: NaiveTime) -> Option<DateTime<Ut
 }
 
 pub(super) fn picked_instant(date: &Entity<CalendarState>, time: &Entity<TimeFieldState>, cx: &App) -> Option<DateTime<Utc>> {
-    let day = date.read(cx).date().start()?;
-    local_instant(day, time.read(cx).time())
+    let day = ui::picked_day(date.read(cx))?;
+    local_instant(day, ui::picked_time(time.read(cx)))
 }
 
 // A date field's calendar, past days off; the date reads as the cards write it.
 pub(super) fn date_state(at: DateTime<Local>, window: &mut Window, cx: &mut Context<Waffle>) -> Entity<CalendarState> {
-    let today = Local::now().date_naive();
+    let today = ui::calendar_day(Local::now().date_naive());
     let state = cx.new(|cx| {
         let mut state = CalendarState::new(window, cx).disabled_matcher(Matcher::custom(move |d| *d < today));
-        state.set_date(at.date_naive(), window, cx);
+        state.set_date(ui::calendar_day(at.date_naive()), window, cx);
         state
     });
     cx.subscribe(&state, |this, _, _: &CalendarEvent, cx| this.redraw_overlays(cx)).detach(); // lint-allow(detached-task): the subscription ends when the picker entity, held in the wizard, drops
@@ -555,7 +555,7 @@ pub(super) fn date_state(at: DateTime<Local>, window: &mut Window, cx: &mut Cont
 pub(super) fn time_state(at: DateTime<Local>, window: &mut Window, cx: &mut Context<Waffle>) -> Entity<TimeFieldState> {
     let state = cx.new(|cx| {
         let mut state = TimeFieldState::new(window, cx).precision(TimePrecision::Minute).hour_cycle(HourCycle::H12);
-        state.set_time(at.time(), window, cx);
+        state.set_time(ui::field_time(at.time()), window, cx);
         state
     });
     cx.subscribe(&state, |_, _, _: &TimeFieldEvent, cx| cx.notify()).detach(); // lint-allow(detached-task): the subscription ends when the picker entity, held in the wizard, drops

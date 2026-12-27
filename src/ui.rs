@@ -120,6 +120,7 @@ pub use card::{Card};
 pub use bar_card::{CARD_BAR, bar_card};
 pub use sheet::{Sheet};
 pub use sidebar_inset::{SidebarInset};
+pub use date::{calendar_day, field_time, picked_day, picked_time};
 pub use date_picker::{DatePicker};
 pub use dialog::{Dialog, DialogContent, DialogFooter};
 pub use dropdown_menu::{DropdownMenu, DropdownMenuItem};

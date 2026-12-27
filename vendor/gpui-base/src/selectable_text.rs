@@ -6,7 +6,9 @@ use gpui::{
     SharedString, StyledText, Subscription, TextStyleRefinement, Window, transparent_black,
 };
 
-use crate::{TextSelectionHandle, TextSelectionRegistration, TextSelectionRun};
+use crate::{
+    TextSelectionHandle, TextSelectionRegistration, TextSelectionRun, text::RevealHandlerFn,
+};
 
 /// Plain text that participates in the window-scoped [`TextSelection`](crate::TextSelection).
 ///
@@ -21,10 +23,16 @@ pub struct SelectableText {
     handle: Option<TextSelectionHandle>,
     text: SharedString,
     styled_text: StyledText,
-    document_order: u64,
+    document_order: Option<u64>,
     text_style: Option<TextStyleRefinement>,
     selection_color: Option<Hsla>,
+    reveal_range: Option<Range<usize>>,
+    reveal_handler: Option<Box<RevealHandlerFn>>,
 }
+
+/// The range last revealed by a [`SelectableText`], so a reveal only runs
+/// when the requested range changes.
+struct RevealedRange(Range<usize>);
 
 impl SelectableText {
     /// Creates a run that owns its own selection.
@@ -47,15 +55,26 @@ impl SelectableText {
             handle,
             styled_text: StyledText::new(text.clone()),
             text,
-            document_order: 0,
+            document_order: Some(0),
             text_style: None,
             selection_color: None,
+            reveal_range: None,
+            reveal_handler: None,
         }
     }
 
     /// Places this run in reading order among the others sharing its handle.
     pub fn document_order(mut self, order: u64) -> Self {
-        self.document_order = order;
+        self.document_order = Some(order);
+        self
+    }
+
+    /// Places an independent run in paint order alongside selectable `TextView`s.
+    ///
+    /// Use this with [`Self::new`] when the window mixes text renderers.
+    /// For runs sharing a handle, use [`Self::document_order`] to set their order.
+    pub fn in_paint_order(mut self) -> Self {
+        self.document_order = None;
         self
     }
 
@@ -81,6 +100,79 @@ impl SelectableText {
     pub fn selection_color(mut self, color: Hsla) -> Self {
         self.selection_color = Some(color);
         self
+    }
+
+    /// Request that the visual line containing the start of this UTF-8 byte
+    /// range scroll into view. The line is revealed once when the range is
+    /// first supplied or changes, matching `TextViewState::reveal_range`, so
+    /// the user can scroll away afterwards. Invalid ranges are ignored.
+    pub fn reveal_range(mut self, range: Range<usize>) -> Self {
+        self.reveal_range = Some(range);
+        self
+    }
+
+    /// Receive the requested line's bounds in window coordinates during
+    /// prepaint, for containers that manage scrolling through a custom handle.
+    /// Without a handler, the element requests GPUI autoscroll.
+    pub fn on_reveal(
+        mut self,
+        handler: impl Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.reveal_handler = Some(Box::new(handler));
+        self
+    }
+
+    fn reveal(
+        &self,
+        global_id: Option<&GlobalElementId>,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let (Some(range), Some(global_id)) = (self.reveal_range.as_ref(), global_id) else {
+            return;
+        };
+        if self.text.get(range.clone()).is_none() {
+            return;
+        }
+        let changed = window.with_element_state(global_id, |revealed: Option<RevealedRange>, _| {
+            let changed = revealed.is_none_or(|revealed| revealed.0 != *range);
+            (changed, RevealedRange(range.clone()))
+        });
+        if !changed {
+            return;
+        }
+        let layout = self.styled_text.layout();
+        let Some(position) = layout.position_for_index(range.start) else {
+            return;
+        };
+        let line = Bounds::new(
+            gpui::point(bounds.left(), position.y),
+            gpui::size(bounds.size.width, layout.line_height()),
+        );
+        if let Some(handler) = self.reveal_handler.as_ref() {
+            handler(line, window, cx);
+        } else {
+            window.request_autoscroll(line);
+        }
+    }
+
+    fn register_selection(
+        &self,
+        hitbox: Hitbox,
+        bounds: Bounds<Pixels>,
+        handle: &TextSelectionHandle,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let registration = TextSelectionRegistration::new(hitbox, bounds)
+            .with_text_bounds(vec![bounds])
+            .with_rendered_element(handle, window, cx);
+        let registration = match self.document_order {
+            Some(order) => registration.with_document_order(order),
+            None => registration.in_paint_order(),
+        };
+        handle.register(registration, window, cx);
     }
 
     fn paint_selection(
@@ -145,15 +237,6 @@ fn selection_quad_bounds(
     quads
 }
 
-#[cfg(not(feature = "gpui-fast"))]
-impl gpui::IntoElement for SelectableText {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for SelectableText {
     type RequestLayoutState = TextSelectionHandle;
     type PrepaintState = Hitbox;
@@ -213,11 +296,10 @@ impl Element for SelectableText {
         self.styled_text
             .prepaint(global_id, inspector_id, bounds, &mut (), window, cx);
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
-        let registration = TextSelectionRegistration::new(hitbox.clone(), bounds)
-            .with_document_order(self.document_order)
-            .with_text_bounds(vec![bounds])
-            .with_rendered_element(handle, window, cx);
-        handle.register(registration, window, cx);
+        if self.document_order.is_some() {
+            self.register_selection(hitbox.clone(), bounds, handle, window, cx);
+        }
+        self.reveal(global_id, bounds, window, cx);
         hitbox
     }
 
@@ -227,16 +309,20 @@ impl Element for SelectableText {
         inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         handle: &mut Self::RequestLayoutState,
-        _: &mut Self::PrepaintState,
+        hitbox: &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,
     ) {
+        if self.document_order.is_none() {
+            // TextViews register during paint, so register in the same phase.
+            self.register_selection(hitbox.clone(), bounds, handle, window, cx);
+        }
         let layout = self.styled_text.layout().clone();
         let copy_text_before = handle.projected_copy_text(cx);
         let projection = handle.update_runs(
             &[
                 TextSelectionRun::new(self.text.clone(), layout.clone(), bounds)
-                    .with_document_order(self.document_order),
+                    .with_document_order(self.document_order.unwrap_or_default()),
             ],
             cx,
         );
@@ -322,6 +408,43 @@ mod tests {
         });
     }
 
+    struct FixedOrderTextView;
+
+    impl Render for FixedOrderTextView {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(TextSelectionLayer).children(
+                [("start", 0), ("third", 2), ("second", 1), ("end", 3)]
+                    .into_iter()
+                    .map(|(text, order)| {
+                        div()
+                            .h(px(32.))
+                            .child(SelectableText::new(text, text).document_order(order))
+                    }),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn explicit_document_order_still_overrides_paint_order(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, _| FixedOrderTextView);
+        cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+
+        let start = point(px(1.), px(12.));
+        let end = point(px(220.), px(108.));
+        cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::default());
+        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
+        cx.update(|window, cx| {
+            let _ = window.draw(cx);
+            assert_eq!(
+                TextSelection::selected_text(window, cx),
+                "start\nsecond\nthird\nend"
+            );
+        });
+    }
+
     struct HighlightedTestView;
 
     impl Render for HighlightedTestView {
@@ -366,6 +489,76 @@ mod tests {
             let _ = window.draw(cx);
             assert_eq!(TextSelection::selected_text(window, cx), "alpha beta");
         });
+    }
+
+    struct RevealTestView {
+        first: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
+        last: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
+        invalid: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
+    }
+
+    impl Render for RevealTestView {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let text = "é alpha beta gamma delta epsilon";
+            let reveal = |id, range, observed: Rc<Cell<_>>| {
+                div().w(px(80.)).child(
+                    SelectableText::new(id, text)
+                        .reveal_range(range)
+                        .on_reveal(move |bounds, _, _| observed.set(Some(bounds))),
+                )
+            };
+            div()
+                .flex()
+                .items_start()
+                .child(TextSelectionLayer)
+                .child(reveal("first", 0..2, self.first.clone()))
+                .child(reveal("last", 26..33, self.last.clone()))
+                .child(reveal("invalid", 1..2, self.invalid.clone()))
+        }
+    }
+
+    #[gpui::test]
+    fn reveal_reports_the_wrapped_line_and_ignores_invalid_utf8(cx: &mut TestAppContext) {
+        let first = Rc::new(Cell::new(None));
+        let last = Rc::new(Cell::new(None));
+        let invalid = Rc::new(Cell::new(None));
+        let (_, cx) = cx.add_window_view(|_, _| RevealTestView {
+            first: first.clone(),
+            last: last.clone(),
+            invalid: invalid.clone(),
+        });
+        cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+
+        let first = first.get().expect("first line bounds");
+        let last = last.get().expect("last line bounds");
+        assert!(last.top() >= first.bottom());
+        assert_eq!(last.size.height, first.size.height);
+        assert_eq!(invalid.get(), None);
+    }
+
+    #[gpui::test]
+    fn reveal_runs_once_per_range(cx: &mut TestAppContext) {
+        let first = Rc::new(Cell::new(None));
+        let last = Rc::new(Cell::new(None));
+        let invalid = Rc::new(Cell::new(None));
+        let (view, cx) = cx.add_window_view(|_, _| RevealTestView {
+            first: first.clone(),
+            last: last.clone(),
+            invalid: invalid.clone(),
+        });
+        cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        assert!(first.take().is_some());
+
+        // Redrawing with the same range must not reveal again.
+        cx.update(|window, cx| {
+            view.update(cx, |_, cx| cx.notify());
+            let _ = window.draw(cx);
+        });
+        assert_eq!(first.get(), None);
     }
 
     struct CachedText {

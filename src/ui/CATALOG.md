@@ -96,6 +96,13 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::hover_state` — Whether `key`'s element is under the pointer, held beside it so a change redraws only the view that draws it; pass the listener to that elem
 - `ui::hover_fade` — How far `id`'s hover has faded in, 0 to 1, on the design's hover timing (150ms ease-out).
 
+## src/ui/date.rs
+
+- `ui::calendar_day` — A day as the calendar holds it, for `CalendarState::set_date` and its matchers.
+- `ui::picked_day` — The day picked in a calendar.
+- `ui::field_time` — A time as the time field holds it, for `TimeFieldState::set_time`.
+- `ui::picked_time` — The time picked in a time field.
+
 ## src/ui/date_picker.rs
 
 - `ui::DatePicker` — The picked day in the dropdown trigger; the calendar opens under it and closes on a pick, a click outside or the trigger again.

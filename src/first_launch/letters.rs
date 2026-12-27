@@ -1,6 +1,6 @@
 // The name, a letter at a time (design/rebrand/waffle-name.svg): w, both fs and the l are strokes with round ends, drawn
 // here as their outlines, so a letter can squash as it lands.
-use gpui_kit::{FillOptions, Hsla, PathBuilder, PathStyle, Pixels, Point, Window, point, px};
+use gpui_kit::{FillOptions, FillRule, Hsla, PathBuilder, PathStyle, Pixels, Point, Window, point, px};
 
 use super::ease::Spot;
 
@@ -85,7 +85,7 @@ pub fn paint(window: &mut Window, at: Point<Pixels>, scale: f32, ink: Hsla, drop
         let Some(drop) = dropped(i) else { continue };
         let (wide, tall) = (1. + drop.squash * 0.6, 1. - drop.squash);
         let mut path = PathBuilder::fill();
-        path.style = PathStyle::Fill(FillOptions::non_zero());
+        path.style = PathStyle::Fill(FillOptions { fill_rule: FillRule::NonZero });
         let place = |(x, y): Spot| at + point(px((middle + (x - middle) * wide) * scale), px((FLOOR - drop.above + (y - FLOOR) * tall - TOP) * scale));
         let round = |r: f32| point(px(r * wide * scale), px(r * tall * scale));
         let mut draw = |ops: &[Op]| {

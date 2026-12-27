@@ -81,7 +81,7 @@ pub fn open(cx: &mut App) {
         focus: !crate::startup::quiet_launch(),
         ..Default::default()
     };
-    let _handle = gpui_kit::open_window(options, cx, |window, cx| {
+    let opened = gpui_kit::open_window(options, cx, |window, cx| {
         palette::sync(window, cx);
         if crate::startup::quiet_launch() {
             crate::material::show_behind(window);
@@ -93,10 +93,14 @@ pub fn open(cx: &mut App) {
         let design = build(page, None, window, cx);
         design.update(cx, |design, _| design.view = Kind::ALL.into_iter().find(|k| !kind.is_empty() && k.label().to_lowercase().starts_with(kind)));
         design
+    });
+    cx.spawn(async move |_cx| {
+        let _opened = opened.await.expect("open design system window");
+        #[cfg(feature = "shots")]
+        _cx.update(|cx| crate::shots::schedule(_opened.0, cx));
     })
-    .expect("open design system window");
-    #[cfg(feature = "shots")]
-    crate::shots::schedule(_handle.0, cx);
+    // lint-allow(detached-task): ends once the window is open
+    .detach();
 }
 
 // The page as a view for the app to show in place of itself; `on_back` adds the way back to the header.
