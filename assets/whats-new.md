@@ -1,4 +1,5 @@
-# 0.45.1
+# 0.46.0
 
-## Fixes
-- Drag the window by the controls in its header
+## New Features
+- Neutral greys, liquid glass and fading scroll edges
+- Send big files through your own cloud storage
