@@ -279,10 +279,9 @@ impl Waffle {
             };
             row_motion::animate(row, message, &arrivals, &ctx.this, window, cx)
         }))
-        .scroll_fade(ui::SCROLL_FADE)
         .size_full()
         .pt(px(top + 12.))
-        // Clear of the typing line and the fade at the feed's foot, so the last message rests above both.
+        // Clear of the typing line at the feed's foot, so the last message rests above it.
         .pb(feed_edge::feed_foot(self.composer_space()));
         div()
             .id("feed")

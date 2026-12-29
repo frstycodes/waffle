@@ -55,10 +55,10 @@ impl Waffle {
             row_motion::animate(row, message, &arrivals, &ctx.this, window, cx)
         })
         .size_full()
-        // Clear of the typing line and the fade, as the channel's feed.
+        // Clear of the typing line, as the channel's feed.
         .pb(feed_edge::feed_foot(composer));
         // The composer floats over the pane's foot, as the channel's does.
-        let body = div().relative().size_full().child(rows.scroll_fade(ui::SCROLL_FADE)).child(feed_edge::scrollbar(state, composer));
+        let body = div().relative().size_full().child(rows).child(feed_edge::scrollbar(state, composer));
         feed_edge::feed_under(body, composer).size_full().into_any_element()
     }
 }
