@@ -20,6 +20,8 @@ use tray_fit::{original_switch, size_line};
 // Where the typing line and the Jump To Present capsule sit above the composer, raised over the winter cast when
 // it stands there.
 const TYPING_TOP: f32 = -28.;
+// The same line as a piece of glass, 8px clear of the glass composer.
+const TYPING_GLASS_TOP: f32 = -32.;
 const JUMP_TOP: f32 = -44.;
 
 // The composer row's vertical padding.
@@ -64,8 +66,13 @@ impl Waffle {
         };
         let card_anchor = (cast && catch_up.is_none() && guide_bar.is_none()).then(crate::winter::anchor);
         let bar = self.prefs.extras.chat_bar;
-        let row = composer_row()
-            .children(self.plus_button(cx))
+        let open = locked.is_none();
+        let taken = locked.or_else(|| self.voice_note_row(cx));
+        let mut plus = self.plus_button(cx);
+        // On glass the + is a button of its own beside the bar, while there's a message to write.
+        let apart = plus.take_if(|_| ui::glass_on() && taken.is_none());
+        let row = if apart.is_some() { pill_row() } else { composer_row() }
+            .children(plus)
             // XSmall gives the editor 0/4px padding of its own; with these, the design's 4/6.
             .child(self.composer_editor(strong, cx))
             .children(self.slowmode_timer(cx))
@@ -77,8 +84,8 @@ impl Waffle {
             // Not verified: the tooltip; Discord's chat box shows its button only when this setting is on.
             .when(self.prefs.send_button, |r| r.child(ui::Button::new("composer-send").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::PaperPlane).tooltip_text("Send Message").disabled(!self.has_draft).on_click(cx.listener(|this, _, window, cx| this.submit(false, window, cx)))))
             .children((!self.composing_post()).then(|| self.composer_activities_button(cx)));
-        let card = composer_card(cx)
-            .when(locked.is_none(), |card| {
+        let card = if apart.is_some() { pill_ends(composer_card(cx)) } else { composer_card(cx) }
+            .when(open, |card| {
                 card.children(suggestions)
                     .children(command)
                     .children(emoticon)
@@ -91,7 +98,7 @@ impl Waffle {
                     .children(self.composer_bar(cx))
                     .children(self.sticker_tray(cx)).children(self.attachment_tray(cx))
             })
-            .child(locked.or_else(|| self.voice_note_row(cx)).unwrap_or_else(|| row.into_any_element()))
+            .child(taken.unwrap_or_else(|| row.into_any_element()))
             .children(card_anchor);
         // Enter on a command that can't run yet.
         let shake = self.command_picker.shake;
@@ -99,18 +106,24 @@ impl Waffle {
             0 => card.into_any_element(),
             n => card.with_animation(("composer-shake", n), Animation::new(crate::motion::SHAKE), |card, t| card.left(px(crate::motion::shake(t)))).into_any_element(),
         };
+        let card = match apart {
+            Some(plus) => beside_plus(plus, card),
+            None => ui::col().child(card),
+        };
         // The card's side inset, as padding of the box that holds it (outside the shake, which moves the card itself).
         let card = ui::col().map(|c| if thread { c.px_2() } else { c.px_4() }).child(card);
         let typers = self.typers();
         let names: Vec<&str> = typers.iter().map(|t| self.friend_nickname(&t.user_id).filter(|_| self.guild_id.is_none()).unwrap_or(&t.name)).collect();
         // A line just above the composer, out of the flow, so the box never moves when someone types. It has no fill of
-        // its own: it sits on the feed's fade (feed_edge.rs), which keeps it readable over the messages.
+        // its own over the feed's fade (feed_edge.rs); where the feed runs on under the composer it is glass too.
         // Out of the way while suggestions, Hold Up! or the command picker are open, which rise over the same spot.
         let typing = (!names.is_empty() && self.autocomplete.is_none() && self.hold_up.is_none() && !self.command_picker.is_open() && !self.command_typed(cx)).then(|| {
-            ui::row().absolute().left_7().top(px(TYPING_TOP - crate::winter::shelf())).max_w(gpui_kit::relative(0.6)).h_6().px_2p5().gap_2()
+            let glass = ui::glass_on();
+            // lint-allow(custom-mark): ui::badged pins a mark to a face's corner, and this is the typing line over the feed
+            ui::springy(ui::row()).when(glass, |line| ui::glazed(line, ui::GlassVariant::Panel, cx).rounded_full()).absolute().left_7().top(px(if glass { TYPING_GLASS_TOP } else { TYPING_TOP } - crate::winter::shelf())).max_w(gpui_kit::relative(0.6)).h_6().px_2p5().gap_2()
                 .text_size(ui::TEXT_XS)
                 .text_color(muted)
-                .child(crate::mascot::marks::paws("typing", palette::accent_ink(cx), cx))
+                .child(ui::scribble("typing", palette::accent_ink(cx), cx))
                 .child(ui::rich_line(emphasised(&typing_parts(&names), strong)))
         });
         let this = cx.weak_entity();
@@ -271,10 +284,10 @@ impl Waffle {
         }
         let older = (thread || self.in_old_window()).then(|| ui::line("You're Viewing Older Messages").font_weight(FontWeight::NORMAL).text_color(palette::muted(cx)));
         let shelf = if thread { 0. } else { crate::winter::shelf() };
-        let overlay = palette::surface(Level::Overlay, cx);
-        let hover = ui::mix(overlay, palette::strong(cx), 0.06);
+        let hover = ui::over(ui::float_ground(cx), palette::strong(cx).opacity(0.06));
         // Occludes what's under it, or a click would land on the message behind as well.
         let capsule = ui::pressable(div().id("jump-to-present"), 0.97)
+            .elastic()
             .occlude()
             .h_8()
             .px_3p5()
@@ -282,8 +295,7 @@ impl Waffle {
             .items_center()
             .gap_2()
             .rounded_full()
-            .bg(overlay)
-            .shadow(ui::shadow_pop(cx))
+            .map(|c| ui::glazed(c, ui::GlassVariant::Regular, cx))
             .cursor_pointer()
             .whitespace_nowrap()
             .text_size(ui::TEXT_SM)
@@ -362,7 +374,10 @@ impl Waffle {
         let clippable = crate::attachments::clippable(&file.source) && !file.fit.compressing();
         let switch = original_switch(i, file, cx);
         let actions = hovered.then(|| {
-            floating_bar(SharedString::from(format!("tray-actions-{i}")), cx)
+            // The composer under it is glass already.
+            ui::solid_toolbar(SharedString::from(format!("tray-actions-{i}")), cx)
+                .items_stretch()
+                .absolute()
                 .top_3()
                 .right_3()
                 .on_hover(track_tile_hover(cx.weak_entity(), format!("tray-{i}")))
@@ -529,17 +544,33 @@ impl Waffle {
     }
 }
 
-// The composer's soft card, which a thread beside its channel replies in too: told from the page by its fill alone, no
-// edge and no shadow.
+// The composer's card, which a thread beside its channel replies in too: glass over the feed, or a soft fill with no edge
+// and no shadow.
 // lint-allow(custom-component): ui::Card is a pressable card padded round its content; this one holds a text field and takes the user panel's height
-pub(crate) fn composer_card(cx: &App) -> Div {
-    ui::col()
+#[track_caller]
+pub(crate) fn composer_card(cx: &App) -> ui::Springy<gpui_kit::Div> {
+    ui::glazed_or(ui::springy(ui::col()), ui::GlassVariant::Panel, cx, |card| card.bg(crate::material::on_frame(palette::surface(Level::Group, cx), cx)))
         .relative()
         // The user panel's height and corners, so the two cards at the window's foot match; the input row centred.
         .min_h(px(crate::layout::PANEL_HEIGHT))
         .justify_center()
         .squircle(RADIUS_LG)
-        .bg(crate::material::on_frame(palette::surface(Level::Group, cx), cx))
+}
+
+// The composer's card on glass with its + beside it: a pill one line tall that keeps its ends as it grows.
+pub(crate) fn pill_ends(card: ui::Springy<Div>) -> ui::Springy<Div> {
+    card.rounded(px(crate::layout::PANEL_HEIGHT / 2.)).corner_shape(gpui_kit::CornerShape::Round)
+}
+
+// The input row in that pill: its text clear of the round end, its buttons as far from theirs as from the foot.
+pub(crate) fn pill_row() -> Div {
+    composer_row().pl_4().pr_2p5()
+}
+
+// A composer's pill with its + to the left, a round glass button that stays at the foot as the pill grows.
+pub(crate) fn beside_plus(plus: ui::Button, bar: impl IntoElement) -> Div {
+    let plus = plus.variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Square(crate::layout::PANEL_HEIGHT)).glass_as(ui::GlassVariant::Panel).round().icon(Glyph::Plus);
+    ui::row().items_end().gap_2().child(plus).child(ui::col().flex_1().child(bar))
 }
 
 // The composer's input row: its height and padding around whatever it holds.

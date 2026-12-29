@@ -2,12 +2,13 @@
 // real one. Only you are you. It follows the settings, the step and your mic from the Waffle it stands in for.
 use std::sync::Arc;
 
-use gpui_kit::{Context, Entity, SharedString, Task, Window, prelude::*};
+use gpui_kit::{Context, Entity, SharedString, Task, Window, prelude::*, px};
 
 use super::Step;
 use crate::{
     Call, Feed, SILENCE_DB, Status, Waffle,
     discord::{self, Channel, ChannelKind, Emoji, Folder, Guild, Media, MediaKind, Message, Reaction, ReadState, Role, User, VoiceState},
+    part::Column,
     voice,
 };
 
@@ -15,6 +16,7 @@ const HOME: &str = "1";
 const HERE: &str = "general";
 const VAN: &str = "van";
 const NEWEST: u64 = 210;
+const SUNSET_UNDER: f32 = 74.;
 // Louder than a quiet room.
 const TALKING_DB: f32 = -50.;
 
@@ -135,9 +137,19 @@ fn messages(you: &User) -> Vec<Message> {
             }
         })
         .collect();
-    said[0].media = vec![Media { url: picture("lake"), width: 840., height: 420., kind: MediaKind::Image, ..Default::default() }];
+    said[0].media = vec![lake()];
     said[3].reactions = vec![Reaction { emoji: Emoji::unicode("\u{1F50C}"), count: 3, me: true, burst_count: 0 }];
     said
+}
+
+// Ode's picture of the evening, a minute after `last`.
+fn sunset(last: Option<&Message>) -> Option<Message> {
+    let last = last?;
+    Some(Message { id: (NEWEST + 1).to_string(), content: "look at it tonight".into(), media: vec![lake()], reactions: Vec::new(), ..last.clone() })
+}
+
+fn lake() -> Media {
+    Media { url: picture("lake"), width: 840., height: 420., kind: MediaKind::Image, ..Default::default() }
 }
 
 // What the preview takes from the Waffle it stands in for.
@@ -147,6 +159,8 @@ struct Shown {
     status: discord::Status,
     riding: bool,
     talking: bool,
+    // The step about glass: one more picture has come in, and the feed is pulled up so it's behind the message bar.
+    glass: bool,
 }
 
 // As far as the preview draws you.
@@ -194,15 +208,40 @@ impl Waffle {
     fn shown(&self) -> Shown {
         let riding = self.first_run.as_ref().is_some_and(|run| run.step == Step::Sound);
         let talking = riding && self.mic_test.is_some() && self.mic_level > TALKING_DB && self.mic_level > SILENCE_DB;
-        Shown { prefs: self.prefs.clone(), me: self.me.clone(), status: self.my_status, riding, talking }
+        let glass = self.first_run.as_ref().is_some_and(|run| run.step == Step::Glass);
+        Shown { prefs: self.prefs.clone(), me: self.me.clone(), status: self.my_status, riding, talking, glass }
     }
 
     fn shown_before(&self, shown: &Shown) -> bool {
         let call = self.call.as_ref();
-        self.prefs == shown.prefs && same(&self.me, &shown.me) && self.my_status == shown.status && call.is_some() == shown.riding && call.is_some_and(|call| call.level.1) == shown.talking
+        self.prefs == shown.prefs && same(&self.me, &shown.me) && self.my_status == shown.status && call.is_some() == shown.riding && call.is_some_and(|call| call.level.1) == shown.talking && self.has_sunset() == shown.glass
     }
 
-    fn stand_for(&mut self, Shown { prefs, me, status, riding: with_you, talking }: Shown) {
+    fn has_sunset(&self) -> bool {
+        self.feeds.get(HERE).is_some_and(|feed| feed.messages.len() > CHAT.len())
+    }
+
+    fn show_sunset(&mut self, on: bool) {
+        let Some(feed) = self.feeds.get_mut(HERE) else { return };
+        let messages = Arc::make_mut(&mut feed.messages);
+        messages.truncate(CHAT.len());
+        if on {
+            messages.extend(sunset(messages.last()));
+        }
+        self.list.reset(messages.len());
+    }
+
+    // How far the feed is pulled up for the picture to be behind the message bar.
+    pub(super) fn pull_up_sunset(&mut self, cx: &mut Context<Self>) {
+        if !self.has_sunset() || self.list.logical_scroll_top().item_ix < self.list.item_count() {
+            return;
+        }
+        // From the end, a distance counts from the last row's foot at the top of the view.
+        self.list.scroll_by(-self.list.viewport_bounds().size.height - px(SUNSET_UNDER));
+        self.redraw(Column::Main, cx);
+    }
+
+    fn stand_for(&mut self, Shown { prefs, me, status, riding: with_you, talking, glass }: Shown) {
         if self.prefs != prefs {
             self.prefs = prefs;
             // The text size and spacing change every row's height.
@@ -218,6 +257,9 @@ impl Waffle {
             self.list.reset(messages.len());
             self.feeds.insert(HERE.into(), Feed { messages: Arc::new(messages), loaded: true, ..Default::default() });
             (self.me, self.call) = (me, None);
+        }
+        if self.has_sunset() != glass {
+            self.show_sunset(glass);
         }
         let Some(me) = self.me.clone().filter(|_| with_you) else {
             self.call = None;

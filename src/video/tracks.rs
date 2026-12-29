@@ -9,7 +9,7 @@ const MENU_WIDTH: f32 = 240.;
 const MENU_HEIGHT: f32 = 320.;
 // How far subtitles sit over the picture's foot, and over the bar while it's shown.
 const REST: f32 = 12.;
-const OVER_BAR: f32 = 76.;
+const OVER_BAR: f32 = 68.;
 
 impl VideoPlayer {
     // The bar's button, where there's anything to choose.

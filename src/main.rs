@@ -290,7 +290,7 @@ fn main() {
         prefs.app_icon.apply();
         autostart::sync(&mut prefs);
         // Re-pointed each launch, so a moved or updated app keeps its login item.
-        if prefs.open_at_login {
+        if prefs.open_at_login && !startup::quiet_launch() {
             autostart::apply(true, prefs.start_minimized);
         }
         // WAVE_DESIGN=1 opens only the design system gallery, no sign-in needed.
@@ -661,8 +661,8 @@ pub struct Waffle {
     // Voice channel → its status as Discord sends it (custom emoji as `<:name:id>`); absent when it has none.
     voice_status: HashMap<String, voice_status::ChannelStatus>,
     voice_status_dialog: Option<voice_status::VoiceStatusDialog>,
-    // The running version's notes while What's New is open.
-    whats_new: Option<Vec<whats_new::Section>>,
+    // What's New and the settings to try, while they're open.
+    greeting: whats_new::Greeting,
     // The winter welcome while it plays.
     winter_intro: Option<gpui_kit::Entity<winter::Intro>>,
     // Servers whose channel info we've asked for since connecting.

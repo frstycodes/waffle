@@ -22,7 +22,7 @@ use crate::{
         view::{sentence_spans, snowflake_time},
     },
     part::Column,
-    ui::{self, Squircle},
+    ui::{self, OnPress as _, Squircle},
 };
 
 // A skeleton pill's height, the loaded role chip's.
@@ -467,7 +467,7 @@ impl Waffle {
         }).collect::<Vec<_>>();
         let add = manage.then(|| {
             let (g, u) = (view.guild_id.clone(), view.user_id.clone());
-            ui::Button::new("mod-view-add-role").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Plus).tooltip_text("Add role").on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+            ui::Button::new("mod-view-add-role").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).icon(Glyph::Plus).tooltip_text("Add role").on_press(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 let (g, u) = (g.clone(), u.clone());
                 this.open_live_menu(event.position(), move |this, cx| this.guilds.iter().find(|x| x.id == g).map(|guild| this.role_entries(guild, &u, cx)).unwrap_or_default(), cx);
             }))

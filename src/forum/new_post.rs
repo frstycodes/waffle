@@ -1,7 +1,7 @@
 // The new post form, in place of the forum's posts: its title over it, its tags, a media channel's thumbnail, the Post
 // Guidelines, and at the foot the channel's own composer for its message.
 use super::*;
-use crate::{chat::format_size, ui::Icon};
+use crate::{chat::format_size, ui::{Icon, OnPress as _}};
 
 // The thumbnail's picture, 16:9 as its card draws it.
 const THUMBNAIL: (f32, f32) = (160., 90.);
@@ -72,7 +72,7 @@ impl Waffle {
                 tag_chip(SharedString::from(format!("new-post-tag-{}", tag.id)), tag, true).removable(cx.listener(move |this, _, _, cx| this.toggle_post_draft_tag(&id, cx))).on_mouse_down(MouseButton::Right, open_tag_menu(tag, cx)).into_any_element()
             })
             .collect();
-        let add = ui::Button::new("new-post-add-tags").variant(ui::ButtonVariant::Secondary).child(Icon::new(Glyph::Tag).size(ui::ICON_MD)).child("Add tags").toggled(composer.picking_tags).on_click(cx.listener(|this, _, window, cx| {
+        let add = ui::Button::new("new-post-add-tags").variant(ui::ButtonVariant::Secondary).child(Icon::new(Glyph::Tag).size(ui::ICON_MD)).child("Add tags").toggled(composer.picking_tags).on_press(cx.listener(|this, _, window, cx| {
             let Some(composer) = this.composer_mut() else { return };
             composer.picking_tags = !composer.picking_tags;
             let search = composer.tag_search.clone();

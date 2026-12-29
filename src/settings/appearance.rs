@@ -12,14 +12,14 @@ impl Waffle {
             options = options.child(self.registry_row(setting, i > 0, window, cx));
         }
         let colour = ui::Item::setting("set-primary-colour", false, cx).child(ui::settings_text(palette::coat().label(), None::<&str>, cx)).child(self.coat_picks(palette::surface(palette::Level::Group, cx), cx));
-        let backdrop = self.backdrop_section(window, cx);
+        let materials = self.material_sections(window, cx);
         let mut sections = vec![
             Section::keyed("Theme", ui::settings_group("Theme", cx).child(self.theme_picks(window, cx)).child(options).child(self.accessibility_link(cx))),
             Section::keyed("Primary colour", ui::settings_group("Primary colour", cx).child(ui::Card::new(cx).child(colour)).child(ui::settings_caption("Colours buttons, switches, mentions and the dog. The app icon changes with it unless you've picked another below.", cx))),
             Section::keyed("Text", ui::settings_group("Text", cx).child(text).child(ui::settings_caption("Any font installed on this computer. Figtree and Roboto Mono come with Waffle.", cx))),
             Section::keyed("App icon", ui::settings_group("App icon", cx).child(self.app_icon_grid(cx)).child(ui::settings_caption(app_icon::APP_ICON_NOTE, cx))),
         ];
-        sections.splice(2..2, backdrop);
+        sections.splice(2..2, materials);
         sections.extend([self.wallpaper_section(cx), self.christmas_section(window, cx)]);
         sections
     }

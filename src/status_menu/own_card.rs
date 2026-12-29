@@ -11,7 +11,7 @@ use crate::{
 impl Waffle {
     pub(super) fn status_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let me = self.me.clone()?;
-        let face = decorated_avatar(&me.avatar, me.decoration.as_deref(), ui::AVATAR_LG, self.my_mark().map(Into::into), palette::surface(palette::Level::Overlay, cx));
+        let face = decorated_avatar(&me.avatar, me.decoration.as_deref(), ui::AVATAR_LG, self.my_mark().map(Into::into), ui::float_ground(cx));
         let shown = crate::streamer_mode::display_name(&me.name, &me.username).into_owned();
         let username = if me.username.is_empty() { me.name.clone() } else { me.username.clone() };
         let row = ui::Item::new("status-me", shown.clone(), cx)

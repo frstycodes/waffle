@@ -5,7 +5,7 @@ use gpui_kit::{
     Styled, Window, div, prelude::FluentBuilder as _, px,
 };
 
-use super::{Button, ButtonSize, ButtonVariant, Control, LINE_LG, RADIUS_SM, RADIUS_XS, Squircle, TEXT_LG, TEXT_SM, TEXT_XS, col, line, menu_row, row, shadow_pop};
+use super::{Button, ButtonSize, ButtonVariant, Control, LINE_LG, RADIUS_SM, RADIUS_XS, Squircle, TEXT_LG, TEXT_SM, TEXT_XS, col, line, menu_row, row};
 use crate::{icons::Glyph, palette};
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -277,17 +277,18 @@ impl RenderOnce for ListRow {
 }
 
 // A small floating bar of icon buttons (a message's hover actions, an image's tools): the overlay surface,
-// tight around its buttons. It occludes, so what's under it never takes its hover.
+// tight around its buttons, with room for the rim round the end ones on glass. It occludes, so what's under it never takes its hover.
 // Keywords: hover actions, action bar, floating toolbar, icon bar, message actions
-pub fn toolbar(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
-    div()
-        .id(id)
-        .occlude()
-        .flex()
-        .items_center()
-        .gap_0p5()
-        .p_0p5()
-        .squircle(RADIUS_SM)
-        .bg(palette::surface(palette::Level::Overlay, cx))
-        .shadow(shadow_pop(cx))
+pub fn toolbar(id: impl Into<ElementId>, cx: &App) -> super::Springy<Stateful<Div>> {
+    super::capsule(toolbar_row(super::glazed(super::springy(div()), super::GlassVariant::Regular, cx), id), RADIUS_SM).when(super::glass_on(), |bar| bar.p_1())
+}
+
+// `toolbar` over something that is glass already (a file in the composer's tray): solid whatever the setting.
+// Keywords: solid toolbar, action bar on glass, nested toolbar
+pub fn solid_toolbar(id: impl Into<ElementId>, cx: &App) -> super::Springy<Stateful<Div>> {
+    toolbar_row(super::solid(super::springy(div()), cx), id)
+}
+
+fn toolbar_row(bar: super::Springy<Div>, id: impl Into<ElementId>) -> super::Springy<Stateful<Div>> {
+    bar.id(id).occlude().flex().items_center().gap_0p5().p_0p5().squircle(RADIUS_SM)
 }

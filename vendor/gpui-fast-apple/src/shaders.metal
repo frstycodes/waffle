@@ -1801,3 +1801,178 @@ fragment float4 post_effect_fragment(PostEffectVertexOutput input [[stage_in]],
   color = post_effect_over(color, rim, level * post_effect_band(d, 0., u.rim_bands.x, u.rim_bands.y));
   return color;
 }
+
+// Waffle patch: glass (`gpui::Glass`, drawn by glass.rs). The blur is a dual Kawase one; the glass bends what's behind
+// it along a quarter circle in from the edge. The numbers that decide the look all arrive in the uniforms.
+constexpr sampler glass_sampler(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
+
+struct GlassLevel {
+  float2 source_size;
+  float step;    // source texels per target pixel: 2 going down, 0.5 coming up
+  float offset;  // the taps' distance, in source texels
+};
+
+float4 glass_tap(texture2d<float> source, constant GlassLevel &level, float2 at) {
+  return source.sample(glass_sampler, at / level.source_size);
+}
+
+fragment float4 glass_down_fragment(PostEffectVertexOutput input [[stage_in]], texture2d<float> source [[texture(0)]],
+                                    constant GlassLevel &level [[buffer(0)]]) {
+  float2 c = input.position.xy * level.step;
+  float o = level.offset;
+  float4 sum = 4. * glass_tap(source, level, c);
+  sum += glass_tap(source, level, c + float2(-o, -o)) + glass_tap(source, level, c + float2(o, -o));
+  sum += glass_tap(source, level, c + float2(-o, o)) + glass_tap(source, level, c + float2(o, o));
+  return sum / 8.;
+}
+
+fragment float4 glass_up_fragment(PostEffectVertexOutput input [[stage_in]], texture2d<float> source [[texture(0)]],
+                                  constant GlassLevel &level [[buffer(0)]]) {
+  float2 c = input.position.xy * level.step;
+  float o = level.offset;
+  float4 sum = glass_tap(source, level, c + float2(-2. * o, 0.)) + glass_tap(source, level, c + float2(2. * o, 0.));
+  sum += glass_tap(source, level, c + float2(0., -2. * o)) + glass_tap(source, level, c + float2(0., 2. * o));
+  sum += 2. * (glass_tap(source, level, c + float2(-o, -o)) + glass_tap(source, level, c + float2(o, -o)));
+  sum += 2. * (glass_tap(source, level, c + float2(-o, o)) + glass_tap(source, level, c + float2(o, o)));
+  return sum / 12.;
+}
+
+// Mirrors `GlassUniforms` in glass.rs; lengths are device pixels.
+struct GlassUniforms {
+  float4 quad;      // left, top, right, bottom
+  float4 viewport;  // width, height, opacity, pixels per point
+  float4 shape;     // centre, half size
+  float4 region;    // the copy's origin and size on the frame
+  float4 corner;    // radius, superellipse exponent, frost at the middle and at the edge
+  float4 bend;      // depth and move of the bend, then of the mirrored one
+  float4 split;     // the mirrored bend's opacity, dispersion's reach, depth and turn
+  float4 tint;
+  float4 body;      // saturation, least and most luminance, outline opacity
+  float4 line;      // rim strength and width, direction to the light
+  float4 drop;      // shadow drop, softness, opacity, how far in the inner light fades
+  float4 edge;      // the rim's share left at its width, the dark side line's strength and width, the inner light
+  float4 ease;      // how much of the rim's light, then of the dark line, is lost over white, how opaque it is over nothing, the light left between the lit edges
+  float4 iris;      // the split colour's strength, depth and softness
+};
+
+struct GlassVertexOutput {
+  float4 position [[position]];
+};
+
+vertex GlassVertexOutput glass_vertex(uint vertex_id [[vertex_id]], constant GlassUniforms &u [[buffer(0)]]) {
+  float2 at = float2(vertex_id & 1 ? u.quad.z : u.quad.x, vertex_id & 2 ? u.quad.w : u.quad.y);
+  return GlassVertexOutput{float4(at / u.viewport.xy * float2(2., -2.) + float2(-1., 1.), 0., 1.)};
+}
+
+// The distance to the edge, negative inside, and the way straight out from it.
+float3 glass_edge(constant GlassUniforms &u, float2 at) {
+  float2 half_size = u.shape.zw;
+  float n = u.corner.y;
+  float r = min(u.corner.x, min(half_size.x, half_size.y));
+  float2 from = at - u.shape.xy;
+  float2 out = select(float2(1.), float2(-1.), from < 0.);
+  float2 q = abs(from) - half_size + r;
+  if (q.x <= 0. || q.y <= 0.) {
+    return q.x > q.y ? float3(q.x - r, out.x, 0.) : float3(q.y - r, 0., out.y);
+  }
+  float2 v = q / max(r, 1e-3);
+  float sum = pow(v.x, n) + pow(v.y, n);
+  // First-order distance: the value over its slope, so the band is as wide in the corners as along the sides.
+  float2 g = pow(v, float2(n - 1.)) * pow(sum, 1. / n - 1.);
+  float slope = max(length(g), 1e-3);
+  return float3((pow(sum, 1. / n) - 1.) * r / slope, out * g / slope);
+}
+
+// 1 at the edge, 0 from `height` inward, along a quarter circle.
+float glass_dome(float depth, float height) {
+  float s = 1. - saturate(depth / max(height, 1e-3));
+  return 1. - sqrt(max(1. - s * s, 0.));
+}
+
+// What's behind, blurred by `frost`. Where the window itself is clear there is nothing to read: the tint stands in.
+float3 glass_seen(constant GlassUniforms &u, texture2d<float> clear, texture2d<float> soft, float2 at, float frost) {
+  float2 uv = (at - u.region.xy) / u.region.zw;
+  float4 color = mix(clear.sample(glass_sampler, uv, level(0)), soft.sample(glass_sampler, uv, level(0)), frost);
+  return color.rgb + (1. - color.a) * u.tint.rgb;
+}
+
+// Rises like `x` and levels off under `limit`.
+float glass_under(float x, float limit) {
+  float r = x / max(limit, 1e-4);
+  return x / sqrt(1. + r * r);
+}
+
+// Brings luminance inside the range and leaves the hue: bright turns deep, dark turns pale, never grey.
+float3 glass_toned(float3 color, float2 range) {
+  float3 c = select(pow((color + 0.055) / 1.055, 2.4), color / 12.92, color <= 0.04045);
+  float l = dot(c, float3(0.2126, 0.7152, 0.0722));
+  if (range.y < 1.) {
+    c *= glass_under(l, range.y) / max(l, 1e-4);
+  }
+  if (range.x > 0.) {
+    float gap = 1. - l;
+    c = 1. - (1. - c) * glass_under(gap, 1. - range.x) / max(gap, 1e-4);
+  }
+  c = saturate(c);
+  return select(1.055 * pow(max(c, 1e-6), 1. / 2.4) - 0.055, c * 12.92, c <= 0.0031308);
+}
+
+fragment float4 glass_fragment(GlassVertexOutput input [[stage_in]], texture2d<float> clear [[texture(0)]],
+                               texture2d<float> soft [[texture(1)]], constant GlassUniforms &u [[buffer(0)]]) {
+  float2 p = input.position.xy;
+  float3 edge = glass_edge(u, p);
+  float d = edge.x;
+  float2 n = edge.yz;
+  float coverage = saturate(0.5 - d);
+  float facing = dot(n, u.line.zw);
+  facing *= facing;
+  // The shadow and the dark line are drawn only outside: under the glass they would show through it.
+  float shade = 0.;
+  if (coverage < 1.) {
+    float fall = max(glass_edge(u, p - float2(0., u.drop.x)).x, 0.) / max(u.drop.y, 1e-3);
+    float hairline = mix(u.edge.y, u.body.w, facing) * saturate(u.edge.z - d + 0.5);
+    if (hairline > 0.) {
+      hairline *= 1. - u.ease.y * dot(glass_seen(u, clear, soft, p, 0.), float3(0.2126, 0.7152, 0.0722));
+    }
+    shade = max(u.drop.z * exp(-0.5 * fall * fall), hairline) * (1. - coverage);
+  }
+  float3 color = float3(0.);
+  float body = 1.;
+  if (coverage > 0.) {
+    float depth = max(-d, 0.);
+    float2 at = p + n * u.bend.y * glass_dome(depth, u.bend.x);
+    float2 turn = float2(cos(u.split.w), sin(u.split.w));
+    float2 fan = float2(n.x * turn.x - n.y * turn.y, n.x * turn.y + n.y * turn.x) * u.split.y * glass_dome(depth, u.split.z);
+    float frost = mix(u.corner.w, u.corner.z, saturate(depth / max(u.bend.x, 1e-3)));
+    color = glass_seen(u, clear, soft, at, frost);
+    // Further in than either effect goes there is nothing to add.
+    if (u.split.y != 0. && depth < u.split.z) {
+      color.r = glass_seen(u, clear, soft, at + fan, frost).r;
+      color.b = glass_seen(u, clear, soft, at - fan, frost).b;
+    }
+    float mirrored = u.split.x * saturate(1. - depth / u.viewport.w);
+    if (mirrored > 0.) {
+      color = mix(color, glass_seen(u, clear, soft, p + n * u.bend.w * glass_dome(depth, u.bend.z), 1.), mirrored);
+    }
+    color = saturate(mix(float3(dot(color, float3(0.2126, 0.7152, 0.0722))), color, u.body.x));
+    color = glass_toned(mix(color, u.tint.rgb, u.tint.a), u.body.yz);
+    // Over nothing it can read (a native view under this layer) the glass lets that show through its tint.
+    body = mix(u.ease.z, 1., soft.sample(glass_sampler, (at - u.region.xy) / u.region.zw, level(0)).a);
+    color *= body;
+    // Edges across the light catch it in a line that thins inward.
+    float lit = u.line.x * mix(1., u.edge.x, saturate(depth / max(u.line.y, 1e-3))) * saturate(u.line.y - depth + 0.5);
+    float inner = u.edge.w * exp(-depth / max(u.drop.w, 1e-3));
+    float bright = dot(color, float3(0.2126, 0.7152, 0.0722));
+    color = saturate(color + (lit * mix(u.ease.w, 1., facing) + inner * facing) * (1. - u.ease.x * bright));
+    if (u.iris.x > 0.) {
+      // The dark line outside, seen again inside and parted into its colours: blue goes deepest on one diagonal, red on the other.
+      float slant = 2. * n.x * n.y;
+      float3 part = 0.5 + 0.5 * slant * float3(-1., 0., 1.);
+      float3 off = (depth - u.iris.y * part) / max(u.iris.z, 1e-3);
+      float strength = u.iris.x * abs(slant) * (1. - 0.45 * facing) * (1. - u.ease.y * bright);
+      color *= 1. - strength * part * part * exp(-0.5 * off * off);
+    }
+  }
+  float4 drawn = float4(color * coverage, coverage * body + shade) * u.viewport.z;
+  return drawn;
+}

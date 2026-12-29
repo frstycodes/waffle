@@ -6,7 +6,7 @@ use gpui_kit::{AnyElement, ClickEvent, Context, Div, FontWeight, HighlightStyle,
 
 use super::SHOWN;
 use crate::ui::Icon;
-use crate::{Waffle, icons::Glyph, menu::item, overlays::backdrop, palette, settings::Page, ui};
+use crate::{Waffle, icons::Glyph, menu::item, overlays::backdrop, palette, settings::Page, ui::{self, OnPress as _}};
 
 const ABOUT_WIDTH: f32 = ui::DIALOG_SM;
 const LEARN_MORE: &str = "https://support.discord.com/hc/en-us/articles/22045487931799";
@@ -25,7 +25,7 @@ impl Waffle {
             .size(ui::ButtonSize::IconXs)
             .icon(Glyph::Settings)
             .tooltip_text("Activity settings")
-            .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
+            .on_press(cx.listener(|this, e: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.open_feed_menu(e.position(), cx);
             }));

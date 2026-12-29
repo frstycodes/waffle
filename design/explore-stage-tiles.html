@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Call tiles</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#101113;color:#ececed;font:14px/1.4 Figtree,-apple-system,system-ui,sans-serif;padding:28px 32px 80px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;margin-bottom:32px}
+h1{font-size:22px;font-weight:650}h2{font-size:16px;font-weight:650}
+.opts{display:flex;gap:8px;flex-wrap:wrap}.opts button{height:32px;padding:0 12px;border-radius:11px;background:rgb(255 255 255/.07)}
+.opts button[aria-pressed=true]{background:rgb(255 255 255/.17)}
+section{margin-bottom:52px}summary{cursor:pointer;color:#a0a3a8;margin-bottom:24px}section>p{color:#a0a3a8;max-width:70ch;margin:2px 0 14px}
+.stage{background:#000;border-radius:20px;padding:16px;max-width:1040px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.strip{display:flex;gap:8px;margin-top:20px;justify-content:center;flex-wrap:wrap}.strip .tile{width:148px;border-radius:14px}
+.tile{position:relative;aspect-ratio:16/9;border-radius:20px;overflow:hidden;container-type:size;background:var(--c);cursor:pointer;color:#fff;min-width:0}
+.tile .pic{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.av{border-radius:50%;object-fit:cover;flex:none;display:block}
+.mid{position:absolute;inset:0;display:grid;place-items:center}.mid .av{height:44cqh;width:44cqh}
+.ring::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 2px #45c878,inset 0 0 0 3px #000;pointer-events:none}
+.foot{position:absolute;left:8px;right:8px;bottom:8px;display:flex;gap:4px;align-items:center;font-size:14px}
+.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.you{opacity:.75;flex:none}
+.live{background:#d8313f;border-radius:6px;font-size:11px;font-weight:650;padding:1px 6px;flex:none}
+.m{width:16px;height:16px;flex:none;color:#ff8d8d;display:block}
+.chip{background:rgb(0 0 0/.65);border-radius:8px;height:28px;padding:0 8px;display:flex;align-items:center;gap:6px;min-width:0}
+.g{background:rgb(10 11 13/.42);backdrop-filter:blur(7px) saturate(1.35);box-shadow:inset 0 1px 0 rgb(255 255 255/.26),inset 0 -1px 0 rgb(255 255 255/.2),inset 0 0 0 .5px rgb(255 255 255/.16)}
+.watch{height:32px;padding:0 14px;border-radius:11px;white-space:nowrap}
+.act{position:absolute;right:6px;bottom:6px;width:32px;height:32px;border-radius:10px;display:grid;place-items:center;opacity:0;transition:opacity .15s}
+.act:hover{background:rgb(255 255 255/.16)}.tile:hover .act,.tile:focus-within .act,.hov .act{opacity:1}.act svg{width:18px}
+:focus-visible{outline:1.5px solid #fff;outline-offset:-2px}
+@container (max-width:200px){.foot{left:6px;right:6px;bottom:6px;font-size:12px}.chip{height:22px;padding:0 6px;gap:4px}.m{width:14px;height:14px}.act,.q{display:none}.watch{height:26px;padding:0 10px;font-size:12px;border-radius:9px}}
+/* now */
+.now .un .pic{opacity:.15}.now .un{background:linear-gradient(135deg,#0b5a63,#1f5f8a 45%,#7a1f80)}.now .watch{background:rgb(255 255 255/.14)}
+/* new */
+.new .un .pic{opacity:.15}.new .un{background:linear-gradient(135deg,#0b5a63,#1f5f8a 45%,#7a1f80)}.new .watch{background:rgb(255 255 255/.14)}
+.new .foot{gap:6px;left:12px;bottom:10px;right:44px}.new .shade{position:absolute;inset:auto 0 0;height:64px;background:linear-gradient(transparent,rgb(0 0 0/.8) 58%)}
+/* two pills */
+.two .un .pic{opacity:.15}.two .un{background:linear-gradient(135deg,#0b5a63,#1f5f8a 45%,#7a1f80)}.two .watch{background:rgb(255 255 255/.14)}
+.two .foot{right:44px}.two .on{position:absolute;left:8px;top:8px;height:22px;padding:0 8px;border-radius:8px;background:#d8313f;font-size:12px;font-weight:650;display:flex;align-items:center}
+/* one pill */
+.one1 .un .pic{opacity:.15}.one1 .un{background:linear-gradient(135deg,#0b5a63,#1f5f8a 45%,#7a1f80)}.one1 .watch{background:rgb(255 255 255/.14)}
+.one1 .foot{right:44px}.lite .tile{--c:var(--l)!important}
+/* a */
+.a .blur{position:absolute;inset:-30%;width:160%;height:160%;object-fit:cover;filter:blur(38px) saturate(1.25) brightness(.5)}
+.a .foot{gap:6px;left:12px;bottom:10px;right:44px}.a .foot .m{color:#ffb0b0}
+.a .has .shade,.b .has .shade{position:absolute;inset:auto 0 0;height:64px;background:linear-gradient(transparent,rgb(0 0 0/.8) 58%)}
+.a .av{box-shadow:0 4px 18px rgb(0 0 0/.28)}
+.a .un .pic,.b .un .pic,.c .un .pic,.d .un .pic{filter:brightness(.55) saturate(.9)}
+/* b */
+.b .who{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5cqh;padding:0 12px}
+.b .who .av{height:46cqh;width:46cqh}.b .face{position:relative}
+.b .who .line{display:flex;max-width:100%;gap:5px;font-size:14px;font-weight:500}
+.b .talk:not(.has)::after{display:none}.b .talk .face::before{content:"";position:absolute;inset:-5px;border:2.5px solid #45c878;border-radius:50%}
+.badge{position:absolute;right:-3px;bottom:-3px;height:26px;min-width:26px;padding:0 5px;gap:3px;border-radius:13px;background:#2b2d31;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 3px var(--c)}.badge .m{color:#ff9d9d}
+.b .foot{gap:6px;left:12px;bottom:10px;right:44px}
+/* c */
+.c .tile{background:var(--v)}.c .foot{right:44px}.c .tag{border-radius:11px;height:30px;padding:0 10px;display:flex;align-items:center;gap:6px;min-width:0}
+.bars{display:flex;gap:2px;align-items:center;height:14px;flex:none}.bars i{width:3px;border-radius:2px;background:#5fe093;height:5px;animation:b .7s ease-in-out infinite alternate}.bars i:nth-child(2){animation-delay:-.35s;animation-duration:.55s}.bars i:nth-child(3){animation-delay:-.6s}
+@keyframes b{to{height:14px}}
+/* d */
+.d .grid{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}.d .grid.one{grid-template-columns:minmax(0,640px);justify-content:center}
+.d .voices{display:flex;flex-wrap:wrap;gap:16px 20px;justify-content:center;padding:20px 0 4px}
+.d .grid:empty{display:none}.d .solo .voices{gap:32px 40px;padding:72px 0}
+.p{width:88px;text-align:center;border-radius:14px}.p .face{position:relative;width:64px;height:64px;margin:0 auto 8px}.p .av{width:64px;height:64px}
+.d .solo .p{width:128px}.d .solo .p .face,.d .solo .p .av{width:104px;height:104px}
+.p .nm{display:block;font-size:13px}.p.talk .face::before{content:"";position:absolute;inset:-5px;border:2.5px solid #45c878;border-radius:50%}
+.p .badge{box-shadow:0 0 0 3px #000;height:24px;min-width:24px}
+.d .foot{right:44px}
+@container (max-width:200px){.new .shade{height:40px}.a .foot,.b .foot,.new .foot{left:8px;right:8px;bottom:6px;gap:4px}.a .has .shade,.b .has .shade{height:40px}.c .tag{height:22px;padding:0 7px;gap:4px;border-radius:8px}.c .foot,.one1 .foot,.two .foot{right:6px}.two .on{left:6px;top:6px;height:18px;padding:0 6px;font-size:10px;border-radius:6px}.b .who{gap:4px}.b .who .av{height:42cqh;width:42cqh}.b .who .line{font-size:12px}.badge{height:18px;min-width:18px;padding:0 3px;box-shadow:0 0 0 2px var(--c)}.badge .m{width:12px;height:12px}.b .talk .face::before{inset:-3px;border-width:2px}}
+@media (max-width:760px){.grid,.d .grid{grid-template-columns:repeat(2,1fr)}body{padding:20px 14px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.bars i{height:10px}}
+</style></head><body>
+<header><h1>Call tiles</h1><div class="opts" id="opts"></div></header><main></main>
+<script>
+const sv=(b,vb='0 0 160 90')=>'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" preserveAspectRatio="xMidYMid slice" width="640" height="${vb.endsWith('90')?360:640}">${b}</svg>`);
+const face=(a,b,c,k)=>sv(`<rect width="100" height="100" fill="${a}"/>`+[`<circle cx="68" cy="34" r="17" fill="${b}"/><path d="M0 72Q28 46 55 66T100 58V100H0Z" fill="${c}"/>`,`<circle cx="50" cy="104" r="46" fill="${c}"/><circle cx="50" cy="44" r="22" fill="${b}"/>`,`<path d="M50 14 88 82H12Z" fill="${b}"/><circle cx="50" cy="62" r="13" fill="${c}"/>`,`<path d="M0 50Q25 20 50 50T100 50V100H0Z" fill="${b}"/><path d="M0 72Q25 48 50 72T100 72V100H0Z" fill="${c}"/>`][k],'0 0 100 100');
+const cam=(w,l,s,h)=>sv(`<rect width="160" height="90" fill="${w}"/><rect x="104" y="8" width="40" height="34" rx="2" fill="${l}"/><rect x="12" y="40" width="30" height="50" rx="3" fill="rgb(0 0 0/.18)"/><path d="M38 90c2-26 20-31 42-31s40 5 42 31Z" fill="${s}"/><rect x="72" y="46" width="16" height="17" rx="7" fill="#c98f6d"/><ellipse cx="80" cy="36" rx="15" ry="18" fill="#dca27e"/><path d="M63 36c-2-20 8-25 18-25s19 6 16 25c-3-9-7-13-17-13s-14 4-17 13Z" fill="${h}"/>`);
+const game=sv('<defs><linearGradient id="a" x2="0" y2="1"><stop stop-color="#2d4a7c"/><stop offset="1" stop-color="#e79a6b"/></linearGradient></defs><rect width="160" height="90" fill="url(#a)"/><circle cx="112" cy="40" r="10" fill="#ffe3ae"/><path d="M0 58 30 34 52 54 80 28 118 60 160 44V90H0Z" fill="#59536f"/><path d="M0 72Q40 58 80 70T160 66V90H0Z" fill="#26353a"/><path d="M70 74v-10l4-4 4 4v10Z" fill="#f4d35e"/><rect x="8" y="7" width="34" height="4" rx="2" fill="#62d98b"/><rect x="8" y="13" width="22" height="3" rx="1.500" fill="#6cb4f0"/>');
+const code=sv('<rect width="160" height="90" fill="#1b1e27"/><rect width="34" height="90" fill="#13151c"/>'+[...Array(13)].map((_,i)=>`<rect x="${42+[0,6,6,12,12,6,0,0,6,12,12,6,0][i]}" y="${8+i*6}" width="${[40,56,30,62,44,20,8,36,60,38,50,18,8][i]}" height="2.400" rx="1.200" fill="${['#7aa2f7','#9ece6a','#e0af68','#a9b1d6','#bb9af7'][i%5]}"/>`).join('')+[...Array(9)].map((_,i)=>`<rect x="6" y="${8+i*7}" width="${20-i%3*5}" height="2" rx="1" fill="#565f89"/>`).join(''));
+const P={moss:{l:'#d49411',n:'moss lantern',c:'#2c2114',v:'#9a6414',a:face('#f0a63a','#fff0c9','#8a4d17',0)},toma:{l:'#b82e32',n:'toma reed',c:'#2f1b1c',v:'#9d3a40',a:face('#e4595c','#ffd7c2','#7d1f34',1)},wren:{l:'#39ac73',n:'Wren',c:'#17261d',v:'#2b7350',a:face('#3f9f6c','#e9f3a7','#17513d',2)},ferris:{l:'#ac3985',n:'ferris',c:'#2c1a28',v:'#97417a',a:face('#e07ab6','#ffe0ef','#7c2f6b',3)},kiwi:{l:'#2e95b8',n:'kiwi',you:1,c:'#1a2430',v:'#41648c',a:face('#6f9bd0','#f4f7fb','#2f4c78',1)},bart:{l:'#c9ba1d',n:'Bartholomew of the Northern Marsh',c:'#211e33',v:'#5f519e',a:face('#8d7bd8','#f6d98b','#3d2f7e',0)}};
+const pic={moss:cam('#6c7d8a','#dfe9ee','#36506b','#3a2618'),wren:cam('#e9e4d8','#fffdf5','#4c8a68','#1f1b1a'),ferris:cam('#4a3a55','#f1b77d','#c65f8d','#7c3b20')};
+const SC={'Mixed':[['toma','un'],['kiwi','mine'],['wren','cam','t'],['ferris','','md'],['moss','','t'],['bart','','m']],
+'Voice only':[['moss'],['toma','','m'],['wren','','t'],['ferris','','md'],['kiwi','','t'],['bart']],
+'Cameras':[['moss','cam'],['wren','cam','t'],['ferris','cam','m'],['toma','','md'],['kiwi','','t'],['bart']]};
+const svg=(d,c='m')=>`<svg class="${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.250" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const mic=svg('<rect x="9" y="3.500" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v2.500M4 4l16 16"/>'),deaf=svg('<path d="M4.500 17v-4.500a7.500 7.500 0 0 1 15 0V17"/><path fill="currentColor" d="M4.500 14.500h3v5h-3zM16.500 14.500h3v5h-3z"/><path d="M4 4l16 16"/>');
+const dots='<button class="act" aria-label="Options" title="Options"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.500" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18.500" cy="12" r="2"/></svg></button>';
+function info([id,k='',s='']){const p=P[id],stream=k=='un'||k=='mine';return{...p,k,stream,has:!!k,talk:s=='t',marks:(s.includes('m')?mic:'')+(s.includes('d')?deaf:''),pic:k=='un'?game:k=='mine'?code:k=='cam'?pic[id]:'',
+ label:(stream?'<span class="live">LIVE</span>':'')+`<span class="nm">${k=='mine'?'Your stream':p.n}</span>`+(p.you&&!stream?'<span class="you">(you)</span>':'')}}
+const shell=(t,ring,body)=>`<div class="tile ${t.has?'has':''} ${t.k} ${t.talk?'talk':''} ${ring&&t.talk?'ring':''}" style="--c:${t.c};--v:${t.v};--l:${t.l}">${t.pic?`<img class="pic" src="${t.pic}" alt="">`:''}${body}${dots}</div>`;
+const watch=(t,c='g')=>t.k=='un'?`<div class="mid"><button class="watch ${c}">Watch<span class="q"> Stream</span></button></div>`:'';
+const av=t=>`<img class="av" src="${t.a}" alt="">`,mid=t=>t.has?'':`<div class="mid">${av(t)}</div>`;
+const T={now:t=>shell(t,1,mid(t)+watch(t,'')+`<div class="foot">${t.marks?`<div class="chip">${t.marks}</div>`:''}<div class="chip">${t.label}</div></div>`),
+new:t=>shell(t,1,(t.has?'<div class="shade"></div>':'')+mid(t)+watch(t,'')+`<div class="foot">${t.label}${t.marks}</div>`),
+two:t=>shell(t,1,mid(t)+watch(t,'')+(t.stream?'<div class="on">LIVE</div>':'')+`<div class="foot"><div class="chip">${t.label.replace('<span class="live">LIVE</span>','')}${t.marks}</div></div>`),
+one1:t=>shell(t,1,mid(t)+watch(t,'')+`<div class="foot"><div class="chip">${t.label}${t.marks}</div></div>`),
+a:t=>shell(t,1,(t.has?'<div class="shade"></div>':`<img class="blur" src="${t.a}" alt="">`)+mid(t)+watch(t)+`<div class="foot">${t.label}${t.marks}</div>`),
+b:t=>shell(t,1,t.has?`<div class="shade"></div>${watch(t)}<div class="foot">${t.label}${t.marks}</div>`:`<div class="who"><div class="face">${av(t)}${t.marks?`<div class="badge">${t.marks}</div>`:''}</div><div class="line">${t.label}</div></div>`),
+c:t=>shell(t,1,mid(t)+watch(t)+`<div class="foot"><div class="tag g">${t.talk?'<span class="bars"><i></i><i></i><i></i></span>':t.marks}${t.label}</div></div>`)};
+const person=t=>`<div class="p ${t.talk?'talk':''}"><div class="face">${av(t)}${t.marks?`<div class="badge">${t.marks}</div>`:''}</div><span class="nm" title="${t.n}">${t.you?'You':t.n}</span></div>`;
+const L=[['now','What we have','Redrawn from the app. Names and mute marks each get a black box, and people without a camera sit on near-black.'],
+['two','Two pills','The name pill stays bottom left with any mute mark inside it. LIVE is its own red pill, top left, so nothing sits inside another pill.'],
+['one1','One pill','One dark pill per tile, always in the same corner at the same height. The mute mark sits inside it, after the name, instead of in a second box.'],
+['new','No pills','The same tiles with the black boxes gone. Every name sits on one line at the same inset, with the mute mark after it. A soft shade appears only under cameras and streams, so names stay readable.'],
+['a','A. Lit by their picture','Each voice tile glows in the person\u2019s own avatar, blurred far past recognition. No boxes: the name and mute mark share one line on a soft shade.'],
+['b','B. Portrait','Someone without a camera becomes one centred group: face, then name. Mute sits on the face, and the green ring goes round the face instead of the tile.'],
+['c','C. Colour and glass','A solid tile in each person\u2019s colour, with one glass tag for name and state. Talking puts moving sound bars in the tag as well as the ring.'],
+['d','D. Tiles only for pictures','Cameras and streams get the tiles, so they\u2019re bigger. People on voice are a row of faces underneath. A voice-only call is just faces.']];
+let sc='Mixed',hov=false,lite=true;
+function build(){const ts=SC[sc].map(info);document.body.classList.toggle('hov',hov);document.body.classList.toggle('lite',lite);
+ document.querySelector('main').innerHTML=L.map(([k,h,d])=>{const v=ts.filter(t=>t.has),q=ts.filter(t=>!t.has);
+ const body=k=='d'?`<div class="${v.length?'':'solo'}"><div class="grid ${v.length==1?'one':''}">${v.map(T.c).join('')}</div><div class="voices">${q.map(person).join('')}</div></div>`:`<div class="grid">${ts.map(T[k]).join('')}</div>`;
+ return (k=='one1'?'<details><summary>Earlier directions</summary>':'')+`<section class="${k=='d'?'d c':k}"><h2>${h}</h2><p>${d}</p><div class="stage">${body}</div>${k=='d'?'':`<div class="strip">${ts.map(T[k]).join('')}</div>`}</section>`}).join('')+'</details>';
+ document.getElementById('opts').innerHTML=Object.keys(SC).map(s=>`<button data-s="${s}" aria-pressed="${s==sc}">${s}</button>`).join('')+`<button data-h aria-pressed="${hov}">Show hover</button><button data-l aria-pressed="${lite}">Brightest backgrounds</button>`}
+document.getElementById('opts').onclick=e=>{const b=e.target.closest('button');if(!b)return;b.dataset.s?sc=b.dataset.s:'l' in b.dataset?lite=!lite:hov=!hov;build()};build();
+</script></body></html>

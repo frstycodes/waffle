@@ -17,7 +17,7 @@ impl Waffle {
                     let (user, rich) = (user.clone(), menu_rich.clone());
                     move |this, event: &gpui_kit::MouseDownEvent, _, cx| this.open_activity_menu(user.clone(), rich.clone(), event.position, cx)
                 }))
-                .on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| this.open_activity_menu(user.clone(), menu_rich.clone(), event.position(), cx)))
+                .on_press(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| this.open_activity_menu(user.clone(), menu_rich.clone(), event.position(), cx)))
         });
         let toolbar = self.interaction_toolbar(card, Source::Activity(rich.name.clone()), ACTIVITY_GROUP, ink, cx);
         let menu = ui::row().flex_none().gap_1().children(toolbar).children(more).into_any_element();

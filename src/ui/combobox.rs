@@ -5,7 +5,7 @@ use gpui_kit::{
     div, px,
 };
 
-use super::{DropdownMenu, InputGroup, PopoverContent, ScrollArea, TEXT_SM, col, drop_layer::step};
+use super::{InputGroup, PopoverContent, ScrollArea, TEXT_SM, col, drop_layer::step};
 use crate::palette;
 
 // The tallest its rows grow before they scroll.
@@ -20,7 +20,7 @@ pub struct Combobox;
 impl Combobox {
     pub fn list(id: impl Into<SharedString>, search: &Entity<InputState>, rows: Vec<AnyElement>, empty: &'static str, top: f32, on_dismiss: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
         let id: SharedString = id.into();
-        DropdownMenu::panel(id.clone(), ComboPanel { id, search: search.clone(), rows, empty }, top, on_dismiss)
+        super::field::dropdown_bare(id.clone(), ComboPanel { id, search: search.clone(), rows, empty }, top, on_dismiss)
     }
 }
 
@@ -67,7 +67,11 @@ impl RenderOnce for ComboPanel {
         };
         let (up, down) = (go.clone(), go.clone());
         let list = body.id(SharedString::from(format!("{id}-list"))).max_h(px(LIST_MAX));
-        PopoverContent::new(cx)
+        let mut panel = PopoverContent::new(cx);
+        if super::glass_on() {
+            panel.style().glass = None;
+        }
+        panel
             .id(SharedString::from(format!("{id}-panel")))
             .occlude()
             .gap_1()

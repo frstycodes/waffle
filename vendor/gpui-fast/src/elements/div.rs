@@ -2531,6 +2531,10 @@ impl Interactivity {
                 let mut element_state =
                     element_state.map(|element_state| element_state.unwrap_or_default());
                 let style = self.compute_style_internal(None, element_state.as_mut(), window, cx);
+                // Waffle patch: glass reads the frame, so a scroll container holding some can't draw from its tiles.
+                if style.glass.is_some() {
+                    crate::fast::composition::note_native_view_placement(window);
+                }
 
                 if let Some(element_state) = element_state.as_mut() {
                     if let Some(clicked_state) = element_state.clicked_state.as_ref() {

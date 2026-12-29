@@ -144,10 +144,10 @@ impl Waffle {
         // the NEW line sits just under the bar.
         let top = if unread_bar.is_some() { UNREAD_BAR_SPACE } else { 0. };
         let body = match self.feeds.get(&channel.id) {
-            Some(Feed { loaded: true, messages, .. }) if messages.is_empty() && self.channel_facts(&channel).no_history => ui::col().size_full().justify_end().pb(feed_edge::FEED_FOOT).child(history_locked(&channel.name, cx)).into_any_element(),
+            Some(Feed { loaded: true, messages, .. }) if messages.is_empty() && self.channel_facts(&channel).no_history => ui::col().size_full().justify_end().pb(feed_edge::feed_foot(self.composer_space())).child(history_locked(&channel.name, cx)).into_any_element(),
             Some(Feed { loaded: true, messages, .. }) if messages.is_empty() => match self.row_context(messages, Some(&channel), false, COLUMN, cx).history_header(cx) {
                 // Nothing said yet: the header rests at the foot of the feed, where the first message will land.
-                Some(start) => ui::col().size_full().justify_end().pt(px(top)).pb(feed_edge::FEED_FOOT).child(start).into_any_element(),
+                Some(start) => ui::col().size_full().justify_end().pt(px(top)).pb(feed_edge::feed_foot(self.composer_space())).child(start).into_any_element(),
                 None => empty_state("empty", Mood::Happy, "No messages yet", "Be the first to say something.", cx),
             },
             Some(Feed { loaded: true, .. }) => self.render_messages(top, cx).into_any_element(),
@@ -164,9 +164,9 @@ impl Waffle {
             .key_context("Chat")
             .children(crate::wallpaper::backdrop(self.prefs.chat_wallpaper, cx))
             .on_action(cx.listener(Self::focus_search))
-            // The feed stops above the composer and fades into the page there (feed_edge.rs).
+            // The feed runs under a glass composer, or stops above a solid one (feed_edge.rs).
             .children(self.dm_safety_alert(&channel, cx))
-            .child(self.feed_above_composer(body).children(unread_bar).child(composer));
+            .child(self.feed_under_composer(body).children(unread_bar).child(composer));
         // The header spans the feed and the side panel; the panel sits under it, with no header of its own.
         let (panel, drop_zone) = (self.slid_panel(window, cx), self.drop_zone(&channel, cx));
         main.child(header).child(ui::SidebarInset::beside_sliding(chat.children(drop_zone), panel, self.panel_beside(window, cx)))
@@ -283,7 +283,7 @@ impl Waffle {
         .size_full()
         .pt(px(top + 12.))
         // Clear of the typing line and the fade at the feed's foot, so the last message rests above both.
-        .pb(feed_edge::FEED_FOOT);
+        .pb(feed_edge::feed_foot(self.composer_space()));
         div()
             .id("feed")
             .track_focus(&self.feed_focus)
@@ -292,7 +292,7 @@ impl Waffle {
             .size_full()
             .child(messages)
             .child(feed_width::watch(&self.list, cx.weak_entity()))
-            .child(gpui_kit::component::scroll::Scrollbar::vertical(&self.list))
+            .child(feed_edge::scrollbar(&self.list, self.composer_space()))
             .into_any_element()
     }
 

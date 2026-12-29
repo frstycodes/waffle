@@ -37,7 +37,7 @@ pub(crate) fn install_then_open(staged: updater::Staged, signed_in: bool, cx: &m
 }
 
 // WAFFLE_QUIET=1 (debug builds) opens windows without taking the keyboard from the app in front, for
-// capturing demo scenes while someone works.
+// capturing demo scenes while someone works, and leaves the login item to the Waffle that owns it.
 pub(crate) fn quiet_launch() -> bool {
     cfg!(debug_assertions) && std::env::var_os("WAFFLE_QUIET").is_some()
 }

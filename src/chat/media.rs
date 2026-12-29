@@ -8,6 +8,8 @@ pub(super) use refresh::{fresh_link, is_attachment};
 // How much a spoiler or sensitive-media cover hides: without a blur, the dim alone has to keep the picture from reading.
 const VEIL: f32 = 0.92;
 const ALT_POPOUT_WIDTH: f32 = 260.;
+// The popout's shorter padding, `py_3`.
+const ALT_PADDING: f32 = 12.;
 pub(super) const SENSITIVE: &str = "Sensitive content · Show";
 
 // gpui only advances an animated image's frames when the img has an id to keep its frame state under,
@@ -304,10 +306,10 @@ pub(super) fn alt_button(key: String, ctx: &RowContext) -> Stateful<Div> {
 }
 
 // "Image Description (Alt Text)" over the gallery; a press anywhere else closes it.
-pub(super) fn alt_popout(key: &str, text: String, ctx: &RowContext, cx: &App) -> Stateful<Div> {
+pub(super) fn alt_popout(key: &str, text: String, ctx: &RowContext, cx: &App) -> ui::Springy<Stateful<Div>> {
     let (this, key) = (ctx.this.clone(), key.to_owned());
     // lint-allow(custom-surface): ui::PopoverContent::new sits in the flow; this popout hangs absolutely over a gallery tile and sizes itself
-    ui::col()
+    ui::lip(ui::glazed(ui::springy(ui::col()), ui::GlassVariant::Menu, cx), ALT_PADDING)
         .id(SharedString::from(format!("alt-popout-{key}")))
         .occlude()
         .absolute()
@@ -316,8 +318,6 @@ pub(super) fn alt_popout(key: &str, text: String, ctx: &RowContext, cx: &App) ->
         .py_3()
         .gap_1()
         .squircle(RADIUS_LG)
-        .bg(palette::surface(Level::Overlay, cx))
-        .shadow(ui::shadow_pop(cx))
         .child(div().text_size(ui::TEXT_XS).font_weight(FontWeight::SEMIBOLD).text_color(palette::muted(cx)).child("Image Description (Alt Text)"))
         .child(div().text_size(ui::TEXT_SM).line_height(gpui_kit::relative(1.45)).text_color(palette::text(cx)).child(text))
         .on_mouse_down_out(move |_, _, cx| {
@@ -513,7 +513,7 @@ pub(super) fn media_label(text: &'static str) -> Div {
 
 // A small bar of icon buttons floating over a picture's corner: it takes the pointer, so its caller
 // keeps the hover with the bar's own `on_hover`.
-pub(super) fn floating_bar(id: SharedString, cx: &App) -> Stateful<Div> {
+pub(super) fn floating_bar(id: SharedString, cx: &App) -> ui::Springy<Stateful<Div>> {
     ui::toolbar(id, cx).items_stretch().absolute()
 }
 

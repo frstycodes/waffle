@@ -311,7 +311,7 @@ impl Waffle {
         let more = (!self.recent_menu(entry, mine).is_empty()).then(|| {
             let entry = entry.clone();
             ui::Button::new(SharedString::from(format!("recent-more-{}", entry.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(Glyph::More).tooltip_text("More")
-                .on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| {
+                .on_press(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| {
                     cx.stop_propagation();
                     let entry = entry.clone();
                     this.open_live_menu(event.position(), move |this, _| this.recent_menu(&entry, mine), cx);

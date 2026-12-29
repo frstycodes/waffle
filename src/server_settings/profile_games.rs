@@ -10,7 +10,8 @@ use crate::{
     discord::{Method, app_icon_url},
     games::KnownGame,
     icons::Glyph,
-    palette, ui,
+    palette,
+    ui::{self, OnPress as _},
 };
 
 const MAX_GAMES: usize = 20;
@@ -171,7 +172,7 @@ impl Waffle {
             })
             .collect();
         let popular = (!popular.is_empty()).then(|| ui::col().gap_2().child(ui::settings_caption("Your Members Play", cx)).child(ui::row().flex_wrap().gap_2().children(popular)));
-        let add = ui::Button::new("ss-game-add").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).disabled(full).child("Add game").on_click(cx.listener(|this, _, window, cx| this.toggle_game_search(window, cx)));
+        let add = ui::Button::new("ss-game-add").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).disabled(full).child("Add game").on_press(cx.listener(|this, _, window, cx| this.toggle_game_search(window, cx)));
         let list = games.adding.as_ref().map(|adding| self.game_search(adding, picked, cx));
         let add = ui::row().child(div().relative().flex_none().child(add).children(list));
         let limit = full.then(|| ui::settings_caption(format!("You can only add up to {MAX_GAMES} games."), cx));

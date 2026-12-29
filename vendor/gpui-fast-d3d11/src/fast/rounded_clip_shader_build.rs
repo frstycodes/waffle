@@ -29,12 +29,13 @@ pub fn source(original: &str, alpha: &str) -> String {
     let alpha = alpha.replace("\r\n", "\n");
     let mut source = original.replace("#include \"alpha_correction.hlsl\"", &alpha);
     // Scenes drawn without the opaque pre-pass (rounded clip content, layer
-    // tiles) set `global_pad.x`: their quad pass draws opaque rectangles too.
+    // tiles) set `global_pad.x` to 1: their quad pass draws opaque rectangles too.
+    // Waffle patch: with glass it is one past the last quad the pre-pass draws.
     let cull = "    if (is_opaque_rectangle(quad)) {\n        QuadFragmentInput culled";
     assert!(source.contains(cull), "upstream quad_vertex opaque cull");
     source = source.replacen(
         cull,
-        "    if (global_pad.x == 0u && is_opaque_rectangle(quad)) {\n        QuadFragmentInput culled",
+        "    if ((global_pad.x == 0u || quad_id + 1u < global_pad.x) && is_opaque_rectangle(quad)) {\n        QuadFragmentInput culled",
         1,
     );
     for name in [
@@ -45,6 +46,7 @@ pub fn source(original: &str, alpha: &str) -> String {
         "polychrome_sprite_fragment",
         "path_tile_fragment",
         "subpixel_sprite_fragment",
+        "glass_fragment",
     ] {
         let start = source
             .find(&format!("{name}("))
@@ -79,7 +81,7 @@ pub fn source(original: &str, alpha: &str) -> String {
                 result.push_str(&format!(
                     "return fast_clip_color({}, input.position.xy, {});",
                     &rest[start + 7..end],
-                    name == "path_tile_fragment"
+                    matches!(name, "path_tile_fragment" | "glass_fragment")
                 ));
                 rest = &rest[end + 1..];
             }

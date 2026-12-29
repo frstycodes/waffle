@@ -1,5 +1,5 @@
 // A role row's menu, from its dots or a right-click: duplicate, preview, copy its id, delete.
-use gpui_kit::{App, ClickEvent, Context, IntoElement, MouseDownEvent, Pixels, Point, SharedString, StatefulInteractiveElement, Styled, Window};
+use gpui_kit::{App, ClickEvent, Context, IntoElement, MouseDownEvent, Pixels, Point, SharedString, Styled, Window};
 
 use super::{RoleRow, access::RoleLock, sorted};
 use crate::{
@@ -8,13 +8,13 @@ use crate::{
     icons::Glyph,
     menu::{Entry, item},
     server_settings::{api, perms::ADMINISTRATOR, roles::parse_role},
-    ui,
+    ui::{self, OnPress as _},
 };
 
 impl Waffle {
     pub(super) fn role_menu_button(&self, row: &RoleRow, lock: RoleLock, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let row = row.clone();
-        ui::Button::new(SharedString::from(format!("ss-role-more-{}", row.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).flex_none().icon(Glyph::MoreVertical).tooltip_text("More options").on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+        ui::Button::new(SharedString::from(format!("ss-role-more-{}", row.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).flex_none().icon(Glyph::MoreVertical).tooltip_text("More options").on_press(cx.listener(move |this, event: &ClickEvent, _, cx| {
             cx.stop_propagation();
             this.open_role_menu(row.clone(), lock, event.position(), cx);
         }))

@@ -11,7 +11,7 @@ use crate::{
     icons::Glyph,
     menu, palette,
     search::{self, ALL_DMS, Answer, SearchPage, Sort},
-    ui::{self},
+    ui::{self, OnPress as _},
 };
 use crate::part::Column;
 
@@ -192,7 +192,7 @@ impl Waffle {
             .child(Icon::new(Glyph::Filter).size(ui::ICON_SM))
             .child(filters_label)
             .on_click(cx.listener(|this, _, window, cx| this.open_search_filters(window, cx)));
-        let sort = ui::Button::new("search-sort").variant(ui::ButtonVariant::Secondary).child(Icon::new(Glyph::ArrowDown).size(ui::ICON_SM)).child(results.sort.label()).on_click(cx.listener(|this, event: &gpui_kit::ClickEvent, _, cx| {
+        let sort = ui::Button::new("search-sort").variant(ui::ButtonVariant::Secondary).child(Icon::new(Glyph::ArrowDown).size(ui::ICON_SM)).child(results.sort.label()).on_press(cx.listener(|this, event: &gpui_kit::ClickEvent, _, cx| {
             let current = this.results().map(|r| r.sort).unwrap_or_default();
             let entries = Sort::ALL.into_iter().map(|sort| menu::Entry::Item(menu::item(sort.label(), move |this, _, cx| this.set_search_sort(sort, cx)).radio(sort == current))).collect();
             this.open_menu(event.position(), entries, cx);

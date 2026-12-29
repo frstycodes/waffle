@@ -58,6 +58,15 @@ pub(super) fn luminance(color: Hsla) -> f32 {
     0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
 }
 
+// `themed_card` floating over the app: glass where the profile has no colours of its own.
+pub(crate) fn floating_card(ink: Ink, max_height: f32, cx: &App) -> (Div, Div) {
+    if ink.border.is_some() || !ui::glass_on() {
+        return themed_card(ink, max_height, cx);
+    }
+    let inner = ui::col().max_h(px(max_height)).squircle(RADIUS_LG);
+    (ui::glazed(div().squircle(RADIUS_LG), ui::GlassVariant::Menu, cx), inner)
+}
+
 // The card in the profile's colours: its gradient body inside the gradient border when the profile has a
 // theme. Returns (outer, inner); content goes in the inner.
 pub(crate) fn themed_card(ink: Ink, max_height: f32, cx: &App) -> (Div, Div) {

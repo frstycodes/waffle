@@ -9,7 +9,7 @@ use crate::{
     icons::Glyph,
     illustration::Illustration,
     palette,
-    ui::{self},
+    ui::{self, OnPress as _},
 };
 
 // Messages shown under one channel; past them, its "View all unreads" opens it.
@@ -321,7 +321,7 @@ impl Waffle {
         let button = |name: &str, glyph: Glyph, tip: &'static str| ui::Button::new(SharedString::from(format!("unread-{name}-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(glyph).tooltip_text(tip);
         let bell = unread.guild_id.clone().filter(|_| unread.channel.thread.is_none()).map(|guild_id| {
             let channel = unread.channel.clone();
-            button("bell", Glyph::Bell, "Notification Settings").on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+            button("bell", Glyph::Bell, "Notification Settings").on_press(cx.listener(move |this, e: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.open_notify_menu(channel.clone(), guild_id.clone(), e.position(), cx);
             }))

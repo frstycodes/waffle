@@ -239,7 +239,7 @@ fn dots_row(id: SharedString, who: Div, end: Option<AnyElement>, entries: impl F
         .size(ui::ButtonSize::IconSm)
         .icon(Glyph::MoreVertical)
         .tooltip_text("More")
-        .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| this.open_menu(e.position(), from_dots(), cx)));
+        .on_press(cx.listener(move |this, e: &ClickEvent, _, cx| this.open_menu(e.position(), from_dots(), cx)));
     let hover = palette::hover(cx);
     // lint-allow(custom-button): ui::settings_choice makes the whole row one button; here only a right click and the dots act
     ui::row()

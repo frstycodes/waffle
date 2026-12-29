@@ -13,7 +13,7 @@ use crate::{
     icons::Glyph,
     menu::{Entry, item},
     palette,
-    ui::{self, RADIUS_XS, Squircle},
+    ui::{self, OnPress as _, RADIUS_XS, Squircle},
 };
 
 // Discord folds the popout's roles to two rows of its 268px column, "+N" opening the rest in place. Chips
@@ -62,7 +62,7 @@ impl Waffle {
         });
         let add = can_manage.then(|| {
             ui::Button::new("profile-add-role").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconXs).scope(ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: ink.tile, ink: ink.muted, ink_hover: ink.strong }).icon(Glyph::Plus).tooltip_text("Add role")
-                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.open_role_picker(event.position(), window, cx)))
+                .on_press(cx.listener(move |this, event: &ClickEvent, window, cx| this.open_role_picker(event.position(), window, cx)))
         });
         Some(ui::row().flex_wrap().gap_1().children(chips).children(more).children(add))
     }

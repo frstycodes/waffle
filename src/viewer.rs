@@ -201,6 +201,7 @@ impl Waffle {
         let strip = (!zoomed).then(|| self.strip(viewer, viewport.0 - 96., window, cx));
         let nav = |id: &'static str, glyph: Glyph, tip: &'static str, enabled: bool, delta: isize| {
             ui::round_button(id, glyph, tip, NAV_SIZE)
+                .clear_glass(cx)
                 .disabled(!enabled)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, _, cx| this.step_viewer(delta, cx)))

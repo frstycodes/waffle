@@ -49,7 +49,7 @@ pub(super) fn divider_frames(cx: &App) -> Vec<Frame> {
         .child(ui::row().gap_3().child(ui::Separator::new().wavy(ui::WaveFrom::End).color(palette::alert()).flex_1()).child(note("wavy", cx)).child(ui::Separator::new().wavy(ui::WaveFrom::Start).color(palette::alert()).flex_1()))
         .child(row().gap_6().child(ui::section_label("Online — 4", ui::Heading::Muted, cx)).child(ui::section_label("Recent", ui::Heading::Faint, cx)).child(ui::section_label("Channel name", ui::Heading::Strong, cx)))
         .child(ui::row().gap_4().h_8().child(note("Seam", cx)).child(ui::Separator::new().orientation(ui::Orientation::Vertical)).child(note("between a toolbar's groups", cx)));
-    vec![variant("Divider / Kind", "A label on a divider names what follows; the NEW divider takes the alert red, and `.wavy` draws a squiggle that grows from its label.", content, cx)]
+    vec![variant("Divider / Kind", "A label on a divider names what follows; the NEW divider takes the alert red, and `.wavy` draws a squiggle that grows from its label.", content, cx), variant("Scribble", "Someone is typing: a pen line that writes itself, lifts off and starts again. It rests whole when motion is reduced.", row().gap_2().child(ui::scribble("scribble", palette::accent_ink(cx), cx)).child(note("Wren is typing…", cx)), cx)]
 }
 
 pub(super) fn icon_tile_frames(cx: &App) -> Vec<Frame> {

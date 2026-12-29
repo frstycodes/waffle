@@ -454,7 +454,7 @@ pub(crate) fn signatures(
     dynamic: &dyn Fn(AtlasTextureId) -> bool,
 ) -> Option<Vec<Sig>> {
     // A scroll layer's tiles change under sprites that stay the same.
-    if scene.layers.frames.iter().any(|frame| frame.tile_size != 0) || !scene.surfaces.is_empty() {
+    if scene.layers.frames.iter().any(|frame| frame.tile_size != 0) || scene.has_glass() || !scene.surfaces.is_empty() {
         return None;
     }
     let fresh = |tile: &AtlasTile| {

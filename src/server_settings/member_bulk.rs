@@ -17,7 +17,7 @@ use crate::{
     discord::perm,
     icons::Glyph,
     menu::item,
-    ui::{self, Check},
+    ui::{self, OnPress as _, Check},
     user_menu::{TIMEOUTS, role_choices},
 };
 
@@ -251,9 +251,9 @@ impl Waffle {
         let powers = self.with_access(&view.guild_id, |me| BulkPowers::new(|bits| me.has(bits))).unwrap_or_default();
         let (count, busy) = (m.selected.len(), m.bulk_busy);
         let button = |id: &'static str, glyph: Glyph, label: &'static str, _cx: &mut Context<Self>| ui::Button::new(id).variant(ui::ButtonVariant::Secondary).disabled(busy).child(crate::ui::Icon::new(glyph).size(ui::ICON_MD)).child(label);
-        let role = powers.role.then(|| button("ss-bulk-role", Glyph::Plus, "Add role", cx).on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.open_bulk_roles(event, true, cx))));
-        let unrole = powers.role.then(|| button("ss-bulk-unrole", Glyph::MinusBold, "Remove role", cx).on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.open_bulk_roles(event, false, cx))));
-        let timeout = powers.timeout.then(|| button("ss-bulk-timeout", Glyph::Timer, "Time out", cx).on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.open_bulk_timeout(event, cx))));
+        let role = powers.role.then(|| button("ss-bulk-role", Glyph::Plus, "Add role", cx).on_press(cx.listener(|this, event: &ClickEvent, _, cx| this.open_bulk_roles(event, true, cx))));
+        let unrole = powers.role.then(|| button("ss-bulk-unrole", Glyph::MinusBold, "Remove role", cx).on_press(cx.listener(|this, event: &ClickEvent, _, cx| this.open_bulk_roles(event, false, cx))));
+        let timeout = powers.timeout.then(|| button("ss-bulk-timeout", Glyph::Timer, "Time out", cx).on_press(cx.listener(|this, event: &ClickEvent, _, cx| this.open_bulk_timeout(event, cx))));
         let kick = powers.kick.then(|| button("ss-bulk-kick", Glyph::DoorExit, "Kick", cx).danger().on_click(cx.listener(|this, _, window, cx| this.ask_bulk_kick(window, cx))));
         let too_many = count > api::BULK_BAN_MAX;
         let ban = powers.ban.then(|| {

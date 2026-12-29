@@ -88,6 +88,7 @@ impl Worn {
 pub fn set_look(prefs: &crate::settings::Prefs) -> bool {
     let saturation = prefs.saturation.clamp(0., 1.).to_bits();
     let changed = [
+        crate::ui::set_glass(glazes(prefs)),
         SATURATION.swap(saturation, Ordering::Relaxed) != saturation,
         DESATURATE_USER_COLORS.swap(prefs.desaturate_user_colors, Ordering::Relaxed) != prefs.desaturate_user_colors,
         HIGH_CONTRAST.swap(prefs.contrasts(), Ordering::Relaxed) != prefs.contrasts(),
@@ -95,6 +96,15 @@ pub fn set_look(prefs: &crate::settings::Prefs) -> bool {
         WORN.0.swap(worn(prefs) as u8, Ordering::Relaxed) != worn(prefs) as u8,
     ];
     changed.contains(&true)
+}
+
+// Whether floating controls are glass. Debug builds' `WAFFLE_GLASS=0` (demo scenes, screenshots) goes over the pref.
+fn glazes(prefs: &crate::settings::Prefs) -> bool {
+    #[cfg(debug_assertions)]
+    if let Ok(asked) = std::env::var("WAFFLE_GLASS") {
+        return asked != "0";
+    }
+    prefs.glazed() && !prefs.stays_solid()
 }
 
 // Debug builds' `WAFFLE_COAT` (demo scenes, screenshots) over the pref.
@@ -653,6 +663,11 @@ pub fn line(cx: &App) -> Hsla {
 pub fn line_strong(cx: &App) -> Hsla {
     let t = tokens(cx);
     hex(t.ink_wash).opacity(t.line_strong)
+}
+
+// A switch's track while it's off, as strong as iOS's in each theme.
+pub fn switch_off(cx: &App) -> Hsla {
+    hex(tokens(cx).ink_wash).opacity(if is_dark(cx) { 0.27 } else { 0.23 })
 }
 
 pub fn track(cx: &App) -> Hsla {

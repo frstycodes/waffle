@@ -94,7 +94,7 @@ impl DesignSystem {
                 .ok();
             }
         });
-        let solid = ui::Slider::new("volume-solid").variant(ui::SliderVariant::Solid).value(self.volume).on_value_change(move |v, _, cx| {
+        let subtle = ui::Slider::new("volume-subtle").variant(ui::SliderVariant::Subtle).value(self.volume).on_value_change(move |v, _, cx| {
             this.update(cx, |this, cx| {
                 this.volume = v;
                 cx.notify();
@@ -113,8 +113,8 @@ impl DesignSystem {
                     .ok();
                 }
             })), cx),
-            variant("Slider / State", "Thin and neutral until the pointer is on it. Press anywhere on the track to jump there, drag to follow, arrows step it.", ui::col().child(field), cx),
-            variant("Slider / Solid", "The accent and its tall thumb always out, for a level that is the point of its screen.", ui::col().w_80().child(solid), cx),
+            variant("Slider / Primary", "The accent and its thumb always out, for a level the user sets. Press anywhere on the track to jump there, drag to follow, arrows step it.", ui::col().child(field), cx),
+            variant("Slider / Subtle", "The same slider, a plain line until the pointer is on it, for what moves by itself: a video's progress, a track's.", ui::col().w_80().child(subtle), cx),
         ]
     }
 

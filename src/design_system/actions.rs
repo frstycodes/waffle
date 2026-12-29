@@ -104,9 +104,10 @@ impl DesignSystem {
                 .child(ui::Button::new("i-disabled").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Trash).tooltip_text("Delete").disabled(true))
                 .child(note("Pressed is the selected fill · off-states are coral", cx)),
         );
-        let shapes = group("Shape: Round, on the stage and the rail", cx).child(
+        let shapes = group("Shape: Round, Pill, on the stage and the rail", cx).child(
             row()
                 .child(div().p_2().bg(palette::stage::bg()).child(ui::Button::new("i-stage").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).scope(ui::ButtonScope::Stage).icon(Glyph::Settings).tooltip_text("Settings").round()))
+                .child(ui::Button::new("i-pill").variant(ui::ButtonVariant::Secondary).pill().child(glyph(Glyph::Users)).child("Members"))
                 .child(ui::Button::new("i-rail").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Square(44.)).icon(Glyph::Plus).tooltip_text("Add a server")),
         );
         vec![variant("Button / Icon size", "Every icon button has a tooltip: hover one.", ui::col().gap_6().child(sizes).child(shapes), cx), state("Button / Icon state", "", ui::col().child(states), cx)]

@@ -37,7 +37,8 @@ impl Sonner {
 
 fn toast(id: impl Into<ElementId>, lead: impl IntoElement, title: impl Into<SharedString>, detail: Option<SharedString>, action: Option<AnyElement>, cx: &App) -> AnyElement {
     let (strong, muted) = (palette::strong(cx), palette::muted(cx));
-    div()
+    let id = id.into();
+    glazed(super::springy(div()).key(id.clone()), GlassVariant::Panel, cx)
         .relative()
         .w_full()
         .max_w(px(380.))
@@ -48,8 +49,6 @@ fn toast(id: impl Into<ElementId>, lead: impl IntoElement, title: impl Into<Shar
         .pr(px(10.))
         .pl(px(14.))
         .squircle(RADIUS_LG)
-        .bg(palette::surface(palette::Level::Overlay, cx))
-        .shadow(shadow_pop(cx))
         .child(row().flex_none().size(px(20.)).justify_center().child(lead))
         .child(
             div()

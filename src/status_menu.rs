@@ -448,7 +448,7 @@ impl Waffle {
     fn account_row(&self, account: &crate::accounts::Account, cx: &mut Context<Self>) -> ui::Control {
         let current = self.me.as_ref().is_some_and(|me| me.id == account.id);
         let status = if current { self.my_status } else { account.status };
-        let overlay = palette::surface(palette::Level::Overlay, cx);
+        let overlay = ui::float_ground(cx);
         let ring = if current { ui::over(overlay, palette::selected(cx)) } else { overlay };
         let name = ui::col().min_h_0()
             .flex_1()

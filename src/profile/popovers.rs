@@ -48,7 +48,7 @@ impl Waffle {
             CardPop::Roles { search, at } => (self.role_picker(card, search, window, cx)?, *at, gpui_kit::Anchor::TopLeft),
             CardPop::Reply { input, at } => (self.reply_field(input, cx), *at, gpui_kit::Anchor::TopLeft),
         };
-        Some(ui::Popover::floating_at("profile-pop", at, corner, ui::PopoverContent::new(cx).on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(content)).into_any_element())
+        Some(ui::Popover::floating_at("profile-pop", at, corner, ui::PopoverContent::nested(cx).on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(content)).into_any_element())
     }
 
     pub(crate) fn close_card_pop(&mut self, cx: &mut Context<Self>) -> bool {

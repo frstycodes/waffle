@@ -3,6 +3,7 @@ use super::*;
 use crate::{
     discord::perm,
     menu::{Entry, item},
+    ui::OnPress as _,
 };
 
 impl Waffle {
@@ -11,7 +12,7 @@ impl Waffle {
             return None;
         }
         let open = cx.listener(|this, e: &gpui_kit::ClickEvent, _, cx| this.open_plus_menu(e.position(), cx));
-        Some(ui::Button::new("attach").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::PlusCircle).tooltip_text("More message options").on_click(open))
+        Some(ui::Button::new("attach").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::PlusCircle).tooltip_text("More message options").on_press(open))
     }
 
     pub(crate) fn open_plus_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut Context<Self>) {

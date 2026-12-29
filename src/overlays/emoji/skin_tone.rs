@@ -47,7 +47,7 @@ impl Waffle {
                 });
             });
         let search = ui::row().gap_2().child(div().flex_1().min_w_0().child(ui::InputGroup::search("emoji-search", &self.emoji_search, cx))).child(button);
-        let ring = palette::surface(palette::Level::Overlay, cx);
+        let ring = ui::float_ground(cx);
         let tones = is_open.then(|| {
             ui::row().px_2p5().pb_2().gap_1p5().children(TONES.iter().enumerate().map(|(i, &(_, name, color))| {
                 ui::swatch(SharedString::from(format!("emoji-tone-{i}")), palette::data_color(color), i == usize::from(tone), ring)

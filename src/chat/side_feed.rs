@@ -56,8 +56,9 @@ impl Waffle {
         })
         .size_full()
         // Clear of the typing line and the fade, as the channel's feed.
-        .pb(feed_edge::FEED_FOOT);
-        // The composer floats over the pane's foot, as the channel's does; the list stops above it and fades into it.
-        feed_edge::feed_above(ui::ScrollArea::list(rows, state).size_full(), composer).size_full().into_any_element()
+        .pb(feed_edge::feed_foot(composer));
+        // The composer floats over the pane's foot, as the channel's does.
+        let body = div().relative().size_full().child(rows.scroll_fade(ui::SCROLL_FADE)).child(feed_edge::scrollbar(state, composer));
+        feed_edge::feed_under(body, composer).size_full().into_any_element()
     }
 }

@@ -101,8 +101,8 @@ impl Waffle {
             .justify_center()
             .items_center()
             .gap_3()
-            .child(control_group().child(self.mic_control(carets, cx)).child(self.camera_control(carets, cx)))
-            .when(tray != Tray::Minimal, |bar| bar.child(control_group().child(self.share_control(carets, cx)).child(activities).children(soundboard).child(more)))
+            .child(control_group(cx).child(self.mic_control(carets, cx)).child(self.camera_control(carets, cx)))
+            .when(tray != Tray::Minimal, |bar| bar.child(control_group(cx).child(self.share_control(carets, cx)).child(activities).children(soundboard).child(more)))
             .child(self.leave_control(cx))
             .child(ui::row().absolute().left_0().top_0().h(px(CONTROLS_HEIGHT)).children(invite))
             .child(ui::row().absolute().right_0().top_0().h(px(CONTROLS_HEIGHT)).gap_2().children(volume).children(pin).child(pop).child(fullscreen))
@@ -128,7 +128,7 @@ impl Waffle {
             .w(px(width))
             .h(px(CONTROLS_HEIGHT))
             .flex_none()
-            .squircle(RADIUS_MD)
+            .map(|b| ui::capsule(b, RADIUS_MD))
             .border_1()
             .border_color(stage::wash(0.2))
             .flex()
@@ -138,7 +138,7 @@ impl Waffle {
             .text_color(gpui_kit::white())
             .cursor_pointer()
             .hover(|s| s.bg(palette::danger_hover()));
-        let leave = red("call-leave", LEAVE_WIDTH)
+        let leave = red("call-leave", ui::softer(CONTROLS_HEIGHT, LEAVE_WIDTH))
             .child(icon)
             .tooltip(move |window, cx| ui::Tooltip::new(tip).build(window, cx))
             .on_click(cx.listener(move |this, _, _, cx| match watching.clone() {
@@ -156,10 +156,10 @@ impl Waffle {
                 this.open_leave_menu(e.position, cx);
             }))
         });
-        let group = ui::ButtonGroup::new().outer(RADIUS_MD).item(leave);
+        let group = ui::ButtonGroup::new().outer(super::leave_radius()).item(leave);
         match ends {
             false => group,
-            true => group.item(red("call-leave-more", LEAVE_CARET).child(Icon::new(Glyph::ChevronUpBold).size(ui::ICON_XS)).tooltip(ui::Tooltip::text("More Options")).on_mouse_down(
+            true => group.item(red("call-leave-more", super::leave_caret(LEAVE_CARET)).child(Icon::new(Glyph::ChevronUpBold).size(ui::ICON_XS)).tooltip(ui::Tooltip::text("More Options")).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();

@@ -389,8 +389,14 @@ pub(super) fn rows_dropdown(id: impl Into<SharedString>, top: f32, align: Align,
 
 // A floating panel under its trigger (`top` is the trigger's height), dismissed by a press anywhere else:
 // a select's list, or a picker with its own search. `panel` brings its own id and `occlude`.
-pub fn dropdown(id: impl Into<SharedString>, panel: impl IntoElement, top: f32, on_dismiss: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
-    drop_layer(id, DropBody::Panel(panel.into_any_element()), top, Align::Start, on_dismiss)
+pub fn dropdown(id: impl Into<SharedString>, mut panel: impl IntoElement + Styled, top: f32, on_dismiss: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    let skin = super::drop_layer::Skin::lift(&mut panel);
+    drop_layer(id, DropBody::Panel(panel.into_any_element(), skin), top, Align::Start, on_dismiss)
+}
+
+// `dropdown` for a panel built as it renders, which leaves its glass to this one.
+pub(super) fn dropdown_bare(id: impl Into<SharedString>, panel: impl IntoElement, top: f32, on_dismiss: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    drop_layer(id, DropBody::Bare(panel.into_any_element()), top, Align::Start, on_dismiss)
 }
 
 fn drop_layer(id: impl Into<SharedString>, body: DropBody, trigger: f32, align: Align, on_dismiss: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {

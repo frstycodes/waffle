@@ -64,6 +64,16 @@ pub enum ButtonScope {
 }
 
 impl ButtonScope {
+    // A plain button on a bar of clear glass: white ink and a wash under the pointer. `solid` is its scope with glass off,
+    // where there is no bar.
+    pub fn on_clear_glass(solid: Self) -> Self {
+        let white = gpui_kit::white();
+        match super::glass_on() {
+            true => Self::Themed { rest: gpui_kit::transparent_black(), hover: white.opacity(0.14), ink: white, ink_hover: white },
+            false => solid,
+        }
+    }
+
     // The scope's colours in place of the variant's; `None` on the page.
     pub(super) fn look(self) -> Option<Look> {
         let white = gpui_kit::white();
@@ -121,15 +131,17 @@ pub struct Button {
     off: bool,
     succeeded: bool,
     round: bool,
+    pill: bool,
     quiet: bool,
     loading: Option<SharedString>,
     autofocus: bool,
+    glass: Option<super::GlassVariant>,
 }
 
 impl Button {
     pub fn new(id: impl Into<ElementId>) -> Self {
         let id = id.into();
-        Self { base: div().id(id.clone()), id, children: Vec::new(), variant: ButtonVariant::default(), size: ButtonSize::default(), scope: ButtonScope::default(), disabled: false, toggled: false, busy: false, danger: false, highlighted: false, glyph: None, tooltip: None, off: false, succeeded: false, round: false, quiet: false, loading: None, autofocus: false }
+        Self { base: div().id(id.clone()), id, children: Vec::new(), variant: ButtonVariant::default(), size: ButtonSize::default(), scope: ButtonScope::default(), disabled: false, toggled: false, busy: false, danger: false, highlighted: false, glyph: None, tooltip: None, off: false, succeeded: false, round: false, pill: false, quiet: false, loading: None, autofocus: false, glass: None }
     }
 
     // The one close button: a ghost X at the top right of whatever it closes (dialog, panel, popover, settings).
@@ -194,8 +206,15 @@ impl Button {
         self
     }
 
+    // A circle, for an icon alone.
     pub fn round(mut self) -> Self {
         self.round = true;
+        self
+    }
+
+    // Fully round ends at the width its content needs.
+    pub fn pill(mut self) -> Self {
+        self.pill = true;
         self
     }
 
@@ -227,6 +246,18 @@ impl Button {
         self
     }
 
+    // For a button floating over content: Liquid Glass, tinted with the variant's own colour where it has one (Default,
+    // Destructive) and plain for the rest, clear over media. One already on glass stays without.
+    pub fn glass(self) -> Self {
+        self.glass_as(super::GlassVariant::Regular)
+    }
+
+    // The same glass as the bar it stands beside (the composer's +).
+    pub fn glass_as(mut self, variant: super::GlassVariant) -> Self {
+        self.glass = Some(variant);
+        self
+    }
+
     // Has the keyboard as its surface opens: a destructive confirm's Cancel, so Enter backs out.
     pub fn autofocus(mut self, on: bool) -> Self {
         self.autofocus = on;
@@ -250,6 +281,10 @@ impl RenderOnce for Button {
         // Over a picture the page's selected fill can't be told from the art: the scrim stays and the glyph turns honey.
         let on_media = matches!(self.scope, ButtonScope::Media);
         let control = control::button_control(self.id, base, self.variant, self.scope, self.size, self.disabled, self.glyph, self.tooltip, cx)
+            .when_some(self.glass, |c, variant| {
+                let own = matches!(self.variant, ButtonVariant::Default | ButtonVariant::Destructive) && !on_media;
+                c.glazed(if on_media { super::GlassVariant::Clear } else { variant }, own, cx)
+            })
             .toggled(self.toggled && self.variant != ButtonVariant::Toolbar && !on_media, cx)
             .when(self.toggled && on_media, |c| c.inked(palette::accent()))
             .lit(self.toggled && self.variant == ButtonVariant::Toolbar, cx)
@@ -257,6 +292,7 @@ impl RenderOnce for Button {
             .off(self.off, cx)
             .succeeded(self.succeeded, cx)
             .when(self.round, |c| c.round())
+            .when(self.pill, |c| c.pill())
             .busy(self.busy)
             .when(self.quiet, |c| c.plays(super::IconPlay::Never))
             .when(self.danger, |c| c.danger(cx))

@@ -13,7 +13,7 @@ use crate::{
     menu::item,
     profile::Ink,
     settings::{Page, profile::ProfileImage, profile_draft::RecentAvatar, profile_preview::PreviewAvatar},
-    ui::{self, Icon, Squircle},
+    ui::{self, OnPress as _, Icon, Squircle},
 };
 
 // Not verified: Discord's address for the connections page of its settings.
@@ -151,8 +151,8 @@ impl Waffle {
     pub(crate) fn in_place_pens(&self, cx: &mut Context<Self>) -> (Option<ui::Button>, Option<ui::Button>) {
         let Some(tab) = self.in_place().map(|e| e.tab) else { return (None, None) };
         let pen = |id: &'static str, tip: &'static str| ui::Button::new(id).scope(ui::ButtonScope::Media).size(ui::ButtonSize::IconSm).icon(Glyph::Pen).tooltip_text(tip);
-        let avatar = pen("in-place-avatar", "Change Avatar").on_click(cx.listener(|this, event: &gpui_kit::ClickEvent, _, cx| this.open_live_menu(event.position(), |this, _| this.avatar_entries(), cx)));
-        let banner = pen("in-place-banner", "Change Banner").on_click(cx.listener(|this, event: &gpui_kit::ClickEvent, _, cx| this.open_live_menu(event.position(), |this, _| this.banner_entries(), cx)));
+        let avatar = pen("in-place-avatar", "Change Avatar").on_press(cx.listener(|this, event: &gpui_kit::ClickEvent, _, cx| this.open_live_menu(event.position(), |this, _| this.avatar_entries(), cx)));
+        let banner = pen("in-place-banner", "Change Banner").on_press(cx.listener(|this, event: &gpui_kit::ClickEvent, _, cx| this.open_live_menu(event.position(), |this, _| this.banner_entries(), cx)));
         ((tab == ProfileTab::Main || self.my_account.premium).then_some(avatar), (tab == ProfileTab::Main).then_some(banner))
     }
 
