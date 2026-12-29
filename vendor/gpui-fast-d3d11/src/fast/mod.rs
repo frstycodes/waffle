@@ -21,6 +21,7 @@ pub(crate) mod occlusion;
 pub(crate) mod opaque_tiles;
 pub(crate) mod partial;
 pub mod popup_surface;
+pub(crate) mod post_effect;
 pub(crate) mod rounded_clip;
 
 /// The D3D11 device of a session, for the window side's device-removal wake

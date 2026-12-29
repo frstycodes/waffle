@@ -172,7 +172,9 @@ fn borderless(w: &Edges<ScaledPixels>) -> bool {
 /// Whether `quad` paints every pixel of its rectangle opaquely.
 pub(crate) fn is_occluder(quad: &Quad) -> bool {
     // Waffle patch: a transformed primitive's bounds are not where it is drawn, so it neither hides nor is hidden.
+    // Nor does one that adds its light, which shows what is under it.
     quad.transformation.is_unit()
+        && quad.blend == gpui::BLEND_OVER
         && square(&quad.corner_radii)
         && quad
             .background

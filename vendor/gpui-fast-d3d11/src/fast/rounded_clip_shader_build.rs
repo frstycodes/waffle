@@ -81,7 +81,7 @@ pub fn source(original: &str, alpha: &str) -> String {
                 result.push_str(&format!(
                     "return fast_clip_color({}, input.position.xy, {});",
                     &rest[start + 7..end],
-                    matches!(name, "path_tile_fragment" | "glass_fragment")
+                    matches!(name, "path_tile_fragment" | "glass_fragment" | "quad_fragment" | "shadow_fragment")
                 ));
                 rest = &rest[end + 1..];
             }

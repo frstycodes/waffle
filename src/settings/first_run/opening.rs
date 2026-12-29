@@ -26,8 +26,6 @@ const BLOOM_OPACITY: f32 = 0.6;
 const WASH_OPACITY: f32 = 0.3;
 // Turns a second.
 const SPIN: f32 = 0.12;
-// The window's corner, which gpui can't read: macOS 26's, as the winter welcome has it.
-const CORNER: f32 = 16.;
 
 pub(super) struct Opening {
     from: Point<Pixels>,
@@ -44,7 +42,7 @@ impl Render for Opening {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         crate::perf::probe("Opening");
         let t = self.start.get_or_insert_with(Instant::now).elapsed().as_secs_f32();
-        let effect = (t < LENGTH).then(|| effect(t, self.from, window.scale_factor()));
+        let effect = (t < LENGTH).then(|| effect(t, self.from, crate::material::window_corner(window), window.scale_factor()));
         if effect.is_some() {
             window.request_animation_frame();
         }
@@ -59,12 +57,12 @@ fn level(t: f32) -> f32 {
     LEVEL * motion::ease_out().sample(up) * (1. - down).powi(2)
 }
 
-fn effect(t: f32, from: Point<Pixels>, scale: f32) -> PostEffect {
+fn effect(t: f32, from: Point<Pixels>, corner: f32, scale: f32) -> PostEffect {
     let origin = from.scale(scale);
     let speed = SPEED * scale;
     let ripple = Ripple { origin, time: t, amplitude: AMPLITUDE * scale, frequency: FREQUENCY, decay: DECAY, speed, light: LIGHT };
     let edge_light = EdgeLight {
-        corner_radius: CORNER * scale,
+        corner_radius: corner * scale,
         level: level(t),
         rim: EdgeField { stops: stops(), turn: t * SPIN },
         pools: EdgeField { stops: stops(), turn: 0.5 - t * SPIN },

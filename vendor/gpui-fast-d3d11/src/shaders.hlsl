@@ -251,6 +251,12 @@ float4 over(float4 below, float4 above) {
     return float4(premultiplied / (alpha == 0.0 ? 1.0 : alpha), alpha);
 }
 
+// Waffle patch: a colour out of a premultiplied-blend pipeline (`create_premultiplied_blend_state`): drawn over, or
+// with `BLEND_ADD` leaving no alpha, so its light adds to what is under it.
+float4 blend_out(float4 color, uint blend) {
+    return float4(color.rgb * color.a, blend == 1u ? 0.0 : color.a);
+}
+
 float2 to_tile_position(float2 unit_vertex, AtlasTile tile) {
     float2 atlas_size;
     t_sprite.GetDimensions(atlas_size.x, atlas_size.y);
@@ -665,6 +671,7 @@ struct QuadFragmentInput {
 // Opaque rectangles are drawn by the opaque pass instead of the quad pass.
 bool is_opaque_rectangle(Quad quad) {
     return quad.background.tag == 0u
+        && quad.blend == 0u
         && quad.background.solid.a >= 1.0
         && !has_rounded_corners(quad.corner_radii)
         && !has_border(quad.border_widths)
@@ -703,7 +710,7 @@ QuadFragmentInput quad_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_
 
 float4 quad_fragment(QuadFragmentInput input): SV_Target {
     if ((input.quad_id & SIMPLE_PRIMITIVE_FLAG) != 0u) {
-        return input.background.color0;
+        return blend_out(input.background.color0, quads[input.quad_id & ~SIMPLE_PRIMITIVE_FLAG].blend);
     }
     if (any(input.clip_distances < 0.0)) {
         return float4(0.0, 0.0, 0.0, 0.0);
@@ -775,7 +782,7 @@ float4 quad_fragment(QuadFragmentInput input): SV_Target {
 
     // Fast path for points that must be part of the background
     if (is_within_inner_straight_border && !is_near_rounded_corner) {
-        return background;
+        return blend_out(background, quad.blend);
     }
 
     // Signed distance of the point to the outside edge of the quad's border
@@ -992,7 +999,7 @@ float4 quad_fragment(QuadFragmentInput input): SV_Target {
         color = over(background, border_color);
     }
 
-    return color * float4(1.0, 1.0, 1.0, saturate(antialias_threshold - outer_sdf));
+    return blend_out(color * float4(1.0, 1.0, 1.0, saturate(antialias_threshold - outer_sdf)), quad.blend);
 }
 
 /*
@@ -1177,7 +1184,7 @@ float4 shadow_fragment(ShadowFragmentInput input): SV_TARGET {
         alpha *= saturate(0.5 - element_distance * device_scale);
     }
 
-    return input.color * float4(1., 1., 1., alpha);
+    return blend_out(input.color * float4(1., 1., 1., alpha), shadow.blend);
 }
 
 /*
@@ -1844,4 +1851,121 @@ float4 glass_fragment(GlassVertexOutput input): SV_Target {
     }
     float4 drawn = float4(color * coverage, coverage * body + shade) * glass_viewport.z;
     return drawn;
+}
+
+/*
+**
+**              Post effect
+**
+*/
+
+// Waffle patch: the pass over a finished frame (`gpui::PostEffect`), drawn by fast/post_effect.rs. The same shader as
+// the Metal one in shaders.metal: the frame redrawn pushed about by a ripple, then light round the window's rounded
+// edge from two turning colour fields. Every size is in device pixels.
+Texture2D<float4> post_effect_frame: register(t6);
+SamplerState post_effect_sampler: register(s2);
+
+cbuffer PostEffectUniforms: register(b5) {
+    float4 post_effect_viewport;      // width, height, corner radius, level (0 = no edge light)
+    float4 post_effect_ripple;        // origin x, origin y, time, amplitude (0 = no ripple)
+    float4 post_effect_ripple_shape;  // frequency, decay, speed, light
+    float4 post_effect_rim_bands;     // line, line blur, glow, glow blur
+    float4 post_effect_pool_bands;    // bloom, bloom blur, wash, wash blur
+    float4 post_effect_mix;           // bloom opacity, wash opacity, rim turn, pools turn
+    float4 post_effect_reveal;        // origin x, origin y, radius (< 0 = everywhere), softness
+    float4 post_effect_counts;        // rim stops, pool stops
+    float4 post_effect_rim_colors[8];
+    float4 post_effect_rim_at[2];
+    float4 post_effect_pool_colors[8];
+    float4 post_effect_pool_at[2];
+};
+
+struct PostEffectVertexOutput {
+    float4 position: SV_Position;
+};
+
+// One triangle that covers the whole target.
+PostEffectVertexOutput post_effect_vertex(uint vertex_id: SV_VertexID) {
+    PostEffectVertexOutput output;
+    float2 at = float2(vertex_id == 1u ? 3.0 : -1.0, vertex_id == 2u ? 3.0 : -1.0);
+    output.position = float4(at, 0.0, 1.0);
+    return output;
+}
+
+// Abramowitz and Stegun 7.1.26: erf to about 1e-7.
+float post_effect_erf(float x) {
+    float s = sign(x);
+    x = abs(x);
+    float t = 1.0 / (1.0 + 0.3275911 * x);
+    float y = 1.0 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-x * x);
+    return s * y;
+}
+
+// How much of a band running from `from` to `to` (distance in from the edge), blurred by a Gaussian of `sigma`,
+// covers the point `d` in.
+float post_effect_band(float d, float from, float to, float sigma) {
+    float k = 1.0 / (max(sigma, 0.5) * 1.41421356);
+    return 0.5 * (post_effect_erf((to - d) * k) - post_effect_erf((from - d) * k));
+}
+
+// A field's colour `u` turns round: straight RGB, strength in alpha.
+float4 post_effect_field(float4 colors[8], float4 at[2], int count, float u) {
+    if (count <= 0) {
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
+    u = frac(u);
+    float4 color = colors[0];
+    [unroll] for (int k = 0; k < 7; k++) {
+        float start = at[k / 4][k % 4];
+        float end = at[(k + 1) / 4][(k + 1) % 4];
+        if (k + 1 < count && u > start) {
+            float span = end - start;
+            color = lerp(colors[k], colors[k + 1], span > 0.0 ? saturate((u - start) / span) : 1.0);
+        }
+    }
+    return color;
+}
+
+// `field` laid over premultiplied `under` at `amount` of its strength.
+float4 post_effect_over(float4 under, float4 field, float amount) {
+    float a = saturate(field.a * amount);
+    return float4(under.rgb * (1.0 - a) + field.rgb * a, under.a + a * (1.0 - under.a));
+}
+
+float4 post_effect_fragment(PostEffectVertexOutput input): SV_Target {
+    float2 size = post_effect_viewport.xy;
+    float2 p = input.position.xy;
+    float2 from = p;
+    float crest = 0.0;
+    if (post_effect_ripple.w != 0.0) {
+        float2 away = p - post_effect_ripple.xy;
+        float reach = length(away);
+        float t = max(0.0, post_effect_ripple.z - reach / post_effect_ripple_shape.z);
+        float push = post_effect_ripple.w * sin(post_effect_ripple_shape.x * t) * exp(-post_effect_ripple_shape.y * t);
+        from = p + push * away / max(reach, 1e-4);
+        crest = post_effect_ripple_shape.w * push / post_effect_ripple.w;
+    }
+    float4 color = post_effect_frame.SampleLevel(post_effect_sampler, from / size, 0);
+    // The crest lightens what's there rather than adding grey, so dark UI stays dark under it.
+    color.rgb *= 1.0 + crest;
+    if (post_effect_viewport.w <= 0.0) {
+        return color;
+    }
+    float radius = post_effect_viewport.z;
+    float2 q = abs(p - size * 0.5) - (size * 0.5 - radius);
+    float d = -(length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius);
+    float turn = atan2(p.y - size.y * 0.5, p.x - size.x * 0.5) / (2.0 * M_PI_F);
+    float4 rim = post_effect_field(post_effect_rim_colors, post_effect_rim_at, int(post_effect_counts.x), turn - post_effect_mix.z);
+    float4 pools = post_effect_field(post_effect_pool_colors, post_effect_pool_at, int(post_effect_counts.y), turn - post_effect_mix.w);
+    float level = post_effect_viewport.w;
+    if (post_effect_reveal.z >= 0.0) {
+        level *= saturate(0.5 + (post_effect_reveal.z - length(p - post_effect_reveal.xy)) / post_effect_reveal.w);
+    }
+    float4 pool_bands = post_effect_pool_bands;
+    float4 rim_bands = post_effect_rim_bands;
+    color = post_effect_over(color, pools, level * post_effect_mix.y * post_effect_band(d, 0.0, pool_bands.z, pool_bands.w));
+    color = post_effect_over(color, pools, level * post_effect_mix.x * post_effect_band(d, -pool_bands.x * 0.5, pool_bands.x * 0.5, pool_bands.y));
+    color = post_effect_over(color, rim, level * post_effect_band(d, -rim_bands.z * 0.5, rim_bands.z * 0.5, rim_bands.w));
+    color = post_effect_over(color, rim, level * post_effect_band(d, 0.0, rim_bands.x, rim_bands.y));
+    return color;
 }

@@ -59,8 +59,6 @@ const EDGE_WASH_OPACITY: f32 = 0.4;
 const EDGE_SPIN: f32 = 0.15;
 const EDGE_COUNTER_SPIN: f32 = 0.7;
 const EDGE_SWELL: f32 = 0.8;
-// The window's corner, which macOS draws and gpui can't read: macOS 26's, matched by eye.
-const WINDOW_CORNER: f32 = 16.;
 // The ripple the landing sends through the window, after Alibi's but deeper and longer, since it moves a dimmed window:
 // points per second, points, radians a second, per second, how much the crest brightens, and how soft the light's
 // arriving front is.
@@ -191,6 +189,8 @@ struct Scene {
     s: f32,
     // Device pixels per point, for the pass over the frame, which works in device pixels.
     scale: f32,
+    // The window's own corner, in points.
+    corner: f32,
     still: bool,
     out: f32,
     length: f32,
@@ -204,7 +204,7 @@ impl Scene {
         let length = if still { STILL } else { LENGTH };
         let out = length - (LENGTH - OUT);
         let (s, scale) = ((h / 700.).clamp(0.8, 1.5), window.scale_factor());
-        Self { t, w, h, s, scale, still, out, length, ease: motion::ease_out() }
+        Self { t, w, h, s, scale, corner: crate::material::window_corner(window), still, out, length, ease: motion::ease_out() }
     }
 
     fn ease(&self, from: f32, over: f32) -> f32 {
@@ -254,7 +254,7 @@ impl Scene {
         let reveal = (!self.still).then_some(Reveal { origin, radius: speed * landed.max(0.), softness: RIPPLE_FRONT * self.scale });
         let spin = self.t * EDGE_SPIN;
         let edge_light = arrived.then(|| EdgeLight {
-            corner_radius: WINDOW_CORNER * self.scale,
+            corner_radius: self.corner * self.scale,
             level: self.presence() * (0.85 + 0.15 * (self.t * 2.1).sin()),
             rim: EdgeField { stops: rim_stops(), turn: spin },
             pools: EdgeField { stops: pool_stops(), turn: -spin * EDGE_COUNTER_SPIN },

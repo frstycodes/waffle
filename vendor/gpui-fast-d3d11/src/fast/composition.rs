@@ -272,6 +272,10 @@ fn draw(
         drawn?;
     }
 
+    // Waffle patch: only while the window draws as one surface, as on macOS; split, the effect would cover part of it.
+    let effect = scene.scene().post_effect.as_ref().filter(|_| scene.layers().len() == 1);
+    crate::fast::post_effect::draw(renderer, effect).log_err();
+
     renderer.present().context("presenting base swap chain")?;
     for resources in renderer.fast_composition.overlays.values() {
         unsafe { resources.swap_chain.Present(0, DXGI_PRESENT(0)) }

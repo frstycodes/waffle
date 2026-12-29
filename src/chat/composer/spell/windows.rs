@@ -1,5 +1,5 @@
 // Windows' speller (ISpellChecker), which answers in UTF-16 units. The app's main thread has COM set up already.
-use std::{cell::RefCell, ops::Range};
+use std::{cell::RefCell, mem::ManuallyDrop, ops::Range};
 
 use windows::{
     Win32::{
@@ -14,7 +14,9 @@ const LOCALE_NAME: usize = 85;
 const DISPLAY_NAME: usize = 256;
 
 thread_local! {
-    static CHECKER: RefCell<Option<ISpellChecker>> = const { RefCell::new(None) };
+    // Never released as the thread ends: by then Windows has killed the app's other threads, and COM waits for them
+    // forever, leaving a process that can't be killed and still holds the app's single-instance lock.
+    static CHECKER: RefCell<ManuallyDrop<Option<ISpellChecker>>> = const { RefCell::new(ManuallyDrop::new(None)) };
 }
 
 fn factory() -> Option<ISpellCheckerFactory> {
@@ -50,7 +52,7 @@ pub(super) fn use_language(language: Option<&str>) {
     let tag = HSTRING::from(language);
     // SAFETY: plain calls on a live object.
     let made = factory().and_then(|factory| unsafe { factory.CreateSpellChecker(&tag) }.ok());
-    CHECKER.with(|checker| *checker.borrow_mut() = made);
+    CHECKER.with(|checker| **checker.borrow_mut() = made);
 }
 
 fn with<T>(ask: impl FnOnce(&ISpellChecker) -> Option<T>) -> Option<T> {
