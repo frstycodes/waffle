@@ -1435,21 +1435,45 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
     }
 }
 
-/// Waffle patch: the text and HTML `data` offers; `None` when it has no text.
+/// Waffle patch: the text and HTML `data` offers, and its picture when it has no text; `None` when it holds none of
+/// them, or only HTML with no picture in it.
 fn external_text(data: &IDataObject) -> Option<ExternalText> {
-    let wide: Vec<u16> = dragged_bytes(data, CF_UNICODETEXT.0)?
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-        .take_while(|unit| *unit != 0)
-        .collect();
+    let text = dragged_bytes(data, CF_UNICODETEXT.0).map(|bytes| {
+        let wide: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .take_while(|unit| *unit != 0)
+            .collect();
+        String::from_utf16_lossy(&wide).replace("\r\n", "\n")
+    });
     // SAFETY: a static, null-terminated name.
     let html = unsafe { RegisterClipboardFormatW(w!("HTML Format")) } as u16;
     let html = dragged_bytes(data, html)
         .map(|bytes| String::from_utf8_lossy(&bytes).trim_end_matches('\0').to_owned());
+    let text = text.unwrap_or_default();
+    let picture = if text.is_empty() {
+        dragged_picture(data)
+    } else {
+        None
+    };
+    let shows_picture = |html: &String| html.to_ascii_lowercase().contains("<img");
+    if text.is_empty() && picture.is_none() && !html.as_ref().is_some_and(shows_picture) {
+        return None;
+    }
     Some(ExternalText {
-        text: String::from_utf16_lossy(&wide).replace("\r\n", "\n"),
+        text,
         html,
+        picture,
     })
+}
+
+/// Waffle patch: the picture `data` holds, in the first of the clipboard's picture formats it offers.
+fn dragged_picture(data: &IDataObject) -> Option<gpui::Image> {
+    crate::clipboard::picture_formats()
+        .into_iter()
+        .find_map(|format| {
+            crate::clipboard::picture_from(format, &dragged_bytes(data, format as u16)?)
+        })
 }
 
 /// Waffle patch: a copy of what `data` holds in `format`.

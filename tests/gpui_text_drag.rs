@@ -23,7 +23,7 @@ impl Render for Target {
 fn dragged_text_lands_as_text_and_leaving_drops_nothing(cx: &mut TestAppContext) {
     let (words, files) = (Rc::<RefCell<Vec<ExternalText>>>::default(), Rc::<RefCell<usize>>::default());
     let window = cx.add_window(|_, _| Target { words: words.clone(), files: files.clone() });
-    let drag = ExternalText { text: "https://waffle.example".into(), html: None };
+    let drag = ExternalText { text: "https://waffle.example".into(), html: None, picture: None };
     let position = point(px(20.), px(20.));
     cx.update_window(window.into(), |_, window, cx| {
         window.draw(cx).clear(cx);
