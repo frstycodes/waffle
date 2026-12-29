@@ -2120,6 +2120,68 @@ mod tests {
         assert!(drop_files_global(&only_invalid).is_err());
     }
 
+    /// A drag offering `bytes` in each of `formats`.
+    fn dragged(formats: &[(u16, &[u8])]) -> windows::Win32::System::Com::IDataObject {
+        use windows::Win32::System::{Com::*, Memory::*};
+        // SAFETY: as in `start_data_drag`; the data object owns each memory once it is set.
+        unsafe {
+            let data: IDataObject =
+                windows::Win32::UI::Shell::SHCreateDataObject(None, None, None::<&IDataObject>)
+                    .unwrap();
+            for (format, bytes) in formats {
+                let global = GlobalAlloc(GMEM_MOVEABLE, bytes.len()).unwrap();
+                std::ptr::copy_nonoverlapping(
+                    bytes.as_ptr(),
+                    GlobalLock(global).cast(),
+                    bytes.len(),
+                );
+                GlobalUnlock(global).ok();
+                let format = FORMATETC {
+                    cfFormat: *format,
+                    ptd: std::ptr::null_mut(),
+                    dwAspect: DVASPECT_CONTENT.0,
+                    lindex: -1,
+                    tymed: TYMED_HGLOBAL.0 as _,
+                };
+                let medium = STGMEDIUM {
+                    tymed: TYMED_HGLOBAL.0 as _,
+                    u: STGMEDIUM_0 { hGlobal: global },
+                    pUnkForRelease: std::mem::ManuallyDrop::new(None),
+                };
+                data.SetData(&format, &medium, true).unwrap();
+            }
+            data
+        }
+    }
+
+    // Waffle patch: a drag with no text is taken for its picture, and refused when it shows none.
+    #[test]
+    fn test_a_drag_without_text_brings_its_picture() {
+        use windows::Win32::System::{DataExchange::RegisterClipboardFormatW, Ole::CF_DIB};
+        // SAFETY: static, null-terminated names.
+        let [png, html] = unsafe {
+            [
+                RegisterClipboardFormatW(windows::core::w!("PNG")) as u16,
+                RegisterClipboardFormatW(windows::core::w!("HTML Format")) as u16,
+            ]
+        };
+        let mut dib = vec![0u8; 44];
+        dib[0] = 40; // BITMAPINFOHEADER, one 32-bit pixel
+        (dib[4], dib[8], dib[12], dib[14]) = (1, 1, 1, 32);
+
+        let bare = super::external_text(&dragged(&[(CF_DIB.0, &dib)])).unwrap();
+        let picture = bare.picture.unwrap();
+        assert_eq!((picture.format, &picture.bytes[..2]), (gpui::ImageFormat::Bmp, &b"BM"[..]));
+
+        let both = super::external_text(&dragged(&[(CF_DIB.0, &dib), (png, b"png")])).unwrap();
+        assert_eq!(both.picture.unwrap().format, gpui::ImageFormat::Png);
+
+        let page = super::external_text(&dragged(&[(html, b"<img src='a'>")])).unwrap();
+        assert!(page.picture.is_none() && page.html.is_some());
+        assert!(super::external_text(&dragged(&[(html, b"<b>words</b>")])).is_none());
+        assert!(super::external_text(&dragged(&[])).is_none());
+    }
+
     #[test]
     fn test_a_dragged_link_reads_back_as_text() {
         use windows::Win32::System::{Com::*, Ole::CF_UNICODETEXT};
