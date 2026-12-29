@@ -467,7 +467,7 @@ mod tests {
     fn a_press_lands_in_the_page_and_holds_its_button() {
         let mut held = COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE;
         let origin = point(DevicePixels(30), DevicePixels(60));
-        let position = point(DevicePixels(40), DevicePixels(50)).map(|at| at.to_pixels(1.));
+        let position = point(DevicePixels(40), DevicePixels(50)).map(|at| gpui_kit::px(at.0 as f32));
         let down = PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position, click_count: 1, ..Default::default() });
         let sent = translate(&down, origin, 1.5, &mut held).unwrap();
         assert_eq!((sent.at.x, sent.at.y, sent.kind, sent.keys), (30, 15, COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_DOWN, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_LEFT_BUTTON));
