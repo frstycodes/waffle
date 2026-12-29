@@ -159,7 +159,6 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 ## src/ui/feedback.rs
 
-- `ui::media_track` — The track of a scrubber or volume slider over video: a 4px wash of white, the accent filled to `fraction` and a white knob `knob` wide centr
 - `ui::meter` — The mic meter: one bar cut into `bars` pieces that light up to `level` (0..1), turning amber then red near the top.
 - `ui::meter_with` — The meter in a scope with its own colours (the call stage): `lit` is on, hot and clipping.
 - `ui::ring` — A ring of two round-capped arcs, done and left, with a gap at each meeting point: 40px, 4px stroke.
@@ -287,10 +286,8 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 ## src/ui/pip.rs
 
 - `ui::PIP_SIZE` — The player's size: 320 wide at 16:9.
-- `ui::CHROME_DRIFT` — How far the header and the foot slide in from their edges as the chrome fades in, as the call stage's.
 - `ui::PipChrome` — What sits over the picture: each corner is optional, and the header and foot each get a shade behind them.
 - `ui::pip_reveal` — How far over a player's picture its controls are shown (0 hidden, 1 shown), easing toward `shown` over 200ms.
-- `ui::pip_shade` — The dark fade behind a player's controls: 70% black at the edge, clear by 40% of the way in.
 - `ui::pip_shaped` — The player: its picture and the shades under its controls, clipped to one squircle.
 - `ui::pip_controls` — The row a player's controls sit in: a capsule of clear glass, or bare over the shade when glass is off.
 - `ui::pip_title` — The header's way back: a chevron and where it leads, in white.

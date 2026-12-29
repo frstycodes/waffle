@@ -153,7 +153,7 @@ pub use image_cropper::{CropMask, CropperState, ImageCropper, is_animated};
 pub use input_group::{InputGroup};
 pub use input_otp::{InputOTP};
 pub use item::{Item, ItemMedia};
-pub use pip::{PIP_SIZE, CHROME_DRIFT, PipChrome, pip_button, pip_controls, pip_reveal, pip_shade, pip_shaped, pip_title};
+pub use pip::{PIP_SIZE, PipChrome, pip_button, pip_controls, pip_reveal, pip_shaped, pip_title};
 pub use popover::{Popover, PopoverContent};
 pub use scroll_area::{ScrollArea};
 pub use select::{Select};
@@ -183,7 +183,7 @@ pub use control::{Control, Pressable, REMOVE_GLYPH_SM, chip_remove, icon_slot, h
 use control::{card, menu_row};
 use date::{date_field, time_field};
 use dialog::{dialog, dialog_glass, dialog_body, dialog_fixed, dialog_scroll, modal};
-pub use feedback::{media_track, meter, meter_with, ring, squiggle};
+pub use feedback::{meter, meter_with, ring, squiggle};
 pub use slider::{Slider, SliderVariant};
 pub use slider_range::SliderRange;
 pub use progress::{Progress};

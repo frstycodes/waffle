@@ -928,6 +928,7 @@ _Space between siblings is the parent's gap (gap_*, gap_x_*, gap_y_*) on a ui::r
 - `src/system_message.rs` — pulls a glued word back over the row's gap_x, which a gap can't take away from one child
 - `src/system_message/automod.rs` — optical, lines the shield's top with the name's cap height
 - `src/ui/popover.rs` — `bottom` is the parent's full height, which can't also carry the pixel lift
+- `src/video/chrome.rs` — the scrubber's ends line up with the glyphs under it, which sit inside their slots
 
 ## custom-component
 
@@ -1893,6 +1894,7 @@ _A click target keyboard users can't reach: build it from a ui:: control (ui::Bu
 - `src/chat/header.rs` — ui::pressable would add a second Tab stop for one action; the Show User Profile button beside it brings up the same person
 - `src/chat/pills.rs` — ui::pressable makes each emoji a Tab stop, and a line of them would bury the message's own controls
 - `src/overlays/emoji/grid.rs` — ui::Button is a square taking a Glyph; an emoji cell is a ninth of the grid's width
+- `src/video/chrome.rs` — only keeps a click between the controls off the video; the ui::Slider and the buttons in it carry the actions, and the player's keys do the same
 - `src/winter/intro.rs` — ui::pressable would make the whole window a Tab stop; a click only skips a welcome that ends itself in 4s
 
 ## per-item-permission

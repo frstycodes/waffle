@@ -19,7 +19,7 @@ impl Waffle {
         let label = ui::line(said).text_size(ui::TEXT_XS).text_color(stage::strong()).font_features(ui::tabular());
         // lint-allow(custom-badge): ui::Badge has no ink for text over a picture
         let chip = div().px_2().py_1().squircle(ui::RADIUS_SM).bg(gpui_kit::black().opacity(0.6)).child(label);
-        Some(div().absolute().top_2().left_2().max_w_full().invisible().group_hover(group, |s| s.visible()).child(chip))
+        Some(div().max_w_full().invisible().group_hover(group, |s| s.visible()).child(chip))
     }
 }
 

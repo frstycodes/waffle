@@ -1,8 +1,23 @@
 // The player's controls drawn over the video: the centre button, the bar, the scrubber, the corners and the volume.
-use crate::ui::Icon;
+use crate::ui::{Icon, Squircle as _};
 use crate::ui;
 
 use super::*;
+
+// Under this width the time says only where the clip is; under the second there's no room for it at all.
+const NARROW: f32 = 300.;
+const TIMED: f32 = 190.;
+// The volume slider, out beside the speaker.
+const VOLUME_WIDTH: f32 = 76.;
+const VOLUME_LEAST: f32 = 40.;
+// The row's padding, both ends together.
+const ROW_PAD: f32 = 16.;
+// Half the widest time the scrubber's label says, so it never leaves the video.
+const LABEL_HALF: f32 = 24.;
+// The shade's black where the scrubber sits and at the foot.
+const SHADE: (f32, f32) = (0.6, 0.84);
+// A control under the pointer.
+const WASH: f32 = 0.16;
 
 impl VideoPlayer {
     // The round play button over the poster, and over the last frame once the video ends.
@@ -16,7 +31,7 @@ impl VideoPlayer {
             .top(px(lift))
             .size(px(side))
             .rounded_full()
-            .bg(gpui_kit::black().opacity(0.6))
+            .map(|face| ui::glazed(face, ui::GlassVariant::Clear, cx))
             .justify_center()
             .text_color(gpui_kit::white())
             .child(match loading {
@@ -27,58 +42,69 @@ impl VideoPlayer {
         self.control(Control::Center, if ended { "Play Again" } else { "Play" }, ui::row().size(px(CENTER)).justify_center().child(face), |this, _, cx| this.toggle(cx), cx)
     }
 
-    // Discord's bar on a gradient: play/pause, then time and scrubber, then volume and fullscreen.
+    // The controls along the foot, bare on a soft shade (design/explore-video-player.html, No bar): the scrubber across the
+    // whole width, then play, volume and time, with tracks and full screen at the far end. Never glass. Before it has played,
+    // only volume and full screen are there.
     pub(super) fn bar(&mut self, alpha: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let (position, duration) = match &self.stage {
-            Stage::Ready(p) => (p.position(), p.duration()),
-            _ => (Duration::ZERO, Duration::ZERO),
+        let times = match &self.stage {
+            Stage::Ready(p) => Some((self.scrub.as_ref().map_or(p.position(), |s| s.at), p.duration())),
+            _ => None,
         };
-        let position = self.scrub.as_ref().map_or(position, |s| s.at);
-        let playing = self.is_playing();
-        let play = self.icon_button(Control::Play, if playing { Glyph::Pause } else { Glyph::Play }, if playing { "Pause" } else { "Play" }, |this, _, cx| this.toggle(cx), window, cx);
-        let scrubber = self.scrubber(if duration.is_zero() { 0. } else { position.as_secs_f32() / duration.as_secs_f32() }, window, cx);
+        let width = self.size.get().0;
+        let play = times.is_some().then(|| {
+            let (glyph, label) = if self.is_playing() { (Glyph::Pause, "Pause") } else { (Glyph::Play, "Play") };
+            self.icon_button(Control::Play, glyph, label, |this, _, cx| this.toggle(cx), window, cx)
+        });
+        let scrubber = times.map(|(position, duration)| self.scrubber(if duration.is_zero() { 0. } else { position.as_secs_f32() / duration.as_secs_f32() }, duration, cx));
         let tracks = self.track_picker(window, cx);
-        // Its sound is in something nothing here plays: said once, where the time is.
+        // What the row's padding and its other buttons leave the volume slider.
+        let buttons = 2 + usize::from(play.is_some()) + usize::from(tracks.is_some());
+        let volume = self.volume(width - ROW_PAD - buttons as f32 * SLOT, window, cx);
+        let (glyph, label) = if self.fullscreen { (Glyph::FullscreenExit, "Exit Full Screen") } else { (Glyph::Fullscreen, "Full Screen") };
+        let full = self.icon_button(Control::Fullscreen, glyph, label, |this, window, cx| this.set_fullscreen(!this.fullscreen, window, cx), window, cx);
+        // Its sound is in something nothing here plays: said once, over the scrubber.
         let unheard = match &self.stage {
             Stage::Ready(playback) => playback.unheard().map(|name| format!("No sound: it's in {name}, which Waffle can't play.")),
             _ => None,
         };
-        let time = ui::row().items_stretch()
-            .flex_none()
-            .gap_1()
-            .text_size(ui::TEXT_XS)
-            .font_features(ui::tabular())
-            .text_color(gpui_kit::white())
-            .child(crate::playback::time_label(position))
-            .child(div().text_color(gpui_kit::white().opacity(0.6)).child("/"))
-            .child(crate::playback::time_label(duration));
+        // A narrow video says only where it is, and gives that up to the volume while it's out.
+        let narrow = width < NARROW;
+        let time = times.filter(|_| width >= TIMED && !(narrow && self.volume_open())).map(|(position, duration)| {
+            ui::row()
+                .flex_none()
+                .gap_1()
+                .pl_1()
+                .text_size(ui::TEXT_XS)
+                .font_features(ui::tabular())
+                .text_color(gpui_kit::white())
+                .child(crate::playback::time_label(position))
+                .when(!narrow, |time| time.child(div().text_color(gpui_kit::white().opacity(0.72)).child("/")).child(crate::playback::time_label(duration)))
+        });
         let shade = |top: f32, bottom: f32| linear_gradient(180., linear_color_stop(gpui_kit::black().opacity(top), 0.), linear_color_stop(gpui_kit::black().opacity(bottom), 1.));
-        div()
+        // lint-allow(unreachable-click): only keeps a click between the controls off the video; the ui::Slider and the buttons in it carry the actions, and the player's keys do the same
+        let foot = ui::col()
             .id("video-bar")
             .absolute()
             .left_0()
             .right_0()
             .bottom_0()
-            .opacity(alpha)
-            // CSS's three-stop linear-gradient(180deg, transparent, rgba(0,0,0,.68) 45%, rgba(0,0,0,.92)), as two halves.
-            .child(div().absolute().top_0().left_0().right_0().h(relative(0.45)).bg(shade(0., 0.68)))
-            .child(div().absolute().top(relative(0.45)).bottom_0().left_0().right_0().bg(shade(0.68, 0.92)))
-            .child(
-                ui::row()
-                    .relative()
-                    .pt_7()
-                    .pb_2p5()
-                    .px_3()
-                    .gap_4()
-                    .child(play)
-                    // The time sits above the scrubber so even a narrow video shows it whole; volume
-                    // and full screen live in the top corners (see `corners`).
-                    .child(ui::col().min_h_0().flex_1().gap_0p5().children(unheard.map(|note| ui::line(note).text_size(ui::TEXT_XS).text_color(gpui_kit::white()))).child(time).child(scrubber))
-                    .children(tracks),
-            )
+            .px_2()
+            .pb_1()
+            .children(unheard.map(|note| ui::line(note).px_1p5().text_size(ui::TEXT_XS).text_color(gpui_kit::white())))
+            .children(scrubber)
+            .child(ui::row().children(play).child(volume).children(time).child(div().flex_1()).children(tracks).child(full))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(|_, _, cx| cx.stop_propagation())
-            .into_any_element()
+            .on_click(|_, _, cx| cx.stop_propagation());
+        // A three-stop gradient as two halves, dark enough under the scrubber that white reads on a white picture.
+        let shade = div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .h_24()
+            .child(div().absolute().top_0().left_0().right_0().h(relative(0.45)).bg(shade(0., SHADE.0)))
+            .child(div().absolute().top(relative(0.45)).bottom_0().left_0().right_0().bg(shade(SHADE.0, SHADE.1)));
+        div().absolute().inset_0().opacity(alpha).child(shade).child(foot).into_any_element()
     }
 
     // Hover lifts a control 1px; pressing shrinks it to 94%, springing back with a slight overshoot.
@@ -105,7 +131,7 @@ impl VideoPlayer {
             .text_color(gpui_kit::white())
             .opacity(if self.hot == Some(control) { 1. } else { 0.86 })
             .child(Icon::new(glyph).size(px(ICON * scale)));
-        let slot = ui::row().size(px(SLOT)).flex_none().justify_center().child(face);
+        let slot = ui::row().size(px(SLOT)).flex_none().justify_center().squircle(ui::RADIUS_SM).when(self.hot == Some(control), |slot| slot.bg(gpui_kit::white().opacity(WASH))).child(face);
         self.control(control, label, slot, action, cx)
     }
 
@@ -145,21 +171,43 @@ impl VideoPlayer {
             .into_any_element()
     }
 
-    // A 4px track with a accent fill; the knob springs in while the pointer is on it or dragging.
-    pub(super) fn scrubber(&mut self, fraction_played: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let active = self.hot == Some(Control::Scrubber) || self.scrub.is_some();
-        let knob = self.motions.frame_one(Control::Knob, Motion::new(Target::default().width(if active { 12. } else { 0. })).transition(pop()), window, cx);
-        let knob_side = knob.target().width_px().unwrap_or(0.).max(0.);
-        let record = self.scrub_bounds.clone();
+    // Plain white until the pointer is on it; the bar stays up while it is, or while it's dragged.
+    pub(super) fn scrubber(&mut self, fraction_played: f32, duration: Duration, cx: &mut Context<Self>) -> AnyElement {
+        let (this, done) = (cx.weak_entity(), cx.weak_entity());
+        let white = gpui_kit::white();
+        let slider = ui::Slider::new("video-seek")
+            .variant(ui::SliderVariant::Subtle)
+            .value(fraction_played)
+            .step(if duration.is_zero() { 0. } else { SKIP.as_secs_f32() / duration.as_secs_f32() })
+            .colors(white.opacity(0.8), white.opacity(0.24), white)
+            .on_value_change(move |at, _, cx| {
+                this.update(cx, |this, cx| this.scrub_to(at, cx)).ok();
+            })
+            // The keyboard goes back to the player, whose arrows skip.
+            .on_value_commit(move |window, cx| {
+                done.update(cx, |this, cx| {
+                    window.focus(&this.focus, cx);
+                    this.end_scrub(cx);
+                })
+                .ok();
+            });
+        let record = self.seek_bounds.clone();
+        // The time under the pointer, kept whole at either end of the scrubber.
+        let pointed = match (&self.scrub, self.hot) {
+            (Some(_), _) => Some(fraction_played),
+            (None, Some(Control::Scrubber)) => self.seek_at,
+            _ => None,
+        };
+        let long = f32::from(self.seek_bounds.get().size.width);
+        let label = pointed.filter(|_| long > 2. * LABEL_HALF).map(|at| {
+            let middle = (at * long).clamp(LABEL_HALF, long - LABEL_HALF);
+            ui::row().absolute().bottom_full().left(px(middle)).w_0().justify_center().child(ui::media_label().font_features(ui::tabular()).child(crate::playback::time_label(duration.mul_f32(at))))
+        });
         div()
             .id("video-scrubber")
             .relative()
-            .flex_1()
-            .min_w_10()
-            .h_4()
-            .cursor_pointer()
+            .mx_1p5() // lint-allow(raw-margin): the scrubber's ends line up with the glyphs under it, which sit inside their slots
             .child(canvas(move |bounds, _, _| record.set(bounds), |_, _, _, _| {}).absolute().size_full())
-            .child(ui::media_track(fraction_played, knob_side, false).absolute().left_0().right_0().top_1p5())
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 match *hovered {
                     true => this.hot = Some(Control::Scrubber),
@@ -168,120 +216,69 @@ impl VideoPlayer {
                 }
                 cx.notify();
             }))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &gpui_kit::MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                this.begin_scrub(e.position.x, cx);
-            }))
-            .on_drag(ScrubDrag, |drag, _, _, cx| cx.new(|_| drag.clone()))
-            .on_drag_move::<ScrubDrag>(cx.listener(|this, e: &gpui_kit::DragMoveEvent<ScrubDrag>, _, cx| this.scrub_to(e.event.position.x, e.bounds, cx)))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| this.end_scrub(cx)))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| this.end_scrub(cx)))
-            .into_any_element()
-    }
-
-    // The speaker mutes on click; hovering it raises Discord's vertical volume slider above it.
-    // Shown while the pointer is over the video (in full screen, until it rests), or while one of
-    // them is in use.
-    pub(super) fn corners_shown(&self) -> bool {
-        let busy = self.adjusting_volume || matches!(self.hot, Some(Control::Volume | Control::VolumePanel | Control::Fullscreen));
-        busy || (self.hovered && (!self.fullscreen || self.pointer_at.elapsed() < IDLE))
-    }
-
-    // Full screen and volume in the top-left corner, bare icons on the PiP's shade, faded in and out together with it
-    // (`shown`, 0..1). The top-right one is the message's: Download and the rest float there over a hovered upload.
-    pub(super) fn corners(&mut self, shown: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let full = self
-            .corner_button(Control::Fullscreen, if self.fullscreen { Glyph::FullscreenExit } else { Glyph::Fullscreen }, if self.fullscreen { "Exit Full Screen" } else { "Full Screen" }, cx)
-            .on_click(cx.listener(|this, _, window, cx| {
-                cx.stop_propagation();
-                this.set_fullscreen(!this.fullscreen, window, cx);
-            }));
-        let volume = self.volume(window, cx);
-        let drift = ui::CHROME_DRIFT * (1. - shown);
-        div()
-            .absolute()
-            .inset_0()
-            .child(div().absolute().inset_0().bg(ui::pip_shade(180.)).opacity(shown))
-            .child(ui::row().absolute().top(px(-drift)).left_0().right_0().p_2().gap_1().opacity(shown).child(full).child(volume))
-            .into_any_element()
-    }
-
-    // A pip-style control: no fill, white ink, wired to `hot` and kept off the video under it.
-    fn corner_button(&mut self, control: Control, glyph: Glyph, label: &'static str, cx: &mut Context<Self>) -> ui::Button {
-        ui::pip_button(SharedString::from(format!("video-{control:?}")), glyph, label)
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                match *hovered {
-                    true => this.hot = Some(control),
-                    false if this.hot == Some(control) => this.hot = None,
-                    false => {}
-                }
-                cx.notify();
-            }))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-    }
-
-    pub(super) fn volume(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let glyph = if self.level.heard() == 0. { Glyph::VolumeOff } else { Glyph::VolumeHigh };
-        let label = if self.level.muted { "Unmute" } else { "Mute" };
-        let button = self.corner_button(Control::Volume, glyph, label, cx).on_click(cx.listener(|this, _, _, cx| {
-            cx.stop_propagation();
-            this.set_level(Level { muted: !this.level.muted, ..this.level }, cx);
-        }));
-        let open = matches!(self.hot, Some(Control::Volume | Control::VolumePanel)) || self.adjusting_volume;
-        let hidden = Target::default().opacity(0.).y(-6.);
-        let panel = self.motions.frame_one(Control::VolumePanel, Motion::new(Target::default()).initial(hidden).exit(hidden).present(open).transition(pop()), window, cx);
-        let record = self.volume_bounds.clone();
-        let slider = ui::row().items_stretch()
-            .id("video-volume-panel")
-            .w_8()
-            .h_24()
-            .py_3()
-            .rounded(px(RADIUS))
-            .bg(gpui_kit::black().opacity(0.8))
-            .justify_center()
-            .cursor_pointer()
-            .child(div().relative().w_1().h_full().child(canvas(move |bounds, _, _| record.set(bounds), |_, _, _, _| {}).absolute().size_full()).child(ui::media_track(self.level.heard(), VOLUME_KNOB, true).size_full()))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &gpui_kit::MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                this.adjusting_volume = true;
-                this.volume_to(e.position.y, this.volume_bounds.get(), cx);
-            }))
-            .on_drag(VolumeDrag, |drag, _, _, cx| cx.new(|_| drag.clone()))
-            .on_drag_move::<VolumeDrag>(cx.listener(|this, e: &gpui_kit::DragMoveEvent<VolumeDrag>, _, cx| {
-                if this.adjusting_volume {
-                    this.volume_to(e.event.position.y, this.volume_bounds.get(), cx);
-                }
-            }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                this.adjusting_volume = false;
-                cx.notify();
-            }))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                if this.adjusting_volume {
-                    this.adjusting_volume = false;
+            .on_mouse_move(cx.listener(|this, e: &gpui_kit::MouseMoveEvent, _, cx| {
+                let bounds = this.seek_bounds.get();
+                let at = Some(fraction(e.position.x - bounds.left(), bounds.size.width));
+                if this.seek_at != at {
+                    this.seek_at = at;
                     cx.notify();
                 }
             }))
-            .on_click(|_, _, cx| cx.stop_propagation());
-        // The speaker is in the top corner, so the panel opens below it. The gap between them belongs to
-        // the panel, so moving down to it never closes it.
-        let reach = ui::row()
-            .id("video-volume-reach")
-            .absolute()
-            .top_full()
-            .left_0()
-            .right_0()
-            .justify_center()
-            .pt_2()
-            .child(panel.render(|f| f.apply(slider)))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(slider)
+            .children(label)
+            .into_any_element()
+    }
+
+    fn volume_open(&self) -> bool {
+        self.over_volume || self.adjusting_volume
+    }
+
+    // The speaker mutes on click; with the pointer on it its slider comes out beside it.
+    fn volume(&mut self, room: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let glyph = if self.level.heard() == 0. { Glyph::VolumeOff } else { Glyph::VolumeHigh };
+        let label = if self.level.muted { "Unmute" } else { "Mute" };
+        let button = self.icon_button(Control::Volume, glyph, label, |this, _, cx| this.set_level(Level { muted: !this.level.muted, ..this.level }, cx), window, cx);
+        let full = room.clamp(VOLUME_LEAST, VOLUME_WIDTH);
+        let open = if self.volume_open() { full } else { 0. };
+        let out = self.motions.frame_one(Control::VolumePanel, Motion::new(Target::default().width(open)).transition(fade()), window, cx).target().width_px().unwrap_or(open).max(0.);
+        let (this, done) = (cx.weak_entity(), cx.weak_entity());
+        let white = gpui_kit::white();
+        let slider = (out > 0.5).then(|| {
+            let slider = ui::Slider::new("video-volume-level")
+                .value(self.level.heard())
+                .step(0.05)
+                .colors(white, white.opacity(0.32), white)
+                .on_value_change(move |volume, _, cx| {
+                    this.update(cx, |this, cx| {
+                        this.adjusting_volume = true;
+                        this.set_level(Level { volume, muted: volume == 0. }, cx);
+                    })
+                    .ok();
+                })
+                // The keyboard goes back to the player, whose keys play, skip and mute.
+                .on_value_commit(move |window, cx| {
+                    done.update(cx, |this, cx| {
+                        window.focus(&this.focus, cx);
+                        this.adjusting_volume = false;
+                        cx.notify();
+                    })
+                    .ok();
+                });
+            div().w(px(out)).flex_none().overflow_hidden().opacity((out / full).min(1.)).child(div().w(px(full)).px_1p5().child(slider))
+        });
+        ui::row()
+            .id("video-volume")
+            .flex_none()
+            .child(button)
+            .children(slider)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                match *hovered {
-                    true => this.hot = Some(Control::VolumePanel),
-                    false if this.hot == Some(Control::VolumePanel) => this.hot = None,
-                    false => {}
+                if this.over_volume != *hovered {
+                    this.over_volume = *hovered;
+                    cx.notify();
                 }
-                cx.notify();
-            }));
-        div().relative().flex_none().child(button).when(panel.is_mounted(), |d| d.child(reach)).into_any_element()
+            }))
+            .into_any_element()
     }
 }

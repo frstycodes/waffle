@@ -259,7 +259,15 @@ impl Waffle {
             .when(watchable, |d| d.child(ui::row().absolute().inset_0().justify_center().child(self.watch_cta(tile, w, cx))))
             .when(!matches!(size, TileSize::Focus { .. }), |d| d.children(self.tile_overlay(&overlay, cx)))
             .children((!is_stream).then(|| self.soundboard_tile_effect(&state.user_id, effect_area(size), cx)).flatten())
-            .children(self.stream_info(&state.user_id, me, group.clone()).filter(|_| w > COMPACT && is_stream && (me || watching)))
+            .children(is_stream.then(|| {
+                // LIVE holds the corner; what comes with the pointer or a zoom stacks under it.
+                let live = (!matches!(size, TileSize::Focus { .. })).then(|| self.live_mark(&overlay)).flatten();
+                let info = self.stream_info(&state.user_id, me, group.clone()).filter(|_| w > COMPACT && (me || watching));
+                let hint = zoom.as_ref().filter(|zoom| w > COMPACT && zoom.is_zoomed()).map(|_| ui::media_label().child("Drag to pan"));
+                let corner = ui::col().absolute().max_w_full().items_start().gap_1();
+                let corner = if w <= COMPACT { corner.top_1p5().left_1p5() } else { corner.top_2().left_2() };
+                corner.children(live).children(hint).children(info)
+            }))
             .children(zoom.as_ref().filter(|_| w > COMPACT).map(|zoom| self.zoom_bar(&state.user_id, zoom, group.clone(), size, cx)))
             .cursor(zoom.as_ref().map_or(gpui_kit::CursorStyle::PointingHand, Self::zoom_cursor))
             .when(zoom.is_some(), |d| {

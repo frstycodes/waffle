@@ -159,8 +159,7 @@ impl Waffle {
         self.call.as_ref().and_then(|c| c.watched(streamer)).map_or(1., |w| w.zoom.level())
     }
 
-    // The level and its Reset, bottom centre of the tile; held in view while zoomed, else on hover. A drag hint
-    // shows with it.
+    // The level and its Reset, bottom centre of the tile; held in view while zoomed, else on hover.
     pub(super) fn zoom_bar(&self, streamer: &str, zoom: &Zoom, group: SharedString, size: TileSize, cx: &mut Context<Self>) -> impl IntoElement {
         let (zoomed, level) = (zoom.is_zoomed(), zoom.level());
         let step = |id: &'static str, glyph, tip, to: f32| {
@@ -194,8 +193,7 @@ impl Waffle {
             .child(percent)
             .child(step("zoom-in", Glyph::Plus, "Zoom in", (level + BUTTON_STEP).min(MAX_ZOOM)))
             .child(reset);
-        let hint = zoomed.then(|| ui::media_label().absolute().top_2().left_2().child("Drag to pan"));
-        div().absolute().inset_0().opacity(if zoomed { 1. } else { 0. }).group_hover(group, |s| s.opacity(1.)).child(bar).children(hint)
+        div().absolute().inset_0().opacity(if zoomed { 1. } else { 0. }).group_hover(group, |s| s.opacity(1.)).child(bar)
     }
 
     pub(super) fn zoom_cursor(zoom: &Zoom) -> CursorStyle {

@@ -88,5 +88,4 @@ src/text_file.rs	raw-scroll	1
 src/ui/feedback.rs	inline-loop	1
 src/video.rs	full-refresh	1
 src/video.rs	inline-loop	1
-src/video/chrome.rs	unreachable-click	2
 src/viewer.rs	unreachable-click	1
