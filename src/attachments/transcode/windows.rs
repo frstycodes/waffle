@@ -71,9 +71,12 @@ impl Mp4 {
         // SAFETY: calls on objects made here, with arguments that live for each.
         unsafe {
             let options = attributes()?;
-            // The index at the front, so the video starts playing before all of it has loaded.
+            // The index at the front, so the video starts playing before all of it has loaded. Moving it there reads
+            // the file back, which the write-only stream made from a bare address refuses once it's all encoded.
             options.SetUINT32(&MF_MPEG4SINK_MOOV_BEFORE_MDAT, 1)?;
-            let writer = MFCreateSinkWriterFromURL(&HSTRING::from(path), None, &options)?;
+            options.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4)?;
+            let file = MFCreateFile(MF_ACCESSMODE_READWRITE, MF_OPENMODE_DELETE_IF_EXIST, MF_FILEFLAGS_NONE, &HSTRING::from(path))?;
+            let writer = MFCreateSinkWriterFromURL(None, &file, &options)?;
 
             let encoded = video(MFVideoFormat_H264, format)?;
             encoded.SetUINT32(&MF_MT_AVG_BITRATE, format.video_bps)?;
