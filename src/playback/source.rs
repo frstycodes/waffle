@@ -1,4 +1,4 @@
-// The bytes of a media file, wherever they are: in memory or on a server that answers range
+// The bytes of a media file, wherever they are: in memory, on disk or on a server that answers range
 // requests, read in blocks as they're needed with a few asked for ahead. Only a window of a remote file is
 // ever held, so an hour of video costs the same memory as a minute.
 use std::{
@@ -58,6 +58,8 @@ pub struct Source {
 
 enum Place {
     Memory(Bytes),
+    #[cfg(any(target_os = "windows", test))]
+    File(Mutex<std::fs::File>),
     Remote(Arc<Remote>),
 }
 
@@ -87,6 +89,15 @@ impl Source {
             len: bytes.len() as u64,
             place: Place::Memory(bytes),
         })
+    }
+
+    #[cfg(any(target_os = "windows", test))]
+    pub fn file(path: &std::path::Path) -> std::io::Result<Arc<Self>> {
+        let file = std::fs::File::open(path)?;
+        Ok(Arc::new(Self {
+            len: file.metadata()?.len(),
+            place: Place::File(Mutex::new(file)),
+        }))
     }
 
     // Blocking until the first block is in: call off the UI thread. A server that ignores ranges sends the whole file,
@@ -168,6 +179,17 @@ impl Source {
                 let n = rest.len().min(into.len());
                 into[..n].copy_from_slice(&rest[..n]);
                 Ok(n)
+            }
+            #[cfg(any(target_os = "windows", test))]
+            Place::File(file) => {
+                use std::io::{Read, Seek, SeekFrom};
+                let mut file = file.lock().unwrap_or_else(PoisonError::into_inner);
+                let read = file.seek(SeekFrom::Start(at)).and_then(|_| file.read(into));
+                match read {
+                    Ok(0) => Err(Fault::End),
+                    Ok(n) => Ok(n),
+                    Err(error) => bad(error.to_string()),
+                }
             }
             Place::Remote(remote) => remote.read(at, into, stop),
         }

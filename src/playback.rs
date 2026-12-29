@@ -30,11 +30,15 @@ mod ts;
 mod mf;
 #[cfg(target_os = "macos")]
 mod vt;
+#[cfg(any(target_os = "windows", test))]
+mod whole;
 
 use demux::{Kind, Micros, Track};
 use engine::Shared;
 pub use engine::{Failure, still};
 pub use source::Source;
+#[cfg(any(target_os = "windows", test))]
+pub use whole::{SOUND_RATE, Whole};
 use tracks::Chosen;
 
 pub struct Playback {

@@ -162,7 +162,6 @@ fn fit(source: &Path, name: &str, kind: FileKind, limit: u64, range: Option<(f64
     }
 }
 
-#[cfg(target_os = "macos")]
 fn fit_video(source: &Path, name: &str, limit: u64, range: Option<(f64, f64)>, from: u64, done: &AtomicU8) -> Result<Outcome, String> {
     use attachments::{transcode, watch};
     let probe = transcode::probe(source)?;
@@ -191,23 +190,13 @@ fn fit_video(source: &Path, name: &str, limit: u64, range: Option<(f64, f64)>, f
     Ok(Outcome::Fitted { path: out, size, from, look: Some(Look { tier: plan.tier, short_side: plan.width.min(plan.height) }) })
 }
 
-#[cfg(not(target_os = "macos"))]
-fn fit_video(_: &Path, _: &str, _: u64, _: Option<(f64, f64)>, _: u64, _: &AtomicU8) -> Result<Outcome, String> {
-    Err("videos can't be compressed on this system yet".into())
-}
-
 /// A video's first frame for its tray card, where the system's thumbnailer draws only a file icon.
 pub(crate) fn video_preview(path: &Path, side: u32) -> Option<Arc<gpui_kit::RenderImage>> {
     if !attachments::clippable(path) {
         return None;
     }
-    #[cfg(target_os = "macos")]
-    {
-        let frame = attachments::transcode::frames(path, 1, side * 2).into_iter().next()?;
-        Some(Arc::new(gpui_kit::RenderImage::new([image::Frame::new(frame)])))
-    }
-    #[cfg(not(target_os = "macos"))]
-    None
+    let frame = attachments::transcode::frames(path, 1, side * 2).into_iter().next()?;
+    Some(Arc::new(gpui_kit::RenderImage::new([image::Frame::new(frame)])))
 }
 
 // The name as it stands now (Modify Attachment may have changed it meanwhile), with the copy's extension.
