@@ -214,7 +214,7 @@ impl Waffle {
                     }))
                     .into_any_element(),
             );
-            if cfg!(target_os = "macos") && self.activities.popout.is_none() {
+            if crate::activities::CAN_POP_OUT && self.activities.popout.is_none() {
                 rows.push(ui::DropdownMenuItem::new("launcher-popout", cx).child(Icon::new(Glyph::Open).size(ICON_LG)).child(ui::line("Pop out").flex_1()).on_click(cx.listener(|this, _, _, cx| {
                     this.activities.launcher = None;
                     this.pop_out(cx);

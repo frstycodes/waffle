@@ -333,8 +333,18 @@ fn move_webview(webview: &wry::WebView, window: &Window) {
     }
 }
 
-// GAP: Windows has no pop-out yet; the button that offers it shows on macOS only.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+fn move_webview(webview: &wry::WebView, window: &Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use wry::WebViewExtWindows;
+    let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else { return };
+    if let Err(error) = webview.reparent(handle.hwnd.get()) {
+        eprintln!("activity frame: {error}");
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn move_webview(_: &wry::WebView, _: &Window) {}
 
 #[cfg(target_os = "macos")]

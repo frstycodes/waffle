@@ -10,8 +10,9 @@ pub(super) const PIP_WIDTH: f32 = 400.;
 pub(super) const PIP_BAR: f32 = 40.;
 // The bar over a focused activity: the app, who's in it, and its actions.
 pub(super) const STAGE_BAR: f32 = 48.;
-#[cfg(target_os = "macos")]
 pub(super) const POPOUT_WIDTH: f32 = 960.;
+// Whether the game's web view can move to another window here.
+pub(crate) const CAN_POP_OUT: bool = cfg!(any(target_os = "macos", target_os = "windows"));
 // A game over a chat starts at this share of it, top down, and the split stays within these.
 pub(super) const CHAT_SPLIT: f32 = 0.6;
 pub(super) const SPLIT_MIN: f32 = 0.25;
@@ -22,12 +23,10 @@ pub(super) const LIST_ROW: f32 = 30.;
 pub(super) const LIST_INDENT: f32 = 32.;
 pub(super) const LIST_FACES: usize = 3;
 // A popped-out game's window: the game, edge to edge.
-#[cfg(target_os = "macos")]
 pub(super) struct ActivityPopout {
     frame: Entity<ActivityFrame>,
 }
 
-#[cfg(target_os = "macos")]
 impl gpui_kit::Render for ActivityPopout {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div().size_full().bg(gpui_kit::black()).child(self.frame.clone())
@@ -156,7 +155,7 @@ impl Waffle {
                     this.set_call_fullscreen(!fullscreen, window, cx);
                 },
             ))))
-            .when(cfg!(target_os = "macos"), |d| {
+            .when(CAN_POP_OUT, |d| {
                 d.child(ui::round_button("activity-bar-popout", Glyph::Open, "Pop out", STAGE_ROUND).flex_none().on_click(cx.listener(|this, _, _, cx| {
                     cx.stop_propagation();
                     this.pop_out(cx);
@@ -460,7 +459,6 @@ impl Waffle {
     }
 
     // The game in a window of its own, sized like a game, carrying its name; closing it brings the game back.
-    #[cfg(target_os = "macos")]
     pub(crate) fn pop_out(&mut self, cx: &mut Context<Self>) {
         let Some(frame) = self.activities.frame.clone() else { return };
         if self.activities.popout.is_some() {
@@ -492,9 +490,6 @@ impl Waffle {
         // lint-allow(detached-task): ends once the window is open
         .detach();
     }
-
-    #[cfg(not(target_os = "macos"))]
-    pub(crate) fn pop_out(&mut self, _: &mut Context<Self>) {}
 
     pub(crate) fn player(&self, user_id: &str, cx: &gpui_kit::App) -> User {
         self.participants().into_iter().find(|s| s.user_id == user_id).and_then(|s| s.user).unwrap_or_else(|| self.voice_user(user_id, cx))
