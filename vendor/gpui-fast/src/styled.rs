@@ -750,7 +750,7 @@ pub trait Styled: Sized {
     }
 
     /// Waffle patch: blurs this element and its children by a Gaussian of sigma `blur`: fills, shadows, images
-    /// and text (paths and video draw sharp). Metal only; other renderers draw sharp.
+    /// and text (paths and video draw sharp). Metal and Direct3D; wgpu draws images and text sharp.
     fn blur(mut self, blur: Pixels) -> Self {
         self.style().blur = Some(blur);
         self

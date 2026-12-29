@@ -186,7 +186,11 @@ pub(crate) fn is_occluder(quad: &Quad) -> bool {
 /// Whether `sprite` covers its rectangle as its pixels do: drawn at full
 /// opacity with square corners.
 fn is_image_occluder(sprite: &PolychromeSprite) -> bool {
-    sprite.transformation.is_unit() && sprite.opacity >= 1.0 && square(&sprite.corner_radii)
+    sprite.transformation.is_unit()
+        && sprite.opacity >= 1.0
+        && square(&sprite.corner_radii)
+        // Waffle patch: a blurred one is see-through at its edges.
+        && gpui::sprite_effects_blur(sprite.effects) == 0.0
 }
 
 /// `bounds` within `mask`, its own edges (not the mask's) moved in by
@@ -320,11 +324,11 @@ impl Occlusion {
     }
 
     pub(crate) fn hides_sprite(&self, sprite: &gpui::PolychromeSprite) -> bool {
+        // Waffle patch: a blurred sprite reaches three sigmas past its bounds.
+        let blur = gpui::sprite_effects_blur(sprite.effects);
+        let bounds = sprite.bounds.dilate(ScaledPixels(3.0 * blur));
         sprite.transformation.is_unit()
-            && self.hides(
-                sprite.order,
-                &Rect::reached(&sprite.bounds, &sprite.content_mask),
-            )
+            && self.hides(sprite.order, &Rect::reached(&bounds, &sprite.content_mask))
     }
 }
 

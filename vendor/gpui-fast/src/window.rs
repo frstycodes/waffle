@@ -6248,7 +6248,10 @@ impl Window {
 
         let (integer_origin, subpixel_variant) = crate::fast::glyphs::quantize_origin(glyph_origin);
         let fast_subpixel_rendering =
-            state.subpixel_rendering && !crate::fast::glyph_transform::is_line_transformed(self);
+            state.subpixel_rendering
+                && !crate::fast::glyph_transform::is_line_transformed(self)
+                // Waffle patch: a blurred glyph is its coverage's Gaussian, which has no subpixels.
+                && self.element_blur <= 0.;
         let params = RenderGlyphParams {
             font_id,
             glyph_id,

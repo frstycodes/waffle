@@ -1362,7 +1362,7 @@ pub struct MonochromeSprite {
     pub content_mask: ContentMask<ScaledPixels>,
     pub color: Hsla,
     pub transformation: TransformationMatrix,
-    /// Waffle patch: a Gaussian blur's sigma in device pixels, 0 for none. Metal only.
+    /// Waffle patch: a Gaussian blur's sigma in device pixels, 0 for none. Metal and Direct3D.
     pub blur: f32,
     pub pad: u32, // align to 8 bytes
 }
@@ -1464,7 +1464,7 @@ pub struct PolychromeSprite {
     /// See [`CornerShape::exponent`].
     pub corner_exponent: f32,
     /// Waffle patch: the sprite's blend and blur in what was padding (`pad` already carries a dynamic texture's
-    /// version): see [`sprite_effects`]. Metal only; elsewhere it draws sharp and over.
+    /// version): see [`sprite_effects`]. Direct3D draws the blur and not the blend, wgpu neither.
     pub effects: u32,
 }
 

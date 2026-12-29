@@ -1459,7 +1459,7 @@ struct MonochromeSprite {
     Bounds content_mask;
     Hsla color;
     TransformationMatrix transformation;
-    // Drawn on Metal only.
+    // Waffle patch: a Gaussian's sigma in device pixels, 0 for none.
     float blur;
     uint pad2; // align to 8 bytes
 };
@@ -1470,6 +1470,8 @@ struct MonochromeSpriteFragmentInput {
     nointerpolation float4 color: COLOR;
     float4 clip_distance: SV_ClipDistance;
     nointerpolation float4 tile_texel_centers: TEXCOORD2;
+    // Waffle patch: the blur's sigma in the tile's texels.
+    nointerpolation float blur: TEXCOORD3;
 };
 
 StructuredBuffer<MonochromeSprite> mono_sprites: register(t1);
@@ -1484,17 +1486,63 @@ float4 tile_texel_centers(AtlasTile tile) {
     return float4(first, last) / atlas_size.xyxy;
 }
 
+// Waffle patch: a blurred sprite covers three sigmas past its bounds.
+Bounds blurred_geometry(Bounds bounds, float blur) {
+    bounds.origin -= 3.0 * blur;
+    bounds.size += 6.0 * blur;
+    return bounds;
+}
+
+// Waffle patch: where a blurred sprite's expanded quad lands in its atlas, running past the tile's edges.
+float2 blurred_tile_position(float2 unit_vertex, Bounds geometry, Bounds bounds, AtlasTile tile) {
+    float2 atlas_size;
+    t_sprite.GetDimensions(atlas_size.x, atlas_size.y);
+    float2 position = geometry.origin + unit_vertex * geometry.size;
+    float2 along = (position - bounds.origin) / max(bounds.size, float2(1.0, 1.0));
+    return (float2(tile.bounds.origin) + along * float2(tile.bounds.size)) / atlas_size;
+}
+
+// Waffle patch: a sprite's tile under a Gaussian of `sigma` texels, 9x9 taps three sigmas each way, as in
+// shaders.metal. Taps off the tile count as clear, so atlas neighbours never bleed in and the edges fade out;
+// colour is averaged premultiplied and handed back straight.
+float4 blurred_tile_sample(float2 uv, float4 texel_centers, float sigma) {
+    float2 atlas_size;
+    t_sprite.GetDimensions(atlas_size.x, atlas_size.y);
+    float spacing = max(sigma, 0.01) * 0.75;
+    float4 sum = float4(0.0, 0.0, 0.0, 0.0);
+    float total = 0.0;
+    [loop] for (int j = -4; j <= 4; j++) {
+        [loop] for (int i = -4; i <= 4; i++) {
+            float2 offset = float2(i, j) * spacing;
+            float weight = exp(-dot(offset, offset) / (2.0 * sigma * sigma));
+            float2 tap = uv + offset / atlas_size;
+            float inside = all(tap >= texel_centers.xy) && all(tap <= texel_centers.zw) ? 1.0 : 0.0;
+            float4 texel = t_sprite.SampleLevel(s_sprite, tap, 0.0);
+            total += weight;
+            sum += float4(texel.rgb * texel.a, texel.a) * (weight * inside);
+        }
+    }
+    float4 premultiplied = sum / total;
+    return float4(premultiplied.rgb / max(premultiplied.a, 0.0001), premultiplied.a);
+}
+
 MonochromeSpriteFragmentInput monochrome_sprite_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
     float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
     uint sprite_id = batch_start_index + instance_id;
     MonochromeSprite sprite = mono_sprites[sprite_id];
+    float blur = is_unit_transformation(sprite.transformation) ? sprite.blur : 0.0;
+    Bounds geometry = blurred_geometry(sprite.bounds, blur);
     float4 device_position =
-        to_device_position_transformed(unit_vertex, sprite.bounds, sprite.transformation);
-    float4 clip_distance = distance_from_clip_rect_transformed(unit_vertex, sprite.bounds, sprite.content_mask, sprite.transformation);
+        to_device_position_transformed(unit_vertex, geometry, sprite.transformation);
+    float4 clip_distance = distance_from_clip_rect_transformed(unit_vertex, geometry, sprite.content_mask, sprite.transformation);
     float2 tile_position = to_tile_position(unit_vertex, sprite.tile);
+    if (blur > 0.0) {
+        tile_position = blurred_tile_position(unit_vertex, geometry, sprite.bounds, sprite.tile);
+    }
     float4 color = hsla_to_rgba(sprite.color);
 
     MonochromeSpriteFragmentInput output;
+    output.blur = blur * float(sprite.tile.bounds.size.x) / max(sprite.bounds.size.x, 1.0);
     output.position = device_position;
     output.tile_position = tile_position;
     output.color = color;
@@ -1558,6 +1606,11 @@ float4 monochrome_sprite_fragment(MonochromeSpriteFragmentInput input): SV_Targe
     float2 tile_position = clamp(
         input.tile_position, input.tile_texel_centers.xy, input.tile_texel_centers.zw);
     float sample = t_sprite.Sample(s_sprite, tile_position).r;
+    // Waffle patch: a blurred glyph is its coverage's Gaussian.
+    if (input.blur > 0.0) {
+        float4 blurred = blurred_tile_sample(input.tile_position, input.tile_texel_centers, input.blur);
+        sample = blurred.r * blurred.a;
+    }
     float alpha_corrected = apply_contrast_and_gamma_correction(sample, input.color.rgb, grayscale_enhanced_contrast, gamma_ratios);
     return float4(input.color.rgb, input.color.a * alpha_corrected);
 }
@@ -1618,8 +1671,15 @@ PolychromeSpriteFragmentInput polychrome_sprite_vertex(uint vertex_id: SV_Vertex
     float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
     uint sprite_id = batch_start_index + instance_id;
     PolychromeSprite sprite = poly_sprites[sprite_id];
-    PlacedVertex placed = place_vertex(unit_vertex, sprite.bounds, sprite.content_mask, sprite.transformation);
+    // Waffle patch: a blurred sprite's quad and tile coordinates run past its bounds.
+    bool untransformed = is_unit_transformation(sprite.transformation);
+    float blur = untransformed ? float(sprite.effects >> 1) * 0.25 : 0.0;
+    Bounds geometry = blurred_geometry(sprite.bounds, blur);
+    PlacedVertex placed = place_vertex(unit_vertex, geometry, sprite.content_mask, sprite.transformation);
     float2 tile_position = to_tile_position(placed.unit_vertex, sprite.tile);
+    if (blur > 0.0) {
+        tile_position = blurred_tile_position(placed.unit_vertex, geometry, sprite.bounds, sprite.tile);
+    }
 
     PolychromeSpriteFragmentInput output;
     output.position = placed.position;
@@ -1627,7 +1687,7 @@ PolychromeSpriteFragmentInput polychrome_sprite_vertex(uint vertex_id: SV_Vertex
     output.clip_distances = placed.clip_distances;
     output.tile_position = tile_position;
     bool simple = !has_rounded_corners(sprite.corner_radii) && sprite.grayscale == 0u
-        && is_unit_transformation(sprite.transformation);
+        && blur == 0.0 && untransformed;
     output.sprite_id = sprite_id | (simple ? SIMPLE_PRIMITIVE_FLAG : 0u);
     output.opacity = sprite.opacity;
     output.tile_texel_centers = tile_texel_centers(sprite.tile);
@@ -1647,11 +1707,18 @@ float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Targe
     }
 
     PolychromeSprite sprite = poly_sprites[input.sprite_id];
+    float distance = shaped_quad_sdf(input.local_position, sprite.bounds, sprite.corner_radii, sprite.corner_exponent) *
+        transformation_scale(sprite.transformation);
+    // Waffle patch: blurred, the sprite is its tile's Gaussian, and its corner mask goes soft with it.
+    float blur = float(sprite.effects >> 1) * 0.25;
+    if (blur > 0.0 && is_unit_transformation(sprite.transformation)) {
+        float texels_per_pixel = float(sprite.tile.bounds.size.x) / max(sprite.bounds.size.x, 1.0);
+        color = blurred_tile_sample(input.tile_position, input.tile_texel_centers, blur * texels_per_pixel);
+        distance = -1.0;
+    }
     if (sprite.grayscale != 0u) {
         color.rgb = dot(color.rgb, GRAYSCALE_FACTORS);
     }
-    float distance = shaped_quad_sdf(input.local_position, sprite.bounds, sprite.corner_radii, sprite.corner_exponent) *
-        transformation_scale(sprite.transformation);
     color.a *= input.opacity * saturate(0.5 - distance);
     return color;
 }

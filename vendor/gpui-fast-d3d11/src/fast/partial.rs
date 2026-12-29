@@ -530,9 +530,12 @@ pub(crate) fn signatures(
             .tile(&g.tile)
             .color(&g.color)
             .transformation(t, &g.bounds)
+            .f(g.blur)
             .done();
-        let mut s = sig(key, g.order, &g.bounds, &g.content_mask, 1.0);
-        s.reach = transformed(&g.bounds, t).grown(1.0).and(&s.mask);
+        // Waffle patch: a blurred glyph reaches three sigmas past its bounds.
+        let grow = 3.0 * g.blur + 1.0;
+        let mut s = sig(key, g.order, &g.bounds, &g.content_mask, grow);
+        s.reach = transformed(&g.bounds, t).grown(grow).and(&s.mask);
         s.fresh = fresh(&g.tile);
         out.push(s);
     }
@@ -595,9 +598,12 @@ pub(crate) fn signatures(
             .corners(&p.corner_radii)
             .transformation(&p.transformation, &p.bounds)
             .f(p.corner_exponent)
+            .u(p.effects as u64)
             .done();
-        let mut s = sig(key, p.order, &p.bounds, &p.content_mask, 1.0);
-        s.transform(&p.bounds, &p.transformation, 1.0);
+        // Waffle patch: a blurred sprite reaches three sigmas past its bounds.
+        let grow = 3.0 * gpui::sprite_effects_blur(p.effects) + 1.0;
+        let mut s = sig(key, p.order, &p.bounds, &p.content_mask, grow);
+        s.transform(&p.bounds, &p.transformation, grow);
         s.fresh = fresh(&p.tile);
         out.push(s);
     }
