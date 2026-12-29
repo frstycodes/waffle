@@ -22,8 +22,8 @@ use windows::{
         Graphics::Dwm::*,
         Graphics::Gdi::*,
         System::{
-            Com::*, Diagnostics::Debug::MessageBeep, LibraryLoader::*, Memory::*, Ole::*,
-            SystemServices::*,
+            Com::*, DataExchange::RegisterClipboardFormatW, Diagnostics::Debug::MessageBeep,
+            LibraryLoader::*, Memory::*, Ole::*, SystemServices::*,
         },
         UI::{Controls::*, HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
     },
@@ -97,9 +97,9 @@ pub(crate) struct WindowsWindowState {
     hwnd: HWND,
     pub(crate) a11y: RefCell<Option<A11yState>>,
     pub(crate) mouse_position: Cell<Point<Pixels>>,
-    /// The `CF_HDROP` data of a drag that `start_external_drag` accepted, waiting for
+    /// The data of a drag that `start_external_drag` accepted, with its format, waiting for
     /// `WM_GPUI_START_EXTERNAL_DRAG` to start the OS drag outside of GPUI's update.
-    pub(crate) pending_external_drag: RefCell<Option<Owned<HGLOBAL>>>,
+    pub(crate) pending_external_drag: RefCell<Option<(CLIPBOARD_FORMAT, Owned<HGLOBAL>)>>,
 }
 
 pub(crate) struct WindowsWindowInner {
@@ -1165,17 +1165,25 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn start_external_drag(&self, payload: &ExternalDragPayload) -> bool {
-        let ExternalDragPayload::Files(paths) = payload;
         // Encode the paths now so a payload with nothing draggable declines the drag
         // instead of handing GPUI's drag to an OS drag that never starts.
-        let global = match drop_files_global(paths) {
-            Ok(global) => global,
+        // Waffle patch: a link goes as text.
+        let encoded = match payload {
+            ExternalDragPayload::Files(paths) => {
+                drop_files_global(paths).map(|global| (CF_HDROP, global))
+            }
+            ExternalDragPayload::Url(url) => {
+                text_global(url).map(|global| (CF_UNICODETEXT, global))
+            }
+        };
+        let data = match encoded {
+            Ok(data) => data,
             Err(error) => {
                 log::warn!("start_external_drag declined: {error:#}");
                 return false;
             }
         };
-        self.state.pending_external_drag.replace(Some(global));
+        self.state.pending_external_drag.replace(Some(data));
         // SAFETY: `self.hwnd` is this window's handle, and the message carries no pointers.
         let posted = unsafe {
             PostMessageW(
@@ -1323,6 +1331,22 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
                     paths: ExternalPaths(paths),
                 });
                 self.handle_drag_drop(input);
+            } else if let Some(text) = external_text(idata_obj) {
+                // Waffle patch: a drag without files still enters, as its text.
+                *pdweffect = DROPEFFECT_COPY;
+                let mut cursor_position = cursor_position;
+                ScreenToClient(self.0.hwnd, &mut cursor_position)
+                    .ok()
+                    .log_err();
+                let position = logical_point(
+                    cursor_position.x as f32,
+                    cursor_position.y as f32,
+                    self.0.state.scale_factor.get(),
+                );
+                self.handle_drag_drop(PlatformInput::FileDrop(FileDropEvent::TextEntered {
+                    position,
+                    text,
+                }));
             } else {
                 *pdweffect = DROPEFFECT_NONE;
             }
@@ -1411,17 +1435,84 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
     }
 }
 
-/// Runs the OS drag loop for `global`, the `CF_HDROP` data built by [`drop_files_global`].
-pub(crate) fn start_file_drag(hwnd: HWND, global: Owned<HGLOBAL>) -> Result<DROPEFFECT> {
+/// Waffle patch: the text and HTML `data` offers; `None` when it has no text.
+fn external_text(data: &IDataObject) -> Option<ExternalText> {
+    let wide: Vec<u16> = dragged_bytes(data, CF_UNICODETEXT.0)?
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .take_while(|unit| *unit != 0)
+        .collect();
+    // SAFETY: a static, null-terminated name.
+    let html = unsafe { RegisterClipboardFormatW(w!("HTML Format")) } as u16;
+    let html = dragged_bytes(data, html)
+        .map(|bytes| String::from_utf8_lossy(&bytes).trim_end_matches('\0').to_owned());
+    Some(ExternalText {
+        text: String::from_utf16_lossy(&wide).replace("\r\n", "\n"),
+        html,
+    })
+}
+
+/// Waffle patch: a copy of what `data` holds in `format`.
+fn dragged_bytes(data: &IDataObject, format: u16) -> Option<Vec<u8>> {
+    let format = FORMATETC {
+        cfFormat: format,
+        ptd: std::ptr::null_mut(),
+        dwAspect: DVASPECT_CONTENT.0,
+        lindex: -1,
+        tymed: TYMED_HGLOBAL.0 as _,
+    };
+    // SAFETY: `format` outlives both calls. The medium is an `HGLOBAL`, as asked for; it is read
+    // within its own size while locked, and released once, after the copy.
+    unsafe {
+        if data.QueryGetData(&format) != S_OK {
+            return None;
+        }
+        let mut medium = data.GetData(&format).log_err()?;
+        let global = medium.u.hGlobal;
+        let locked = GlobalLock(global);
+        let bytes = (!locked.is_null())
+            .then(|| std::slice::from_raw_parts(locked.cast::<u8>(), GlobalSize(global)).to_vec());
+        GlobalUnlock(global).ok();
+        ReleaseStgMedium(&mut medium);
+        bytes
+    }
+}
+
+/// Waffle patch: `text` as `CF_UNICODETEXT` data.
+fn text_global(text: &str) -> Result<Owned<HGLOBAL>> {
+    anyhow::ensure!(!text.is_empty() && !text.contains('\0'), "no text to drag");
+    let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    // SAFETY: the allocation is exactly as large as `wide`, and `GlobalLock` returns memory
+    // aligned for any type. `global` frees it on the error path.
+    unsafe {
+        let global = Owned::new(GlobalAlloc(
+            GMEM_MOVEABLE,
+            std::mem::size_of_val(wide.as_slice()),
+        )?);
+        let ptr = GlobalLock(*global);
+        anyhow::ensure!(!ptr.is_null(), "GlobalLock returned null");
+        std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr.cast::<u16>(), wide.len());
+        GlobalUnlock(*global).ok();
+        Ok(global)
+    }
+}
+
+/// Runs the OS drag loop for `global`, data in `format` built by [`drop_files_global`] or
+/// [`text_global`].
+pub(crate) fn start_data_drag(
+    hwnd: HWND,
+    format: CLIPBOARD_FORMAT,
+    global: Owned<HGLOBAL>,
+) -> Result<DROPEFFECT> {
     // SAFETY: `hwnd` is the source window's handle. `format` and `medium` describe `global`,
-    // a valid moveable global holding `CF_HDROP` data, and both outlive the `SetData` call.
+    // a valid moveable global holding data in that format, and both outlive the `SetData` call.
     // With `fRelease` set, a successful `SetData` takes ownership of `global`, so it is
     // forgotten rather than freed; on failure `?` returns and `global` frees it. The data
     // object keeps the data alive for as long as drop targets can query it.
     unsafe {
         let data_object: IDataObject = SHCreateDataObject(None, None, None::<&IDataObject>)?;
         let format = FORMATETC {
-            cfFormat: CF_HDROP.0,
+            cfFormat: format.0,
             ptd: std::ptr::null_mut(),
             dwAspect: DVASPECT_CONTENT.0,
             lindex: -1,
@@ -2003,6 +2094,36 @@ mod tests {
 
         let only_invalid = FileDragPaths::new([(PathBuf::from("C:\\bad\0name"), false)]);
         assert!(drop_files_global(&only_invalid).is_err());
+    }
+
+    #[test]
+    fn test_a_dragged_link_reads_back_as_text() {
+        use windows::Win32::System::{Com::*, Ole::CF_UNICODETEXT};
+        let link = "https://waffle.example/naïve?a=1";
+        // SAFETY: as in `start_data_drag`; the data object owns the memory once it is set.
+        let data: IDataObject = unsafe {
+            let global = super::text_global(link).unwrap();
+            let data: IDataObject =
+                windows::Win32::UI::Shell::SHCreateDataObject(None, None, None::<&IDataObject>)
+                    .unwrap();
+            let format = FORMATETC {
+                cfFormat: CF_UNICODETEXT.0,
+                ptd: std::ptr::null_mut(),
+                dwAspect: DVASPECT_CONTENT.0,
+                lindex: -1,
+                tymed: TYMED_HGLOBAL.0 as _,
+            };
+            let medium = STGMEDIUM {
+                tymed: TYMED_HGLOBAL.0 as _,
+                u: STGMEDIUM_0 { hGlobal: *global },
+                pUnkForRelease: std::mem::ManuallyDrop::new(None),
+            };
+            data.SetData(&format, &medium, true).unwrap();
+            std::mem::forget(global);
+            data
+        };
+        assert_eq!(super::external_text(&data).unwrap().text, link);
+        assert!(super::text_global("").is_err());
     }
 
     #[test]

@@ -1095,6 +1095,34 @@ impl Inline {
         (end > start.x).then(|| Bounds::from_corners(start, point(end, start.y + line_height)))
     }
 
+    /// Waffle patch: the bounds of the lines `range` is drawn on after its `first`.
+    fn later_line_bounds(
+        layout: &TextLayout,
+        range: &Range<usize>,
+        first: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
+    ) -> Vec<Bounds<Pixels>> {
+        let line_height = layout.line_height();
+        let Some(end) = layout.position_for_index(range.end) else {
+            return Vec::new();
+        };
+        let mut rows = Vec::new();
+        let mut top = first.top() + line_height;
+        // Half a line of slack: the rows' tops are sums of rounded heights.
+        while line_height > px(0.) && top < end.y + line_height * 0.5 {
+            let last = top + line_height * 0.5 > end.y;
+            let right = if last { end.x } else { bounds.right() };
+            if right > bounds.left() {
+                rows.push(Bounds::from_corners(
+                    point(bounds.left(), top),
+                    point(right, top + line_height),
+                ));
+            }
+            top += line_height;
+        }
+        rows
+    }
+
     /// Lays out a focusable target over each link, so the keyboard reaches
     /// links in reading order as it reaches a [`crate::Link`]: a tab stop with
     /// the link role and its text as name, which Enter activates through the
@@ -1169,10 +1197,33 @@ impl Inline {
                     return;
                 }
                 handle_link_click(&handler, url.clone(), event.clone(), window, cx);
-            })
-            .into_any_element();
+            });
+            // Waffle patch: the link drags from any of its rows.
+            let drag = super::style::link_drag();
+            if let Some(drag) = drag {
+                element = drag(element, &link.url);
+            }
+            let mut element = element.into_any_element();
             element.prepaint_as_root(target.origin, target.size.into(), window, cx);
             self.link_targets.push(element);
+            for (row, target) in drag
+                .into_iter()
+                .flat_map(|_| Self::later_line_bounds(&layout, range, target, bounds))
+                .enumerate()
+            {
+                let id = format!("text-link-{}-{index}-row", state_key(&self.state));
+                let element = InteractiveElement::id(
+                    gpui::div(),
+                    ElementId::NamedInteger(id.into(), row as u64),
+                )
+                .size_full();
+                let mut element = match drag {
+                    Some(drag) => drag(element, &link.url).into_any_element(),
+                    None => element.into_any_element(),
+                };
+                element.prepaint_as_root(target.origin, target.size.into(), window, cx);
+                self.link_targets.push(element);
+            }
         }
     }
 
