@@ -96,6 +96,8 @@ mod drafts;
 mod expression_favorites;
 mod frecency_sync;
 mod drag;
+mod drag_in;
+mod drag_out;
 mod favorites;
 mod emoticons;
 mod icons;

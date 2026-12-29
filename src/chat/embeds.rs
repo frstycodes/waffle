@@ -80,7 +80,7 @@ pub(super) fn embed_card(embed: &Embed, row: Option<&Message>, poll_message: Opt
             .text_size(ui::TEXT_XS)
             .font_weight(FontWeight::MEDIUM)
             .text_color(faint)
-            .when_some(embed.provider_url.clone(), |d, url| d.cursor_pointer().hover(|s| s.underline()).on_click(open(url)))
+            .when_some(embed.provider_url.clone(), |d, url| crate::drag_out::draggable_link(d, &url).cursor_pointer().hover(|s| s.underline()).on_click(open(url)))
             .child(name)
     });
     let author = embed.author.clone().map(|name| {
@@ -92,7 +92,7 @@ pub(super) fn embed_card(embed: &Embed, row: Option<&Message>, poll_message: Opt
             .text_color(strong)
             .children(embed.author_icon.clone().map(|icon| ui::Avatar::new(icon, 24.)))
             .child(ui::line(name).when(embed.author_url.is_some(), |d| d.cursor_pointer().hover(|s| s.underline())))
-            .when_some(embed.author_url.clone(), |d, url| d.on_click(open(url)))
+            .when_some(embed.author_url.clone(), |d, url| crate::drag_out::draggable_link(d, &url).on_click(open(url)))
     });
     let title = embed.title.clone().map(|title| {
         div()
@@ -101,7 +101,7 @@ pub(super) fn embed_card(embed: &Embed, row: Option<&Message>, poll_message: Opt
             .line_height(gpui_kit::relative(1.2))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(if embed.url.is_some() { palette::link(cx) } else { strong })
-            .when_some(embed.url.clone(), |t, url| t.cursor_pointer().hover(|s| s.underline()).on_mouse_down(gpui_kit::MouseButton::Right, link_menu(url.clone())).on_click(open(url)))
+            .when_some(embed.url.clone(), |t, url| crate::drag_out::draggable_link(t, &url).cursor_pointer().hover(|s| s.underline()).on_mouse_down(gpui_kit::MouseButton::Right, link_menu(url.clone())).on_click(open(url)))
             .child(md("title", &one_line(&title)))
     });
     let description = embed.description.as_deref().map(|text| {

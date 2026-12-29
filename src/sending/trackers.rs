@@ -110,7 +110,7 @@ pub(crate) fn clean(text: &str) -> Option<(String, usize)> {
 
 impl Waffle {
     /// What a paste puts in the box for `text`, and how many of its links lost a tracker.
-    pub(super) fn without_trackers(&self, text: &str) -> Option<(String, usize)> {
+    pub(crate) fn without_trackers(&self, text: &str) -> Option<(String, usize)> {
         self.prefs.clean_links.then(|| clean(text)).flatten()
     }
 

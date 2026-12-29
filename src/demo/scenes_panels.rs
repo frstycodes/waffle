@@ -205,8 +205,8 @@ pub(super) fn panel_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window
         "voice-messages" => demo_voice_messages(waffle),
         // Made-up files of each kind waiting in the composer (a picture, a spoilered one, a video, a PDF,
         // an archive, a long name), one upload part way and one Discord refused. `-drop` holds the drop
-        // zone up as if files were dragged over.
-        "attachments" | "attachments-drop" => demo_attachments(waffle, window, cx),
+        // zone up as if files were dragged over, `-drop-text` as if words were.
+        "attachments" | "attachments-drop" | "attachments-drop-text" => demo_attachments(waffle, window, cx),
         // Two photos over the 10 MB limit: one compresses to fit as you watch, one stays mid-way.
         "attachments-fit" => demo_attachments_fit(waffle, window, cx),
         #[cfg(feature = "p2p")]

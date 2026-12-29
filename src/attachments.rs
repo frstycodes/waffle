@@ -224,6 +224,10 @@ pub enum Pasted {
 // Discord turns a paste longer than this (UTF-16 units, whatever your Nitro) into message.txt.
 const LONG_PASTE: usize = 4000;
 
+pub fn is_long(text: &str) -> bool {
+    text.encode_utf16().count() > LONG_PASTE
+}
+
 /// What a Cmd/Ctrl+V brings. Files copied in Finder or Explorer come with their names as text too; the
 /// files win. Text stays the text field's own paste, unless it's long.
 pub fn classify(item: &ClipboardItem) -> Pasted {
@@ -240,7 +244,7 @@ pub fn classify(item: &ClipboardItem) -> Pasted {
     }) {
         Some(image) => Pasted::Image(image),
         None => match item.text() {
-            Some(text) if text.encode_utf16().count() > LONG_PASTE => Pasted::LongText(text),
+            Some(text) if is_long(&text) => Pasted::LongText(text),
             _ => Pasted::Text,
         },
     }

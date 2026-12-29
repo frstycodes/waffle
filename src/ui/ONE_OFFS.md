@@ -224,6 +224,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/clip_dialog.rs` — the dialog is drawn by the dialogs view, which closing one swaps out
 - `src/clip_dialog.rs` — the dialog is drawn by the dialogs view, which closing one swaps out
 - `src/clip_dialog.rs` — the dialog is drawn by the dialogs view, which opening one swaps in
+- `src/clips.rs` — the settings window is built in Waffle's own render_root, so only an app redraw shows the clips
 - `src/cloud/links.rs` — the settings window is built in Waffle's own render_root, not in a column
 - `src/command_picker/typing.rs` — clears the draft the channel list marks and adds the pending message to the feed
 - `src/components.rs` — a message's price tag draws in the feed, the thread panel and the pins popover
@@ -567,6 +568,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/settings/activity.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/advanced.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/apps.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
+- `src/settings/clips.rs` — notifies the count's own entity, not Waffle
 - `src/settings/connections.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/connections.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
 - `src/settings/connections.rs` — the settings window is built in Waffle's own render_root, not in a column, so only an app redraw shows this change
@@ -759,6 +761,7 @@ _Floating or raised surface: ui::PopoverContent, ui::Popover, ui::Sonner, ui::Di
 - `src/chat/media.rs` — ui::PopoverContent::new sits in the flow; this popout hangs absolutely over a gallery tile and sizes itself
 - `src/design_system/pip_stack.rs` — the stage stands in for the app window behind the stack; ui::Card would add its own padding and fill rules
 - `src/drag.rs` — ui::PopoverContent::new has a fixed fill and shadow; this one's fill and shadow fade with the lift.
+- `src/drag_out.rs` — ui::media has no size of its own; this is the picture under the pointer
 - `src/joining/rules.rs` — ui::PopoverContent::new is a floating menu surface; this bar is a raised card matching the composer
 - `src/login/phone.rs` — ui::PopoverContent::new is the theme's overlay fill; the code sits on white in both themes so phones can read it.
 - `src/login/phone.rs` — ui::badged marks a corner with a count or a status; this is the 32px phone chip, ringed by a hairline.
@@ -938,6 +941,7 @@ _A function named like a component (a split, a joined pair of controls is ui::Bu
 - `src/call/tiles.rs` — ui::Empty::new lacks a compact stage tile with a close action
 - `src/call/tiles.rs` — ui::Empty::new lacks a compact stage tile with a close action
 - `src/chat/composer.rs` — ui::Card is a pressable card padded round its content; this one holds a text field and takes the user panel's height
+- `src/chat/composer/drop.rs` — ui::drop_zone is a dashed field in a form; this covers a whole chat
 - `src/chat/markdown.rs` — ui::Badge is a 20px block, and a mention must run inside a line of text at its size
 - `src/command_picker/render.rs` — ui::server_tile lacks a section rail tile with a selected bar
 - `src/components.rs` — ui::Select::options is the open list; this builds a modal's select field from app data and wraps the kit's select
@@ -949,6 +953,7 @@ _A function named like a component (a split, a joined pair of controls is ui::Bu
 - `src/drag.rs` — ui::Card::interactive is a clickable raised card; the ghost is a lifted overlay surface that fades into its row's look as it lands.
 - `src/events/wizard_views.rs` — ui::Tabs switches between views; this is a numbered progress of steps done, current and next
 - `src/forum/cards.rs` — ui::Card is what card_shell gives it; this fills it with a post
+- `src/gif.rs` — ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
 - `src/gif.rs` — ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
 - `src/gif.rs` — ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
 - `src/joining/guide.rs` — ui::ItemMedia::icon only holds a glyph, not an emoji's image or text
@@ -1016,6 +1021,7 @@ _Work on the render path runs on every redraw: sort, parse, read files or build 
 - `src/audio_player.rs` — built once per attachment, then every later render takes it from the map above
 - `src/design_system.rs` — sorts the current page's handful of frames (a dozen at most)
 - `src/dm_call.rs` — made once, on the first draw (get_or_init), then kept.
+- `src/gif.rs` — built once per tile, then kept in the state it is made in
 - `src/gif.rs` — made once per place a GIF is drawn, then taken from TILES
 - `src/joining/browse.rs` — sorts one server's onboarding questions, a dozen at most
 - `src/lottie/tile.rs` — made once per place, when it first shows
@@ -1046,6 +1052,8 @@ _Work on the render path runs on every redraw: sort, parse, read files or build 
 
 _Blocking I/O on the UI thread stalls every frame: move it into cx.background_spawn (or the background executor) and send the result back._
 
+- `src/clips.rs` — `change_clips` runs this in the background
+- `src/clips.rs` — `change_clips` runs this in the background
 - `src/demo/scenes_files.rs` — fixture file written while the demo scene builds the window, before its first frame
 - `src/demo/scenes_files.rs` — fixture file written while the demo scene builds the window, before its first frame
 - `src/demo/scenes_files.rs` — fixture file written while the demo scene builds the window, before its first frame
@@ -1055,6 +1063,7 @@ _Blocking I/O on the UI thread stalls every frame: move it into cx.background_sp
 - `src/demo/scenes_files.rs` — fixture file written while the demo scene builds the window, before its first frame
 - `src/demo/scenes_files.rs` — fixture file written while the demo scene builds the window, before its first frame
 - `src/events/manage.rs` — runs inside the background executor's spawn below
+- `src/gif.rs` — inside the download's own task off the main thread, and only for the demo's files
 - `src/name_fonts.rs` — inside the network runtime's own task, never on the UI thread.
 - `src/name_fonts.rs` — runs once at startup, before any window opens, over a few small files.
 - `src/switcher/places.rs` — one small file read once per sign-in, before the first switcher can open
@@ -1262,6 +1271,10 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/chat/thread_line.rs` — one request, then it ends; holds only a WeakEntity
 - `src/chat_guard.rs` — the loop ends itself when tick_slowmode says the countdowns are done, or when the app is gone
 - `src/clip_dialog.rs` — one read of the video, then it ends; a closed dialog drops the result
+- `src/clips.rs` — ends once the folder prompt resolves, holding a WeakEntity
+- `src/clips.rs` — one change to one file, holding a WeakEntity
+- `src/clips.rs` — one clip, ended once it's saved, holding a WeakEntity
+- `src/clips.rs` — one read of the clips folder, holding a WeakEntity
 - `src/cloud/card.rs` — deletes one file, then ends
 - `src/cloud/linking.rs` — one small upload to a storage, then it ends
 - `src/cloud/links.rs` — one link, then it ends
@@ -1321,6 +1334,8 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/dm_call.rs` — ends after its one timer fires, holding a WeakEntity
 - `src/dm_ring.rs` — a one-shot request that ends when it returns, holding a WeakEntity
 - `src/dm_start.rs` — ends itself once its request resolves, and holds only a weak handle
+- `src/drag_in.rs` — one picture's download, bounded by its timeout, then it ends
+- `src/drag_out.rs` — one download, which ends by filling the slot
 - `src/events/manage.rs` — ends itself once its request resolves, and holds only a weak handle
 - `src/events/manage.rs` — ends itself once the file is written, and holds only a weak handle
 - `src/events/manage.rs` — one second's timer, then it ends
@@ -1366,6 +1381,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/gateway.rs` — the subscription ends with the form, which leaves with the sign-in screen
 - `src/gateway/rejected.rs` — one REST check of the token, then it ends
 - `src/gif.rs` — one fetch: ends when the request returns, or when the tile is dropped
+- `src/gif.rs` — runs once, as the tile goes
 - `src/gif.rs` — the tick loop ends when tick says stop or the tile is dropped
 - `src/go_live.rs` — a one-shot lookup that ends when it returns, holding a WeakEntity
 - `src/go_live.rs` — ends when the thumbnails are all captured or the picker is closed, holding a WeakEntity
@@ -1624,6 +1640,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/tray.rs` — an app-quit subscription, with no view to drop; it lives as long as the process.
 - `src/tray.rs` — polls for a second launch for the life of the process; there is no view to drop.
 - `src/tray.rs` — polls the tray for the life of the process and ends on Quit; there is no view to drop.
+- `src/ui/color_picker.rs` — ends with the system's magnifier, once a colour is chosen or it's put away
 - `src/ui/image_cropper.rs` — ends with the keyed state it is about
 - `src/unknown_mentions.rs` — ends after its few lookups, and holds only a WeakEntity
 - `src/unknown_mentions.rs` — one request, then it ends; it holds only a WeakEntity
