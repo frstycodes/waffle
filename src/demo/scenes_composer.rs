@@ -108,10 +108,18 @@ pub(super) fn composer_scenes(waffle: &mut Waffle, scene: &str, window: &mut Win
             waffle.open_emoji_picker(crate::EmojiTarget::Composer, window, cx);
         }
         "gifs-favorites" | "gifs-favorites-empty" => {
-            let gifs = [(480., 270.), (320., 420.), (500., 280.), (300., 300.), (480., 200.)].iter().enumerate().map(|(i, &(w, h))| crate::expression_favorites::FavoriteGif::new(&format!("https://gifs.example/{i}"), "demo/banner.png", w, h));
+            let gifs = [(480., 270.), (320., 420.), (500., 280.), (300., 300.), (480., 200.)].iter().enumerate().map(|(i, &(w, h))| crate::expression_favorites::FavoriteGif::new(&format!("https://gifs.example/{i}"), ["testdata/gifv.mp4", "demo/banner.png"][i % 2], w, h));
             waffle.demo_favorites(&[], if scene == "gifs-favorites" { gifs.collect() } else { Vec::new() });
             waffle.open_gifs(window, cx);
             waffle.gif_picker = Some(crate::overlays::GifPicker { favorites: true, ..Default::default() });
+        }
+        // The categories, the first pictured by the newest favorite's clip.
+        "gifs-categories" => {
+            let gif = crate::expression_favorites::FavoriteGif::new("https://gifs.example/0", "testdata/gifv.mp4", 480., 270.);
+            waffle.demo_favorites(&[], vec![gif]);
+            waffle.open_gifs(window, cx);
+            let categories = ["Agree", "Dance", "Thank you"].map(|name| crate::discord::GifCategory { name: name.into(), preview: "demo/banner.png".into() });
+            waffle.gif_picker = Some(crate::overlays::GifPicker { categories: Some(Ok(categories.into())), ..Default::default() });
         }
         // Every mark the box draws as it's typed, in a line long enough to wrap.
         "live-preview" => typed(waffle, "# Raid night\n**Bold**, *italic*, ***both***, __underlined__, ~~struck~~, ||the boss dies|| and `code`, see [the plan](https://example.com/plan) or https://example.com/a_b_c\n> quoted from **Kiwi**\n**A whole line in bold that runs past the end of the box so it has to wrap, and then it carries on for a while longer to fill the second one**\n```rs\nlet a = *b;\n```\n-# small print, 2 * 3 * 4, snake_case_name, \\*not italic\\* and **left open", None, window, cx),
