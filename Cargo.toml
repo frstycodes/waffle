@@ -140,14 +140,17 @@ embed-resource = "3"
 # The executable's load address and build UUID for crash logs (src/crash.rs); libc's copies are deprecated for it.
 mach2 = "0.6"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSRunningApplication", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "NSGraphics", "NSWorkspace", "NSSpellChecker", "objc2-core-foundation"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSString", "NSBundle", "NSError", "NSURL", "NSDictionary", "NSArray", "NSSet", "NSValue"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSRunningApplication", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "NSGraphics", "NSWorkspace", "NSSpellChecker", "NSColor", "NSColorSpace", "NSColorSampler", "NSPasteboard", "block2", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSGeometry", "NSString", "NSBundle", "NSError", "NSURL", "NSDictionary", "NSArray", "NSSet", "NSValue"] }
 # Desktop notifications posted as Waffle's own bundle, with clicks routed back to the app.
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "bitflags", "UNUserNotificationCenter", "UNNotification", "UNNotificationAction", "UNNotificationAttachment", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger"] }
 block2 = "0.6"
 # Camera capture (behind the Native camera capture experiment): AVFoundation asked for BGRA, which
 # converts whatever the device sends, virtual cameras' formats included.
 objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "dispatch2", "objc2-core-media", "objc2-core-video", "AVCaptureDevice", "AVCaptureInput", "AVCaptureOutputBase", "AVCaptureVideoDataOutput", "AVCaptureSession", "AVMediaFormat", "AVAsset", "AVAssetReader", "AVAssetReaderOutput", "AVAssetTrack", "AVAssetWriter", "AVAssetWriterInput", "AVVideoSettings", "AVAssetImageGenerator", "objc2-core-foundation"] }
+# A clip's sound as AAC (src/voice/clips/file.rs).
+objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["std", "AudioConverter", "bitflags", "objc2-core-audio-types"] }
+objc2-core-audio-types = { version = "0.3", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
 objc2-core-media = { version = "0.3", default-features = false, features = ["std", "objc2-core-video", "CMSampleBuffer", "CMBlockBuffer", "CMFormatDescription", "CMBase", "CMTime", "CMTimeRange"] }
 objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVPixelBuffer", "CVImageBuffer", "CVBuffer", "CVReturn", "CVBase"] }
 # Hardware H.264: encoding for Go Live and the camera (src/voice/video_vt.rs), decoding for what we watch (video_vtd.rs).

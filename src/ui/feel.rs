@@ -51,6 +51,7 @@ pub fn install() {
     });
     // Links are told apart by their colour, underlined only under the pointer.
     gpui_kit::base::text::set_link_underline(gpui_kit::base::text::LinkUnderline::Hover);
+    gpui_kit::base::text::set_link_drag(crate::drag_out::draggable_link);
 }
 
 #[cfg(test)]

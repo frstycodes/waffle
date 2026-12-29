@@ -730,12 +730,31 @@ impl ExternalPaths {
     }
 }
 
+/// Waffle patch: text, a link or a picture dragged in from another app, which carry no
+/// files. Upstream takes files only, so these drags are turned away at the window.
+#[derive(Debug, Clone, Default, Eq, PartialEq)]
+pub struct ExternalText {
+    /// The dragged text, or the address of a dragged link. Empty for a bare picture.
+    pub text: String,
+    /// The same as HTML, when the source offers it: what tells a browser's picture from a link.
+    pub html: Option<String>,
+}
+
+impl Render for ExternalText {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        // the platform renders what is dragged
+        Empty
+    }
+}
+
 /// Data offered to the platform when an internal drag leaves the window and is
 /// promoted to a native drag session.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum ExternalDragPayload {
     /// Real on-disk paths, handed to the platform as an outbound file drag.
     Files(FileDragPaths),
+    /// Waffle patch: a web address, handed to the platform as an outbound link drag.
+    Url(String),
 }
 
 /// Paths handed to the platform for a native file drag. Directory metadata is
@@ -791,6 +810,13 @@ pub enum FileDropEvent {
         position: Point<Pixels>,
         /// The paths of the files that are being dragged.
         paths: ExternalPaths,
+    },
+    /// Waffle patch: a drag without files has entered the window; the events after it are the same.
+    TextEntered {
+        /// The position of the mouse relative to the window.
+        position: Point<Pixels>,
+        /// What is being dragged.
+        text: ExternalText,
     },
     /// The files are being dragged over the window
     Pending {
@@ -877,7 +903,7 @@ impl PlatformInput {
                 at(&mut e.start_position);
                 at(&mut e.position);
             }
-            PlatformInput::FileDrop(FileDropEvent::Entered { position, .. } | FileDropEvent::Pending { position } | FileDropEvent::Submit { position }) => at(position),
+            PlatformInput::FileDrop(FileDropEvent::Entered { position, .. } | FileDropEvent::TextEntered { position, .. } | FileDropEvent::Pending { position } | FileDropEvent::Submit { position }) => at(position),
             PlatformInput::BackGesture(e) => at(&mut e.start_position),
             PlatformInput::Touch(e) => {
                 at(&mut e.position);

@@ -39,6 +39,8 @@ pub enum Pick {
     ThreadsBeside,
     // 1 dark, 2 light, 3 darker, 4 midnight.
     Theme,
+    // Whether your voice may be in other people's Clips.
+    ClipVoice,
 }
 
 #[derive(Clone, Copy)]
@@ -54,7 +56,7 @@ enum Kind {
     Float,
 }
 
-const ALL: [Pick; 25] = [
+const ALL: [Pick; 26] = [
     Pick::ProfileVisibility,
     Pick::ShareProfileUpdates,
     Pick::HideRequestNotes,
@@ -80,6 +82,7 @@ const ALL: [Pick; 25] = [
     Pick::CommandSuggestions,
     Pick::ThreadsBeside,
     Pick::Theme,
+    Pick::ClipVoice,
 ];
 
 impl Pick {
@@ -112,6 +115,7 @@ impl Pick {
             Pick::CommandSuggestions => (TEXT_AND_IMAGES, 8, Kind::Bool, 1),
             Pick::ThreadsBeside => (TEXT_AND_IMAGES, 3, Kind::Bool, 1),
             Pick::Theme => (APPEARANCE, 1, Kind::Enum { most: 4 }, 0),
+            Pick::ClipVoice => (CLIPS, 1, Kind::Bool, 1),
             // A plain bool, unlike the rest: on is 1, off is left out.
         }
     }

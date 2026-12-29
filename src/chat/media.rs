@@ -392,8 +392,12 @@ pub(super) fn media_tile(message: &Message, i: usize, (w, h): (f32, f32), corner
     let (this, url) = (ctx.this.clone(), item.url.clone());
     let own = matches!(paging, Paging::Gallery).then(|| message.media.clone());
     let (menu_this, menu_message, menu_url, open_message) = (ctx.this.clone(), message.clone(), item.url.clone(), message.clone());
-    ui::edge(div(), corners)
-        .id(SharedString::from(format!("media-{}-{i}", message.id)))
+    let still = match &item.kind {
+        MediaKind::Gif { poster } => sized(poster),
+        _ => sized(&item.url),
+    };
+    let tile = ui::edge(div(), corners).id(SharedString::from(format!("media-{}-{i}", message.id)));
+    crate::drag_out::draggable(tile, &item.url, still)
         .relative()
         .size_full()
         // A cover-fit picture whose real shape differs from the one Discord reported spills past the tile.

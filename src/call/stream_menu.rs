@@ -289,6 +289,9 @@ impl Waffle {
             .entry(),
         );
         entries.push(self.hide_preview_entry());
+        if crate::voice::clips::recording() {
+            entries.push(item("Save Clip", |this, _, cx| this.capture_clip(cx)).icon(Glyph::Scissors).entry());
+        }
         entries.push(Entry::Separator);
         entries.push(item("Stop Streaming", |this, _, cx| this.toggle_screen_share(cx)).icon(Glyph::ScreenOff).danger().entry());
         entries

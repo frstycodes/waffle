@@ -28,6 +28,7 @@ pub enum Action {
     OpenSoundboard,
     HoldSoundboard,
     SaveScreenshot,
+    SaveClip,
 }
 
 // Toggle Screen Share's default until it gave these keys back to Copy Channel Link; a file that has it is unbound.
@@ -36,7 +37,7 @@ pub const SHARE_KEYS: &str = if cfg!(target_os = "macos") { "shift+cmd+l" } else
 pub const OVERLAY_KEYS: &str = "shift+`";
 
 impl Action {
-    pub const ALL: [Action; 21] = [
+    pub const ALL: [Action; 22] = [
         Action::Unassigned,
         Action::PushToTalk,
         Action::PushToTalkPriority,
@@ -58,6 +59,7 @@ impl Action {
         Action::OpenSoundboard,
         Action::HoldSoundboard,
         Action::SaveScreenshot,
+        Action::SaveClip,
     ];
 
     pub fn label(self) -> &'static str {
@@ -83,6 +85,7 @@ impl Action {
             Action::OpenSoundboard => "Open Soundboard",
             Action::HoldSoundboard => "Open Soundboard (Hold)",
             Action::SaveScreenshot => "Save Screenshot",
+            Action::SaveClip => "Save Clip",
         }
     }
 

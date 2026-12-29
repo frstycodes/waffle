@@ -213,6 +213,8 @@ struct Track {
     pcm: VecDeque<f32>,
     // The listener's volume for this speaker, applied to network audio as it plays.
     gain: f32,
+    // Whether a clip of our stream may have it (`clips`).
+    clipped: bool,
     // Arrival clock origin for the jitter buffer.
     created: Instant,
     frame: Vec<f32>,
@@ -223,7 +225,7 @@ struct Track {
 
 impl Default for Track {
     fn default() -> Self {
-        Self { jitter: None, pcm: VecDeque::new(), gain: 1.0, created: Instant::now(), frame: vec![0.0; FRAME_LEN], taps: None }
+        Self { jitter: None, pcm: VecDeque::new(), gain: 1.0, clipped: false, created: Instant::now(), frame: vec![0.0; FRAME_LEN], taps: None }
     }
 }
 
@@ -263,16 +265,36 @@ impl Mixer {
         }
     }
 
+    // Whether what `key` says may be in a clip: its owner allows it.
+    pub fn clip(&self, key: u64, allowed: bool) {
+        if let Ok(mut tracks) = self.0.lock()
+            && let Some(track) = tracks.get_mut(&key)
+        {
+            track.clipped = allowed;
+        }
+    }
+
     // Interleaved 48 kHz stereo, over full scale where loud speakers add up (`Playback` limits it).
     fn fill(&self, out: &mut [f32]) {
         out.fill(0.0);
         let Ok(mut tracks) = self.0.lock() else { return };
-        for frame in out.as_chunks_mut::<2>().0 {
+        let clipping = super::clips::recording();
+        let mut clip = [0.0; FRAME_LEN];
+        for (frame, kept) in out.as_chunks_mut::<2>().0.iter_mut().zip(clip.as_chunks_mut::<2>().0) {
             for track in tracks.values_mut() {
                 track.refill();
-                frame[0] += track.pcm.pop_front().unwrap_or(0.0);
-                frame[1] += track.pcm.pop_front().unwrap_or(0.0);
+                let heard = [track.pcm.pop_front().unwrap_or(0.0), track.pcm.pop_front().unwrap_or(0.0)];
+                frame[0] += heard[0];
+                frame[1] += heard[1];
+                if clipping && track.clipped {
+                    kept[0] += heard[0];
+                    kept[1] += heard[1];
+                }
             }
+        }
+        drop(tracks);
+        if clipping {
+            super::clips::sound(super::clips::Lane::Voices, &clip[..out.len()]);
         }
     }
 }

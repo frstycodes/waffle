@@ -10,8 +10,8 @@ use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use gpui::{
     AnyWindowHandle, BackgroundExecutor, Bounds, Capslock, CursorStyle, ExternalDragPayload,
-    ExternalPaths, FileDropEvent, ForegroundExecutor, FrameRequestSource, KeyDownEvent,
-    KeybindingKeystroke, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent,
+    ExternalPaths, ExternalText, FileDragPaths, FileDropEvent, ForegroundExecutor,
+    FrameRequestSource, KeyDownEvent, KeybindingKeystroke, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, PlatformAtlas, PlatformDisplay, PlatformFrameSignal,
     PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton, PromptLevel,
     RequestFrameOptions, SharedString, Size, SystemWindowTab, WindowAppearance,
@@ -44,7 +44,9 @@ use objc2_app_kit::{
     NSAlert, NSAlertStyle, NSAppearance, NSAutoresizingMaskOptions, NSBackingStoreType, NSBeep,
     NSButton, NSColor, NSDragOperation, NSDraggingContext, NSDraggingImageComponent,
     NSDraggingImageComponentIconKey, NSDraggingItem, NSEventModifierFlags, NSEventType,
-    NSPasteboardWriting, NSRequestUserAttentionType, NSScreen, NSTrackingArea,
+    NSPasteboard, NSPasteboardItem, NSPasteboardTypeHTML, NSPasteboardTypePNG,
+    NSPasteboardTypeString, NSPasteboardTypeTIFF, NSPasteboardTypeURL, NSPasteboardWriting,
+    NSRequestUserAttentionType, NSScreen, NSTrackingArea,
     NSTrackingAreaOptions, NSView, NSViewLayerContentsPlacement, NSViewLayerContentsRedrawPolicy,
     NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSWindow,
     NSWindowAnimationBehavior, NSWindowButton, NSWindowCollectionBehavior, NSWindowOcclusionState,
@@ -1152,7 +1154,15 @@ impl MacWindow {
             let () = msg_send![
                 native_window,
                 registerForDraggedTypes:
-                    &*NSArray::from_slice(&[NSFilenamesPboardType])
+                    // Waffle patch: and the types a drag without files comes as.
+                    &*NSArray::from_slice(&[
+                        NSFilenamesPboardType,
+                        NSPasteboardTypeString,
+                        NSPasteboardTypeURL,
+                        NSPasteboardTypeHTML,
+                        NSPasteboardTypePNG,
+                        NSPasteboardTypeTIFF,
+                    ])
             ];
             let () = msg_send![
                 native_window,
@@ -2537,8 +2547,13 @@ impl PlatformWindow for MacWindow {
     }
 
     fn start_external_drag(&self, payload: &ExternalDragPayload) -> bool {
-        let ExternalDragPayload::Files(paths) = payload;
-        if paths.entries().is_empty() {
+        // Waffle patch: a link has no paths; its item is added after theirs.
+        let no_paths = FileDragPaths::default();
+        let (paths, link) = match payload {
+            ExternalDragPayload::Files(paths) => (paths, None),
+            ExternalDragPayload::Url(url) => (&no_paths, Some(url)),
+        };
+        if paths.entries().is_empty() && link.is_none() {
             log::warn!("start_external_drag declined: no paths");
             return false;
         }
@@ -2626,6 +2641,20 @@ impl PlatformWindow for MacWindow {
                 });
                 item.setDraggingFrame(frame);
                 item.setImageComponentsProvider(Some(&provider));
+                let _: () = msg_send![dragging_items, addObject: Retained::as_ptr(&item)];
+            }
+
+            // Waffle patch: a link, drawn as the system draws a saved one.
+            if let Some(link) = link {
+                let written = link_item(link);
+                let item = NSDraggingItem::initWithPasteboardWriter(
+                    NSDraggingItem::alloc(),
+                    ProtocolObject::<dyn NSPasteboardWriting>::from_ref(&*written),
+                );
+                let content_type = UTType::typeWithFilenameExtension(&NSString::from_str("webloc"))
+                    .unwrap_or_else(|| UTTypeData.retain());
+                let icon = NSWorkspace::sharedWorkspace().iconForContentType(&content_type);
+                item.setDraggingFrame_contents(frame, Some(&icon));
                 let _: () = msg_send![dragging_items, addObject: Retained::as_ptr(&item)];
             }
 
@@ -4148,8 +4177,16 @@ extern "C" fn dragging_entered(
     let is_source_window = is_drag_from_this_window(this, dragging_info);
     let window_state = unsafe { get_window_state(this) };
     let position = drag_event_position(&window_state, dragging_info);
-    let paths = external_paths_from_event(dragging_info);
-    if let Some(event) = paths.map(|paths| FileDropEvent::Entered { position, paths })
+    // Waffle patch: a drag without files still enters, as its text.
+    let event = external_paths_from_event(dragging_info)
+        .map(|paths| FileDropEvent::Entered { position, paths })
+        .or_else(|| {
+            let pasteboard: *mut NSPasteboard =
+                unsafe { msg_send![dragging_info, draggingPasteboard] };
+            let text = external_text_from_pasteboard(unsafe { pasteboard.as_ref() }?)?;
+            Some(FileDropEvent::TextEntered { position, text })
+        });
+    if let Some(event) = event
         && send_file_drop_event(window_state, event)
     {
         if is_source_window {
@@ -4192,6 +4229,42 @@ extern "C" fn perform_drag_operation(
     let window_state = unsafe { get_window_state(this) };
     let position = drag_event_position(&window_state, dragging_info);
     send_file_drop_event(window_state, FileDropEvent::Submit { position }).to_objc()
+}
+
+/// Waffle patch: `link` as an address and as text, for apps that take only one.
+fn link_item(link: &str) -> Retained<NSPasteboardItem> {
+    let link = NSString::from_str(link);
+    let item = NSPasteboardItem::new();
+    // SAFETY: AppKit's own constants, set for as long as the process runs.
+    let (url, string) = unsafe { (NSPasteboardTypeURL, NSPasteboardTypeString) };
+    item.setString_forType(&link, url);
+    item.setString_forType(&link, string);
+    item
+}
+
+/// Waffle patch: the text, link or picture on `pasteboard`; `None` when it holds none of them.
+fn external_text_from_pasteboard(pasteboard: &NSPasteboard) -> Option<ExternalText> {
+    // SAFETY: AppKit's own constants, set for as long as the process runs.
+    let (string, url, html, png, tiff) = unsafe {
+        (
+            NSPasteboardTypeString,
+            NSPasteboardTypeURL,
+            NSPasteboardTypeHTML,
+            NSPasteboardTypePNG,
+            NSPasteboardTypeTIFF,
+        )
+    };
+    let read = |kind| pasteboard.stringForType(kind).map(|text| text.to_string());
+    let text = read(string).or_else(|| read(url));
+    let html = read(html);
+    let pictures = NSArray::from_slice(&[png, tiff]);
+    if text.is_none() && html.is_none() && pasteboard.availableTypeFromArray(&pictures).is_none() {
+        return None;
+    }
+    Some(ExternalText {
+        text: text.unwrap_or_default(),
+        html,
+    })
 }
 
 fn external_paths_from_event(dragging_info: *mut AnyObject) -> Option<ExternalPaths> {
@@ -4538,6 +4611,35 @@ extern "C" fn toggle_tab_bar(this: &AnyObject, _sel: Sel, _id: *mut AnyObject) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_drag_without_files_reads_as_its_text() {
+        let board = NSPasteboard::pasteboardWithUniqueName();
+        board.clearContents();
+        assert_eq!(external_text_from_pasteboard(&board), None);
+
+        let link = link_item("https://waffle.example/?a=1&b=2");
+        board.writeObjects(&NSArray::from_slice(&[ProtocolObject::from_ref(&*link)]));
+        let read = external_text_from_pasteboard(&board).expect("a link is text");
+        assert_eq!(read.text, "https://waffle.example/?a=1&b=2");
+        assert_eq!(read.html, None);
+
+        let picture = NSPasteboardItem::new();
+        // SAFETY: AppKit's own constants.
+        let (html, png) = unsafe { (NSPasteboardTypeHTML, NSPasteboardTypePNG) };
+        picture.setString_forType(&NSString::from_str("<img src=\"a\">"), html);
+        board.clearContents();
+        board.writeObjects(&NSArray::from_slice(&[ProtocolObject::from_ref(&*picture)]));
+        let read = external_text_from_pasteboard(&board).expect("HTML counts");
+        assert_eq!((read.text.as_str(), read.html.as_deref()), ("", Some("<img src=\"a\">")));
+
+        let bare = NSPasteboardItem::new();
+        bare.setString_forType(&NSString::from_str("not really a picture"), png);
+        board.clearContents();
+        board.writeObjects(&NSArray::from_slice(&[ProtocolObject::from_ref(&*bare)]));
+        assert_eq!(external_text_from_pasteboard(&board), Some(ExternalText::default()));
+        board.clearContents();
+    }
 
     #[test]
     fn display_id_for_screen_handles_missing_metadata() {

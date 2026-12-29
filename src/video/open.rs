@@ -19,6 +19,9 @@ const POSTERS_AT_ONCE: usize = 2;
 const POSTER_SIDE: u32 = 640;
 
 fn source(url: &str, most_whole: u64, runtime: Handle) -> Result<Arc<Source>, Failure> {
+    if let Some(path) = crate::clips::file_of(url) {
+        return std::fs::read(path).map(|bytes| Source::memory(bytes.into())).map_err(|e| Failure::Other(e.to_string()));
+    }
     match crate::discord::demo_media(url) {
         Some(bytes) => Ok(Source::memory(bytes)),
         None => Source::http(url, most_whole, runtime).map_err(Failure::Other),

@@ -76,6 +76,22 @@ pub(crate) fn link_underline_mode() -> LinkUnderline {
     }
 }
 
+/// Waffle patch: makes a link draggable. It gets the element laid over each row of a link, with
+/// the link's address, and returns it with the drag it wants (`on_drag`), or as it came.
+pub type LinkDrag = fn(gpui::Stateful<gpui::Div>, &str) -> gpui::Stateful<gpui::Div>;
+
+static LINK_DRAG: std::sync::OnceLock<LinkDrag> = std::sync::OnceLock::new();
+
+/// Waffle patch: sets how links are dragged, once at startup. Without it, a drag from a link
+/// selects text.
+pub fn set_link_drag(drag: LinkDrag) {
+    _ = LINK_DRAG.set(drag);
+}
+
+pub(crate) fn link_drag() -> Option<LinkDrag> {
+    LINK_DRAG.get().copied()
+}
+
 impl PartialEq for TextViewStyle {
     fn eq(&self, other: &Self) -> bool {
         self.paragraph_gap == other.paragraph_gap

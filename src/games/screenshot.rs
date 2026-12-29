@@ -17,10 +17,10 @@ fn folder() -> Option<PathBuf> {
 }
 
 // "Celeste 2026-12-25 at 08.22.33.png", with nothing a file name can't hold.
-fn file_name(game: &str, at: &str) -> String {
+pub(crate) fn named(game: &str, at: &str, kind: &str) -> String {
     let game: String = game.chars().filter(|c| !c.is_control() && !r#"/\:*?"<>|"#.contains(*c)).take(80).collect();
     let game = game.trim().trim_start_matches('.');
-    format!("{} {at}.png", if game.is_empty() { "Screenshot" } else { game })
+    format!("{} {at}.{kind}", if game.is_empty() { "Screenshot" } else { game })
 }
 
 fn save(frame: &VideoFrame, path: &Path) -> Result<(), String> {
@@ -45,7 +45,7 @@ impl Waffle {
             return self.show_failure("Start a game or a stream to take a screenshot of it.", cx);
         }
         let Some(folder) = folder() else { return };
-        let name = file_name(game.as_ref().map_or("Stream", |(_, name)| name), &chrono::Local::now().format("%Y-%m-%d at %H.%M.%S").to_string());
+        let name = named(game.as_ref().map_or("Stream", |(_, name)| name), &chrono::Local::now().format("%Y-%m-%d at %H.%M.%S").to_string(), "png");
         let path = folder.join(name);
         let taken = cx.background_spawn(async move {
             let source = match (streamed, game) {
@@ -73,8 +73,8 @@ mod tests {
 
     #[test]
     fn a_games_name_makes_a_file_name() {
-        assert_eq!(file_name("NieR:Automata", "1"), "NieRAutomata 1.png");
-        assert_eq!(file_name("..", "1"), "Screenshot 1.png");
-        assert_eq!(file_name("///", "1"), "Screenshot 1.png");
+        assert_eq!(named("NieR:Automata", "1", "png"), "NieRAutomata 1.png");
+        assert_eq!(named("..", "1", "png"), "Screenshot 1.png");
+        assert_eq!(named("///", "1", "png"), "Screenshot 1.png");
     }
 }

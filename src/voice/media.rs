@@ -422,6 +422,9 @@ fn send_loop(link: &Link, pcm: Receiver<Vec<f32>>, stop: &AtomicBool) {
                     send_pre_roll(link, &mut out, &mut encoder, &mut pre_roll, &mut opus_buf);
                 }
             }
+            if speaking {
+                super::clips::sound(super::clips::Lane::Mic, &frame);
+            }
             let opus: &[u8] = if speaking {
                 match encoder.encode_float(&frame, &mut opus_buf) {
                     Ok(n) => &opus_buf[..n],
@@ -594,6 +597,7 @@ fn recv_loop(link: &Arc<Link>, feedback: &Arc<Feedback>, socket: &UdpSocket, sto
                         let key = link.mix_key(ssrc);
                         tracks.insert(key);
                         link.shared.mixer.receive(key, packet.header.sequence_number, packet.header.timestamp, opus, gain);
+                        link.shared.mixer.clip(key, link.role == Role::Voice && super::clips::allows(&user));
                     }
                     rtp::H264_PAYLOAD_TYPE => {
                         let video = match videos.entry(ssrc) {
@@ -715,6 +719,7 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
             link.keyframe.store(!on, Ordering::Relaxed);
         }
     };
+    let _clipping = streaming.then(super::clips::Live::start);
     let mut last_keyframe: Option<Instant> = None;
     let mut adapt = super::rate::AdaptiveRate::new(feed.bitrate);
     let mut sent = super::stream_rate::SentMeter::new(Instant::now());
@@ -746,6 +751,7 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
         if every > 0 && last_keyframe.is_some_and(|at| at.elapsed() >= Duration::from_millis(every)) {
             link.keyframe.store(true, Ordering::Relaxed);
         }
+        link.keyframe.fetch_or(streaming && super::clips::keyframe_due(Instant::now()), Ordering::Relaxed);
         let keyframe_due = link.keyframe.load(Ordering::Relaxed) && last_keyframe.is_none_or(|at| at.elapsed() >= KEYFRAME_MIN_GAP);
         // ScreenCaptureKit only delivers frames when the screen changes; repeating the last one
         // keeps the stream alive and lets keyframe requests be answered on a still screen.
@@ -848,6 +854,9 @@ fn video_send_loop<T: Into<Picture>>(link: &Arc<Link>, feedback: &Feedback, mut 
         let unit = encoder.encode_picture(&frame);
         last = Some(frame);
         let Some(unit) = unit else { continue };
+        if streaming {
+            super::clips::video(&unit, taken);
+        }
         rate.frame();
         if let Some(sent) = rate.rate(Instant::now()) {
             raise(low_code, sent < low_line);

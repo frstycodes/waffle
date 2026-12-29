@@ -21,6 +21,7 @@ pub enum Page {
     Updates,
     ActivityPrivacy,
     GameOverlay,
+    Clips,
     Experiments,
 }
 
@@ -46,6 +47,7 @@ impl Page {
             Page::Updates => "Updates",
             Page::ActivityPrivacy => "Activity privacy",
             Page::GameOverlay => "Game overlay",
+            Page::Clips => "Clips",
             Page::Experiments => "Experiments",
         }
     }
@@ -71,6 +73,7 @@ impl Page {
             Page::Updates => Glyph::Download,
             Page::ActivityPrivacy => Glyph::Game,
             Page::GameOverlay => Glyph::AppWindow,
+            Page::Clips => Glyph::Scissors,
             Page::Experiments => Glyph::Lightbulb,
         }
     }
@@ -94,7 +97,7 @@ impl Page {
 pub(super) const NAV: [(&str, &[Page]); 4] = [
     ("User settings", &[Page::Profiles, Page::ContentSocial, Page::Connections, Page::AuthorizedApps, Page::Devices]),
     ("App settings", &[Page::Appearance, Page::Accessibility, Page::VoiceVideo, Page::Chat, Page::Notifications, Page::Keybinds, Page::CloudStorage, #[cfg(feature = "p2p")] Page::WaffleP2p, Page::Advanced, Page::Updates]),
-    ("Activity settings", &[Page::ActivityPrivacy, Page::GameOverlay]),
+    ("Activity settings", &[Page::ActivityPrivacy, Page::GameOverlay, Page::Clips]),
     (DEVELOPER_ONLY, &[Page::Experiments]),
 ];
 

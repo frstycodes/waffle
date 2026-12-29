@@ -119,9 +119,9 @@ Part of [PARITY.md](../../PARITY.md), which says what each status means.
 | EDG-113 | Copy several messages | The copied text carries each author and time line: name, time, text (exact layout from memory). | Needs a framework change: the paint order of text selections is private to vendor/gpui-base. | excluded |
 | EDG-114 | Drop files with Shift | "You can add comments before uploading. Hold shift to upload directly."; Shift sends at once. | The drop card mentions Shift, and Shift sends at once (src/chat/composer/drop.rs). | built |
 | EDG-115 | Drop a folder or unreadable file | "Invalid file type" / "That file type is not supported." | Folders and unreadable files show Invalid file type (src/sending.rs). | built |
-| EDG-116 | Drop text, a link or a browser image | Text goes into the box; an image uploads. | Only files can be dropped. Text, links and browser images need a gpui change. | missing |
+| EDG-116 | Drop text, a link or a browser image | Text goes into the box; an image uploads. | Text and links go in the message box, a picture is fetched and attached. Not verified: Windows, where it compiles but was never run. | built |
 | EDG-117 | Drop files on a DM or channel row | Hovering a row while dragging opens it (from memory). | Holding a file over a DM or channel row opens it (src/sidebar/list_nav.rs). | built |
-| EDG-118 | Drag an image or link out | To the desktop or another app. | Nothing drags out of the app; needs a gpui change. | missing |
+| EDG-118 | Drag an image or link out | To the desktop or another app. | Images and GIFs drag out as files, links as links: in a message's text, and a link card's title, author and site. Not verified: Windows, where it compiles but was never run. | built |
 | EDG-119 | Paste files, images and text | Attaches or inserts. | Yes. | have |
 | EDG-120 | Load failures without a retry | "Try Again" beside the error. | Try Again beside a failed GIF search, GIF categories, profile settings and the report menu. | built |
 | EDG-121 | Emoji search finds nothing | "No emoji match your search" | An empty emoji search says "No emoji match your search". src/overlays/emoji/grid.rs | built |

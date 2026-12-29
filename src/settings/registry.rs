@@ -393,6 +393,20 @@ pub static SETTINGS: &[Setting] = &[
     s("overlay-max-users", GameOverlay, "Max Users Displayed", "Max Users Displayed", Some("How many people the voice roster lists, whoever\u{2019}s talking first. Off lists everyone."), &["overlay", "max", "users", "limit", "roster", "voice"], Custom),
     s("overlay-games", GameOverlay, "Games", "Games", Some("A switch for each game played here"), &["overlay", "game", "per game", "disable"], Custom),
     s("overlay-report", GameOverlay, "Troubleshooting", "Report a Problem", Some("If Overlay isn't working as expected, let us know so we can fix it."), &["overlay", "bug", "issue", "broken", "help"], Control::Link("https://github.com/frstycodes/waffle/issues")),
+    // Clips
+    #[cfg(target_os = "macos")]
+    s("clips-enabled", Clips, "Clips", "Enable Clipping", Some("Enables you to capture clips while you're streaming by using the clipping keybind."), &["clip", "record", "stream", "replay", "video"], Custom),
+    #[cfg(target_os = "macos")]
+    s("clips-length", Clips, "Clips", "Clip Length", Some("By default, clips are 30 seconds long."), &["clip", "duration", "seconds", "minutes"], Custom),
+    #[cfg(target_os = "macos")]
+    s("clips-key", Clips, "Clips", "Save Clip", Some("Also listed under Keybinds"), &["clip", "keybind", "shortcut"], Custom),
+    #[cfg(target_os = "macos")]
+    s("clips-reminders", Clips, "Clips", "Clip Reminders", Some("After a clip is captured, show a reminder for new clips"), &["clip", "toast", "notification"], Custom),
+    #[cfg(target_os = "macos")]
+    s("clips-folder", Clips, "Clips", "Storage Location", Some("Choose where to store your clips."), &["clip", "folder", "save", "path"], Custom),
+    s("clips-voice", Clips, "Your voice", "Allow my voice to be recorded in Clips", Some("By turning on this setting, your voice may be included when someone in the same voice channel uses Clips."), &["clip", "consent", "privacy", "record"], Switch(Toggle::Pick(Pick::ClipVoice))),
+    #[cfg(target_os = "macos")]
+    s("clips-all", Clips, "All Clips", "All Clips", None, &["clip", "library", "saved", "videos"], Custom),
     s("registered-games", ActivityPrivacy, "Registered games", "Registered games", Some("Games detected here, each with its own switch, and Add it! for one that isn't"), &["game", "detect", "detection", "add it", "registered", "playing"], Custom),
 ];
 
@@ -461,7 +475,7 @@ fn word_score<P: Scope>(setting: &Setting<P>, word: &str) -> Option<u32> {
 mod tests {
     use super::*;
 
-    const ALL: &[Page] = &[Account, Profiles, ContentSocial, AuthorizedApps, Devices, Connections, Appearance, Accessibility, VoiceVideo, Chat, Notifications, Keybinds, #[cfg(any(target_os = "macos", target_os = "windows"))] CloudStorage, #[cfg(feature = "p2p")] WaffleP2p, Advanced, Updates, ActivityPrivacy, GameOverlay, Experiments];
+    const ALL: &[Page] = &[Account, Profiles, ContentSocial, AuthorizedApps, Devices, Connections, Appearance, Accessibility, VoiceVideo, Chat, Notifications, Keybinds, #[cfg(any(target_os = "macos", target_os = "windows"))] CloudStorage, #[cfg(feature = "p2p")] WaffleP2p, Advanced, Updates, ActivityPrivacy, GameOverlay, Clips, Experiments];
 
     #[test]
     fn ids_and_rows_are_unique() {

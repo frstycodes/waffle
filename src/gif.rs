@@ -98,6 +98,40 @@ pub fn tile(key: String, url: &str, poster: &str, cell: gpui_kit::Size<Pixels>, 
     tile.cached(StyleRefinement::default().w(cell.width).h(cell.height)).into_any_element()
 }
 
+// Whether `url` is a clip this plays rather than a picture `img` draws: what the account keeps for a favorite from
+// Tenor or Klipy.
+pub fn is_clip(url: &str) -> bool {
+    // Tenor's old links end in `/mp4`.
+    url.split(['?', '#']).next().is_some_and(|path| [".mp4", "/mp4"].iter().any(|end| path.to_ascii_lowercase().ends_with(end)))
+}
+
+// A clip with no still of its own, playing for as long as it's drawn. It holds its last picture while the window is
+// away, and is freed with the element drawing it.
+// lint-allow(custom-component): ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
+pub fn clip_tile(key: impl Into<gpui_kit::ElementId>, url: &str, cell: gpui_kit::Size<Pixels>, window: &mut Window, cx: &mut App) -> AnyElement {
+    let props = Props { url: url.to_owned(), poster: String::new(), moving: true };
+    // Held inside a state of its own, so a frame redraws the tile and not the view that drew it.
+    let first = props.clone();
+    let holder = window.use_keyed_state(key, cx, move |_, cx| {
+        let ticking = Rc::new(Cell::new(false));
+        // lint-allow(render-work): built once per tile, then kept in the state it is made in
+        let tile = cx.new(|cx: &mut Context<GifTile>| {
+            cx.on_release(|tile, cx| tile.free(cx)).detach(); // lint-allow(detached-task): runs once, as the tile goes
+            GifTile::new(first, ticking.clone())
+        });
+        (tile, ticking, None::<Props>)
+    });
+    let (tile, ticking, drawn) = holder.read(cx).clone();
+    if drawn.as_ref() != Some(&props) || !ticking.get() {
+        let (holder, tile) = (holder.downgrade(), tile.clone());
+        cx.defer(move |cx| {
+            _ = holder.update(cx, |holder, _| holder.2 = Some(props.clone()));
+            tile.update(cx, |tile, cx| tile.set(props, cx));
+        });
+    }
+    tile.cached(StyleRefinement::default().w(cell.width).h(cell.height)).into_any_element()
+}
+
 // The media viewer's GIF: always playing.
 // lint-allow(custom-component): ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
 pub fn top_tile(key: String, url: &str, poster: &str, cell: gpui_kit::Size<Pixels>, cx: &mut App) -> AnyElement {
@@ -110,6 +144,8 @@ type Painted = (Instant, Bounds<Pixels>);
 pub struct GifTile {
     props: Props,
     player: Option<Player>,
+    // The picture it stopped on, for a clip with no still.
+    held: Option<Arc<RenderImage>>,
     // When it was last painted, and the part of it on screen then (what gpui clipped it to).
     painted: Rc<Cell<Option<Painted>>>,
     // When the view drawing it last asked it to play; a paint older than that says nothing about where it is now.
@@ -119,15 +155,13 @@ pub struct GifTile {
 
 impl GifTile {
     fn new(props: Props, ticking: Rc<Cell<bool>>) -> Self {
-        Self { props, player: None, painted: Rc::default(), woke_at: Instant::now(), ticking }
+        Self { props, player: None, held: None, painted: Rc::default(), woke_at: Instant::now(), ticking }
     }
 
     fn set(&mut self, props: Props, cx: &mut Context<Self>) {
         if self.props != props {
-            if self.props.url != props.url
-                && let Some(player) = self.player.take()
-            {
-                player.stop(cx);
+            if self.props.url != props.url {
+                self.free(cx);
             }
             self.props = props;
             cx.notify();
@@ -147,6 +181,15 @@ impl GifTile {
         }
         if !failed {
             self.ensure_ticking(cx);
+        }
+    }
+
+    fn free(&mut self, cx: &mut App) {
+        if let Some(player) = self.player.take() {
+            player.stop(cx);
+        }
+        if let Some(held) = self.held.take() {
+            cx.drop_image(held, None);
         }
     }
 
@@ -180,6 +223,10 @@ impl GifTile {
         let Some(plays) = self.plays() else { return self.woke_at.elapsed() < GONE };
         if !plays {
             if let Some(player) = self.player.take() {
+                // Scrolled away it isn't seen, so its picture is freed with the rest.
+                if self.props.poster.is_empty() && self.on_screen() && player.frame.is_some() {
+                    self.held = player.frame.clone();
+                }
                 player.stop(cx);
                 cx.notify();
             }
@@ -193,17 +240,25 @@ impl GifTile {
             return false;
         }
         let painted_ago = self.painted.get().map_or(Duration::MAX, |(at, _)| at.elapsed());
-        if player.advance(cx) || painted_ago > HEARTBEAT {
+        let advanced = player.advance(cx);
+        if advanced && let Some(held) = self.held.take() {
+            cx.drop_image(held, None);
+        }
+        if advanced || painted_ago > HEARTBEAT {
             cx.notify();
         }
         true
     }
 
+    fn on_screen(&self) -> bool {
+        self.painted.get().is_some_and(|(at, visible)| at.elapsed() < GONE && visible.size.width > Pixels::ZERO && visible.size.height > Pixels::ZERO)
+    }
+
     // Whether it should be moving: allowed to, its window focused, and drawn lately with some of it on screen.
     // None until it has been painted since it was last asked to play.
     fn plays(&self) -> Option<bool> {
-        let (at, visible) = self.painted.get().filter(|(at, _)| *at >= self.woke_at)?;
-        let on_screen = at.elapsed() < GONE && visible.size.width > Pixels::ZERO && visible.size.height > Pixels::ZERO;
+        let (_, visible) = self.painted.get().filter(|(at, _)| *at >= self.woke_at)?;
+        let on_screen = self.on_screen();
         if forced() {
             return Some(self.props.moving && on_screen);
         }
@@ -214,15 +269,16 @@ impl GifTile {
 impl Render for GifTile {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         crate::perf::probe("GifTile");
-        let source = match self.player.as_ref().and_then(|p| p.frame.clone()) {
-            Some(frame) => img(ImageSource::Render(frame)),
-            None => img(self.props.poster.clone()),
+        let frame = self.player.as_ref().and_then(|p| p.frame.clone()).or_else(|| self.held.clone());
+        let source = match frame {
+            Some(frame) => Some(img(ImageSource::Render(frame))),
+            None => (!self.props.poster.is_empty()).then(|| img(self.props.poster.clone())),
         };
         let painted = self.painted.clone();
         div()
             .relative()
             .size_full()
-            .child(source.size_full().object_fit(ObjectFit::Cover))
+            .children(source.map(|source| source.size_full().object_fit(ObjectFit::Cover)))
             // Where it landed and what of it shows, recorded as it paints, where positions are final.
             .child(
                 canvas(|_, _, _| {}, move |bounds, _, window, _| painted.set(Some((Instant::now(), window.content_mask().bounds.intersect(&bounds)))))
@@ -273,6 +329,12 @@ fn start(url: String, cx: &mut Context<GifTile>) -> Player {
     cx.spawn(async move |this, cx| {
         let fetch_url = url.clone();
         let fetch = crate::discord::runtime().spawn(async move {
+            // The demo's own clip.
+            #[cfg(debug_assertions)]
+            if fetch_url.starts_with("testdata/") {
+                // lint-allow(main-thread-io): inside the download's own task off the main thread, and only for the demo's files
+                return std::fs::read(&fetch_url).ok().map(Into::into);
+            }
             let res = reqwest::get(&fetch_url).await.ok()?;
             res.status().is_success().then_some(())?;
             res.bytes().await.ok()
@@ -483,6 +545,15 @@ mod tests {
     fn first(clip: &'static [u8], count: usize) -> Vec<Picture> {
         let pictures = decode_looping(Arc::from(clip));
         (0..count).map(|_| pictures.recv_timeout(Duration::from_secs(5)).expect("a picture")).collect()
+    }
+
+    #[test]
+    fn a_favorites_clip_is_told_from_a_picture() {
+        assert!(is_clip("https://media.tenor.com/abc/cat.mp4"));
+        assert!(is_clip("https://cdn.discordapp.com/attachments/1/2/A.MP4?ex=1&is=2&hm=3"));
+        assert!(is_clip("https://media.tenor.co/videos/abc/mp4"));
+        assert!(!is_clip("https://media.tenor.com/abc/cat.gif"));
+        assert!(!is_clip("https://example.com/cat.webp?from=cat.mp4"));
     }
 
     // A tile plays only once a paint after it was asked to says it is on screen.

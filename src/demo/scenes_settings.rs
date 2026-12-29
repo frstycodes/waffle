@@ -32,6 +32,13 @@ pub(super) fn settings_scenes(waffle: &mut Waffle, scene: &str, window: &mut Win
             ];
             waffle.open_settings(Page::Keybinds, window, cx);
         }
+        "settings-clips" | "settings-clips-off" | "settings-clips-library" => {
+            // The library is higher up with the clipping rows folded away.
+            let on = scene == "settings-clips";
+            let folder = std::path::PathBuf::from(if scene != "settings-clips-off" { "testdata" } else { "testdata/none" });
+            waffle.prefs.extras.clips = crate::clips::ClipPrefs { enabled: on, folder: Some(folder), ..Default::default() };
+            waffle.open_settings(Page::Clips, window, cx);
+        }
         "settings-gear-menu" => waffle.open_settings_menu(demo_at(300., 780.), cx),
         "settings-nav-menu" => {
             waffle.open_settings(Page::Account, window, cx);

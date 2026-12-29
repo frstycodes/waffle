@@ -84,6 +84,7 @@ fn settings_page(name: &str) -> Page {
         "advanced" => Page::Advanced,
         "activity-privacy" => Page::ActivityPrivacy,
         "overlay" | "game-overlay" => Page::GameOverlay,
+        "clips" => Page::Clips,
         _ => Page::Account,
     }
 }

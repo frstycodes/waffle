@@ -189,8 +189,8 @@ impl Waffle {
         let picked = cursor.update(cx, |cursor, _| cursor.settle("", &[cells.len()])).map(|(_, cell)| cell);
         let scroll = window.use_keyed_state("gif-scroll-at", cx, |_, _| ScrollHandle::new()).read(cx).clone();
         let body = match (&picker.results, picker.trending || searching) {
-            _ if picker.favorites => self.favorite_gifs_view(picked, cx),
-            (_, false) => self.gif_categories_view(picker.categories.as_ref(), picked, cx),
+            _ if picker.favorites => self.favorite_gifs_view(picked, window, cx),
+            (_, false) => self.gif_categories_view(picker.categories.as_ref(), picked, window, cx),
             (None, true) => div().p_4().child(ui::Skeleton::tiles("gif-wait", 8, column_width() - 16.)).into_any_element(),
             (Some(Err(error)), true) => {
                 let retry = ui::Button::retry("gifs-retry").on_click(cx.listener(|this, _, _, cx| {
@@ -213,7 +213,7 @@ impl Waffle {
                 let more = (!picker.suggestions.is_empty()).then(|| {
                     ui::col().child(gif_note("Your perfect GIF is in another castle. Try the suggested keywords below!", cx)).child(gif_suggestions(&picker.suggestions, cx))
                 });
-                ui::col().child(self.gif_results(gifs, picked, cx)).children(more).into_any_element()
+                ui::col().child(self.gif_results(gifs, picked, window, cx)).children(more).into_any_element()
             }
         };
         let title = match (picker.favorites, picker.trending) {
@@ -253,7 +253,7 @@ impl Waffle {
         does.enumerate().map(|(i, does)| GifCell { does, column: i % 2, top: (i / 2) as f32 * (TILE_HEIGHT + GAP), height: TILE_HEIGHT }).collect()
     }
 
-    fn gif_categories_view(&self, categories: Option<&Result<Vec<GifCategory>, SharedString>>, picked: Option<usize>, cx: &mut Context<Self>) -> AnyElement {
+    fn gif_categories_view(&self, categories: Option<&Result<Vec<GifCategory>, SharedString>>, picked: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match categories {
             None => div().p_2().child(ui::Skeleton::tiles("gif-categories-wait", 6, TILE_HEIGHT)).into_any_element(),
             Some(Err(error)) => {
@@ -266,19 +266,19 @@ impl Waffle {
                 }));
                 ui::Alert::load_failed("Couldn't load GIF categories", error.clone(), cx).child(retry).into_any_element()
             }
-            Some(Ok(categories)) => ui::row().items_stretch().flex_wrap().gap(px(GAP)).child(self.favorites_tile(picked == Some(0), cx)).children(categories.iter().enumerate().map(|(i, category)| category_tile(i, category, picked == Some(i + 1), cx))).into_any_element(),
+            Some(Ok(categories)) => ui::row().items_stretch().flex_wrap().gap(px(GAP)).child(self.favorites_tile(picked == Some(0), window, cx)).children(categories.iter().enumerate().map(|(i, category)| category_tile(i, category, picked == Some(i + 1), window, cx))).into_any_element(),
         }
     }
 
-    fn gif_results(&self, gifs: &[Gif], picked: Option<usize>, cx: &mut Context<Self>) -> AnyElement {
+    fn gif_results(&self, gifs: &[Gif], picked: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let mut columns: [Vec<AnyElement>; 2] = Default::default();
         for (i, (g, cell)) in gifs.iter().zip(in_columns(gifs)).enumerate() {
-            columns[cell.column].push(self.gif_cell(i, g, cell.height, picked == Some(i), cx));
+            columns[cell.column].push(self.gif_cell(i, g, cell.height, picked == Some(i), window, cx));
         }
         ui::row().items_start().gap(px(GAP)).children(columns.map(|cells| ui::col().w(px(column_width())).flex_none().gap(px(GAP)).children(cells))).into_any_element()
     }
 
-    fn gif_cell(&self, i: usize, g: &Gif, height: f32, picked: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn gif_cell(&self, i: usize, g: &Gif, height: f32, picked: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let (url, link) = (g.url.clone(), g.url.clone());
         let favorite = Favorite::Gif(FavoriteGif::new(&g.url, &g.preview, g.width, g.height));
         let on = self.is_favorite(&favorite);
@@ -298,7 +298,7 @@ impl Waffle {
             .bg(cx.theme().background)
             .cursor_pointer()
             .hover(|s| s.opacity(0.85))
-            .child(img(g.preview.clone()).size_full().object_fit(gpui_kit::ObjectFit::Cover).squircle(RADIUS_MD))
+            .child(gif_picture(format!("gif-clip-{}", g.url), &g.preview, height, window, cx))
             .child(star)
             .children(picked.then(|| ui::picked_edge(RADIUS_MD)))
             .on_mouse_down(gpui_kit::MouseButton::Right, cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| {
@@ -320,21 +320,21 @@ impl Waffle {
             .into_any_element()
     }
 
-    fn favorite_gifs_view(&self, picked: Option<usize>, cx: &mut Context<Self>) -> AnyElement {
+    fn favorite_gifs_view(&self, picked: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let query = self.gif_search.read(cx).value();
         let gifs = self.favorite_gifs(query.trim());
         match gifs.is_empty() {
             true if query.trim().is_empty() => no_favorites(cx),
             true => gif_note("No favorite GIFs match your search.", cx),
             // The list is yours to grow to hundreds: the newest ones, and a search finds the rest.
-            false => self.gif_results(&gifs[..gifs.len().min(FAVORITES_SHOWN)], picked, cx),
+            false => self.gif_results(&gifs[..gifs.len().min(FAVORITES_SHOWN)], picked, window, cx),
         }
     }
 
     // The first tile, pictured by your newest favorite.
     // lint-allow(custom-component): ui::pressable and ui::edge_fade, through `tile` at the end
-    fn favorites_tile(&self, picked: bool, cx: &mut Context<Self>) -> AnyElement {
-        let preview = self.desk.favorites.gifs.first().map(|gif| gif.src.clone());
+    fn favorites_tile(&self, picked: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let preview = self.desk.favorites.gifs.first().map(|gif| gif_picture("gif-favorites-clip".into(), &gif.src, TILE_HEIGHT, window, cx));
         tile(SharedString::from("gif-favorites"), FAVORITES.into(), preview, picked, cx).on_click(cx.listener(|this, _, _, cx| this.open_favorite_gifs(cx))).into_any_element()
     }
 }
@@ -375,12 +375,20 @@ fn column_width() -> f32 {
 
 // Two to a row: the category's picture, its name on a fade at the foot.
 // lint-allow(custom-component): ui::pressable and ui::edge_fade, through `tile` at the end
-fn category_tile(i: usize, category: &GifCategory, picked: bool, cx: &mut Context<Waffle>) -> AnyElement {
+fn category_tile(i: usize, category: &GifCategory, picked: bool, window: &mut Window, cx: &mut Context<Waffle>) -> AnyElement {
     let name = category.name.clone();
-    tile(SharedString::from(format!("gif-category-{i}")), category.name.clone().into(), Some(category.preview.clone()), picked, cx).on_click(cx.listener(move |this, _, window, cx| this.open_gif_category(&name, window, cx))).into_any_element()
+    tile(SharedString::from(format!("gif-category-{i}")), category.name.clone().into(), Some(gif_picture(format!("gif-category-clip-{i}"), &category.preview, TILE_HEIGHT, window, cx)), picked, cx).on_click(cx.listener(move |this, _, window, cx| this.open_gif_category(&name, window, cx))).into_any_element()
 }
 
-fn tile(id: SharedString, name: SharedString, preview: Option<String>, picked: bool, cx: &App) -> ui::Pressable {
+// A GIF filling a cell: favorites saved from Tenor and Klipy are kept as clips, the rest are pictures.
+fn gif_picture(key: String, url: &str, height: f32, window: &mut Window, cx: &mut App) -> AnyElement {
+    match crate::gif::is_clip(url) {
+        true => crate::gif::clip_tile(SharedString::from(key), url, gpui_kit::size(px(column_width()), px(height)), window, cx),
+        false => img(url.to_owned()).size_full().object_fit(gpui_kit::ObjectFit::Cover).squircle(RADIUS_MD).into_any_element(),
+    }
+}
+
+fn tile(id: SharedString, name: SharedString, preview: Option<AnyElement>, picked: bool, cx: &App) -> ui::Pressable {
     ui::pressable(div().id(id), 0.97)
         .relative()
         .w(px(column_width()))
@@ -390,7 +398,7 @@ fn tile(id: SharedString, name: SharedString, preview: Option<String>, picked: b
         .bg(palette::surface(palette::Level::Raised, cx))
         .cursor_pointer()
         .hover(|s| s.opacity(0.85))
-        .children(preview.map(|preview| img(preview).size_full().object_fit(gpui_kit::ObjectFit::Cover)))
+        .children(preview)
         .child(ui::edge_fade(false, TILE_FADE, palette::media_scrim().opacity(0.8), 0.))
         .child(ui::row().absolute().left_2p5().bottom_2().text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(gpui_kit::white()).child(ui::line(name)))
         .children(picked.then(|| ui::picked_edge(RADIUS_MD)))

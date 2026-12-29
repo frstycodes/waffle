@@ -148,7 +148,7 @@ fn main() -> Result<(), String> {
                         "stats ping {} ms (median {}), loss out {:?}%, {} {} {} dave={}",
                         s.ping_ms, s.median_ping_ms, s.outbound_loss_pct, s.endpoint, s.server_ip, s.encryption, s.dave
                     ),
-                    Some(voice::VoiceEvent::InputLevel { .. } | voice::VoiceEvent::Issue { .. } | voice::VoiceEvent::StreamConnected { .. } | voice::VoiceEvent::StreamCreated { .. }) => {}
+                    Some(voice::VoiceEvent::InputLevel { .. } | voice::VoiceEvent::Issue { .. } | voice::VoiceEvent::StreamConnected { .. } | voice::VoiceEvent::StreamCreated { .. } | voice::VoiceEvent::Clipping) => {}
                     Some(voice::VoiceEvent::ShareKept { source, error }) => println!("still sharing {source:?}: {error}"),
                     Some(voice::VoiceEvent::Connected) => {
                         println!("connected");

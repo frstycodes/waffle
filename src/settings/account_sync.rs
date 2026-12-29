@@ -53,12 +53,14 @@ impl Waffle {
     pub(crate) fn save_pick(&mut self, pick: Pick, value: u32, cx: &mut Context<Self>) {
         let before = self.account_settings.clone();
         self.account_settings.picks.insert(pick, value);
+        self.sync_clips();
         self.refresh_live_preview(cx);
         self.save_settings_proto(before, picks::pick(pick, value), cx);
     }
 
     fn take_back(&mut self, before: &AccountSettings, after: &AccountSettings, cx: &mut Context<Self>) {
         self.account_settings.undo(before, after);
+        self.sync_clips();
         self.refresh_live_preview(cx);
         self.take_back_synced_prefs(cx);
         self.set_developer_mode(self.account_settings.developer_mode);
@@ -73,6 +75,7 @@ impl Waffle {
     pub(crate) fn account_settings_synced(&mut self, proto: &str, partial: bool, cx: &mut Context<Self>) {
         let before = self.account_settings.clone();
         self.account_settings.apply_proto(proto, partial);
+        self.sync_clips();
         self.refresh_live_preview(cx);
         self.sync_clock();
         if let Ok(settings) = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, proto) {

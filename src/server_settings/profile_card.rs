@@ -1,7 +1,7 @@
 // The server's profile as others will see it, drawn from what's being edited.
 use gpui_kit::{AnyElement, Context, FontWeight, ImageSource, IntoElement, ObjectFit, ParentElement, Styled, StyledImage as _, div, img, px};
 
-use super::public_profile::{PublicProfile, Trait};
+use super::public_profile::{Banner, PublicProfile, Trait};
 use crate::{
     Waffle,
     channel_settings::Load,
@@ -49,9 +49,16 @@ impl Waffle {
         let traits = (!profile.traits.is_empty()).then(|| ui::row().flex_wrap().gap_1().children(profile.traits.iter().map(face)));
         let about = draft.description.clone().filter(|d| !d.trim().is_empty()).map(|d| div().w_full().whitespace_normal().text_size(ui::TEXT_SM).line_height(ui::LINE_SM).text_color(palette::text(cx)).child(d));
         let banner = profile.color.map_or_else(|| palette::selected(cx), palette::data_color);
+        let picture = profile.banner.as_ref().map(|banner| {
+            let source: ImageSource = match banner {
+                Banner::Saved(hash) => format!("https://cdn.discordapp.com/discovery-splashes/{}/{hash}.jpg?size=640", view.guild_id).into(),
+                Banner::New { shown, .. } => shown.clone().into(),
+            };
+            img(source).absolute().size_full().object_fit(ObjectFit::Cover)
+        });
         let page = palette::surface(palette::Level::Group, cx);
         // lint-allow(custom-mark): ui::badged marks a face's corner; this is the server's own tile straddling the banner's lower edge
-        let top = div().relative().h(px(BANNER)).flex_none().bg(banner).child(div().absolute().left_4().bottom(-px(TILE / 2.)).p_1().squircle(ui::RADIUS_XL).bg(page).child(icon));
+        let top = div().relative().h(px(BANNER)).flex_none().bg(banner).children(picture).child(div().absolute().left_4().bottom(-px(TILE / 2.)).p_1().squircle(ui::RADIUS_XL).bg(page).child(icon));
         let name = ui::line(draft.name.clone()).text_size(ui::TEXT_LG).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx));
         let words = ui::col().px_4().pt_10().pb_4().gap_3().child(ui::col().gap_1().child(name).child(counts)).children(about).children(self.games_strip(&profile.games, cx)).children(traits);
         let card = ui::Card::new(cx).p_0().gap_0().w(px(WIDTH)).max_w_full().overflow_hidden().child(top).child(words);

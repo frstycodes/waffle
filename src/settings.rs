@@ -21,6 +21,7 @@ mod standing;
 mod accessibility;
 mod activity;
 mod advanced;
+mod clips;
 mod cloud;
 #[cfg(feature = "p2p")]
 mod p2p;
@@ -401,6 +402,7 @@ impl Waffle {
         crate::crash::debug_log::set(self.prefs.extras.debug_log);
         crate::voice::recent::set(advanced::recordings_dir().filter(|_| self.prefs.extras.record_voice));
         crate::voice::set_raw_input(self.prefs.extras.raw_input);
+        self.sync_clips();
         self.sync_clock();
         palette::set_look(&self.prefs);
         crate::winter::set_on(self.prefs.winter_look);
@@ -463,6 +465,7 @@ impl Waffle {
             Page::Accessibility => self.accessibility_page(window, cx),
             Page::ActivityPrivacy => [self.activity_sharing_page(window, cx), self.games_page(window, cx)].into_iter().flatten().collect(),
             Page::GameOverlay => self.overlay_games_page(cx),
+            Page::Clips => self.clips_page(window, cx),
             Page::Devices => self.devices_page(cx),
             Page::Connections => self.connections_page(cx),
             Page::ContentSocial => self.social_page(cx),
@@ -966,7 +969,18 @@ mod tests {
         let old = Keybind::new(Action::ToggleScreenShare, Some(hotkeys::SHARE_KEYS.into()));
         let mut prefs = Prefs { keybinds: vec![old, mine.clone()], keybinds_version: 2, ..Default::default() };
         prefs.add_new_keybinds();
-        assert_eq!(prefs.keybinds, [share_keybind(), mine]);
+        assert_eq!(prefs.keybinds, [share_keybind(), mine, prefs::clip_keybind()]);
         assert_eq!(share_keybind().keys, None);
+    }
+
+    #[test]
+    fn the_clip_key_comes_once_and_leaves_chosen_keys_alone() {
+        let chosen = Keybind::new(Action::ToggleScreenShare, Some(hotkeys::SHARE_KEYS.into()));
+        let mut prefs = Prefs { keybinds: vec![chosen.clone()], keybinds_version: 3, ..Default::default() };
+        prefs.add_new_keybinds();
+        assert_eq!(prefs.keybinds, [chosen.clone(), prefs::clip_keybind()]);
+        prefs.keybinds.pop();
+        prefs.add_new_keybinds();
+        assert_eq!(prefs.keybinds, [chosen], "a deleted one stays deleted");
     }
 }

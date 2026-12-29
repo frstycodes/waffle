@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Waffle, discord::ActivityKind, query::Query};
 
-mod screenshot;
+pub(crate) mod screenshot;
 
 // A game shows within a second of launching. Each scan lists processes (a few milliseconds) and
 // matches only the ones new since the last.

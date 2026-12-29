@@ -48,6 +48,7 @@ pub struct Extras {
     pub record_voice: bool,
     // Windows: the microphone without the effects the system puts on it.
     pub raw_input: bool,
+    pub clips: crate::clips::ClipPrefs,
     pub chat_bar: ChatBar,
     pub spellcheck: bool,
     // The language spelling is checked in, by the OS's name for it; None follows the OS.
@@ -69,7 +70,7 @@ pub struct Extras {
 
 impl Default for Extras {
     fn default() -> Self {
-        Self { cue_volume: 1., soundmoji_volume: 100., one_ping_per_dm: false, reply_pings: true, new_servers: NewServers::default(), contrast_sync: false, theme_sync: false, theme_profiles: true, official_style: OfficialStyle::Default, panel_faces: false, menu_bar: false, tray_told: false, stream_info: false, debug_log: false, record_voice: false, raw_input: false, chat_bar: ChatBar::default(), spellcheck: true, spell_language: None, folded_stickers: Vec::new(), message_emojis: Default::default(), known_sessions: HashMap::new(), seen: HashMap::new(), streams: HashMap::new() }
+        Self { cue_volume: 1., soundmoji_volume: 100., one_ping_per_dm: false, reply_pings: true, new_servers: NewServers::default(), contrast_sync: false, theme_sync: false, theme_profiles: true, official_style: OfficialStyle::Default, panel_faces: false, menu_bar: false, tray_told: false, stream_info: false, debug_log: false, record_voice: false, raw_input: false, clips: Default::default(), chat_bar: ChatBar::default(), spellcheck: true, spell_language: None, folded_stickers: Vec::new(), message_emojis: Default::default(), known_sessions: HashMap::new(), seen: HashMap::new(), streams: HashMap::new() }
     }
 }
 
