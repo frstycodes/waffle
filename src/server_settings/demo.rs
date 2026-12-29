@@ -35,7 +35,7 @@ pub fn open(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Cont
         _ => Page::Profile,
     };
     // The Enable Community flow is for a server that hasn't turned Community on.
-    let features: Vec<String> = ["COMMUNITY", "ENHANCED_ROLE_COLORS", "INVITE_SPLASH", "ROLE_ICONS", "MEMBER_VERIFICATION_MANUAL_APPROVAL"].into_iter().filter(|f| (!matches!(scene, "server-settings-community" | "server-settings-community-setup") || *f != "COMMUNITY") && (page == Page::Applications || *f != "MEMBER_VERIFICATION_MANUAL_APPROVAL")).map(str::to_owned).collect();
+    let features: Vec<String> = ["COMMUNITY", "ENHANCED_ROLE_COLORS", "INVITE_SPLASH", "ROLE_ICONS", "MEMBER_VERIFICATION_MANUAL_APPROVAL"].into_iter().filter(|f| (!matches!(scene, "server-settings-community" | "server-settings-community-setup") || *f != "COMMUNITY") && (page == Page::Applications || *f != "MEMBER_VERIFICATION_MANUAL_APPROVAL")).chain((scene == "server-settings-public-banner").then_some("DISCOVERABLE")).map(str::to_owned).collect();
     if let Some(guild) = waffle.guilds.iter_mut().find(|g| g.id == "1") {
         guild.features = features.clone();
     }
@@ -49,7 +49,7 @@ pub fn open(waffle: &mut Waffle, scene: &str, window: &mut Window, cx: &mut Cont
     view.roles.list = Load::Ready(roles::sorted(role_values().iter().filter_map(roles::parse_role).collect()));
     view.roles.counts = [("r1", 4u64), ("r2", 61), ("r3", 12), ("r4", 1), ("bot", 1)].iter().map(|(k, v)| (k.to_string(), *v)).collect();
     fill_lists(&mut view.lists);
-    view.lists.profile = Load::Ready(super::public_profile::sample());
+    view.lists.profile = Load::Ready(super::public_profile::sample(scene == "server-settings-public-banner"));
     view.lists.profile_games = super::profile_games::ProfileGames::sample();
     view.loaded.extend([Page::Profile, Page::Engagement, Page::Roles, Page::AuditLog, Page::Bans, Page::Applications, Page::AutoMod, Page::Invites, Page::Emoji, Page::Stickers, Page::Soundboard, Page::Integrations, Page::Template, Page::Onboarding, Page::Members, Page::Welcome, Page::Community]);
     view.page = page;

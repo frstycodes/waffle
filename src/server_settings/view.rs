@@ -580,7 +580,7 @@ pub enum ImageField {
 
 impl ImageField {
     // The crop's shape and the most pixels it is sent at.
-    fn shape(self) -> (ui::CropMask, (u32, u32)) {
+    pub(super) fn shape(self) -> (ui::CropMask, (u32, u32)) {
         match self {
             ImageField::Icon => (ui::CropMask::Ratio(1.), (1024, 1024)),
             ImageField::Banner => (ui::CropMask::Ratio(16. / 9.), (2400, 1350)),

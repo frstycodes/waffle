@@ -10,6 +10,7 @@ use super::api::Call;
 use crate::{
     EmojiTarget, Waffle, admin_dialog,
     channel_settings::Load,
+    crop_dialog::Picked,
     discord::{Emoji, Method},
     icons::Glyph,
     palette, ui,
@@ -50,6 +51,7 @@ pub struct Trait {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PublicProfile {
     pub(super) color: Option<u32>,
+    pub(super) banner: Option<Banner>,
     pub(super) traits: Vec<Trait>,
     // The applications of the games it says it plays.
     pub(super) games: Vec<String>,
@@ -67,6 +69,7 @@ impl PublicProfile {
         traits.sort_by_key(|(at, _)| *at);
         PublicProfile {
             color: v["brand_color_primary"].as_str().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok()),
+            banner: v["custom_banner_hash"].as_str().map(|hash| Banner::Saved(hash.to_owned())),
             traits: traits.into_iter().map(|(_, t)| t).collect(),
             games: v["game_application_ids"].as_array().into_iter().flatten().filter_map(|id| id.as_str().map(str::to_owned)).collect(),
             visibility,
@@ -87,10 +90,18 @@ fn traits_json(traits: &[Trait]) -> Value {
     traits.iter().enumerate().map(one).collect()
 }
 
+// The picture over the profile's top, in place of its colour.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Banner {
+    Saved(String),
+    New { data: String, shown: Picked },
+}
+
 // One thing changed, and nothing else sent.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Change {
-    Color(Option<u32>),
+    // The colour, and the picture shown over it: picking a colour takes the picture off.
+    Top(Option<u32>, Option<Banner>),
     Traits(Vec<Trait>),
     Games(Vec<String>),
     Visibility(Visibility),
@@ -99,7 +110,8 @@ pub(super) enum Change {
 impl Change {
     fn body(&self) -> Value {
         match self {
-            Change::Color(color) => json!({ "brand_color_primary": color.map(|c| format!("#{c:06x}")), "custom_banner": null }),
+            Change::Top(_, Some(Banner::New { data, .. })) => json!({ "custom_banner": data }),
+            Change::Top(color, _) => json!({ "brand_color_primary": color.map(|c| format!("#{c:06x}")), "custom_banner": null }),
             Change::Traits(traits) => json!({ "traits": traits_json(traits) }),
             Change::Games(games) => json!({ "game_application_ids": games }),
             Change::Visibility(v) => json!({ "visibility": *v as u8 }),
@@ -109,7 +121,7 @@ impl Change {
     // Puts this in, and says what was there.
     fn swap(self, profile: &mut PublicProfile) -> Change {
         match self {
-            Change::Color(c) => Change::Color(std::mem::replace(&mut profile.color, c)),
+            Change::Top(c, b) => Change::Top(std::mem::replace(&mut profile.color, c), std::mem::replace(&mut profile.banner, b)),
             Change::Traits(t) => Change::Traits(std::mem::replace(&mut profile.traits, t)),
             Change::Games(g) => Change::Games(std::mem::replace(&mut profile.games, g)),
             Change::Visibility(v) => Change::Visibility(std::mem::replace(&mut profile.visibility, v)),
@@ -118,7 +130,7 @@ impl Change {
 
     fn holds(&self, profile: &PublicProfile) -> bool {
         match self {
-            Change::Color(c) => profile.color == *c,
+            Change::Top(c, b) => profile.color == *c && profile.banner == *b,
             Change::Traits(t) => profile.traits == *t,
             Change::Games(g) => profile.games == *g,
             Change::Visibility(v) => profile.visibility == *v,
@@ -188,21 +200,45 @@ impl Waffle {
         };
         let discoverable = self.with_access(&view.guild_id, |me| me.feature(DISCOVERABLE)).unwrap_or(false);
         let ring = palette::surface(palette::Level::Group, cx);
-        let swatch = |id: &'static str, color, on: bool, value: Option<u32>, cx: &mut Context<Self>| ui::swatch(SharedString::from(format!("ss-public-{id}")), color, on, ring).tooltip(ui::Tooltip::text(id)).on_click(cx.listener(move |this, _, _, cx| this.change_public_profile(Change::Color(value), cx))).into_any_element();
-        let mut swatches = vec![swatch("Default", palette::faint(cx), profile.color.is_none(), None, cx)];
-        swatches.extend(COLORS.iter().map(|(name, color)| swatch(name, palette::data_color(*color), profile.color == Some(*color), Some(*color), cx)));
-        let color = ui::Item::setting("ss-public-color", false, cx).child(ui::settings_text("Banner color", Some("Fills the top of the server's profile. Picking one replaces a banner image set there."), cx)).child(ui::row().flex_wrap().flex_none().gap_2().children(swatches));
+        let swatch = |id: &'static str, color, on: bool, value: Option<u32>, cx: &mut Context<Self>| ui::swatch(SharedString::from(format!("ss-public-{id}")), color, on, ring).tooltip(ui::Tooltip::text(id)).on_click(cx.listener(move |this, _, _, cx| this.change_public_profile(Change::Top(value, None), cx))).into_any_element();
+        let bare = profile.banner.is_none();
+        let mut swatches = vec![swatch("Default", palette::faint(cx), bare && profile.color.is_none(), None, cx)];
+        swatches.extend(COLORS.iter().map(|(name, color)| swatch(name, palette::data_color(*color), bare && profile.color == Some(*color), Some(*color), cx)));
+        let color = ui::Item::setting("ss-public-color", false, cx).child(ui::settings_text("Banner color", Some("Fills the top of the server's profile, in place of a banner image."), cx)).child(ui::row().flex_wrap().flex_none().gap_2().children(swatches));
         let detail = if discoverable { "Discoverable servers cannot have their content hidden." } else { "When enabled, only server members can view profile content. Non-members won't be able to see this content unless they have an invite." };
+        let image = (discoverable || !bare).then(|| self.banner_row(profile, discoverable, cx));
         let (private, opened) = (profile.visibility.private(), profile.opened);
         let hidden = if discoverable {
             ui::Item::setting("ss-public-private", true, cx).child(ui::settings_text("Private Profile", Some(detail), cx)).child(ui::Switch::new("ss-public-private-switch").checked(private).opacity(admin_dialog::RESTING)).into_any_element()
         } else {
             ui::settings_switch("ss-public-private", "Private Profile", detail, private, true, window, cx).on_click(cx.listener(move |this, _, _, cx| this.change_public_profile(Change::Visibility(if private { opened } else { Visibility::Restricted }), cx))).into_any_element()
         };
-        let mut out = vec![ui::settings_group("Public profile", cx).child(ui::Card::new(cx).child(color).child(hidden)).into_any_element()];
+        let mut out = vec![ui::settings_group("Public profile", cx).child(ui::Card::new(cx).child(color).children(image).child(hidden)).into_any_element()];
         out.extend(self.games_group(&profile.games, cx));
         out.push(self.trait_group(&profile.traits, cx));
         out
+    }
+
+    // Discord takes a picture from discoverable servers only.
+    fn banner_row(&self, profile: &PublicProfile, discoverable: bool, cx: &mut Context<Self>) -> AnyElement {
+        let color = profile.color;
+        let remove = profile.banner.is_some().then(|| ui::Button::new("ss-public-banner-remove").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).child("Remove").on_click(cx.listener(move |this, _, _, cx| this.change_public_profile(Change::Top(color, None), cx))));
+        let label = if profile.banner.is_some() { "Change image" } else { "Upload image" };
+        let upload = discoverable.then(|| ui::Button::new("ss-public-banner-upload").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child(label).on_click(cx.listener(|this, _, _, cx| this.pick_profile_banner(cx))));
+        ui::Item::setting("ss-public-banner", true, cx).child(ui::settings_text("Banner image", Some("Shown at the top of the server's profile. Saved as soon as you pick it."), cx)).children(remove).children(upload).into_any_element()
+    }
+
+    fn pick_profile_banner(&mut self, cx: &mut Context<Self>) {
+        let session = self.settings_session();
+        let (mask, output) = super::view::ImageField::Splash.shape();
+        self.pick_cropped(mask, output, move |this, cut, cx| {
+            if this.settings_session() != session {
+                return;
+            }
+            let Some(color) = this.public_profile().map(|p| p.color) else { return };
+            let banner = Banner::New { shown: cut.picked(), data: cut.data };
+            this.change_public_profile(Change::Top(color, Some(banner)), cx);
+        }, cx);
     }
 
     fn trait_group(&self, traits: &[Trait], cx: &mut Context<Self>) -> AnyElement {
@@ -293,8 +329,10 @@ impl Render for TraitForm {
     }
 }
 
-pub(super) fn sample() -> PublicProfile {
-    PublicProfile::parse(&json!({ "visibility": 1, "brand_color_primary": "#e8c02f", "game_application_ids": ["g1", "g2"], "traits": [{ "label": "Late-night chats", "position": 0, "emoji_name": "🌙" }, { "label": "Rust", "position": 1, "emoji_name": "🦀" }, { "label": "No spoilers", "position": 2 }] }))
+pub(super) fn sample(pictured: bool) -> PublicProfile {
+    let banner = pictured.then(|| Banner::New { data: String::new(), shown: Picked::File("assets/demo/banner.png".into()) });
+    let profile = PublicProfile::parse(&json!({ "visibility": 1, "brand_color_primary": "#e8c02f", "game_application_ids": ["g1", "g2"], "traits": [{ "label": "Late-night chats", "position": 0, "emoji_name": "🌙" }, { "label": "Rust", "position": 1, "emoji_name": "🦀" }, { "label": "No spoilers", "position": 2 }] }));
+    PublicProfile { banner, ..profile }
 }
 
 #[cfg(test)]
@@ -318,12 +356,24 @@ mod tests {
 
     #[test]
     fn a_refused_change_goes_back_unless_changed_since() {
-        let mut p = sample();
-        let change = Change::Color(Some(0x406601));
+        let mut p = sample(false);
+        let change = Change::Top(Some(0x406601), None);
         let before = change.clone().swap(&mut p);
         assert!(change.holds(&p));
         assert_eq!(change.body()["brand_color_primary"], "#406601");
         before.swap(&mut p);
-        assert_eq!(p, sample());
+        assert_eq!(p, sample(false));
+    }
+
+    #[test]
+    fn a_colour_takes_the_picture_off_and_a_picture_keeps_the_colour() {
+        let mut p = PublicProfile::parse(&json!({ "custom_banner_hash": "abc", "brand_color_primary": "#406601" }));
+        assert_eq!(p.banner, Some(Banner::Saved("abc".into())));
+        let picture = Change::Top(p.color, Some(Banner::New { data: "data:x".into(), shown: Picked::File("x.png".into()) }));
+        assert_eq!(picture.body(), json!({ "custom_banner": "data:x" }));
+        let before = Change::Top(Some(0xff1c90), None).swap(&mut p);
+        assert_eq!((p.color, &p.banner), (Some(0xff1c90), &None));
+        before.swap(&mut p);
+        assert_eq!(p.banner, Some(Banner::Saved("abc".into())), "a refused colour brings the picture back");
     }
 }
