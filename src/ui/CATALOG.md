@@ -297,6 +297,10 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 - `ui::hover_roll` — One line swapped for another on hover: `rest` rolls up and fades as `rolled` rises in from below, over 220ms.
 
+## src/ui/scribble.rs
+
+- `ui::scribble` — A small pen line that writes itself, lifts off from its beginning and starts again: someone is typing.
+
 ## src/ui/scroll_area.rs
 
 - `ui::ScrollArea` — A vertical scroll area with the kit's scrollbar over it, its content fading out at the top and bottom edges wherever there is more to scroll

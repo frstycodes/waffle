@@ -110,7 +110,7 @@ impl Waffle {
             ui::row().absolute().left_7().top(px(TYPING_TOP - crate::winter::shelf())).max_w(gpui_kit::relative(0.6)).h_6().px_2p5().gap_2()
                 .text_size(ui::TEXT_XS)
                 .text_color(muted)
-                .child(crate::mascot::marks::paws("typing", palette::accent_ink(cx), cx))
+                .child(ui::scribble("typing", palette::accent_ink(cx), cx))
                 .child(ui::rich_line(emphasised(&typing_parts(&names), strong)))
         });
         let this = cx.weak_entity();
