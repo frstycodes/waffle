@@ -358,6 +358,7 @@ _App-wide redraw: notifying Waffle re-renders every column. Notify only when wha
 - `src/menu/keys.rs` — the menu and its dialogs are drawn by the root, over the columns
 - `src/menu/keys.rs` — the menu and its dialogs are drawn by the root, over the columns
 - `src/menu/keys.rs` — the menu and its dialogs are drawn by the root, over the columns
+- `src/menu/keys.rs` — the menu and its dialogs are drawn by the root, over the columns
 - `src/message_menu/filter.rs` — the open menu is drawn by the root, over the columns
 - `src/mfa.rs` — the dialog is built by the root render, over every column
 - `src/mfa.rs` — the dialog is built by the root render, over every column
@@ -1416,6 +1417,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/menu.rs` — ends when the request returns, and holds only a WeakEntity.
 - `src/message_menu/filter.rs` — one request, then it ends; holds only a WeakEntity
 - `src/message_menu/filter.rs` — one request, then it ends; holds only a WeakEntity
+- `src/message_menu/layout.rs` — the subscription ends with the search field it watches
 - `src/message_menu/pins.rs` — one pin request and its thread's, then it ends
 - `src/message_menu/request.rs` — ends when the request and its thread's return, and holds only a WeakEntity
 - `src/message_menu/target.rs` — ends after one fetch, the save dialog's answer and one write, holding only a WeakEntity

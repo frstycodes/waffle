@@ -31,6 +31,9 @@ impl Waffle {
         let has_sub = |i: usize| matches!(level.get(i), Some(Entry::Item(item)) if !item.sub.is_empty() && !item.disabled);
         // A space typed into the search field is text, not a pick.
         let typing = top.iter().chain(level).any(|e| e.search().is_some());
+        // With something typed, the first match is the one Enter runs, and Left moves through the text.
+        let typed = level.iter().find_map(Entry::search).is_some_and(|input| !input.read(cx).value().is_empty());
+        let cursor = cursor.or_else(|| step(level, None, true).filter(|_| typed && event.keystroke.key == "enter"));
         let key = event.keystroke.key.as_str();
         if let ("left" | "right", Some(Entry::Slider { value, scale, on_set, .. })) = (key, cursor.and_then(|i| level.get(i))) {
             let by = SLIDER_STEP / scale;
@@ -39,8 +42,22 @@ impl Waffle {
             on_set(self, value, cx);
             return cx.notify(); // lint-allow(global-notify): the menu and its dialogs are drawn by the root, over the columns
         }
+        if let ("left" | "right" | "enter" | "space", Some(entry)) = (key, cursor.and_then(|i| level.get(i)).filter(|e| e.cells() > 0)) {
+            let (last, cell) = (entry.cells() - 1, menu.cell.min(entry.cells() - 1));
+            let act = entry.cell_act(cell).filter(|_| matches!(key, "enter" | "space"));
+            cx.stop_propagation();
+            if let Some(act) = act {
+                return self.run_menu_cell(act, window, cx);
+            }
+            if let Some(menu) = &mut self.menu {
+                menu.cell = if key == "right" { (cell + 1).min(last) } else { cell.saturating_sub(1) };
+            }
+            return cx.notify(); // lint-allow(global-notify): the menu and its dialogs are drawn by the root, over the columns
+        }
+        let mut cell = None;
         let next_cursor = match (key, cursor) {
             ("space", _) if typing => return,
+            ("left", _) if typed => return,
             ("home" | "end", _) if typing => return,
             ("left", None) if typing => return,
             ("down", _) => step(level, cursor, true),
@@ -63,19 +80,36 @@ impl Waffle {
             }
             _ if typing => return,
             _ => match crate::feed_keys::typed(&event.keystroke).and_then(|text| lettered(level, cursor, &text)) {
-                Some(row) => Some(row),
+                Some((row, at)) => {
+                    cell = Some(at);
+                    Some(row)
+                }
                 None => return,
             },
         };
         if let Some(menu) = &mut self.menu {
             menu.sub = sub;
             menu.cursor = next_cursor;
+            menu.cell = cell.unwrap_or(menu.cell);
             if let Some(row) = next_cursor {
                 menu.scroll(&menu.sub).scroll_to_item(row);
             }
         }
         cx.stop_propagation();
         cx.notify(); // lint-allow(global-notify): the menu and its dialogs are drawn by the root, over the columns
+    }
+
+    /// The open card's search changed what it lists: the first match is the one Enter runs.
+    pub(crate) fn menu_typed(&mut self, cx: &mut Context<Self>) {
+        let Some(menu) = &self.menu else { return };
+        let top = (menu.build)(self, cx);
+        let level = level_at(&top, &menu.sub);
+        let typed = level.iter().find_map(Entry::search).is_some_and(|input| !input.read(cx).value().is_empty());
+        let first = step(level, None, true).filter(|_| typed);
+        if let Some(menu) = &mut self.menu {
+            menu.cursor = first;
+        }
+        self.redraw_overlays(cx);
     }
 
     // Escape as a focused search field reports it, before it can keep the key for itself.
@@ -90,11 +124,15 @@ impl Waffle {
     }
 }
 
-// The next row after `from` whose label starts with `text`, wrapping.
-fn lettered(entries: &[Entry], from: Option<usize>, text: &str) -> Option<usize> {
+// The next row after `from` whose label starts with `text`, wrapping, and which of its cells that is.
+fn lettered(entries: &[Entry], from: Option<usize>, text: &str) -> Option<(usize, usize)> {
     let (n, text) = (entries.len(), text.to_lowercase());
     let first = from.map_or(0, |i| i + 1);
-    (0..n).map(|k| (first + k) % n).find(|&i| matches!(&entries[i], Entry::Item(Item { label, disabled: false, .. }) if label.to_lowercase().starts_with(&text)))
+    (0..n).map(|k| (first + k) % n).find_map(|i| match &entries[i] {
+        Entry::Item(Item { label, disabled: false, .. }) if label.to_lowercase().starts_with(&text) => Some((i, 0)),
+        Entry::Tiles(tiles) => Some((i, tiles.iter().position(|tile| tile.is_named(&text))?)),
+        _ => None,
+    })
 }
 
 #[cfg(test)]
@@ -106,10 +144,12 @@ mod tests {
     fn a_letter_goes_to_the_next_row_that_starts_with_it() {
         let row = |label: &'static str| item(label, |_, _, _| {});
         let entries = vec![row("Mute").entry(), Entry::Separator, row("Mark as read").entry(), row("Move").disabled().entry(), row("Leave").entry()];
-        assert_eq!(lettered(&entries, None, "m"), Some(0));
-        assert_eq!(lettered(&entries, Some(0), "M"), Some(2));
-        assert_eq!(lettered(&entries, Some(2), "m"), Some(0), "past the disabled row, round to the first");
+        assert_eq!(lettered(&entries, None, "m"), Some((0, 0)));
+        assert_eq!(lettered(&entries, Some(0), "M"), Some((2, 0)));
+        assert_eq!(lettered(&entries, Some(2), "m"), Some((0, 0)), "past the disabled row, round to the first");
         assert_eq!(lettered(&entries, None, "x"), None);
         assert_eq!(lettered(&[], None, "x"), None);
+        let tiles = [Entry::Tiles(vec![crate::menu::tile("Reply", row("Reply")), crate::menu::tile("Thread", row("Create Thread"))])];
+        assert_eq!(lettered(&tiles, None, "t"), Some((0, 1)), "a tile answers to the name it shows");
     }
 }

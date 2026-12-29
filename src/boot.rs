@@ -487,6 +487,7 @@ impl Waffle {
         waffle.open_folders = waffle.prefs.open_folders.iter().cloned().collect();
         waffle.remember_window(window, cx);
         waffle.make_menu_search(window, cx);
+        waffle.make_action_search(window, cx);
         waffle
     }
     pub(crate) fn splash_stage(&mut self, stage: &'static str, cx: &mut Context<Self>) {

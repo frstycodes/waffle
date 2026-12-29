@@ -5,7 +5,7 @@ use crate::{
     Waffle,
     discord::{Media, MediaKind, Message, runtime},
     icons::Glyph,
-    menu::{Entry, item},
+    menu::{Entry, Item, item},
 };
 
 // What sets a Components V2 gallery's stand-in message's id apart from the real one's.
@@ -27,20 +27,30 @@ impl MenuTarget {
     }
 }
 
+// What the menu offers for the image, video or link under the pointer.
+#[derive(Clone, Default)]
+pub(super) struct TargetParts {
+    // The obvious thing to copy: the picture itself, else the link.
+    pub copy: Option<Item>,
+    pub save: Option<Entry>,
+    pub open_link: Option<Entry>,
+    pub rest: Vec<Entry>,
+}
+
 impl Waffle {
     // The image or link under the pointer, on `message`.
-    pub(super) fn target_entries(&self, message: &Message, target: &MenuTarget) -> Vec<Entry> {
+    pub(super) fn target_parts(&self, message: &Message, target: &MenuTarget) -> TargetParts {
         let (url, label) = match target {
             MenuTarget::Image(url) | MenuTarget::Video(url) => (url.clone(), "Media Link"),
             MenuTarget::Link(url) => (url.clone(), "Link"),
         };
         if !matches!(target, MenuTarget::Link(_)) && !self.can_save_media(&message.channel_id) {
-            return Vec::new();
+            return TargetParts::default();
         }
-        let mut out = Vec::new();
+        let mut out = TargetParts::default();
         if matches!(target, MenuTarget::Image(_)) {
             let copy = url.clone();
-            out.push(item("Copy Image", move |this, _, cx| this.copy_image(copy.clone(), cx)).icon(Glyph::Copy).entry());
+            out.copy = Some(item("Copy Image", move |this, _, cx| this.copy_image(copy.clone(), cx)).icon(Glyph::Copy));
         }
         if !matches!(target, MenuTarget::Link(_)) {
             let part = parts(message).find(|m| m.url == url).cloned();
@@ -48,20 +58,24 @@ impl Waffle {
             let name = media.id.as_ref().and_then(|id| message.media_files.iter().find(|f| f.id == *id)).map(|f| f.name.clone());
             let save = if matches!(target, MenuTarget::Video(_)) { "Save Video" } else { "Save Image" };
             let shown = media.clone();
-            out.push(item(save, move |this, _, cx| this.save_media(&shown, name.clone(), cx)).icon(Glyph::Download).entry());
-            out.extend(self.not_sensitive_entry(message, &media));
-            out.push(Entry::Separator);
+            out.save = Some(item(save, move |this, _, cx| this.save_media(&shown, name.clone(), cx)).icon(Glyph::Download).entry());
+            out.rest.extend(self.not_sensitive_entry(message, &media));
         }
         let (copy, open) = (url.clone(), url);
-        out.push(
-            item(format!("Copy {label}"), move |this, _, cx| {
-                this.copy_text(copy.clone(), cx);
-                this.show_toast("Link Copied!", cx);
-            })
-            .icon(Glyph::Link)
-            .entry(),
-        );
-        out.push(item(format!("Open {label}"), move |_, _, cx| crate::link_preview::open_web(&open, cx)).icon(Glyph::Open).entry());
+        let copy_link = item(format!("Copy {label}"), move |this, _, cx| {
+            this.copy_text(copy.clone(), cx);
+            this.show_toast("Link Copied!", cx);
+        })
+        .icon(Glyph::Link);
+        match &out.copy {
+            Some(_) => out.rest.push(copy_link.entry()),
+            None => out.copy = Some(copy_link),
+        }
+        let open = item(format!("Open {label}"), move |_, _, cx| crate::link_preview::open_web(&open, cx)).icon(Glyph::Open).entry();
+        match target {
+            MenuTarget::Link(_) => out.open_link = Some(open),
+            MenuTarget::Image(_) | MenuTarget::Video(_) => out.rest.push(open),
+        }
         out
     }
 

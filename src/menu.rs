@@ -23,9 +23,11 @@ use crate::{
 };
 
 pub type Act = Rc<dyn Fn(&mut Waffle, &mut Window, &mut Context<Waffle>)>;
+mod cells;
 pub(crate) mod dialog;
 mod keys;
 mod width;
+pub use cells::{Tile, tile};
 pub use dialog::Dialog;
 
 type Build = Rc<dyn Fn(&Waffle, &App) -> Vec<Entry>>;
@@ -41,8 +43,7 @@ const ROW: f32 = 34.;
 const HINT_ROW: f32 = 48.;
 const SEPARATOR: f32 = 9.;
 const SLIDER_ROW: f32 = 68.;
-// A quick reaction's cell in a message menu, and the warning mark that leads a dialog's title.
-const QUICK_CELL: f32 = 38.;
+// The warning mark that leads a dialog's title.
 const WARN_MARK: f32 = 22.;
 const EMOJI_ROW: f32 = 44.;
 const HEADER: f32 = 52.;
@@ -65,6 +66,8 @@ pub enum Entry {
     Header { lead: HeadLead, title: SharedString, subtitle: Option<SharedString> },
     // Quick reactions on top of the message menu: recent emoji, one click each, then the full picker.
     Emojis { quick: Vec<(Emoji, Act)>, more: Act },
+    // The few actions used most, side by side as a glyph over a short name.
+    Tiles(Vec<Tile>),
     // `scale` is the value at the track's end: 2.0 reads 0 to 200%, 4.0 reads 0 to 400%.
     Slider { label: SharedString, key: SharedString, value: f32, scale: f32, on_set: SetValue },
     // A field atop the rows that filters them as you type; it holds the keyboard while the menu is open.
@@ -253,6 +256,7 @@ impl Entry {
             Entry::Header { .. } => HEADER,
             Entry::Slider { .. } => SLIDER_ROW,
             Entry::Emojis { .. } => EMOJI_ROW,
+            Entry::Tiles(_) => cells::TILE_ROW,
             Entry::Label(_) | Entry::Brand { .. } => LABEL,
             Entry::Search(_) => SEARCH_ROW,
         }
@@ -297,7 +301,7 @@ fn level_at<'a>(top: &'a [Entry], path: &[usize]) -> &'a [Entry] {
 
 // The next row the keyboard can land on, wrapping; disabled rows and non-rows are skipped.
 fn step(entries: &[Entry], from: Option<usize>, down: bool) -> Option<usize> {
-    let rows: Vec<usize> = entries.iter().enumerate().filter(|(_, e)| matches!(e, Entry::Slider { .. }) || matches!(e, Entry::Item(item) if !item.disabled)).map(|(i, _)| i).collect();
+    let rows: Vec<usize> = entries.iter().enumerate().filter(|(_, e)| matches!(e, Entry::Slider { .. }) || e.cells() > 0 || matches!(e, Entry::Item(item) if !item.disabled)).map(|(i, _)| i).collect();
     let at = from.and_then(|f| rows.iter().position(|&r| r == f));
     let n = rows.len();
     if n == 0 {
@@ -358,6 +362,8 @@ pub struct OpenMenu {
     sub: Vec<usize>,
     // The keyboard's row in the deepest open card; the pointer clears it.
     cursor: Option<usize>,
+    // Which of the row's cells it's on, where a row holds several (quick reactions, tiles).
+    cell: usize,
     focus: FocusHandle,
     // Whatever had the keyboard before the menu took it, to hand it back on close.
     restore: RefCell<Option<FocusHandle>>,
@@ -386,7 +392,7 @@ impl Waffle {
 
     // A menu built from state each time it's drawn, e.g. one whose checkboxes change.
     pub(crate) fn open_live_menu(&mut self, at: Point<Pixels>, build: impl Fn(&Waffle, &App) -> Vec<Entry> + 'static, cx: &mut Context<Self>) {
-        self.menu = Some(OpenMenu { at, build: Rc::new(move |this, cx| tidy(build(this, cx))), sub: Vec::new(), cursor: None, focus: cx.focus_handle(), restore: RefCell::new(None), cards: RefCell::default(), scrolls: RefCell::default(), tunnel: ui::Tunnel::default(), pending: None, width: None, twice: None });
+        self.menu = Some(OpenMenu { at, build: Rc::new(move |this, cx| tidy(build(this, cx))), sub: Vec::new(), cursor: None, cell: 0, focus: cx.focus_handle(), restore: RefCell::new(None), cards: RefCell::default(), scrolls: RefCell::default(), tunnel: ui::Tunnel::default(), pending: None, width: None, twice: None });
         cx.notify(); // lint-allow(global-notify): the menu and its dialogs are drawn by the root, over the columns
     }
 
@@ -609,7 +615,8 @@ impl Waffle {
                     let ring = ui::shadow(palette::accent_ink(cx), 0., 0., 0., 2., true);
                     self.menu_range(label.clone(), key.clone(), *value, *scale, on_set.clone(), cx).when(cursor == Some(i), |d| d.squircle(RADIUS_SM).shadow(vec![ring])).into_any_element()
                 }
-                Entry::Emojis { quick, more } => quick_reactions(quick, more.clone(), cx).into_any_element(),
+                Entry::Emojis { quick, more } => self.quick_reactions(quick, more.clone(), self.cell_at(entry, cursor == Some(i)), cx).into_any_element(),
+                Entry::Tiles(tiles) => self.menu_tiles(tiles, i, self.cell_at(entry, cursor == Some(i)), cx).into_any_element(),
                 Entry::Label(text) => menu_label(text.clone(), cx).into_any_element(),
                 Entry::Brand { picture, name } => menu_label(SharedString::default(), cx).flex().items_center().gap_2().child(img(*picture).size(ui::ICON_SM).flex_none().object_fit(gpui_kit::ObjectFit::Contain)).child(ui::line(name.clone())).into_any_element(),
                 Entry::Search(input) => div().h(px(SEARCH_ROW)).pb_1().child(ui::InputGroup::search(SharedString::from(format!("menu-search-{path:?}")), input, cx)).into_any_element(),
@@ -772,37 +779,6 @@ fn menu_header(lead: &HeadLead, title: SharedString, subtitle: Option<SharedStri
                 .child(ui::line(title).text_size(ui::TEXT_SM).line_height(ui::LINE_DETAIL).font_weight(FontWeight::MEDIUM).text_color(palette::strong(cx)))
                 .children(subtitle.map(|s| ui::line(s).text_size(ui::TEXT_XS).line_height(ui::LINE_XS).text_color(palette::muted(cx)))),
         )
-}
-
-fn quick_reactions(quick: &[(Emoji, Act)], more: Act, cx: &mut Context<Waffle>) -> Div {
-    let (fill, press, muted, strong) = (palette::selected(cx), palette::press(cx), palette::muted(cx), palette::strong(cx));
-    let cell = |id: SharedString, ink: Hsla| {
-        ui::pressable(div().id(id), 0.97)
-            .flex_1()
-            .h(px(QUICK_CELL))
-            .squircle(RADIUS_SM)
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer()
-            .bg(fill)
-            .text_color(muted)
-            .hover(move |s| s.bg(press).text_color(ink))
-    };
-    let faces = quick.iter().enumerate().map(|(j, (emoji, act))| {
-        let act = act.clone();
-        cell(SharedString::from(format!("menu-emoji-{j}")), strong).child(emoji_face(emoji, 20.)).on_click(cx.listener(move |this, _, window, cx| {
-            this.shut_menu(window, cx);
-            act(this, window, cx);
-        }))
-    });
-    let picker = cell("menu-emoji-more".into(), strong)
-        .child(Icon::new(Glyph::Emoji).size(ui::ICON_LG))
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.shut_menu(window, cx);
-            more(this, window, cx);
-        }));
-    ui::row().items_stretch().h(px(EMOJI_ROW)).flex_none().pt_0p5().px_0p5().pb_1().gap_1().children(faces).child(picker)
 }
 
 pub(crate) fn emoji_face(emoji: &Emoji, size: f32) -> AnyElement {
