@@ -33,6 +33,8 @@ impl Waffle {
         .detach();
         cx.observe_window_activation(window, |this: &mut Self, window, cx| {
             this.window_active = window.is_window_active();
+            #[cfg(target_os = "macos")]
+            crate::presence::set_focused(this.window_active);
             this.sample_idle(cx);
             // Coming back to the newest message of the open channel reads it.
             this.ack_open(cx);
