@@ -26,9 +26,9 @@ tried on a live account: [Built but not verified](#built-but-not-verified) lists
 | [Profiles and presence](docs/parity/profiles.md) | 29 | 95 | 2 | 1 | 3 | 0 |
 | [Voice, video and streaming](docs/parity/voice.md) | 27 | 57 | 0 | 1 | 6 | 0 |
 | [Server settings and moderation](docs/parity/server-admin.md) | 29 | 86 | 3 | 0 | 9 | 0 |
-| [Settings, notifications and keyboard](docs/parity/settings-user.md) | 14 | 62 | 2 | 3 | 4 | 0 |
-| [Errors, connection and everything between](docs/parity/edges.md) | 32 | 102 | 1 | 2 | 2 | 0 |
-| **Total** | 268 | 876 | 14 | 7 | 35 | 2 |
+| [Settings, notifications and keyboard](docs/parity/settings-user.md) | 14 | 62 | 3 | 2 | 4 | 0 |
+| [Errors, connection and everything between](docs/parity/edges.md) | 32 | 104 | 1 | 0 | 2 | 0 |
+| **Total** | 268 | 878 | 15 | 4 | 35 | 2 |
 
 [docs/discord-parity-gaps.md](docs/discord-parity-gaps.md) holds Discord's behaviour in more depth for the older items.
 [docs/better.md](docs/better.md) lists what people complain about in Discord and what Waffle does instead.
@@ -47,17 +47,15 @@ tried on a live account: [Built but not verified](#built-but-not-verified) lists
 | [PRF-42](docs/parity/profiles.md) | Join and Ask to Join from the user menu | Ask to Join and Invite to Join work through a message card; joining a running game itself needs that game's own local connection. | partial |
 | [PRF-92](docs/parity/profiles.md) | How others see your session | The session reads as web in others' eyes. How Waffle identifies itself is a decision, not a gap to fill quietly. | missing |
 | [VOX-50](docs/parity/voice.md) | Persistent verification codes | Same as SET-46. | missing |
-| [SRV-66](docs/parity/server-admin.md) | Server Profile page | Live preview card (icon, colour, counts, Est. date, description, games, traits) and Games with search, 20 at most, and Your Members Play. The search holds the games this computer's system can run, not every game. A banner image is still not offered there | partial |
-| [SRV-71](docs/parity/server-admin.md) | Roles: colour, style, icon | Colour picker (shades, hues, hex) for the main and second colour. Left: the eyedropper, which needs the system's own screen sampler | partial |
+| [SRV-66](docs/parity/server-admin.md) | Server Profile page | Live preview card (icon, colour or banner image, counts, Est. date, description, games, traits), banner image for discoverable servers, and Games with search, 20 at most, and Your Members Play. The search holds the games this computer's system can run, not every game. | partial |
+| [SRV-71](docs/parity/server-admin.md) | Roles: colour, style, icon | Colour picker (shades, hues, hex, and Pick from screen on macOS) for the main and second colour. Left: Pick from screen on Windows, which has no system picker to ask for. | partial |
 | [SRV-93](docs/parity/server-admin.md) | Server Discovery inside the app | Search, categories, preview and Join. No Apps tab: apps open in the App Directory. | partial |
 | [SET-41](docs/parity/settings-user.md) | Idle in a voice channel | Moves you to the AFK channel, never disconnects you. That part is on purpose. | partial |
 | [SET-46](docs/parity/settings-user.md) | Voice end-to-end encryption: persistent codes | No saved verification codes or Verified Devices. The key format is not documented. | missing |
 | [SET-58](docs/parity/settings-user.md) | Composer display choices | The switch is there and syncs; Waffle has no game suggestions to show. | partial |
-| [SET-65](docs/parity/settings-user.md) | Clips | No clip recording or clip settings: a feature of its own, not started. | missing |
+| [SET-65](docs/parity/settings-user.md) | Clips | Clips page: switch, length (30 s, 1 or 2 min), Save Clip Alt+C and in your stream's menu, reminders, folder, and a gallery to play, share, rename and delete. Your voice in others' Clips syncs with the account. Saving is macOS only; no separate frame rate, resolution or quality, a clip is the stream as sent. | partial |
 | [SET-72](docs/parity/settings-user.md) | Application Test Mode | No Application Test Mode. | missing |
 | [EDG-73](docs/parity/edges.md) | Friend suggestions, notification centre, message summaries | Friend suggestions are live; there is no notification centre or message summaries. | partial |
-| [EDG-116](docs/parity/edges.md) | Drop text, a link or a browser image | Only files can be dropped. Text, links and browser images need a gpui change. | missing |
-| [EDG-118](docs/parity/edges.md) | Drag an image or link out | Nothing drags out of the app; needs a gpui change. | missing |
 
 Not in the lists because they are projects of their own: Linux (build, capture, tray, key hook, updater), screen
 reader support (waits on gpui exposing an accessibility tree), localisation, and native crash capture.
