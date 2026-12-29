@@ -14,6 +14,8 @@ use super::{
 };
 use crate::palette;
 
+mod sampler;
+
 type OnValueChange = Rc<dyn Fn(u32, &mut Window, &mut App) + 'static>;
 type OnPick = Rc<dyn Fn((f32, f32), &mut Window, &mut App) + 'static>;
 
@@ -111,8 +113,21 @@ impl RenderOnce for ColorPicker {
             .child(super::row().size_full().rounded_full().overflow_hidden().children((0..HUES.len() - 1).map(stretch)))
             .child(thumb((hsv.hue, 0.5), hue));
         let field = super::Input::new(part(&self.id, "hex"), Input::new(&hex).appearance(false), &focus);
-        super::col().gap_3().child(square).child(strip).child(div().w(px(HEX)).child(field))
+        super::col().gap_3().child(square).child(strip).child(super::row().gap_2().child(div().w(px(HEX)).child(field)).children(sampler::SUPPORTED.then(|| from_screen(part(&self.id, "screen"), change))))
     }
+}
+
+fn from_screen(id: ElementId, change: OnValueChange) -> impl IntoElement {
+    super::Button::new(id).variant(super::ButtonVariant::Secondary).child("Pick from screen").on_click(move |_, window, cx| {
+        let (answer, change) = (sampler::pick(), change.clone());
+        window
+            .spawn(cx, async move |cx| {
+                if let Ok(Some(color)) = answer.await {
+                    cx.update(|window, cx| change(color, window, cx)).ok();
+                }
+            })
+            .detach(); // lint-allow(detached-task): ends with the system's magnifier, once a colour is chosen or it's put away
+    })
 }
 
 // Where the picked point is: a white ring around its colour, which reads on any colour under it.
