@@ -256,6 +256,13 @@ impl Waffle {
                     watching.state = WatchState::Connecting(None);
                 }
             }
+            // Discord's notice, for whoever lets their voice be recorded.
+            voice::VoiceEvent::Clipping => {
+                if self.account_settings.pick(crate::settings::proto::picks::Pick::ClipVoice) != 0 {
+                    self.show_toast("Someone has Clips turned on. Your voice may be recorded.", cx);
+                }
+                return;
+            }
             voice::VoiceEvent::ShareKept { source, error } => return self.keep_share_source(source, error, cx),
             voice::VoiceEvent::StreamConnected { user_id } => {
                 if let Some(watching) = call.watching.iter_mut().find(|w| w.streamer_id == user_id)

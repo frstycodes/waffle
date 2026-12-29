@@ -22,6 +22,7 @@ mod display_awake;
 pub mod issues;
 mod dsp;
 mod feedback;
+pub mod clips;
 mod taps;
 mod transport;
 mod voice_state;
@@ -162,6 +163,8 @@ pub enum VoiceEvent {
     // Discord moved our session to this channel (someone with Move Members dragged us): the
     // session has ended without leaving, for the app to join it there.
     Moved(String),
+    // Someone in the channel has Clips on; told once.
+    Clipping,
     Disconnected(String),
 }
 
@@ -426,7 +429,7 @@ impl GatewayHandle {
 
     // Our voice state; `channel_id` None leaves voice.
     fn send_voice_state(&self, guild_id: Option<&str>, channel_id: Option<&str>, muted: bool, deafened: bool, video: bool) {
-        self.send(4, json!({ "guild_id": guild_id, "channel_id": channel_id, "self_mute": muted, "self_deaf": deafened, "self_video": video }));
+        self.send(4, json!({ "guild_id": guild_id, "channel_id": channel_id, "self_mute": muted, "self_deaf": deafened, "self_video": video, "flags": clips::own_flags() }));
     }
 
     // Leaves voice when no session can: one that was moved ends without leaving, for the next to carry on.
@@ -770,6 +773,11 @@ impl VoiceSession {
     pub fn set_flags(&self, muted: bool, deafened: bool) {
         self.shared.muted.store(muted, Ordering::Relaxed);
         self.shared.deafened.store(deafened, Ordering::Relaxed);
+        send_flags_soon(&self.shared);
+    }
+
+    // Says our voice state again: Clips was turned on or off, or our consent changed.
+    pub fn tell_flags(&self) {
         send_flags_soon(&self.shared);
     }
 
@@ -1236,7 +1244,7 @@ mod tests {
         let (gateway, mut out) = GatewayHandle::new();
         gateway.leave_voice(Some("g"), true, false);
         let sent: Value = serde_json::from_str(&out.try_recv().unwrap()).unwrap();
-        assert_eq!(sent, json!({ "op": 4, "d": { "guild_id": "g", "channel_id": null, "self_mute": true, "self_deaf": false, "self_video": false } }));
+        assert_eq!(sent, json!({ "op": 4, "d": { "guild_id": "g", "channel_id": null, "self_mute": true, "self_deaf": false, "self_video": false, "flags": clips::ALLOW_VOICE_RECORDING } }));
     }
 
     #[test]

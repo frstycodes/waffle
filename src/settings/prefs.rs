@@ -323,7 +323,7 @@ pub struct Prefs {
     pub follow_destination: Option<(String, String)>,
 }
 
-pub(super) const KEYBINDS_VERSION: u32 = 3;
+pub(super) const KEYBINDS_VERSION: u32 = 4;
 pub(super) const STUDIO_THRESHOLD_DB: f32 = -84.;
 // TODO: Discord's own default strength wasn't found in its client.
 const STREAM_ATTENUATION: u8 = 50;
@@ -407,7 +407,7 @@ impl Default for Prefs {
             winter_sounds: true,
             whats_new_seen: None,
             winter_intro_seen: None,
-            keybinds: vec![Keybind::new(Action::PushToTalk, Some("`".into())), share_keybind(), overlay_keybind()],
+            keybinds: vec![Keybind::new(Action::PushToTalk, Some("`".into())), share_keybind(), overlay_keybind(), clip_keybind()],
             user_volumes: HashMap::new(),
             local_mutes: Vec::new(),
             recent_activities: Vec::new(),
@@ -488,6 +488,10 @@ pub(super) fn overlay_keybind() -> Keybind {
     Keybind::new(Action::ToggleGameOverlay, Some(hotkeys::OVERLAY_KEYS.into()))
 }
 
+pub(super) fn clip_keybind() -> Keybind {
+    Keybind::new(Action::SaveClip, Some("alt+c".into()))
+}
+
 impl Prefs {
     pub fn load() -> Self {
         let (mut prefs, text) = prefs_store::load();
@@ -506,10 +510,14 @@ impl Prefs {
         if self.keybinds_version >= KEYBINDS_VERSION {
             return;
         }
-        for old in self.keybinds.iter_mut().filter(|k| k.action == Action::ToggleScreenShare && k.keys.as_deref() == Some(hotkeys::SHARE_KEYS)) {
+        let version = self.keybinds_version;
+        for old in self.keybinds.iter_mut().filter(|k| version < 3 && k.action == Action::ToggleScreenShare && k.keys.as_deref() == Some(hotkeys::SHARE_KEYS)) {
             old.keys = None;
         }
         // Each default is added once, by the generation that brought it, so a deleted one stays deleted.
+        if !self.keybinds.iter().any(|k| k.action == Action::SaveClip) {
+            self.keybinds.push(clip_keybind());
+        }
         if self.keybinds_version >= 2 {
             self.keybinds_version = KEYBINDS_VERSION;
             return;

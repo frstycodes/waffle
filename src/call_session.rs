@@ -68,6 +68,7 @@ impl Waffle {
         // Its playback is outside the call's echo cancellation (see `close_settings`). Before the
         // join, so the call starts with the deafen state the test held.
         self.stop_mic_test();
+        self.sync_clips();
         let start = voice::StartFlags { muted: self.muted || self.deafened, deafened: self.deafened, talk_key_held: self.talk_key_down };
         let (session, mut events) = voice::join_as(me.id, guild_id.clone(), channel.id.clone(), client.voice.clone(), self.prefs.voice_settings(), start);
         session.set_voice_bitrate(channel.props.bitrate);

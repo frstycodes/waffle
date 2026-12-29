@@ -686,6 +686,9 @@ async fn connection(
                     video: video["ssrc"].as_u64().unwrap_or(0) as u32,
                     rtx: video["rtx_ssrc"].as_u64().unwrap_or(0) as u32,
                 };
+                if is_voice {
+                    clips::forget_flags();
+                }
                 ready = Some((ssrcs, socket));
                 sink.send(WsMessage::Text(select_protocol(&my_ip, my_port, mode).to_string())).await.map_err(|e| e.to_string())?;
                 stage(Stage::DtlsConnecting);
@@ -783,6 +786,15 @@ async fn connection(
             Some(14) => {
                 if let (Some(media), Some(ms)) = (&media, d["keyframe_interval"].as_u64()) {
                     media.set_keyframe_interval(ms);
+                }
+            }
+            // Whether someone lets their voice be in others' Clips.
+            Some(18) if is_voice => {
+                if let (Some(user), Some(flags)) = (d["user_id"].as_str(), d["flags"].as_u64())
+                    && user != shared.user_id
+                    && clips::note_flags(user, flags, &shared.channel_id)
+                {
+                    let _ = shared.events.unbounded_send(VoiceEvent::Clipping);
                 }
             }
             Some(op @ (21 | 22 | 24)) => dave.handle_json(op, d),

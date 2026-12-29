@@ -22,6 +22,7 @@ const TEXT_AND_IMAGES: u64 = 6;
 const NOTIFICATIONS: u64 = 7;
 const PRIVACY: u64 = 8;
 const APPEARANCE: u64 = 13;
+const CLIPS: u64 = 19;
 
 // A google.protobuf.BoolValue: value (1), and an empty one is false.
 const BOOL_VALUE: u64 = 1;

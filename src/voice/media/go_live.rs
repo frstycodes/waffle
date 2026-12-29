@@ -140,6 +140,7 @@ fn sound_loop(link: &Link, changes: &Receiver<Option<Receiver<Vec<f32>>>>, stop:
         }
         while pending.len() >= FRAME_LEN {
             let frame: Vec<f32> = pending.drain(..FRAME_LEN).collect();
+            super::super::clips::sound(super::super::clips::Lane::Stream, &frame);
             let Ok(n) = encoder.encode_float(&frame, &mut opus_buf) else { continue };
             // The clock runs on through a stretch without sound.
             let quiet = last_sent.elapsed();

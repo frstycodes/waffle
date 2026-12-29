@@ -42,6 +42,9 @@ impl Waffle {
         if page == Page::Advanced {
             self.load_crash_logs(cx);
         }
+        if page == Page::Clips {
+            self.load_clips(cx);
+        }
         // The first look at the devices is what a later login is new against.
         if page == Page::Devices && !self.prefs.extras.known_sessions.contains_key(self.my_id()) {
             self.sessions_changed(cx);

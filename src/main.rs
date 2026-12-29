@@ -45,6 +45,7 @@ mod modify_attachment;
 mod p2p;
 mod cloud;
 mod clip_dialog;
+mod clips;
 mod crop_dialog;
 mod restart;
 mod feed_keys;

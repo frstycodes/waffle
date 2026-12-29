@@ -74,6 +74,7 @@ impl Waffle {
                 }
             }
             Action::SaveScreenshot => return self.save_screenshot(cx),
+            Action::SaveClip => return self.capture_clip(cx),
             Action::OpenSoundboard | Action::HoldSoundboard | Action::NavigateBack | Action::NavigateForward => return self.on_window_hotkey(action, cx),
             Action::PushToMute => {
                 if let Some(call) = &self.call {
