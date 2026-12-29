@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const SHADER_MODULES: [&str; 11] = [
+const SHADER_MODULES: [&str; 12] = [
     "quad",
     "opaque_quad",
     "shadow",
@@ -22,6 +22,8 @@ const SHADER_MODULES: [&str; 11] = [
     "glass",
     "glass_down",
     "glass_up",
+    // Waffle patch: see `fast/post_effect.rs`.
+    "post_effect",
 ];
 
 /// Pairs of (entry point suffix, compiled file suffix).

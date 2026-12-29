@@ -162,19 +162,39 @@ pub fn supported() -> bool {
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn apply(_: &mut gpui_kit::Window, _: Backdrop, _: f32, _: bool) {}
 
+// The radius of the window's own corner in points, which the system draws and gpui can't read: macOS 26's, matched by
+// eye, and Windows 11's. Windows 10's are square, as any Windows window's are while it fills the screen.
+#[cfg(not(target_os = "windows"))]
+pub fn window_corner(_: &gpui_kit::Window) -> f32 {
+    16.
+}
+
+#[cfg(target_os = "windows")]
+pub fn window_corner(window: &gpui_kit::Window) -> f32 {
+    const WINDOWS_11: u32 = 22000;
+    let square = build() < WINDOWS_11 || window.is_maximized() || window.is_fullscreen();
+    if square { 0. } else { 8. }
+}
+
 // DWM's backdrops arrived in build 22621 (Windows 11 22H2), so the setting starts there too.
 #[cfg(target_os = "windows")]
 pub fn supported() -> bool {
+    build() >= 22621
+}
+
+// Windows' build number, 0 if it won't say.
+#[cfg(target_os = "windows")]
+fn build() -> u32 {
     use std::sync::OnceLock;
-    static SUPPORTED: OnceLock<bool> = OnceLock::new();
-    *SUPPORTED.get_or_init(|| {
+    static BUILD: OnceLock<u32> = OnceLock::new();
+    *BUILD.get_or_init(|| {
         let mut version = windows::Win32::System::SystemInformation::OSVERSIONINFOW {
             dwOSVersionInfoSize: std::mem::size_of::<windows::Win32::System::SystemInformation::OSVERSIONINFOW>() as u32,
             ..Default::default()
         };
         // SAFETY: a sized OSVERSIONINFOW for the call to fill.
         let status = unsafe { windows::Wdk::System::SystemServices::RtlGetVersion(&mut version) };
-        status.is_ok() && version.dwBuildNumber >= 22621
+        if status.is_ok() { version.dwBuildNumber } else { 0 }
     })
 }
 

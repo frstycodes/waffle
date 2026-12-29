@@ -473,6 +473,7 @@ pub(crate) fn signatures(
             // Waffle patch: transforms and corner shapes change what these primitives draw, and where.
             .transformation(&q.transformation, &q.bounds)
             .f(q.corner_exponent)
+            .u(q.blend as u64)
             .done();
         let c = &q.corner_radii;
         let w = &q.border_widths;
@@ -503,6 +504,7 @@ pub(crate) fn signatures(
             .u((s.inset == true.into()) as u64)
             .transformation(&s.transformation, &s.bounds)
             .f(s.corner_exponent)
+            .u(s.blend as u64)
             .done();
         let grow = 3.0 * s.blur_radius.0.max(0.0) + 1.0;
         let mut signature = sig(key, s.order, &s.bounds, &s.content_mask, grow);

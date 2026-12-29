@@ -43,6 +43,8 @@ impl D3D11HeadlessRenderer {
         );
         self.renderer.try_resize(size)?;
         self.renderer.render(scene, CLEAR_COLOR)?;
+        // Waffle patch: as `D3D11Renderer::draw` does.
+        crate::fast::post_effect::draw(&mut self.renderer, scene.post_effect.as_ref())?;
         self.renderer.check_device()
     }
 

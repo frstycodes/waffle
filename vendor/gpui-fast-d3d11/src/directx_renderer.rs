@@ -119,6 +119,8 @@ pub struct D3D11Renderer {
     pub(crate) fast_composition: crate::fast::composition::DirectXComposition,
     pub(crate) fast_recovery: crate::fast::device_recovery::RecoveryState,
     pub(crate) fast_partial: crate::fast::partial::Partial,
+    /// Waffle patch: see `fast/post_effect.rs`.
+    pub(crate) fast_post_effect: crate::fast::post_effect::PostEffects,
 }
 
 /// Direct3D objects
@@ -295,6 +297,7 @@ impl D3D11Renderer {
             fast_composition: crate::fast::composition::DirectXComposition::default(),
             fast_recovery: crate::fast::device_recovery::RecoveryState::default(),
             fast_partial,
+            fast_post_effect: Default::default(),
         })
     }
 
@@ -428,6 +431,7 @@ impl D3D11Renderer {
     fn handle_device_lost_impl(&mut self, directx_devices: &DirectXDevices) -> Result<()> {
         crate::fast::layers::release_tiles(self);
         crate::fast::composition::release(self);
+        self.fast_post_effect = Default::default();
         let target = self.target;
 
         unsafe {
@@ -504,6 +508,8 @@ impl D3D11Renderer {
         if !crate::fast::partial::draw(self, scene, background_appearance)? {
             self.render(scene, clear_color(background_appearance))?;
         }
+        // Waffle patch: the frame is whole without the effect, so it still shows if the effect fails.
+        crate::fast::post_effect::draw(self, scene.post_effect.as_ref()).log_err();
         self.present()
     }
 
@@ -619,6 +625,8 @@ impl D3D11Renderer {
             "render_to_image unavailable while recovering from a lost device"
         );
         self.render(scene, clear_color(background_appearance))?;
+        // Waffle patch: as `draw` does.
+        crate::fast::post_effect::draw(self, scene.post_effect.as_ref())?;
         self.read_render_target()
     }
 
@@ -1123,14 +1131,14 @@ impl DirectXRenderPipelines {
             "shadow_pipeline",
             ShaderModule::Shadow,
             4,
-            create_blend_state(device)?,
+            create_premultiplied_blend_state(device)?,
         )?;
         let quad_pipeline = PipelineState::new(
             device,
             "quad_pipeline",
             ShaderModule::Quad,
             64,
-            create_blend_state(device)?,
+            create_premultiplied_blend_state(device)?,
         )?;
         let path_tile_pipeline = PipelineState::new(
             device,
@@ -1738,6 +1746,25 @@ fn create_blend_state(device: &ID3D11Device) -> Result<ID3D11BlendState> {
     }
 }
 
+/// Waffle patch: for shaders that return `blend_out`, which draws over or adds light by the alpha it leaves.
+#[inline]
+fn create_premultiplied_blend_state(device: &ID3D11Device) -> Result<ID3D11BlendState> {
+    let mut desc = D3D11_BLEND_DESC::default();
+    desc.RenderTarget[0].BlendEnable = true.into();
+    desc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    desc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    desc.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+    desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+    desc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+    desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+    desc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8;
+    unsafe {
+        let mut state = None;
+        device.CreateBlendState(&desc, Some(&mut state))?;
+        Ok(state.unwrap())
+    }
+}
+
 #[inline]
 fn create_opaque_blend_state(device: &ID3D11Device) -> Result<ID3D11BlendState> {
     let mut desc = D3D11_BLEND_DESC::default();
@@ -1953,6 +1980,8 @@ pub(crate) mod shader_resources {
         Glass,
         GlassDown,
         GlassUp,
+        /// Waffle patch: see `fast/post_effect.rs`.
+        PostEffect,
     }
 
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -2003,6 +2032,8 @@ pub(crate) mod shader_resources {
             (ShaderModule::GlassDown, ShaderStage::Fragment) => compiled_shader!("glass_down_ps"),
             (ShaderModule::GlassUp, ShaderStage::Vertex) => compiled_shader!("glass_up_vs"),
             (ShaderModule::GlassUp, ShaderStage::Fragment) => compiled_shader!("glass_up_ps"),
+            (ShaderModule::PostEffect, ShaderStage::Vertex) => compiled_shader!("post_effect_vs"),
+            (ShaderModule::PostEffect, ShaderStage::Fragment) => compiled_shader!("post_effect_ps"),
         };
         // The build script emits empty placeholders when it cannot run fxc.exe.
         anyhow::ensure!(
