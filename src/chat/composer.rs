@@ -19,9 +19,7 @@ use tray_fit::{original_switch, size_line};
 
 // Where the typing line and the Jump To Present capsule sit above the composer, raised over the winter cast when
 // it stands there.
-const TYPING_TOP: f32 = -28.;
-// The same line as a piece of glass, 8px clear of the glass composer.
-const TYPING_GLASS_TOP: f32 = -32.;
+const TYPING_TOP: f32 = -32.;
 const JUMP_TOP: f32 = -44.;
 
 // The composer row's vertical padding.
@@ -114,13 +112,12 @@ impl Waffle {
         let card = ui::col().map(|c| if thread { c.px_2() } else { c.px_4() }).child(card);
         let typers = self.typers();
         let names: Vec<&str> = typers.iter().map(|t| self.friend_nickname(&t.user_id).filter(|_| self.guild_id.is_none()).unwrap_or(&t.name)).collect();
-        // A line just above the composer, out of the flow, so the box never moves when someone types. It has no fill of
-        // its own over the feed's fade (feed_edge.rs); where the feed runs on under the composer it is glass too.
+        // A line just above the composer, out of the flow, so the box never moves when someone types. It has its own
+        // surface, glass or solid, since messages scroll behind it.
         // Out of the way while suggestions, Hold Up! or the command picker are open, which rise over the same spot.
         let typing = (!names.is_empty() && self.autocomplete.is_none() && self.hold_up.is_none() && !self.command_picker.is_open() && !self.command_typed(cx)).then(|| {
-            let glass = ui::glass_on();
             // lint-allow(custom-mark): ui::badged pins a mark to a face's corner, and this is the typing line over the feed
-            ui::springy(ui::row()).when(glass, |line| ui::glazed(line, ui::GlassVariant::Panel, cx).rounded_full()).absolute().left_7().top(px(if glass { TYPING_GLASS_TOP } else { TYPING_TOP } - crate::winter::shelf())).max_w(gpui_kit::relative(0.6)).h_6().px_2p5().gap_2()
+            ui::glazed(ui::springy(ui::row()), ui::GlassVariant::Panel, cx).rounded_full().absolute().left_7().top(px(TYPING_TOP - crate::winter::shelf())).max_w(gpui_kit::relative(0.6)).h_6().px_2p5().gap_2()
                 .text_size(ui::TEXT_XS)
                 .text_color(muted)
                 .child(ui::scribble("typing", palette::accent_ink(cx), cx))

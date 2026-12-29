@@ -59,7 +59,7 @@ impl Waffle {
             .children(sticker.map(|s| ui::row().child(s)))
             .child(ui::row().gap_1().child(preview).children(reopen))
             .children(shown);
-        // The form stops above the composer and fades there, as the feed does (chat/feed_edge.rs).
+        // The form stops above the composer and fades there.
         ui::ScrollArea::fading("new-post-scroll", div().size_full().child(ui::col().w_full().items_center().child(body))).size_full().into_any_element()
     }
 

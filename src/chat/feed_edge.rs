@@ -1,15 +1,15 @@
 // Where the feed meets the composer. A glass composer has the feed run under it to the window's foot, padded so its last
-// message still rests above. A solid one ends the feed at its top edge, the last px fading out so the cut isn't a hard
-// line, and the typing line sits on that fade.
+// message still rests above. A solid one ends the feed at its top edge. The feed never fades at either end; the
+// typing line over its foot has a surface of its own.
 use gpui_kit::{AnyElement, Context, Div, IntoElement, ParentElement, Pixels, SharedString, StatefulInteractiveElement as _, Styled, div, px};
 
 use crate::{Waffle, illustration::Illustration, ui};
 
-// What the feed's foot keeps clear, so its last message rests above the typing line (28px up) and the fade. The line
-// sits on the fade, so the two share one band rather than stacking.
-pub(crate) const FEED_FOOT: Pixels = ui::SCROLL_FADE;
+// What the feed's foot keeps clear, so its last message rests above the typing line (composer.rs's TYPING_TOP).
+pub(crate) const FEED_FOOT: Pixels = px(FOOT);
+const FOOT: f32 = 32.;
 
-// What a list running under a glass composer `composer` px tall keeps clear at its foot; just the fade when the composer
+// What a list running under a glass composer `composer` px tall keeps clear at its foot; just `FEED_FOOT` when the composer
 // is solid, since the list then ends above it.
 pub(crate) fn feed_foot(composer: f32) -> Pixels {
     FEED_FOOT + covered(composer)
@@ -57,8 +57,8 @@ impl Waffle {
         ui::Empty::new("failed", Illustration::LoadFailed, "Couldn't load messages", error, cx).child(div().pt_2().child(retry)).into_any_element()
     }
 
-    // `feed` in a box that ends at the composer's top, with the fade along its foot. The composer itself is laid
-    // absolutely at the foot of the same box's parent, as before.
+    // `feed` in a box that ends at the composer's top. The composer itself is laid absolutely at the foot
+    // of the same box's parent, as before.
     pub(crate) fn feed_above_composer(&self, feed: impl IntoElement) -> Div {
         feed_above(feed, self.composer_space())
     }
