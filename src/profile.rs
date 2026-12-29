@@ -20,7 +20,7 @@ use crate::{
     icons::Glyph,
     layout::{TITLE_HEIGHT, decorated_avatar, playing_avatar},
     palette,
-    ui::{self, RADIUS_XS, Squircle},
+    ui::{self, OnPress as _, RADIUS_XS, Squircle},
     settings::ProfileTab,
 };
 
@@ -353,7 +353,7 @@ impl Waffle {
         let max_height = f32::from(viewport.height) - top - 8.;
         let is_me = self.me.as_ref().is_some_and(|me| me.id == card.user.id);
         let body = ui::ScrollArea::fading("profile-body", self.popout_sections(card, &profile, ink, cx));
-        let (outer, inner) = themed_card(ink, max_height, cx);
+        let (outer, inner) = floating_card(ink, max_height, cx);
         let footer = match is_me {
             true => Some(self.edit_profile_button(card.guild_id.clone(), cx).into_any_element()),
             false => (!card.user.webhook).then(|| self.message_field(card, ink, cx).into_any_element()),
@@ -376,10 +376,18 @@ impl Waffle {
             .on_hover(on_hover)
             .child(inner)
             .children(dressing.effect);
-        let card_el = div().relative().w(px(WIDTH)).children(dressing.back).child(card_el).children(dressing.front);
+        // Undressed, the card rises itself, so its glass can grow; a frame round it rises with it.
+        let card_el = match (dressing.back, dressing.front) {
+            (None, None) => Ok(card_el),
+            (back, front) => Err(div().relative().w(px(WIDTH)).children(back).child(ui::springy(card_el)).children(front)),
+        };
         // It rises from the corner nearest where it was asked for: pushed in from an edge, from that side.
         let origin = ui::corner(x < f32::from(card.at.x), y < f32::from(card.at.y));
-        let rise = ui::rise(card_el.transform_origin(origin), SharedString::from(format!("profile-{}", card.user.id)), Duration::ZERO);
+        let key = SharedString::from(format!("profile-{}", card.user.id));
+        let rise = match card_el {
+            Ok(card) => ui::rise(card.transform_origin(origin), key, Duration::ZERO).into_any_element(),
+            Err(dressed) => ui::rise(dressed.transform_origin(origin), key, Duration::ZERO).into_any_element(),
+        };
         // Measured, not estimated: a short card opened low sits just above the window's foot, not 560px up.
         // lint-allow(raw-floating): placed inside the overlay backdrop, with a measured top margin floating_at can't take.
         let placed = gpui_kit::anchored().position(card.at).snap_to_window_with_margin(ui::FLOAT_EDGES).child(rise);
@@ -665,7 +673,7 @@ impl Waffle {
     // More: the user's menu; from a popout or side panel it leads with "View Full Profile", as Discord's.
     pub(super) fn more_button(&self, card: &ProfileCard, view_full: bool, button: ui::Button, cx: &mut Context<Self>) -> ui::Button {
         let (user, guild_id) = (card.user.clone(), card.guild_id.clone());
-        button.on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| {
+        button.on_press(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| {
             let (user, guild_id) = (user.clone(), guild_id.clone());
             this.open_live_menu(
                 event.position(),

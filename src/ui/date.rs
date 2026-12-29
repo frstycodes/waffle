@@ -59,8 +59,9 @@ pub fn date_field(id: impl Into<ElementId>, calendar: &Entity<CalendarState>, er
     let popover = is_open.then(|| {
         let close = open.clone();
         let grid = Calendar::new(part(&id, "grid"), calendar).label(calendar_label).item(move |item, state, _, cx| calendar_item(item, state, &close, cx));
-        let card = super::surface(cx).id(part(&id, "calendar")).occlude().p(px(10.)).gap(px(4.)).child(grid);
-        drop_layer(&id, DropBody::Panel(card.into_any_element()), open, None)
+        let mut card = super::surface(cx).id(part(&id, "calendar")).occlude().p(px(10.)).gap(px(4.)).child(grid);
+        let skin = super::drop_layer::Skin::lift(&mut card);
+        drop_layer(&id, DropBody::Panel(card.into_any_element(), skin), open, None)
     });
     div().relative().w_full().child(trigger).children(popover).into_any_element()
 }

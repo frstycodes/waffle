@@ -550,6 +550,11 @@ where
         self.replaying = false;
     }
 
+    /// Waffle patch: the greatest ordering given so far (see `glass::lift`).
+    pub(crate) fn highest(&self) -> u32 {
+        self.recorded.iter().map(|(_, ordering)| *ordering).max().unwrap_or(0)
+    }
+
     /// Inserts bounds into the tree and returns its assigned ordering.
     ///
     /// The ordering is one greater than the maximum ordering of any

@@ -108,7 +108,7 @@ impl Transfer {
         let (waffle, me) = (self.waffle.clone(), cx.entity());
         let more = ui::Button::new(SharedString::from(format!("p2p-more-{id}"))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::More).tooltip_text("More");
         Some(
-            more.on_click(move |event, _, cx: &mut App| {
+            more.on_press(move |event, _, cx: &mut App| {
                 cx.stop_propagation();
                 let (me, at) = (me.clone(), event.position());
                 waffle.update(cx, |this, cx| this.p2p_card_menu(me, at, cx)).ok();

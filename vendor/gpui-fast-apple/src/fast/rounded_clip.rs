@@ -6,7 +6,7 @@
 use std::{mem, ops::Range, ptr::NonNull};
 
 use anyhow::{Context as _, Result};
-use gpui::{AtlasTextureId, DevicePixels, LayerFrame, Scene, Size};
+use gpui::{AtlasTextureId, LayerFrame, Scene};
 use objc2::runtime::ProtocolObject;
 use objc2_core_foundation::CFRetained;
 use objc2_core_video::CVMetalTexture;
@@ -66,7 +66,7 @@ pub(crate) fn default_mask(encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>
     }
 }
 
-fn bind(
+pub(crate) fn bind(
     encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
     clips: &[Clip],
     device: &ProtocolObject<dyn MTLDevice>,
@@ -121,8 +121,7 @@ pub(crate) fn draw_group(
     texture_id: AtlasTextureId,
     range: Range<usize>,
     writer: &mut InstanceBufferWriter,
-    viewport: Size<DevicePixels>,
-    encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
+    pass: &mut crate::glass::Pass,
     clips: &mut Vec<Clip>,
     surface_textures: &mut Vec<CFRetained<CVMetalTexture>>,
     parent_depth: f64,
@@ -138,6 +137,7 @@ pub(crate) fn draw_group(
         .find(|frame| frame.key.0 == u32::MAX)
         .context("rounded clip geometry")?
         .background;
+    let viewport = pass.viewport_size;
     let child_bindings = write_instances(child, writer)?;
     for sprite in &scene.polychrome_sprites[range] {
         let b = sprite.bounds;
@@ -153,13 +153,13 @@ pub(crate) fn draw_group(
             vertical: [radii.r, radii.g, radii.b, radii.a],
             corner: [sprite.corner_exponent, child.clip_fade()[0], child.clip_fade()[1], 0.],
         });
-        bind(encoder, clips, &renderer.device)?;
+        bind(&pass.encoder, clips, &renderer.device)?;
         let drawn = renderer.encode_fast_batches(
             child,
             &child_bindings,
             writer,
             viewport,
-            encoder,
+            pass,
             clips,
             surface_textures,
             Some(parent_depth),
@@ -167,6 +167,6 @@ pub(crate) fn draw_group(
         clips.pop();
         drawn?;
     }
-    bind(encoder, clips, &renderer.device)?;
+    bind(&pass.encoder, clips, &renderer.device)?;
     Ok(true)
 }

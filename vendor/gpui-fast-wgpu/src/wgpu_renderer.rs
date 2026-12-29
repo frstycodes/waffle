@@ -527,7 +527,8 @@ impl WgpuRenderer {
         }
 
         let surface_config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            // Waffle patch: glass copies from the frame; where a window can't be, it draws into a texture of its own first.
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | (surface_caps.usages & wgpu::TextureUsages::COPY_SRC),
             format: formats.texture,
             color_space: wgpu::SurfaceColorSpace::Auto,
             width: clamped_width.max(1),

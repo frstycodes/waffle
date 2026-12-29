@@ -12,6 +12,8 @@ mod edges;
 mod feed_cards;
 mod flows;
 mod foundations;
+mod glass;
+mod glass_pieces;
 mod guidance;
 mod icons;
 mod identity;
@@ -28,7 +30,10 @@ use colour::colour;
 use foundations::{space, type_scale};
 use icons::{icons, illustrations};
 use pages::{Frame, Group, Kind, Page};
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use gpui_kit::{
     AnyElement, App, Context, Div, Entity, Focusable, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, Render, StatefulInteractiveElement, Styled, Window, WindowBounds, WindowOptions,
@@ -144,6 +149,7 @@ fn build(page: Page, on_back: Option<Back>, window: &mut Window, cx: &mut App) -
         started: Instant::now(),
         meter: (0, 0.),
         played: [false; 6],
+        glass: glass_pieces::GlassDemo::default(),
         password_shown: false,
     })
 }
@@ -162,6 +168,8 @@ struct Fields {
     join: Entity<InputState>,
     about: Entity<TextareaState>,
     croppers: [Entity<ui::CropperState>; 2],
+    // What the Glass page's pieces float over.
+    scene: Arc<gpui_kit::Image>,
 }
 
 impl Fields {
@@ -180,6 +188,7 @@ impl Fields {
             mixed: input(|s| s.default_value("🌸 田中 太郎 مرحبا")),
             join: input(|s| s.placeholder("wave.gg/…").default_value("wave.gg/nght-old")),
             croppers,
+            scene: Arc::new(gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Jpeg, include_bytes!("../assets/demo/stream.jpg").to_vec())),
             about: cx.new(|cx| TextareaState::new(window, cx).placeholder("Tell people about yourself")),
         }
     }
@@ -225,6 +234,7 @@ pub struct DesignSystem {
     meter: (u128, f32),
     // Foundations
     played: [bool; 6],
+    glass: glass_pieces::GlassDemo,
 }
 
 
@@ -264,6 +274,7 @@ impl DesignSystem {
             Page::Motion => vec![variants(self.motion(window, cx).into_any_element())],
             Page::Icons => vec![variants(icons(window, cx).into_any_element())],
             Page::Illustrations => vec![variants(illustrations(cx).into_any_element())],
+            Page::Glass => self.glass_frames(window, cx),
             Page::Button => self.button_frames(cx).into_iter().chain(self.icon_button_frames(cx)).collect(),
             Page::ButtonGroup => self.button_group_frames(cx),
             Page::Toggle => self.toggle_frames(cx),

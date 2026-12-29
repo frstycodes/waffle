@@ -236,7 +236,7 @@ impl Waffle {
 
     // Puts a floating window where it rests, follows the pointer while carried, or springs into its corner.
     // The window must hand its drag to `PipDrag` (see `floating_drag`).
-    pub(crate) fn place_floating(&self, player: gpui_kit::Stateful<gpui_kit::Div>, size: Size) -> AnyElement {
+    pub(crate) fn place_floating<E: IntoElement + Styled + 'static>(&self, player: E, size: Size) -> AnyElement {
         let pip = &self.pip;
         pip.size.set(size);
         let insets = INSETS;

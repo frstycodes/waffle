@@ -22,6 +22,8 @@ pub(super) fn menu_frames(cx: &App) -> Vec<Frame> {
     let lead = |g: Glyph| div().text_color(palette::muted(cx)).child(glyph(g));
     let menu = ui::PopoverContent::new(cx)
         .w(px(MENU_WIDTH))
+        .child(ui::row().gap_1().child(ui::DropdownMenuTile::new("m-t-reply", Glyph::Reply, "Reply", cx)).child(ui::DropdownMenuTile::new("m-t-forward", Glyph::Forward, "Forward", cx)).child(ui::DropdownMenuTile::new("m-t-copy", Glyph::Copy, "Copy", cx)))
+        .child(div().px_2().py_1().child(ui::Separator::new().w_full()))
         .child(ui::DropdownMenuItem::new("m-reply", cx).child(lead(Glyph::Reply)).child(div().flex_1().child("Reply")))
         .child(ui::DropdownMenuItem::new("m-react", cx).child(lead(Glyph::EmojiAdd)).child(div().flex_1().child("Add reaction")))
         .child(ui::DropdownMenuItem::new("m-copy", cx).child(lead(Glyph::Copy)).child(div().flex_1().child("Copy text")))
@@ -29,7 +31,7 @@ pub(super) fn menu_frames(cx: &App) -> Vec<Frame> {
         .child(ui::DropdownMenuItem::new("m-mode", cx).child(div().flex_1().child("Push to talk")).child(ui::RadioGroupItem::mark(false).scoped(18., palette::line_strong(cx))))
         .child(div().px_2().py_1().child(ui::Separator::new().w_full()))
         .child(ui::DropdownMenuItem::new("m-delete", cx).danger(cx).child(glyph(Glyph::Trash)).child("Delete message"));
-    vec![variant("Menu / Row", "No fill until hovered, then the hover fill and the strong ink fade in. The danger row sits last, past a divider.", ui::col().child(menu), cx)]
+    vec![variant("Menu / Row", "No fill until hovered, then the hover fill and the strong ink fade in. The danger row sits last, past a divider. A long menu leads with its most used actions as tiles.", ui::col().child(menu), cx)]
 }
 
 pub(super) fn popover_frames(cx: &App) -> Vec<Frame> {

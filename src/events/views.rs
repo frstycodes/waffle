@@ -1,5 +1,5 @@
 // What the events feature draws: the list, an event's card and details, and the Start dialog.
-use crate::ui::Icon;
+use crate::ui::{Icon, OnPress as _};
 use super::*;
 
 // The events list's tallest scroll, a card's cover height, an event's title size, the
@@ -226,7 +226,7 @@ impl Waffle {
             let (g, e) = ids();
             out.push(
                 ui::Button::new(key("more")).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::MoreVertical).tooltip_text("More event options")
-                    .on_click(cx.listener(move |this, _, window, cx| {
+                    .on_press(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         this.open_event_menu(g.clone(), e.clone(), window, cx);
                     }))
@@ -384,7 +384,7 @@ impl Waffle {
             let (g, e, r) = (event.guild_id.clone(), event.id.clone(), o.recurrence_id.clone());
             let start = o.start.with_timezone(&Local);
             let interested = !o.canceled && self.occurrence_interested(event, &o.recurrence_id);
-            let more = ui::Button::new(SharedString::from(format!("event-occurrence-more-{}", o.recurrence_id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::MoreVertical).tooltip_text("More event options").on_click(cx.listener(move |this, _, window, cx| {
+            let more = ui::Button::new(SharedString::from(format!("event-occurrence-more-{}", o.recurrence_id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::MoreVertical).tooltip_text("More event options").on_press(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.open_occurrence_menu(g.clone(), e.clone(), r.clone(), window, cx);
             }));

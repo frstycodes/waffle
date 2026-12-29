@@ -78,7 +78,24 @@ pub(crate) const STAGE_PAD: f32 = 16.;
 pub(crate) const CONTROLS_HEIGHT: f32 = 48.;
 // A group's inset around its buttons.
 pub(crate) const DOCK_PAD: f32 = 4.;
-pub(crate) const CONTROL_RADIUS: f32 = 10.;
+
+// A caret at the bar's round end is wide enough for its fill to turn inside it.
+const GLASS_CARET: f32 = 26.;
+
+// The bar is a pill in glass, and its buttons follow its ends.
+fn control_radius() -> f32 {
+    ui::softer(CONTROLS_HEIGHT / 2. - DOCK_PAD, 10.)
+}
+
+// The caret beside leaving: a round end needs the width of the bar's height.
+pub(crate) fn leave_caret(solid: f32) -> f32 {
+    ui::softer(CONTROLS_HEIGHT, solid)
+}
+
+// A button as tall as the groups beside it.
+pub(crate) fn leave_radius() -> f32 {
+    ui::softer(CONTROLS_HEIGHT / 2., RADIUS_MD)
+}
 // .filmstrip under a focused activity.
 const STRIP_TILE: f32 = 148.;
 const STRIP_GAP: f32 = 8.;
@@ -506,7 +523,6 @@ fn call_backdrop(id: &'static str, cx: &mut Context<Waffle>) -> Stateful<Div> {
 
 // The few tokens a menu reads, from the stage or from the theme.
 struct Inks {
-    overlay: Hsla,
     strong: Hsla,
     text: Hsla,
     muted: Hsla,
@@ -521,9 +537,8 @@ struct Inks {
 impl Inks {
     fn of(on_stage: bool, cx: &App) -> Self {
         match on_stage {
-            true => Inks { overlay: stage::overlay(), strong: stage::strong(), text: stage::text(), muted: stage::muted(), faint: stage::faint(), hover: stage::wash(0.05), line: stage::wash(0.08), line_strong: stage::wash(0.14), lit: [discord::Status::Online, discord::Status::Idle, discord::Status::Dnd].map(palette::status) },
+            true => Inks { strong: stage::strong(), text: stage::text(), muted: stage::muted(), faint: stage::faint(), hover: stage::wash(0.05), line: stage::wash(0.08), line_strong: stage::wash(0.14), lit: [discord::Status::Online, discord::Status::Idle, discord::Status::Dnd].map(palette::status) },
             false => Inks {
-                overlay: palette::surface(palette::Level::Overlay, cx),
                 strong: palette::strong(cx),
                 text: palette::text(cx),
                 muted: palette::muted(cx),
@@ -590,11 +605,10 @@ pub(crate) fn control(id: &'static str, glyph: Glyph, tip: impl Into<SharedStrin
     };
     let chevron = matches!(glyph, Glyph::ChevronUpBold);
     let side = CONTROLS_HEIGHT - DOCK_PAD * 2.;
-    ui::pressable(div().id(id), if enabled { 0.92 } else { 1. })
-        .w(px(if chevron { 20. } else { side }))
+    ui::round_ends(ui::pressable(div().id(id), if enabled { 0.92 } else { 1. }), control_radius(), control_radius())
+        .w(px(if chevron { ui::softer(GLASS_CARET, 20.) } else { side }))
         .h(px(side))
         .flex_none()
-        .squircle(CONTROL_RADIUS)
         .flex()
         .items_center()
         .justify_center()
@@ -614,23 +628,19 @@ pub(crate) fn mirrored<E: Styled>(mut el: E) -> E {
 // .csplit: the main button with its caret a hairline beside it, one pill whose corners the group sets; in a narrow
 // window the caret goes (right-click still opens the menu).
 fn split_control(main: ui::Pressable, caret: Option<ui::Pressable>) -> ui::ButtonGroup {
-    let group = ui::ButtonGroup::new().outer(CONTROL_RADIUS).item(main);
+    let group = ui::ButtonGroup::new().outer(control_radius()).item(main);
     match caret {
         Some(caret) => group.item(caret),
         None => group,
     }
 }
 
-// .cgroup: related controls on one opaque plate with a hairline, so they read over any picture.
-pub(crate) fn control_group() -> Div {
-    ui::row()
-        .h(px(CONTROLS_HEIGHT))
-        .gap_2()
-        .p(px(DOCK_PAD))
-        .squircle(CONTROL_RADIUS + DOCK_PAD)
-        .bg(stage::dock())
-        .border_1()
-        .border_color(stage::wash(0.08))
+// .cgroup: related controls on one plate, clear glass or opaque with a hairline, so they read over any picture.
+#[track_caller]
+pub(crate) fn control_group(cx: &App) -> ui::Springy<Div> {
+    let radius = control_radius() + DOCK_PAD;
+    let plate = ui::round_ends(ui::springy(ui::row()), radius, radius).h(px(CONTROLS_HEIGHT)).gap_2().p(px(DOCK_PAD));
+    ui::lip(ui::glazed_or(plate, ui::GlassVariant::Clear, cx, |p| p.bg(stage::dock()).border_1().border_color(stage::wash(0.08))), DOCK_PAD)
 }
 
 // .tile .viewers: who's watching, top right; a few faces and a "+n", the full list on hover.

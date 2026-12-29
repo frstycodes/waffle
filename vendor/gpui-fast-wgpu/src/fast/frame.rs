@@ -55,6 +55,8 @@ pub(crate) struct FrameState {
     tiles: Vec<PathTile>,
     scene_globals: Vec<GlobalParams>,
     masks: Masks,
+    /// Waffle patch: see `glass.rs`.
+    glasses: std::cell::RefCell<crate::fast::glass::Glasses>,
 }
 
 impl FrameState {
@@ -350,7 +352,12 @@ fn record_with(
                     quad_count,
                     premultiplied_alpha: target.premultiplied_alpha as u32,
                     // Read by `rounded_clip::shader`'s quad pass.
-                    pad: plan.clipped as u32,
+                    // Waffle patch: with glass, one past the last quad the opaque pass draws (see `collect_steps`).
+                    pad: match plan.clipped {
+                        true => 1,
+                        false if plan.scene.has_glass() => upload.quads.first + plan.scene.quads_before_glass() as u32 + 1,
+                        false => 0,
+                    },
                 }
             }));
             state.globals.write(&target, &globals);
@@ -638,6 +645,8 @@ fn record(
         );
     }
     let main = graph.scenes.len() - 1;
+    // Waffle patch: glass copies from the frame, which not every window's texture allows.
+    let standin = scene.has_glass().then(|| state.glasses.borrow_mut().standin(target, frame_view)).flatten();
     draw_scene(
         target,
         state,
@@ -646,13 +655,17 @@ fn record(
         &mut encoder,
         &SceneDraw {
             scene: main,
-            view: frame_view,
+            view: standin.as_ref().unwrap_or(frame_view),
             clear,
             label: "main_pass",
             graph,
             clip_pass: ClipPass::Main,
         },
     );
+    if standin.is_some() {
+        state.glasses.borrow().present(&mut encoder, frame_view);
+    }
+    state.glasses.borrow_mut().end_frame();
     masks.finish_frame();
     state.masks = masks;
     target.queue.submit(std::iter::once(encoder.finish()))
@@ -710,7 +723,8 @@ fn collect_steps(
     let base = graph.uploads[index].quads.first;
     let scale = quad_depth_scale((base as usize) + scene.quads.len());
     let map = |depth: f32| range.0 + depth * (range.1 - range.0);
-    if !scene.quads.is_empty() && !plan.clipped {
+    // Waffle patch: opaque rectangles over glass are drawn in their place, not first: glass reads what's drawn before it.
+    if scene.quads_before_glass() > 0 && !plan.clipped {
         steps.push(DrawStep {
             scene: index,
             kind: StepKind::Opaque,
@@ -793,6 +807,35 @@ fn collect_steps(
     }
 }
 
+fn begin_pass<'a>(
+    encoder: &'a mut wgpu::CommandEncoder,
+    draw: &SceneDraw,
+    depth_view: &wgpu::TextureView,
+    load: wgpu::LoadOp<wgpu::Color>,
+) -> wgpu::RenderPass<'a> {
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some(draw.label),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: draw.view,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load,
+                store: wgpu::StoreOp::Store,
+            },
+            depth_slice: None,
+        })],
+        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            view: depth_view,
+            depth_ops: Some(wgpu::Operations {
+                load: wgpu::LoadOp::Clear(0.0),
+                store: wgpu::StoreOp::Discard,
+            }),
+            stencil_ops: None,
+        }),
+        ..Default::default()
+    })
+}
+
 /// Records the pass that draws `draw.scene` into `draw.view`.
 pub(crate) fn draw_scene(
     target: &FrameTarget,
@@ -831,27 +874,7 @@ pub(crate) fn draw_scene(
     );
     let (clip_binding, clip_alignment) = masks.bind(target, draw.clip_pass);
 
-    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some(draw.label),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: draw.view,
-            resolve_target: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(draw.clear),
-                store: wgpu::StoreOp::Store,
-            },
-            depth_slice: None,
-        })],
-        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-            view: depth_view,
-            depth_ops: Some(wgpu::Operations {
-                load: wgpu::LoadOp::Clear(0.0),
-                store: wgpu::StoreOp::Discard,
-            }),
-            stencil_ops: None,
-        }),
-        ..Default::default()
-    });
+    let mut pass = begin_pass(encoder, draw, depth_view, wgpu::LoadOp::Clear(draw.clear));
     let mut bound = PassState::default();
     let mut viewport = None;
     for step in steps {
@@ -879,7 +902,9 @@ pub(crate) fn draw_scene(
                 bound.set_pipeline(&mut pass, &pipelines.opaque_quads);
                 bound.set_bind_group(&mut pass, 0, scene_globals);
                 bound.set_bind_group(&mut pass, 1, &upload.quads.group);
-                pass.draw(0..4, 0..scene.quads.len() as u32);
+                let quads = scene.quads.len() as u32;
+                // Front to back, so what glass is under comes first.
+                pass.draw(0..4, quads - scene.quads_before_glass() as u32..quads);
                 continue;
             }
             StepKind::Batch(batch) => batch,
@@ -996,9 +1021,23 @@ pub(crate) fn draw_scene(
                     range,
                 );
             }
-            // Surfaces are macOS-only for video playback and are not
-            // implemented by the WGPU renderer.
-            PrimitiveBatch::Surfaces(_surfaces) => {}
+            // Waffle patch: the only surfaces here are glass. It reads the frame, so the pass ends and goes on after. The
+            // depth starts over: everything still to come goes over what's drawn.
+            PrimitiveBatch::Surfaces(range) => {
+                let mut surfaces = &scene.surfaces[range];
+                while !surfaces.is_empty() {
+                    let (run, rest) = surfaces.split_at(gpui::glass_run(surfaces));
+                    surfaces = rest;
+                    drop(pass);
+                    let mut glasses = state.glasses.borrow_mut();
+                    let ready = glasses.prepare(target, encoder, draw.view, (width, height), run);
+                    pass = begin_pass(encoder, draw, depth_view, wgpu::LoadOp::Load);
+                    bound = PassState::default();
+                    viewport = None;
+                    pass.set_bind_group(3, clip_binding, &[clip_offset]);
+                    glasses.draw(&mut pass, &mut bound, &ready);
+                }
+            }
             // Native views are only composited by the Metal renderer.
             PrimitiveBatch::NativeViews(_) => {}
         }

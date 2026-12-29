@@ -1,8 +1,8 @@
 // Discord's message context menu (navId "message"), item-for-item from its menu code
-// (docs/discord-menus-user-message.md §5). Items for features Waffle doesn't have yet (apps, report to mods) are
+// (docs/discord-menus-user-message.md §5), laid out Waffle's way (layout.rs). Items for features Waffle doesn't have yet (apps, report to mods) are
 // left out, and Translate: Discord offers it to its staff only. Report is hidden on your own messages and call records;
 // GAP: Discord also hides it on system-user messages and type 67 (friend request accepted), which `Message` doesn't carry.
-use gpui_kit::{Context, Pixels, Point};
+use gpui_kit::{App, Context, Pixels, Point};
 use crate::discord::Method;
 
 use crate::{
@@ -16,6 +16,7 @@ mod action;
 mod apps;
 mod filter;
 mod installer;
+mod layout;
 mod pins;
 mod pointed;
 mod remove;
@@ -37,6 +38,8 @@ pub(crate) use {
 // Discord's padding for the frequent-emoji rows when there's no history yet.
 pub const QUICK_PAD: [&str; 12] = ["👍", "❤️", "😂", "💯", "😆", "💖", "🔥", "😭", "🙏", "👀", "😮", "🎉"];
 
+use layout::Parts;
+
 impl Waffle {
     pub(crate) fn open_message_menu(&mut self, message: Message, at: Point<Pixels>, cx: &mut Context<Self>) {
         self.open_message_menu_on(message, None, at, cx);
@@ -51,11 +54,12 @@ impl Waffle {
         let message = self.menu_message(&message);
         let channel_id = message.channel_id.clone();
         self.want_menu_commands(cx);
-        self.open_live_menu(at, move |this, _| this.message_menu(&message, target.as_ref()), cx);
+        self.clear_action_search(cx);
+        self.open_live_menu(at, move |this, cx| this.message_menu(&message, target.as_ref(), cx), cx);
         self.read_under_menu(channel_id, at, cx);
     }
 
-    pub(crate) fn message_menu(&self, message: &Message, target: Option<&MenuTarget>) -> Vec<Entry> {
+    pub(crate) fn message_menu(&self, message: &Message, target: Option<&MenuTarget>, cx: &App) -> Vec<Entry> {
         if message.state == SendState::Failed {
             let (retry, delete) = (message.clone(), message.clone());
             return vec![
@@ -67,83 +71,69 @@ impl Waffle {
             return Vec::new();
         }
         let facts = self.message_facts(message);
-        let selecting = !self.menu_under.text.is_empty();
-        let mut out = self.selection_entries();
-
-        // G3: reactions; the quick row gives way to selected text.
         let react = |emoji: Emoji, m: &Message| {
             let m = m.clone();
             move |this: &mut Waffle, _: &mut gpui_kit::Window, cx: &mut Context<Waffle>| this.toggle_reaction(&m, emoji.clone(), cx)
         };
         let picker = message.clone();
         let open_picker = move |this: &mut Waffle, window: &mut gpui_kit::Window, cx: &mut Context<Waffle>| this.open_emoji_picker(EmojiTarget::Reaction(Box::new(picker.clone())), window, cx);
-        if MessageAction::React.allowed(message, &facts) {
-            let quick: Vec<_> = self.prefs.frequent_emojis(4, &QUICK_PAD).into_iter().map(|e| (e.clone(), std::rc::Rc::new(react(e, message)) as crate::menu::Act)).collect();
-            if !selecting {
-                out.push(Entry::Emojis { quick, more: std::rc::Rc::new(open_picker.clone()) });
-            }
-            let mut more: Vec<Entry> = self.prefs.frequent_emojis(12, &QUICK_PAD).into_iter().map(|e| item(shortcode(&e), react(e.clone(), message)).emoji(e).entry()).collect();
-            more.push(Entry::Separator);
-            more.push(item("View More", open_picker).icon(Glyph::Search).entry());
-            out.push(submenu("Add Reaction", more).icon(Glyph::Emoji).entry());
-        }
-        if let Some(first) = crate::reactions::rail_order(&message.reactions).first() {
+        let (strip, add_reaction) = MessageAction::React
+            .allowed(message, &facts)
+            .then(|| {
+                let quick: Vec<_> = self.prefs.frequent_emojis(4, &QUICK_PAD).into_iter().map(|e| (e.clone(), std::rc::Rc::new(react(e, message)) as crate::menu::Act)).collect();
+                let mut more: Vec<Entry> = self.prefs.frequent_emojis(12, &QUICK_PAD).into_iter().map(|e| item(shortcode(&e), react(e.clone(), message)).emoji(e).entry()).collect();
+                more.push(Entry::Separator);
+                more.push(item("View More", open_picker.clone()).icon(Glyph::Search).entry());
+                (Entry::Emojis { quick, more: std::rc::Rc::new(open_picker) }, submenu("Add Reaction", more).icon(Glyph::Emoji).entry())
+            })
+            .unzip();
+        let view_reactions = crate::reactions::rail_order(&message.reactions).first().map(|first| {
             let (m, emoji) = (message.clone(), first.emoji.clone());
-            out.push(item("View Reactions", move |this, _, cx| this.open_reactions(&m, emoji.clone(), cx)).icon(Glyph::Users).entry());
-        }
-        out.push(Entry::Separator);
+            item("View Reactions", move |this, _, cx| this.open_reactions(&m, emoji.clone(), cx)).icon(Glyph::Users).entry()
+        });
 
-        // G4: primary.
-        let action = |a: MessageAction| a.allowed(message, &facts).then(|| self.action_item(a, message).entry());
+        let action = |a: MessageAction| a.allowed(message, &facts).then(|| self.action_item(a, message));
+        let row = |a: MessageAction| action(a).map(crate::menu::Item::entry);
         let part = target.and_then(MenuTarget::media_url).and_then(|url| crate::forward::Only::item(message, url));
         let forward = MessageAction::Forward.allowed(message, &facts).then(|| match part {
             // On one of its pictures, Forward sends that picture alone.
             Some(only) => {
                 let m = message.clone();
-                item("Forward", move |this, window, cx| this.open_forward_only(m.clone(), Some(only.clone()), window, cx)).icon(Glyph::Forward).entry()
+                item("Forward", move |this, window, cx| this.open_forward_only(m.clone(), Some(only.clone()), window, cx)).icon(Glyph::Forward)
             }
-            None => self.action_item(MessageAction::Forward, message).entry(),
+            None => self.action_item(MessageAction::Forward, message),
         });
-        out.extend([MessageAction::Edit, MessageAction::Reply].into_iter().filter_map(action));
-        out.extend(forward);
-        out.extend(action(MessageAction::Thread));
-        out.extend(self.publish_entry(message));
-        out.push(Entry::Separator);
 
-        // G5: secondary.
         let reminded = self.reminders.has(&message.id);
-        out.extend([MessageAction::CopyText, MessageAction::Pin, MessageAction::MarkUnread, MessageAction::Save].into_iter().filter(|a| !(reminded && *a == MessageAction::Save)).filter_map(action));
-        out.extend(self.apps_entry(message));
-        out.extend(self.reminder_entries(message));
+        let save = row(MessageAction::Save).filter(|_| !reminded);
         let m = message.clone();
-        out.push(item("Copy Message Link", move |this, _, cx| {
+        let copy_message_link = item("Copy Message Link", move |this, _, cx| {
             let link = this.message_link(&m);
             this.copy_link(link, cx)
-        }).icon(Glyph::Link).entry());
-        if let Some(file) = self.menu_file(message) {
-            let (url, name, link) = (file.url.clone(), file.name.clone(), file.url.clone());
-            out.push(item("Save File", move |this, _, cx| {
-                let name = name.clone();
-                this.save_download(url.clone(), move |_| name.clone(), cx)
-            }).icon(Glyph::Download).entry());
-            out.push(item("Copy Media Link", move |this, _, cx| {
-                this.copy_link(link.clone(), cx);
-            }).icon(Glyph::Link).entry());
-        }
-        if message.poll.as_ref().is_some_and(|p| p.can_end(facts.mine, chrono::Utc::now())) {
+        });
+        let (save_file, copy_file_link) = self
+            .menu_file(message)
+            .map(|file| {
+                let (url, name, link) = (file.url.clone(), file.name.clone(), file.url.clone());
+                let save = item("Save File", move |this, _, cx| {
+                    let name = name.clone();
+                    this.save_download(url.clone(), move |_| name.clone(), cx)
+                });
+                let copy = item("Copy Media Link", move |this, _, cx| this.copy_link(link.clone(), cx));
+                (save.icon(Glyph::Download).entry(), copy.icon(Glyph::Link).entry())
+            })
+            .unzip();
+        let end_poll = message.poll.as_ref().is_some_and(|p| p.can_end(facts.mine, chrono::Utc::now())).then(|| {
             let (channel_id, id) = (message.channel_id.clone(), message.id.clone());
-            out.push(item("End Poll Now", move |this, _, cx| {
+            item("End Poll Now", move |this, _, cx| {
                 let (channel_id, id) = (channel_id.clone(), id.clone());
                 this.confirm("End Poll Now?", "This will close the poll immediately and reveal the results.", "Okay", move |this, _, cx| this.end_poll(channel_id.clone(), id.clone(), cx), cx);
-            }).icon(Glyph::Clock).entry());
-        }
-        out.extend(self.interaction_entry(message));
-        out.extend(self.filter_entry(message));
-        out.extend(self.configure_entry(message));
-        out.extend(action(MessageAction::Speak));
-        out.push(Entry::Separator);
+            })
+            .icon(Glyph::Clock)
+            .entry()
+        });
 
-        // G6: destructive.
+        let mut remove_reactions = Vec::new();
         if facts.manage && !facts.sealed && !message.reactions.is_empty() {
             let per_emoji: Vec<Entry> = message
                 .reactions
@@ -153,30 +143,48 @@ impl Waffle {
                     item(shortcode(&r.emoji), move |this, window, cx| this.confirm_remove_reactions(&m, Some(emoji.clone()), window.modifiers().shift, cx)).emoji(r.emoji.clone()).entry()
                 })
                 .collect();
-            out.push(submenu("Remove Reactions", per_emoji).danger().icon(Glyph::SmileyXEyes).entry());
+            remove_reactions.push(submenu("Remove Reactions", per_emoji).danger().icon(Glyph::SmileyXEyes).entry());
             let m = message.clone();
-            out.push(item("Remove All Reactions", move |this, window, cx| this.confirm_remove_reactions(&m, None, window.modifiers().shift, cx)).danger().icon(Glyph::SmileyXEyes).entry());
+            remove_reactions.push(item("Remove All Reactions", move |this, window, cx| this.confirm_remove_reactions(&m, None, window.modifiers().shift, cx)).danger().icon(Glyph::SmileyXEyes).entry());
         }
-        out.extend(action(MessageAction::Delete));
-        if self.can_report(message) {
+        let report = self.can_report(message).then(|| {
             let m = message.clone();
-            out.push(item("Report Message", move |this, _, cx| this.open_report(crate::report::ReportTarget::Message(Box::new(m.clone())), cx)).danger().icon(Glyph::Flag).entry());
-        }
-        out.push(Entry::Separator);
-
-        out.extend(self.favorite_pointed());
-        out.push(Entry::Separator);
-
-        // G7, G8: the image or link under the pointer.
+            item("Report Message", move |this, _, cx| this.open_report(crate::report::ReportTarget::Message(Box::new(m.clone())), cx)).danger().icon(Glyph::Flag).entry()
+        });
+        // The image or link under the pointer.
         let link = self.menu_under.link().cloned().map(MenuTarget::Link);
-        if let Some(target) = target.or(link.as_ref()) {
-            out.extend(self.target_entries(message, target));
-            out.push(Entry::Separator);
-        }
 
-        // G9: developer.
-        out.extend(MessageAction::CopyId.allowed(message, &facts).then(|| self.developer_entry(message)));
-        out
+        let parts = Parts {
+            selected: self.selection_entries(),
+            strip,
+            add_reaction,
+            view_reactions,
+            edit: action(MessageAction::Edit),
+            reply: action(MessageAction::Reply),
+            forward,
+            thread: action(MessageAction::Thread),
+            publish: self.publish_entry(message),
+            copy_text: action(MessageAction::CopyText),
+            pin: row(MessageAction::Pin),
+            mark_unread: row(MessageAction::MarkUnread),
+            later: save.into_iter().chain(self.reminder_entries(message)).collect(),
+            apps: self.apps_entry(message),
+            copy_message_link: copy_message_link.icon(Glyph::Link).entry(),
+            save_file,
+            copy_file_link,
+            end_poll,
+            interaction: self.interaction_entry(message),
+            filter: self.filter_entry(message),
+            configure: self.configure_entry(message),
+            speak: row(MessageAction::Speak),
+            remove_reactions,
+            delete: row(MessageAction::Delete),
+            report,
+            favorite: self.favorite_pointed(),
+            target: target.or(link.as_ref()).map(|target| self.target_parts(message, target)).unwrap_or_default(),
+            developer: MessageAction::CopyId.allowed(message, &facts).then(|| self.developer_entry(message)),
+        };
+        parts.arrange(self.menu_under.find.as_ref().map(|find| (find.clone(), find.read(cx).value().trim().to_lowercase())))
     }
 }
 

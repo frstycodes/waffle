@@ -17,7 +17,7 @@ use crate::{
     Waffle,
     icons::Glyph,
     palette,
-    ui::{self, Align},
+    ui::{self, OnPress as _, Align},
 };
 
 // Discord's earliest pickable day: its launch.
@@ -235,7 +235,7 @@ impl Waffle {
             .child(div().flex_none().child(column.label()))
             .when(active, |d| d.child(ui::line(menu.filter.label()).font_weight(FontWeight::SEMIBOLD)))
             .child(Icon::new(if active { Glyph::Filter } else { Glyph::ChevronDown }).size(ui::ICON_XS).flex_none())
-            .on_click(cx.listener(move |this, _, _, cx| this.member_pop(Some(Pop::Date(column)), cx)));
+            .on_press(cx.listener(move |this, _, _, cx| this.member_pop(Some(Pop::Date(column)), cx)));
         let list = open.then(|| ui::DropdownMenu::menu(SharedString::from(format!("ss-date-menu-{}", column.key())), 20., Align::Start, self.date_menu_rows(column, menu, cx), self.member_dismiss(cx), cx));
         div().relative().min_w_0().child(trigger).children(list).into_any_element()
     }

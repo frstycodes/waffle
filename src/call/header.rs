@@ -67,7 +67,7 @@ impl Waffle {
             false => {
                 let messages = self.render_messages(0., cx).into_any_element();
                 let composer = self.render_composer(window, cx).into_any_element();
-                self.feed_above_composer(messages).child(composer)
+                self.feed_under_composer(messages).child(composer)
             }
         };
         ui::col()
@@ -232,27 +232,25 @@ impl Waffle {
     }
 
     // The chevron above the filmstrip that folds it away and back, as Discord's.
-    pub(super) fn strip_toggle(&self, shown: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> { // lint-allow(custom-component): ui::Button lacks a stage tone with a corner badge; this wraps it for the call header
+    pub(super) fn strip_toggle(&self, shown: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (glyph, tip) = if shown { (Glyph::ChevronDown, "Hide Members") } else { (Glyph::ChevronUp, "Show Members") };
         // It occludes, so it counts as the stage's chrome: hovering it keeps the header and the bar up.
-        ui::icon_area("strip-toggle", keeps_chrome(ui::row().id("strip-toggle"), cx) // lint-allow(custom-button): ui::round_button lacks a stage toggle with a corner badge
+        keeps_chrome(ui::Button::new("strip-toggle"), cx)
+            .scope(ui::ButtonScope::Media)
+            .glass()
+            .pill()
+            .tooltip_text(tip)
             .occlude()
             .h(px(STRIP_TOGGLE))
             .px_2p5()
             .gap_1p5()
-            .rounded_full()
-            .bg(gpui_kit::black().opacity(0.6))
-            .text_color(gpui_kit::white())
-            .cursor_pointer()
-            .hover(|s| s.bg(gpui_kit::black().opacity(0.75)))
             .child(Icon::new(glyph).size(ui::ICON_SM))
             .child(Icon::new(Glyph::Users).size(ui::ICON_MD))
-            .tooltip(move |window, cx| ui::Tooltip::new(tip).build(window, cx))
             .on_click(cx.listener(|this, _, _, cx| {
                 cx.stop_propagation();
                 this.stage_ui.strip_hidden = !this.stage_ui.strip_hidden;
                 this.redraw(Column::Main, cx);
-            })))
+            }))
     }
 }
 

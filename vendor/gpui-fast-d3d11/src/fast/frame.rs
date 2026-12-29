@@ -47,6 +47,10 @@ pub(crate) struct FrameState {
     pub(crate) rounded_masks: crate::fast::rounded_clip::Masks,
     /// Set where overdraw culling is not wanted (`fast::occlusion::wanted`).
     pub(crate) skip_occlusion: bool,
+    /// Waffle patch: see `glass.rs`.
+    glasses: crate::fast::glass::Glasses,
+    /// The frame's `global_pad.x`: with glass, one past the last quad the opaque pre-pass draws; else 0, for all.
+    pub(crate) opaque_end: u32,
 }
 
 impl FrameState {
@@ -72,6 +76,7 @@ impl FrameState {
         atlas.track_opaque_tiles(cull);
         // The clip textures belong to the lost device.
         self.rounded_masks = Default::default();
+        self.glasses = Default::default();
     }
 }
 
@@ -99,7 +104,8 @@ pub(crate) fn draw_batches(renderer: &mut DirectXRenderer, scene: &Scene) -> Res
         .annotation
         .as_ref()
         .is_some_and(|annotation| unsafe { annotation.GetStatus().as_bool() });
-    if capturing && scene.layers.frames.is_empty() {
+    let glass = scene.has_glass();
+    if capturing && scene.layers.frames.is_empty() && !glass {
         return Ok(false);
     }
     let target = Target {
@@ -109,13 +115,28 @@ pub(crate) fn draw_batches(renderer: &mut DirectXRenderer, scene: &Scene) -> Res
         globals: &renderer.globals,
         depth_scale: Some(gpui::quad_depth_scale(scene.quads.len())),
     };
-    draw_scene(
+    // Waffle patch: opaque rectangles over glass are drawn in their place, not first: glass reads what's drawn before it.
+    renderer.fast_frame.opaque_end = if glass { scene.quads_before_glass() as u32 + 1 } else { 0 };
+    if glass && let Some(viewport) = depth_viewport(&target)? {
+        frame_globals(&target, &viewport, renderer.fast_frame.opaque_end)?;
+    }
+    let drawn = draw_scene(
         &target,
         &mut renderer.pipelines,
         &mut renderer.fast_frame,
         scene,
-    )?;
+    );
+    renderer.fast_frame.glasses.end_frame();
+    drawn?;
     Ok(true)
+}
+
+/// Writes the globals of a scene drawn with the depth buffer.
+pub(crate) fn frame_globals(target: &Target<'_>, viewport: &D3D11_VIEWPORT, opaque_end: u32) -> Result<()> {
+    let mut params = scene_globals(viewport, false);
+    params.depth_scale = target.depth_scale.unwrap_or(0.0);
+    params._pad[0] = opaque_end;
+    crate::fast::globals::write_globals(target.globals, target.device_context, &[params])
 }
 
 /// Uploads `scene`'s instances to the pipelines' buffers, as
@@ -230,7 +251,8 @@ pub(crate) fn draw_scene_masked(
     let mut restore_upload = false;
     // Primitives a later opaque rectangle hides are not drawn (none under
     // a mask, whose antialiased edge would show them).
-    let occlusion = if mask.is_none() && !frame.skip_occlusion {
+    // Waffle patch: nor in a frame with glass, which reads what a later rectangle hides.
+    let occlusion = if mask.is_none() && !frame.skip_occlusion && !scene.has_glass() {
         crate::fast::occlusion::Occlusion::of(scene, |sprite| target.atlas.is_opaque(&sprite.tile))
     } else {
         crate::fast::occlusion::Occlusion::default()
@@ -243,14 +265,14 @@ pub(crate) fn draw_scene_masked(
     // then each batch at the depth of the quads before it.
     let viewport = depth_viewport(target)?;
     if let (Some(depth_scale), Some(viewport)) = (target.depth_scale, viewport)
-        && !scene.quads.is_empty()
+        && scene.quads_before_glass() > 0
     {
         set_depth_range(device_context, &viewport, 0.0, 1.0);
         pipelines.opaque_quad_pipeline.draw(
             device_context,
             &pipelines.quad_pipeline,
             batch_params,
-            scene.quads.len() as u32,
+            scene.quads_before_glass() as u32,
         )?;
         let _ = depth_scale;
     }
@@ -303,7 +325,7 @@ pub(crate) fn draw_scene_masked(
             restore_upload = false;
         }
         crate::fast::rounded_clip::bind(target, &mut frame.rounded_masks, mask)?;
-        let FrameState { state, layers, .. } = frame;
+        let FrameState { state, layers, glasses, .. } = frame;
         let mut draw = Draw {
             device_context,
             state,
@@ -435,8 +457,12 @@ pub(crate) fn draw_scene_masked(
                     .try_for_each(|run| draw.instances(pipeline, run.start, run.len(), Some(&view)))
                 }
             }
-            // Upstream draws nothing for surfaces on Windows either.
-            PrimitiveBatch::Surfaces(_) => Ok(()),
+            // Waffle patch: the only surfaces on Windows are glass.
+            PrimitiveBatch::Surfaces(range) => {
+                let drawn = crate::fast::glass::draw(target, glasses, &scene.surfaces[range]);
+                draw.state.forget();
+                drawn
+            }
             // Native views are only composited on macOS.
             PrimitiveBatch::NativeViews(_) => Ok(()),
         }

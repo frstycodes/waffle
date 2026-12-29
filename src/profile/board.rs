@@ -16,7 +16,7 @@ use crate::{
     icons::Glyph,
     menu::{Entry, item, label, submenu},
     palette,
-    ui::{self, Icon},
+    ui::{self, OnPress as _, Icon},
 };
 
 const FAVORITE_COVER: f32 = 112.;
@@ -132,7 +132,7 @@ impl Waffle {
     pub(super) fn board_tab(&self, _card: &ProfileCard, profile: &Profile, mine: bool, ink: Ink, cx: &mut Context<Self>) -> Div {
         let missing: Vec<BoardKind> = BoardKind::ALL.into_iter().filter(|k| games_of(&profile.widgets, *k).is_none()).collect();
         let add = (mine && !missing.is_empty()).then(|| {
-            ui::Button::new("board-add").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child(Icon::new(Glyph::Plus).size(ui::ICON_SM)).child("Add Widget").on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| {
+            ui::Button::new("board-add").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Sm).child(Icon::new(Glyph::Plus).size(ui::ICON_SM)).child("Add Widget").on_press(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| {
                 let missing = missing.clone();
                 this.open_live_menu(event.position(), move |_, _| missing.iter().map(|kind| {
                     let kind = *kind;
@@ -201,7 +201,7 @@ impl Waffle {
 
     fn board_more(&self, kind: BoardKind, on: &BoardGame, ink: Ink, cx: &mut Context<Self>) -> ui::Button {
         let id = on.id.clone();
-        board_button(format!("board-more-{}-{}", kind.title(), on.id), Glyph::More, "More", ink).on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| {
+        board_button(format!("board-more-{}-{}", kind.title(), on.id), Glyph::More, "More", ink).on_press(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| {
             let id = id.clone();
             this.open_live_menu(event.position(), move |this, _| this.board_menu(kind, &id), cx);
         }))

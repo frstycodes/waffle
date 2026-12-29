@@ -7,7 +7,7 @@ use crate::{
     menu::item,
     security_actions::{RESOLUTIONS, resolve_alert},
     server_settings::access::Page,
-    ui::Notice,
+    ui::{Notice, OnPress as _},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,13 +99,13 @@ fn buttons(each: impl IntoIterator<Item = ui::Button>) -> Div {
 
 fn raid_buttons(message: &Message, ctx: &Rc<RowContext>) -> Div {
     let (this, author) = (ctx.this(), message.author.clone());
-    let actions = button("actions", message).child(Icon::new(Glyph::Shield).size(ui::ICON_MD)).child("Actions").on_click(move |event, _, cx| {
+    let actions = button("actions", message).child(Icon::new(Glyph::Shield).size(ui::ICON_MD)).child("Actions").on_press(move |event, _, cx| {
         cx.stop_propagation();
         let at = event.position();
         this.update(cx, |this, cx| this.open_author_menu(author.clone(), at, cx)).ok();
     });
     let (this, alert) = (ctx.this(), message.clone());
-    let resolve = button("resolve", message).child(resolution(automod_field(message, "resolved_reason"))).on_click(move |event, _, cx| {
+    let resolve = button("resolve", message).child(resolution(automod_field(message, "resolved_reason"))).on_press(move |event, _, cx| {
         cx.stop_propagation();
         let at = event.position();
         let entries = RESOLUTIONS

@@ -10,7 +10,7 @@ use super::{members::Pop, perms};
 use crate::{
     Waffle, admin_dialog,
     icons::Glyph,
-    ui::{self, Icon},
+    ui::{self, OnPress as _, Icon},
 };
 
 // Discord's join source types that a filter can ask for.
@@ -107,7 +107,7 @@ impl Waffle {
             .icon(glyph)
             .child(label)
             .child(Icon::new(Glyph::ChevronDown).size(ui::ICON_XS))
-            .on_click(cx.listener(move |this, _, window, cx| {
+            .on_press(cx.listener(move |this, _, window, cx| {
                 this.ready_finder("Search Roles", window, cx);
                 this.member_pop(Some(pop.clone()), cx);
             }))

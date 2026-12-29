@@ -5,7 +5,7 @@
 // corner the caller sets wins over the control's own.
 use std::{rc::Rc, sync::Arc};
 
-use gpui_kit::{
+use gpui_kit::{CornerShape, 
     AnyElement, App, BoxShadow, Div, ElementId, FontWeight, Hsla, InteractiveElement, Interactivity, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString,
     Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window,
     base::{Easing, Transition, transition},
@@ -78,6 +78,11 @@ pub struct Control {
     focus: Option<Hsla>,
     // How far a kind that holds still shrinks while held (a card that presses in).
     shrink: Option<f32>,
+    // Glass: it swells, leans and lights up instead of shrinking (elastic.rs).
+    glass: bool,
+    pill: bool,
+    // What a row does, for the press that opened its menu to be let go over it (press.rs).
+    act: Option<super::press::OnAct>,
 }
 
 // `Button`'s control: its variant's look at its size, on the caller's builder chain.
@@ -276,6 +281,15 @@ pub fn menu_row(id: impl Into<ElementId>, cx: &App) -> Control {
     Control::new(id, Kind::Row, look).base_style(|b| b.w_full().h_auto().min_h(px(34.)).px(px(MENU_ROW_PAD)).py(px(6.)).gap(px(MENU_ROW_GAP)).justify_start().text_size(px(14.)).font_weight(FontWeight::NORMAL))
 }
 
+// `DropdownMenuTile`'s control: a glyph over a short name, sharing a row of a menu evenly with its neighbours.
+pub(super) fn menu_tile(id: impl Into<ElementId>, glyph: Glyph, name: SharedString, cx: &App) -> Control {
+    let look = Look { rest: gpui_kit::transparent_black(), hover: palette::hover(cx), press: palette::press(cx), ink: palette::text(cx), ink_hover: palette::strong(cx), edge: None };
+    Control::new(id, Kind::Row, look)
+        .base_style(|b| b.flex_1().min_w_0().h(px(super::MENU_TILE)).flex_col().justify_center().gap_1().px_0p5().rounded(px(RADIUS_SM)).corner_shape(SQUIRCLE).text_size(super::TEXT_XS).line_height(super::LINE_XS).font_weight(FontWeight::MEDIUM))
+        .child(Icon::new(glyph).size(super::ICON_LG))
+        .child(super::line(name).max_w_full())
+}
+
 // A bare control without glyph or tooltip, for callers that draw their own content (stepper sides).
 pub(super) fn icon_control(id: impl Into<ElementId>, cx: &App) -> Control {
     let look = Look { rest: gpui_kit::transparent_black(), hover: palette::hover(cx), press: palette::press(cx), ink: palette::muted(cx), ink_hover: palette::strong(cx), edge: None };
@@ -312,11 +326,17 @@ pub(super) fn tab_option(id: impl Into<ElementId>, kind: TabKind, on: bool, glyp
 impl Control {
     fn new(id: impl Into<ElementId>, kind: Kind, look: Look) -> Self {
         let id = id.into();
-        Self { base: div().id(id.clone()), id, children: Vec::new(), kind, size: Size::Medium, look, glyph: None, disabled: false, highlighted: false, loading: None, busy: false, plays: if kind == Kind::Row { IconPlay::Once } else { IconPlay::Always }, ring: None, focus: None, shrink: None }
+        Self { base: div().id(id.clone()), id, children: Vec::new(), kind, size: Size::Medium, look, glyph: None, disabled: false, highlighted: false, loading: None, busy: false, plays: if kind == Kind::Row { IconPlay::Once } else { IconPlay::Always }, ring: None, focus: None, shrink: None, glass: false, pill: false, act: None }
     }
 
     fn base_style(mut self, f: impl FnOnce(Stateful<Div>) -> Stateful<Div>) -> Self {
         self.base = f(self.base);
+        self
+    }
+
+    // Round ends at the width it has.
+    pub(super) fn pill(mut self) -> Self {
+        self.pill = true;
         self
     }
 
@@ -365,6 +385,21 @@ impl Control {
     // One ink at rest and under the pointer, over the look's own fill.
     pub fn inked(mut self, ink: Hsla) -> Self {
         (self.look.ink, self.look.ink_hover) = (ink, ink);
+        self
+    }
+
+    // Clear glass over a picture in place of the look's own fill, while glass is on.
+    pub fn clear_glass(self, cx: &App) -> Self {
+        match super::glass_on() {
+            true => self.glazed(super::GlassVariant::Clear, false, cx),
+            false => self,
+        }
+    }
+
+    // Glass under the control's washes; `own` tints it with the look's own fill.
+    pub(super) fn glazed(mut self, variant: super::GlassVariant, own: bool, cx: &App) -> Self {
+        (self.base, self.look) = super::glass::button_glass(self.base, variant, own.then_some(self.look.rest), self.look, cx);
+        self.glass = super::glass_on();
         self
     }
 
@@ -487,6 +522,16 @@ impl Control {
         }
     }
 
+    // A pill has round ends, and so has a control made of glass and an icon button on glass; the rest keep their radius.
+    fn on_glass(&self, height: f32, radius: f32) -> (f32, bool) {
+        let on = super::springy::on_glass();
+        match self.kind {
+            Kind::Button | Kind::Icon | Kind::Chip if self.glass || self.pill => (height / 2., true),
+            Kind::Icon if on => (height / 2., true),
+            _ => (radius, false),
+        }
+    }
+
     // Horizontal padding, text size and weight by kind; `None` where the kind sets none.
     fn type_and_padding(&self) -> Option<(f32, f32, FontWeight)> {
         match (self.kind, self.size) {
@@ -544,16 +589,26 @@ impl RenderOnce for Control {
         // A disabled row goes faint and still; other kinds fade to 0.45 below.
         let faint_row = self.disabled && self.kind == Kind::Row;
         let t = hover_fade(part(&self.id, "hover"), hovered, window, cx);
-        let scale = self.press().map(|(to, curve)| press_scale(&self.id, pressed, to, curve, window, cx));
+        let scale = self.press().filter(|_| !self.glass).map(|(to, curve)| press_scale(&self.id, pressed, to, curve, window, cx));
         let (height, radius, icon) = self.dimensions();
+        let (radius, capsule) = self.on_glass(height, radius);
         let type_and_padding = self.type_and_padding();
-        let look = if faint_row { faint_look(cx) } else { self.look };
+        let mut look = if faint_row { faint_look(cx) } else { self.look };
+        if self.kind == Kind::Row && super::springy::on_glass() {
+            let dark = palette::is_dark(cx);
+            [look.rest, look.hover, look.press] = [look.rest, look.hover, look.press].map(|wash| super::glass::firm(wash, dark));
+        }
         let held = hover_fade(part(&self.id, "held"), pressed, window, cx);
         let (fill, ink) = (mix(mix(look.rest, look.hover, t), look.press, held), mix(look.ink, look.ink_hover, t));
-        let mut base = self.base;
+        let mut base = match self.act.filter(|_| !self.disabled) {
+            Some(act) => super::press::takes_release(self.base, act),
+            None => self.base,
+        };
         // Whatever the caller set on the builder chain wins over the kind's defaults.
         let caller = base.style().clone();
-        let square = matches!(self.kind, Kind::Icon | Kind::Round(_) | Kind::Swatch);
+        // A glass button with an icon alone is a circle.
+        let lone = self.glass && self.kind == Kind::Button && self.glyph.is_some() && self.children.is_empty() && self.loading.is_none();
+        let square = lone || matches!(self.kind, Kind::Icon | Kind::Round(_) | Kind::Swatch);
         let round = matches!(self.kind, Kind::Round(_));
         let gap = match (self.kind, self.size) {
             (Kind::Chip, Size::Small) => 4.,
@@ -570,11 +625,11 @@ impl RenderOnce for Control {
             .when(caller.size.height.is_none(), |b| b.h(px(height)))
             .when(square && caller.size.width.is_none(), |b| b.w(px(height)))
             .when(caller.corner_radii.top_left.is_none(), |b| b.rounded(px(radius)))
-            .when(caller.corner_shape.is_none() && !round, |b| b.corner_shape(SQUIRCLE))
+            .when(caller.corner_shape.is_none() && !round, |b| b.corner_shape(if capsule { CornerShape::Round } else { SQUIRCLE }))
             .when_some(scale.filter(|s| *s < 1.), |b, s| b.scale(s))
             .when(caller.gap.width.is_none(), |b| b.gap(px(gap)))
             .when_some(type_and_padding, |b, (pad, size, weight)| {
-                b.when(caller.padding.left.is_none(), |b| b.px(px(pad)))
+                b.when(caller.padding.left.is_none() && !lone, |b| b.px(px(pad)))
                     .when(caller.text.font_size.is_none(), |b| b.text_size(px(size)))
                     .when(caller.text.font_weight.is_none(), |b| b.font_weight(weight))
             })
@@ -589,6 +644,10 @@ impl RenderOnce for Control {
                 None => Ring::Outside,
             }))
             .when(self.disabled && !faint_row, |b| b.opacity(0.45));
+        if self.glass {
+            let shape = base.style().clone();
+            base = super::elastic::feel(&self.id, pressed, t, held, &shape, window, cx).apply(base);
+        }
         // Busy, it keeps its place in the Tab order but answers nothing, so an action can't be sent twice.
         let waiting = self.loading.is_some() || self.busy;
         let base = base.when(waiting, |b| {
@@ -620,7 +679,7 @@ fn press_scale(id: &ElementId, pressed: bool, to: f32, curve: Easing, window: &m
 // Any element with an id that shrinks to `to` while held, eased like a Control's press (gpui's `.active`
 // style swaps in one frame). Keeps the caller's builder chain: `.child`, `.on_click`, `.hover`, layout.
 pub fn pressable(base: Stateful<Div>, to: f32) -> Pressable {
-    Pressable { base, to, ring: Ring::Inside }
+    Pressable { base, to, ring: Ring::Inside, elastic: false }
 }
 
 #[derive(IntoElement)]
@@ -628,6 +687,7 @@ pub struct Pressable {
     base: Stateful<Div>,
     to: f32,
     ring: Ring,
+    elastic: bool,
 }
 
 impl Pressable {
@@ -636,16 +696,28 @@ impl Pressable {
         self.ring = Ring::Inks(inks);
         self
     }
+
+    // Glass of its own: while glass is on it swells, leans and lights up as a glass button does, instead of shrinking.
+    pub fn elastic(mut self) -> Self {
+        self.elastic = super::glass_on();
+        self
+    }
 }
 
 impl RenderOnce for Pressable {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Some(id) = self.base.interactivity().element_id.clone() else { return self.base.into_any_element() };
         let pointer = window.use_keyed_state(part(&id, "pointer"), cx, |_, _| Pointer::default());
-        let (pressed, icons) = pointer.read_with(cx, |p, _| (p.pressed, p.icons.clone()));
-        let scale = press_scale(&id, pressed, self.to, motion::ease_out(), window, cx);
+        let (hovered, pressed, icons) = pointer.read_with(cx, |p, _| (p.hovered, p.pressed, p.icons.clone()));
+        let scale = if self.elastic { 1. } else { press_scale(&id, pressed, self.to, motion::ease_out(), window, cx) };
         let positioned = self.base.style().position.is_some();
-        let base = focus_stop(self.base, self.ring).when(!positioned, |b| b.relative()).when(scale < 1., |b| b.scale(scale)).child(hit_area(&id, &pointer, false, false, IconPlay::Always, window));
+        let shape = self.base.style().clone();
+        let mut base = self.base;
+        if self.elastic {
+            let (hover, held) = (hover_fade(part(&id, "hover"), hovered, window, cx), hover_fade(part(&id, "held"), pressed, window, cx));
+            base = super::elastic::feel(&id, pressed, hover, held, &shape, window, cx).apply(base);
+        }
+        let base = focus_stop(base, self.ring).when(!positioned, |b| b.relative()).when(scale < 1., |b| b.scale(scale)).child(hit_area(&id, &pointer, false, false, IconPlay::Always, window));
         icons_follow(icons, base).into_any_element()
     }
 }
@@ -795,7 +867,24 @@ impl InteractiveElement for Control {
     }
 }
 
-impl StatefulInteractiveElement for Control {}
+impl StatefulInteractiveElement for Control {
+    // A dropdown's trigger answers the press, as a menu's own does (`OnPress`); a row can also be let go over.
+    fn on_click(mut self, handler: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        match self.kind {
+            Kind::Field => super::OnPress::on_press(self, handler),
+            Kind::Row => {
+                let act: super::press::OnAct = Rc::new(handler);
+                self.act = Some(act.clone());
+                self.interactivity().on_click(move |event, window, cx| act(event, window, cx));
+                self
+            }
+            _ => {
+                self.interactivity().on_click(handler);
+                self
+            }
+        }
+    }
+}
 
 impl ParentElement for Control {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {

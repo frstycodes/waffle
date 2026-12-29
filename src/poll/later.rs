@@ -4,6 +4,7 @@ use super::*;
 use crate::{
     menu::{Entry, item},
     send_later::{self, Timed},
+    ui::OnPress as _,
 };
 
 pub(super) fn too_late(at: Option<DateTime<Local>>) -> bool {
@@ -43,7 +44,7 @@ impl Waffle {
     }
 
     pub(super) fn poll_schedule_button(&self, cx: &mut Context<Self>) -> ui::Button {
-        ui::Button::new("poll-schedule").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::CalendarAdd).tooltip_text("Schedule Poll").on_click(cx.listener(|this, e: &gpui_kit::ClickEvent, _, cx| {
+        ui::Button::new("poll-schedule").variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::CalendarAdd).tooltip_text("Schedule Poll").on_press(cx.listener(|this, e: &gpui_kit::ClickEvent, _, cx| {
             let mut entries: Vec<Entry> = send_later::times(Local::now()).into_iter().map(|(label, at)| item(label, move |this, _, cx| this.time_poll(Some(at), cx)).entry()).collect();
             entries.push(item("Custom...", |this, window, cx| this.pick_schedule(Timed::Poll, window, cx)).entry());
             this.open_menu(e.position(), entries, cx);

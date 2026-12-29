@@ -141,7 +141,8 @@ impl Waffle {
     // row is measured); otherwise from the heights the list has measured, with rows it never drew counted at the
     // measured average.
     fn glide_estimate(&self, to: Glide) -> Option<Pixels> {
-        let view = self.list.viewport_bounds();
+        let mut view = self.list.viewport_bounds();
+        view.size.height -= self.feed_covered();
         let mean = self.list.measured_row_height().unwrap_or(px(FALLBACK_ROW));
         let (view_top, view_unmeasured) = self.list.view_top();
         let ix = match to {

@@ -1,15 +1,15 @@
 // What opens under a field: a select's list, a menu, a picker's panel, a calendar. It keeps the keyboard while open
 // (Esc closes it alone, the arrows move through its rows), and opens upward, shortens or slides where the window has
 // no room under the field.
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::{
-    AnyElement, App, Bounds, ElementId, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, RenderOnce, ScrollHandle, StatefulInteractiveElement, Styled, Window, base::FocusTrapElement as _, canvas, deferred, div,
+    AnyElement, App, Bounds, Div, ElementId, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, RenderOnce, ScrollHandle, StatefulInteractiveElement, StyleRefinement, Styled, Window, base::FocusTrapElement as _, canvas, deferred, div,
     prelude::FluentBuilder, px,
 };
 
 use super::{
-    FLOAT_EDGES, RADIUS_LG, Squircle, WINDOW_MARGIN,
+    FLOAT_EDGES, WINDOW_MARGIN,
     control::part,
     field::Align,
     focus_layer::{LayerKind, hold},
@@ -26,7 +26,29 @@ pub(super) enum DropBody {
     // A menu's rows, scrolled to `start`, where the arrows begin.
     Rows { rows: Vec<AnyElement>, start: usize },
     // The caller's own panel, whose rows are its own Tab stops.
-    Panel(AnyElement),
+    Panel(AnyElement, Box<Skin>),
+    // Rows laid straight on the menu surface, for a panel that can only be built as it renders.
+    Bare(AnyElement),
+}
+
+// A panel's glass and its corners, moved to the box the entrance shapes, so the glass fades in and stretches as one with what's on it.
+pub(super) struct Skin(StyleRefinement);
+
+impl Skin {
+    pub(super) fn lift(panel: &mut impl Styled) -> Box<Self> {
+        let mut skin = StyleRefinement::default();
+        if let Some(glass) = panel.style().glass.take() {
+            skin.glass = Some(glass);
+            skin.corner_radii = panel.style().corner_radii.clone();
+            skin.corner_shape = panel.style().corner_shape;
+        }
+        Box::new(Self(skin))
+    }
+
+    fn on(self, mut el: Div) -> Div {
+        *el.style() = self.0;
+        el
+    }
 }
 
 #[derive(IntoElement)]
@@ -85,8 +107,9 @@ impl RenderOnce for DropLayer {
             state.update(cx, |s, _| s.up = Some(at.up));
         }
         let up = at.is_some_and(|at| at.up);
-        let (panel, rows, slide) = match self.body {
-            DropBody::Panel(panel) => (panel, Vec::new(), at.map_or(0., |at| at.slide)),
+        let (panel, skin, rows, slide) = match self.body {
+            DropBody::Panel(panel, skin) => (panel, skin, Vec::new(), at.map_or(0., |at| at.slide)),
+            DropBody::Bare(panel) => (panel, Skin::lift(&mut super::surface(cx)), Vec::new(), at.map_or(0., |at| at.slide)),
             DropBody::Rows { rows, .. } => {
                 let handles = state.update(cx, |s, cx| {
                     s.rows.resize_with(rows.len(), || cx.focus_handle());
@@ -94,8 +117,9 @@ impl RenderOnce for DropLayer {
                 });
                 let max = at.map_or(LIST_MAX, |at| at.room.clamp(LIST_MIN, LIST_MAX));
                 let rows = rows.into_iter().zip(&handles).map(|(row, handle)| div().w_full().flex_none().track_focus(handle).child(row));
-                let list = super::surface(cx).id(part(&self.id, "list")).squircle(RADIUS_LG).max_h(px(max)).overflow_y_scroll().scroll_fade(crate::ui::SCROLL_FADE).track_scroll(&state.read(cx).scroll).occlude().children(rows);
-                (list.into_any_element(), handles, 0.)
+                let mut list = super::surface(cx).id(part(&self.id, "list")).max_h(px(max)).overflow_y_scroll().scroll_fade(crate::ui::SCROLL_FADE).track_scroll(&state.read(cx).scroll).occlude().children(rows);
+                let skin = Skin::lift(&mut list);
+                (list.into_any_element(), skin, handles, 0.)
             }
         };
         let (close, trigger, scroll) = (self.on_dismiss.clone(), state.clone(), state.read(cx).scroll.clone());
@@ -125,7 +149,10 @@ impl RenderOnce for DropLayer {
             .child(panel)
             .focus_trap(part(&self.id, "trap"), &container);
         let offset = px(self.trigger + GAP - slide);
-        let list = div()
+        let area = Rc::new(Cell::new(Bounds::default()));
+        let measured = area.clone();
+        let list = skin
+            .on(div())
             .absolute()
             .map(|d| if up { d.bottom(offset) } else { d.top(offset) })
             .map(|d| match (self.min_width, self.align) {
@@ -133,8 +160,20 @@ impl RenderOnce for DropLayer {
                 (Some(w), Align::Start) => d.left_0().right_0().min_w(px(w)),
                 (Some(w), Align::End) => d.right_0().min_w(px(w)),
             })
-            .child(canvas(move |b, _, cx| measure.update(cx, |s, cx| changed(&mut s.height, b.size.height, cx)), |_, _, _, _| {}).absolute().size_full())
+            .child(canvas(move |b, _, cx| {
+                measured.set(b);
+                measure.update(cx, |s, cx| changed(&mut s.height, b.size.height, cx))
+            }, |_, _, _, _| {}).absolute().size_full())
             .child(held)
+            .on_mouse_up_out(gpui_kit::MouseButton::Left, {
+                // Rows of the page behind aren't this list's: the press that opened it ends there.
+                let area = area.clone();
+                move |up, _, _| {
+                    if !area.get().contains(&up.position) {
+                        super::press::forget();
+                    }
+                }
+            })
             .on_mouse_down_out(move |event, window, cx| {
                 // The trigger is outside the list too; its own click closes it, so closing here would reopen it.
                 if !trigger.read(cx).trigger.is_some_and(|t| t.contains(&event.position)) {

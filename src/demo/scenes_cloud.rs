@@ -93,7 +93,7 @@ pub(super) fn cloud_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window
     if !scene.starts_with("cloud-") && !scene.starts_with("settings-cloud") {
         return;
     }
-    waffle.whats_new = None;
+    waffle.greeting.notes = None;
     let mut cloud = Cloud { storages: storages(), sent: sent_files(), ..Default::default() };
     match scene {
         "settings-cloud" | "cloud-offer" | "cloud-choose" | "cloud-choose-refused" | "cloud-keys" | "cloud-keys-refused" | "cloud-downloading" | "cloud-browser" => cloud = Cloud::default(),

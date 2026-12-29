@@ -6,7 +6,7 @@ use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, SharedString, Styled, div, px,
 };
 
-use super::{LINE_SM, RADIUS_LG, RADIUS_MD, Squircle, TEXT_SM, TEXT_XS, mix, row, shadow_pop};
+use super::{LINE_SM, RADIUS_LG, RADIUS_MD, Squircle, TEXT_SM, TEXT_XS, mix, row};
 use crate::{motion, palette};
 
 // What an inline strip is filled with: the raised card with a hairline edge, the selected wash, or a tint of
@@ -34,15 +34,14 @@ pub fn strip(fill: StripFill, cx: &App) -> Div {
 // A toast of one line of text, with no lead glyph, rising in like `ui::toast`.
 // Keywords: text toast, plain toast, snackbar, one line message
 pub fn toast_text(id: impl Into<ElementId>, text: impl Into<SharedString>, cx: &App) -> AnyElement {
-    row()
+    let id = id.into();
+    super::glazed(super::springy(row()).key(id.clone()), super::GlassVariant::Panel, cx)
         .max_w_96()
         .min_h_10()
         .py_2p5()
         .pl_3p5()
         .pr_2p5()
         .squircle(RADIUS_LG)
-        .bg(palette::surface(palette::Level::Overlay, cx))
-        .shadow(shadow_pop(cx))
         .text_size(TEXT_SM)
         .line_height(LINE_SM)
         .font_weight(FontWeight::NORMAL)

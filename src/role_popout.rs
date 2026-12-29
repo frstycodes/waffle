@@ -156,7 +156,7 @@ impl Waffle {
         let title = role.map_or("@everyone", |r| r.name.as_str());
         let spot = RowSpot {
             width: WIDTH - 2. * SURFACE_INSET,
-            surface: palette::surface(palette::Level::Overlay, cx),
+            surface: ui::float_ground(cx),
             profile_x: Some(open.at.x + px(WIDTH + PROFILE_GAP)),
         };
         let typing = self.typing_ids();

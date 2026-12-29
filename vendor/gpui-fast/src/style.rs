@@ -279,6 +279,9 @@ pub struct Style {
     /// The fill color of this element
     pub background: Option<Fill>,
 
+    /// Waffle patch: draws the element as glass over what's behind it, under its background (see [`crate::Glass`]).
+    pub glass: Option<crate::Glass>,
+
     /// The border color of this element
     pub border_color: Option<Hsla>,
 
@@ -780,6 +783,11 @@ impl Style {
             window.paint_drop_shadows(bounds, corner_radii, &self.box_shadow);
         });
 
+        // Waffle patch: see `Style::glass`.
+        if let Some(glass) = &self.glass {
+            window.with_corner_shape(self.corner_shape, |window| window.paint_glass(bounds, corner_radii.top_left, glass));
+        }
+
         let background_color = self.background.as_ref().and_then(Fill::color);
         if background_color.is_some_and(|color| !color.is_transparent()) {
             let mut border_color = match background_color {
@@ -910,6 +918,7 @@ impl Default for Style {
             flex_shrink: 1.0,
             flex_basis: Length::Auto,
             background: None,
+            glass: None,
             border_color: None,
             border_style: BorderStyle::default(),
             corner_radii: Corners::default(),

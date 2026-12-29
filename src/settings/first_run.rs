@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::{AnyElement, App, Context, Entity, FocusHandle, FontWeight, SharedString, Window, div, prelude::*, px};
 
 use super::{
-    CHAT_FONT_DEFAULT, CHAT_FONT_SIZES, Density, Hairlines, Page, Select, SettingsView,
+    CHAT_FONT_DEFAULT, CHAT_FONT_SIZES, Density, Hairlines, Page, Prefs, Select, SettingsView,
     accessibility::marks,
     meter::mic_wave,
     proto::Flag,
@@ -26,15 +26,19 @@ use crate::{
 mod arrivals;
 mod dive;
 mod opening;
+mod glass_scene;
 mod places;
 pub(crate) mod preview;
 mod stand_in;
+mod try_out;
 
 pub use stand_in::PICTURES;
+pub(crate) use try_out::TryOut;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Debug)]
 pub enum Step {
     Look,
+    Glass,
     Icon,
     Comfort,
     Alerts,
@@ -42,11 +46,12 @@ pub enum Step {
 }
 
 impl Step {
-    const ALL: [Step; 5] = [Step::Look, Step::Icon, Step::Comfort, Step::Alerts, Step::Sound];
+    const ALL: [Step; 6] = [Step::Look, Step::Glass, Step::Icon, Step::Comfort, Step::Alerts, Step::Sound];
 
     fn words(self) -> (&'static str, &'static str) {
         match self {
             Step::Look => ("Make it yours", "Your window changes as you pick."),
+            Step::Glass => ("Clear as glass", "Turn floating buttons, menus and bars into Liquid Glass."),
             Step::Icon => ("Pick an app icon", "You'll be looking for it all day."),
             Step::Comfort => ("Get comfortable", "Messages should be easy on your eyes."),
             Step::Alerts => ("When should Waffle bark?", "It keeps quiet about everything else."),
@@ -59,8 +64,38 @@ impl Step {
         matches!(self, Step::Icon | Step::Alerts)
     }
 
-    fn beside(self, by: isize) -> Option<Step> {
-        Self::ALL.get((self as usize).checked_add_signed(by)?).copied()
+    // Whether this computer and these settings have what it asks about.
+    fn offered(self, prefs: &Prefs) -> bool {
+        match self {
+            Step::Glass => !prefs.stays_solid(),
+            Step::Look | Step::Icon | Step::Comfort | Step::Alerts | Step::Sound => true,
+        }
+    }
+
+    // Whether its setting was never chosen, which is what brings it up for someone who did the setup before it had this
+    // step (`try_out`). A new step's setting starts as None in `Prefs`; the first five are older than the setup.
+    fn unset(self, prefs: &Prefs) -> bool {
+        match self {
+            Step::Glass => prefs.glass.is_none(),
+            Step::Look | Step::Icon | Step::Comfort | Step::Alerts | Step::Sound => false,
+        }
+    }
+
+    // It was asked, so what's set now is the answer.
+    fn settle(self, prefs: &mut Prefs) {
+        match self {
+            Step::Glass => prefs.glass = Some(prefs.glazed()),
+            Step::Look | Step::Icon | Step::Comfort | Step::Alerts | Step::Sound => {}
+        }
+    }
+
+    fn all(prefs: &Prefs) -> Vec<Step> {
+        Self::ALL.into_iter().filter(|step| step.offered(prefs)).collect()
+    }
+
+    fn beside(self, by: isize, steps: &[Step]) -> Option<Step> {
+        let at = steps.iter().position(|step| *step == self)?;
+        steps.get(at.checked_add_signed(by)?).copied()
     }
 }
 
@@ -142,6 +177,7 @@ impl Waffle {
     pub(crate) fn end_first_run(&mut self, cx: &mut Context<Self>) {
         let Some(run) = self.first_run.as_ref().filter(|run| run.dive.is_none()) else { return };
         let places = self.usual_places(&run.frequent, dive::MOST);
+        self.update_prefs(cx, |prefs| Step::all(prefs).into_iter().for_each(|step| step.settle(prefs)));
         self.leave_sound_check();
         if let Some(run) = &mut self.first_run {
             run.dive = Some(dive::Dive::new(run.step, places));
@@ -182,31 +218,45 @@ impl Waffle {
     fn first_run_questions(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let step = self.first_run.as_ref().map_or(Step::Look, |run| run.step);
         let (title, detail) = step.words();
-        let answers = match step {
-            Step::Look => self.look_step(window, cx),
-            Step::Icon => self.icon_step(cx),
-            Step::Comfort => self.comfort_step(cx),
-            Step::Alerts => self.alerts_step(window, cx),
-            Step::Sound => self.sound_step(window, cx),
-        };
+        let answers = self.step_answers(step, window, cx);
+        let steps = Step::all(&self.prefs);
+        let at = steps.iter().position(|one| *one == step).unwrap_or(0);
         let entrance = Entrance { rise: self.first_run.as_ref().is_some_and(|run| run.entering).then_some(0), ..Entrance::NONE };
         let body = ui::col().w_full().child(entrance.piece(0., frame::heading(title, detail, cx))).child(entrance.piece(1., answers)).into_any_element();
         let skip = ui::Button::new("first-run-skip").variant(ui::ButtonVariant::Ghost).child("Skip setup").on_click(cx.listener(|this, _, _, cx| this.end_first_run(cx)));
-        let back = step.beside(-1).map(|to| ui::Button::new("first-run-back").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Lg).child("Back").on_click(cx.listener(move |this, _, _, cx| this.first_run_go(to, cx))));
-        let next = ui::Button::new("first-run-next").size(ui::ButtonSize::Lg).child(if step == Step::Sound { "Finish setup" } else { "Continue" }).on_click(cx.listener(move |this, _, _, cx| match step.beside(1) {
+        let next_step = step.beside(1, &steps);
+        let back = step.beside(-1, &steps).map(|to| ui::Button::new("first-run-back").variant(ui::ButtonVariant::Secondary).size(ui::ButtonSize::Lg).child("Back").on_click(cx.listener(move |this, _, _, cx| this.first_run_go(to, cx))));
+        let next = ui::Button::new("first-run-next").size(ui::ButtonSize::Lg).child(if next_step.is_none() { "Finish setup" } else { "Continue" }).on_click(cx.listener(move |this, _, _, cx| match next_step {
             Some(to) => this.first_run_go(to, cx),
             None => this.end_first_run(cx),
         }));
-        let count = div().text_size(ui::TEXT_DETAIL).text_color(palette::muted(cx)).child(format!("{} of {}", step as usize + 1, Step::ALL.len()));
+        let count = div().text_size(ui::TEXT_DETAIL).text_color(palette::muted(cx)).child(format!("{} of {}", at + 1, steps.len()));
         let foot = ui::row()
             .h_10()
             .child(ui::row().flex_1().children(back))
             .child(count)
             .child(ui::row().flex_1().justify_end().child(next));
         let foot = entrance.piece(2., foot);
-        let scroll = ["first-run-look", "first-run-icon", "first-run-comfort", "first-run-alerts", "first-run-sound"][step as usize];
+        let scroll = ["first-run-look", "first-run-glass-step", "first-run-icon", "first-run-comfort", "first-run-alerts", "first-run-sound"][step as usize];
         let left = frame::Column { id: scroll, end: Some(skip.into_any_element()), body, foot: foot.into_any_element() };
         frame::columns(left, frame::panel(window, cx).child(frame::ground()), entrance, window, cx)
+    }
+
+    // A step's controls, in the setup and in `try_out`.
+    fn step_answers(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        match step {
+            Step::Look => self.look_step(window, cx),
+            Step::Glass => self.glass_step(window, cx),
+            Step::Icon => self.icon_step(cx),
+            Step::Comfort => self.comfort_step(cx),
+            Step::Alerts => self.alerts_step(window, cx),
+            Step::Sound => self.sound_step(window, cx),
+        }
+    }
+
+    fn glass_step(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let later = div().w_full().px_1().text_size(ui::TEXT_DETAIL).line_height(ui::LINE_DETAIL).text_color(palette::muted(cx)).child("You can change this in Settings under Appearance.");
+        ui::col().gap_4().child(self.glass_switch(window, cx)).child(later).into_any_element()
     }
 
     fn look_step(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -357,10 +407,34 @@ mod tests {
 
     #[test]
     fn steps_go_forward_and_back_and_stop_at_the_ends() {
-        assert_eq!(Step::Look.beside(-1), None);
-        assert_eq!(Step::Look.beside(1), Some(Step::Icon));
-        assert_eq!(Step::Sound.beside(1), None);
-        assert_eq!(Step::Sound.beside(-1), Some(Step::Alerts));
+        let steps = [Step::Look, Step::Icon, Step::Sound];
+        assert_eq!(Step::Look.beside(-1, &steps), None);
+        assert_eq!(Step::Look.beside(1, &steps), Some(Step::Icon));
+        assert_eq!(Step::Sound.beside(1, &steps), None);
+        assert_eq!(Step::Sound.beside(-1, &steps), Some(Step::Icon));
+    }
+
+    #[test]
+    fn a_step_is_unset_until_it_was_asked() {
+        let mut prefs = Prefs::default();
+        assert!(Step::Glass.unset(&prefs));
+        for step in Step::ALL {
+            step.settle(&mut prefs);
+            assert!(!step.unset(&prefs), "{step:?}");
+        }
+    }
+
+    #[test]
+    fn settling_keeps_what_was_chosen() {
+        let mut prefs = Prefs { glass: Some(false), ..Default::default() };
+        Step::Glass.settle(&mut prefs);
+        assert_eq!(prefs.glass, Some(false));
+    }
+
+    #[test]
+    fn a_settings_file_from_before_glass_leaves_it_unset() {
+        let old: Prefs = serde_json::from_str(r#"{"theme":"Dark"}"#).expect("an old file");
+        assert!(Step::Glass.unset(&old) && old.glazed());
     }
 
     #[test]

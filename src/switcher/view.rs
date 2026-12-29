@@ -48,10 +48,11 @@ impl Waffle {
             .child(body)
             .child(self.switcher_foot(query.is_empty() && switcher.purpose == Purpose::Go, count > 0, cx));
         let lesson = (!self.prefs.switcher_learned && switcher.purpose == Purpose::Go).then(|| lesson(cx));
-        let dialog = ui::Dialog::new("switcher", WIDTH, body, window, cx);
+        let dialog = ui::Dialog::glass("switcher", WIDTH, body, window, cx);
         Some(
             backdrop("switcher-backdrop", cx)
-                .bg(palette::scrim(cx))
+                // Glass needs what's behind it as it is.
+                .when(!ui::glass_on(), |b| b.bg(palette::scrim(cx)))
                 .child(ui::col().absolute().top(px(TOP)).left_0().right_0().items_center().gap_3().child(dialog).children(lesson))
                 .into_any_element(),
         )
@@ -147,7 +148,7 @@ impl Waffle {
         match &row.target {
             Target::User(user) => {
                 let status = self.presences.read(cx).get(&user.id).map(|p| p.mark());
-                avatar_with_status(&user.avatar, ui::AVATAR_XS, status, palette::surface(palette::Level::Overlay, cx))
+                avatar_with_status(&user.avatar, ui::AVATAR_XS, status, ui::float_ground(cx))
             }
             Target::Channel(_, channel) => self.channel_lead(channel, cx),
             Target::Server(_) => ui::server_tile(row.icon.as_deref(), &row.label, ui::AVATAR_XS, cx),
@@ -192,7 +193,7 @@ fn lesson(cx: &App) -> AnyElement {
         .text_center()
         .child(div().text_size(ui::TEXT_MD).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).child("Search for servers, channels or DMs"))
         .child(div().text_size(ui::TEXT_SM).text_color(palette::muted(cx)).child("Select a result and press ENTER to jump to it"));
-    ui::Card::new(cx).id("switcher-lesson").occlude().child(words).into_any_element()
+    ui::PopoverContent::new(cx).id("switcher-lesson").occlude().child(words).into_any_element()
 }
 
 // Where the typed letters stand in the name, for the mark over them.

@@ -248,7 +248,7 @@ pub(crate) fn draw_group(
         upload(&content_target, pipelines, child)?;
         let drawn = draw_scene_masked(&content_target, pipelines, frame, child, Some(&view));
         if let Some(viewport) = viewport {
-            restore_globals(target, &viewport)?;
+            restore_globals(target, &viewport, frame.opaque_end)?;
         }
         drawn
     })();
@@ -293,10 +293,9 @@ fn group_globals(
 fn restore_globals(
     target: &Target<'_>,
     viewport: &windows::Win32::Graphics::Direct3D11::D3D11_VIEWPORT,
+    opaque_end: u32,
 ) -> Result<()> {
-    let mut params = crate::fast::frame::scene_globals(viewport, false);
-    params.depth_scale = target.depth_scale.unwrap_or(0.0);
-    crate::fast::globals::write_globals(target.globals, target.device_context, &[params])?;
+    crate::fast::frame::frame_globals(target, viewport, opaque_end)?;
     unsafe {
         target
             .device_context

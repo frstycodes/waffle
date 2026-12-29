@@ -1648,3 +1648,200 @@ float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Targe
     color.a *= input.opacity * saturate(0.5 - distance);
     return color;
 }
+
+/*
+**
+**              Waffle patch: glass
+**
+*/
+
+// `gpui::Glass`, drawn by fast/glass.rs. The same shader as the Metal one in shaders.metal, where the uniforms are
+// described: a dual Kawase blur, and an edge that bends what's behind it along a quarter circle.
+Texture2D<float4> glass_clear: register(t4);
+Texture2D<float4> glass_soft: register(t5);
+SamplerState glass_sampler: register(s1);
+
+cbuffer GlassUniforms: register(b3) {
+    float4 glass_quad;
+    float4 glass_viewport;
+    float4 glass_shape;
+    float4 glass_region;
+    float4 glass_corner;
+    float4 glass_bend;
+    float4 glass_split;
+    float4 glass_tint;
+    float4 glass_body;
+    float4 glass_line;
+    float4 glass_drop;
+    float4 glass_edge;
+    float4 glass_ease;
+    float4 glass_iris;
+};
+
+cbuffer GlassLevel: register(b4) {
+    float2 glass_source_size;
+    float glass_step;
+    float glass_offset;
+};
+
+struct GlassVertexOutput {
+    float4 position: SV_Position;
+};
+
+GlassVertexOutput glass_covering(uint vertex_id) {
+    GlassVertexOutput output;
+    float2 at = float2(vertex_id == 1u ? 3.0 : -1.0, vertex_id == 2u ? 3.0 : -1.0);
+    output.position = float4(at, 0.0, 1.0);
+    return output;
+}
+
+GlassVertexOutput glass_down_vertex(uint vertex_id: SV_VertexID) {
+    return glass_covering(vertex_id);
+}
+
+GlassVertexOutput glass_up_vertex(uint vertex_id: SV_VertexID) {
+    return glass_covering(vertex_id);
+}
+
+float4 glass_tap(float2 at) {
+    return glass_clear.SampleLevel(glass_sampler, at / glass_source_size, 0);
+}
+
+float4 glass_down_fragment(GlassVertexOutput input): SV_Target {
+    float2 c = input.position.xy * glass_step;
+    float o = glass_offset;
+    float4 sum = 4.0 * glass_tap(c);
+    sum += glass_tap(c + float2(-o, -o)) + glass_tap(c + float2(o, -o));
+    sum += glass_tap(c + float2(-o, o)) + glass_tap(c + float2(o, o));
+    return sum / 8.0;
+}
+
+float4 glass_up_fragment(GlassVertexOutput input): SV_Target {
+    float2 c = input.position.xy * glass_step;
+    float o = glass_offset;
+    float4 sum = glass_tap(c + float2(-2.0 * o, 0.0)) + glass_tap(c + float2(2.0 * o, 0.0));
+    sum += glass_tap(c + float2(0.0, -2.0 * o)) + glass_tap(c + float2(0.0, 2.0 * o));
+    sum += 2.0 * (glass_tap(c + float2(-o, -o)) + glass_tap(c + float2(o, -o)));
+    sum += 2.0 * (glass_tap(c + float2(-o, o)) + glass_tap(c + float2(o, o)));
+    return sum / 12.0;
+}
+
+GlassVertexOutput glass_vertex(uint vertex_id: SV_VertexID) {
+    float2 at = float2((vertex_id & 1u) ? glass_quad.z : glass_quad.x, (vertex_id & 2u) ? glass_quad.w : glass_quad.y);
+    GlassVertexOutput output;
+    output.position = float4(at / glass_viewport.xy * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
+    return output;
+}
+
+// The distance to the edge, negative inside, and the way straight out from it.
+float3 glass_edge_at(float2 at) {
+    float2 half_size = glass_shape.zw;
+    float n = glass_corner.y;
+    float r = min(glass_corner.x, min(half_size.x, half_size.y));
+    float2 from = at - glass_shape.xy;
+    float2 way = float2(from.x < 0.0 ? -1.0 : 1.0, from.y < 0.0 ? -1.0 : 1.0);
+    float2 q = abs(from) - half_size + r;
+    float3 result = q.x > q.y ? float3(q.x - r, way.x, 0.0) : float3(q.y - r, 0.0, way.y);
+    if (q.x > 0.0 && q.y > 0.0) {
+        float2 v = max(q / max(r, 1e-3), 1e-6);
+        float sum = pow(v.x, n) + pow(v.y, n);
+        // First-order distance: the value over its slope, so the band is as wide in the corners as along the sides.
+        float2 g = pow(v, float2(n - 1.0, n - 1.0)) * pow(sum, 1.0 / n - 1.0);
+        float slope = max(length(g), 1e-3);
+        result = float3((pow(sum, 1.0 / n) - 1.0) * r / slope, way * g / slope);
+    }
+    return result;
+}
+
+// 1 at the edge, 0 from `height` inward, along a quarter circle.
+float glass_dome(float depth, float height) {
+    float s = 1.0 - saturate(depth / max(height, 1e-3));
+    return 1.0 - sqrt(max(1.0 - s * s, 0.0));
+}
+
+// What's behind, blurred by `frost`. Where the window itself is clear there is nothing to read: the tint stands in.
+float3 glass_seen(float2 at, float frost) {
+    float2 uv = (at - glass_region.xy) / glass_region.zw;
+    float4 color = lerp(glass_clear.SampleLevel(glass_sampler, uv, 0), glass_soft.SampleLevel(glass_sampler, uv, 0), frost);
+    return color.rgb + (1.0 - color.a) * glass_tint.rgb;
+}
+
+// Rises like `x` and levels off under `limit`.
+float glass_under(float x, float limit) {
+    float r = x / max(limit, 1e-4);
+    return x / sqrt(1.0 + r * r);
+}
+
+// Brings luminance inside the range and leaves the hue: bright turns deep, dark turns pale, never grey.
+float3 glass_toned(float3 color, float2 range) {
+    float3 c = color <= 0.04045 ? color / 12.92 : pow(max((color + 0.055) / 1.055, 1e-6), 2.4);
+    float l = dot(c, GRAYSCALE_FACTORS);
+    if (range.y < 1.0) {
+        c *= glass_under(l, range.y) / max(l, 1e-4);
+    }
+    if (range.x > 0.0) {
+        float gap = 1.0 - l;
+        c = 1.0 - (1.0 - c) * glass_under(gap, 1.0 - range.x) / max(gap, 1e-4);
+    }
+    c = saturate(c);
+    return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(max(c, 1e-6), 1.0 / 2.4) - 0.055;
+}
+
+float4 glass_fragment(GlassVertexOutput input): SV_Target {
+    float2 p = input.position.xy;
+    float3 edge = glass_edge_at(p);
+    float d = edge.x;
+    float2 n = edge.yz;
+    float coverage = saturate(0.5 - d);
+    float facing = dot(n, glass_line.zw);
+    facing *= facing;
+    // The shadow and the dark line are drawn only outside: under the glass they would show through it.
+    float shade = 0.0;
+    [branch] if (coverage < 1.0) {
+        float fall = max(glass_edge_at(p - float2(0.0, glass_drop.x)).x, 0.0) / max(glass_drop.y, 1e-3);
+        float hairline = lerp(glass_edge.y, glass_body.w, facing) * saturate(glass_edge.z - d + 0.5);
+        if (hairline > 0.0) {
+            hairline *= 1.0 - glass_ease.y * dot(glass_seen(p, 0.0), GRAYSCALE_FACTORS);
+        }
+        shade = max(glass_drop.z * exp(-0.5 * fall * fall), hairline) * (1.0 - coverage);
+    }
+    float3 color = float3(0.0, 0.0, 0.0);
+    float body = 1.0;
+    [branch] if (coverage > 0.0) {
+        float depth = max(-d, 0.0);
+        float2 at = p + n * glass_bend.y * glass_dome(depth, glass_bend.x);
+        float2 turn = float2(cos(glass_split.w), sin(glass_split.w));
+        float2 fan = float2(n.x * turn.x - n.y * turn.y, n.x * turn.y + n.y * turn.x) * glass_split.y * glass_dome(depth, glass_split.z);
+        float frost = lerp(glass_corner.w, glass_corner.z, saturate(depth / max(glass_bend.x, 1e-3)));
+        color = glass_seen(at, frost);
+        // Further in than either effect goes there is nothing to add.
+        [branch] if (glass_split.y != 0.0 && depth < glass_split.z) {
+            color.r = glass_seen(at + fan, frost).r;
+            color.b = glass_seen(at - fan, frost).b;
+        }
+        float mirrored = glass_split.x * saturate(1.0 - depth / glass_viewport.w);
+        [branch] if (mirrored > 0.0) {
+            color = lerp(color, glass_seen(p + n * glass_bend.w * glass_dome(depth, glass_bend.z), 1.0), mirrored);
+        }
+        color = saturate(lerp(dot(color, GRAYSCALE_FACTORS).xxx, color, glass_body.x));
+        color = glass_toned(lerp(color, glass_tint.rgb, glass_tint.a), glass_body.yz);
+        // Over nothing it can read (a native view under this layer) the glass lets that show through its tint.
+        body = lerp(glass_ease.z, 1.0, glass_soft.SampleLevel(glass_sampler, (at - glass_region.xy) / glass_region.zw, 0).a);
+        color *= body;
+        // Edges across the light catch it in a line that thins inward.
+        float lit = glass_line.x * lerp(1.0, glass_edge.x, saturate(depth / max(glass_line.y, 1e-3))) * saturate(glass_line.y - depth + 0.5);
+        float inner = glass_edge.w * exp(-depth / max(glass_drop.w, 1e-3));
+        float bright = dot(color, GRAYSCALE_FACTORS);
+        color = saturate(color + (lit * lerp(glass_ease.w, 1.0, facing) + inner * facing) * (1.0 - glass_ease.x * bright));
+        if (glass_iris.x > 0.0) {
+            // The dark line outside, seen again inside and parted into its colours: blue goes deepest on one diagonal, red on the other.
+            float slant = 2.0 * n.x * n.y;
+            float3 parted = 0.5 + 0.5 * slant * float3(-1.0, 0.0, 1.0);
+            float3 off = (depth - glass_iris.y * parted) / max(glass_iris.z, 1e-3);
+            float strength = glass_iris.x * abs(slant) * (1.0 - 0.45 * facing) * (1.0 - glass_ease.y * bright);
+            color *= 1.0 - strength * parted * parted * exp(-0.5 * off * off);
+        }
+    }
+    float4 drawn = float4(color * coverage, coverage * body + shade) * glass_viewport.z;
+    return drawn;
+}

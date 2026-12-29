@@ -34,8 +34,6 @@ pub mod kind;
 mod open;
 mod tracks;
 
-// The volume knob's width.
-const VOLUME_KNOB: f32 = 12.;
 // The gap between loading dots.
 const DOT_GAP: f32 = 3.;
 
@@ -47,7 +45,7 @@ const TICK: Duration = Duration::from_millis(8);
 const SKIP: Duration = Duration::from_secs(5);
 // Seeks while dragging the scrubber, at most this often; each restarts decoding at a keyframe.
 const SCRUB_EVERY: Duration = Duration::from_millis(60);
-const SLOT: f32 = 24.;
+const SLOT: f32 = 32.;
 const ICON: f32 = 20.;
 const CENTER: f32 = 48.;
 const RADIUS: f32 = 8.;
@@ -208,8 +206,10 @@ pub struct VideoPlayer {
     hot: Option<Control>,
     pressed: Option<Control>,
     scrub: Option<Scrub>,
-    scrub_bounds: Rc<Cell<Bounds<Pixels>>>,
-    volume_bounds: Rc<Cell<Bounds<Pixels>>>,
+    seek_bounds: Rc<Cell<Bounds<Pixels>>>,
+    // How far along the scrubber the pointer is.
+    seek_at: Option<f32>,
+    over_volume: bool,
     adjusting_volume: bool,
     fullscreen: bool,
     os_fullscreen: bool,
@@ -246,7 +246,6 @@ enum Control {
     VolumePanel,
     Fullscreen,
     Scrubber,
-    Knob,
     Bar,
     // The centre button's fade; its press spring is `Center`, and one key can't hold both motions.
     CenterFade,
@@ -256,24 +255,6 @@ struct Scrub {
     at: Duration,
     resume: bool,
     sought_at: Instant,
-}
-
-// Drag payloads for the scrubber and the volume slider; drawn as nothing.
-#[derive(Clone)]
-struct ScrubDrag;
-#[derive(Clone)]
-struct VolumeDrag;
-
-impl Render for ScrubDrag {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-    }
-}
-
-impl Render for VolumeDrag {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-    }
 }
 
 impl VideoPlayer {
@@ -293,8 +274,9 @@ impl VideoPlayer {
             hot: None,
             pressed: None,
             scrub: None,
-            scrub_bounds: Rc::default(),
-            volume_bounds: Rc::default(),
+            seek_bounds: Rc::default(),
+            seek_at: None,
+            over_volume: false,
             adjusting_volume: false,
             fullscreen: false,
             os_fullscreen: false,
@@ -542,18 +524,15 @@ impl VideoPlayer {
         waiting
     }
 
-    fn begin_scrub(&mut self, x: Pixels, cx: &mut Context<Self>) {
+    fn scrub_to(&mut self, fraction: f32, cx: &mut Context<Self>) {
+        let started = self.scrub.is_some();
         let Some(playback) = self.playback() else { return };
-        let resume = playback.is_playing();
-        playback.pause();
-        self.scrub = Some(Scrub { at: Duration::ZERO, resume, sought_at: Instant::now().checked_sub(SCRUB_EVERY).unwrap_or_else(Instant::now) });
-        self.scrub_to(x, self.scrub_bounds.get(), cx);
-    }
-
-    fn scrub_to(&mut self, x: Pixels, bounds: Bounds<Pixels>, cx: &mut Context<Self>) {
-        let Some(duration) = self.playback().map(|p| p.duration()) else { return };
-        let Some(scrub) = &mut self.scrub else { return };
-        scrub.at = duration.mul_f32(fraction(x - bounds.left(), bounds.size.width));
+        let (duration, playing) = (playback.duration(), playback.is_playing());
+        if !started {
+            playback.pause();
+        }
+        let scrub = self.scrub.get_or_insert_with(|| Scrub { at: Duration::ZERO, resume: playing, sought_at: Instant::now().checked_sub(SCRUB_EVERY).unwrap_or_else(Instant::now) });
+        scrub.at = duration.mul_f32(fraction.clamp(0., 1.));
         if scrub.sought_at.elapsed() >= SCRUB_EVERY {
             scrub.sought_at = Instant::now();
             let at = scrub.at;
@@ -568,11 +547,6 @@ impl VideoPlayer {
         if scrub.resume {
             self.play(cx);
         }
-    }
-
-    fn volume_to(&mut self, y: Pixels, bounds: Bounds<Pixels>, cx: &mut Context<Self>) {
-        let volume = fraction(bounds.bottom() - y, bounds.size.height);
-        self.set_level(Level { volume, muted: volume == 0. }, cx);
     }
 
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -597,8 +571,13 @@ impl VideoPlayer {
     }
 
     fn bar_shown(&self) -> bool {
-        let Stage::Ready(playback) = &self.stage else { return false };
-        let busy = self.scrub.is_some() || self.menu_open || self.adjusting_volume || self.hot.is_some();
+        let busy = self.scrub.is_some() || self.menu_open || self.over_volume || self.adjusting_volume || self.hot.is_some();
+        let playback = match &self.stage {
+            Stage::Ready(playback) => playback,
+            // Not played yet: the pointer brings them, as it does the message's own buttons.
+            Stage::Poster { .. } | Stage::Loading => return self.hovered || busy,
+            Stage::Failed(_) => return false,
+        };
         let pointer_near = (self.hovered || self.fullscreen) && self.pointer_at.elapsed() < IDLE;
         !playback.is_playing() || busy || pointer_near
     }
@@ -650,7 +629,6 @@ impl Render for VideoPlayer {
             window,
             cx,
         );
-        let corners = ui::pip_reveal(&"video-corners".into(), self.corners_shown(), window, cx);
         let (painted, size) = (self.unpainted_since.clone(), self.size.clone());
         // The centring lives on the full-size layer: the motion wrapper doesn't take the layer's size.
         let center = center.render(|f| ui::row().absolute().inset_0().justify_center().child(f.apply(div().child(self.center_button(window, cx)))));
@@ -675,7 +653,6 @@ impl Render for VideoPlayer {
             .child(center)
             .children(subtitles)
             .when(bar.target().alpha() > 0.01, |d| d.child(self.bar(bar.target().alpha(), window, cx)))
-            .when(corners > 0.01, |d| d.child(self.corners(corners, window, cx)))
             .children(failed)
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if this.hovered == *hovered {

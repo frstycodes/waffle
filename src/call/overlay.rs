@@ -1,5 +1,5 @@
-// What sits over a stage tile (design/voice-tiles.html): the name line bottom left, the tile's actions on its
-// corners. The name and the state marks sit on dark chips, readable over any picture, as Discord's; the actions are
+// What sits over a stage tile (design/explore-stage-tiles.html, Two pills): the name and state marks on one dark chip
+// bottom left, readable over any picture, LIVE top left, and the tile's actions on its other corners; the actions are
 // bare, on fades at the head and foot that come with them under the pointer.
 use super::*;
 use super::tiles::{COMPACT, NO_FOOT};
@@ -13,8 +13,6 @@ const FADE_INK: f32 = 0.65;
 const FADE_HOLD: f32 = 0.5;
 // From this width the name line also names the app being shared, and a stream its quality.
 const LABELLED_FROM: f32 = 320.;
-// Our stream's quality chip, on the overlay black.
-const QUALITY_FILL: f32 = 0.56;
 // The wave beside "Connecting…", as tall as the name's capitals.
 const CONNECTING_WAVE: f32 = 12.;
 // A bare button under the pointer.
@@ -57,7 +55,11 @@ impl Waffle {
             layers.extend(self.status_marks(o).map(|marks| ui::row().absolute().left_1().bottom_1().child(marks).into_any_element()));
             return layers;
         }
-        let lead = ui::row().min_w_0().gap_1().children(self.status_marks(o)).child(self.name_line(o).opacity(o.shown));
+        // The marks sit in the name's chip, after it. While the stage's chrome is away the name goes and they stay, in
+        // the same corner: the two chips cross-fade there.
+        let quiet = (o.shown < 1.).then(|| self.status_marks(o)).flatten().map(|marks| div().id("quiet-marks").absolute().left_0().bottom_0().opacity(1. - o.shown).child(marks));
+        let name = (o.shown > 0.).then(|| ui::row().id("name-chip").min_w_0().opacity(o.shown).child(self.name_line(o)));
+        let lead = ui::row().relative().min_w_0().flex_1().h_full().children(quiet).children(name);
         let foot = ui::row().absolute().justify_between().gap_1().child(lead);
         let foot = match compact {
             true => foot.left_1p5().right_1p5().bottom_1p5(),
@@ -70,8 +72,13 @@ impl Waffle {
         layers
     }
 
-    // Muted, deafened, muted by us, a connection issue: shown whatever the chrome does, the same at rest and hovered.
+    // The marks alone on their chip, for a tile with no name on it.
     fn status_marks(&self, o: &Overlay) -> Option<Div> {
+        self.tile_marks(o).map(|marks| ui::media_chip(o.w <= COMPACT).flex_none().child(marks))
+    }
+
+    // Muted, deafened, muted by us, a connection issue: shown whatever the chrome does, the same at rest and hovered.
+    fn tile_marks(&self, o: &Overlay) -> Option<Div> {
         let size = if o.w <= COMPACT { ui::ICON_SM } else { ui::ICON_MD };
         // A moderator's mute or deafen is a red disc, so it never reads as their own choice.
         let server = |glyph| ui::row().size_5().flex_none().justify_center().rounded_full().bg(palette::danger()).child(Icon::new(glyph).size(ui::ICON_XS).text_color(gpui_kit::white()));
@@ -90,11 +97,16 @@ impl Waffle {
         if mark.is_empty() && local.is_none() && issue.is_none() {
             return None;
         }
-        let marks = ui::media_chip(o.w <= COMPACT).flex_none().children(mark).children(local).children(issue);
-        Some(marks)
+        Some(ui::row().flex_none().gap_1p5().children(mark).children(local).children(issue))
     }
 
-    // LIVE, the name (with "(you)", or "Your stream"), the app they're sharing, Mod, and a stream's quality.
+    // LIVE, on its own in the tile's top left corner: a badge inside the name's chip read as a pill in a pill.
+    pub(super) fn live_mark(&self, o: &Overlay) -> Option<ui::Badge> {
+        (o.is_stream && o.w > NO_FOOT).then(|| ui::Badge::live().opacity(o.shown).when(o.w <= COMPACT, |live| live.h_4().px_1p5().text_size(ui::TEXT_XXS)))
+    }
+
+    // The name (with "(you)", or "Your stream"), the app they're sharing, Mod, a stream's quality and the state marks:
+    // one chip, and nothing in it has a fill of its own.
     fn name_line(&self, o: &Overlay) -> Div {
         let roomy = o.w >= LABELLED_FROM;
         let name = match (o.is_stream && o.me, o.connecting, &o.app) {
@@ -104,15 +116,15 @@ impl Waffle {
             _ => o.name.clone(),
         };
         let you = o.me && !o.is_stream && !o.connecting;
-        let quality = roomy.then(|| self.stream_quality(o)).flatten().map(|quality| ui::Badge::new(quality).colors(gpui_kit::black().opacity(QUALITY_FILL), stage::text()));
-        let moderator = o.moderator.then(|| ui::Badge::new("Mod").icon(Glyph::Shield).colors(palette::stage::accent().opacity(0.2), palette::stage::accent()));
+        let quality = roomy.then(|| self.stream_quality(o)).flatten().map(|quality| div().flex_none().text_color(stage::text()).child(quality));
+        let moderator = o.moderator.then(|| ui::row().flex_none().gap_1().text_color(palette::stage::accent()).child(Icon::new(Glyph::Shield).size(ui::ICON_XS)).child("Mod"));
         ui::media_chip(o.w <= COMPACT)
-            .when(o.is_stream, |d| d.child(ui::Badge::live()))
             .when(o.connecting, |d| d.child(ui::Spinner::new(SharedString::from(format!("connecting-{}", o.user_id)), gpui_kit::white(), CONNECTING_WAVE)))
             .child(ui::line(name))
             .when(you, |d| d.child(div().flex_none().text_color(stage::text()).child("(you)")))
             .children(moderator)
             .children(quality)
+            .children(self.tile_marks(o))
     }
 
     // Our stream's chosen quality, or what someone else's is coming in at.

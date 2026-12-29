@@ -1,5 +1,5 @@
 // What the pointer was on when a message menu opened: selected text, or a link in the message's own text.
-use gpui_kit::{App, Context, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Point, Window, base::TextSelection};
+use gpui_kit::{App, Entity, Context, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Point, Window, base::TextSelection, component::input::InputState};
 
 use crate::{
     Waffle,
@@ -16,6 +16,8 @@ pub(crate) struct Under {
     // Pressed just now, and what the open menu is for.
     pub pointed: Option<super::Pointed>,
     pub on: Option<super::Pointed>,
+    // The field atop the menu's More, made once with the window.
+    pub(super) find: Option<Entity<InputState>>,
     // True only while the release below is played, so a real one is never taken for it.
     reading: bool,
 }
@@ -41,7 +43,7 @@ impl Waffle {
         let on = self.menu_under.pointed.take();
         let link = on.as_ref().and_then(|p| if let super::Pointed::Link(url) = p { Some(url.clone()) } else { None });
         let is_on = on.is_some();
-        self.menu_under = Under { on, link, ..Default::default() };
+        self.menu_under = Under { on, link, find: self.menu_under.find.take(), ..Default::default() };
         let (Some(window), this) = (cx.active_window(), cx.weak_entity()) else { return };
         cx.defer(move |cx| {
             window

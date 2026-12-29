@@ -11,6 +11,14 @@ const HERO_HEIGHT: f32 = 200.;
 const ART_WIDTH: f32 = 280.;
 const RELEASES: &str = "https://github.com/frstycodes/waffle/releases";
 
+// What the main window opens with, one after the other.
+#[derive(Default)]
+pub(crate) struct Greeting {
+    pub notes: Option<Vec<Section>>,
+    // Waits for the notes to close.
+    pub try_out: Option<crate::settings::first_run::TryOut>,
+}
+
 // One heading of the notes and its lines.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Section {
@@ -21,7 +29,8 @@ pub(crate) struct Section {
 impl Waffle {
     // Opens the notes the first time this version runs; a version without notes is marked seen all the same.
     pub(crate) fn open_whats_new(&mut self, cx: &mut Context<Self>) {
-        if self.prefs.whats_new_seen.as_deref() == Some(CURRENT) {
+        // A demo scene shows itself; `whats-new` is the one for the notes.
+        if self.prefs.whats_new_seen.as_deref() == Some(CURRENT) || (cfg!(debug_assertions) && std::env::var_os("WAFFLE_DEMO").is_some()) {
             return;
         }
         self.update_prefs(cx, |p| p.whats_new_seen = Some(CURRENT.into()));
@@ -30,17 +39,17 @@ impl Waffle {
 
     // Shows this version's notes, if it has any, whether or not they were seen.
     pub(crate) fn show_whats_new(&mut self, cx: &mut Context<Self>) {
-        self.whats_new = sections(NOTES, CURRENT);
+        self.greeting.notes = sections(NOTES, CURRENT);
         self.redraw_overlays(cx);
     }
 
     fn close_whats_new(&mut self, cx: &mut Context<Self>) {
-        self.whats_new = None;
+        self.greeting.notes = None;
         self.redraw_overlays(cx);
     }
 
     pub(crate) fn whats_new_overlay(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let notes = self.whats_new.as_ref()?;
+        let notes = self.greeting.notes.as_ref()?;
         let hero = ui::row()
             .relative()
             .h(px(HERO_HEIGHT))

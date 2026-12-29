@@ -162,6 +162,7 @@ impl Waffle {
             return;
         }
         self.open_whats_new(cx);
+        self.open_try_out(cx);
         let season = super::season(chrono::Local::now().date_naive());
         if super::active() && self.prefs.winter_intro_seen != Some(season) {
             self.update_prefs(cx, |p| p.winter_intro_seen = Some(season));

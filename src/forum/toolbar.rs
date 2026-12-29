@@ -1,7 +1,7 @@
 // The strip over a forum's posts: the search field that also starts a post, Sort & View, the guidelines, the search's
 // status and the tags to filter by.
 use super::*;
-use crate::ui::Icon;
+use crate::ui::{Icon, OnPress as _};
 
 impl Waffle {
     // One field looks posts up and names a new one: Shift+Enter, or New Post, opens the form under it with what's typed
@@ -16,7 +16,7 @@ impl Waffle {
             .variant(ui::ButtonVariant::Ghost)
             .child(Icon::new(Glyph::SortDesc).size(ui::ICON_MD))
             .child(if page.media { "Sort" } else { "Sort & View" })
-            .on_click(cx.listener(move |this, e: &gpui_kit::ClickEvent, _, cx| {
+            .on_press(cx.listener(move |this, e: &gpui_kit::ClickEvent, _, cx| {
                 let id = id.clone();
                 this.open_live_menu(e.position(), move |this, _| this.sort_view_entries(&id), cx);
             }));
@@ -65,7 +65,7 @@ impl Waffle {
             .flex_none()
             .child(if filter.is_empty() { "All".to_owned() } else { format!("{} selected", filter.len()) })
             .child(Icon::new(Glyph::ChevronDown).size(ui::ICON_SM))
-            .on_click(cx.listener(move |this, e: &gpui_kit::ClickEvent, _, cx| {
+            .on_press(cx.listener(move |this, e: &gpui_kit::ClickEvent, _, cx| {
                 let id = id.clone();
                 this.open_live_menu(e.position(), move |this, _| this.tag_filter_entries(&id), cx);
             }));

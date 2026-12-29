@@ -420,15 +420,16 @@ pub(crate) fn group(scene: &Scene, texture: AtlasTextureId) -> Option<&LayerFram
 ///
 /// Opaque rectangles are drawn by upstream's opaque pass, without blending,
 /// which can't fade them out at a clip's edge. A scene drawn under a rounded
-/// clip has no opaque pass: its globals set `pad`, and its quad pass draws
-/// its opaque rectangles too, masked like every other quad.
+/// clip has no opaque pass: its globals set `pad` to 1, and its quad pass draws
+/// its opaque rectangles too, masked like every other quad. Waffle patch: with
+/// glass, `pad` is one past the last quad the opaque pass draws.
 pub(crate) fn shader(source: &str) -> String {
     let mut source = source.to_owned();
     let opaque_cull = "if (is_opaque_rectangle(quad)) {";
     assert!(source.contains(opaque_cull), "upstream quad shader changed");
     source = source.replacen(
         opaque_cull,
-        "if (is_opaque_rectangle(quad) && globals.pad == 0u) {",
+        "if (is_opaque_rectangle(quad) && (globals.pad == 0u || instance_id + 1u < globals.pad)) {",
         1,
     );
     for name in [
@@ -440,6 +441,7 @@ pub(crate) fn shader(source: &str) -> String {
         "fs_poly_sprite",
         "fs_surface",
         "fs_subpixel_sprite",
+        "fs_glass",
     ] {
         let Some(start) = source.find(&format!("fn {name}(")) else {
             continue;
@@ -463,7 +465,8 @@ pub(crate) fn shader(source: &str) -> String {
         } else {
             "fast_clip_color"
         };
-        let premultiplied = "globals.premultiplied_alpha != 0u";
+        // Waffle patch: glass is premultiplied whatever the window is.
+        let premultiplied = if name == "fs_glass" { "true" } else { "globals.premultiplied_alpha != 0u" };
         let mut remaining = &source[body_start + 1..body_end];
         let mut body = String::new();
         while let Some(start) = remaining.find("return ") {

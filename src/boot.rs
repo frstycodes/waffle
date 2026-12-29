@@ -328,7 +328,7 @@ impl Waffle {
             voice_start: HashMap::new(),
             voice_status: HashMap::new(),
             voice_status_dialog: None,
-            whats_new: None,
+            greeting: Default::default(),
             winter_intro: None,
             channel_info_requested: HashSet::new(),
             avatar_colors: HashMap::new(),
@@ -487,6 +487,7 @@ impl Waffle {
         waffle.open_folders = waffle.prefs.open_folders.iter().cloned().collect();
         waffle.remember_window(window, cx);
         waffle.make_menu_search(window, cx);
+        waffle.make_action_search(window, cx);
         waffle
     }
     pub(crate) fn splash_stage(&mut self, stage: &'static str, cx: &mut Context<Self>) {
