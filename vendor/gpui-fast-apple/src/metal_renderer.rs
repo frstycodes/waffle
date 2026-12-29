@@ -158,10 +158,12 @@ pub struct MetalRenderer {
     // Waffle patch: the pass over a finished frame (`PostEffect`), and the frame it reads, drawn there first.
     post_effect_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     post_effect_snapshot: Option<Retained<ProtocolObject<dyn MTLTexture>>>,
+    /// Waffle patch: see `glass.rs`.
+    pub(crate) glass: crate::glass::GlassPipelines,
     /// Waffle patch: the drawable size to restore while the renderer is parked (see `park`).
     parked_size: Option<Size<DevicePixels>>,
     depth_write_state: Retained<ProtocolObject<dyn MTLDepthStencilState>>,
-    depth_test_state: Retained<ProtocolObject<dyn MTLDepthStencilState>>,
+    pub(crate) depth_test_state: Retained<ProtocolObject<dyn MTLDepthStencilState>>,
     depth_texture: Option<Retained<ProtocolObject<dyn MTLTexture>>>,
     pub(crate) instance_buffer_pool: Arc<Mutex<InstanceBufferPool>>,
     pub(crate) sprite_atlas: Arc<MetalAtlas>,
@@ -406,6 +408,7 @@ impl MetalRenderer {
             true,
         )?;
 
+        let glass = crate::glass::GlassPipelines::new(&device, &library)?;
         let depth_write_state = build_depth_stencil_state(&device, true)?;
         let depth_test_state = build_depth_stencil_state(&device, false)?;
 
@@ -452,6 +455,7 @@ impl MetalRenderer {
             native_views_pipeline_state,
             post_effect_pipeline_state,
             post_effect_snapshot: None,
+            glass,
             parked_size: None,
             depth_write_state,
             depth_test_state,
@@ -519,6 +523,8 @@ impl MetalRenderer {
         layer.setDrawableSize(CGSize::new(1., 1.));
         self.depth_texture = None;
         self.post_effect_snapshot = None;
+        self.glass.begin_frame();
+        self.glass.end_frame();
         self.sprite_atlas.clear();
         crate::fast::layers::TileCache::clear(&mut self.fast_layers);
         self.instance_buffer_pool.lock().clear();
@@ -568,6 +574,7 @@ impl MetalRenderer {
             flush.commit();
             flush.waitUntilCompleted();
         }
+        Self::allow_reading(&layer, scene.has_glass() && scene.post_effect.is_none());
         let Some(drawable) = layer.nextDrawable() else {
             log::error!(
                 "failed to retrieve next drawable, drawable size: {:?}",
@@ -628,6 +635,7 @@ impl MetalRenderer {
             )
         })?;
         let mut surface_textures = Vec::new();
+        self.glass.begin_frame();
         // Waffle patch: with a post effect, the frame draws into a snapshot the effect then reads.
         let snapshot = match &scene.post_effect {
             Some(_) => Some(self.post_effect_snapshot(viewport_size)?),
@@ -641,6 +649,7 @@ impl MetalRenderer {
             viewport_size,
             &mut surface_textures,
         )?;
+        self.glass.end_frame();
         if let (Some(effect), Some(snapshot)) = (&scene.post_effect, &snapshot) {
             self.draw_post_effect(effect, snapshot, &command_buffer, texture, viewport_size)?;
         }
@@ -708,7 +717,7 @@ impl MetalRenderer {
         let clear = MTLClearColor { red: 0., green: 0., blue: 0., alpha };
         let depth_texture = self.depth_texture_matching(texture)?;
         let encoder =
-            new_command_encoder_for_texture(command_buffer, texture, &depth_texture, viewport_size, clear)?;
+            new_command_encoder_for_texture(command_buffer, texture, &depth_texture, viewport_size, Some(clear))?;
         encoder.setRenderPipelineState(&self.post_effect_pipeline_state);
         // SAFETY: The snapshot and the uniforms' bytes are bound to the slots the post effect shader reads,
         // and the uniforms are a live repr(C) value matching `PostEffectUniforms` in shaders.metal.
@@ -879,12 +888,12 @@ impl MetalRenderer {
             texture,
             &depth_texture,
             viewport_size,
-            MTLClearColor {
+            Some(MTLClearColor {
                 red: 0.,
                 green: 0.,
                 blue: 0.,
                 alpha,
-            },
+            }),
         )?;
         crate::fast::rounded_clip::default_mask(&command_encoder);
         let depth_scale = quad_depth_scale(scene.quads.len());
@@ -987,7 +996,7 @@ impl MetalRenderer {
         Ok(command_buffer)
     }
 
-    fn depth_texture_matching(
+    pub(crate) fn depth_texture_matching(
         &mut self,
         target: &ProtocolObject<dyn MTLTexture>,
     ) -> Result<Retained<ProtocolObject<dyn MTLTexture>>> {
@@ -1351,7 +1360,7 @@ impl MetalRenderer {
         }
     }
 
-    fn draw_surfaces(
+    pub(crate) fn draw_surfaces(
         &mut self,
         surfaces: &[PaintSurface],
         first_surface: usize,
@@ -1375,7 +1384,7 @@ impl MetalRenderer {
         }
 
         for (index, surface) in surfaces.iter().enumerate() {
-            let image_buffer = &surface.image_buffer;
+            let gpui::SurfaceContent::Video(image_buffer) = &surface.content else { continue };
             let texture_size = size(
                 DevicePixels::from(CVPixelBufferGetWidth(image_buffer) as i32),
                 DevicePixels::from(CVPixelBufferGetHeight(image_buffer) as i32),
@@ -1455,12 +1464,13 @@ impl MetalRenderer {
     }
 }
 
-fn new_command_encoder_for_texture(
+/// Waffle patch: without a `clear_color` the pass goes on over what the texture holds (see `glass.rs`).
+pub(crate) fn new_command_encoder_for_texture(
     command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
     texture: &ProtocolObject<dyn MTLTexture>,
     depth_texture: &ProtocolObject<dyn MTLTexture>,
     viewport_size: Size<DevicePixels>,
-    clear_color: MTLClearColor,
+    clear_color: Option<MTLClearColor>,
 ) -> Result<Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>> {
     let render_pass_descriptor = MTLRenderPassDescriptor::new();
     // SAFETY: Index zero is within the render pass's color attachment array.
@@ -1471,8 +1481,13 @@ fn new_command_encoder_for_texture(
     };
     color_attachment.setTexture(Some(texture));
     color_attachment.setStoreAction(MTLStoreAction::Store);
-    color_attachment.setLoadAction(MTLLoadAction::Clear);
-    color_attachment.setClearColor(clear_color);
+    match clear_color {
+        Some(clear_color) => {
+            color_attachment.setLoadAction(MTLLoadAction::Clear);
+            color_attachment.setClearColor(clear_color);
+        }
+        None => color_attachment.setLoadAction(MTLLoadAction::Load),
+    }
 
     let depth_attachment = render_pass_descriptor.depthAttachment();
     depth_attachment.setTexture(Some(depth_texture));
@@ -1527,7 +1542,7 @@ fn read_texture_to_image(texture: &ProtocolObject<dyn MTLTexture>) -> Result<Rgb
     RgbaImage::from_raw(width, height, pixels).context("creating RGBA image from pixel data")
 }
 
-fn build_pipeline_state(
+pub(crate) fn build_pipeline_state(
     device: &ProtocolObject<dyn MTLDevice>,
     library: &ProtocolObject<dyn MTLLibrary>,
     label: &str,
@@ -1555,7 +1570,7 @@ fn build_pipeline_state(
     color_attachment.setAlphaBlendOperation(MTLBlendOperation::Add);
     // Waffle patch: these fragments hand back premultiplied colour (`blend_out` in shaders.metal), so one pipeline
     // draws both over (alpha as usual) and additive (alpha 0) primitives.
-    let premultiplied = matches!(label, "quads" | "shadows" | "polychrome_sprites" | "post_effect");
+    let premultiplied = matches!(label, "quads" | "shadows" | "polychrome_sprites" | "post_effect" | "glass");
     color_attachment.setSourceRGBBlendFactor(if premultiplied { MTLBlendFactor::One } else { MTLBlendFactor::SourceAlpha });
     color_attachment.setSourceAlphaBlendFactor(MTLBlendFactor::One);
     color_attachment.setDestinationRGBBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
@@ -2035,7 +2050,7 @@ mod tests {
             order: 0,
             bounds,
             content_mask: ContentMask { bounds },
-            image_buffer: image_buffer.clone(),
+            content: gpui::SurfaceContent::Video(image_buffer.clone()),
         });
         drop(image_buffer);
         scene.finish();

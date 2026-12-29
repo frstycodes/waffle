@@ -1757,7 +1757,7 @@ fn create_opaque_blend_state(device: &ID3D11Device) -> Result<ID3D11BlendState> 
 }
 
 #[inline]
-fn create_depth_stencil_state(
+pub(crate) fn create_depth_stencil_state(
     device: &ID3D11Device,
     write_mask: D3D11_DEPTH_WRITE_MASK,
 ) -> Result<ID3D11DepthStencilState> {
@@ -1806,7 +1806,7 @@ fn create_blend_state_for_subpixel_rendering(device: &ID3D11Device) -> Result<ID
 }
 
 #[inline]
-fn create_vertex_shader(device: &ID3D11Device, bytes: &[u8]) -> Result<ID3D11VertexShader> {
+pub(crate) fn create_vertex_shader(device: &ID3D11Device, bytes: &[u8]) -> Result<ID3D11VertexShader> {
     unsafe {
         let mut shader = None;
         device.CreateVertexShader(bytes, None, Some(&mut shader))?;
@@ -1815,7 +1815,7 @@ fn create_vertex_shader(device: &ID3D11Device, bytes: &[u8]) -> Result<ID3D11Ver
 }
 
 #[inline]
-fn create_fragment_shader(device: &ID3D11Device, bytes: &[u8]) -> Result<ID3D11PixelShader> {
+pub(crate) fn create_fragment_shader(device: &ID3D11Device, bytes: &[u8]) -> Result<ID3D11PixelShader> {
     unsafe {
         let mut shader = None;
         device.CreatePixelShader(bytes, None, Some(&mut shader))?;
@@ -1824,7 +1824,7 @@ fn create_fragment_shader(device: &ID3D11Device, bytes: &[u8]) -> Result<ID3D11P
 }
 
 #[inline]
-fn create_constant_buffer<T>(device: &ID3D11Device) -> Result<Option<ID3D11Buffer>> {
+pub(crate) fn create_constant_buffer<T>(device: &ID3D11Device) -> Result<Option<ID3D11Buffer>> {
     const { assert!(std::mem::size_of::<T>() != 0 && std::mem::size_of::<T>().is_multiple_of(16)) };
     let desc = D3D11_BUFFER_DESC {
         ByteWidth: std::mem::size_of::<T>() as u32,
@@ -1874,7 +1874,7 @@ fn create_buffer_view(
 }
 
 #[inline]
-fn update_buffer<T>(
+pub(crate) fn update_buffer<T>(
     device_context: &ID3D11DeviceContext,
     buffer: &ID3D11Buffer,
     data: &[T],
@@ -1949,6 +1949,10 @@ pub(crate) mod shader_resources {
         MonochromeSprite,
         SubpixelSprite,
         PolychromeSprite,
+        /// Waffle patch: see `fast/glass.rs`.
+        Glass,
+        GlassDown,
+        GlassUp,
     }
 
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -1993,6 +1997,12 @@ pub(crate) mod shader_resources {
             (ShaderModule::PolychromeSprite, ShaderStage::Fragment) => {
                 compiled_shader!("polychrome_sprite_ps")
             }
+            (ShaderModule::Glass, ShaderStage::Vertex) => compiled_shader!("glass_vs"),
+            (ShaderModule::Glass, ShaderStage::Fragment) => compiled_shader!("glass_ps"),
+            (ShaderModule::GlassDown, ShaderStage::Vertex) => compiled_shader!("glass_down_vs"),
+            (ShaderModule::GlassDown, ShaderStage::Fragment) => compiled_shader!("glass_down_ps"),
+            (ShaderModule::GlassUp, ShaderStage::Vertex) => compiled_shader!("glass_up_vs"),
+            (ShaderModule::GlassUp, ShaderStage::Fragment) => compiled_shader!("glass_up_ps"),
         };
         // The build script emits empty placeholders when it cannot run fxc.exe.
         anyhow::ensure!(

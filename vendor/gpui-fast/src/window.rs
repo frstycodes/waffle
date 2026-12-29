@@ -6613,7 +6613,34 @@ impl Window {
             order: 0,
             bounds,
             content_mask,
-            image_buffer,
+            content: crate::SurfaceContent::Video(image_buffer),
+        });
+    }
+
+    /// Waffle patch: see [`Self::paint_glass`]. The scene has no transformed surfaces, so the element's scale and move
+    /// are worked into the bounds here; a turn is not.
+    pub(crate) fn insert_glass(&mut self, bounds: Bounds<Pixels>, radius: Pixels, glass: &crate::Glass) {
+        self.invalidator.debug_assert_paint();
+        let scale = self.scale_factor();
+        let matrix = self.element_transformation;
+        let bounds = matrix.transform_bounds(self.snap_bounds(bounds));
+        let opacity = self.element_opacity();
+        if bounds.is_empty() || opacity <= 0. {
+            return;
+        }
+        let glass = crate::PaintGlass {
+            glass: *glass,
+            radius: ScaledPixels(radius.scale(scale).0 * matrix.rotation_scale[1][1].abs()),
+            corner_exponent: self.element_corner_shape.exponent(),
+            opacity,
+            scale,
+        };
+        let content_mask = self.snapped_content_mask();
+        self.next_frame.scene.insert_primitive(crate::PaintSurface {
+            order: 0,
+            bounds,
+            content_mask,
+            content: crate::SurfaceContent::Glass(Box::new(glass)),
         });
     }
 

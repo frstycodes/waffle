@@ -9,6 +9,9 @@ use super::{
 };
 use anyhow::Context as _;
 
+/// Waffle patch: the one depth a frame draws at from its first glass on, over every quad drawn before it.
+const GLASS_FRAME_DEPTH: f64 = 1.;
+
 impl MetalRenderer {
     pub(super) fn fast_frame(
         &mut self,
@@ -19,7 +22,8 @@ impl MetalRenderer {
         viewport_size: Size<DevicePixels>,
         surface_textures: &mut Vec<CFRetained<CVMetalTexture>>,
     ) -> Result<Retained<ProtocolObject<dyn MTLCommandBuffer>>> {
-        if scene.layers.frames.is_empty() {
+        // Waffle patch: glass ends and resumes the pass, which only the drawing below can.
+        if scene.layers.frames.is_empty() && !scene.has_glass() {
             return self.draw_primitives_to_texture(
                 scene,
                 instance_bindings,
@@ -70,20 +74,21 @@ impl MetalRenderer {
             texture,
             &depth_texture,
             viewport_size,
-            clear,
+            Some(clear),
         )?;
         crate::fast::rounded_clip::default_mask(&encoder);
+        let mut pass = crate::glass::Pass { encoder, command_buffer, texture, viewport_size };
         let result = self.encode_fast_batches(
             scene,
             instance_bindings,
             writer,
             viewport_size,
-            &encoder,
+            &mut pass,
             &mut Vec::new(),
             surface_textures,
             None,
         );
-        encoder.endEncoding();
+        pass.encoder.endEncoding();
         result
     }
 
@@ -94,13 +99,15 @@ impl MetalRenderer {
         instance_bindings: &InstanceBindings,
         writer: &mut InstanceBufferWriter,
         viewport_size: Size<DevicePixels>,
-        command_encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
+        pass: &mut crate::glass::Pass,
         clips: &mut Vec<crate::fast::rounded_clip::Clip>,
         surface_textures: &mut Vec<CFRetained<CVMetalTexture>>,
-        parent_depth: Option<f64>,
+        mut parent_depth: Option<f64>,
     ) -> Result<()> {
         self.fast_layers.note_composited(scene);
-        let depth_scale = if parent_depth.is_some() {
+        let mut encoder = pass.encoder.clone();
+        let mut command_encoder = &*encoder;
+        let mut depth_scale = if parent_depth.is_some() {
             0.
         } else {
             quad_depth_scale(scene.quads.len())
@@ -120,14 +127,29 @@ impl MetalRenderer {
             );
         }
 
-        if parent_depth.is_none() {
-            self.draw_opaque_quads(scene.quads.len(), instance_bindings, command_encoder);
+        // Waffle patch: the opaque quads are drawn first by depth, and glass would read the ones painted over it. From
+        // the first glass on, everything is drawn in order at one depth instead, as a clipped group is.
+        let before_glass = parent_depth.is_none().then(|| scene.quads_before_glass());
+        if let Some(quads) = before_glass {
+            self.draw_opaque_quads(quads, instance_bindings, command_encoder);
         }
         command_encoder.setDepthStencilState(Some(&self.depth_test_state));
 
         let mut quad_cursor: u32 = 0;
         let mut path_tile_cursor = 0;
         for batch in scene.batches() {
+            if parent_depth.is_none() && scene.batch_has_glass(&batch) {
+                parent_depth = Some(GLASS_FRAME_DEPTH);
+                depth_scale = 0.;
+                // SAFETY: As above.
+                unsafe {
+                    command_encoder.setVertexBytes_length_atIndex(
+                        ptr::NonNull::from(&depth_scale).cast(),
+                        mem::size_of_val(&depth_scale),
+                        GlobalInputIndex::DepthScale as usize,
+                    );
+                }
+            }
             // Quad shaders assign each quad its own depth.
             // In every other batch type, the depth is fixed to the position of the quad cursor.
             let (znear, zfar) = if let Some(depth) = parent_depth {
@@ -179,12 +201,13 @@ impl MetalRenderer {
                         texture_id,
                         range.clone(),
                         writer,
-                        viewport_size,
-                        command_encoder,
+                        pass,
                         clips,
                         surface_textures,
                         znear,
                     )? {
+                        encoder = pass.encoder.clone();
+                        command_encoder = &*encoder;
                         // The nested scene used its own depth constants and tile runs.
                         unsafe {
                             command_encoder.setVertexBytes_length_atIndex(
@@ -204,13 +227,19 @@ impl MetalRenderer {
                     }
                 }
                 PrimitiveBatch::Surfaces(range) => {
-                    self.draw_surfaces(
+                    // Waffle patch: see `glass.rs`.
+                    if self.draw_surfaces_and_glass(
                         &scene.surfaces[range.clone()],
                         range.start,
                         instance_bindings,
-                        command_encoder,
+                        pass,
+                        clips,
+                        znear,
                         surface_textures,
-                    )?;
+                    )? {
+                        encoder = pass.encoder.clone();
+                        command_encoder = &*encoder;
+                    }
                 }
                 PrimitiveBatch::NativeViews(range) => {
                     self.draw_native_views(range, instance_bindings, command_encoder)
@@ -220,5 +249,27 @@ impl MetalRenderer {
         }
 
         Ok(())
+    }
+
+    /// Waffle patch: what every batch expects of its encoder, set again on the one that follows a piece of glass.
+    pub(crate) fn resume_state(&self, pass: &crate::glass::Pass, clips: &[crate::fast::rounded_clip::Clip], depth: f64) -> Result<()> {
+        let encoder = &*pass.encoder;
+        let (viewport_size, depth_scale) = (pass.viewport_size, 0f32);
+        // SAFETY: As in `encode_fast_batches`.
+        unsafe {
+            encoder.setVertexBytes_length_atIndex(ptr::NonNull::from(&viewport_size).cast(), mem::size_of_val(&viewport_size), GlobalInputIndex::ViewportSize as usize);
+            encoder.setVertexBytes_length_atIndex(ptr::NonNull::from(&depth_scale).cast(), mem::size_of_val(&depth_scale), GlobalInputIndex::DepthScale as usize);
+        }
+        encoder.setDepthStencilState(Some(&self.depth_test_state));
+        encoder.setViewport(MTLViewport {
+            originX: 0.0,
+            originY: 0.0,
+            width: i32::from(viewport_size.width) as f64,
+            height: i32::from(viewport_size.height) as f64,
+            znear: depth,
+            zfar: depth,
+        });
+        crate::fast::rounded_clip::default_mask(encoder);
+        crate::fast::rounded_clip::bind(encoder, clips, &self.device)
     }
 }

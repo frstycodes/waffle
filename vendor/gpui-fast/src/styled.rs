@@ -966,6 +966,12 @@ pub trait Styled: Sized {
         self
     }
 
+    /// Waffle patch: draws this element as glass over what's behind it. A background still paints on top.
+    fn glass(mut self, glass: crate::Glass) -> Self {
+        self.style().glass = Some(glass);
+        self
+    }
+
     /// Draws a debug border around this element.
     #[cfg(debug_assertions)]
     fn debug(mut self) -> Self {

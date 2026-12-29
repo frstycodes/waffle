@@ -56,6 +56,8 @@ struct Layer {
 #[expect(missing_docs)]
 pub struct Scene {
     pub(crate) paint_operations: Vec<PaintOperation>,
+    /// Waffle patch: the glass drawn together with the last one painted (see `glass::lift`).
+    pub(crate) glass_group: Option<crate::glass::GlassGroup>,
     pub(crate) primitive_bounds: BoundsTree<ScaledPixels>,
     layer_stack: Vec<usize>,
     pending_layers: VecDeque<Layer>,
@@ -177,6 +179,7 @@ impl Scene {
         self.subpixel_sprites.clear();
         self.polychrome_sprites.clear();
         self.surfaces.clear();
+        self.glass_group = None;
         crate::fast::layers::scene::SceneLayers::clear(&mut self.layers);
         self.post_effect = None;
         crate::fast::beyond_window::bands::ScenePopups::clear(&mut self.fast_popups);
@@ -335,6 +338,14 @@ impl Scene {
                 self.paint_operations.len(),
             );
             // fast: the painted primitive keeps its draw order too (fast::layers reads it).
+            // Waffle patch: see `glass::lift`.
+            let order = match &primitive {
+                Primitive::Surface(surface) if surface.glass().is_some() => {
+                    let shape = surface.bounds.intersect(&surface.content_mask.bounds);
+                    crate::glass::lift(self, shape, clipped_bounds, order)
+                }
+                _ => order,
+            };
             crate::fast::scene::set_draw_order(&mut primitive, order);
             self.push_primitive(primitive.clone(), order);
         }
@@ -445,6 +456,42 @@ impl Scene {
             }
         }
         quads.flush(self); // fast
+    }
+
+    /// Waffle patch: whether `batch` draws glass, itself or in a clipped group.
+    pub fn batch_has_glass(&self, batch: &PrimitiveBatch) -> bool {
+        match batch {
+            PrimitiveBatch::Surfaces(range) => self.surfaces[range.clone()].iter().any(|surface| surface.glass().is_some()),
+            PrimitiveBatch::PolychromeSprites { texture_id, .. } => {
+                let key = texture_id.index.checked_sub(crate::fast::layers::scene::LAYER_TILE_TEXTURE_BASE);
+                key.is_some_and(|key| self.layers.frames.iter().any(|frame| frame.key.0 == key && frame.tile_size == 0 && frame.content.scene().is_some_and(Scene::has_glass)))
+            }
+            _ => false,
+        }
+    }
+
+    /// Waffle patch: how many quads are drawn before the first glass; all of them without glass. Only those may be drawn
+    /// ahead of their place, by depth: glass would read the ones painted over it.
+    pub fn quads_before_glass(&self) -> usize {
+        if !self.has_glass() {
+            return self.quads.len();
+        }
+        let mut quads = 0;
+        for batch in self.batches() {
+            if self.batch_has_glass(&batch) {
+                break;
+            }
+            if let PrimitiveBatch::Quads(range) = batch {
+                quads = range.end;
+            }
+        }
+        quads
+    }
+
+    /// Waffle patch: whether anything here, clipped groups included, is glass.
+    pub fn has_glass(&self) -> bool {
+        self.surfaces.iter().any(|surface| surface.glass().is_some())
+            || self.layers.frames.iter().any(|frame| frame.content.scene().is_some_and(Scene::has_glass))
     }
 
     pub fn finish(&mut self) {
@@ -673,6 +720,11 @@ impl Primitive {
         let blur = match self {
             Primitive::MonochromeSprite(sprite) => sprite.blur,
             Primitive::PolychromeSprite(sprite) => sprite_effects_blur(sprite.effects),
+            // Waffle patch: glass reads past its bounds, so all that's painted there earlier must be drawn first.
+            Primitive::Surface(surface) => {
+                let reach = surface.glass().map_or(ScaledPixels(0.), |glass| glass.reach(surface.bounds));
+                return surface.bounds.dilate(reach);
+            }
             _ => 0.,
         };
         let bounds = self.transformation().transform_bounds(*self.bounds());
@@ -1440,8 +1492,27 @@ pub struct PaintSurface {
     pub order: DrawOrder,
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
+    pub content: SurfaceContent,
+}
+
+/// Waffle patch: what a surface shows. Glass is a surface too, since both draw alone, in the scene's order.
+#[derive(Clone, Debug)]
+#[allow(missing_docs)]
+pub enum SurfaceContent {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
-    pub image_buffer: objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>,
+    Video(objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>),
+    Glass(Box<crate::PaintGlass>),
+}
+
+impl PaintSurface {
+    /// Waffle patch: the glass this surface is, if it is one.
+    pub fn glass(&self) -> Option<&crate::PaintGlass> {
+        match &self.content {
+            SurfaceContent::Glass(glass) => Some(glass),
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            SurfaceContent::Video(_) => None,
+        }
+    }
 }
 
 impl From<PaintSurface> for Primitive {
