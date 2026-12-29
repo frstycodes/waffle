@@ -365,17 +365,24 @@ pub(crate) fn post_note(note: Note) {
     });
 }
 
+// A text field and its Send button. The button and the field both go by this name when the answer comes back.
+#[cfg(any(target_os = "windows", test))]
+const REPLY: &str = "reply";
+#[cfg(any(target_os = "windows", test))]
+const REPLY_ACTIONS: &str = r#"<actions><input id="reply" type="text" placeHolderContent="Reply"/><action content="Send" arguments="reply" hint-inputId="reply"/></actions>"#;
+
 // A toast's contents as Windows reads them.
 #[cfg(any(target_os = "windows", test))]
-fn toast_xml(title: &str, body: &str, sender: Option<&std::path::Path>, image: Option<&std::path::Path>) -> String {
+fn toast_xml(note: &Note, sender: Option<&std::path::Path>, image: Option<&std::path::Path>) -> String {
     let plain = |text: &str| text.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect::<String>().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
     let picture = |path: Option<&std::path::Path>, place: &str| path.map(|p| format!(r#"<image {place}src="file:///{}"/>"#, plain(&p.to_string_lossy()))).unwrap_or_default();
     format!(
-        r#"<toast><visual><binding template="ToastGeneric">{}<text>{}</text><text>{}</text>{}</binding></visual><audio silent="true"/></toast>"#,
+        r#"<toast><visual><binding template="ToastGeneric">{}<text>{}</text><text>{}</text>{}</binding></visual><audio silent="true"/>{}</toast>"#,
         picture(sender, r#"placement="appLogoOverride" hint-crop="circle" "#),
-        plain(title),
-        plain(body),
-        picture(image, "")
+        plain(&note.title),
+        plain(&note.body),
+        picture(image, ""),
+        if note.reply { REPLY_ACTIONS } else { "" }
     )
 }
 
@@ -431,7 +438,7 @@ async fn fetch_picture(url: &str) -> Option<Picture> {
 #[derive(Debug, PartialEq, Eq)]
 enum Click {
     Open(String),
-    #[cfg_attr(not(target_os = "macos"), expect(dead_code, reason = "only macOS notifications take a reply"))]
+    #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), expect(dead_code, reason = "the freedesktop service has no reply that every desktop shows"))]
     Reply { link: String, text: String },
 }
 
@@ -449,8 +456,12 @@ mod tests {
 
     #[test]
     fn a_toast_keeps_its_words_out_of_its_markup() {
-        let xml = toast_xml("Mia & co", "<b>\"hi\"</b>\u{7}", Some("C:/a.png".as_ref()), None);
+        let mut note = Note { title: "Mia & co".into(), body: "<b>\"hi\"</b>\u{7}".into(), link: String::new(), avatar: None, image: None, reply: false };
+        let xml = toast_xml(&note, Some("C:/a.png".as_ref()), None);
         assert_eq!(xml, r#"<toast><visual><binding template="ToastGeneric"><image placement="appLogoOverride" hint-crop="circle" src="file:///C:/a.png"/><text>Mia &amp; co</text><text>&lt;b&gt;&quot;hi&quot;&lt;/b&gt;</text></binding></visual><audio silent="true"/></toast>"#);
+        note.reply = true;
+        let xml = toast_xml(&note, None, None);
+        assert!(xml.ends_with(&format!("{REPLY_ACTIONS}</toast>")) && REPLY_ACTIONS.matches(&format!("\"{REPLY}\"")).count() == 3, "{xml}");
     }
 
     #[test]
