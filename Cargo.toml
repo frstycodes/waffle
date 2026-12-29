@@ -206,6 +206,8 @@ tray-icon = "0.26"
 # Rasterizes the taskbar thumbnail buttons' glyphs; gpui already builds it.
 resvg = "0.46"
 raw-window-handle = "0.6"
+# WebView2 drawn into the window's composition, which wry (already on it) can't do.
+webview2-com = "0.39"
 windows = { version = "0.62", features = [
     "Data_Xml_Dom",
     "Foundation_Collections",
