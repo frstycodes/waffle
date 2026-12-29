@@ -230,7 +230,7 @@ impl Waffle {
                 .into_any_element(),
         );
         let viewport = window.viewport_size();
-        let card = ui::PopoverContent::scoped(ink.overlay, ink.line_strong, cx)
+        let card = (if menu.on_stage { ui::PopoverContent::stage(cx) } else { ui::PopoverContent::new(cx) })
             .id("device-menu")
             .occlude()
             .absolute()
@@ -416,7 +416,7 @@ pub(super) fn menu_rule(ink: &Inks) -> Div {
 // .choice.vrow: a 34px menu row holding a radio or a switch.
 pub(super) fn choice_row(id: impl Into<ElementId>, ink: &Inks, cx: &App) -> ui::Control {
     let clear = gpui_kit::transparent_black();
-    ui::DropdownMenuItem::new(id, cx).scoped(clear, ink.hover, ink.text, ink.text).min_h(px(CHOICE_ROW_HEIGHT)).px_2p5().py_1p5().squircle(RADIUS_SM).gap_2p5()
+    ui::DropdownMenuItem::new(id, cx).scoped(clear, ink.hover, ink.text, ink.text).min_h(px(CHOICE_ROW_HEIGHT)).px_2p5().py_1p5().gap_2p5()
 }
 
 #[cfg(test)]

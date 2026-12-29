@@ -24,7 +24,7 @@ use std::{
 };
 
 use gpui_kit::{
-    Animation, AnimationElement, AnimationExt, AnyElement, App, BoxShadow, Corners, Div, ElementId, FontWeight, Hsla, ImageSource, Img, InteractiveElement, IntoElement, ParentElement, Pixels, SharedString, SizeRefinement,
+    Animation, AnimationExt, AnyElement, App, BoxShadow, Corners, Div, ElementId, FontWeight, Hsla, ImageSource, Img, InteractiveElement, IntoElement, ParentElement, Pixels, SharedString, SizeRefinement,
     StatefulInteractiveElement, Stateful, Styled, Window,
     base::InteractiveElementExt as _,
     component::scroll::ScrollableElement as _,
@@ -42,6 +42,7 @@ mod date;
 mod dialog;
 mod feedback;
 mod field;
+mod glass;
 mod group;
 mod table;
 mod overflow;
@@ -63,6 +64,7 @@ mod dropdown_menu;
 mod edge_glow;
 mod countdown;
 mod elapsed;
+mod elastic;
 mod empty;
 mod feed_card;
 mod feed_popout;
@@ -75,12 +77,15 @@ mod input_otp;
 mod item;
 mod pip;
 mod popover;
+mod press;
+pub use press::OnPress;
 mod scroll_area;
 mod select;
 mod sonner;
 mod signal_bars;
 mod sparkline;
 mod spinner;
+mod springy;
 mod looping;
 mod icon;
 mod textarea;
@@ -125,10 +130,11 @@ pub use sidebar_inset::{SidebarInset};
 pub use date::{calendar_day, field_time, picked_day, picked_time};
 pub use date_picker::{DatePicker};
 pub use dialog::{Dialog, DialogContent, DialogFooter};
-pub use dropdown_menu::{DropdownMenu, DropdownMenuItem};
+pub use dropdown_menu::{DropdownMenu, DropdownMenuItem, DropdownMenuTile};
 pub use drag_through::{drag_through};
 pub use edge_glow::{EdgeLight, Glow};
 pub use countdown::Countdown;
+pub use springy::{Rising, rise, Springy, springy};
 pub use elapsed::Elapsed;
 pub(crate) use elapsed::clock;
 pub use empty::{Empty};
@@ -147,7 +153,7 @@ pub use image_cropper::{CropMask, CropperState, ImageCropper, is_animated};
 pub use input_group::{InputGroup};
 pub use input_otp::{InputOTP};
 pub use item::{Item, ItemMedia};
-pub use pip::{PIP_SIZE, CHROME_DRIFT, PipChrome, pip_button, pip_reveal, pip_shade, pip_shaped, pip_title};
+pub use pip::{PIP_SIZE, CHROME_DRIFT, PipChrome, pip_button, pip_controls, pip_reveal, pip_shade, pip_shaped, pip_title};
 pub use popover::{Popover, PopoverContent};
 pub use scroll_area::{ScrollArea};
 pub use select::{Select};
@@ -176,7 +182,7 @@ pub use button::{Button, ButtonScope, ButtonSize, ButtonVariant};
 pub use control::{Control, Pressable, REMOVE_GLYPH_SM, chip_remove, icon_slot, hover_fade, hover_state, pressable, round_button, swatch};
 use control::{card, menu_row};
 use date::{date_field, time_field};
-use dialog::{dialog, dialog_body, dialog_fixed, dialog_scroll, modal};
+use dialog::{dialog, dialog_glass, dialog_body, dialog_fixed, dialog_scroll, modal};
 pub use feedback::{media_track, meter, meter_with, ring, squiggle};
 pub use slider::{Slider, SliderVariant};
 pub use slider_range::SliderRange;
@@ -185,6 +191,7 @@ pub use share_bar::{Share, ShareBar};
 pub use skeleton::{Skeleton};
 pub use field::{Align, InputSize, drop_zone, select_led};
 use field::{check_options, code_cell, dropdown, field, field_error, field_marked, field_frame, field_hint, menu_dropdown, search_button, search_field, search_frame, select, select_options, stepper, text_area, text_field};
+pub use glass::{GlassVariant, capsule, float_ground, glass_on, glazed, glazed_or, lip, round_ends, set_glass, softer, solid};
 pub use group::{settings_caption, settings_choice, settings_close, settings_column, settings_group, SettingsHighlight, settings_warning, settings_nav_item, settings_page, SETTINGS_NAV_WIDTH, SETTINGS_WIDTH, settings_nav_edge, settings_sidebar, settings_switch, settings_text, settings_title, settings_window};
 use group::{settings_card, settings_row};
 pub use overflow::{Entry};
@@ -199,7 +206,7 @@ pub use roll::{hover_roll};
 pub use rolling_number::RollingNumber;
 pub use notice::{StripFill, number_mark, panel, thought_bubble};
 use notice::{strip, surface_in, toast_text};
-pub use kit::{Heading, RowHeight, dialog_header, edge_fade, media_chip, media_label, section_label, toolbar};
+pub use kit::{Heading, RowHeight, dialog_header, edge_fade, media_chip, media_label, section_label, solid_toolbar, toolbar};
 use kit::{list_row};
 pub use face::{Badged, MarkFill, Shape, Spot, app_tile, avatar_badge, badged, dm_face, gap, initials_tile, name_hue, server_tile};
 use face::{avatar, monogram};
@@ -370,7 +377,7 @@ pub fn shadow(color: Hsla, x: f32, y: f32, blur: f32, spread: f32, inset: bool) 
 pub fn toggle_row(id: impl Into<ElementId>, title: impl Into<SharedString>, detail: Option<SharedString>, on: bool, window: &mut Window, cx: &mut App) -> Control {
     let id: ElementId = id.into();
     let pressed = control::pressed(&id, window, cx);
-    let switch = switch::track(div(), &control::part(&id, "switch"), on, pressed, window, cx);
+    let switch = switch::track(div(), &control::part(&id, "switch"), switch::Track { on, pressed, drag: Some(switch::Drag { click: None }), ..Default::default() }, window, cx);
     control::choice(id, cx).child(choice_text(title.into(), detail, cx)).child(switch)
 }
 
@@ -495,15 +502,15 @@ fn listed_stack(id: impl Into<ElementId>, title: impl Into<SharedString>, people
 // A floating surface (menu, popover, picker): rounded, ringed and shadowed, with its content inset so
 // nothing reaches the rounded edge. A menu card is `surface(cx).w(px(248.))`.
 // Keywords: popover, card, menu, panel, popup, picker
-fn surface(cx: &App) -> Div {
-    div().squircle(RADIUS_LG).bg(palette::surface(palette::Level::Overlay, cx)).shadow(shadow_pop(cx)).p(px(SURFACE_INSET)).flex().flex_col().gap(px(1.))
+#[track_caller]
+fn surface(cx: &App) -> Springy<Div> {
+    glazed(springy(div()).squircle(RADIUS_LG), GlassVariant::Menu, cx).p(px(SURFACE_INSET)).flex().flex_col().gap(px(1.))
 }
 
 // A bar that floats over a page's foot (unsaved changes, bulk actions): the overlay card at the settings
 // column's width. It occludes, so the rows under it never take its hover or clicks.
-fn floating_bar(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
-    div()
-        .id(id.into())
+fn floating_bar(id: impl Into<ElementId>, cx: &App) -> Springy<Stateful<Div>> {
+    glazed(springy(div()).id(id), GlassVariant::Panel, cx)
         .occlude()
         .w_full()
         .max_w(px(SETTINGS_WIDTH))
@@ -511,34 +518,14 @@ fn floating_bar(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
         .pl(px(16.))
         .pr(px(10.))
         .squircle(RADIUS_LG)
-        .bg(palette::surface(palette::Level::Overlay, cx))
-        .shadow(shadow_pop(cx))
         .flex()
         .items_center()
         .gap(px(12.))
 }
 
 // Docks a floating bar 16px above the foot of the nearest relative parent, centred, rising in.
-pub fn foot_dock(bar: impl IntoElement, id: impl Into<ElementId>) -> AnimationElement<Div> {
-    rise(div().absolute().bottom(px(16.)).left(px(40.)).right(px(40.)).flex().justify_center().child(bar), id, Duration::ZERO)
-}
-
-// The one entrance of every floating surface (selects, menus, popovers, pickers, hover cards, tooltips): a fade with
-// a slight grow from 0.97 over the hover timing, after `delay` (a submenu's intent delay). It grows from the top-left
-// corner unless the caller set a `transform_origin` toward its trigger. No overshoot, no tilt.
-pub fn rise<E: IntoElement + Styled + 'static>(mut el: E, id: impl Into<ElementId>, delay: Duration) -> AnimationElement<E> {
-    if el.style().transform_origin.x.is_none() {
-        el = el.transform_origin(point(relative(0.), relative(0.)));
-    }
-    let lead = delay.as_secs_f32() / (delay + DUR_HOVER).as_secs_f32();
-    el.with_animation(id, Animation::new(delay + DUR_HOVER), move |el, t| {
-        let t = motion::ease_out().sample(((t - lead) / (1. - lead)).clamp(0., 1.));
-        // Untransformed once settled, so a resting surface's text stays pixel-snapped and crisp.
-        match t < 1. {
-            true => el.opacity(t).scale(0.97 + 0.03 * t),
-            false => el,
-        }
-    })
+pub fn foot_dock(bar: impl IntoElement + Styled + 'static, id: impl Into<ElementId>) -> Div {
+    div().absolute().bottom(px(16.)).left(px(40.)).right(px(40.)).flex().justify_center().child(rise(bar.transform_origin(point(relative(0.5), relative(1.))), id, Duration::ZERO))
 }
 
 // A transform origin at one of an element's corners: where a floating surface rises from, toward its trigger.

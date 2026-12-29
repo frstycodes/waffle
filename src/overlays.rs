@@ -154,7 +154,8 @@ impl Waffle {
             || self.group_dialog.take().is_some()
             || self.report_dialog.take().is_some()
             || self.dismiss_announcement_dialog()
-            || self.whats_new.take().is_some()
+            || self.greeting.notes.take().is_some()
+            || self.close_try_out(cx)
             || self.voice_status_dialog.take().is_some()
             || self.reminders.close_custom()
             || self.desk.later.close_picker()
@@ -206,6 +207,7 @@ impl Waffle {
         out.extend(self.schedule_overlay(window, cx));
         out.extend(self.voice_status_overlay(window, cx));
         out.extend(self.whats_new_overlay(window, cx));
+        out.extend(self.try_out_overlay(window, cx));
         out.extend(self.announcement_overlay(window, cx));
         out.extend(self.report_overlay(window, cx));
         out.extend(self.group_overlay(window, cx));
@@ -449,7 +451,7 @@ fn mention_skeletons(cx: &App) -> AnyElement {
 }
 
 // A picker's floating card: the overlay surface, rounded and shadowed, its content laid out top to bottom.
-fn picker_frame(id: &'static str, height: f32, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
+fn picker_frame(id: &'static str, height: f32, cx: &App) -> crate::ui::Springy<gpui_kit::Stateful<gpui_kit::Div>> {
     ui::PopoverContent::new(cx)
         .id(id)
         .p_0()

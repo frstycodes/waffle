@@ -10,7 +10,7 @@ use crate::{
     layout::TITLE_HEIGHT,
     menu::{Entry, item, submenu},
     palette,
-    ui,
+    ui::{self, OnPress as _},
 };
 
 const BUTTON: f32 = 32.;
@@ -32,9 +32,10 @@ impl Viewer {
 
 impl Waffle {
     pub(super) fn viewer_top(&self, viewer: &Viewer, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let shade = ui::edge_fade(true, SHADE, gpui_kit::black().opacity(0.6), 0.).into_any_element();
+        // Each piece's own glass keeps it readable over a zoomed picture.
+        let shade = (!ui::glass_on()).then(|| ui::edge_fade(true, SHADE, gpui_kit::black().opacity(0.6), 0.).into_any_element());
         let head = viewer.posted.as_ref().map(|message| self.viewer_head(message, cx));
-        [Some(shade), head, Some(self.viewer_tools(viewer, cx))].into_iter().flatten().collect()
+        [shade, head, Some(self.viewer_tools(viewer, cx))].into_iter().flatten().collect()
     }
 
     fn viewer_head(&self, message: &Message, cx: &mut Context<Self>) -> AnyElement {
@@ -46,6 +47,8 @@ impl Waffle {
         let name_ink = self.role_color(guild, &author.id, None, true, cx).unwrap_or(ink);
         let who = author.clone();
         ui::pressable(ui::row().id("viewer-author"), 1.)
+            .elastic()
+            .when(ui::glass_on(), |head| ui::capsule(ui::glazed(head, ui::GlassVariant::Clear, cx), ui::RADIUS_LG).p_1p5().pr_3p5())
             .absolute()
             .top(px(TITLE_HEIGHT + 4.))
             .left_4()
@@ -63,18 +66,21 @@ impl Waffle {
     }
 
     fn viewer_tools(&self, viewer: &Viewer, cx: &mut Context<Self>) -> AnyElement {
-        let tool = |id: &'static str, glyph: Glyph, tip: SharedString| ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Square(BUTTON)).scope(ui::ButtonScope::Stage).icon(glyph).tooltip_text(tip);
+        let tool = |id: &'static str, glyph: Glyph, tip: SharedString| ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Square(BUTTON)).scope(ui::ButtonScope::on_clear_glass(ui::ButtonScope::Stage)).icon(glyph).tooltip_text(tip);
         let picture = viewer.item().is_some_and(|m| matches!(m.kind, MediaKind::Image));
         let zoomed = viewer.zoom.read(cx).zoomed();
         let (glyph, tip) = if zoomed { (Glyph::Minus, "Zoom Out") } else { (Glyph::Plus, "Zoom In") };
         let forwards = viewer.posted.as_deref().is_some_and(|m| self.can_forward(m));
         let is_video = viewer.item().is_some_and(|m| matches!(m.kind, MediaKind::Video { .. }));
         let saves = viewer.posted.as_deref().is_none_or(|m| self.can_save_media(&m.channel_id));
-        ui::row()
+        ui::springy(ui::row())
             .absolute()
             .top(px(TITLE_HEIGHT + 8.))
             .right_4()
-            .gap_2()
+            .map(|bar| match ui::glass_on() {
+                true => ui::capsule(ui::glazed(bar, ui::GlassVariant::Clear, cx), ui::RADIUS_LG).p_1().gap_0p5(),
+                false => bar.gap_2(),
+            })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(picture, |row| row.child(tool("viewer-zoom", glyph, tip.into()).on_click(cx.listener(|this, _, window, cx| this.zoom_viewer(window, cx)))))
             .when(forwards, |row| row.child(tool("viewer-forward", Glyph::Forward, "Forward".into()).on_click(cx.listener(|this, _, window, cx| this.forward_viewed(window, cx)))))
@@ -84,7 +90,7 @@ impl Waffle {
                     crate::link_preview::open_web(&item.url, cx);
                 }
             }))))
-            .child(tool("viewer-more", Glyph::More, "More".into()).on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.open_viewer_menu(event.position(), false, cx))))
+            .child(tool("viewer-more", Glyph::More, "More".into()).on_press(cx.listener(|this, event: &ClickEvent, _, cx| this.open_viewer_menu(event.position(), false, cx))))
             .child(tool("viewer-close", Glyph::X, "Close".into()).on_click(cx.listener(|this, _, _, cx| this.close_viewer(cx))))
             .into_any_element()
     }

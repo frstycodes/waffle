@@ -39,6 +39,8 @@ pages! {
     Icons, Foundations, "Icons", "Waffle's own family; icons on buttons have their own hover motion, everyday marks hold still, and states morph.", [("Motion", "Hover · State")];
     Illustrations, Foundations, "Illustrations", "Spot art that heads dialogs, empty states and first-run, in Waffle's own style.", [("Art", "Every illustration in assets/illustrations")];
 
+    Glass, Foundations, "Glass", "What floats over content bends, blurs and tints what's behind it. One layer only: never on content, never on more glass.", [("Variant", "Regular · Panel · Clear"), ("Button", "Plain · Prominent · Over media"), ("Setting", "Settings, Appearance, Liquid Glass turns it all solid")];
+
     Button, Actions, "Button", "A text button for a verb and its object.", [("Variant", "Default · Secondary · Destructive · Ghost · Link · Toolbar · Plain"), ("Scope", "Page · Media · Art · Stage · Success"), ("Size", "Sm 24 · Default 32 · Lg 40 · IconXs 24 · IconSm 32 · IconLg 40 · Square n"), ("State", "Rest · Hover · Pressed · Focus · Disabled · Loading · Toggled")];
     ButtonGroup, Actions, "Button group", "A main action and its options chevron, joined.", [("Tone", "Primary · Secondary")];
     Toggle, Actions, "Toggle", "A two-state button for a filter or option; pressed takes the accent tint.", [("State", "Off · Pressed · Removable"), ("Lead", "None · Icon · Custom")];
@@ -53,7 +55,7 @@ pages! {
     Checkbox, Inputs, "Checkbox", "Pick many; a parent shows mixed.", [("State", "Off · On · Mixed"), ("Layout", "Bare · Pick row")];
     RadioGroup, Inputs, "Radio group", "Pick one of a set.", [("State", "Off · On"), ("Layout", "Bare · Pick row")];
     Switch, Inputs, "Switch", "A setting that applies at once, the accent when on.", [("State", "Off · On · Pressed"), ("Layout", "Bare · Toggle row with detail")];
-    Slider, Inputs, "Slider", "A 0 to 1 value, dragged or stepped by arrow keys.", [("State", "Rest · Hover · Held · Focus")];
+    Slider, Inputs, "Slider", "A 0 to 1 value, dragged or stepped by arrow keys.", [("Variant", "Primary · Subtle"), ("State", "Rest · Hover · Held · Focus")];
     InputOTP, Inputs, "Input OTP", "One digit of a verification code.", [("State", "Empty · Filled · Focused")];
 
     SidebarInset, Navigation, "Sidebar inset", "The main view as a frame on the app's chrome, squircled on top and running to the window's foot.", [("Surface", "Solid chrome · Over Mica")];
@@ -76,7 +78,7 @@ pages! {
     Popover, Overlays, "Popover", "A floating surface for anything: ringed, shadowed, never behind the pointer.", [("Kind", "Surface · Panel · Floating bar")];
     HoverCard, Overlays, "Hover card", "A list that opens on hover and stays while the pointer is on it.", [("Kind", "Overflow list · Roll")];
     Tooltip, Overlays, "Tooltip", "A one-line label that follows the pointer to a control.", [("Content", "Text · Text with keys"), ("Title", "Bold title over text"), ("Lead", "Picture before the words")];
-    DropdownMenu, Overlays, "Dropdown menu", "A floating surface of rows; the danger row stands apart.", [("Row", "Plain · Icon · Check · Radio · Danger"), ("Kind", "Menu · Context menu")];
+    DropdownMenu, Overlays, "Dropdown menu", "A floating surface of rows; the danger row stands apart.", [("Row", "Plain · Icon · Check · Radio · Danger · Tiles"), ("Kind", "Menu · Context menu")];
 
     RoleChip, WaffleOwn, "Role chip", "A role: its colour as a dot, the capsule lightly tinted.", [("Kind", "Chip · Removable chip · Pill")];
     Presence, WaffleOwn, "Presence mark", "Status is never colour alone: a dot, a moon, a bar, a ring and more.", [("Status", "Online · Idle · Dnd · Offline · Mobile · VR · Streaming · Typing"), ("Speaking", "Ring")];

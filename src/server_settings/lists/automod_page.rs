@@ -15,7 +15,7 @@ use crate::{
         automod_words::{Content, split_words},
         view::{failed, loading_rows},
     },
-    ui,
+    ui::{self, OnPress as _},
 };
 
 // Discord's preset rules, in its order: what "Set up" creates for each.
@@ -126,7 +126,7 @@ impl Waffle {
         let toggle = ui::Switch::new(SharedString::from(format!("ss-rule-switch-{}", rule.id))).checked(enabled);
         let delete = {
             let (g, rule) = (guild_id.to_owned(), rule.clone());
-            ui::Button::new(SharedString::from(format!("ss-rule-more-{}", rule.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::MoreVertical).tooltip_text("More options").on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+            ui::Button::new(SharedString::from(format!("ss-rule-more-{}", rule.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::MoreVertical).tooltip_text("More options").on_press(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.open_rule_menu(&g, &rule, event.position(), cx);
             }))

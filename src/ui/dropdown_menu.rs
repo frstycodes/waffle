@@ -13,7 +13,7 @@ pub struct DropdownMenu;
 impl DropdownMenu {
     // A floating panel under its trigger (`top` is the trigger's height), dismissed by a press anywhere else:
     // a select's list, or a picker with its own search. `panel` brings its own id and `occlude`.
-    pub fn panel(id: impl Into<SharedString>, panel: impl IntoElement, top: f32, on_dismiss: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    pub fn panel(id: impl Into<SharedString>, panel: impl IntoElement + Styled, top: f32, on_dismiss: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
         super::dropdown(id, panel, top, on_dismiss)
     }
 
@@ -41,3 +41,13 @@ impl DropdownMenuItem {
     }
 }
 
+// A menu's most used action as a glyph over a short name, a few side by side atop its rows. Callers add
+// `.tooltip` with the full name and its keys, and `.on_click`.
+// Keywords: action tile, icon over label, quick action, button row, menu button, labelled icon button
+pub struct DropdownMenuTile;
+
+impl DropdownMenuTile {
+    pub fn new(id: impl Into<ElementId>, glyph: Glyph, name: impl Into<SharedString>, cx: &App) -> Control {
+        super::control::menu_tile(id, glyph, name.into(), cx)
+    }
+}

@@ -11,7 +11,7 @@ use crate::{
     icons::Glyph,
     menu::{Entry, item},
     report::ReportTarget,
-    ui,
+    ui::{self, OnPress as _},
 };
 
 const INTRO: &str = "Enhance your Discord experience by authorizing and integrating third-party services";
@@ -63,7 +63,7 @@ impl Waffle {
                 .size(ui::ButtonSize::IconSm)
                 .icon(Glyph::More)
                 .tooltip_text("More")
-                .on_click(cx.listener(move |this, e: &gpui_kit::ClickEvent, _, cx| this.open_menu(e.position(), app_menu(&menu_app), cx)));
+                .on_press(cx.listener(move |this, e: &gpui_kit::ClickEvent, _, cx| this.open_menu(e.position(), app_menu(&menu_app), cx)));
             let icon = app.icon.as_deref().map(|hash| crate::discord::app_icon_url(&app.app_id, hash));
             let row = ui::Item::setting(SharedString::from(format!("app-{}", app.token_id)), i > 0, cx)
                 .child(div().flex_none().child(ui::app_tile(icon.as_deref(), &app.name, &app.app_id, ui::AVATAR_LG, cx)))

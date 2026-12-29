@@ -1,20 +1,23 @@
 // shadcn/ui's Switch, as iOS draws it: a wide pill with a long capsule knob, the accent when on.
-use std::{sync::atomic::{AtomicBool, Ordering}, time::Duration};
+use std::{rc::Rc, sync::atomic::{AtomicBool, Ordering}, time::Duration};
 
 use gpui_kit::{
-    AnyElement, App, BoxShadow, ClickEvent, Div, ElementId, InteractiveElement, Interactivity, IntoElement, MouseButton, ParentElement, RenderOnce, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window,
+    AnyElement, App, Bounds, BoxShadow, ClickEvent, Div, ElementId, Entity, HitboxBehavior, InteractiveElement, Interactivity, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, RenderOnce, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window,
     base::{Transition, transition},
-    div, prelude::FluentBuilder, px,
+    canvas, div, prelude::FluentBuilder, px,
 };
 
 use super::{DUR_POP, control, hover_fade, mix, shadow, stretch};
 use super::Icon;
 use crate::{icons::Glyph, motion, palette};
 
-// The system switch's proportions (54 by 24 with a 32 by 20 knob, 2 in from the edge), a step smaller.
-const TRACK: (f32, f32) = (50., 22.);
-const KNOB: (f32, f32) = (30., 18.);
+// macOS 27's own switch, measured: 54 by 24 with a 32 by 20 knob 2 in from the edge, which grows to 52 by 33 while held,
+// the dark line round it included.
+const TRACK: (f32, f32) = (54., 24.);
+const KNOB: (f32, f32) = (32., 20.);
+const HELD: (f32, f32) = (50., 31.);
 const INSET: f32 = 2.;
+const DIMMED: f32 = 0.45;
 
 // Settings › Accessibility's switch indicators, read while laying out.
 static SWITCH_ICONS: AtomicBool = AtomicBool::new(false);
@@ -23,11 +26,13 @@ pub fn set_switch_icons(on: bool) {
     SWITCH_ICONS.store(on, Ordering::Relaxed);
 }
 
-type ClickListener = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+type ClickListener = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 // A setting that applies at once. The knob springs across (300ms on the touch spring) while the track's fill
-// fades to the accent, and while pressed it swells into glass. The caller toggles on `.on_click`.
-// Keywords: switch, toggle switch, on off, setting, boolean, shadcn
+// fades to the accent. The knob is white off and, on, the ink that reads on the accent, which is dark where the accent is
+// light; with glass on it swells into a clear lens while it's held. It can be
+// dragged too: the knob follows the pointer and settles on the nearer side. The caller toggles on `.on_click`.
+// Keywords: switch, toggle switch, on off, draggable, slide, setting, boolean, shadcn
 #[derive(IntoElement)]
 pub struct Switch {
     id: ElementId,
@@ -62,17 +67,18 @@ impl RenderOnce for Switch {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id;
         if self.disabled {
-            return track(self.base, &id, self.checked, false, window, cx).opacity(0.45).children(self.children).into_any_element();
+            return track(self.base, &id, Track { on: self.checked, dimmed: true, ..Default::default() }, window, cx).children(self.children).into_any_element();
         }
-        let base = self.base.when_some(self.on_click, |base, listener| base.on_click(listener));
+        let base = self.base.when_some(self.on_click.clone(), |base, listener| base.on_click(move |event, window, cx| listener(event, window, cx)));
         let held = window.use_keyed_state(control::part(&id, "held"), cx, |_, _| false);
         let pressed = *held.read(cx);
         let (down, up, up_out) = (hold(&held, true, window), hold(&held, false, window), hold(&held, false, window));
-        track(base, &id, self.checked, pressed, window, cx)
+        track(base, &id, Track { on: self.checked, pressed, drag: Some(Drag { click: self.on_click }), dimmed: false }, window, cx)
             .when(self.live, control::tab_stop)
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, down)
-            .on_mouse_up(MouseButton::Left, up)
+            // In the capture phase: a drag that ends where it began keeps its release from everything else.
+            .capture_any_mouse_up(up)
             .on_mouse_up_out(MouseButton::Left, up_out)
             .children(self.children)
             .into_any_element()
@@ -94,7 +100,7 @@ impl InteractiveElement for Switch {
 impl StatefulInteractiveElement for Switch {
     fn on_click(mut self, listener: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         self.live = true;
-        self.on_click = Some(Box::new(listener));
+        self.on_click = Some(Rc::new(listener));
         self
     }
 }
@@ -115,22 +121,107 @@ pub(super) fn hold<E: 'static>(held: &gpui_kit::Entity<bool>, value: bool, windo
     })
 }
 
-// The switch's track and knob, `pressed` coming from whoever holds it (the switch, or its toggle row).
-pub(super) fn track<E: Styled + ParentElement>(base: E, id: &ElementId, on: bool, pressed: bool, window: &mut Window, cx: &mut App) -> E {
+// A switch that can be dragged, and its own click, for a drag let go past the switch's edge.
+pub(super) struct Drag {
+    pub(super) click: Option<ClickListener>,
+}
+
+// Where a dragged knob is: the pointer's x where it was grabbed, and how far across it is once it has moved.
+#[derive(Default)]
+struct Grip {
+    from: Option<Pixels>,
+    at: Option<f32>,
+}
+
+const TRAVEL: f32 = TRACK.0 - KNOB.0 - 2. * INSET;
+// A press that moves less than this is a click.
+const SLOP: f32 = 3.;
+
+// Follows a drag that starts on the track. A drag across lets the release through, so it lands as the click that toggles
+// the switch or its row; one that comes back swallows it.
+fn grip(state: &Entity<Grip>, on: bool, click: Option<ClickListener>) -> impl IntoElement + use<> {
+    let state = state.clone();
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |bounds: Bounds<Pixels>, hitbox, window, _| {
+            let grab = state.clone();
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                if phase.bubble() && event.button == MouseButton::Left && hitbox.is_hovered(window) {
+                    grab.update(cx, |grip, _| *grip = Grip { from: Some(event.position.x), at: None });
+                }
+            });
+            let drag = state.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                let Some(from) = drag.read(cx).from.filter(|_| phase.capture()) else { return };
+                let moved = f32::from(event.position.x - from);
+                drag.update(cx, |grip, cx| {
+                    let at = Some((if on { 1. } else { 0. } + moved / TRAVEL).clamp(0., 1.));
+                    if (grip.at.is_some() || moved.abs() > SLOP) && grip.at != at {
+                        grip.at = at;
+                        cx.notify();
+                    }
+                });
+            });
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                if !phase.bubble() || event.button != MouseButton::Left || state.read(cx).from.is_none() {
+                    return;
+                }
+                let at = state.update(cx, |grip, cx| {
+                    cx.notify();
+                    std::mem::take(grip).at
+                });
+                let Some(at) = at else { return };
+                if (at >= 0.5) == on {
+                    cx.stop_propagation();
+                } else if let Some(click) = click.as_ref().filter(|_| !bounds.contains(&event.position)) {
+                    cx.stop_propagation();
+                    click(&ClickEvent::default(), window, cx);
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full()
+}
+
+// How a track is drawn; `pressed` comes from whoever holds it (the switch, or its toggle row).
+#[derive(Default)]
+pub(super) struct Track {
+    pub(super) on: bool,
+    pub(super) pressed: bool,
+    pub(super) drag: Option<Drag>,
+    pub(super) dimmed: bool,
+}
+
+// The switch's track and knob.
+pub(super) fn track<E: Styled + ParentElement>(base: E, id: &ElementId, state: Track, window: &mut Window, cx: &mut App) -> E {
+    let Track { on, pressed, drag, dimmed } = state;
     let spring = || Transition::new(Duration::from_millis(300)).easing(motion::ease_spring());
-    let travel = transition(control::part(id, "travel"), if on { 1. } else { 0. }, spring(), window, cx);
+    let state = window.use_keyed_state(control::part(id, "grip"), cx, |_, _| Grip::default());
+    let dragged = drag.is_some().then(|| state.read(cx).at).flatten();
+    let rest = if on { 1. } else { 0. };
+    // Under the pointer it's exactly where the pointer has it; let go, it springs from there.
+    let follow = if dragged.is_some() { Transition::new(Duration::ZERO) } else { spring() };
+    let travel = transition(control::part(id, "travel"), dragged.unwrap_or(rest), follow, window, cx);
     let swell = transition(control::part(id, "swell"), if pressed { 1. } else { 0. }, spring(), window, cx);
-    let fill = transition(control::part(id, "fill"), if on { 1. } else { 0. }, Transition::new(DUR_POP).easing(motion::ease_out()), window, cx);
-    let glass = hover_fade(control::part(id, "glass"), pressed, window, cx);
-    // White off; on, the ink that reads on the accent, which is dark where the accent is light.
-    let rest = mix(gpui_kit::white(), palette::on_accent_mark(), fill.clamp(0., 1.));
-    let knob = stretch(div().absolute().top(px(INSET)).left(px(INSET)).w(px(KNOB.0)).h(px(KNOB.1)).translate_x(px((TRACK.0 - KNOB.0 - 2. * INSET) * travel)), 1. + 0.25 * swell, 1. + 0.4 * swell)
+    let fill = transition(control::part(id, "fill"), dragged.map_or(rest, f32::round), Transition::new(DUR_POP).easing(motion::ease_out()), window, cx);
+    let clear = hover_fade(control::part(id, "glass"), pressed, window, cx);
+    let glass = super::glass_on();
+    let grown = if glass { (HELD.0 / KNOB.0 - 1., HELD.1 / KNOB.1 - 1.) } else { (0.25, 0.4) };
+    let ink = mix(gpui_kit::white(), palette::on_accent_mark(), fill.clamp(0., 1.));
+    let knob = stretch(div().absolute().top(px(INSET)).left(px(INSET)).w(px(KNOB.0)).h(px(KNOB.1)).translate_x(px(TRAVEL * travel)), 1. + grown.0 * swell, 1. + grown.1 * swell)
         .rounded_full()
-        .bg(mix(rest, rest.opacity(0.42), glass))
-        .shadow(knob_glass(glass))
+        .map(|k| match glass {
+            // Dimmed as one picture: a see-through knob would show the track and its own shadow.
+            _ if dimmed => k.bg(mix(super::theme::background(cx), ink, DIMMED)),
+            true if clear > 0. => super::glass::thumb_glass(k, ink, clear, 0.),
+            true => k.bg(ink).shadow(knob_shadow()),
+            false => k.bg(mix(ink, ink.opacity(0.42), clear)).shadow(knob_glass(clear)),
+        })
         .when(SWITCH_ICONS.load(Ordering::Relaxed), |k| k.flex().items_center().justify_center().child(switch_indicator(fill > 0.5)));
-    // Off is a wash, so it stands out from whatever it's on, a hovered row too.
-    base.w(px(TRACK.0)).h(px(TRACK.1)).flex_none().relative().rounded_full().bg(mix(palette::line_strong(cx), palette::accent_mark(), fill.clamp(0., 1.))).child(knob)
+    base.w(px(TRACK.0)).h(px(TRACK.1)).flex_none().relative().rounded_full().bg(mix(palette::switch_off(cx), palette::accent_mark(), fill.clamp(0., 1.)).opacity(if dimmed { DIMMED } else { 1. }))
+        .children(drag.map(|drag| grip(&state, on, drag.click)))
+        .child(knob)
 }
 
 // "Show on/off indicators": a tick in the accent or a cross in dark ink, each on its own knob.
@@ -154,6 +245,6 @@ fn knob_glass(t: f32) -> Vec<BoxShadow> {
 
 fn knob_shadow() -> Vec<BoxShadow> {
     let black = gpui_kit::black();
-    vec![shadow(black.opacity(0.12), 0., 1., 3., 0., false)]
+    vec![shadow(black.opacity(0.08), 0., 0.5, 0.75, 0., false), shadow(black.opacity(0.06), 0., 1., 5., 0., false)]
 }
 

@@ -23,6 +23,8 @@ use crate::{
 use crate::part::Column;
 
 // Where the requests badge sits on its button, the empty stage's art, an option row, and the hand badge.
+// The caret beside Disconnect, in the solid look.
+const STAGE_CARET: f32 = 28.;
 const REQUEST_BADGE_TOP: f32 = 3.;
 const REQUEST_BADGE_RIGHT: f32 = 5.;
 const EMPTY_ART: f32 = 56.;
@@ -244,8 +246,8 @@ impl Waffle {
             .pt_3()
             .pb_4()
             .child(div().flex_1().min_w_0().children(say))
-            .child(control_group().child(self.mic_control(true, cx)).when(speaker, |g| g.child(self.camera_control(true, cx)).child(self.share_control(true, cx))))
-            .when(live, |d| d.child(control_group().children(self.stage_actions(room, cx))))
+            .child(control_group(cx).child(self.mic_control(true, cx)).when(speaker, |g| g.child(self.camera_control(true, cx)).child(self.share_control(true, cx))))
+            .when(live, |d| d.child(control_group(cx).children(self.stage_actions(room, cx))))
             .child(self.disconnect_control(room, cx))
     }
 
@@ -289,7 +291,7 @@ impl Waffle {
             .tooltip(ui::Tooltip::text("Disconnect Quietly"))
             .on_click(cx.listener(move |this, _, _, cx| this.disconnect_from_stage(guild_id.clone(), channel_id.clone(), cx)));
         if !can_end {
-            return leave.into_any_element();
+            return ui::capsule(leave, ui::RADIUS_MD).into_any_element();
         }
         let channel_id = room.channel.id.clone();
         let more = ui::Button::new("stage-disconnect-more").variant(ui::ButtonVariant::Destructive)
@@ -305,7 +307,7 @@ impl Waffle {
                     this.open_menu(e.position, vec![end], cx);
                 }),
             );
-        ui::ButtonGroup::new().item(leave).item(more.px_2()).into_any_element()
+        ui::ButtonGroup::new().outer(crate::call::leave_radius()).item(ui::capsule(leave, ui::RADIUS_MD)).item(ui::capsule(more, ui::RADIUS_MD).px_0().w(px(crate::call::leave_caret(STAGE_CARET)))).into_any_element()
     }
 
     // A card over the stage rather than Discord's modal. Not Now only puts it away: the foot bar keeps Accept and
@@ -314,7 +316,7 @@ impl Waffle {
         let place = room.topic.map(str::to_owned).unwrap_or_else(|| room.channel.name.clone());
         let width = (stage_width - 24.).min(INVITE_WIDTH);
         let (accept_guild, accept_channel) = (room.guild.id.clone(), room.channel.id.clone());
-        let card = ui::PopoverContent::scoped(stage::overlay(), stage::wash(0.14), cx)
+        let card = ui::PopoverContent::stage(cx)
             .flex_row()
             .items_center()
             .id("stage-invite")
@@ -384,7 +386,7 @@ fn audience_tip(open: bool, hands: usize) -> String {
 fn welcome_card(stage_width: f32, cx: &mut Context<Waffle>) -> AnyElement {
     let width = (stage_width - 24.).min(INVITE_WIDTH);
     let line = |glyph: Glyph, text: &'static str| ui::row().items_start().gap_2().child(Icon::new(glyph).size(ui::ICON_MD).flex_none().text_color(palette::accent_mark())).child(div().flex_1().min_w_0().child(text));
-    let card = ui::PopoverContent::scoped(stage::overlay(), stage::wash(0.14), cx)
+    let card = ui::PopoverContent::stage(cx)
         .id("stage-welcome")
         .occlude()
         .absolute()

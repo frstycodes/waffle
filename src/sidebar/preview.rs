@@ -25,7 +25,7 @@ pub(super) struct ServerPreview {
 impl Render for ServerPreview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::perf::probe("ServerPreview");
-        let surface = palette::surface(palette::Level::Overlay, cx);
+        let surface = ui::float_ground(cx);
         let muted = palette::muted(cx);
         let (positive, streaming) = (palette::positive_ink(cx), palette::streaming_ink(cx));
         let (wash, strong) = (palette::selected(cx), palette::strong(cx));

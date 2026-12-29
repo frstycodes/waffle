@@ -328,7 +328,7 @@ impl Waffle {
             voice_start: HashMap::new(),
             voice_status: HashMap::new(),
             voice_status_dialog: None,
-            whats_new: None,
+            greeting: Default::default(),
             winter_intro: None,
             channel_info_requested: HashSet::new(),
             avatar_colors: HashMap::new(),

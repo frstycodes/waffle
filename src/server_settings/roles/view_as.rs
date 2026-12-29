@@ -3,7 +3,7 @@
 use gpui_kit::{ClickEvent, Context, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, Window};
 
 use crate::server_settings::{access::Page, perms::ADMINISTRATOR};
-use crate::{Waffle, icons::Glyph, menu::{Entry, item}, palette, ui};
+use crate::{Waffle, icons::Glyph, menu::{Entry, item}, palette, ui::{self, OnPress as _}};
 
 // Discord's own line when the role sheet says what the preview will and won't show.
 pub const VIEW_AS_NOTE: &str = "This will let you test what actions this role can take and what channels it can see. Only available to Server Owners and Admins.";
@@ -96,7 +96,7 @@ impl Waffle {
             ui::Button::new(id).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::Sm).h_6().px_2p5().border_1().border_color(ink.opacity(0.6)).text_size(ui::TEXT_SM).text_color(ink).font_weight(FontWeight::SEMIBOLD).hover(move |s| s.bg(ink.opacity(0.12))).child(label)
         };
         let back = button("view-as-back", back_to).on_click(cx.listener(move |this, _, window, cx| this.back_to_role_settings(role_id.clone(), window, cx)));
-        let pick = button("view-as-roles", "View All Roles").on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.open_live_menu(event.position(), |this, _| this.view_as_entries(), cx))).tooltip_text(VOICE_NOTE);
+        let pick = button("view-as-roles", "View All Roles").on_press(cx.listener(|this, event: &ClickEvent, _, cx| this.open_live_menu(event.position(), |this, _| this.view_as_entries(), cx))).tooltip_text(VOICE_NOTE);
         let exit = button("view-as-exit", "Exit").on_click(cx.listener(|this, _, _, cx| this.stop_view_as(cx)));
         Some(
             ui::col()

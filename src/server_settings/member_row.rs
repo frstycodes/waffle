@@ -7,7 +7,7 @@ use crate::{
     discord::{Role, User, perm},
     icons::Glyph,
     menu, palette, profile,
-    ui::{self, Icon},
+    ui::{self, OnPress as _, Icon},
     user_menu::Surface,
 };
 
@@ -84,7 +84,7 @@ impl Waffle {
             cx.stop_propagation();
             this.open_member_row(&who, window, cx);
         }));
-        let more = button("more", Glyph::MoreVertical, "More Options").on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+        let more = button("more", Glyph::MoreVertical, "More Options").on_press(cx.listener(move |this, event: &ClickEvent, _, cx| {
             cx.stop_propagation();
             this.open_member_menu(&target, event.position(), cx);
         }));

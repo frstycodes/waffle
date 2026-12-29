@@ -287,6 +287,7 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         }
         "voice-settings" => waffle.open_settings(crate::settings::Page::VoiceVideo, window, cx),
         "whats-new" => waffle.show_whats_new(cx),
+        "try-out" => waffle.demo_try_out(cx),
         "winter-intro" => waffle.play_winter_intro(cx),
         "voice-settings-camera" | "voice-settings-camera-test" => {
             waffle.open_settings(crate::settings::Page::VoiceVideo, window, cx);
@@ -319,6 +320,13 @@ pub(super) fn chat_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         "settings-saturation" => {
             waffle.open_settings(crate::settings::Page::Accessibility, window, cx);
             waffle.demo_jump("saturation", window, cx);
+        }
+        // The message bar as held Shift lays it out, Delete at its end (hover a message for it).
+        "message-shift" => waffle.shift_held = true,
+        // Liquid Glass, under the window's own material where the system has one.
+        "appearance-glass" => {
+            waffle.open_settings(crate::settings::Page::Appearance, window, cx);
+            waffle.demo_jump("glass", window, cx);
         }
         // The nav scrolled up under its header strip, where the traffic lights sit.
         "appearance-scrolled" => {

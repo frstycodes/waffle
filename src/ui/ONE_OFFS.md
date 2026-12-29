@@ -11,6 +11,7 @@ _Spacing: gpui's scale (gap_2, p_1p5, mt_3 … see ui/tokens.rs). Sizes: a ui to
 - `src/autoscroll.rs` — the step is computed from the time since the last tick.
 - `src/chat/composer.rs` — the entrance slides 8px as it fades, a margin computed from the animation's progress
 - `src/chat/feed_edge.rs` — the composer's measured height
+- `src/chat/feed_edge.rs` — the composer's measured height
 - `src/chat/row_motion.rs` — the closing row's height, from its measured height
 - `src/chat/row_motion.rs` — the opening slot's height, from the row's measured height
 - `src/cloud/pick.rs` — optical, so the logo sits on the file name's text edge and only the hover fill reaches past it
@@ -56,6 +57,7 @@ _Spacing: gpui's scale (gap_2, p_1p5, mt_3 … see ui/tokens.rs). Sizes: a ui to
 - `src/toast.rs` — the composer's measured height, so the toast never covers what is being typed
 - `src/ui/rolling_number.rs` — the smear's trail, computed from the digit's speed
 - `src/update_card/scene.rs` — the sun's and the ball's radii, in the drawing's own lengths
+- `src/user_panel.rs` — the height on its way to the voice panel's
 - `src/video/tracks.rs` — a point in the window, 8px over the button
 - `src/voice_message/view.rs` — the waveform's own height, shared with the player that will show it
 - `src/whats_new.rs` — the 14px body's 20px line, so the dot centres on its first line
@@ -725,7 +727,6 @@ _Clickable: ui::Button (an icon button is size Icon), ui::round_button, ui::Togg
 - `src/audio_player/view.rs` — ui::round_button lacks an accent-filled play button that swaps its glyph
 - `src/call/dock.rs` — ui::Button and ui::DropdownMenuItem::new fill on hover; Discord's status is a bare link with no fill
 - `src/call/dock.rs` — ui::round_button lacks a labelled stage control with a split chevron
-- `src/call/header.rs` — ui::round_button lacks a stage toggle with a corner badge
 - `src/chat.rs` — ui::Button has no scope that washes the accent over a tinted bar
 - `src/chat/embeds.rs` — ui::Button's smallest Ghost is 30px with the muted ink; this is a 26px toggle in the accent ink that hangs 6px left under the text
 - `src/chat/format.rs` — ui::Button has no breadcrumb look (ui::Breadcrumb, once it exists, is the home), muted ink that strengthens on hover and takes the surrounding type
@@ -816,6 +817,7 @@ _A mark on a face's or control's corner: ui::badged with a Spot (it places the m
 - `src/call/zoom.rs` — ui::media_label has no buttons and ui::pill is a role chip; this is a control bar floating over the stream, not a corner mark
 - `src/chat.rs` — ui::Alert::new is inline, not floating over a list; ui::Popover::bar docks at the foot, this one hangs from the feed's top
 - `src/chat/attachments.rs` — ui::toolbar occludes the wheel too, and this bar must let the feed scroll under it; it also rides above its row's edge
+- `src/chat/composer.rs` — ui::badged pins a mark to a face's corner, and this is the typing line over the feed
 - `src/chat/embeds.rs` — ui::Progress draws a thin track; this fill runs behind the row's text, as wide as the share
 - `src/chat/header.rs` — ui::badged marks a face, and this is a toolbar button's corner
 - `src/chat/reply.rs` — ui::badged marks a face's corner; this is a connector line drawn from the preview to the avatar
@@ -933,7 +935,6 @@ _A function named like a component (a split, a joined pair of controls is ui::Bu
 - `src/audio_player.rs` — ui::pill is a label, not a player; this wraps a cached AudioPlayer entity and builds no design-system piece itself
 - `src/call.rs` — ui::Button with ButtonScope::Art needs an id, and its callers in sidebar.rs and call/tiles.rs add their own
 - `src/call/feed_popout.rs` — built on ui::Button through the stage's bare_button, the tile's own control
-- `src/call/header.rs` — ui::Button lacks a stage tone with a corner badge; this wraps it for the call header
 - `src/call/tiles.rs` — ui::Card has no face that fills it with live video or an avatar's colour, nor a 16:9 size worked out by the call grid
 - `src/call/tiles.rs` — ui::Empty::new lacks a compact stage tile with a close action
 - `src/call/tiles.rs` — ui::Empty::new lacks a compact stage tile with a close action
@@ -984,6 +985,7 @@ _A scrolling list that builds every row: list/uniform_list with a ListState draw
 - `src/command_picker/finds.rs` — twenty GIFs or eight stickers at most
 - `src/create_channel.rs` — at most 100 members plus the server's roles, a few hundred rows
 - `src/design_system.rs` — the page tree, about fifty rows at most
+- `src/design_system/glass.rs` — nine sample messages at most, unfaded (ui::ScrollArea fades its foot) so the glass has them whole behind it
 - `src/events/views.rs` — one server's scheduled events, at most 100
 - `src/game_overlay/widget_menu.rs` — the menu's fixed choices, seven in all
 - `src/game_overlay/widgets.rs` — a voice channel's people, a few dozen at most
@@ -1100,6 +1102,7 @@ _A function handed Waffle (Entity, WeakEntity or Context<Waffle>) that notifies 
 
 _An app-wide redraw past every cache: window.refresh() re-renders every view, cached columns included. Notify the view whose drawing changed (cx.notify() on its entity, or self.redraw(Column::X, cx))._
 
+- `src/shots.rs` — a hidden window has no frame loop to notify its cached views, and this is the capture hook
 - `src/shots.rs` — a hidden window has no frame loop to notify its cached views, and this is the capture hook
 
 ## render-scan
@@ -1293,6 +1296,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/demo/catch_up_feed.rs` — a demo script of three timed steps, then it ends
 - `src/demo/scenes_apps.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_apps.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
+- `src/demo/scenes_calls.rs` — ends after the call does
 - `src/demo/scenes_calls.rs` — one demo timer, then it ends
 - `src/demo/scenes_calls.rs` — the loop returns once the view is gone and the update fails
 - `src/demo/scenes_calls.rs` — the loop returns once the view is gone and the update fails
@@ -1873,6 +1877,7 @@ _A title-line header (a WindowControlArea::Drag) shares the window's top with Wi
 _A box that scrolls says so: ui::ScrollArea::fading(id, list, fill) fades the edge where more lies beyond and needs no state (ui::ScrollArea::faded when you keep the ScrollHandle). A full-height page column is ui::ScrollArea::new. A raw overflow_y_scroll cuts its last row mid-glyph with no sign there is more._
 
 - `src/call/layouts.rs` — the call grid fills the stage and scrolls only past 25 tiles; tiles are pictures, a fade over them would read as a dimmed tile
+- `src/design_system/glass.rs` — nine sample messages at most, unfaded (ui::ScrollArea fades its foot) so the glass has them whole behind it
 - `src/menu.rs` — the menu card scrolls itself only when it is taller than the window; ui::ScrollArea::fading would wrap the card whose own bounds place the flyouts
 - `src/sidebar/rail.rs` — the server rail is a full-height column of the window, not a short box; ui::ScrollArea::new would draw a scrollbar over the tiles
 - `src/stage_view.rs` — the stage body is the full-height page under the stage header, not a short box

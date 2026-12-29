@@ -57,7 +57,8 @@ impl Waffle {
         let act = ui::Button::new("rules-complete").when(more.is_some(), |b| b.variant(ui::ButtonVariant::Secondary)).child(does).on_click(cx.listener(move |this, _, _, cx| this.act_on_application(&guild_id, cx)));
         // The composer card's shape and glass (chat.rs render_composer), so swapping one for the other doesn't jump.
         // lint-allow(custom-badge, custom-surface): ui::PopoverContent::new is a floating menu surface; this bar is a raised card matching the composer
-        let bar = ui::row()
+        let solid = |bar: ui::Springy<gpui_kit::Div>| bar.bg(palette::surface(Level::Raised, cx)).shadow(ui::shadow_pop_on(gpui_kit::transparent_black(), cx)).border(px(BAR_EDGE)).border_color(palette::line(cx));
+        let bar = ui::glazed_or(ui::springy(ui::row()), ui::GlassVariant::Panel, cx, solid)
             .id("rules-gate")
             .occlude()
             .min_h(px(crate::layout::PANEL_HEIGHT))
@@ -65,11 +66,7 @@ impl Waffle {
             .pl_4()
             .pr_1p5()
             .gap_3()
-            .squircle(ui::RADIUS_MD)
-            .bg(palette::surface(Level::Raised, cx))
-            .shadow(ui::shadow_pop_on(gpui_kit::transparent_black(), cx))
-            .border(px(BAR_EDGE))
-            .border_color(palette::line(cx))
+            .map(|bar| ui::round_ends(bar, crate::layout::PANEL_HEIGHT / 2., ui::RADIUS_MD))
             .text_size(ui::TEXT_SM)
             .text_color(palette::muted(cx))
             .child(Icon::new(Glyph::BookOpen).size(ui::ICON_XL))

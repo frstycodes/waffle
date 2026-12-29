@@ -40,7 +40,7 @@ const DOG_FROM: f32 = 26.;
 const FEET: f32 = 93.;
 const HEAD_DROP: f32 = 36.;
 // How much of the window's edge it covers at each step.
-const REACH: [f32; 5] = [0.34, 0.5, 0.66, 0.83, 1.];
+const REACH: [f32; 6] = [0.34, 0.47, 0.6, 0.73, 0.87, 1.];
 // The user card's inset from the sidebar's edges, and its face, as `user_panel` has them.
 const CARD_INSET: f32 = 8.;
 const CARD_FACE: f32 = 32.;
@@ -121,7 +121,12 @@ impl Waffle {
         let slid = transition("first-run-slid", f32::from(step == Step::Comfort), Transition::new(super::GLIDE).easing(motion::ease_out()), window, cx);
         let nav = RAIL_WIDTH + CHANNELS_WIDTH;
         let chat = (w - nav + (nav - EDGE) * slid).max(CHAT_LEAST);
-        let columns = self.stand_in(window, cx).map(|stand_in| {
+        let stand_in = self.stand_in(window, cx);
+        if let Some(stand_in) = stand_in.clone().filter(|_| step == Step::Glass) {
+            // Once the picture is laid out.
+            window.on_next_frame(move |_, cx| stand_in.update(cx, |stand_in, cx| stand_in.pull_up_sunset(cx)));
+        }
+        let columns = stand_in.map(|stand_in| {
             stand_in.query(cx, |waffle, cx| {
                 let column = |width: f32| StyleRefinement::default().w(px(width)).h_full().flex_none();
                 let sidebar = waffle.part(Column::Nav, column(nav), cx);

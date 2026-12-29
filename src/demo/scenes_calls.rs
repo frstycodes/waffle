@@ -155,6 +155,22 @@ pub(super) fn call_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window,
         // "call-dm": we're in Wren's call, its window floating over the DM; "call-dm-camera" with her camera on.
         "call-incoming" | "call-banner" | "call-joinable" | "call-dm" | "call-dm-camera" => demo_dm_call(waffle, scene, window, cx),
         // Another client of ours took the call: the notice bar over the chat, with Reconnect.
+        // The user card growing into the voice panel as a call starts at 6s, and back as it ends 1.5s later.
+        "voice-panel" => {
+            cx.spawn(async |this, cx| {
+                for (after, on) in [(6000, true), (1500, false)] {
+                    cx.background_executor().timer(std::time::Duration::from_millis(after)).await;
+                    this.update(cx, |this, cx| {
+                        if on { demo_call(this) } else { this.call = None }
+                        eprintln!("[voice-panel] {on}");
+                        this.redraw(crate::part::Column::Nav, cx);
+                    })
+                    .ok();
+                }
+            })
+            // lint-allow(detached-task): ends after the call does
+            .detach();
+        }
         "voice-elsewhere" => {
             let channel = waffle.guilds.iter().flat_map(|g| &g.channels).find(|c| c.kind == crate::discord::ChannelKind::Voice).cloned();
             waffle.voice_notice = channel.map(|channel| crate::VoiceNotice { guild_id: Some("1".into()), channel, at: std::time::Instant::now(), why: crate::NoticeWhy::Elsewhere });

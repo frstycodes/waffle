@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
+    base::{Transition, transition},
     AnyElement, App, Context, Div, Hsla, IntoElement, MouseButton, MouseDownEvent, Stateful, Task, Window,
     div, prelude::*, px,
 };
@@ -15,9 +16,9 @@ use crate::{
     discord,
     icons::Glyph,
     layout::{PANEL_HEIGHT, nameplate, playing_avatar},
-    palette,
+    motion, palette,
     settings::Page,
-    ui::{self, Squircle},
+    ui::{self, OnPress as _, Squircle},
 };
 
 const USER_ROW: f32 = 40.;
@@ -112,21 +113,24 @@ impl Waffle {
             .height(ui::RowHeight::Exact(USER_ROW))
             .flex_1()
             .p_1()
-            .squircle(ui::RADIUS_SM)
+            .squircle(ui::softer(ui::RADIUS_MD, ui::RADIUS_SM))
             .gap_2()
             .control(|c| c.highlighted(self.status_menu))
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_status_menu(cx)))
+            .on_press(cx.listener(|this, _, _, cx| this.toggle_status_menu(cx)))
             .lead(face)
             .title_element(ui::truncating("me-name", shown).line_height(ui::LINE_DETAIL))
             .subtitle(div().w_full().text_color(palette::faint(cx)).child(second));
         let voice = self.voice_panel(window, cx);
         let update = self.update_card(cx);
+        // The card grows and shrinks as a call starts or ends, uncovering the voice panel.
+        let above = transition("voice-height", self.voice_panel_height(), Transition::new(ui::DUR_PANEL).easing(motion::ease_out()), window, cx);
         let user = ui::col() // lint-allow(custom-badge, custom-mark): ui::PopoverContent::new adds a ring and shadow this docked card doesn't draw
             .squircle(ui::RADIUS_LG)
             .overflow_hidden()
             .bg(card)
             .text_size(ui::TEXT_SM)
-            .children(voice)
+            // lint-allow(raw-px): the height on its way to the voice panel's
+            .child(div().relative().flex_none().h(px(above)).overflow_hidden().children(voice.map(|v| div().absolute().bottom_0().left_0().right_0().child(v))))
             .child(
                 div()
                     .id("me-panel")
@@ -199,7 +203,7 @@ impl Waffle {
 // A control and its chevron as one split pill: round on the outside, square where they meet, 1px apart.
 // Pointing at either half lifts both, as Discord's pair does.
 fn split_control(group: &'static str, button: ui::Control, chevron: Stateful<Div>) -> ui::ButtonGroup {
-    ui::ButtonGroup::new().group(group).outer(ui::RADIUS_SM).seam(0.).item(button).item(chevron)
+    ui::ButtonGroup::new().group(group).outer(ui::softer(ME_CONTROL / 2., ui::RADIUS_SM)).seam(0.).item(button).item(chevron)
 }
 
 // The narrow chevron beside a user-area control that opens its device popover: quieter and half as wide, its

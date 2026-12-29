@@ -18,9 +18,14 @@ use crate::{motion, palette};
 
 // Fast and critically damped: a resize never overshoots, and a change mid-flight retargets from the live height.
 const RESIZE: Spring = Spring::new(Duration::from_millis(150)).with_epsilon(0.5);
+// Glass has a little give.
+const GIVING: Spring = Spring::new(Duration::from_millis(180)).with_damping(0.75).with_epsilon(0.5);
 
 // Share of the window a dialog may fill before its own scroller takes over.
 const MAX_HEIGHT: f32 = 0.92;
+
+// The padding a glass dialog's body keeps, its edge's rounded part.
+const GLASS_PADDING: f32 = 10.;
 
 /// A dialog's card around `body`, `width` wide. The card owns the height: it measures `body` each
 /// layout and springs to it, clipping while it travels. Reduced motion lands on the new height at once.
@@ -29,13 +34,21 @@ const MAX_HEIGHT: f32 = 0.92;
 pub fn dialog(id: impl Into<ElementId>, width: f32, body: Div, window: &mut Window, cx: &mut App) -> AnyElement {
     let id = id.into();
     let held = hold(&id, LayerKind::Dialog, window, cx);
-    dialog_card(id, width, body, Some(held), window, cx)
+    dialog_card(id, width, body, Some(held), false, window, cx)
+}
+
+/// The same dialog in glass, for one that floats over the app with no scrim (a command palette).
+// Keywords: glass dialog, command palette, spotlight, quick switcher, cmd k
+pub fn dialog_glass(id: impl Into<ElementId>, width: f32, body: Div, window: &mut Window, cx: &mut App) -> AnyElement {
+    let id = id.into();
+    let held = hold(&id, LayerKind::Dialog, window, cx);
+    dialog_card(id, width, body, Some(held), super::glass_on(), window, cx)
 }
 
 // `held`: the layer's container and rest, for a dialog that has the keyboard.
-fn dialog_card(id: ElementId, width: f32, body: Div, held: Option<(FocusHandle, FocusHandle)>, window: &mut Window, cx: &mut App) -> AnyElement {
+fn dialog_card(id: ElementId, width: f32, body: Div, held: Option<(FocusHandle, FocusHandle)>, glass: bool, window: &mut Window, cx: &mut App) -> AnyElement {
     let measured = window.use_keyed_state(part(&id, "measured"), cx, |_, _| None::<f32>);
-    let height = measured.read(cx).map(|target| spring(part(&id, "height"), target, RESIZE, window, cx));
+    let height = measured.read(cx).map(|target| spring(part(&id, "height"), target, if glass { GIVING } else { RESIZE }, window, cx));
     let cap = f32::from(window.viewport_size().height) * MAX_HEIGHT;
     let (container, rest) = held.unzip();
     let card = div()
@@ -45,8 +58,10 @@ fn dialog_card(id: ElementId, width: f32, body: Div, held: Option<(FocusHandle, 
         .flex()
         .flex_col()
         .squircle(RADIUS_XL)
-        .bg(palette::surface(palette::Level::Raised, cx))
-        .shadow(shadow_pop(cx))
+        .map(|card| match glass {
+            true => super::lip(super::glazed(card, super::GlassVariant::Menu, cx), GLASS_PADDING),
+            false => card.bg(palette::surface(palette::Level::Raised, cx)).shadow(shadow_pop(cx)),
+        })
         .text_size(px(14.))
         .text_color(palette::text(cx))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -63,6 +78,10 @@ fn dialog_card(id: ElementId, width: f32, body: Div, held: Option<(FocusHandle, 
         })
         .id(id.clone());
     match container {
+        Some(container) if glass => {
+            let card = card.transform_origin(gpui_kit::point(gpui_kit::relative(0.5), gpui_kit::relative(0.5))).focus_trap(part(&id, "trap"), &container);
+            super::springy::rise_from(card, part(&id, "pop"), std::time::Duration::ZERO, 0.95, DUR_PANEL, false).into_any_element()
+        }
         Some(container) => pop(&id, card.focus_trap(part(&id, "trap"), &container)).into_any_element(),
         None => pop(&id, card).into_any_element(),
     }
@@ -154,9 +173,14 @@ impl Dialog {
         super::dialog(id, width, body, window, cx)
     }
 
+    /// The same dialog in glass, for one that floats over the app with no scrim (a command palette).
+    pub fn glass(id: impl Into<ElementId>, width: f32, body: Div, window: &mut Window, cx: &mut App) -> AnyElement {
+        super::dialog_glass(id, width, body, window, cx)
+    }
+
     /// The same card as a picture of a dialog inside a page: it leaves the keyboard where it is.
     pub fn sample(id: impl Into<ElementId>, width: f32, body: Div, window: &mut Window, cx: &mut App) -> AnyElement {
-        dialog_card(id.into(), width, body, None, window, cx)
+        dialog_card(id.into(), width, body, None, false, window, cx)
     }
 
     /// A dialog of a fixed size whose content may draw past its edge (a profile's frame over the full profile): the

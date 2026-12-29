@@ -32,7 +32,7 @@ use crate::{
         perms,
         view::{failed, loading_rows},
     },
-    ui::{self, InputSize},
+    ui::{self, OnPress as _, InputSize},
 };
 
 // A Lottie sticker's picture in its row.
@@ -155,7 +155,7 @@ impl Waffle {
         });
         let copy = (page == Page::Emoji).then(|| {
             let (target, from) = (item.clone(), guild_id.to_owned());
-            ui::Button::new(SharedString::from(format!("ss-expr-clone-{}", item.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Copy).tooltip_text("Copy to another server").on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| this.open_clone_menu(&from, &target, event.position(), cx)))
+            ui::Button::new(SharedString::from(format!("ss-expr-clone-{}", item.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).icon(Glyph::Copy).tooltip_text("Copy to another server").on_press(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| this.open_clone_menu(&from, &target, event.position(), cx)))
         });
         let play = (page == Page::Soundboard).then(|| {
             let sound = SoundboardSound { id: item.id.clone(), name: item.name.clone(), guild_id: guild_id.to_owned(), volume: item.volume, emoji: None, available: true };

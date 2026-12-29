@@ -1,5 +1,5 @@
 // AutoMod's notices: its row, what it flagged and the actions offered under it.
-use crate::ui::Icon;
+use crate::ui::{Icon, OnPress as _};
 use super::*;
 
 // AutoMod's notices look like messages (types 24 and 36 to 39): its shield, its name in the brand ink and
@@ -213,7 +213,7 @@ fn completion(done: &[Done]) -> (&'static str, AlertAction) {
 pub(super) fn automod_actions(message: &Message, channel_id: Option<String>, flagged_id: Option<String>, done: &[Done], ctx: &Rc<RowContext>, cx: &App) -> AnyElement {
     let key = &message.id;
     let (this, author) = (ctx.this(), message.author.clone());
-    let actions = ui::Button::new(SharedString::from(format!("automod-actions-{key}"))).variant(ui::ButtonVariant::Secondary).child(Icon::new(Glyph::Shield).size(ui::ICON_MD)).child("Actions").on_click(move |event, _, cx| {
+    let actions = ui::Button::new(SharedString::from(format!("automod-actions-{key}"))).variant(ui::ButtonVariant::Secondary).child(Icon::new(Glyph::Shield).size(ui::ICON_MD)).child("Actions").on_press(move |event, _, cx| {
         cx.stop_propagation();
         let at = event.position();
         this.update(cx, |this, cx| this.open_author_menu(author.clone(), at, cx)).ok();

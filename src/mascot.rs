@@ -8,7 +8,7 @@ use crate::{palette, ui};
 
 pub mod dog;
 pub mod marks;
-mod run;
+pub(crate) mod run;
 
 use dog::Pose;
 pub use run::paint_stride;

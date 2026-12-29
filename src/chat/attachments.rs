@@ -1,4 +1,4 @@
-use crate::ui::Icon;
+use crate::ui::{Icon, OnPress as _};
 use super::*;
 
 pub(crate) mod code_lang;
@@ -13,6 +13,8 @@ const COPY_BUTTON: f32 = 28.;
 // Between the hover bar and the menu its More button drops beside it.
 const MENU_GAP: f32 = 8.;
 const ACTIONS_LIFT: f32 = 18.;
+// How much further the hover bar reaches on each side in glass.
+const GLASS_ROOM: f32 = 2.;
 
 // Audio plays in place; text files read in place (the fetch starts here, when the row first renders);
 // any other file, or one that turned out not to be text, is a card with its icon, name, size and one action.
@@ -225,21 +227,21 @@ pub(super) fn actions(message: &Message, mine: bool, ctx: &Rc<RowContext>, cx: &
     let bounds = Rc::new(std::cell::Cell::new(None::<gpui_kit::Bounds<Pixels>>));
     let measured = bounds.clone();
     // lint-allow(custom-mark, custom-surface): ui::toolbar occludes the wheel too, and this bar must let the feed scroll under it; it also rides above its row's edge
-    let mut bar = ui::row()
+    let mut bar = ui::glazed(ui::springy(ui::row()), ui::GlassVariant::Regular, cx)
         .id(SharedString::from(format!("actions-{}", message.id)))
         // Rides 18px into the row above: block the pointer there and keep this row hovered, or the pointer hands
         // the hover (and the bar) to that row. The wheel still reaches the feed under it.
         .block_mouse_except_scroll()
         .on_hover(track_message_hover(message, ctx))
         .absolute()
-        .top(px(-ACTIONS_LIFT))
+        .top(px(-ACTIONS_LIFT - if ui::glass_on() { GLASS_ROOM } else { 0. }))
         // A flush mention row is 8px wider each side; the bar stays where it sits on other rows.
         .right(px(if ctx.mentions_me.contains(&message.id) { 20. } else { 12. }))
         .p_0p5()
+        // The rim is bright above and below a round button and dark beside it: any tighter, the even gap looks uneven.
+        .when(ui::glass_on(), |bar| bar.p_1())
         .gap_0p5()
-        .squircle(RADIUS_MD)
-        .bg(palette::surface(Level::Overlay, cx))
-        .shadow(ui::shadow_pop(cx))
+        .map(|bar| ui::capsule(bar, RADIUS_MD))
         .child(gpui_kit::canvas(move |b, _, _| measured.set(Some(b)), |_, _, _, _| {}).absolute().size_full());
     // One button per action, doing what its menu row does; held Shift skips the confirms, as Discord's.
     let action = |action: A, cx: &App| {
@@ -314,7 +316,7 @@ pub(super) fn actions(message: &Message, mine: bool, ctx: &Rc<RowContext>, cx: &
                     .flex()
                     .items_center()
                     .justify_center()
-                    .squircle(RADIUS_SM)
+                    .map(|b| ui::capsule(b, RADIUS_SM))
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
                     .child(face)
@@ -334,7 +336,7 @@ pub(super) fn actions(message: &Message, mine: bool, ctx: &Rc<RowContext>, cx: &
     }
     if !ctx.shift && sent {
         let (this, msg) = (ctx.this.clone(), message.clone());
-        bar = bar.child(ui::Button::new(SharedString::from(format!("more-{}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).quiet().icon(Glyph::MoreVertical).tooltip_text("More").on_click(move |event, _, cx| { cx.stop_propagation();
+        bar = bar.child(ui::Button::new(SharedString::from(format!("more-{}", message.id))).variant(ui::ButtonVariant::Ghost).size(ui::ButtonSize::IconSm).quiet().icon(Glyph::MoreVertical).tooltip_text("More").on_press(move |event, _, cx| { cx.stop_propagation();
             // To the bar's left, so the bar stays in reach; the pointer's place where that would leave the window.
             let beside = bounds.get().map(|b| gpui_kit::point(b.left() - px(crate::menu::WIDTH + MENU_GAP), b.top())).filter(|at| at.x > Pixels::ZERO);
             let at = beside.unwrap_or(event.position());

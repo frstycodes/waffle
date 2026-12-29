@@ -17,7 +17,7 @@ use crate::{
     icons::Glyph,
     palette::{self, Level},
     part::Column,
-    ui::{self, RADIUS_LG, RADIUS_MD, Squircle},
+    ui::{self, OnPress as _, RADIUS_LG, RADIUS_MD, Squircle},
 };
 
 // What a preview reads of the file; the footer says so when the file is longer.
@@ -351,7 +351,7 @@ fn card(card: Card, cx: &App) -> Stateful<Div> {
                             .ok();
                     }))
                 })
-                .child(button("more", Glyph::More, "More").on_click(move |event, _, cx| { cx.stop_propagation();
+                .child(button("more", Glyph::More, "More").on_press(move |event, _, cx| { cx.stop_propagation();
                     let at = event.position();
                     menu_this.update(cx, |this, cx| this.open_menu(at, text_file_menu(&menu_file, view), cx)).ok();
                 }))

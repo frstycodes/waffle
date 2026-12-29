@@ -1,5 +1,5 @@
 // Window material behind the app's chrome (the sidebar, the headers, the side panel): Mica or Mica Alt on
-// Windows 11, AppKit's sidebar glass on macOS 27, picked under Appearance. Off, in full screen and on systems
+// Windows 11, AppKit's sidebar glass on macOS 27 ("See-through window"), picked under Appearance. Off, in full screen and on systems
 // without either, the chrome is solid.
 use std::cell::Cell;
 
@@ -373,6 +373,25 @@ pub fn system_reduce_motion() -> bool {
 #[cfg(not(target_os = "macos"))]
 pub fn system_high_contrast() -> bool {
     false
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn system_reduces_transparency() -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
+pub fn system_reduces_transparency() -> bool {
+    use objc2::{
+        msg_send,
+        runtime::{AnyClass, AnyObject},
+    };
+    // SAFETY: a read-only NSWorkspace property.
+    unsafe {
+        let class = AnyClass::get(c"NSWorkspace").expect("NSWorkspace");
+        let workspace: *mut AnyObject = msg_send![class, sharedWorkspace];
+        msg_send![workspace, accessibilityDisplayShouldReduceTransparency]
+    }
 }
 
 #[cfg(target_os = "macos")]

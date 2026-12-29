@@ -1,5 +1,5 @@
 // A picture-in-picture player: a 16:9 picture with a header and a foot over it that ease in on hover.
-use gpui_kit::{AnyElement, App, Div, ElementId, FontWeight, InteractiveElement, ParentElement, SharedString, Stateful, Styled, Window, div, px};
+use gpui_kit::{AnyElement, App, Div, ElementId, FontWeight, InteractiveElement, ParentElement, SharedString, Stateful, Styled, Window, div, prelude::FluentBuilder, px};
 
 use super::{Button, ButtonScope, ButtonSize, ButtonVariant, DUR_POP, ICON_LG, Squircle, TEXT_SM, col, line, row, shadow_pop};
 use super::Icon;
@@ -37,16 +37,17 @@ pub fn pip_shaped(id: impl Into<ElementId>, picture: AnyElement, chrome: PipChro
     let drift = CHROME_DRIFT * (1. - shown);
     let edge = |start: Option<AnyElement>, end: Option<AnyElement>, offset: f32| row().relative().top(px(offset)).gap_2().child(row().flex_1().children(start)).children(end.map(|e| div().flex_none().child(e)));
     let PipChrome { top_left, top_right, bottom_left, bottom_right } = chrome;
+    let glass = super::glass_on();
     let overlay = col()
         .absolute()
         .inset_0()
         .p_2()
         .justify_between()
-        .bg(pip_shade(180.))
+        .when(!glass, |o| o.bg(pip_shade(180.)))
         .opacity(shown)
         .child(edge(top_left, top_right, -drift))
         .child(edge(bottom_left, bottom_right, drift));
-    let foot = div().absolute().left_0().right_0().bottom_0().h_1_2().bg(pip_shade(0.)).opacity(shown);
+    let foot = (!glass).then(|| div().absolute().left_0().right_0().bottom_0().h_1_2().bg(pip_shade(0.)).opacity(shown));
     div()
         .id(id)
         // Floats over the app: what's under it must not take the hover or the click.
@@ -60,14 +61,25 @@ pub fn pip_shaped(id: impl Into<ElementId>, picture: AnyElement, chrome: PipChro
         .shadow(shadow_pop(cx))
         .cursor_pointer()
         .child(picture)
-        .child(foot)
+        .children(foot)
         .child(overlay)
+}
+
+// The row a player's controls sit in: a capsule of clear glass, or bare over the shade when glass is off.
+// Keywords: pip controls, video controls, player buttons, glass capsule
+#[track_caller]
+pub fn pip_controls(cx: &App) -> super::Springy<Div> {
+    let controls = super::springy(row()).flex_none().gap_1();
+    match super::glass_on() {
+        true => super::capsule(super::glazed(controls, super::GlassVariant::Clear, cx), super::RADIUS_MD),
+        false => controls,
+    }
 }
 
 // The header's way back: a chevron and where it leads, in white.
 // Keywords: pip title, back to call
-pub fn pip_title(text: impl Into<SharedString>) -> Div {
-    row().gap_1p5().text_size(TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(gpui_kit::white()).child(Icon::new(Glyph::ChevronLeft).size(ICON_LG)).child(line(text.into()))
+pub fn pip_title(text: impl Into<SharedString>, cx: &App) -> super::Springy<Div> {
+    pip_controls(cx).flex_shrink_1().when(super::glass_on(), |t| t.h(px(super::CONTROL_LG)).pl_1p5().pr_3()).gap_1p5().text_size(TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(gpui_kit::white()).child(Icon::new(Glyph::ChevronLeft).size(ICON_LG)).child(line(text.into()))
 }
 
 // A control over the picture with no fill of its own: white ink that brightens under the pointer.

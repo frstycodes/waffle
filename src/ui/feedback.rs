@@ -4,13 +4,13 @@
 use std::{f32::consts::TAU, time::Duration};
 
 use gpui_kit::{
-    Animation, AnimationExt, AnyElement, App, AppContext, Bounds, BoxShadow, Div, ElementId, Empty, FocusHandle, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement,
+    Animation, AnimationExt, AnyElement, App, AppContext, Bounds, Div, ElementId, Empty, FocusHandle, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement,
     PathBuilder, Pixels, Render, Stateful, StatefulInteractiveElement, Styled, Window,
     base::{Easing, Transition, transition},
     canvas, div, fill, point, prelude::FluentBuilder, px, relative, size,
 };
 
-use super::{DUR_PRESS, SQUIRCLE, Squircle, control::part, slider::SliderInks, stretch};
+use super::{DUR_PRESS, SQUIRCLE, control::part, slider::SliderInks};
 use crate::{motion, palette};
 
 // Work that can't be counted: a done-coloured stretch travels the track, gapped from the rest on both
@@ -55,47 +55,63 @@ pub(super) fn track_in(f: f32, height: f32, outer: f32, inner: f32, fill: Hsla, 
         .when(f < 1., |d| d.child(piece(1. - f, track).rounded_r(px(outer)).rounded_l(px(if f > 0. { inner } else { outer }))))
 }
 
-#[derive(Clone, Copy)]
-struct Thumb {
-    // 0 at rest, 1 hovered: the thumb grows 8% taller.
+// The clear lens a slider's thumb swells into while it's held, as iOS's does.
+const LENS: (f32, f32) = (32., 22.);
+// White left in the lens: the track is too thin to show it on a dark surface.
+const LENS_BODY: f32 = 0.16;
+const LENS_SPRING: Duration = Duration::from_millis(300);
+const THUMB: (f32, f32) = (4., 14.);
+
+// How a slider is drawn right now, each 0 to 1.
+struct Pose {
+    // The track parted at the thumb, the done part in the accent and the thumb out. A primary slider is always open.
+    open: f32,
+    // Under the pointer: the thumb stands 2px taller.
     hover: f32,
-    // 0 at rest, 1 held: the thumb narrows to two thirds, and its press transform replaces the hover's.
-    press: f32,
+    // Held, with glass on: the track closes up into one piece and the thumb swells over it into a lens.
+    lens: f32,
+    // Keyboard focus.
     ring: Option<Hsla>,
 }
 
-fn thumb_track(f: f32, thumb: Thumb, cx: &App) -> Div {
-    let piece = |grow: f32, color: Hsla| div().h(px(6.)).flex_basis(px(0.)).flex_grow(grow).corner_shape(SQUIRCLE).bg(color);
-    let ring = |color: Hsla, spread: f32| BoxShadow { color, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(spread), inset: false };
-    let bar = stretch(div().w(px(6.)).h(px(24.)), 1. - 0.34 * thumb.press, 1. + 0.08 * thumb.hover * (1. - thumb.press))
-        .squircle(3.)
-        .bg(palette::accent_mark())
-        .when_some(thumb.ring, |b, accent_ink| b.shadow(vec![ring(accent_ink, 4.), ring(palette::surface(palette::Level::Page, cx), 2.)]));
+fn slider_track(f: f32, pose: Pose, inks: SliderInks) -> Div {
+    let (open, clear) = (pose.open.clamp(0., 1.), pose.lens.clamp(0., 1.));
+    let rest = (THUMB.0 * open, (THUMB.1 + 2. * pose.hover) * open);
+    let parted = open * (1. - clear);
+    let done = super::mix(inks.done, palette::accent_mark(), open);
+    // The done part ends under the lens's middle, easing off to nothing at either end of the track.
+    let under = |grow: f32| px(LENS.0 / 2. * clear * (grow * 8.).min(1.));
+    let inner = px(2. * (1. - clear));
+    let piece = |grow: f32, color: Hsla| div().h(px(4.)).flex_basis(under(grow)).flex_grow(grow).corner_shape(SQUIRCLE).bg(color);
+    let bar = div().w(px(rest.0)).h(px(rest.1)).flex_none().rounded(px(2.)).bg(inks.thumb).when_some(pose.ring, |b, ring| b.shadow(vec![super::shadow(ring, 0., 0., 0., 2., false)]));
     div()
+        .relative()
         .w_full()
         .h(px(24.))
         .flex()
         .items_center()
-        .gap(px(4.))
-        .when(f > 0., |d| d.child(piece(f, palette::accent_mark()).rounded_l(px(3.)).rounded_r(px(2.5))))
-        .child(div().w(px(6.)).h(px(24.)).flex_none().flex().items_center().justify_center().child(bar))
-        .when(f < 1., |d| d.child(piece(1. - f, palette::line_strong(cx)).rounded_r(px(3.)).rounded_l(px(2.5))))
+        .gap(px(4. * parted))
+        .when(f > 0., |d| d.child(piece(f, done).rounded_l(px(2.)).rounded_r(inner)))
+        .child(if clear > 0. { div().w(px(THUMB.0 * parted)).flex_none() } else { bar })
+        .when(f < 1., |d| d.child(piece(1. - f, inks.left).rounded_r(px(2.)).rounded_l(inner)))
+        // Last, so the track is there to be seen through it.
+        .when(clear > 0., |d| d.child(lens(f, pose.lens, rest, inks.thumb)))
 }
 
-// The quiet slider's track: thin and neutral at rest; `open` (hover, hold or keyboard focus, 0 to 1) parts it at the
-// thumb, warms the done part to the accent and grows a narrow thumb in the gap.
-fn quiet_track(f: f32, open: f32, inks: SliderInks) -> Div {
-    let done = super::mix(inks.done, palette::accent_mark(), open);
-    let piece = |grow: f32, color: Hsla| div().h(px(4.)).flex_basis(px(0.)).flex_grow(grow).corner_shape(SQUIRCLE).bg(color);
+// The held thumb, `from` wide and tall at rest, kept inside the track's ends.
+fn lens(f: f32, held: f32, from: (f32, f32), ink: Hsla) -> Div {
+    let clear = held.clamp(0., 1.);
+    let size = |from: f32, to: f32| px((from + (to - from) * held).max(0.));
+    let stand = |grow: f32| div().flex_basis(px(0.)).flex_grow(grow);
+    let glass = div().flex_none().w(size(from.0, LENS.0)).h(size(from.1, LENS.1)).rounded_full();
     div()
-        .w_full()
-        .h(px(24.))
+        .absolute()
+        .inset_0()
         .flex()
         .items_center()
-        .gap(px(4. * open))
-        .when(f > 0., |d| d.child(piece(f, done).rounded_l(px(2.)).rounded_r(px(2.))))
-        .child(div().w(px(4. * open)).h(px(14. * open)).flex_none().rounded(px(2.)).bg(inks.thumb))
-        .when(f < 1., |d| d.child(piece(1. - f, inks.left).rounded_r(px(2.)).rounded_l(px(2.))))
+        .child(stand(f))
+        .child(super::glass::thumb_glass(glass, super::mix(ink, gpui_kit::white(), clear), clear, LENS_BODY))
+        .child(stand(1. - f))
 }
 
 // The track of a scrubber or volume slider over video: a 4px wash of white, the accent filled to `fraction`
@@ -116,8 +132,10 @@ pub fn media_track(fraction: f32, knob: f32, vertical: bool) -> Div {
 }
 
 // A draggable slider for a 0..1 value: press anywhere on the track to jump there, drag to follow,
-// arrows move it by `step` (shift by 10%) once it has focus. `quiet` holds the quiet look's colours. `on_change` gets the new value; the caller stores it.
-pub(super) fn slider_live(id: impl Into<ElementId>, value: f32, quiet: Option<SliderInks>, step: f32, on_change: impl Fn(f32, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+// arrows move it by `step` (shift by 10%) once it has focus. `subtle` rests without its
+// colour. `on_change` gets the new value, which the caller stores; `on_commit` hears the drag or the key press end.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn slider_live(id: impl Into<ElementId>, value: f32, subtle: bool, inks: SliderInks, step: f32, on_change: impl Fn(f32, &mut Window, &mut App) + 'static, on_commit: Option<OnCommit>, window: &mut Window, cx: &mut App) -> Stateful<Div> {
     let id: ElementId = id.into();
     let state = window.use_keyed_state(part(&id, "slider"), cx, |_, cx| SliderState { focus: cx.focus_handle().tab_stop(true), hovered: false, held: false, keyed: false, bounds: None });
     let (focus, hovered, held, keyed) = {
@@ -126,8 +144,11 @@ pub(super) fn slider_live(id: impl Into<ElementId>, value: f32, quiet: Option<Sl
     };
     let press_curve = || Transition::new(DUR_PRESS).easing(motion::ease_out());
     let hover = transition(part(&id, "thumb-hover"), if hovered { 1. } else { 0. }, press_curve(), window, cx);
-    let press = transition(part(&id, "thumb-press"), if held { 1. } else { 0. }, press_curve(), window, cx);
+    let lens = super::glass_on();
+    let swell = if lens { Transition::new(LENS_SPRING).easing(motion::ease_spring()) } else { press_curve() };
+    let press = transition(part(&id, "thumb-press"), if held { 1. } else { 0. }, swell, window, cx);
     let ring = ((keyed || window.last_input_was_keyboard()) && focus.is_focused(window)).then(|| palette::accent_ink(cx));
+    let open = if subtle { hover.max(press).max(if ring.is_some() { 1. } else { 0. }) } else { 1. };
     let value = value.clamp(0., 1.);
     let on_change = std::rc::Rc::new(on_change);
     let drag_id = id.clone();
@@ -136,10 +157,7 @@ pub(super) fn slider_live(id: impl Into<ElementId>, value: f32, quiet: Option<Sl
         .w_full()
         .cursor_pointer()
         .track_focus(&focus)
-        .map(|d| match quiet {
-            Some(inks) => d.child(quiet_track(value, hover.max(press).max(if ring.is_some() { 1. } else { 0. }), inks)),
-            None => d.child(thumb_track(value, Thumb { hover, press, ring }, cx)),
-        })
+        .child(slider_track(value, Pose { open, hover, lens: if lens { press } else { 0. }, ring }, inks))
         .on_hover(window.listener_for(&state, |s, hovered: &bool, _, cx| {
             s.hovered = *hovered;
             cx.notify();
@@ -158,8 +176,8 @@ pub(super) fn slider_live(id: impl Into<ElementId>, value: f32, quiet: Option<Sl
                 }
             }
         })
-        .on_mouse_up(MouseButton::Left, window.listener_for(&state, |s, _, _, cx| s.release(cx)))
-        .on_mouse_up_out(MouseButton::Left, window.listener_for(&state, |s, _, _, cx| s.release(cx)))
+        .on_mouse_up(MouseButton::Left, let_go(&state, &on_commit))
+        .on_mouse_up_out(MouseButton::Left, let_go(&state, &on_commit))
         .on_drag(SliderDrag(drag_id.clone()), |_, _, _, cx| cx.new(|_| Nothing))
         .on_drag_move({
             let on_change = on_change.clone();
@@ -186,6 +204,9 @@ pub(super) fn slider_live(id: impl Into<ElementId>, value: f32, quiet: Option<Sl
                     cx.notify();
                 });
                 on_change((value + delta).clamp(0., 1.), window, cx);
+                if let Some(commit) = &on_commit {
+                    commit(window, cx);
+                }
             }
         })
         .child(canvas(
@@ -214,11 +235,21 @@ struct SliderState {
     bounds: Option<Bounds<Pixels>>,
 }
 
-impl SliderState {
-    fn release(&mut self, cx: &mut gpui_kit::Context<Self>) {
-        if self.held {
-            self.held = false;
+pub(super) type OnCommit = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
+
+// Ends a hold, and says so once.
+fn let_go(state: &gpui_kit::Entity<SliderState>, on_commit: &Option<OnCommit>) -> impl Fn(&gpui_kit::MouseUpEvent, &mut Window, &mut App) + 'static {
+    let (state, on_commit) = (state.clone(), on_commit.clone());
+    move |_, window, cx| {
+        if !state.read(cx).held {
+            return;
+        }
+        state.update(cx, |s, cx| {
+            s.held = false;
             cx.notify();
+        });
+        if let Some(commit) = &on_commit {
+            commit(window, cx);
         }
     }
 }

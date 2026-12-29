@@ -326,8 +326,8 @@ impl Waffle {
     }
 
     // The window's surface, carried by the pointer like the stream picture-in-picture.
-    fn window_frame(&self, id: &'static str, size: (f32, f32), cx: &mut Context<Self>) -> Stateful<Div> {
-        self.floating_drag(div().id(id), cx)
+    fn window_frame(&self, id: &'static str, size: (f32, f32), cx: &mut Context<Self>) -> ui::Springy<Stateful<Div>> {
+        ui::glazed_or(ui::springy(self.floating_drag(div().id(id), cx)).key(id), ui::GlassVariant::Stage, cx, |w| w.bg(stage::bg()).shadow(ui::shadow_pop(cx)))
             // Floats over the app: what's under it must not take the hover or the click.
             .occlude()
             .absolute()
@@ -335,9 +335,7 @@ impl Waffle {
             .h(px(size.1))
             .squircle(RADIUS_LG)
             .overflow_hidden()
-            .bg(stage::bg())
             .text_color(stage::strong())
-            .shadow(ui::shadow_pop(cx))
             .flex()
             .flex_col()
     }

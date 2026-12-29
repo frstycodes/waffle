@@ -22,7 +22,6 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::pick_row_icon` — A choice whose kind has an icon (a channel type, a place): the icon leads the title, as in Create Channel.
 - `ui::speaking_ring` — Speaking: a 2px ring in `color` (presence green; the accent while a soundboard sound plays) 1px clear of a face `size` across, its gap left 
 - `ui::foot_dock` — Docks a floating bar 16px above the foot of the nearest relative parent, centred, rising in.
-- `ui::rise` — The one entrance of every floating surface (selects, menus, popovers, pickers, hover cards, tooltips): a fade with a slight grow from 0.97 o
 - `ui::corner` — A transform origin at one of an element's corners: where a floating surface rises from, toward its trigger.
 - `ui::Notice`
 - `ui::Art`
@@ -121,6 +120,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 - `ui::DropdownMenu` — A floating panel under its trigger (`top` is the trigger's height), dismissed by a press anywhere else: a select's list, or a picker with it
 - `ui::DropdownMenuItem` — A row inside a floating surface (menu, popover, picker): no fill until hovered, then the hover fill and the strong ink fade in.
+- `ui::DropdownMenuTile` — A menu's most used action as a glyph over a short name, a few side by side atop its rows.
 
 ## src/ui/edge_glow.rs
 
@@ -174,6 +174,20 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::Field` — A labelled field: the label, then whatever the caller adds (a frame, a hint, an error).
 - `ui::FieldDescription` — Help under a field, with an optional count or note at the far end.
 - `ui::FieldError` — What went wrong and how to fix it, under the field, led by the filled warning mark.
+
+## src/ui/glass.rs
+
+- `ui::set_glass` — Settings › Appearance's Liquid Glass; returns whether it changed.
+- `ui::glass_on` — Whether glass is drawn: switched on, and nothing asks for solid surfaces.
+- `ui::GlassVariant` — What a piece of glass is for, as SwiftUI's regular and clear, with a denser regular for running text.
+- `ui::glazed` — Makes a floating element glass in its own corners, or the solid overlay surface when glass is off.
+- `ui::glazed_or` — `glazed` for a surface with a solid look of its own (the composer's card, the call's dock), which `solid` draws when glass is off.
+- `ui::softer` — A radius for each material: glass is rounder than the solid surface that stands in for it.
+- `ui::capsule` — Round ends for a bar or a control in glass, as iOS's have, and its usual corners when glass is off.
+- `ui::round_ends` — `capsule` for a bar that grows: its ends keep the `radius` they have at one line tall.
+- `ui::lip` — Rounds a glass surface's edge over its own padding, where that isn't its variant's usual one: flat from where the content starts.
+- `ui::solid` — The solid overlay surface whatever the setting, for what floats over glass already (a picker opened inside a card): glass never sits on glas
+- `ui::float_ground` — The ground a floating surface gives what sits on it (the ring cut round a face or a status mark): clear on glass, the overlay fill when it's
 
 ## src/ui/group.rs
 
@@ -243,7 +257,8 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::media_chip` — A chip over a picture or video for what must read on any of them: a call tile's name, its mute and deafen marks.
 - `ui::edge_fade` — A fade along a box's top or bottom edge: `ink` at the edge, held for `hold` of the way in, then clear.
 - `ui::RowHeight` — How tall a list row is: dense (36, a picker), default (48, a member), tall (60, a friend with a status line), fitted to its content (a messa
-- `ui::toolbar` — A small floating bar of icon buttons (a message's hover actions, an image's tools): the overlay surface, tight around its buttons.
+- `ui::toolbar` — A small floating bar of icon buttons (a message's hover actions, an image's tools): the overlay surface, tight around its buttons, with room
+- `ui::solid_toolbar` — `toolbar` over something that is glass already (a file in the composer's tray): solid whatever the setting.
 
 ## src/ui/layout.rs
 
@@ -277,6 +292,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::pip_reveal` — How far over a player's picture its controls are shown (0 hidden, 1 shown), easing toward `shown` over 200ms.
 - `ui::pip_shade` — The dark fade behind a player's controls: 70% black at the edge, clear by 40% of the way in.
 - `ui::pip_shaped` — The player: its picture and the shades under its controls, clipped to one squircle.
+- `ui::pip_controls` — The row a player's controls sit in: a capsule of clear glass, or bare over the shade when glass is off.
 - `ui::pip_title` — The header's way back: a chevron and where it leads, in white.
 - `ui::pip_button` — A control over the picture with no fill of its own: white ink that brightens under the pointer.
 
@@ -338,8 +354,8 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 ## src/ui/slider.rs
 
-- `ui::SliderVariant` — A slider's look: the quiet one that shows its accent only under the pointer, or the solid accent control.
-- `ui::Slider` — A slider that opens up under the pointer; `.on_value_change` hears every move, and `.step` is what an arrow key moves it by.
+- `ui::SliderVariant` — A slider's look.
+- `ui::Slider` — A slider with its thumb in a gap between what's done and what's left; `.on_value_change` hears every move, `.on_value_commit` the end of a d
 
 ## src/ui/sonner.rs
 
@@ -352,6 +368,13 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 ## src/ui/spinner.rs
 
 - `ui::Spinner` — The mini wave: three bars, the mark for speaking, typing, loading and live.
+
+## src/ui/springy.rs
+
+- `ui::rise` — The one entrance of every floating surface (selects, menus, popovers, pickers, hover cards, tooltips): a fade with a slight grow from 0.97 o
+- `ui::Rising` — An element on its way in, as `rise` builds it: it fades and grows from where it was opened.
+- `ui::springy` — A glass surface people act on (a toolbar, a menu, the composer), alive under the pointer as iOS's are: a soft light follows the pointer over
+- `ui::Springy` — What `springy` builds: the element it wraps, stretching and lit under the pointer while it's glass.
 
 ## src/ui/status_mark.rs
 
@@ -461,6 +484,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `palette::selected`
 - `palette::line`
 - `palette::line_strong`
+- `palette::switch_off` — A switch's track while it's off, as strong as iOS's in each theme.
 - `palette::track`
 - `palette::seg_track`
 - `palette::seg_thumb`

@@ -30,7 +30,7 @@ use crate::{
     icons::Glyph,
     link_preview::grouped,
     palette,
-    ui::{self, Check, Col},
+    ui::{self, OnPress as _, Check, Col},
 };
 
 pub const PAGE_SIZES: [usize; 4] = [12, 25, 50, 100];
@@ -516,7 +516,7 @@ impl Waffle {
         let Some(m) = self.server_settings.as_ref().map(|v| &v.lists.members) else { return div().into_any_element() };
         let (filter, pop) = (&m.filter, m.pop.clone());
         let caret = || Icon::new(Glyph::ChevronDown).size(ui::ICON_XS);
-        let signals_chip = ui::Toggle::new("ss-member-signals").pressed(!filter.signals.is_empty()).icon(Glyph::Warning).child("Signals").child(caret()).on_click(cx.listener(|this, _, _, cx| this.member_pop(Some(Pop::Signals), cx)));
+        let signals_chip = ui::Toggle::new("ss-member-signals").pressed(!filter.signals.is_empty()).icon(Glyph::Warning).child("Signals").child(caret()).on_press(cx.listener(|this, _, _, cx| this.member_pop(Some(Pop::Signals), cx)));
         let signals_menu = (pop == Some(Pop::Signals)).then(|| {
             let options: Vec<(String, String, bool)> = Signal::ALL.iter().enumerate().map(|(i, s)| (i.to_string(), signal_label(*s).to_owned(), filter.signals.contains(s))).collect();
             let this = cx.entity();
@@ -527,7 +527,7 @@ impl Waffle {
             ui::Select::check_options("ss-member-signals-menu", &options, 30., toggle, self.member_dismiss(cx), cx)
         });
         let sort_glyph = if matches!(filter.sort, MemberSort::JoinedOldest | MemberSort::AccountOldest) { Glyph::ArrowUp } else { Glyph::ArrowDown };
-        let sort_chip = ui::Toggle::new("ss-member-sort").pressed(false).icon(sort_glyph).child(sort_label(filter.sort)).child(caret()).on_click(cx.listener(|this, _, _, cx| this.member_pop(Some(Pop::Sort), cx)));
+        let sort_chip = ui::Toggle::new("ss-member-sort").pressed(false).icon(sort_glyph).child(sort_label(filter.sort)).child(caret()).on_press(cx.listener(|this, _, _, cx| this.member_pop(Some(Pop::Sort), cx)));
         let sort_menu = (pop == Some(Pop::Sort)).then(|| {
             let options: Vec<(String, String)> = SORTS.iter().map(|s| ((*s as u8).to_string(), sort_label(*s).to_owned())).collect();
             let this = cx.entity();
@@ -628,7 +628,7 @@ impl Waffle {
     fn members_footer(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(m) = self.server_settings.as_ref().map(|v| &v.lists.members) else { return div().into_any_element() };
         let (page, size, total) = (m.page, m.page_size, m.total);
-        let size_chip = ui::Toggle::new("ss-member-page-size").pressed(false).child(size.to_string()).child(Icon::new(Glyph::ChevronDown).size(ui::ICON_XS)).on_click(cx.listener(|this, _, _, cx| this.member_pop(Some(Pop::PageSize), cx)));
+        let size_chip = ui::Toggle::new("ss-member-page-size").pressed(false).child(size.to_string()).child(Icon::new(Glyph::ChevronDown).size(ui::ICON_XS)).on_press(cx.listener(|this, _, _, cx| this.member_pop(Some(Pop::PageSize), cx)));
         let size_menu = (m.pop == Some(Pop::PageSize)).then(|| {
             let options: Vec<(String, String)> = PAGE_SIZES.iter().map(|n| (n.to_string(), n.to_string())).collect();
             let this = cx.entity();

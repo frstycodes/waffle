@@ -113,7 +113,7 @@ impl AudioPlayer {
                     .gap_2()
                     .child(self.play_button(32., label, cx))
                     .child(div().flex_none().text_size(ui::TEXT_XS).font_features(tabular()).text_color(palette::muted(cx)).child(format!("{now:0>width$} / {total}", width = total.len())))
-                    .child(div().flex_1().min_w_0().child(ui::Slider::new(SharedString::from(format!("audio-seek-{}", self.key))).value(fraction).on_value_change({
+                    .child(div().flex_1().min_w_0().child(ui::Slider::new(SharedString::from(format!("audio-seek-{}", self.key))).variant(ui::SliderVariant::Subtle).value(fraction).on_value_change({
                         let this = cx.entity().downgrade();
                         move |f, _, cx| {
                             this.update(cx, |this, cx| this.scrub(f, cx)).ok();
@@ -198,15 +198,13 @@ impl AudioPlayer {
                 this.update(cx, |this, cx| this.set_volume(f, cx)).ok();
             }
         });
-        let card = div() // lint-allow(custom-surface): ui::PopoverContent::new lacks an in-flow card that holds itself open on hover
+        let card = ui::glazed(ui::springy(div()), ui::GlassVariant::Regular, cx) // lint-allow(custom-surface): ui::PopoverContent::new lacks an in-flow card that holds itself open on hover
             .id(SharedString::from(format!("audio-volume-card-{}", self.key)))
             .occlude()
             .w(px(VOLUME_WIDTH))
             .px_3()
             .py_1()
             .squircle(RADIUS_SM)
-            .bg(palette::surface(Level::Overlay, cx))
-            .shadow(ui::shadow_pop(cx))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| this.hold_volume(1, *hovered, cx)))
             // A drag takes hover from the card, so holding the slider keeps it open on its own.
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.hold_volume(2, true, cx)))

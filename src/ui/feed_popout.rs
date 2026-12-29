@@ -165,7 +165,7 @@ impl RenderOnce for FeedPopout {
             .gap_2()
             .text_size(TEXT_SM)
             .text_color(palette::muted(cx))
-            .when(!self.faces.is_empty(), |r| r.child(AvatarGroup::stacked(self.faces, AVATAR_SM, palette::surface(palette::Level::Overlay, cx)).flex_none()))
+            .when(!self.faces.is_empty(), |r| r.child(AvatarGroup::stacked(self.faces, AVATAR_SM, super::float_ground(cx)).flex_none()))
             .child(div().flex_1().min_w_0().truncate().child(headline))
             .when_some(on_headline, |r, handler| r.cursor_pointer().on_click(move |_, window, cx| handler(window, cx)));
         let art_height = if self.cover { COVER_HEIGHT } else { ART };

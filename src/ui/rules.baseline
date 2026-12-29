@@ -66,7 +66,6 @@ src/role_popout.rs	render-scan	1
 src/server_settings/demo.rs	waffle-notify	1
 src/server_settings/lists.rs	waffle-notify	1
 src/server_settings/member_bulk.rs	unreachable-click	1
-src/server_settings/member_dates.rs	unreachable-click	1
 src/server_settings/member_dates.rs	waffle-notify	1
 src/server_settings/roles.rs	waffle-notify	1
 src/server_settings/roles/members.rs	raw-scroll	1

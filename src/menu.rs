@@ -596,7 +596,7 @@ impl Waffle {
         )
     }
 
-    fn menu_card(&self, entries: &[Entry], path: &[usize], open_sub: Option<usize>, cursor: Option<usize>, width: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn menu_card(&self, entries: &[Entry], path: &[usize], open_sub: Option<usize>, cursor: Option<usize>, width: f32, cx: &mut Context<Self>) -> ui::Springy<Stateful<Div>> {
         // Rows line their labels up: when any row has a leading icon, the others keep its slot.
         let lead_slot = entries.iter().any(Entry::has_lead);
         let rows: Vec<AnyElement> = entries
@@ -684,6 +684,8 @@ pub(crate) fn menu_item_row(id: SharedString, item: &Item, sub_open: bool, lead_
     });
     let lead = lead.or_else(|| lead_slot.then(|| div().size(px(LEAD)).into_any_element()));
     let (hint, hint_hover) = hint_inks(item, cx);
+    let quiet = if sub_open || chosen { hint_hover } else { palette::faint(cx) };
+    let end_group = id.clone();
     row.group(id.clone())
         .min_h(px(item.height()))
         .line_height(ui::LINE_SM)
@@ -704,14 +706,14 @@ pub(crate) fn menu_item_row(id: SharedString, item: &Item, sub_open: bool, lead_
                         .child(text)
                 })),
         )
-        .children(item.end.clone().map(|end| div().flex_none().text_size(ui::TEXT_XS).font_weight(FontWeight::NORMAL).text_color(palette::faint(cx)).child(end)))
+        .children(item.end.clone().map(|end| div().flex_none().text_size(ui::TEXT_XS).font_weight(FontWeight::NORMAL).text_color(quiet).group_hover(end_group, move |s| s.text_color(hint_hover)).child(end)))
         .when_some(item.shortcut, |d, combo| d.child(crate::settings::key_caps(&crate::feed_keys::platform_combo(combo))))
         .when_some(item.mark, |d, mark| match mark {
             Mark::Check(on) => d.child(ui::Checkbox::mark(if on { ui::Check::On } else { ui::Check::Off })),
             Mark::Radio(_) => d,
             Mark::RadioButton(on) => d.child(ui::RadioGroupItem::mark(on).scoped(MENU_RADIO, palette::line_strong(cx))),
         })
-        .when(has_sub, |d| d.child(div().text_color(palette::faint(cx)).child(Icon::new(Glyph::ChevronRight).size(ui::ICON_SM))))
+        .when(has_sub, |d| d.child(div().text_color(quiet).group_hover(id, move |s| s.text_color(hint_hover)).child(Icon::new(Glyph::ChevronRight).size(ui::ICON_SM))))
 }
 
 // A plain row's icon stays muted under the pointer (strong on the chosen radio row, faint when disabled);
@@ -735,6 +737,8 @@ fn hint_inks(item: &Item, cx: &App) -> (Hsla, Hsla) {
     }
     match item.tone {
         Tone::Danger => (ui::mix(palette::danger_ink(cx), muted, 0.2), gpui_kit::white().opacity(0.88)),
+        // The fill of a hovered or chosen row is firmer on glass, so what's faint on it steps up.
+        Tone::Accent | Tone::Plain if ui::glass_on() => (if item.chosen() { palette::text(cx) } else { faint }, palette::text(cx)),
         Tone::Accent | Tone::Plain => (faint, faint),
     }
 }
@@ -748,7 +752,7 @@ fn menu_label(text: SharedString, cx: &App) -> Div {
 }
 
 fn menu_header(lead: &HeadLead, title: SharedString, subtitle: Option<SharedString>, cx: &App) -> Div {
-    let overlay = palette::surface(palette::Level::Overlay, cx);
+    let overlay = ui::float_ground(cx);
     let lead = match lead {
         HeadLead::Avatar { url, status } => crate::layout::avatar_with_status(url, 32., *status, overlay),
         HeadLead::Server { icon, name } => ui::server_tile(icon.as_deref(), name, 32., cx),

@@ -5,7 +5,7 @@ use std::time::Duration;
 use gpui_kit::InteractiveElement;
 
 use super::*;
-use crate::ui::Icon;
+use crate::ui::{Icon, OnPress as _};
 use crate::discord::{Guild, Role, User, VIEW_CHANNEL};
 
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(300);
@@ -71,7 +71,7 @@ impl Waffle {
             .variant(ui::ButtonVariant::Secondary)
             .child(Icon::new(Glyph::Plus).size(ui::ICON_MD))
             .child(label)
-            .on_click(cx.listener(move |this, _, window, cx| this.toggle_target_adder(adds, window, cx)));
+            .on_press(cx.listener(move |this, _, window, cx| this.toggle_target_adder(adds, window, cx)));
         let menu = (picker.open == Some(adds)).then(|| {
             let query = picker.search.read(cx).value().to_string();
             let taken = |id: &str| match adds {

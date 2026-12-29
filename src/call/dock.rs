@@ -465,15 +465,12 @@ impl Waffle {
                     .child(Icon::new(Glyph::HashtagLock).size(ui::ICON_SM).flex_none())
                     .child(secured),
             );
-        let fill = palette::surface(palette::Level::Overlay, cx);
         // lint-allow(custom-surface): ui::PopoverContent::new lacks a card held between the title line and the user area that scrolls when it's taller
-        let card = ui::col()
+        let card = ui::glazed(ui::springy(ui::col()), ui::GlassVariant::Menu, cx)
             .id("connection-card")
             .occlude()
             .max_h_full()
             .squircle(RADIUS_LG)
-            .bg(fill)
-            .shadow(ui::shadow_pop(cx))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(ui::ScrollArea::fading("connection-scroll", content).min_h_0());
         // It opens above the user area, so it rises from its bottom-left corner.

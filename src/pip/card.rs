@@ -95,10 +95,10 @@ pub(crate) type OnAct = Rc<dyn Fn(Act, &mut Window, &mut App)>;
 pub(crate) fn card(id: ElementId, c: &Card, shown: f32, label: f32, label_below: bool, on_act: Option<OnAct>, cx: &App) -> Stateful<Div> {
     // Over the chrome's shade, so whose it is never dims while the controls show.
     let tag = div().absolute().left_2().when(label_below, |d| d.bottom_2()).when(!label_below, |d| d.top_2()).opacity(label).child(whose(c));
-    ui::pip_shaped(id.clone(), picture(c), chrome(&id, c, on_act), shown, ui::RADIUS_LG, cx).child(tag)
+    ui::pip_shaped(id.clone(), picture(c), chrome(&id, c, on_act, cx), shown, ui::RADIUS_LG, cx).child(tag)
 }
 
-fn chrome(id: &ElementId, c: &Card, on_act: Option<OnAct>) -> ui::PipChrome {
+fn chrome(id: &ElementId, c: &Card, on_act: Option<OnAct>, cx: &App) -> ui::PipChrome {
     let part = |name: &str| SharedString::from(format!("{id}-{name}"));
     let (glyph, tip) = c.feed.stop();
     let stop_act = Act::Stop(c.feed, c.who.clone());
@@ -123,8 +123,8 @@ fn chrome(id: &ElementId, c: &Card, on_act: Option<OnAct>) -> ui::PipChrome {
     ui::PipChrome {
         top_left: None,
         top_right: watching.map(IntoElement::into_any_element),
-        bottom_left: Some(ui::pip_title(c.channel.clone()).into_any_element()),
-        bottom_right: Some(ui::row().flex_none().gap_1().children(settings).child(stop).into_any_element()),
+        bottom_left: Some(ui::pip_title(c.channel.clone(), cx).into_any_element()),
+        bottom_right: Some(ui::pip_controls(cx).children(settings).child(stop).into_any_element()),
     }
 }
 

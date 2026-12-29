@@ -74,7 +74,10 @@ pub struct Prefs {
     pub p2p: crate::p2p::app::P2pPrefs,
     // Each account's own storage for files over the upload limit.
     pub cloud: std::collections::HashMap<String, crate::cloud::Cloud>,
-    // macOS's Liquid Glass behind the sidebar, where the system has it.
+    // Liquid Glass on what floats in the app: off, it's solid. None until it's chosen
+    // (`first_run::Step::unset`), when it's on.
+    pub glass: Option<bool>,
+    // The see-through window: AppKit's sidebar material behind the app, from macOS 27. Apart from `glass`.
     pub native_sidebar: bool,
     // Windows 11's backdrop behind the chrome: Mica, Mica Alt or none.
     pub backdrop: crate::material::Backdrop,
@@ -334,6 +337,7 @@ impl Default for Prefs {
             theme: ThemePref::System,
             p2p: Default::default(),
             cloud: Default::default(),
+            glass: None,
             native_sidebar: true,
             backdrop: crate::material::Backdrop::Mica,
             winter_look: true,
@@ -521,6 +525,15 @@ impl Prefs {
             self.keybinds.push(overlay_keybind());
         }
         self.keybinds_version = KEYBINDS_VERSION;
+    }
+
+    pub fn glazed(&self) -> bool {
+        self.glass.unwrap_or(true)
+    }
+
+    // Contrast raised or transparency reduced keeps everything solid, whatever `glazed` says.
+    pub fn stays_solid(&self) -> bool {
+        self.contrasts() || crate::material::system_reduces_transparency()
     }
 
     pub fn contrasts(&self) -> bool {
