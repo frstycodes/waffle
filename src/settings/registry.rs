@@ -394,18 +394,18 @@ pub static SETTINGS: &[Setting] = &[
     s("overlay-games", GameOverlay, "Games", "Games", Some("A switch for each game played here"), &["overlay", "game", "per game", "disable"], Custom),
     s("overlay-report", GameOverlay, "Troubleshooting", "Report a Problem", Some("If Overlay isn't working as expected, let us know so we can fix it."), &["overlay", "bug", "issue", "broken", "help"], Control::Link("https://github.com/frstycodes/waffle/issues")),
     // Clips
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     s("clips-enabled", Clips, "Clips", "Enable Clipping", Some("Enables you to capture clips while you're streaming by using the clipping keybind."), &["clip", "record", "stream", "replay", "video"], Custom),
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     s("clips-length", Clips, "Clips", "Clip Length", Some("By default, clips are 30 seconds long."), &["clip", "duration", "seconds", "minutes"], Custom),
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     s("clips-key", Clips, "Clips", "Save Clip", Some("Also listed under Keybinds"), &["clip", "keybind", "shortcut"], Custom),
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     s("clips-reminders", Clips, "Clips", "Clip Reminders", Some("After a clip is captured, show a reminder for new clips"), &["clip", "toast", "notification"], Custom),
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     s("clips-folder", Clips, "Clips", "Storage Location", Some("Choose where to store your clips."), &["clip", "folder", "save", "path"], Custom),
     s("clips-voice", Clips, "Your voice", "Allow my voice to be recorded in Clips", Some("By turning on this setting, your voice may be included when someone in the same voice channel uses Clips."), &["clip", "consent", "privacy", "record"], Switch(Toggle::Pick(Pick::ClipVoice))),
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     s("clips-all", Clips, "All Clips", "All Clips", None, &["clip", "library", "saved", "videos"], Custom),
     s("registered-games", ActivityPrivacy, "Registered games", "Registered games", Some("Games detected here, each with its own switch, and Add it! for one that isn't"), &["game", "detect", "detection", "add it", "registered", "playing"], Custom),
 ];
