@@ -392,7 +392,8 @@ pub(crate) fn draw_scene_masked(
                         let s = &sprites[i];
                         occlusion.hides_glyph(
                             s.order,
-                            &s.bounds,
+                            // Waffle patch: a blurred glyph reaches three sigmas past its bounds.
+                            &s.bounds.dilate(gpui::ScaledPixels(3.0 * s.blur)),
                             &s.content_mask,
                             &s.transformation,
                         )

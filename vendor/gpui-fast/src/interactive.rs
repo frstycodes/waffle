@@ -738,6 +738,8 @@ pub struct ExternalText {
     pub text: String,
     /// The same as HTML, when the source offers it: what tells a browser's picture from a link.
     pub html: Option<String>,
+    /// The bytes of a picture dragged without text, where the drag can't be read again once it's let go (Windows).
+    pub picture: Option<crate::Image>,
 }
 
 impl Render for ExternalText {

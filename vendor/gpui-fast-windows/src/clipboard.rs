@@ -252,18 +252,33 @@ fn read_clipboard_metadata(text: &str) -> Option<String> {
 
 fn read_image(format: u32) -> Option<ClipboardEntry> {
     let locked = get_clipboard_data(format)?;
+    picture_from(format, locked.as_bytes()).map(ClipboardEntry::Image)
+}
+
+/// Waffle patch: a picture out of what `format` holds, for the clipboard and for drags.
+pub(crate) fn picture_from(format: u32, data: &[u8]) -> Option<Image> {
     let (bytes, image_format) = if format == CF_DIB.0 as u32 {
-        (convert_dib_to_bmp(locked.as_bytes())?, ImageFormat::Bmp)
+        (convert_dib_to_bmp(data)?, ImageFormat::Bmp)
     } else {
         let image_format = *IMAGE_FORMATS_MAP.get(&format)?;
-        (locked.as_bytes().to_vec(), image_format)
+        (data.to_vec(), image_format)
     };
     let id = hash(&bytes);
-    Some(ClipboardEntry::Image(Image {
+    Some(Image {
         format: image_format,
         bytes,
         id,
-    }))
+    })
+}
+
+/// Waffle patch: the formats a dragged picture is looked for in, those that keep the most of it first.
+pub(crate) fn picture_formats() -> [u32; 4] {
+    [
+        *CLIPBOARD_PNG_FORMAT,
+        *CLIPBOARD_GIF_FORMAT,
+        *CLIPBOARD_JPG_FORMAT,
+        CF_DIB.0 as u32,
+    ]
 }
 
 fn read_files() -> Option<ClipboardEntry> {

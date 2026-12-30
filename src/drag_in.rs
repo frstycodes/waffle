@@ -19,7 +19,9 @@ enum Brought {
 }
 
 fn brought(drag: &ExternalText) -> Brought {
-    if let Some(source) = drag.html.as_deref().and_then(lone_picture) {
+    // An address only its own app can open (`file:`, `cid:`) is worth less than the picture itself.
+    let opens = |source: &String| drag.picture.is_none() || is_web(source) || source.starts_with("data:");
+    if let Some(source) = drag.html.as_deref().and_then(lone_picture).filter(opens) {
         return Brought::Picture(Some(source));
     }
     match drag.text.trim().is_empty() {
@@ -92,7 +94,7 @@ impl Waffle {
             Brought::Picture(_) if !self.can_attach_here() => self.write_dragged(drag.text.clone(), window, cx),
             Brought::Picture(Some(source)) => self.attach_from(source, drag.text.clone(), window, cx),
             Brought::Picture(None) => {
-                let saved = dragged_picture().map(|image| attachments::save_pasted_image(&image));
+                let saved = dragged_picture(drag).map(|image| attachments::save_pasted_image(&image));
                 match saved {
                     Some(Ok(path)) => self.attach_dragged(path, window.modifiers().shift, window, cx),
                     _ => self.dragged_failed(cx),
@@ -216,7 +218,7 @@ fn named(name: &str, extension: &str) -> String {
 
 // The drag's own pasteboard still holds what was let go.
 #[cfg(target_os = "macos")]
-fn dragged_picture() -> Option<gpui_kit::Image> {
+fn dragged_picture(_: &ExternalText) -> Option<gpui_kit::Image> {
     use gpui_kit::{Image, ImageFormat};
     use objc2_app_kit::{NSPasteboard, NSPasteboardNameDrag, NSPasteboardTypePNG, NSPasteboardTypeTIFF};
     // SAFETY: AppKit's own constants, set for as long as the process runs.
@@ -225,10 +227,10 @@ fn dragged_picture() -> Option<gpui_kit::Image> {
     [(png, ImageFormat::Png), (tiff, ImageFormat::Tiff)].into_iter().find_map(|(kind, format)| Some(Image::from_bytes(format, board.dataForType(kind)?.to_vec())))
 }
 
-// Windows' drags bring a picture as text or files, or not at all.
+// Elsewhere the drag is gone by then, so it brings its picture along.
 #[cfg(not(target_os = "macos"))]
-fn dragged_picture() -> Option<gpui_kit::Image> {
-    None
+fn dragged_picture(drag: &ExternalText) -> Option<gpui_kit::Image> {
+    drag.picture.clone()
 }
 
 #[cfg(test)]
@@ -236,7 +238,7 @@ mod tests {
     use super::*;
 
     fn drag(text: &str, html: Option<&str>) -> ExternalText {
-        ExternalText { text: text.into(), html: html.map(str::to_owned) }
+        ExternalText { text: text.into(), html: html.map(str::to_owned), picture: None }
     }
 
     #[test]
@@ -247,6 +249,8 @@ mod tests {
         let windows = "Version:0.9\r\nStartHTML:0105\r\n<html><body>\r\n<!--StartFragment--><IMG SRC=\"https://a.example/c.gif\"><!--EndFragment-->\r\n</body></html>";
         assert_eq!(brought(&drag("", Some(windows))), picture("https://a.example/c.gif"));
         assert_eq!(brought(&drag("", None)), Brought::Picture(None));
+        let local = ExternalText { picture: Some(gpui_kit::Image::empty()), ..drag("", Some(r#"<img src="file:///C:/cat.png">"#)) };
+        assert_eq!(brought(&local), Brought::Picture(None), "the picture came along");
 
         let words = |text: &str| Brought::Words(text.into());
         assert_eq!(brought(&drag("https://a.example", Some(r#"<a href="https://a.example">a</a>"#))), words("https://a.example"));

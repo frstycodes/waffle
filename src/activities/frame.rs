@@ -2,14 +2,17 @@
 // tile, and the client's half of the Embedded App SDK's postMessage RPC. The webview loads a host page with an
 // opaque origin ("null", which the SDK accepts) that frames the app and relays its messages here.
 //
-// On macOS the webview sits in a gpui-fast composition surface: above the app, below its deferred draws, so
-// tooltips, menus, popovers and dialogs draw over the game. Elsewhere it covers the window, and hides while
-// something else needs its spot.
+// The webview sits in a gpui-fast composition surface: above the app, below its deferred draws, so tooltips,
+// menus, popovers and dialogs draw over the game. Where the window can't compose it covers the window, and hides
+// while something else needs its spot.
 use std::collections::HashSet;
 
 use futures::{StreamExt, channel::mpsc};
-use gpui_kit::{App, Bounds, Context, EventEmitter, IntoElement, ParentElement, Pixels, Render, Styled, Task, Window, canvas, div};
+use gpui_kit::{AnyWindowHandle, Bounds, Context, EventEmitter, IntoElement, ParentElement, Pixels, Render, Styled, Task, Window, canvas, div};
 use serde_json::{Value, json};
+
+#[cfg(target_os = "windows")]
+mod hosted;
 
 // The SDK's opcodes.
 const HANDSHAKE: u64 = 0;
@@ -25,6 +28,22 @@ const RESIZE_SETTLE: std::time::Duration = std::time::Duration::from_millis(150)
 // Some activities check for a browser they know; WKWebView's own agent names none.
 const USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
 
+// What the webview shows.
+enum Page {
+    Html(String),
+    Url(String),
+}
+
+// What the webview says back.
+enum Told {
+    Message(String),
+    // The cursor the page wants, where gpui sets it, and whether the pointer is on the page.
+    #[cfg(target_os = "windows")]
+    Cursor(gpui_kit::CursorStyle),
+    #[cfg(target_os = "windows")]
+    Over(bool),
+}
+
 pub enum FrameEvent {
     // A command for the app to answer (AUTHORIZE, GET_CHANNEL …), answered with `ActivityFrame::reply`.
     Command { nonce: Value, cmd: String, args: Value },
@@ -36,8 +55,11 @@ pub struct ActivityFrame {
     pub app_id: String,
     webview: Option<wry::WebView>,
     frame_id: String,
+    // The window its page is in. Two can draw the call's stage for a moment; only this one shows and places it.
+    window: AnyWindowHandle,
     shown: bool,
-    placed: Option<Bounds<Pixels>>,
+    // Where it was last put, and at how many device pixels to a pixel.
+    placed: Option<(Bounds<Pixels>, f32)>,
     // The app's SDK has shaken hands: it loaded.
     pub connected: bool,
     // What you've let the app do, from the sign-in it last proved; empty until it has.
@@ -46,6 +68,15 @@ pub struct ActivityFrame {
     subscriptions: HashSet<String>,
     #[cfg(target_os = "macos")]
     composed: Option<compose::Composed>,
+    // The page drawn in the window's composition; `webview` stands in for it where that fails.
+    #[cfg(target_os = "windows")]
+    hosted: Option<hosted::Hosted>,
+    #[cfg(target_os = "windows")]
+    cursor: gpui_kit::CursorStyle,
+    #[cfg(target_os = "windows")]
+    over: bool,
+    #[cfg(target_os = "windows")]
+    _moved: gpui_kit::Subscription,
     // The slot is changing size; the page is scaled to it until the resize ends, then laid out once.
     resizing: bool,
     // A column drag is on: the resize ends when it does, not at a pause.
@@ -63,29 +94,29 @@ impl ActivityFrame {
         let base = format!("https://{app_id}.{ACTIVITY_HOST}/");
         let query = params.into_iter().chain([("frame_id", frame_id.clone()), ("platform", "desktop".into())]);
         let url = reqwest::Url::parse_with_params(&base, query).map(String::from).unwrap_or(base);
-        Self::open(app_id, frame_id, wry::WebViewBuilder::new().with_html(host_page(&url)), window, cx)
+        Self::open(app_id, frame_id, Page::Html(host_page(&url)), window, cx)
     }
 
     // A frame on any page, for the demo scenes: nothing on the other end speaks the SDK.
     pub fn demo(url: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::open("demo".into(), String::new(), wry::WebViewBuilder::new().with_url(url), window, cx)
+        Self::open("demo".into(), String::new(), Page::Url(url.to_owned()), window, cx)
     }
 
-    fn open(app_id: String, frame_id: String, page: wry::WebViewBuilder, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (tx, mut rx) = mpsc::unbounded::<String>();
-        let webview = page
-            .with_user_agent(USER_AGENT)
-            .with_background_color((0, 0, 0, 255))
-            .with_visible(false)
-            .with_ipc_handler(move |req| _ = tx.unbounded_send(req.into_body()))
-            .build_as_child(window)
-            .map_err(|e| eprintln!("activity frame: {e}"))
+    fn open(app_id: String, frame_id: String, page: Page, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let (tx, mut rx) = mpsc::unbounded::<Told>();
+        #[cfg(target_os = "windows")]
+        let hosted = hosted::Hosted::open(&page, tx.clone(), window, cx)
+            .map_err(|error| eprintln!("activity frame: no composition, the game covers overlays: {error:#}"))
             .ok();
+        #[cfg(target_os = "windows")]
+        let webview = hosted.is_none().then(|| covering(page, tx, window)).flatten();
+        #[cfg(not(target_os = "windows"))]
+        let webview = covering(page, tx, window);
         #[cfg(target_os = "macos")]
         let composed = webview.as_ref().and_then(|webview| compose::attach(webview, window, cx));
         let inbox = cx.spawn(async move |this, cx| {
-            while let Some(text) = rx.next().await {
-                if this.update(cx, |frame, cx| frame.receive(&text, cx)).is_err() {
+            while let Some(told) = rx.next().await {
+                if this.update(cx, |frame, cx| frame.hear(told, cx)).is_err() {
                     break;
                 }
             }
@@ -94,6 +125,7 @@ impl ActivityFrame {
             app_id,
             webview,
             frame_id,
+            window: window.window_handle(),
             connected: false,
             scopes: HashSet::new(),
             shown: false,
@@ -101,6 +133,14 @@ impl ActivityFrame {
             subscriptions: HashSet::new(),
             #[cfg(target_os = "macos")]
             composed,
+            #[cfg(target_os = "windows")]
+            hosted,
+            #[cfg(target_os = "windows")]
+            cursor: gpui_kit::CursorStyle::Arrow,
+            #[cfg(target_os = "windows")]
+            over: false,
+            #[cfg(target_os = "windows")]
+            _moved: Self::follow(window, cx),
             resizing: false,
             held: false,
             _settle: None,
@@ -108,7 +148,15 @@ impl ActivityFrame {
         }
     }
 
+    pub fn window(&self) -> AnyWindowHandle {
+        self.window
+    }
+
     pub fn failed(&self) -> bool {
+        #[cfg(target_os = "windows")]
+        if self.hosted.is_some() {
+            return false;
+        }
         self.webview.is_none()
     }
 
@@ -116,8 +164,39 @@ impl ActivityFrame {
     pub fn composed(&self) -> bool {
         #[cfg(target_os = "macos")]
         return self.composed.is_some();
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "windows")]
+        return self.hosted.is_some();
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         false
+    }
+
+    #[cfg(target_os = "windows")]
+    fn follow(window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Subscription {
+        cx.observe_window_bounds(window, |frame, _, _| {
+            if let Some(hosted) = &frame.hosted {
+                hosted.window_moved();
+            }
+        })
+    }
+
+    fn hear(&mut self, told: Told, cx: &mut Context<Self>) {
+        match told {
+            Told::Message(text) => self.receive(&text, cx),
+            #[cfg(target_os = "windows")]
+            Told::Cursor(cursor) => {
+                if self.cursor != cursor {
+                    self.cursor = cursor;
+                    cx.notify();
+                }
+            }
+            #[cfg(target_os = "windows")]
+            Told::Over(over) => {
+                if self.over != over {
+                    self.over = over;
+                    cx.notify();
+                }
+            }
+        }
     }
 
     pub fn set_shown(&mut self, shown: bool) {
@@ -152,6 +231,33 @@ impl ActivityFrame {
         }
     }
 
+    // What gpui's own hitboxes can't do for the page, its surface being in front of them: shows its cursor, and
+    // gives the window its keyboard back on a press the page didn't get.
+    #[cfg(target_os = "windows")]
+    fn pointer(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (this, cursor) = (cx.weak_entity(), self.over.then_some(self.cursor));
+        canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                if let Some(cursor) = cursor {
+                    window.set_window_cursor_style(cursor);
+                }
+                window.on_mouse_event(move |_: &gpui_kit::MouseDownEvent, phase, _, cx| {
+                    if phase != gpui_kit::DispatchPhase::Capture {
+                        return;
+                    }
+                    // Settled once the press has been delivered: the page hears of its own after this.
+                    _ = this.update(cx, |frame, _| frame.hosted.as_ref().map(hosted::Hosted::press_begins));
+                    let this = this.clone();
+                    cx.defer(move |cx| _ = this.update(cx, |frame, _| frame.hosted.as_ref().map(hosted::Hosted::press_ends)));
+                });
+            },
+        )
+        .absolute()
+        .inset_0()
+        .size_full()
+    }
+
     fn handshake(&mut self, payload: &Value) {
         if payload["frame_id"].as_str() != Some(self.frame_id.as_str()) || payload["client_id"].as_str() != Some(self.app_id.as_str()) {
             return self.send(json!([CLOSE, { "code": CLOSE_UNSUPPORTED, "message": "Unrecognized frame" }]));
@@ -183,14 +289,29 @@ impl ActivityFrame {
 
     // The message is JSON, which is also a JavaScript literal.
     fn send(&self, message: Value) {
+        #[cfg(target_os = "windows")]
+        if let Some(hosted) = &self.hosted {
+            return hosted.run(&format!("window.__waffle({message})"));
+        }
         if let Some(webview) = &self.webview {
             _ = webview.evaluate_script(&format!("window.__waffle({message})"));
         }
     }
 
     // Moves the webview into another window (a pop-out, and back); it places itself again on that window's next paint.
-    pub fn move_to(&mut self, window: &Window, cx: &mut App) {
+    pub fn move_to(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.placed = None;
+        self.window = window.window_handle();
+        cx.notify();
+        #[cfg(target_os = "windows")]
+        if let Some(hosted) = &mut self.hosted {
+            if let Err(error) = hosted.move_to(window) {
+                eprintln!("activity frame: {error:#}");
+            }
+            self._moved = Self::follow(window, cx);
+            self.over = false;
+            return;
+        }
         let Some(webview) = &self.webview else { return };
         #[cfg(target_os = "macos")]
         if let Some(composed) = self.composed.take() {
@@ -201,15 +322,18 @@ impl ActivityFrame {
         {
             self.composed = compose::attach(webview, window, cx);
         }
-        #[cfg(not(target_os = "macos"))]
-        let _ = cx;
     }
 
     fn place(&mut self, bounds: Bounds<Pixels>, scale: f32, cx: &mut Context<Self>) {
-        if self.placed == Some(bounds) {
+        if self.placed == Some((bounds, scale)) {
             return;
         }
-        self.placed = Some(bounds);
+        self.placed = Some((bounds, scale));
+        #[cfg(target_os = "windows")]
+        if let Some(hosted) = &self.hosted {
+            hosted.place(bounds, scale);
+            return self.apply_visibility();
+        }
         let Some(webview) = &self.webview else { return };
         #[cfg(target_os = "macos")]
         if let Some(composed) = &self.composed {
@@ -254,13 +378,17 @@ impl ActivityFrame {
         self.resizing = false;
         self._settle = None;
         #[cfg(target_os = "macos")]
-        if let (Some(composed), Some(webview), Some(bounds)) = (&self.composed, &self.webview, self.placed) {
+        if let (Some(composed), Some(webview), Some((bounds, _))) = (&self.composed, &self.webview, self.placed) {
             composed.resize(webview, bounds.size);
         }
     }
 
     fn apply_visibility(&self) {
         let visible = self.shown && self.placed.is_some();
+        #[cfg(target_os = "windows")]
+        if let Some(hosted) = &self.hosted {
+            return hosted.set_visible(visible);
+        }
         let Some(webview) = &self.webview else { return };
         #[cfg(target_os = "macos")]
         if let Some(composed) = &self.composed {
@@ -284,22 +412,61 @@ impl Drop for ActivityFrame {
 // The frame takes the bounds its slot prepaints at; the webview follows them. Placed at prepaint, as
 // gpui-webview does: a native surface positioned then stacks with the view that hosts it.
 impl Render for ActivityFrame {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::perf::probe("ActivityFrame");
+        if window.window_handle() != self.window {
+            return div().size_full();
+        }
         let this = cx.weak_entity();
-        div().relative().size_full().child(
-            canvas(
-                move |bounds, window, cx| {
-                    let scale = window.scale_factor();
-                    _ = this.update(cx, |frame, cx| frame.place(bounds, scale, cx));
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .inset_0()
-            .size_full(),
+        let slot = canvas(
+            move |bounds, window, cx| {
+                let scale = window.scale_factor();
+                _ = this.update(cx, |frame, cx| frame.place(bounds, scale, cx));
+            },
+            |_, _, _, _| {},
         )
+        .absolute()
+        .inset_0()
+        .size_full();
+        let frame = div().relative().size_full().child(slot);
+        #[cfg(target_os = "windows")]
+        let frame = frame.child(self.pointer(cx));
+        frame
     }
+}
+
+// A webview of its own over the window.
+fn covering(page: Page, told: mpsc::UnboundedSender<Told>, window: &Window) -> Option<wry::WebView> {
+    let builder = match page {
+        Page::Html(html) => wry::WebViewBuilder::new().with_html(html),
+        Page::Url(url) => wry::WebViewBuilder::new().with_url(url),
+    };
+    builder
+        .with_user_agent(USER_AGENT)
+        .with_background_color((0, 0, 0, 255))
+        .with_visible(false)
+        .with_ipc_handler(move |req| _ = told.unbounded_send(Told::Message(req.into_body())))
+        .build_as_child(window)
+        .map_err(|e| eprintln!("activity frame: {e}"))
+        .ok()
+}
+
+// Takes a surface out of its window's composition on the next turn of the main thread, which draws again so the
+// pointer reaches what was under it. Never synchronously: a pop-out moves the frame from a click in the window it
+// leaves, and updating a window mid-update fails, leaving an empty surface there that swallows the pointer.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn take_out(id: gpui_kit::CompositionSurfaceId, window: gpui_kit::AnyWindowHandle, cx: &gpui_kit::AsyncApp) {
+    use anyhow::Context as _;
+    cx.spawn(async move |cx| {
+        _ = window.update(cx, |_, window, _| {
+            let removed = window.enable_window_composition().and_then(|c| c.remove_surface(id)).context("removing the activity's surface");
+            if let Err(error) = removed {
+                eprintln!("activity frame: {error:#}");
+            }
+            window.refresh();
+        });
+    })
+    .detach(); // lint-allow(detached-task): a one-shot turn of the main thread that ends when it runs, holding no entity
 }
 
 // The page the webview loads: the activity in a sandboxed iframe (no top navigation, no popups), and a relay
@@ -349,7 +516,7 @@ fn move_webview(_: &wry::WebView, _: &Window) {}
 
 #[cfg(target_os = "macos")]
 mod compose {
-    use anyhow::{Context as _, anyhow, ensure};
+    use anyhow::{anyhow, ensure};
     use std::cell::Cell;
 
     use gpui_kit::{AnyWindowHandle, App, AsyncApp, Bounds, Pixels, Size, Window, WindowCompositionSurface};
@@ -447,28 +614,12 @@ mod compose {
             }
         }
 
-        // Takes the surface out of its window's composition on the next turn of the main thread, which draws
-        // again so the pointer reaches what was under it. Never synchronously: a pop-out moves the frame from a
-        // click in the window it leaves, and updating a window mid-update fails, leaving an empty surface
-        // there that swallows the pointer.
         pub(super) fn release(self) {
-            let (id, window) = (self.surface.id(), self.window);
-            self.cx
-                .spawn(async move |cx| _ = window.update(cx, |_, window, _| remove(window, id)))
-                .detach(); // lint-allow(detached-task): a one-shot turn of the main thread that ends when it runs, holding no entity
+            super::take_out(self.surface.id(), self.window, &self.cx);
         }
     }
 
     fn ns_size(size: Size<Pixels>) -> NSSize {
         NSSize::new(f32::from(size.width) as f64, f32::from(size.height) as f64)
     }
-
-    fn remove(window: &mut Window, id: gpui_kit::CompositionSurfaceId) {
-        let removed = window.enable_window_composition().and_then(|c| c.remove_surface(id)).context("removing the activity's surface");
-        if let Err(error) = removed {
-            eprintln!("activity frame: {error:#}");
-        }
-        window.refresh();
-    }
 }
-

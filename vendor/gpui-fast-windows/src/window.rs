@@ -1435,21 +1435,45 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
     }
 }
 
-/// Waffle patch: the text and HTML `data` offers; `None` when it has no text.
+/// Waffle patch: the text and HTML `data` offers, and its picture when it has no text; `None` when it holds none of
+/// them, or only HTML with no picture in it.
 fn external_text(data: &IDataObject) -> Option<ExternalText> {
-    let wide: Vec<u16> = dragged_bytes(data, CF_UNICODETEXT.0)?
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-        .take_while(|unit| *unit != 0)
-        .collect();
+    let text = dragged_bytes(data, CF_UNICODETEXT.0).map(|bytes| {
+        let wide: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .take_while(|unit| *unit != 0)
+            .collect();
+        String::from_utf16_lossy(&wide).replace("\r\n", "\n")
+    });
     // SAFETY: a static, null-terminated name.
     let html = unsafe { RegisterClipboardFormatW(w!("HTML Format")) } as u16;
     let html = dragged_bytes(data, html)
         .map(|bytes| String::from_utf8_lossy(&bytes).trim_end_matches('\0').to_owned());
+    let text = text.unwrap_or_default();
+    let picture = if text.is_empty() {
+        dragged_picture(data)
+    } else {
+        None
+    };
+    let shows_picture = |html: &String| html.to_ascii_lowercase().contains("<img");
+    if text.is_empty() && picture.is_none() && !html.as_ref().is_some_and(shows_picture) {
+        return None;
+    }
     Some(ExternalText {
-        text: String::from_utf16_lossy(&wide).replace("\r\n", "\n"),
+        text,
         html,
+        picture,
     })
+}
+
+/// Waffle patch: the picture `data` holds, in the first of the clipboard's picture formats it offers.
+fn dragged_picture(data: &IDataObject) -> Option<gpui::Image> {
+    crate::clipboard::picture_formats()
+        .into_iter()
+        .find_map(|format| {
+            crate::clipboard::picture_from(format, &dragged_bytes(data, format as u16)?)
+        })
 }
 
 /// Waffle patch: a copy of what `data` holds in `format`.
@@ -2094,6 +2118,68 @@ mod tests {
 
         let only_invalid = FileDragPaths::new([(PathBuf::from("C:\\bad\0name"), false)]);
         assert!(drop_files_global(&only_invalid).is_err());
+    }
+
+    /// A drag offering `bytes` in each of `formats`.
+    fn dragged(formats: &[(u16, &[u8])]) -> windows::Win32::System::Com::IDataObject {
+        use windows::Win32::System::{Com::*, Memory::*};
+        // SAFETY: as in `start_data_drag`; the data object owns each memory once it is set.
+        unsafe {
+            let data: IDataObject =
+                windows::Win32::UI::Shell::SHCreateDataObject(None, None, None::<&IDataObject>)
+                    .unwrap();
+            for (format, bytes) in formats {
+                let global = GlobalAlloc(GMEM_MOVEABLE, bytes.len()).unwrap();
+                std::ptr::copy_nonoverlapping(
+                    bytes.as_ptr(),
+                    GlobalLock(global).cast(),
+                    bytes.len(),
+                );
+                GlobalUnlock(global).ok();
+                let format = FORMATETC {
+                    cfFormat: *format,
+                    ptd: std::ptr::null_mut(),
+                    dwAspect: DVASPECT_CONTENT.0,
+                    lindex: -1,
+                    tymed: TYMED_HGLOBAL.0 as _,
+                };
+                let medium = STGMEDIUM {
+                    tymed: TYMED_HGLOBAL.0 as _,
+                    u: STGMEDIUM_0 { hGlobal: global },
+                    pUnkForRelease: std::mem::ManuallyDrop::new(None),
+                };
+                data.SetData(&format, &medium, true).unwrap();
+            }
+            data
+        }
+    }
+
+    // Waffle patch: a drag with no text is taken for its picture, and refused when it shows none.
+    #[test]
+    fn test_a_drag_without_text_brings_its_picture() {
+        use windows::Win32::System::{DataExchange::RegisterClipboardFormatW, Ole::CF_DIB};
+        // SAFETY: static, null-terminated names.
+        let [png, html] = unsafe {
+            [
+                RegisterClipboardFormatW(windows::core::w!("PNG")) as u16,
+                RegisterClipboardFormatW(windows::core::w!("HTML Format")) as u16,
+            ]
+        };
+        let mut dib = vec![0u8; 44];
+        dib[0] = 40; // BITMAPINFOHEADER, one 32-bit pixel
+        (dib[4], dib[8], dib[12], dib[14]) = (1, 1, 1, 32);
+
+        let bare = super::external_text(&dragged(&[(CF_DIB.0, &dib)])).unwrap();
+        let picture = bare.picture.unwrap();
+        assert_eq!((picture.format, &picture.bytes[..2]), (gpui::ImageFormat::Bmp, &b"BM"[..]));
+
+        let both = super::external_text(&dragged(&[(CF_DIB.0, &dib), (png, b"png")])).unwrap();
+        assert_eq!(both.picture.unwrap().format, gpui::ImageFormat::Png);
+
+        let page = super::external_text(&dragged(&[(html, b"<img src='a'>")])).unwrap();
+        assert!(page.picture.is_none() && page.html.is_some());
+        assert!(super::external_text(&dragged(&[(html, b"<b>words</b>")])).is_none());
+        assert!(super::external_text(&dragged(&[])).is_none());
     }
 
     #[test]

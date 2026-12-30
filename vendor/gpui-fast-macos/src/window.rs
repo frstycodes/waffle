@@ -4264,6 +4264,7 @@ fn external_text_from_pasteboard(pasteboard: &NSPasteboard) -> Option<ExternalTe
     Some(ExternalText {
         text: text.unwrap_or_default(),
         html,
+        picture: None,
     })
 }
 
