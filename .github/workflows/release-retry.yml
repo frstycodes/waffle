@@ -1,0 +1,31 @@
+# GitHub drops a job it finds no machine for within about 15 minutes, most often the macOS build. `publish` waits for
+# every build, so the release then stays a draft nobody gets. When a release run ends that way, this re-runs the dropped
+# job with growing waits (tools/release_retry.py), and the release publishes itself once the build gets through. It fails
+# only when every retry was dropped too.
+name: Retry a dropped release
+
+on:
+  workflow_run:
+    workflows: [Nightly release, Build and release]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  retry:
+    # The first attempt only: the script stays with the run through the attempts it starts. A push to main runs the same
+    # builds but releases nothing.
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1 &&
+      (github.event.workflow_run.event != 'push' || startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: python3 tools/release_retry.py --repo "$GITHUB_REPOSITORY" --run "$RUN"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
