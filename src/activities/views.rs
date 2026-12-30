@@ -181,10 +181,7 @@ impl Waffle {
         if self.activities.popout.take().is_none() {
             return;
         }
-        if let Some(frame) = self.activities.frame.clone() {
-            let main = self.main_window;
-            cx.defer(move |cx| _ = main.update(cx, |_, window, cx| frame.update(cx, |frame, cx| frame.move_to(window, cx))));
-        }
+        self.rehome_game(cx);
         cx.notify(); // lint-allow(global-notify): the stage's slot and the root's visibility both change
     }
 

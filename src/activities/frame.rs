@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 
 use futures::{StreamExt, channel::mpsc};
-use gpui_kit::{Bounds, Context, EventEmitter, IntoElement, ParentElement, Pixels, Render, Styled, Task, Window, canvas, div};
+use gpui_kit::{AnyWindowHandle, Bounds, Context, EventEmitter, IntoElement, ParentElement, Pixels, Render, Styled, Task, Window, canvas, div};
 use serde_json::{Value, json};
 
 #[cfg(target_os = "windows")]
@@ -55,6 +55,8 @@ pub struct ActivityFrame {
     pub app_id: String,
     webview: Option<wry::WebView>,
     frame_id: String,
+    // The window its page is in. Two can draw the call's stage for a moment; only this one shows and places it.
+    window: AnyWindowHandle,
     shown: bool,
     // Where it was last put, and at how many device pixels to a pixel.
     placed: Option<(Bounds<Pixels>, f32)>,
@@ -123,6 +125,7 @@ impl ActivityFrame {
             app_id,
             webview,
             frame_id,
+            window: window.window_handle(),
             connected: false,
             scopes: HashSet::new(),
             shown: false,
@@ -143,6 +146,10 @@ impl ActivityFrame {
             _settle: None,
             _inbox: inbox,
         }
+    }
+
+    pub fn window(&self) -> AnyWindowHandle {
+        self.window
     }
 
     pub fn failed(&self) -> bool {
@@ -294,6 +301,8 @@ impl ActivityFrame {
     // Moves the webview into another window (a pop-out, and back); it places itself again on that window's next paint.
     pub fn move_to(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.placed = None;
+        self.window = window.window_handle();
+        cx.notify();
         #[cfg(target_os = "windows")]
         if let Some(hosted) = &mut self.hosted {
             if let Err(error) = hosted.move_to(window) {
@@ -313,8 +322,6 @@ impl ActivityFrame {
         {
             self.composed = compose::attach(webview, window, cx);
         }
-        #[cfg(not(target_os = "macos"))]
-        let _ = cx;
     }
 
     fn place(&mut self, bounds: Bounds<Pixels>, scale: f32, cx: &mut Context<Self>) {
@@ -405,8 +412,11 @@ impl Drop for ActivityFrame {
 // The frame takes the bounds its slot prepaints at; the webview follows them. Placed at prepaint, as
 // gpui-webview does: a native surface positioned then stacks with the view that hosts it.
 impl Render for ActivityFrame {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::perf::probe("ActivityFrame");
+        if window.window_handle() != self.window {
+            return div().size_full();
+        }
         let this = cx.weak_entity();
         let slot = canvas(
             move |bounds, window, cx| {
