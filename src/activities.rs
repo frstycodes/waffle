@@ -31,7 +31,7 @@ mod views;
 use frame::{ActivityFrame, FrameEvent};
 use bridge::{Consent, PendingAsk};
 pub(crate) use invite::{ChatCards, activity_message_card};
-pub(crate) use views::{PANEL_ROW, PANEL_ROW_GAP, who_is_playing};
+pub(crate) use views::{CAN_POP_OUT, PANEL_ROW, PANEL_ROW_GAP, who_is_playing};
 use views::{names_line, plain_names};
 
 // A start this slow says so and offers a way out; this slow, it has failed.

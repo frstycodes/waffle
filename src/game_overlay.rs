@@ -458,6 +458,7 @@ impl GameOverlay {
         native::pass_pointer(window, !open);
         match open {
             true => {
+                native::note_keyboard();
                 window.activate_window();
                 self.input.update(cx, |state, cx| state.focus(window, cx));
             }

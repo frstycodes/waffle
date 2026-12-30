@@ -275,19 +275,12 @@ fn seed(path: &Path, name: String, key: [u8; 32], sender: (String, EndpointId), 
 }
 
 // The video's length and size for the card, read from the file itself.
-#[cfg(target_os = "macos")]
 fn video_shape(path: &Path) -> Option<VideoShape> {
     if crate::attachments::FileKind::of(path) != crate::attachments::FileKind::Video {
         return None;
     }
     let probe = crate::attachments::transcode::probe(path).ok()?;
     Some(VideoShape { secs: probe.secs, width: probe.width, height: probe.height })
-}
-
-// GAP: Windows has no video probe yet (it's AVFoundation), so its videos post without a shape.
-#[cfg(not(target_os = "macos"))]
-fn video_shape(_: &Path) -> Option<VideoShape> {
-    None
 }
 
 fn mime_of(name: &str) -> &'static str {

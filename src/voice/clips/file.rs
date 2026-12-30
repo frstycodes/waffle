@@ -1,41 +1,53 @@
-// A clip as an MP4: the pictures go in as they were encoded, and the mixed sound as AAC from the system's encoder.
-// GAP: macOS only. Windows needs the same AAC from Media Foundation's encoder; until then Clips isn't offered there.
-use std::{ffi::c_void, fs::File, io::BufWriter, path::Path, ptr::NonNull};
+// A clip as an MP4: the pictures go in as they were encoded, and the mixed sound as AAC, from the system's encoder on
+// macOS and our own elsewhere.
+use std::{fs::File, io::BufWriter, path::Path};
 
 use mp4::{AacConfig, AudioObjectType, AvcConfig, ChannelConfig, MediaConfig, Mp4Config, Mp4Sample, Mp4Writer, SampleFreqIndex, TrackConfig, TrackType};
-use objc2_audio_toolbox::{AudioConverterDispose, AudioConverterFillComplexBuffer, AudioConverterNew, AudioConverterRef, AudioConverterSetProperty, kAudioConverterEncodeBitRate};
-use objc2_core_audio_types::{AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioStreamPacketDescription, kAudioFormatLinearPCM, kAudioFormatMPEG4AAC, kLinearPCMFormatFlagIsPacked, kLinearPCMFormatFlagIsSignedInteger};
 
 use super::{IDR, PPS, SPS, Taken, nal_units};
 use crate::voice::{audio::SAMPLE_RATE, video::{Decoded, VideoDecoder}};
 
+#[cfg(target_os = "macos")]
+mod apple;
+#[cfg(target_os = "macos")]
+use apple::encode_aac;
+
 const AAC_BITRATE: u32 = 192_000;
-const AAC_FRAMES: usize = 1024;
-// The encoder's lead-in, in packets: silence it puts before the first sample. The 64 samples left over are 1 ms.
-const AAC_LEAD: usize = 2;
-const PACKET_BYTES: usize = 1536;
+const AAC_FRAMES: usize = super::aac::FRAMES;
 // Video's clock, RTP's own.
 const VIDEO_CLOCK: u32 = 90_000;
 const VIDEO_TRACK: u32 = 1;
 const AUDIO_TRACK: u32 = 2;
+// Units read for the picture's size.
+const PEEKED: usize = 16;
+
+// Interleaved stereo in, AAC packets out.
+type Encode = fn(&[i16]) -> Result<Vec<Vec<u8>>, String>;
 
 /// Writes `taken` to `path`, whole or not at all.
 pub fn write(taken: &Taken, path: &Path) -> Result<(), String> {
     let part = path.with_extension("part");
-    let written = write_to(taken, &part).and_then(|()| std::fs::rename(&part, path).map_err(|e| e.to_string()));
+    let written = write_to(taken, &part, encode_aac).and_then(|()| std::fs::rename(&part, path).map_err(|e| e.to_string()));
     if written.is_err() {
         _ = std::fs::remove_file(&part);
     }
     written
 }
 
-fn write_to(taken: &Taken, path: &Path) -> Result<(), String> {
+fn write_to(taken: &Taken, path: &Path, encode: Encode) -> Result<(), String> {
     let first = taken.units.first().ok_or("nothing was recorded")?;
-    let (width, height) = match VideoDecoder::new().map(|mut decoder| decoder.decode(&first.bytes, true)) {
-        Ok(Decoded::Frame(frame)) => (frame.width, frame.height),
-        _ => return Err("its first picture can't be read".into()),
-    };
-    let sound = encode_aac(&taken.mix())?;
+    // A decoder may take a few units before it gives its first picture.
+    let mut decoder = VideoDecoder::new()?;
+    let (width, height) = taken
+        .units
+        .iter()
+        .take(PEEKED)
+        .find_map(|unit| match decoder.decode(&unit.bytes, true) {
+            Decoded::Frame(frame) => Some((frame.width, frame.height)),
+            Decoded::Held | Decoded::Nothing => None,
+        })
+        .ok_or("its first picture can't be read")?;
+    let sound = encode(&taken.mix())?;
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     }
@@ -87,90 +99,17 @@ fn length_prefixed(unit: &[u8]) -> Vec<u8> {
     out
 }
 
-struct Converter(AudioConverterRef);
-
-impl Drop for Converter {
-    fn drop(&mut self) {
-        // SAFETY: made by `AudioConverterNew` and disposed of once, here.
-        unsafe { AudioConverterDispose(self.0) };
-    }
-}
-
-// What the converter reads from: the samples, and how many of them it has had.
-struct Source<'a> {
-    pcm: &'a [i16],
-    at: usize,
-}
-
-unsafe extern "C-unwind" fn feed(_: AudioConverterRef, frames: NonNull<u32>, data: NonNull<AudioBufferList>, _: *mut *mut AudioStreamPacketDescription, source: *mut c_void) -> i32 {
-    // SAFETY: the converter calls this only inside `AudioConverterFillComplexBuffer`, with the `Source` handed to it
-    // there and a list of one buffer; the samples outlive the call.
-    unsafe {
-        let source = &mut *source.cast::<Source>();
-        let left = (source.pcm.len() - source.at) / 2;
-        let given = left.min(frames.read() as usize);
-        let buffer = &mut (*data.as_ptr()).mBuffers[0];
-        buffer.mNumberChannels = 2;
-        buffer.mDataByteSize = (given * 4) as u32;
-        buffer.mData = source.pcm.as_ptr().add(source.at).cast_mut().cast();
-        source.at += given * 2;
-        // None given ends the stream.
-        frames.write(given as u32);
-    }
-    0
-}
-
+#[cfg(not(target_os = "macos"))]
 fn encode_aac(pcm: &[i16]) -> Result<Vec<Vec<u8>>, String> {
-    let mut from = AudioStreamBasicDescription {
-        mSampleRate: f64::from(SAMPLE_RATE),
-        mFormatID: kAudioFormatLinearPCM,
-        mFormatFlags: kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
-        mBytesPerPacket: 4,
-        mFramesPerPacket: 1,
-        mBytesPerFrame: 4,
-        mChannelsPerFrame: 2,
-        mBitsPerChannel: 16,
-        mReserved: 0,
-    };
-    let mut to = AudioStreamBasicDescription {
-        mSampleRate: f64::from(SAMPLE_RATE),
-        mFormatID: kAudioFormatMPEG4AAC,
-        mFormatFlags: 0,
-        mBytesPerPacket: 0,
-        mFramesPerPacket: AAC_FRAMES as u32,
-        mBytesPerFrame: 0,
-        mChannelsPerFrame: 2,
-        mBitsPerChannel: 0,
-        mReserved: 0,
-    };
-    let mut made: AudioConverterRef = std::ptr::null_mut();
-    // SAFETY: the pointers live for the call.
-    let status = unsafe { AudioConverterNew(NonNull::from(&mut from), NonNull::from(&mut to), NonNull::from(&mut made)) };
-    if status != 0 {
-        return Err(format!("no AAC encoder ({status})"));
-    }
-    let converter = Converter(made);
-    let mut bitrate = AAC_BITRATE;
-    // SAFETY: the property takes a u32. A refusal leaves the encoder's own rate, which is fine too.
-    unsafe { AudioConverterSetProperty(converter.0, kAudioConverterEncodeBitRate, size_of::<u32>() as u32, NonNull::from(&mut bitrate).cast()) };
-    let mut source = Source { pcm, at: 0 };
-    let mut packets = Vec::with_capacity(pcm.len() / 2 / AAC_FRAMES + AAC_LEAD);
-    let mut bytes = [0u8; PACKET_BYTES];
-    loop {
-        let mut wanted = 1u32;
-        let mut described = AudioStreamPacketDescription { mStartOffset: 0, mVariableFramesInPacket: 0, mDataByteSize: 0 };
-        let mut list = AudioBufferList { mNumberBuffers: 1, mBuffers: [AudioBuffer { mNumberChannels: 2, mDataByteSize: PACKET_BYTES as u32, mData: bytes.as_mut_ptr().cast() }] };
-        // SAFETY: `source`, `bytes` and the rest outlive the call, which fills at most the one packet asked for.
-        let status = unsafe { AudioConverterFillComplexBuffer(converter.0, Some(feed), (&raw mut source).cast(), NonNull::from(&mut wanted), NonNull::from(&mut list), &raw mut described) };
-        if status != 0 {
-            return Err(format!("the sound couldn't be encoded ({status})"));
-        }
-        if wanted == 0 {
-            break;
-        }
-        packets.push(bytes[..described.mDataByteSize as usize].to_vec());
-    }
-    packets.drain(..AAC_LEAD.min(packets.len()));
+    in_rust(pcm)
+}
+
+#[cfg(any(not(target_os = "macos"), test))]
+fn in_rust(pcm: &[i16]) -> Result<Vec<Vec<u8>>, String> {
+    let mut encoder = super::aac::Encoder::new(SAMPLE_RATE, 2, AAC_BITRATE);
+    let samples: Vec<f32> = pcm.iter().map(|s| f32::from(*s) / f32::from(i16::MAX)).collect();
+    let mut packets = encoder.push(&samples)?;
+    packets.extend(encoder.finish());
     Ok(packets)
 }
 
@@ -198,8 +137,19 @@ mod tests {
         }
         let path = std::env::temp_dir().join(format!("waffle-clip-{:x}.mp4", rand::random::<u32>()));
         let taken = buffer.taken(start + Duration::from_secs(2)).unwrap();
+        // Our own encoder's file first, as Windows writes it, then this system's.
+        write_to(&taken, &path, in_rust).unwrap();
+        check(&path);
         write(&taken, &path).unwrap();
-        let bytes = std::fs::read(&path).unwrap();
+        check(&path);
+        match std::env::var_os("WAFFLE_KEEP_CLIP") {
+            Some(to) => std::fs::rename(&path, to).unwrap(),
+            None => _ = std::fs::remove_file(&path),
+        }
+    }
+
+    fn check(path: &Path) {
+        let bytes = std::fs::read(path).unwrap();
         let mp4 = mp4::Mp4Reader::read_header(std::io::Cursor::new(&bytes), bytes.len() as u64).unwrap();
         let (video, audio) = (&mp4.tracks()[&VIDEO_TRACK], &mp4.tracks()[&AUDIO_TRACK]);
         assert_eq!((video.width(), video.height()), (320, 180));
@@ -209,9 +159,5 @@ mod tests {
         let mut shown = 0;
         track.decode(0, |_, _| { shown += 1; std::ops::ControlFlow::Continue(()) }).unwrap();
         assert!(shown > 50, "the app's own player reads it: {shown}");
-        match std::env::var_os("WAFFLE_KEEP_CLIP") {
-            Some(to) => std::fs::rename(&path, to).unwrap(),
-            None => _ = std::fs::remove_file(&path),
-        }
     }
 }

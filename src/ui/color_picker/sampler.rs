@@ -1,9 +1,14 @@
-// The system's own magnifier for picking a colour off the screen. The system draws and reads it, so it needs no
-// permission to record the screen.
-// GAP: macOS only. Windows has no such picker to ask for, so the button isn't offered there.
+// A magnifier for picking a colour off the screen. macOS has its own, which the system draws and reads, so it needs no
+// permission to record the screen; Windows has none to ask for, so there it's ours.
+#[cfg(not(target_os = "windows"))]
 use futures::channel::oneshot;
 
-pub const SUPPORTED: bool = cfg!(target_os = "macos");
+pub const SUPPORTED: bool = cfg!(any(target_os = "macos", target_os = "windows"));
+
+#[cfg(target_os = "windows")]
+mod windows;
+#[cfg(target_os = "windows")]
+pub use windows::pick;
 
 /// Shows the magnifier; the answer is the colour clicked as 0xRRGGBB, or None when it was put away.
 #[cfg(target_os = "macos")]
@@ -28,7 +33,7 @@ pub fn pick() -> oneshot::Receiver<Option<u32>> {
     answer
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn pick() -> oneshot::Receiver<Option<u32>> {
     oneshot::channel().1
 }

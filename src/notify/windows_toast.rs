@@ -8,12 +8,12 @@ use std::{
 
 use ::windows::{
     Data::Xml::Dom::XmlDocument,
-    Foundation::TypedEventHandler,
-    UI::Notifications::{ToastNotification, ToastNotificationManager},
-    core::HSTRING,
+    Foundation::{IPropertyValue, TypedEventHandler},
+    UI::Notifications::{ToastActivatedEventArgs, ToastNotification, ToastNotificationManager},
+    core::{HSTRING, IInspectable, Interface},
 };
 
-use super::{APP_ID, Click, Note, clicked, toast_xml};
+use super::{APP_ID, Click, Note, REPLY, clicked, toast_xml};
 
 const GROUP: &str = "waffle";
 
@@ -32,7 +32,7 @@ pub fn image_of(note: &Note) -> Option<&str> {
 }
 
 pub fn post(note: &Note, picture: Option<PathBuf>, image: Option<PathBuf>) {
-    let xml = toast_xml(&note.title, &note.body, picture.as_deref(), image.as_deref());
+    let xml = toast_xml(note, picture.as_deref(), image.as_deref());
     let link = note.link.clone();
     // The system answers over COM, which may take a moment: not on the main thread.
     std::thread::spawn(move || {
@@ -50,8 +50,12 @@ fn show(xml: &str, link: String) -> ::windows::core::Result<()> {
     toast.SetTag(&HSTRING::from(tag(&link)))?;
     toast.SetGroup(&HSTRING::from(GROUP))?;
     let opens = link.clone();
-    toast.Activated(&TypedEventHandler::new(move |_, _| {
-        clicked(Click::Open(opens.clone()));
+    toast.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(move |_, how| {
+        let link = opens.clone();
+        clicked(match how.as_ref().and_then(typed) {
+            Some(text) => Click::Reply { link, text },
+            None => Click::Open(link),
+        });
         Ok(())
     }))?;
     ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_ID))?.Show(&toast)?;
@@ -63,6 +67,16 @@ fn show(xml: &str, link: String) -> ::windows::core::Result<()> {
         posted.push((link, toast));
     }
     Ok(())
+}
+
+// What was typed into the toast, when it was its Send button that was pressed.
+fn typed(how: &IInspectable) -> Option<String> {
+    let how = how.cast::<ToastActivatedEventArgs>().ok()?;
+    if how.Arguments().ok()? != REPLY {
+        return None;
+    }
+    let text = how.UserInput().ok()?.Lookup(&HSTRING::from(REPLY)).ok()?;
+    Some(text.cast::<IPropertyValue>().ok()?.GetString().ok()?.to_string())
 }
 
 // Takes the toasts whose link passes `gone` off the screen and out of the notification center.

@@ -145,8 +145,7 @@ impl Waffle {
         let slider = self.stepped("tts-rate", TTS_STOPS, at, |this, i, cx| this.update_prefs(cx, |p| p.tts_rate = i as f32 / 4.), cx);
         let tts = setting("tts-rate");
         let caption = "Control the speed at which text is read aloud when using Speak Message or other text-to-speech features.";
-        // `say` is macOS's; elsewhere there's no voice to preview, as Speak message is macOS only.
-        let preview = cfg!(target_os = "macos").then(|| {
+        let preview = crate::message_menu::can_speak().then(|| {
             ui::Button::new("tts-preview").variant(ui::ButtonVariant::Secondary)
                 
                 .child(Icon::new(Glyph::Play).size(ui::ICON_SM))

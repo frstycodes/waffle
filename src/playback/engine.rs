@@ -30,7 +30,7 @@ const SOUND_AHEAD: Micros = SECOND / 2;
 // Packets read but not decoded yet, where picture and sound sit far apart in the file.
 const MAX_HELD: usize = 64 << 20;
 // Sound this far before a jump's target is decoded too, for the codecs that need a run-up.
-const RUN_UP: Micros = SECOND / 5;
+pub const RUN_UP: Micros = SECOND / 5;
 // A subtitle that doesn't say how long it lasts.
 const CUE_LASTS: Micros = 4 * SECOND;
 // Pictures this late aren't drawn, but one still is every so often.
@@ -44,9 +44,9 @@ const SOUNDLESS: Micros = 3 * SECOND;
 const MAX_UNHEARD: usize = 30;
 // How far in to look for the first keyframe.
 const FIRST_PACKETS: usize = 5000;
-const MAX_ERRORS: usize = 60;
+pub const MAX_ERRORS: usize = 60;
 // Packets a decoder may take without a picture before it's thought broken.
-const MAX_SILENT: usize = 40;
+pub const MAX_SILENT: usize = 40;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Failure {
@@ -373,7 +373,7 @@ fn draw(picture: &Picture, stream: &Stream) -> Option<RgbaImage> {
 }
 
 // The video track and how its packets go together, from its first keyframe. Leaves the demuxer wanting only it.
-fn picture_stream(demuxer: &mut dyn Demuxer) -> Result<(usize, Stream), Failure> {
+pub fn picture_stream(demuxer: &mut dyn Demuxer) -> Result<(usize, Stream), Failure> {
     let tracks = &demuxer.info().tracks;
     let pictures = tracks
         .iter()

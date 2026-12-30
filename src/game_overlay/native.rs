@@ -62,8 +62,41 @@ pub fn release_keyboard(window: &Window) {
     }
 }
 
-// GAP: on Windows the overlay keeps the keyboard until you click the game.
-#[cfg(not(target_os = "macos"))]
+// The window that had the keyboard when the overlay took it.
+#[cfg(target_os = "windows")]
+static HAD_KEYBOARD: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+/// Call before the overlay takes the keyboard: notes whose it was, for `release_keyboard`.
+#[cfg(target_os = "windows")]
+pub fn note_keyboard() {
+    // SAFETY: a plain query.
+    let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+    HAD_KEYBOARD.store(front.0 as isize, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn note_keyboard() {}
+
+#[cfg(target_os = "windows")]
+pub fn release_keyboard(window: &Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::{
+        Foundation::HWND,
+        UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow},
+    };
+    let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else { return };
+    let had = HAD_KEYBOARD.swap(0, std::sync::atomic::Ordering::Relaxed);
+    // SAFETY: a window that has closed since is refused. Asked only while the overlay is in front, so clicking
+    // another app to leave it isn't undone.
+    unsafe {
+        if had != 0 && GetForegroundWindow().0 as isize == handle.hwnd.get() {
+            _ = SetForegroundWindow(HWND(had as *mut _));
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn release_keyboard(_: &Window) {}
 
 // Puts the overlay back above a borderless game that took the top of the stack when it was focused, without

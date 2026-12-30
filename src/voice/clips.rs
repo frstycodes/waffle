@@ -12,18 +12,13 @@ use std::{
 
 use super::{audio::SAMPLE_RATE, video::nal_units};
 
-#[cfg(target_os = "macos")]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub mod aac;
 mod file;
-#[cfg(target_os = "macos")]
 pub use file::write;
 
-/// Whether this system can write a clip to a file (`file`).
-pub const SUPPORTED: bool = cfg!(target_os = "macos");
-
-#[cfg(not(target_os = "macos"))]
-pub fn write(_: &Taken, _: &std::path::Path) -> Result<(), String> {
-    Err("clips can't be saved on this system yet".into())
-}
+/// Whether Clips is offered here. Not verified: a stream on Linux, whose clips would be written the same way.
+pub const SUPPORTED: bool = cfg!(any(target_os = "macos", target_os = "windows"));
 
 // Discord's bits in a person's voice flags.
 pub const CLIPS_ENABLED: u64 = 1;

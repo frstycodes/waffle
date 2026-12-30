@@ -1801,6 +1801,7 @@ _A collection field that the app grows and never shrinks holds memory for the wh
 - `src/playback/demux.rs` — filled while the header is read, up to the demuxer's cap
 - `src/playback/engine.rs` — set once when the file opens; its demuxer caps how many
 - `src/playback/engine.rs` — set once when the file opens; its demuxer caps how many
+- `src/playback/whole.rs` — the file's own tracks, read once as it opens and dropped with it
 - `src/presences.rs` — one per user Discord has told us about this session, as when it lived on Waffle
 - `src/profile.rs` — one entry per profile effect sku seen, a catalogue of a few hundred at most
 - `src/query.rs` — a key leaves once its cooldown is over and it's asked for again, or once it's stored

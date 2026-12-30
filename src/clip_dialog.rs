@@ -266,7 +266,6 @@ fn clock(secs: f64) -> String {
     }
 }
 
-#[cfg(target_os = "macos")]
 fn read_video(path: &std::path::Path) -> Result<Video, String> {
     use crate::attachments::transcode;
     let probe = transcode::probe(path)?;
@@ -274,19 +273,8 @@ fn read_video(path: &std::path::Path) -> Result<Video, String> {
     Ok(Video { width: probe.width, height: probe.height, secs: probe.secs, frames })
 }
 
-#[cfg(target_os = "macos")]
 fn still(path: &std::path::Path, at: f64) -> Option<image::RgbaImage> {
     crate::attachments::transcode::still(path, at, PREVIEW_HEIGHT as u32 * 2)
-}
-
-#[cfg(not(target_os = "macos"))]
-fn still(_: &std::path::Path, _: f64) -> Option<image::RgbaImage> {
-    None
-}
-
-#[cfg(not(target_os = "macos"))]
-fn read_video(_: &std::path::Path) -> Result<Video, String> {
-    Err("videos can't be clipped on this system yet".into())
 }
 
 #[cfg(test)]

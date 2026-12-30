@@ -30,7 +30,7 @@ pub(crate) use {
     action::{Facts, MessageAction},
     filter::{JOIN, Rules},
     remove::{can_lose_attachment, react},
-    speech::speak,
+    speech::{available as can_speak, speak},
     target::{GALLERY, MenuTarget, file_name},
     under::Under,
 };

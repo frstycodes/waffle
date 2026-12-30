@@ -48,18 +48,23 @@ impl Image {
     pub fn draw(&self, video: &Video) -> Option<(Vec<u8>, u32, u32)> {
         let (width, height) = self.size();
         let shape = Shape::of(video, width, height);
-        let bgra = match self {
+        let bgra = self.draw_as(video, shape)?;
+        let (width, height) = shape.shown();
+        Some((bgra, width, height))
+    }
+
+    // The same at a size of the caller's.
+    pub fn draw_as(&self, video: &Video, shape: Shape) -> Option<Vec<u8>> {
+        match self {
             Self::Planes(planes) => {
                 let color = planes
                     .color
                     .map_or(video.color, |stream| said(video.color, stream));
-                paint(&planes.view(), &color, shape)?
+                paint(&planes.view(), &color, shape)
             }
             #[cfg(target_os = "macos")]
-            Self::Surface(surface) => surface.draw(&video.color, shape)?,
-        };
-        let (width, height) = shape.shown();
-        Some((bgra, width, height))
+            Self::Surface(surface) => surface.draw(&video.color, shape),
+        }
     }
 }
 

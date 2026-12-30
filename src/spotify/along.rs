@@ -27,10 +27,24 @@ pub(crate) enum Part {
 }
 
 // Spotify's own app, where it can be told apart from none: a `spotify:` link without it opens nothing.
-static HAS_APP: LazyLock<bool> = LazyLock::new(|| {
+static HAS_APP: LazyLock<bool> = LazyLock::new(has_app);
+
+#[cfg(target_os = "windows")]
+fn has_app() -> bool {
+    use windows::{
+        Win32::UI::Shell::{ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW},
+        core::{PCWSTR, w},
+    };
+    let mut length = 0;
+    // SAFETY: with no buffer it only answers how long the name of the app that opens these links is.
+    unsafe { AssocQueryStringW(ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME, w!("spotify"), PCWSTR::null(), None, &mut length) }.is_ok() && length > 1
+}
+
+#[cfg(not(target_os = "windows"))]
+fn has_app() -> bool {
     let home = std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join("Applications/Spotify.app"));
     cfg!(target_os = "macos") && [Some("/Applications/Spotify.app".into()), home].into_iter().flatten().any(|p: std::path::PathBuf| p.exists())
-});
+}
 
 fn link(kind: &str, id: &str, app: bool) -> String {
     if app { format!("spotify:{kind}:{id}") } else { format!("https://open.spotify.com/{kind}/{id}") }

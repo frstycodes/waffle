@@ -9,7 +9,8 @@
 // and recording overlays), which are usually see-through.
 //
 // The UI uses it to pause animation nobody can see (`may_animate`, `is_visible`) and to release
-// memory while in the background (`background`). Elsewhere the window always counts as in front.
+// memory while in the background (`background`). On macOS the window says when it has focus
+// (`set_focused`), and the system stops drawing it while it's covered. Elsewhere the window always counts as in front.
 use gpui_kit::{Bounds, Pixels};
 
 #[cfg(target_os = "windows")]
@@ -308,7 +309,19 @@ pub fn generation() -> u64 {
 
 /// Animations (GIFs) play only while the window is focused, as the user asked.
 pub fn may_animate() -> bool {
+    #[cfg(target_os = "macos")]
+    return FOCUSED.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(target_os = "macos"))]
     current().is_none_or(|s| s.active)
+}
+
+#[cfg(target_os = "macos")]
+static FOCUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Told by the main window, ahead of the redraw that starts what paused.
+#[cfg(target_os = "macos")]
+pub fn set_focused(focused: bool) {
+    FOCUSED.store(focused, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Whether any of `bounds` (window coordinates) is on screen, not covered by another window.

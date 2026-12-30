@@ -10,7 +10,6 @@ use gpui_kit::{ClipboardEntry, ClipboardItem, ImageFormat};
 use crate::discord::{MAX_FILES, Upload};
 
 pub mod fit;
-#[cfg(target_os = "macos")]
 pub mod transcode;
 pub mod watch;
 
@@ -112,8 +111,8 @@ impl FileKind {
     }
 }
 
-/// Whether a file over the limit can be made to fit: pictures the `image` crate reads, and on macOS videos
-/// AVFoundation reads.
+/// Whether a file over the limit can be made to fit: pictures the `image` crate reads, and the videos Waffle
+/// re-encodes.
 pub fn compressible(file: &PendingFile) -> bool {
     match file.kind() {
         FileKind::Image => fit::can_fit(&file.path),
@@ -122,10 +121,10 @@ pub fn compressible(file: &PendingFile) -> bool {
     }
 }
 
-/// Videos Waffle can re-encode: what AVFoundation opens, on macOS.
+/// Videos Waffle can re-encode: what AVFoundation opens, and the same on Windows.
 pub fn clippable(path: &Path) -> bool {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
-    cfg!(target_os = "macos") && matches!(ext.as_str(), "mp4" | "mov" | "m4v")
+    transcode::SUPPORTED && matches!(ext.as_str(), "mp4" | "mov" | "m4v")
 }
 
 /// Why a file was left out.
@@ -381,7 +380,7 @@ mod tests {
         assert_eq!(note, None);
         let fits: Vec<(&str, Fit)> = pending.iter().map(|f| (f.name.as_str(), f.fit)).collect();
         let squeeze = Fit::Compressing { done: 0 };
-        let mov = if cfg!(target_os = "macos") { squeeze } else { Fit::P2p };
+        let mov = if transcode::SUPPORTED { squeeze } else { Fit::P2p };
         assert_eq!(fits, vec![("photo.jpg", squeeze), ("anim.gif", Fit::P2p), ("clip.mov", mov), ("clip.webm", Fit::P2p)]);
     }
 
