@@ -41,17 +41,21 @@ pub enum GlassVariant {
     StageMenu,
 }
 
-// The edge is round only as deep as the surface's padding, and flat by where its content starts: `padding` points in, or this
-// share of a control too small to have that much round its label.
+// How deep the edge is round, for each point of the surface's padding. The curve eases off as it goes in, so nearly all of the
+// bend stays inside the padding and the content sits on flat glass.
+const LIP_REACH: f32 = 1.35;
+// The same, as a share of a control too small to have that much padding round its label.
 const LIP_SHARE: f32 = 0.3;
-// How far the outermost line of the lip looks inward, for each point of its depth.
-const LIP_PULL: f32 = 3.;
+// How far the outermost line of the lip looks inward, for each point of padding.
+const LIP_PULL: f32 = 4.25;
+// The frost left at the edge, where what's behind has to stay sharp for its bend to show.
+const EDGE_FROST: f32 = 0.45;
 const CONTROL_LIP: f32 = 12.;
 const PANEL_LIP: f32 = 10.;
 const MEDIA_LIP: f32 = 6.;
 
 const fn rounded(padding: f32) -> GlassBend {
-    GlassBend { depth: [LIP_SHARE, 0., padding], pull: [-LIP_SHARE * LIP_PULL, -padding * LIP_PULL, 0.] }
+    GlassBend { depth: [LIP_SHARE * LIP_REACH, 0., padding * LIP_REACH], pull: [-LIP_SHARE * LIP_PULL, -padding * LIP_PULL, 0.] }
 }
 
 const MIRROR: GlassBend = GlassBend { depth: [0.19, 15., f32::MAX], pull: [0.24, 15., f32::MAX] };
@@ -92,14 +96,14 @@ impl GlassVariant {
     fn look(self, dark: bool) -> gpui_kit::Glass {
         let regular = gpui_kit::Glass {
             blur: 1.5,
-            frost: [1., 0.95],
+            frost: [1., EDGE_FROST],
             saturation: 1.5,
             tint: [1., 1., 1., 0.45],
             luminance: [0.41, 1.],
             bend: rounded(self.lip()),
             mirror: MIRROR,
-            mirror_opacity: 0.58,
-            dispersion: [0.11, 19., 0.68],
+            mirror_opacity: 0.28,
+            dispersion: [0.6, 19., 0.68],
             rim: RIM,
             wrap: WRAP,
             side: SIDE,
@@ -115,11 +119,10 @@ impl GlassVariant {
             (Self::Regular, true) => gpui_kit::Glass { tint: [0.09, 0.094, 0.102, 0.38], luminance: [0., 0.09], outline: 0., ..regular },
             (Self::Panel, false) => gpui_kit::Glass { tint: [1., 1., 1., 0.5], luminance: PAPER, shadow: [2., 9., 0.06], ..regular },
             (Self::Panel, true) | (Self::Stage, _) => gpui_kit::Glass { tint: [0.2, 0.21, 0.225, 0.5], luminance: NIGHT, shadow: [2., 9., 0.08], outline: 0., ..regular },
-            (Self::Menu, _) => gpui_kit::Glass { blur: MENU_BLUR, frost: [1., 1.], luminance: if dark { MENU_NIGHT } else { MENU_PAPER }, bend: rounded(self.lip()), ..Self::Panel.look(dark) },
-            (Self::StageMenu, _) => gpui_kit::Glass { blur: MENU_BLUR, frost: [1., 1.], bend: rounded(self.lip()), ..Self::Stage.look(dark) },
+            (Self::Menu, _) => gpui_kit::Glass { blur: MENU_BLUR, luminance: if dark { MENU_NIGHT } else { MENU_PAPER }, bend: rounded(self.lip()), ..Self::Panel.look(dark) },
+            (Self::StageMenu, _) => gpui_kit::Glass { blur: MENU_BLUR, bend: rounded(self.lip()), ..Self::Stage.look(dark) },
             (Self::Clear, _) => gpui_kit::Glass {
                 blur: 1.,
-                frost: [1., 0.85],
                 saturation: 1.35,
                 tint: [0.04, 0.043, 0.05, 0.28],
                 luminance: [0., 0.095],
