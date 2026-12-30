@@ -130,6 +130,9 @@ a `.sha256`:
 - installers: `waffle-macos-aarch64.dmg`, `waffle-macos-x86_64.dmg`, `waffle-windows-x86_64-setup.exe` (per-user, no admin)
 - what the updater downloads: `waffle-macos-*.zip` (zipped `Waffle.app`) and `waffle-windows-x86_64.zip`
 
+GitHub sometimes has no Mac free and drops that build, which leaves the release a draft.
+`.github/workflows/release-retry.yml` re-runs it up to five times over about four hours.
+
 Updates are signed once `packaging/update-key.pub` holds a key; until then the app checks only the checksum. To turn
 it on, make the pair with [minisign](https://jedisct1.github.io/minisign/) and commit the public half:
 
