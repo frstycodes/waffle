@@ -547,6 +547,7 @@ impl Waffle {
                     this.activities.pending = None;
                     this.activities.start_nonce = None;
                     this.call_focus = Some(activity_key(&app_id));
+                    this.rehome_game(cx);
                     cx.notify(); // lint-allow(global-notify): the frame's visibility is decided by the root render
                 });
             });
@@ -654,10 +655,31 @@ impl Waffle {
         guild.map(|g| g.channel_permissions(&me.id, &place.channel)).unwrap_or(u64::MAX)
     }
 
-    // Whether the game's place is what's on screen, so the game shows there and not in the corner.
+    // The window the game belongs in: its own pop-out, else the one drawing its place.
+    fn game_window(&self) -> gpui_kit::AnyWindowHandle {
+        let with_call = self.stage_ui.popout.filter(|_| self.game_place().is_some_and(|p| p.voice));
+        self.activities.popout.or(with_call).unwrap_or(self.main_window)
+    }
+
+    // Moves the game to the window it belongs in, after a pop-out opened or closed. Once the click or event that
+    // asked is over, as the windows involved may be the ones handling it.
+    pub(crate) fn rehome_game(&self, cx: &mut Context<Self>) {
+        let waffle = cx.weak_entity();
+        cx.defer(move |cx| {
+            let Some(waffle) = waffle.upgrade() else { return };
+            let this = waffle.read(cx);
+            let (Some(frame), window) = (this.activities.frame.clone(), this.game_window()) else { return };
+            if frame.read(cx).window() != window {
+                _ = window.update(cx, |_, window, cx| frame.update(cx, |frame, cx| frame.move_to(window, cx)));
+            }
+        });
+    }
+
+    // Whether the game's place is what's on screen, so the game shows there and not in the corner. A popped-out
+    // call is, whatever the main window shows.
     pub(crate) fn game_on_screen(&self, place: &Place) -> bool {
         match place.voice {
-            true => self.call_view,
+            true => self.call_view || self.stage_ui.popout.is_some(),
             false => !self.call_view && !self.inbox_page && self.channel.as_ref().is_some_and(|c| c.id == place.channel.id),
         }
     }

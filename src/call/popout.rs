@@ -43,6 +43,7 @@ impl Waffle {
                         this.prefs.save();
                         this.stage_ui.popout = None;
                         this.call_fullscreen = false;
+                        this.rehome_game(cx);
                         this.redraw(Column::Main, cx);
                     });
                     true
@@ -58,6 +59,7 @@ impl Waffle {
                     if this.call.is_none() {
                         this.close_call_popout(cx);
                     }
+                    this.rehome_game(cx);
                     this.redraw(Column::Main, cx);
                 });
             })
@@ -102,6 +104,8 @@ impl Waffle {
         let Some(handle) = self.stage_ui.popout.take() else { return };
         // Full screen belonged to the window that goes.
         self.call_fullscreen = false;
+        // Before its window goes.
+        self.rehome_game(cx);
         let waffle = cx.weak_entity();
         cx.defer(move |cx| {
             let place = handle.update(cx, |_, window, cx| {
@@ -118,6 +122,8 @@ impl Waffle {
 
     // What the popped-out window draws: the stage and its chat, and over them the menus and call popovers while it's in front.
     fn render_popped_call(&mut self, in_front: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        // The main window decides this too, but not while it's minimized.
+        self.sync_activity_frame(cx);
         let stage = self.call_and_chat(window, cx);
         let layer: Vec<AnyElement> = match in_front {
             true => self.render_call_overlays(window, cx).into_iter().chain(self.render_menu(window, cx)).collect(),
