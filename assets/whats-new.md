@@ -1,5 +1,9 @@
-# 0.46.0
+# 0.47.0
 
 ## New Features
-- Neutral greys, liquid glass and fading scroll edges
-- Send big files through your own cloud storage
+- Float controls in Liquid Glass
+- Add Clips and dragging in and out of chats
+
+## Fixes
+- Stop fading messages at the edges of the feed
+- Play the ripple and edge glow on Windows
