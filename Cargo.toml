@@ -55,7 +55,7 @@ iana-time-zone = "0.1"
 sys-locale = "0.3"
 qrcode = { version = "0.14", default-features = false }
 emojis = "0.6"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native"] }
 davey = "0.2"
 opus = "0.4"

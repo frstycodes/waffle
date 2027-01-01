@@ -959,6 +959,7 @@ _A function named like a component (a split, a joined pair of controls is ui::Bu
 - `src/gif.rs` — ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
 - `src/gif.rs` — ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
 - `src/gif.rs` — ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
+- `src/gif.rs` — ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
 - `src/joining/guide.rs` — ui::ItemMedia::icon only holds a glyph, not an emoji's image or text
 - `src/login/phone.rs` — ui::Card::interactive is a clickable raised card; this is the sign-in QR code painted on white in both themes.
 - `src/overlays/gifs.rs` — ui::pressable and ui::edge_fade, through `tile` at the end

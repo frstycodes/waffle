@@ -298,7 +298,7 @@ impl Waffle {
             .bg(cx.theme().background)
             .cursor_pointer()
             .hover(|s| s.opacity(0.85))
-            .child(gif_picture(format!("gif-clip-{}", g.url), &g.preview, height, window, cx))
+            .child(gif_picture(format!("gif-clip-{i}"), &g.preview, height, window, cx))
             .child(star)
             .children(picked.then(|| ui::picked_edge(RADIUS_MD)))
             .on_mouse_down(gpui_kit::MouseButton::Right, cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| {
@@ -384,7 +384,7 @@ fn category_tile(i: usize, category: &GifCategory, picked: bool, window: &mut Wi
 fn gif_picture(key: String, url: &str, height: f32, window: &mut Window, cx: &mut App) -> AnyElement {
     match crate::gif::is_clip(url) {
         true => crate::gif::clip_tile(SharedString::from(key), url, gpui_kit::size(px(column_width()), px(height)), window, cx),
-        false => img(url.to_owned()).size_full().object_fit(gpui_kit::ObjectFit::Cover).squircle(RADIUS_MD).into_any_element(),
+        false => crate::gif::picture(key, url, cx),
     }
 }
 
