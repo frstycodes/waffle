@@ -301,6 +301,7 @@ impl Waffle {
                     let tag = self.channel_board.hint().and_then(|hint| self.category_move(moved, hint.target.as_deref()?));
                     self.drag_motion.set_tag(tag, cx);
                 }
+                self.open_banner(cx);
                 let folds = self.category_folds(window, cx);
                 let (built, unread, roving) = self.guild_rows(&folds, reveal, window, cx);
                 rows.extend(built);
@@ -349,10 +350,11 @@ impl Waffle {
         }
         // The header row: 8px in, like the list below, so the name lines up with the channel rows; below
         // 100% zoom the traffic lights outgrow the rail and push it further in.
+        let (left, right) = self.header_pads(crate::layout::traffic_lights_overhang(window), window);
         let header = ui::row()
             .h(px(crate::layout::HEADER_HEIGHT))
-            .px_2()
-            .pl(px(HEADER_PAD + crate::layout::traffic_lights_overhang(window)))
+            .pl(px(left))
+            .pr(px(right))
             .window_control_area(gpui_kit::WindowControlArea::Drag)
             .child(self.channel_list_head(cx))
             .map(|bar| ui::drag_through(bar, None));
@@ -362,7 +364,7 @@ impl Waffle {
             .h_full()
             .flex_none()
             .bg(crate::material::sidebar_fill(cx))
-            .children(self.header_art(cx))
+            .children(self.header_art(window, cx))
             .text_color(palette::muted(cx))
             .text_size(ui::TEXT_SM)
             .child(ui::list_header().child(header))

@@ -90,11 +90,35 @@ pub(super) fn nav_scenes(waffle: &mut Waffle, scene: &str, window: &mut Window, 
             }
         }
         // A server with its banner, mark and "Discoverable" over the channel list.
-        "server-banner" => {
+        "server-banner" | "server-banner-zoomed" | "server-banner-wide" | "server-banner-closing" | "server-banner-closed" => {
             if let Some(guild) = night_owls(waffle) {
                 guild.banner = Some("demo/banner.png".into());
                 guild.features.extend(["VERIFIED", "DISCOVERABLE", "COMMUNITY"].map(String::from));
+                guild.channels.extend((0..30).map(|n| channel(&format!("banner-{n}"), &format!("room-{n}"), ChannelKind::Text, Some("c0"))));
             }
+            // Zoomed out, where the traffic lights reach past the rail.
+            if scene == "server-banner-zoomed" {
+                crate::layout::apply_zoom(window, 0.9, cx);
+            }
+            // The column at its widest, past where the banner stops growing taller.
+            if scene == "server-banner-wide" {
+                waffle.channels_width = crate::layout::CHANNELS_RANGE.1;
+            }
+            // Scrolled a little, its banner half closed; then far, closed behind the name.
+            let down = match scene {
+                "server-banner-closing" => 50.,
+                "server-banner-closed" => 300.,
+                _ => return,
+            };
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
+                this.update(cx, |this, cx| {
+                    this.channels_scroll.set_offset(demo_at(0., -down));
+                    this.redraw(crate::part::Column::Nav, cx);
+                })
+                .ok();
+            })
+            .detach(); // lint-allow(detached-task): scrolls the scene once it's laid out, then ends
         }
         // A public server you're only looking around in: the bar over it, its locked composer, its tile over the others.
         "preview-server" => {
