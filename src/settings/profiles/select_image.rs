@@ -2,9 +2,9 @@
 use std::{sync::Arc, time::Duration};
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, InteractiveElement, IntoElement, ObjectFit, ParentElement, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, StyledImage as _, Subscription, Task, WeakEntity, Window,
+    AppContext as _, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, Task, WeakEntity, Window,
     component::input::{InputEvent, InputState},
-    div, img, px,
+    div, px,
 };
 
 use super::{AvatarChoice, ProfileTab, Waffle};
@@ -165,7 +165,7 @@ impl SelectImage {
         let tiles = found.iter().take(GIFS_SHOWN).enumerate().map(|(i, gif)| {
             let (picked, busy) = (gif.clone(), gifs.taking.as_ref() == Some(&gif.url));
             let tile = div().id(("select-gif", i)).w(px(GIF_TILE.0)).h(px(GIF_TILE.1)).flex_none().overflow_hidden().squircle(ui::RADIUS_MD).bg(palette::surface(Level::Raised, cx)).cursor_pointer();
-            let picture = img(gif.preview.clone()).size_full().object_fit(ObjectFit::Cover);
+            let picture = div().size_full().child(crate::gif::picture(format!("select-gif-{i}"), &gif.preview, cx));
             ui::pressable(tile, 0.97).child(if busy { picture.opacity(0.5) } else { picture }).on_click(cx.listener(move |view, _, _, cx| view.take_gif(&picked, cx)))
         });
         // lint-allow(unvirtualized-list): one page of GIFs, GIFS_SHOWN at most

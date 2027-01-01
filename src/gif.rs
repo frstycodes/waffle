@@ -1,4 +1,6 @@
-// Discord's GIFs (Tenor, Klipy, Giphy) arrive as silent looping MP4s, which Discord plays inline.
+// Discord's GIFs (Tenor, Klipy, Giphy) arrive as silent looping MP4s, which Discord plays inline. Real .gif files
+// (uploads, the picker's results) play here too: gpui's own player keeps every picture of one decoded, and shows
+// only the first of any that would take over 64 MB.
 //
 // Drawing: each place a GIF is shown is a small view of its own (`GifTile`), drawn cached at the size its
 // caller laid it out at. A new frame notifies that view alone, and gpui-fast draws it again inside the
@@ -12,6 +14,7 @@
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, VecDeque},
+    io::Cursor,
     ops::ControlFlow,
     rc::Rc,
     sync::{Arc, Mutex, mpsc},
@@ -21,6 +24,11 @@ use std::{
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Entity, ImageSource, ObjectFit, Pixels, Render, RenderImage, StyleRefinement, Window, canvas, div, img,
     prelude::*,
+};
+
+use image::{
+    AnimationDecoder as _,
+    codecs::{gif::GifDecoder, webp::WebPDecoder},
 };
 
 use crate::h264::{Track, bgra};
@@ -39,6 +47,10 @@ const CLIP_CACHE_BYTES: usize = 48 << 20;
 const REPLAY_BYTES: usize = 12 << 20;
 // The fastest a GIF animates; most GIFs are 10-15 fps, and each frame still costs a redraw.
 const MIN_FRAME: Duration = Duration::from_millis(66);
+// A .gif's own pace, up to what the format can hold and browsers play.
+const MIN_PICTURE_FRAME: Duration = Duration::from_millis(20);
+// What browsers make of a .gif frame that asks for 10 ms or less.
+const UNPACED_FRAME: Duration = Duration::from_millis(100);
 // A broken clip that reports no length would otherwise loop as fast as it decodes.
 const MIN_LOOP: Duration = Duration::from_millis(100);
 // A tile is drawn again at least this often while it plays, so where it is (scrolled away or not) stays known
@@ -62,6 +74,7 @@ struct Placed {
 #[derive(Clone, PartialEq)]
 struct Props {
     url: String,
+    // Empty for a clip with no still of its own.
     poster: String,
     // Off holds the still: GIF autoplay is off and the GIF isn't hovered.
     moving: bool,
@@ -76,8 +89,19 @@ thread_local! {
 // `key` must be unique to where it's shown; `cell` is the size the caller laid it out at.
 // lint-allow(custom-component): ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
 pub fn tile(key: String, url: &str, poster: &str, cell: gpui_kit::Size<Pixels>, moving: bool, cx: &mut App) -> AnyElement {
+    placed(key, url, poster, moving, cx).cached(StyleRefinement::default().w(cell.width).h(cell.height)).into_any_element()
+}
+
+// A GIF known only by its file (a .gif upload, a picker's result), filling the box it's put in. It is its own still,
+// unless it's a video.
+// lint-allow(custom-component): ui::media rounds an image, but this is a playing clip's own view; there is nothing to wrap
+pub fn picture(key: String, url: &str, cx: &mut App) -> AnyElement {
+    placed(key, url, if is_clip(url) { "" } else { url }, true, cx).cached(StyleRefinement::default().size_full()).into_any_element()
+}
+
+fn placed(key: String, url: &str, poster: &str, moving: bool, cx: &mut App) -> Entity<GifTile> {
     let props = Props { url: url.to_owned(), poster: poster.to_owned(), moving };
-    let tile = TILES.with(|tiles| {
+    TILES.with(|tiles| {
         let mut tiles = tiles.borrow_mut();
         let placed = tiles.entry(key).or_insert_with(|| {
             let ticking = Rc::new(Cell::new(false));
@@ -94,8 +118,7 @@ pub fn tile(key: String, url: &str, poster: &str, cell: gpui_kit::Size<Pixels>, 
             cx.defer(move |cx| tile.update(cx, |tile, cx| tile.set(props, cx)));
         }
         tile
-    });
-    tile.cached(StyleRefinement::default().w(cell.width).h(cell.height)).into_any_element()
+    })
 }
 
 // Whether `url` is a clip this plays rather than a picture `img` draws: what the account keeps for a favorite from
@@ -169,7 +192,9 @@ impl GifTile {
         let failed = match self.player.as_ref().map(|p| &p.state) {
             Some(State::Failed(at)) if at.elapsed() < RETRY_AFTER => true,
             Some(State::Failed(_)) => {
-                self.player = None;
+                if let Some(player) = self.player.take() {
+                    player.stop(cx);
+                }
                 false
             }
             _ => false,
@@ -267,12 +292,13 @@ impl GifTile {
 }
 
 impl Render for GifTile {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::perf::probe("GifTile");
         let frame = self.player.as_ref().and_then(|p| p.frame.clone()).or_else(|| self.held.clone());
         let source = match frame {
             Some(frame) => Some(img(ImageSource::Render(frame))),
-            None => (!self.props.poster.is_empty()).then(|| img(self.props.poster.clone())),
+            None if self.props.poster.is_empty() => None,
+            None => Some(crate::chat::or_broken(img(self.props.poster.clone()), crate::palette::muted(cx))),
         };
         let painted = self.painted.clone();
         div()
@@ -310,6 +336,7 @@ struct Run {
     next: Option<Picture>,
     started: Instant,
     shown_at: Option<Instant>,
+    min_frame: Duration,
     // Pictures of a replayed clip: they stay on the GPU while it plays, so later loops don't upload
     // them again, and are freed when it stops.
     kept: Vec<Arc<RenderImage>>,
@@ -361,13 +388,14 @@ fn start(url: String, cx: &mut Context<GifTile>) -> Player {
 impl Player {
     fn playing(clip: Arc<[u8]>) -> Self {
         PLAYING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let run = Run { pictures: decode_looping(clip), next: None, started: Instant::now(), shown_at: None, kept: Vec::new() };
+        let min_frame = Kind::of(&clip).min_frame();
+        let run = Run { min_frame, pictures: decode_looping(clip), next: None, started: Instant::now(), shown_at: None, kept: Vec::new() };
         Self { state: State::Playing(run), frame: None }
     }
     // Shows the picture that's due, if any; returns whether the frame changed.
     fn advance(&mut self, cx: &mut App) -> bool {
         let State::Playing(run) = &mut self.state else { return false };
-        if run.shown_at.is_some_and(|at| at.elapsed() < MIN_FRAME) {
+        if run.shown_at.is_some_and(|at| at.elapsed() < run.min_frame) {
             return false;
         }
         let now = run.started.elapsed();
@@ -437,6 +465,63 @@ impl Player {
     }
 }
 
+// What a clip's bytes are, whatever its address says.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    Gif,
+    WebP,
+    Mp4,
+}
+
+impl Kind {
+    fn of(clip: &[u8]) -> Self {
+        match clip {
+            [b'G', b'I', b'F', b'8', ..] => Self::Gif,
+            [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Self::WebP,
+            _ => Self::Mp4,
+        }
+    }
+
+    fn min_frame(self) -> Duration {
+        match self {
+            Self::Gif | Self::WebP => MIN_PICTURE_FRAME,
+            Self::Mp4 => MIN_FRAME,
+        }
+    }
+}
+
+// One picture of a clip, turned into one gpui draws only if it's going to be shown.
+type Show<'a> = dyn FnMut(Duration, &mut dyn FnMut() -> Option<image::RgbaImage>) -> ControlFlow<()> + 'a;
+
+// Decodes the clip from its start, handing `show` each picture with its time, and returns how long it runs; None for
+// one that can't be read.
+fn play_through(clip: &Arc<[u8]>, show: &mut Show) -> Option<Duration> {
+    let frames = match Kind::of(clip) {
+        Kind::Mp4 => {
+            let mut track = Track::open(clip.clone()).ok()?;
+            let _ = track.decode(0, |at, yuv| show(at, &mut || bgra(yuv, MAX_WIDTH)));
+            return Some(track.duration());
+        }
+        Kind::Gif => GifDecoder::new(Cursor::new(clip.as_ref())).ok()?.into_frames(),
+        Kind::WebP => WebPDecoder::new(Cursor::new(clip.as_ref())).ok()?.into_frames(),
+    };
+    let mut at = Duration::ZERO;
+    // A file cut short plays as far as it goes.
+    for frame in frames.map_while(Result::ok) {
+        let pace = Duration::from(frame.delay());
+        let mut picture = Some(frame.into_buffer());
+        let mut drawn = || {
+            let mut picture = picture.take()?;
+            picture.pixels_mut().for_each(|p| p.0.swap(0, 2));
+            Some(picture)
+        };
+        if show(at, &mut drawn).is_break() {
+            break;
+        }
+        at += if pace <= Duration::from_millis(10) { UNPACED_FRAME } else { pace };
+    }
+    Some(at)
+}
 
 // Plays the clip in a loop on its own thread, each loop's times following on from the last, staying
 // `AHEAD` pictures in front. The first loop is decoded; if its pictures fit in `REPLAY_BYTES` they're
@@ -447,6 +532,7 @@ type Replay = Vec<(Duration, Arc<RenderImage>)>;
 
 fn decode_looping(clip: Arc<[u8]>) -> mpsc::Receiver<Picture> {
     let (send, receive) = mpsc::sync_channel(AHEAD);
+    let min_frame = Kind::of(&clip).min_frame();
     let decode = move || {
         let mut offset = Duration::ZERO;
         let mut replay: Option<(Duration, Replay)> = None;
@@ -462,21 +548,19 @@ fn decode_looping(clip: Arc<[u8]>) -> mpsc::Receiver<Picture> {
                 offset += *length;
                 continue;
             }
-            let Ok(mut track) = Track::open(clip.clone()) else { return };
-            let length = track.duration().max(MIN_LOOP);
             let (mut shown, mut receiver_gone) = (0usize, false);
             let (mut kept, mut kept_bytes) = (first_loop.then(Vec::new), 0usize);
             first_loop = false;
             let mut last_sent: Option<Duration> = None;
-            let _ = track.decode(0, |at, yuv| {
+            let length = play_through(&clip, &mut |at, drawn| {
                 // Every picture has to be decoded (each builds on the last), but one shown sooner
-                // than `MIN_FRAME` after the previous would be skipped by the player anyway: don't
+                // than `min_frame` after the previous would be skipped by the player anyway: don't
                 // pay for converting it.
-                if last_sent.is_some_and(|last| at < last + MIN_FRAME) {
+                if last_sent.is_some_and(|last| at < last + min_frame) {
                     return ControlFlow::Continue(());
                 }
                 last_sent = Some(at);
-                let Some(picture) = bgra(yuv, MAX_WIDTH) else { return ControlFlow::Continue(()) };
+                let Some(picture) = drawn() else { return ControlFlow::Continue(()) };
                 kept_bytes += picture.as_raw().len();
                 let image = Arc::new(RenderImage::new([image::Frame::new(picture)]));
                 if kept_bytes > REPLAY_BYTES {
@@ -492,7 +576,9 @@ fn decode_looping(clip: Arc<[u8]>) -> mpsc::Receiver<Picture> {
                 shown += 1;
                 ControlFlow::Continue(())
             });
-            if receiver_gone || shown == 0 {
+            let Some(length) = length.map(|length| length.max(MIN_LOOP)) else { return };
+            // A single picture is a still: shown once, it has nothing left to play.
+            if receiver_gone || shown < 2 {
                 return;
             }
             replay = kept.map(|pictures| (length, pictures));
@@ -585,6 +671,50 @@ mod tests {
         assert!(pictures.windows(2).all(|w| w[1].at > w[0].at), "times only move forward, across loops too");
         assert_eq!(pictures[15].at, Duration::from_secs(1), "the second loop starts where the first ended");
         assert!(pictures[30].at >= Duration::from_secs(2));
+    }
+
+    // `count` pictures 100 ms apart, each a shade lighter than the last.
+    fn gif(count: u8, (width, height): (u32, u32)) -> Arc<[u8]> {
+        let mut file = Vec::new();
+        let mut encoder = image::codecs::gif::GifEncoder::new_with_speed(&mut file, 30);
+        for shade in 0..count {
+            let picture = image::RgbaImage::from_pixel(width, height, image::Rgba([shade * 2, 0, 0, 255]));
+            let frame = image::Frame::from_parts(picture, 0, 0, image::Delay::from_numer_denom_ms(100, 1));
+            encoder.encode_frame(frame).expect("encodes");
+        }
+        drop(encoder);
+        file.into()
+    }
+
+    // gpui's player stops at the first picture of one this size: 70 of them come to over 64 MB.
+    #[test]
+    fn a_gif_too_large_to_keep_decoded_still_plays() {
+        let pictures = decode_looping(gif(70, (500, 500)));
+        let mut last = Duration::ZERO;
+        for n in 1..75 {
+            if n == 1 {
+                pictures.recv_timeout(Duration::from_secs(5)).expect("the first picture");
+            }
+            let picture = pictures.recv_timeout(Duration::from_secs(5)).expect("a picture");
+            assert_eq!(picture.at - last, Duration::from_millis(100), "picture {n}");
+            last = picture.at;
+        }
+    }
+
+    #[test]
+    fn a_gif_of_one_picture_is_a_still() {
+        let pictures = decode_looping(gif(1, (8, 8)));
+        assert!(pictures.recv_timeout(Duration::from_secs(5)).is_ok());
+        assert!(pictures.recv_timeout(Duration::from_secs(5)).is_err());
+    }
+
+    #[test]
+    fn a_clip_is_told_by_its_bytes_and_its_still_by_its_address() {
+        assert_eq!(Kind::of(&gif(1, (8, 8))), Kind::Gif);
+        assert_eq!(Kind::of(b"RIFF\x10\0\0\0WEBPVP8X"), Kind::WebP);
+        assert_eq!(Kind::of(include_bytes!("../testdata/gifv.mp4")), Kind::Mp4);
+        assert!(is_clip("https://media.tenor.com/a/wave.MP4?x=1"));
+        assert!(!is_clip("https://media.tenor.com/a/wave.gif"));
     }
 
     // Reordered B-frames used to make the decoder bail halfway; every frame still comes out, in order.

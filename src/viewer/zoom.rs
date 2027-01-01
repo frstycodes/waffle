@@ -106,8 +106,9 @@ impl Render for ZoomStage {
         let base = base_rect(stage_size(&item, view), view);
         let full = zoomed_rect(base, self.pan);
         let sized = |r: Rect| discord::sized_image(&item.url, r.w, r.h, (item.width, item.height));
+        let gif = crate::chat::is_gif(&item.url);
         // The sharper copy loads over the one already showing.
-        let sharp = Some(sized(full)).filter(|url| self.zoomed && *url != sized(base));
+        let sharp = Some(sized(full)).filter(|url| !gif && self.zoomed && *url != sized(base));
         let app = self.app.clone();
         let picture = div()
             .id("viewer-picture")
@@ -117,7 +118,10 @@ impl Render for ZoomStage {
                 (true, false) => CursorStyle::OpenHand,
                 (true, true) => CursorStyle::ClosedHand,
             })
-            .child(crate::chat::or_broken(crate::chat::animated_image(sized(base)), palette::stage::strong()).size_full().squircle(ui::RADIUS_MD))
+            .child(match gif {
+                true => div().size_full().squircle(ui::RADIUS_MD).overflow_hidden().child(crate::gif::picture("viewer-picture".into(), &sized(if self.zoomed { full } else { base }), cx)).into_any_element(),
+                false => crate::chat::or_broken(crate::chat::animated_image(sized(base)), palette::stage::strong()).size_full().squircle(ui::RADIUS_MD).into_any_element(),
+            })
             .children(sharp.map(|url| gpui_kit::img(url).id("sharp").absolute().inset_0().size_full()))
             .on_mouse_down(
                 MouseButton::Left,

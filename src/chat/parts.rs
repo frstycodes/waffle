@@ -62,7 +62,7 @@ pub(super) fn attachment_glyph(message: &Message) -> Glyph {
 }
 
 // Discord drops the text of a message that is nothing but the link its GIF or image embed shows.
-pub(super) fn only_media_link(message: &Message) -> bool {
+pub(crate) fn only_media_link(message: &Message) -> bool {
     let text = message.content.trim();
     let is_link = (text.starts_with("https://") || text.starts_with("http://")) && !text.contains(char::is_whitespace);
     is_link && !message.media.is_empty() && message.embeds.is_empty()

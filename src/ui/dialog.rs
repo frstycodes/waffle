@@ -20,6 +20,8 @@ use crate::{motion, palette};
 const RESIZE: Spring = Spring::new(Duration::from_millis(150)).with_epsilon(0.5);
 // Glass has a little give.
 const GIVING: Spring = Spring::new(Duration::from_millis(180)).with_damping(0.75).with_epsilon(0.5);
+// In device pixels: over the one that rounding moves a height by, under the two of a real change.
+const REDRAWN_DRIFT: f32 = 1.5;
 
 // Share of the window a dialog may fill before its own scroller takes over.
 const MAX_HEIGHT: f32 = 0.92;
@@ -66,12 +68,15 @@ fn dialog_card(id: ElementId, width: f32, body: Div, held: Option<(FocusHandle, 
         .text_color(palette::text(cx))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(body.flex_none().max_h(px(cap)).children(rest.as_ref().map(mark)))
-        .on_children_prepainted(move |bounds, _, cx| {
+        .on_children_prepainted(move |bounds, window, cx| {
             let Some(body) = bounds.first() else { return };
-            let next = Some(f32::from(body.size.height));
+            let next = f32::from(body.size.height);
+            // The card is centred, so its height decides which pixels the body's edges round to, and the body measures
+            // one device pixel more or less for it: followed, that would move the card on every redraw.
+            let rounding = REDRAWN_DRIFT / window.scale_factor();
             measured.update(cx, |h, cx| {
-                if *h != next {
-                    *h = next;
+                if h.is_none_or(|h| (h - next).abs() > rounding) {
+                    *h = Some(next);
                     cx.notify();
                 }
             })
@@ -238,5 +243,66 @@ impl DialogContent {
     /// fading out at whichever edge has more beyond it. Children stack 16px apart, as in `dialog_body`.
     pub fn scroll(id: impl Into<ElementId>, children: impl IntoIterator<Item = AnyElement>, window: &mut Window, cx: &mut App) -> Div {
         super::dialog_scroll(id, children, window, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, rc::Rc};
+
+    use gpui_kit::{Context, Render, TestAppContext, VisualTestContext, size};
+
+    use super::*;
+
+    struct Host {
+        // Its content's width over its height, which puts the height between pixels.
+        shape: f32,
+        card: Rc<Cell<f32>>,
+    }
+
+    impl Render for Host {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let height = self.card.clone();
+            let card = dialog("dialog", 300., dialog_body().child(div().w_full().aspect_ratio(self.shape)), window, cx);
+            let backdrop = div().absolute().inset_0().on_children_prepainted(move |bounds, _, _| height.set(bounds[0].size.height.into()));
+            modal(backdrop.id("backdrop"), card, cx)
+        }
+    }
+
+    fn frames(count: usize, cx: &mut VisualTestContext) {
+        for _ in 0..count {
+            cx.executor().advance_clock(Duration::from_millis(16));
+            cx.simulate_frame_request();
+            cx.run_until_parked();
+        }
+    }
+
+    // Centred, a dialog's edges land between pixels, and its body measures a pixel more or less as its height changes:
+    // following that, every redraw (a hover, a picture arriving) would move it again.
+    #[gpui_kit::test]
+    fn a_settled_dialog_keeps_still_while_it_redraws(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::component::init);
+        let card = Rc::new(Cell::new(0.));
+        let seen = card.clone();
+        let (host, cx) = cx.add_window_view(|_, _| Host { shape: 2., card: seen });
+        for height in [700., 700.5, 701., 701.5] {
+            cx.simulate_resize(size(px(900.), px(height)));
+            for step in 0..12 {
+                host.update(cx, |host, cx| {
+                    host.shape = 2. - step as f32 * 0.037;
+                    cx.notify();
+                });
+                let mut redraw = || {
+                    host.update(cx, |_, cx| cx.notify());
+                    frames(20, cx);
+                    card.get()
+                };
+                redraw();
+                redraw();
+                let settled = redraw();
+                let after: Vec<f32> = (0..4).map(|_| redraw()).collect();
+                assert!(after.iter().all(|height| *height == settled), "{settled} tall, then {after:?}, in a {height} window at step {step}");
+            }
+        }
     }
 }

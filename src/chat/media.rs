@@ -382,6 +382,7 @@ pub(super) fn media_tile(message: &Message, i: usize, (w, h): (f32, f32), corner
             .child(media_tag("GIF").top_2().left_2())
             .child(favorite_star(message, i, ctx))
             .into_any_element(),
+        _ if plays && is_gif(&item.url) => crate::gif::picture(format!("{}-{i}-{}", message.id, item.url), &sized(&item.url), cx),
         _ => div()
             .relative()
             .size_full()
@@ -448,7 +449,7 @@ pub(super) fn blocked_cover(id: String, corners: Corners<Pixels>) -> Stateful<Di
         .child(ui::row().gap_1p5().text_size(ui::TEXT_SM).text_color(gpui_kit::white()).child(Icon::new(Glyph::EyeSlash).size(ui::ICON_MD).flex_none()).child(ui::line("Blocked by your filters")))
 }
 
-pub(super) fn is_gif(url: &str) -> bool {
+pub(crate) fn is_gif(url: &str) -> bool {
     url.split(['?', '#']).next().is_some_and(|path| path.to_ascii_lowercase().ends_with(".gif"))
 }
 

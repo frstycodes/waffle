@@ -29,7 +29,7 @@ pub(super) fn edit_box(edit: &EditView, limit: usize, this: &WeakEntity<Waffle>,
     // lint-allow(raw-floating): ui::PopoverContent::above places and occludes it; this only lifts it over the feed
     let list = edit.auto.as_ref().map(|auto| gpui_kit::deferred(composer::suggestions::suggestion_list("edit-autocomplete", auto, &edit.scroll, &pick, cx)));
     let (keys, tab, paste, emoji) = (this.clone(), this.clone(), this.clone(), this.clone());
-    let [indented, outdented, pasted] = std::array::from_fn(|_| edit.input.clone());
+    let [indented, outdented, pasted, pressed] = std::array::from_fn(|_| edit.input.clone());
     let picking = edit.auto.is_some();
     let field = Textarea::new(&edit.input).appearance(false).with_size(Size::XSmall).text_size(ui::TEXT_MD).line_height(ui::LINE_LEAD).text_color(palette::strong(cx)).token(composer_tokens(cx));
     let typed = crate::completion::wire_text(&edit.input.read(cx).content()).chars().count();
@@ -56,6 +56,12 @@ pub(super) fn edit_box(edit: &EditView, limit: usize, this: &WeakEntity<Waffle>,
         .w_full()
         .py_1()
         .gap_1()
+        // The row under it takes the keyboard on a click, and what's typed next would go to the composer.
+        .on_mouse_down(gpui_kit::MouseButton::Left, move |_, window, cx| {
+            cx.stop_propagation();
+            window.prevent_default();
+            pressed.update(cx, |state, cx| state.focus(window, cx));
+        })
         .capture_key_down(move |event, window, cx| {
             keys.update(cx, |this, cx| this.on_edit_key(event, window, cx)).ok();
         })
