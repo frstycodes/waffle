@@ -1,6 +1,7 @@
-# 0.48.0
+# 0.49.0
 
 ## New Features
-- Match what the Mac version can do
-- Dragged pictures, full blur, menus over games
-- Bend what's behind the edge more strongly
+- Name effects, badges, server banner and stage tile menus
+
+## Fixes
+- Editing, forwarding, GIFs and shaking dialogs
