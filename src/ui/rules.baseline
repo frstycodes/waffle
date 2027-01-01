@@ -41,7 +41,6 @@ src/events/views.rs	raw-scroll	2
 src/events/views.rs	unreachable-click	1
 src/favorites.rs	per-item-permission	1
 src/forward.rs	per-item-permission	1
-src/forward.rs	raw-truncate	1
 src/frame_rate.rs	waffle-notify	1
 src/invite.rs	per-item-permission	1
 src/invite.rs	render-scan	1

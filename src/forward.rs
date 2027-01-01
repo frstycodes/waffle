@@ -30,6 +30,8 @@ const LIST_HEIGHT: f32 = 300.;
 const LIST_CAP: usize = 50;
 const LEAD: f32 = 40.;
 const THUMB: f32 = 56.;
+// What the message says, past which it's cut: a long one would take the places' room.
+const PREVIEW_LINES: usize = 2;
 
 // The part of a message that goes, when it isn't the whole of it.
 #[derive(Clone, Debug, PartialEq)]
@@ -299,8 +301,9 @@ impl Waffle {
     // What goes out: the text, two lines at most, or what it carries, with the first picture at the right.
     pub(crate) fn forward_preview(&self, message: &Message, cx: &mut Context<Self>) -> Option<AnyElement> {
         let shown = message.forward.as_deref().unwrap_or(message);
-        let ctx = self.row_context_everywhere(std::slice::from_ref(shown), DIALOG_WIDTH, cx);
-        let text = crate::chat::content(shown, &ctx, cx).map(|t| div().line_clamp(2).text_ellipsis().child(t).into_any_element());
+        let said = Message { content: crate::cloud::card::text(&shown.content).to_string(), ..shown.clone() };
+        let said = if crate::chat::only_media_link(shown) { None } else { self.excerpts(&[said], cx).pop() };
+        let text = said.filter(|said| !said.trim().is_empty()).map(|said| crate::chat::excerpt(format!("forward-text-{}", shown.id).into(), said.into(), PREVIEW_LINES));
         let text = text.or_else(|| {
             let (glyph, label) = attachment_summary(shown)?;
             Some(ui::row().gap_1p5().text_color(palette::muted(cx)).child(Icon::new(glyph).size(ui::ICON_MD)).child(label).into_any_element())
