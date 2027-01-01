@@ -5,7 +5,7 @@
 //! Tab n times, both after the first draw, so hover reveals and focus rings show without a real pointer.
 //! WAFFLE_SHOT_SCROLL=x,y,d scrolls what is at that point down by d points.
 //! WAFFLE_SHOT_STEPS="down 40,50; wait 120; shot /tmp/held.png; up 40,50; wait 60; shot /tmp/after.png" plays a pointer
-//! after those (`move`, `down`, `up`, then `wait` in ms, drawing all the while), so what moves can be caught mid-way.
+//! after those (`move`, `down`, `up`, `right` for a right press, then `wait` in ms, drawing all the while), so what moves can be caught mid-way.
 //! WAFFLE_SHOT_OTHER=1 draws the scene's other window instead of the main one.
 
 use std::time::Duration;
@@ -72,6 +72,7 @@ async fn play(window: gpui_kit::AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
         let input = match (verb, at) {
             ("move", Some(position)) => Some(gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position, pressed_button: held.then_some(button), ..Default::default() })),
             ("down", Some(position)) => Some(gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent { position, button, click_count: 1, ..Default::default() })),
+            ("right", Some(position)) => Some(gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent { position, button: gpui_kit::MouseButton::Right, click_count: 1, ..Default::default() })),
             ("up", Some(position)) => Some(gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { position, button, click_count: 1, ..Default::default() })),
             _ => None,
         };
