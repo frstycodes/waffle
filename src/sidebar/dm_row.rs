@@ -91,13 +91,18 @@ impl Waffle {
             call_line.map(|(glyph, label, ink)| div().child(Icon::new(glyph).size(ui::ICON_SM).flex_none().text_color(ink)).child(div().text_color(ink).child(label))).or(official).or(line)
         };
         let this = cx.weak_entity();
+        let name_style = person.and_then(|u| u.name_style.as_ref()).filter(|_| self.prefs.display_name_styles);
+        let name = |key: &str| {
+            let show = if animate { crate::profile::NameShow::Playing(format!("dm-effect-{}{key}", channel.id).into()) } else { crate::profile::NameShow::Plain };
+            crate::profile::styled_name(&crate::streamer_mode::dm_name(channel), name_style, ring, show)
+        };
         let names = |key: &str, cx: &gpui_kit::App| {
             ui::col().min_h_0()
                 .flex_1()
                 .child(
                     ui::row()
                         .gap_1()
-                        .child(ui::line(crate::streamer_mode::dm_name(channel)).text_size(ui::TEXT_MD).line_height(ui::LINE_SM).font_weight(FontWeight::MEDIUM))
+                        .child(ui::row().text_size(ui::TEXT_MD).line_height(ui::LINE_SM).font_weight(FontWeight::MEDIUM).child(name(key)))
                         .children(channel.recipient.as_ref().and_then(|u| u.tag.as_ref()).map(|tag| crate::profile::tag_chip(tag, &format!("dm-{}{key}", channel.id), this.clone())))
                         .when(channel.recipient.as_ref().is_some_and(|u| u.official), |r| r.child(ui::Badge::new("OFFICIAL").variant(ui::BadgeVariant::Accent).icon(Glyph::Checkmark))),
                 )

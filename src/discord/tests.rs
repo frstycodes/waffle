@@ -840,6 +840,7 @@ fn parses_profile() {
     assert_eq!(p.banner.as_deref(), Some("https://cdn.discordapp.com/banners/9/a_b.gif?size=600"));
     assert_eq!(p.theme, Some((0x4C004C, 0xB05EAA)));
     assert_eq!(p.badges.len(), 1);
+    assert_eq!(p.badges[0].id, "premium");
     assert_eq!(p.badges[0].icon, "https://cdn.discordapp.com/badge-icons/2ba85e8026a8614b640c2837bcdfe21b.png");
     assert_eq!(p.badges[0].link.as_deref(), Some("https://discord.com/settings/premium"));
     assert_eq!((p.mutual_friends.len(), p.mutual_friend_count, p.mutual_server_count), (2, 5, 2));

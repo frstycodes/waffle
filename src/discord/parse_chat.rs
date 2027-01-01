@@ -257,7 +257,7 @@ pub(crate) fn parse_profile(user_id: &str, body: &Value) -> Profile {
     };
     let theme = colors(&server["theme_colors"]).or_else(|| colors(&profile["theme_colors"]));
     let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
-    let badge = |b: &Value| Some(Badge { description: b["description"].as_str().unwrap_or_default().to_owned(), icon: format!("{CDN}/badge-icons/{}.png", b["icon"].as_str()?), link: b["link"].as_str().map(str::to_owned) });
+    let badge = |b: &Value| Some(Badge { id: b["id"].as_str().unwrap_or_default().to_owned(), description: b["description"].as_str().unwrap_or_default().to_owned(), icon: format!("{CDN}/badge-icons/{}.png", b["icon"].as_str()?), link: b["link"].as_str().map(str::to_owned) });
     let badges = body["badges"].as_array().into_iter().flatten().chain(body["guild_badges"].as_array().into_iter().flatten()).filter_map(badge).collect();
     let mutual_friends: Vec<User> = body["mutual_friends"].as_array().into_iter().flatten().map(parse_user).collect();
     let mutual_guilds: Vec<MutualGuild> = body["mutual_guilds"]

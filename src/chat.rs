@@ -20,7 +20,7 @@ pub(crate) use crate::emphasis::emphasised;
 use crate::ui::Icon;
 use crate::{
     EmojiTarget, Feed, Waffle, components,
-    discord::{Channel, ChannelKind, Embed, Emoji, MediaKind, Message, NameEffect, NameStyle, Poll, PollAnswer, SendState, User},
+    discord::{Channel, ChannelKind, Embed, Emoji, MediaKind, Message, Poll, PollAnswer, SendState, User},
     hidden::{Fold, Hidden, Run},
     icons::Glyph,
     layout::HEADER_HEIGHT,
@@ -564,24 +564,6 @@ mod tests {
         assert!(!super::unread_label(2, false, &now).contains(" on "), "today needs no date");
         let lastweek = (chrono::Utc::now() - chrono::Duration::days(7)).to_rfc3339();
         assert!(super::unread_label(2, false, &lastweek).contains(" on "), "another day adds it");
-    }
-
-    #[test]
-    fn name_styles_colour_per_letter_and_stay_readable() {
-        use crate::discord::{NameEffect, NameStyle};
-        let (dark, light): (gpui_kit::Hsla, gpui_kit::Hsla) = (crate::palette::data_color(0x1E1F22), crate::palette::data_color(0xFFFFFF));
-        let inks = |name: &str, effect, colors: Vec<u32>, ground| super::name_runs(name, &NameStyle { font: 11, effect, colors }, ground).into_iter().map(|(r, h)| (r, h.color.unwrap())).collect::<Vec<_>>();
-        let gummy = inks("a bé", NameEffect::Gummy, vec![0xFF0000, 0x0000FF], dark);
-        assert_eq!(gummy.iter().map(|(r, _)| r.clone()).collect::<Vec<_>>(), [0..1, 1..2, 2..3, 3..5], "one run per character, by byte");
-        assert_eq!(gummy[0].1, gummy[3].1, "letters alternate colours, spaces skipped");
-        assert_ne!(gummy[0].1, gummy[2].1);
-        let gradient = inks("Wren", NameEffect::Gradient, vec![0x2AAEA6, 0xFFC490], dark);
-        assert_ne!(gradient[0].1, gradient[3].1, "the ends differ");
-        for (_, ink) in inks("Wren", NameEffect::Solid, vec![0xFFFF00], light) {
-            assert!(crate::palette::contrast(ink, light) >= 3., "yellow darkened on white");
-        }
-        assert!(inks("Wren", NameEffect::Solid, vec![], dark).is_empty(), "solid without colours keeps the theme's");
-        assert_eq!(inks("Wren", NameEffect::Neon, vec![], dark).len(), 4, "other effects fall back to Discord's defaults");
     }
 
     #[test]

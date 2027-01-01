@@ -67,7 +67,7 @@ pub(super) fn demo_profile(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
     zoe.tag = Some(GuildTag { text: "wony".into(), badge: Some("brand/icons/sticker.png".into()), guild_id: Some("1".into()) });
     zoe.decoration = Some("demo/decoration.png".into());
     waffle.open_profile(zoe, demo_at(520., 120.), cx);
-    let badge = |name: &str, description: &str| crate::discord::Badge { description: description.into(), icon: format!("brand/icons/{name}.png"), link: Some("https://discord.com/nitro".into()) };
+    let badge = |id: &str, description: &str| crate::discord::Badge { id: id.into(), description: description.into(), icon: "brand/icons/ball.png".into(), link: Some("https://discord.com/nitro".into()) };
     let profile = crate::discord::Profile {
         username: "wren.lark".into(),
         bio: Some("LUCKY VICKY <a:aWonUwu:1328465377218269257>\n**gpui** fan, _probably_ in voice".into()),
@@ -75,7 +75,7 @@ pub(super) fn demo_profile(waffle: &mut Waffle, cx: &mut Context<Waffle>) {
         banner: Some("demo/banner.png".into()),
         roles: vec!["r2".into()],
         theme: Some((0x9B1FA8, 0xE9A6C9)),
-        badges: ["paper", "peek", "sticker", "riso", "blueprint"].iter().map(|n| badge(n, "Subscriber since 14 Nov 2024")).collect(),
+        badges: [("hypesquad_house_1", "HypeSquad Bravery"), ("active_developer", "Active Developer"), ("premium_tenure_24_month_v2", "Subscriber since 14 Nov 2024"), ("guild_booster_lvl9", "Server boosting since 14 Nov 2024"), ("quest_completed", "Completed a Quest")].into_iter().map(|(id, description)| badge(id, description)).collect(),
         mutual_friends: vec![user("12582912", "moss lantern"), user("16777216", "toma reed"), user("20971520", "ferris")],
         mutual_friend_count: 5,
         mutual_server_count: 1,

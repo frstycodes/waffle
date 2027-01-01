@@ -38,6 +38,12 @@ pub fn tabular() -> gpui_kit::FontFeatures {
     gpui_kit::FontFeatures::new([(gpui_kit::FontFeatureTag::expect_valid(*b"tnum"), 1)])
 }
 
+/// Letters at their own widths, never drawn together or joined, for text whose letters move one by one.
+// Keywords: no kerning, no ligatures, letter spacing, per-letter animation
+pub fn unkerned() -> gpui_kit::FontFeatures {
+    gpui_kit::FontFeatures::new([(gpui_kit::FontFeatureTag::expect_valid(*b"kern"), 0), (gpui_kit::FontFeatureTag::expect_valid(*b"liga"), 0)])
+}
+
 /// Text that wraps to at most `lines` lines, the last ending in an ellipsis when there's more.
 // Keywords: line clamp, two lines, multi-line truncate, message preview, excerpt
 pub fn clamped(text: impl IntoElement, lines: usize) -> Div {

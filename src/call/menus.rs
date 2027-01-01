@@ -265,6 +265,8 @@ impl Waffle {
     // `guild_id` is the server whose voice list they were clicked in, else the call's: someone in voice in two
     // servers (two sessions) is moderated where they were clicked.
     pub(crate) fn voice_user_menu(&mut self, user_id: &str, guild_id: Option<&str>, at: Point<Pixels>, cx: &mut Context<Self>) {
+        // The stage behind a tile opens its own menu on a right-click, which would take this one's place.
+        cx.stop_propagation();
         let guild_id = guild_id.map(str::to_owned).or_else(|| self.call.as_ref().and_then(|c| c.guild_id.clone()));
         let user = self.voice_user(user_id, cx);
         // Anyone in voice, server or DM call, gets Discord's voice items (volume, local mute).

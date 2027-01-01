@@ -107,18 +107,21 @@ impl Waffle {
         };
         let face = face.morph("me-presence").speaking(ring_color);
         let shown = crate::streamer_mode::display_name(&me.name, &me.username).into_owned();
+        let name_style = me.name_style.as_ref().filter(|_| self.prefs.display_name_styles);
+        let show = if animate { crate::profile::NameShow::Playing("me-name-effect".into()) } else { crate::profile::NameShow::Still };
         let username = if me.username.is_empty() { me.name.clone() } else { me.username.clone() };
         let second = ui::hover_roll("me-roll", self.my_status_line(&me, cx), ui::line(crate::streamer_mode::username(&username).into_owned()), hovered, ui::LINE_XS, window, cx);
         let who = ui::Item::new("me", shown.clone(), cx)
             .height(ui::RowHeight::Exact(USER_ROW))
             .flex_1()
+            .min_w_0()
             .p_1()
             .squircle(ui::softer(ui::RADIUS_MD, ui::RADIUS_SM))
             .gap_2()
             .control(|c| c.highlighted(self.status_menu))
             .on_press(cx.listener(|this, _, _, cx| this.toggle_status_menu(cx)))
             .lead(face)
-            .title_element(ui::truncating("me-name", shown).line_height(ui::LINE_DETAIL))
+            .title_element(crate::profile::styled_name_truncating("me-name", &shown, name_style, ring, show).line_height(ui::LINE_DETAIL))
             .subtitle(div().w_full().text_color(palette::faint(cx)).child(second));
         let voice = self.voice_panel(window, cx);
         let update = self.update_card(cx);

@@ -1,20 +1,41 @@
-// What heads the channel list: the server's name over its banner, which fades as the list scrolls under it.
-use gpui_kit::{MouseButton, MouseDownEvent, Task, linear_color_stop, linear_gradient};
+// What heads the channel list: the server's name on its banner, which closes to a strip behind the name as the list
+// scrolls. It stands clear of the traffic lights and the chat's header, as there's no title bar over it.
+use gpui_kit::{MouseButton, MouseDownEvent, Task};
 
 use super::*;
 
-// The banner's height, the header row over its top included.
-const BANNER: f32 = 88.;
+// The banner's tallest, cropped past it in a wide column; narrower, it's the 16:9 servers upload.
+const BANNER: f32 = 144.;
+const BANNER_SHAPE: f32 = 16. / 9.;
+// How far it stands in from the top, and round the name on it.
+const BANNER_INSET: f32 = 4.;
+// How far it stands in from the column's sides, level with the rows.
+const BANNER_SIDE: f32 = 8.;
+// What's left behind the name once the list has scrolled.
+const BANNER_CLOSED: f32 = crate::layout::HEADER_HEIGHT - BANNER_INSET * 2.;
+// The list's own padding under the header.
+const LIST_PAD: f32 = 8.;
+// Between the banner and the first row.
+const BANNER_GAP: f32 = 8.;
+// How deep the shade under the name reaches; fixed, so the name reads the same open or closed.
+const SHADE: f32 = 96.;
 // How long a moving banner plays when its server opens.
 const PLAYS_FOR: Duration = Duration::from_secs(5);
 // The line that says a server is discoverable.
 const DISCOVERABLE: f32 = 20.;
-// Past this much of the banner, the name keeps its white ink.
-const OVER_ART: f32 = 0.5;
 
-// How much of the banner shows with the list scrolled `from` down.
-fn banner_alpha(from: f32) -> f32 {
-    (1. - from / BANNER).clamp(0., 1.)
+// The banner's height at rest in a column `width` wide.
+fn banner_height(width: f32) -> f32 {
+    ((width - BANNER_SIDE * 2.) / BANNER_SHAPE).clamp(BANNER_CLOSED, BANNER)
+}
+
+fn banner_left(window: &Window) -> f32 {
+    crate::layout::traffic_lights_clearance(window).max(BANNER_SIDE)
+}
+
+// What's left of a banner `tall` with the list scrolled `from` down; pulled past its top, it grows.
+fn banner_open(tall: f32, from: f32) -> f32 {
+    (tall - from).max(BANNER_CLOSED)
 }
 
 /// A server's moving banner: it plays for a while when the server opens, and under the pointer.
@@ -36,23 +57,22 @@ fn server_menu_at() -> gpui_kit::Point<gpui_kit::Pixels> {
     point(px(RAIL_WIDTH + 8.), px(crate::layout::HEADER_HEIGHT - 4.))
 }
 
-// The name button's parts: its verified or partnered mark, whether its menu is down, and whether it sits on a banner.
+// The name button's parts: its verified or partnered mark, whether its menu is down, and whether it's on a banner.
 #[derive(Default)]
 struct NameButton {
-    mark: Option<&'static str>,
+    mark: Option<(&'static str, &'static str)>,
     star: bool,
     open: bool,
-    over_art: bool,
+    on_art: bool,
 }
 
 // The open server's name as one button that drops the server menu, heading the channel list.
 fn server_name_button(name: SharedString, look: NameButton, cx: &mut Context<Waffle>) -> Stateful<Div> {
     let white = gpui_kit::white();
-    let (hover, ink, quiet) = match look.over_art {
-        true => (white.opacity(0.16), white, white.opacity(0.8)),
+    let (hover, ink, quiet) = match look.on_art {
+        true => (white.opacity(0.16), white, white),
         false => (palette::hover(cx), palette::strong(cx), palette::muted(cx)),
     };
-    let mark_ink = if look.over_art { white } else { palette::positive_ink(cx) };
     // lint-allow(custom-button): ui::Button (Ghost) is 36px with a 14px label; this one is the header's full-width name button, 16px semibold.
     ui::row()
         .id("server-header")
@@ -68,10 +88,7 @@ fn server_name_button(name: SharedString, look: NameButton, cx: &mut Context<Waf
         .text_color(ink)
         .hover(move |s| s.bg(hover))
         .when(look.star, |r| r.child(Icon::new(Glyph::Star).size(ui::ICON_MD).flex_none().text_color(quiet)))
-        .children(look.mark.map(|tip| {
-            let mark = Icon::new(Glyph::CheckCircle).size(ui::ICON_MD).text_color(mark_ink);
-            div().id("server-mark").flex_none().child(mark).tooltip(ui::Tooltip::text(tip))
-        }))
+        .children(look.mark.map(|(art, tip)| div().id("server-mark").flex_none().child(img(art).size(ui::ICON_MD)).tooltip(ui::Tooltip::text(tip))))
         .child(ui::truncating("server-name", name).flex_1())
         .child(Icon::new(if look.open { Glyph::X } else { Glyph::ChevronDown }).size(ui::ICON_MD).flex_none().text_color(quiet))
         .on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| {
@@ -91,64 +108,81 @@ fn server_name_button(name: SharedString, look: NameButton, cx: &mut Context<Waf
         }))
 }
 
-fn server_mark(guild: &Guild) -> Option<&'static str> {
-    [("VERIFIED", "Verified"), ("PARTNERED", "Partnered")].into_iter().find(|(feature, _)| guild.has_feature(feature)).map(|(_, tip)| tip)
-}
-
 impl Waffle {
-    fn banner_shown(&self) -> f32 {
-        banner_alpha(-f32::from(self.channels_scroll.offset().y))
+    // Starts the open server's banner playing when the server changes; its row draws what's playing.
+    pub(super) fn open_banner(&mut self, cx: &mut Context<Self>) {
+        let Some(guild) = self.guild().filter(|_| !self.in_favorites()) else { return };
+        if self.banner_play.on.as_ref() == Some(&guild.id) {
+            return;
+        }
+        let Some(banner) = &guild.banner else { return };
+        let (id, plays) = (guild.id.clone(), moving(banner).is_some() && !cx.reduce_motion());
+        let opening = plays.then(|| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(PLAYS_FOR).await;
+                this.update(cx, |this, cx| {
+                    this.banner_play.opening = None;
+                    this.redraw(crate::part::Column::Nav, cx);
+                })
+                .ok();
+            })
+        });
+        self.banner_play = BannerPlay { on: Some(id), opening, hovered: false };
     }
 
-    // The open server's banner behind the header.
-    pub(super) fn header_art(&mut self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let guild = self.guild().filter(|_| !self.in_favorites())?;
-        let (id, still) = (guild.id.clone(), guild.banner.clone()?);
-        let moving = moving(&still).filter(|_| !cx.reduce_motion());
-        if self.banner_play.on.as_ref() != Some(&id) {
-            let opening = moving.is_some().then(|| {
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(PLAYS_FOR).await;
-                    this.update(cx, |this, cx| {
-                        this.banner_play.opening = None;
-                        this.redraw(crate::part::Column::Nav, cx);
-                    })
-                    .ok();
-                })
-            });
-            self.banner_play = BannerPlay { on: Some(id), opening, hovered: false };
+    fn open_server_banner(&self) -> Option<&String> {
+        self.guild().filter(|_| !self.in_favorites())?.banner.as_ref()
+    }
+
+    // The header row's insets, left and right: round the name on its banner, else level with the rows and past the
+    // traffic lights' `overhang`.
+    pub(super) fn header_pads(&self, overhang: f32, window: &Window) -> (f32, f32) {
+        match self.open_server_banner() {
+            Some(_) => (banner_left(window) + BANNER_INSET, BANNER_SIDE + BANNER_INSET),
+            None => (HEADER_PAD + overhang, HEADER_PAD),
         }
-        let plays = self.banner_play.hovered || self.banner_play.opening.is_some();
-        let banner = moving.filter(|_| plays).unwrap_or(still);
-        let shown = self.banner_shown();
-        let (dark, clear) = (gpui_kit::black().opacity(0.6), gpui_kit::black().opacity(0.));
+    }
+
+    // The open server's banner, behind the header and clear of the traffic lights.
+    pub(super) fn header_art(&self, window: &Window, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let still = self.open_server_banner()?;
+        let plays = (self.banner_play.hovered || self.banner_play.opening.is_some()) && !cx.reduce_motion();
+        let banner = moving(still).filter(|_| plays).unwrap_or_else(|| still.clone());
+        let tall = banner_height(self.channels_width);
+        let open = banner_open(tall, -f32::from(self.channels_scroll.offset().y));
+        // The picture keeps its size and stays centred as its frame closes over it.
+        let picture = tall.max(open);
+        // lint-allow(custom-mark): ui::badged sets a small mark on a face; this is the picture behind the whole header
         let art = div()
             .id("server-banner")
+            .absolute()
+            .top(px(BANNER_INSET))
+            .left(px(banner_left(window)))
+            .right(px(BANNER_SIDE))
+            .h(px(open))
+            .overflow_hidden()
+            .squircle(ui::RADIUS_MD)
+            .bg(palette::media_scrim())
+            .child(img(banner).absolute().left_0().w_full().top(px((open - picture) / 2.)).h(px(picture)).object_fit(gpui_kit::ObjectFit::Cover))
+            .child(ui::edge_fade(true, SHADE, gpui_kit::black().opacity(0.72), 0.))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if this.banner_play.hovered != *hovered {
                     this.banner_play.hovered = *hovered;
                     this.redraw(crate::part::Column::Nav, cx);
                 }
-            }))
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .h(px(BANNER))
-            .bg(palette::media_scrim())
-            .opacity(shown)
-            .child(img(banner).size_full().object_fit(gpui_kit::ObjectFit::Cover))
-            .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(dark, 0.), linear_color_stop(clear, 1.))));
-        (shown > 0.).then_some(art)
+            }));
+        Some(art)
     }
 
-    // What the list opens with under the header, and the height it takes: the room the banner needs, or "Discoverable".
+    // What the list opens with under the header, and the height it takes: the room its banner needs, or "Discoverable".
     pub(super) fn header_rows(&self, guild: &Guild, cx: &mut Context<Self>) -> (Vec<AnyElement>, f32) {
         let mut rows = Vec::new();
         let mut height = 0.;
         if guild.banner.is_some() {
-            height += BANNER - crate::layout::HEADER_HEIGHT + row_gap();
-            rows.push(div().flex_none().h(px(BANNER - crate::layout::HEADER_HEIGHT)).into_any_element());
+            // The list starts 8px under the header, which the banner reaches past.
+            let room = banner_height(self.channels_width) + BANNER_INSET + BANNER_GAP - crate::layout::HEADER_HEIGHT - LIST_PAD - row_gap();
+            height += room + row_gap();
+            rows.push(div().flex_none().h(px(room)).into_any_element());
         } else if guild.has_feature("DISCOVERABLE") {
             height += DISCOVERABLE + row_gap();
             let line = ui::row()
@@ -182,14 +216,11 @@ impl Waffle {
         let Some(guild) = self.guild() else {
             return ui::line(self.outage_open().unwrap_or("Home").to_owned()).flex_1().px_2().text_size(ui::TEXT_MD).font_weight(FontWeight::SEMIBOLD).text_color(palette::strong(cx)).into_any_element();
         };
-        let over_art = guild.banner.is_some() && self.banner_shown() > OVER_ART;
-        let guild_id = guild.id.clone();
-        let white = gpui_kit::white();
-        let on_art = ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: white.opacity(0.16), ink: white, ink_hover: white };
+        let (guild_id, on_art, white) = (guild.id.clone(), guild.banner.is_some(), gpui_kit::white());
         let invite = action("server-invite", Glyph::GroupPlus, "Invite to Server")
-            .when(over_art, |b| b.scope(on_art))
+            .when(on_art, |b| b.scope(ui::ButtonScope::Themed { rest: gpui_kit::transparent_black(), hover: white.opacity(0.16), ink: white, ink_hover: white }))
             .on_click(cx.listener(move |this, _, window, cx| this.invite_to_server(guild_id.clone(), window, cx)));
-        let name = server_name_button(guild.name.clone().into(), NameButton { mark: server_mark(guild), open, over_art, star: false }, cx);
+        let name = server_name_button(guild.name.clone().into(), NameButton { mark: crate::profile::badges::server_mark(guild), open, on_art, star: false }, cx);
         ui::row().flex_1().gap_1().child(name).child(invite).into_any_element()
     }
 }
@@ -205,8 +236,13 @@ mod tests {
     }
 
     #[test]
-    fn the_banner_is_gone_once_the_list_has_scrolled_its_height() {
-        assert_eq!([banner_alpha(0.), banner_alpha(BANNER / 2.), banner_alpha(BANNER), banner_alpha(900.)], [1., 0.5, 0., 0.]);
-        assert_eq!(banner_alpha(-20.), 1., "pulled past its top");
+    fn a_banner_keeps_its_shape_until_the_column_is_wide() {
+        assert_eq!([banner_height(176.), banner_height(256.), banner_height(400.)], [90., 135., BANNER]);
+    }
+
+    #[test]
+    fn a_banner_closes_to_the_names_strip_and_no_further() {
+        assert_eq!([banner_open(BANNER, 0.), banner_open(BANNER, 50.), banner_open(BANNER, 900.)], [BANNER, BANNER - 50., BANNER_CLOSED]);
+        assert_eq!(banner_open(BANNER, -20.), BANNER + 20., "pulled past its top");
     }
 }

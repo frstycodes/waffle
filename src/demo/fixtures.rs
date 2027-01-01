@@ -7,6 +7,7 @@ pub(super) fn user(id: &str, name: &str) -> User {
         "8388608" => Some(NameStyle { font: 12, effect: NameEffect::Gradient, colors: vec![0x2AAEA6, 0xFFC490] }),
         "12582912" => Some(NameStyle { font: 3, effect: NameEffect::Gummy, colors: vec![] }),
         "16777216" => Some(NameStyle { font: 14, effect: NameEffect::Solid, colors: vec![0x47BAE7] }),
+        "4194304" => Some(NameStyle { font: 3, effect: NameEffect::Neon, colors: vec![0xD81E2C] }),
         _ => None,
     };
     User { id: id.into(), name: name.into(), avatar: avatar_url(id, None), name_style, ..Default::default() }

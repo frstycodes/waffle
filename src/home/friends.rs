@@ -373,9 +373,10 @@ impl Waffle {
         let name = crate::streamer_mode::display_name(shown_name(relation), &user.username).into_owned();
         let group: SharedString = format!("friend-group-{}", user.id).into();
         let shows_handle = relation.kind == Relation::Friend || note_shown;
+        let name_style = user.name_style.as_ref().filter(|_| self.prefs.display_name_styles);
         let title = ui::row()
             .gap_1p5()
-            .child(ui::line(name.clone()))
+            .child(crate::profile::styled_name(&name, name_style, page, crate::profile::NameShow::Plain))
             .children(handle.filter(|h| shows_handle && *h != name).map(|h| ui::line(h).font_weight(FontWeight::NORMAL).text_color(palette::muted(cx)).opacity(0.).group_hover(group.clone(), |s| s.opacity(1.))));
         let row = ui::Item::new(SharedString::from(format!("friend-{}", user.id)), name, cx)
             .height(ui::RowHeight::Tall)

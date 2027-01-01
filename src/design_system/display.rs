@@ -6,7 +6,7 @@ fn variant(title: &'static str, lede_text: &'static str, content: Div, cx: &App)
 }
 
 pub(super) fn badge_frames(cx: &App) -> Vec<Frame> {
-    vec![variant("Badge / Kind", "Tags label what something is: accent ink on the accent tint.", row().gap_4().child(ui::Badge::new("App").variant(ui::BadgeVariant::Accent)).child(ui::Badge::new("Host").variant(ui::BadgeVariant::Accent).icon(Glyph::Crown)).child(ui::Badge::new("New").variant(ui::BadgeVariant::Accent)).child(ui::Badge::live()), cx)]
+    vec![variant("Badge / Kind", "Tags label what something is: accent ink on the accent tint.", row().gap_4().child(ui::Badge::new("App").variant(ui::BadgeVariant::Accent)).child(ui::Badge::new("Host").variant(ui::BadgeVariant::Accent).icon(Glyph::Crown)).child(ui::Badge::new("New").variant(ui::BadgeVariant::Accent)).child(ui::Badge::live()), cx), effect_text_frame(cx)]
 }
 
 pub(super) fn count_badge_frames(cx: &App) -> Vec<Frame> {
@@ -27,6 +27,29 @@ pub(super) fn role_toggle_frames(cx: &App) -> Vec<Frame> {
         .child(ui::role_chip("Members", palette::status_in(Status::Offline, cx), cx))
         .child(ui::role_chip("Rustacean", palette::data_color(0xE67E22), cx).child(ui::chip_remove("ds-role-remove", palette::muted(cx), palette::strong(cx), ui::REMOVE_GLYPH_SM, |_, _, _| {})));
     vec![variant("Role chip / Kind", "The role's colour is a dot, never text colour; the capsule is tinted ~14% light, 20% dark.", chips, cx)]
+}
+
+pub(super) fn effect_text_frame(cx: &App) -> Frame {
+    use ui::TextEffect;
+    let ink = palette::data_color;
+    let many = |colors: &[u32]| colors.iter().map(|c| ink(*c)).collect::<std::rc::Rc<[gpui_kit::Hsla]>>();
+    let (gradient, prism, gummy) = (many(&[0x2AAEA6, 0xFFC490]), many(&[0xFE9242, 0x35EC7E, 0xFFE047, 0xFF4CD2, 0x5865F2]), many(&[0xE9A9D5, 0xA9DDF0, 0xB9A7EE, 0xB9EACB]));
+    let effects = [
+        ("Gradient", TextEffect::Gradient(gradient)),
+        ("Prism", TextEffect::Prism(prism)),
+        ("Gummy", TextEffect::Gummy(gummy)),
+        ("Neon", TextEffect::Neon { main: ink(0xD81E2C), flicker: ink(0xFBB7BC), outline: ink(0xF33746) }),
+        ("Toon", TextEffect::Toon { main: ink(0xF42098), lighter: ink(0xF650AF), lightest: ink(0xFBB0DB), outline: ink(0x69053E) }),
+        ("Pop", TextEffect::Pop { main: ink(0x0FCF86), lighter: ink(0x12F8A1), outline: ink(0x03291B) }),
+    ];
+    let line = |plays: bool| {
+        row().gap_6().text_size(ui::TEXT_LG).font_weight(FontWeight::SEMIBOLD).children(effects.clone().into_iter().map(move |(name, effect)| {
+            let text = ui::EffectText::new(name, effect);
+            if plays { text.playing(gpui_kit::SharedString::from(format!("ds-effect-{name}"))) } else { text }
+        }))
+    };
+    let cut = div().w_20().text_size(ui::TEXT_LG).font_weight(FontWeight::SEMIBOLD).child(ui::EffectText::new("A name cut short", effects[3].1.clone()));
+    variant("Effect text / Kind", "A display name's effect: still, then playing, then cut short. gpui's text has one flat colour, so these are painted.", ui::col().gap_4().child(line(false)).child(line(true)).child(cut), cx)
 }
 
 pub(super) fn keycap_frames(cx: &App) -> Vec<Frame> {

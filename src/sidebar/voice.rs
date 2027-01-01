@@ -443,7 +443,7 @@ impl Waffle {
                     .hover(move |s| s.bg(hover).text_color(text))
                     // You, in this call from another client (not this app): avatar and name faded, as Discord does.
                     .child(speaking_avatar(&state.user_id, &avatar, decoration.as_deref(), talking, self.soundboard_playing(&state.user_id), cx).when(elsewhere(&state.user_id), |a| a.opacity(0.45)))
-                    .child(ui::row().flex_1().gap_1().child(crate::profile::styled_name(&name, name_style.as_ref(), palette::surface(palette::Level::Sidebar, cx))).children(tag).when(elsewhere(&state.user_id), |n| n.opacity(0.45)))
+                    .child(ui::row().flex_1().gap_1().child(crate::profile::styled_name(&name, name_style.as_ref(), palette::surface(palette::Level::Sidebar, cx), crate::profile::NameShow::Plain)).children(tag).when(elsewhere(&state.user_id), |n| n.opacity(0.45)))
                     .children(game.map(|g| g.when(elsewhere(&state.user_id), |g| g.opacity(0.45))))
                     .children(end)
                     .on_mouse_down(gpui_kit::MouseButton::Right, {

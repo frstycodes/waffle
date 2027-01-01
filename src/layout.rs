@@ -382,17 +382,26 @@ pub fn traffic_lights(zoom: f32) -> gpui_kit::Point<gpui_kit::Pixels> {
 }
 
 // AppKit's three traffic lights and the gaps between them, in points; they keep this size at any zoom.
-const LIGHTS_WIDTH: f32 = 54.;
+const LIGHTS_WIDTH: f32 = 60.;
+// How near the lights a header's bare text button may start: its own padding keeps the text further off.
+const LIGHTS_NEAR: f32 = -4.;
+// How far from them anything with an edge of its own stands.
+const LIGHTS_CLEAR: f32 = 8.;
 
-/// How far the traffic lights reach past the rail into the channel list's header, in layout px: none at
-/// 100% and above, more as zoom shrinks the rail they sit over.
+// Where the traffic lights end, `gap` past them, from the channel list's left edge, in layout px: further in as zoom
+// shrinks the rail they sit over.
+fn past_lights(zoom: f32, gap: f32) -> f32 {
+    ((f32::from(traffic_lights(zoom).x) + LIGHTS_WIDTH) / zoom + gap - RAIL_WIDTH).max(0.)
+}
+
+/// How far the traffic lights push the channel list's header in: nothing at 100% and above.
 pub fn traffic_lights_overhang(window: &Window) -> f32 {
-    if !traffic_lights_shown(window) {
-        return 0.;
-    }
-    let zoom = window.zoom();
-    let right = (f32::from(traffic_lights(zoom).x) + LIGHTS_WIDTH) / zoom + 2.;
-    (right - RAIL_WIDTH).max(0.)
+    if traffic_lights_shown(window) { past_lights(window.zoom(), LIGHTS_NEAR) } else { 0. }
+}
+
+/// Where a picture or a card at the top of the channel list may start, clear of the traffic lights.
+pub fn traffic_lights_clearance(window: &Window) -> f32 {
+    if traffic_lights_shown(window) { past_lights(window.zoom(), LIGHTS_CLEAR) } else { 0. }
 }
 
 /// Zooms the window and, on macOS, moves the traffic lights with it.
@@ -464,4 +473,19 @@ pub(crate) fn window_drag(
 pub(crate) fn title_drag_band() -> gpui_kit::Stateful<Div> {
     // lint-allow(titlebar-clearance): a bare drag band under the caption buttons, which occlude it; nothing in it to cover
     div().id("title-drag-band").absolute().top_0().left_0().right_0().h(px(TITLE_HEIGHT)).occlude().window_control_area(gpui_kit::WindowControlArea::Drag)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_banner_stays_clear_of_the_traffic_lights_at_any_zoom() {
+        for zoom in [0.5, 0.8, 0.9, 1., 1.25, 1.5, 2.] {
+            let lights_end = f32::from(traffic_lights(zoom).x) + LIGHTS_WIDTH;
+            let banner = (RAIL_WIDTH + past_lights(zoom, LIGHTS_CLEAR)) * zoom;
+            assert!(banner >= lights_end + LIGHTS_CLEAR * zoom - 0.01, "at {zoom}: {banner} against {lights_end}");
+        }
+        assert_eq!(past_lights(1., LIGHTS_NEAR), 0., "a bare name keeps its place at 100%");
+    }
 }

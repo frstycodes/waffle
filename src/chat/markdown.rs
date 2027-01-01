@@ -443,54 +443,6 @@ pub(crate) fn guild_tag(tag: &crate::discord::GuildTag) -> ui::Badge {
     ui::Badge::empty().variant(ui::BadgeVariant::Secondary).h(px(TAG_HEIGHT)).px_1().gap_0p5().text_size(ui::TEXT_XS).font_weight(gpui_kit::FontWeight::SEMIBOLD).children(tag.badge.clone().map(|b| img(b).size_3p5())).child(tag.text.clone())
 }
 
-// A display name in its Discord style's colours, one run per character, each colour stepped in lightness
-// until it reads on `ground` as Discord's client does (3:1, 2.5:1 for the multi-colour fills). GAP: gpui
-// text has no gradient fill, stroke or glow, so gradients and prisms step per character and neon, toon
-// and pop draw in their main colour; the style's font isn't drawn yet.
-pub(crate) fn name_runs(name: &str, style: &NameStyle, ground: Hsla) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
-    let colors = match style.colors.is_empty() {
-        true => default_name_colors(style.effect),
-        false => style.colors.as_slice(),
-    };
-    let ratio = if matches!(style.effect, NameEffect::Gradient | NameEffect::Glow | NameEffect::Prism) { 2.5 } else { 3. };
-    let inks: Vec<Hsla> = colors.iter().map(|c| readable_on(palette::data_color(*c), ground, ratio)).collect();
-    if inks.is_empty() {
-        return Vec::new();
-    }
-    let count = name.chars().count().max(1) as f32;
-    let mut letter = 0;
-    name.char_indices()
-        .enumerate()
-        .map(|(i, (at, ch))| {
-            let along = (i as f32 + 0.5) / count;
-            let ink = match style.effect {
-                NameEffect::Gummy => inks[letter % inks.len()],
-                // Stops spread over 10%..90%, as Discord lays them.
-                NameEffect::Gradient | NameEffect::Glow => along_stops(&inks, ((along - 0.1) / 0.8).clamp(0., 1.)),
-                // One cycle through every colour and back to the first.
-                NameEffect::Prism => along_stops(&[inks.as_slice(), &inks[..1]].concat(), along),
-                NameEffect::Solid | NameEffect::Neon | NameEffect::Toon | NameEffect::Pop => inks[0],
-            };
-            letter += usize::from(!ch.is_whitespace());
-            (at..at + ch.len_utf8(), HighlightStyle { color: Some(ink), ..Default::default() })
-        })
-        .collect()
-}
-
-// A style sent without colours draws its effect's defaults (Discord's web client, 2026-11-19); solid's is
-// the theme's own text colour.
-pub(super) fn default_name_colors(effect: NameEffect) -> &'static [u32] {
-    match effect {
-        NameEffect::Solid => &[],
-        NameEffect::Gradient | NameEffect::Glow => &[0x2AAEA6, 0xFFC490],
-        NameEffect::Gummy => &[0xE9A9D5, 0xA9DDF0, 0xB9A7EE, 0xB9EACB],
-        NameEffect::Prism => &[0xFE9242, 0x35EC7E, 0xFFE047, 0xFF4CD2, 0x5865F2],
-        NameEffect::Toon => &[0xF42098],
-        NameEffect::Neon => &[0x691DED],
-        NameEffect::Pop => &[0x0FCF86],
-    }
-}
-
 // The colour at `t` (0..1) along evenly spaced stops.
 pub(super) fn along_stops(stops: &[Hsla], t: f32) -> Hsla {
     let span = t * (stops.len() - 1) as f32;
@@ -499,7 +451,7 @@ pub(super) fn along_stops(stops: &[Hsla], t: f32) -> Hsla {
 }
 
 // Discord's clamp: 0.05 lighter (on a dark ground) or darker per step, at most ten steps.
-pub(super) fn readable_on(mut ink: Hsla, ground: Hsla, ratio: f32) -> Hsla {
+pub(crate) fn readable_on(mut ink: Hsla, ground: Hsla, ratio: f32) -> Hsla {
     let lighten = palette::luminance(ground) <= 0.5;
     for _ in 0..10 {
         if palette::contrast(ink, ground) >= ratio || (lighten && ink.l >= 0.95) || (!lighten && ink.l <= 0.05) {

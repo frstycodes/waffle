@@ -75,13 +75,19 @@ pub(super) fn author(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> Div {
     let (ink, dot) = ctx.role_marks(&message.author.id);
     let name = ctx.name_of(&message.author);
     let style = message.author.name_style.as_ref().filter(|_| ctx.name_styles);
-    let runs = ctx.style_ground.zip(style).map(|(ground, style)| name_runs(&name, style, ground)).unwrap_or_default();
+    let styled = ctx.style_ground.zip(style).map(|(ground, style)| {
+        // Plain until the message is hovered, as Discord's feed is.
+        let show = if ctx.hovers(message) { crate::profile::NameShow::Playing(format!("name-effect-{}", message.id).into()) } else { crate::profile::NameShow::Plain };
+        crate::profile::styled_name(&name, Some(style), ground, show)
+    });
+    let plain = styled.is_none();
     let marks = ctx.author_marks.get(&message.author.id);
     let stops = marks.map(|m| m.gradient.clone()).filter(|stops| !stops.is_empty());
     let ink = ink.unwrap_or(palette::strong(cx));
-    let words = match stops.clone().filter(|_| runs.is_empty() && ctx.role_style == RoleStyle::InNames) {
-        Some(stops) => gradient_name(SharedString::from(format!("name-sheen-{}", message.id)), name.into(), stops, ctx.hovers(message), cx),
-        None => StyledText::new(name).with_highlights(runs).into_any_element(),
+    let words = match (styled, stops.clone().filter(|_| ctx.role_style == RoleStyle::InNames)) {
+        (Some(styled), _) => styled.into_any_element(),
+        (None, Some(stops)) => gradient_name(SharedString::from(format!("name-sheen-{}", message.id)), name.into(), stops, ctx.hovers(message), cx),
+        (None, None) => name.into_any_element(),
     };
     ui::row()
         .gap_2()
@@ -89,7 +95,7 @@ pub(super) fn author(message: &Message, ctx: &Rc<RowContext>, cx: &App) -> Div {
             h.child(mark("timed-out", &message.id, Icon::new(Glyph::Timer).size(ui::ICON_MD).text_color(palette::danger_ink(cx)), "This is only visible to moderators and indicates this user is timed out."))
         })
         .child(
-            crate::name_fonts::styled(author_trigger(format!("name-{}", message.id), message, ctx).min_w_0().truncate().text_size(px(ctx.font_size)).font_weight(FontWeight::MEDIUM), style)
+            crate::name_fonts::styled(author_trigger(format!("name-{}", message.id), message, ctx).min_w_0().when(plain, |n| n.truncate()).text_size(px(ctx.font_size)).font_weight(FontWeight::MEDIUM), style)
                 .text_color(ink)
                 .hover(|s| s.underline())
                 .child(words),

@@ -842,6 +842,7 @@ _A mark on a face's or control's corner: ui::badged with a Spot (it places the m
 - `src/settings/profiles/avatars.rs` — ui::badged places marks on a face's corner but can't reveal one on hover, and ui::Button has no corner placement
 - `src/sidebar/channels.rs` — ui::badged marks a face's corner; this action sits at the end of a category head's row
 - `src/sidebar/rail.rs` — ui::badged marks a face's corner; this is the folder's tinted backdrop behind its servers.
+- `src/sidebar/server_header.rs` — ui::badged sets a small mark on a face; this is the picture behind the whole header
 - `src/sidebar/threads.rs` — ui::Separator draws straight rules; this is an elbow that joins the thread to its channel.
 - `src/sidebar/tiles.rs` — ui::badged marks a face's corner; this ring surrounds the whole tile.
 - `src/sidebar/voice.rs` — ui::media_label is a label over media; this is a hover scrim over the thumbnail holding the watch button.
@@ -863,7 +864,6 @@ _One-line text: ui::line(text), or ui::truncating(key, text) when the cut text s
 - `src/link_preview.rs` — ui::line is one line; a quote clamps at three lines
 - `src/panel.rs` — ui::line takes plain text; this is the same name drawn in its gradient over it
 - `src/profile/parts.rs` — ui::line ends one line in an ellipsis; this clamps the status to two lines and ends the second.
-- `src/profile/parts.rs` — ui::line takes plain text; this is the user's name set in their chosen name font and styled runs.
 
 ## raw-margin
 
@@ -1325,6 +1325,7 @@ _A detached task outlives its view: keep the Task in the view so dropping the vi
 - `src/demo/scenes_files.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_media.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_media_menus.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
+- `src/demo/scenes_nav.rs` — scrolls the scene once it's laid out, then ends
 - `src/demo/scenes_overlay.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_panels.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone
 - `src/demo/scenes_panels.rs` — one-shot fixture step; ends after one timer and update, or when the view is gone

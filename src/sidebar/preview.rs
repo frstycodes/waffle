@@ -10,7 +10,7 @@ const PREVIEW_WIDTH: f32 = 280.;
 #[derive(Clone, Default)]
 pub(super) struct ServerPreview {
     pub(super) name: SharedString,
-    pub(super) badge: Option<Glyph>,
+    pub(super) badge: Option<&'static str>,
     // Speakers on a live stage, and how many listen.
     pub(super) stage: Vec<ui::Entry>,
     pub(super) listening: usize,
@@ -41,7 +41,7 @@ impl Render for ServerPreview {
                 .child(
                     ui::row()
                         .gap_1p5()
-                        .children(self.badge.map(|glyph| Icon::new(glyph).size(ui::ICON_SM).text_color(positive)))
+                        .children(self.badge.map(|art| gpui_kit::img(art).size(ui::ICON_SM).flex_none()))
                         .child(ui::line(self.name.clone()).text_size(ui::TEXT_SM).font_weight(FontWeight::SEMIBOLD).text_color(strong)),
                 )
                 .children(self.notes.iter().map(|note| div().text_size(ui::TEXT_XS).text_color(muted).child(note.clone())))
