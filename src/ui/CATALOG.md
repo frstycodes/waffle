@@ -11,6 +11,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::by_density` — The one of three sizes that Settings' UI density asks for.
 - `ui::list_header` — A header over a list: no line between them, whether or not the list has scrolled.
 - `ui::truncating` — A one-line label that truncates with an ellipsis and, when it does, shows its full text in a tooltip.
+- `ui::truncating_line` — `truncating` for a line that isn't plain text: `line` draws `text` and ends in its own ellipsis.
 - `ui::role_chip` — A role: its colour as a dot and a light tint of the capsule.
 - `ui::pill` — The role chip's capsule, for a lead mark other than a colour dot (a permission's shield).
 - `ui::key_hint` — What a key does, after its caps: "[Esc] Cancel".
@@ -126,6 +127,11 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 
 - `ui::EdgeLight` — The lit edge of a resizable column: an overlay for a surface whose side the light runs along, bending round its top corner.
 - `ui::Glow` — How a lit edge shows: resting under the pointer, held, or fading after either.
+
+## src/ui/effect_text.rs
+
+- `ui::TextEffect` — What `EffectText` draws its letters in.
+- `ui::EffectText` — One line of text in a `TextEffect`, cut with an ellipsis.
 
 ## src/ui/empty.rs
 
@@ -265,6 +271,7 @@ Everything here exists. Use it before writing UI by hand; extend it (in src/ui) 
 - `ui::col` — A vertical flex column, able to shrink below its content's width (so its text truncates) but keeping its content's height: a column that may
 - `ui::rich_line` — One line of styled text (a match highlight, bold runs) that ends in an ellipsis: `ui::line` for anything that isn't plain text.
 - `ui::tabular` — Digits of one width, so a number that counts or lines up in a column doesn't jump: `.font_features(ui::tabular())`.
+- `ui::unkerned` — Letters at their own widths, never drawn together or joined, for text whose letters move one by one.
 - `ui::clamped` — Text that wraps to at most `lines` lines, the last ending in an ellipsis when there's more.
 - `ui::line` — One line of text that ends in an ellipsis when it doesn't fit.
 - `ui::FLOAT_EDGES` — What keeps a floating surface inside the window and under its title line, clear of the traffic lights and Windows' caption buttons.

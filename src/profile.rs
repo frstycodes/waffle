@@ -50,7 +50,7 @@ mod tag_card;
 pub(crate) use tag_card::{OpenTag, tag_chip};
 use connections::*;
 pub(crate) use decoration::speaking_face;
-pub(crate) use name::styled_name;
+pub(crate) use name::{NameShow, styled_name, styled_name_truncating};
 pub(crate) use media::{BANNER, banner};
 use media::BANNER_FULL;
 use media::{effect_loaded, effect_overlay, frame_layers};

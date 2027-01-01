@@ -1,6 +1,6 @@
 // The pieces every profile surface shares: its colours, the name block, badges, bio, sections and dates.
 use gpui_kit::{
-    AnimationExt, AnyElement, App, ClickEvent, Context, Div, FontWeight, Hsla, MouseButton, SharedString, Stateful, StyledText, Window,
+    AnimationExt, AnyElement, App, ClickEvent, Context, Div, FontWeight, Hsla, MouseButton, SharedString, Stateful, Window,
     component::ActiveTheme,
     div, img, linear_color_stop, linear_gradient, prelude::*, px, relative,
 };
@@ -100,7 +100,7 @@ pub(crate) fn name_block(user: &User, profile: &Profile, ink: Ink, open: Option<
 // Your own username copies instead of opening the profile: `copy` is whether it just did, and the click.
 pub(super) fn name_block_copying(user: &User, profile: &Profile, ink: Ink, open: Option<OnClick>, note: Option<AnyElement>, tag_click: Option<OnClick>, copy: Option<(bool, OnClick)>) -> Div {
     let shown = crate::streamer_mode::display_name(&user.name, &user.username).into_owned();
-    let runs = user.name_style.as_ref().map(|style| crate::chat::name_runs(&shown, style, ui::mix(ink.top, ink.bottom, 0.5))).unwrap_or_default();
+    let words = super::styled_name(&shown, user.name_style.as_ref(), ui::mix(ink.top, ink.bottom, 0.5), super::NameShow::Playing(format!("profile-name-{}", user.id).into()));
     let handle = [Some(crate::streamer_mode::username(&profile.username).into_owned()).filter(|u| !u.is_empty()), profile.pronouns.clone()].into_iter().flatten().collect::<Vec<_>>().join(" • ");
     let tag = user.tag.as_ref().map(|tag| {
         // lint-allow(custom-badge): ui::Badge is a 20px solid label in 11px type; the guild tag is 22px in the card's 14px type and ink.
@@ -122,10 +122,9 @@ pub(super) fn name_block_copying(user: &User, profile: &Profile, ink: Ink, open:
                 t.cursor_pointer().hover(move |s| s.bg(hover)).on_click(move |e, w, cx| click(e, w, cx))
             })
     });
-    // lint-allow(raw-truncate): ui::line takes plain text; this is the user's name set in their chosen name font and styled runs.
-    let name = crate::name_fonts::styled(div().id("profile-name").min_w_0().truncate().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD), user.name_style.as_ref())
+    let name = crate::name_fonts::styled(div().id("profile-name").min_w_0().text_size(ui::TEXT_LG).line_height(ui::LINE_LG).font_weight(FontWeight::SEMIBOLD), user.name_style.as_ref())
         .text_color(ink.strong)
-        .child(StyledText::new(shown).with_highlights(runs))
+        .child(words)
         .when_some(open.clone(), |n, open| n.cursor_pointer().on_click(move |e, w, cx| open(e, w, cx)));
     let handle = (!handle.is_empty()).then(|| {
         // lint-allow(custom-button): the username is a link, as Discord's; ui::Button would give it a fill and padding.

@@ -863,7 +863,6 @@ _One-line text: ui::line(text), or ui::truncating(key, text) when the cut text s
 - `src/link_preview.rs` — ui::line is one line; a quote clamps at three lines
 - `src/panel.rs` — ui::line takes plain text; this is the same name drawn in its gradient over it
 - `src/profile/parts.rs` — ui::line ends one line in an ellipsis; this clamps the status to two lines and ends the second.
-- `src/profile/parts.rs` — ui::line takes plain text; this is the user's name set in their chosen name font and styled runs.
 
 ## raw-margin
 

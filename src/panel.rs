@@ -369,12 +369,22 @@ impl Waffle {
         let boost = palette::boost_ink(cx);
         let boosting = member.boosting_since.as_deref().and_then(boost_date);
         let this = cx.weak_entity();
+        // Discord's: the effects show outside servers, and play under the pointer.
+        let effects = name_style.filter(|_| self.guild_id.is_none());
+        let plays = self.member_hover.as_deref() == Some(member.user.id.as_str()) && crate::presence::may_animate();
         let name_line = |key: String| {
             let (tag, badge_key) = (member.user.tag.as_ref().map(|tag| crate::profile::tag_chip(tag, &key, this.clone())), key.clone());
             // Discord's order and spacing: the name, then its tag, APP, crown and gem 4px apart.
             ui::row()
                 .gap_1()
-                .child(crate::name_fonts::styled(self.member_name_text(key, member, &stops, name_ink, cx).text_size(ui::TEXT_MD).line_height(ui::LINE_SM).font_weight(FontWeight::MEDIUM), name_style))
+                .child(crate::name_fonts::styled(match effects {
+                    Some(style) => {
+                        let show = if plays { crate::profile::NameShow::Playing(format!("{key}-effect").into()) } else { crate::profile::NameShow::Still };
+                        let shown = crate::streamer_mode::display_name(&member.user.name, &member.user.username).into_owned();
+                        crate::profile::styled_name_truncating(key, &shown, Some(style), surface, show).text_color(name_ink)
+                    }
+                    None => self.member_name_text(key, member, &stops, name_ink, cx),
+                }.text_size(ui::TEXT_MD).line_height(ui::LINE_SM).font_weight(FontWeight::MEDIUM), name_style))
                 .children(dot.map(|dot| crate::chat::role_dot(if stops.is_empty() { std::slice::from_ref(&dot) } else { &stops })))
                 .children(role_mark.as_ref().map(|role| crate::chat::role_badge(&badge_key, role, this.clone())))
                 .children(tag)

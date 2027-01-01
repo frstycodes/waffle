@@ -62,6 +62,8 @@ mod drag_through;
 mod drop_layer;
 mod dropdown_menu;
 mod edge_glow;
+mod effect_text;
+pub use effect_text::{EffectText, TextEffect};
 mod countdown;
 mod elapsed;
 mod elastic;
@@ -211,7 +213,7 @@ use kit::{list_row};
 pub use face::{Badged, MarkFill, Shape, Spot, app_tile, avatar_badge, badged, dm_face, gap, initials_tile, name_hue, server_tile};
 use face::{avatar, monogram};
 pub use status_mark::{avatar_ring, status_mark};
-pub use layout::{FLOAT_EDGES, clamped, rich_line, room_above, col, line, row, sized, tabular, visible_rows};
+pub use layout::{FLOAT_EDGES, clamped, rich_line, room_above, col, line, row, sized, tabular, unkerned, visible_rows};
 use layout::{floating, floating_at};
 
 /// Rounds an element with the design's soft squircle.
@@ -296,7 +298,17 @@ thread_local! {
 /// It measures its text against its own width as it paints, so the tooltip appears from the next frame on
 /// and only for labels that are actually cut. `key` must be unique among labels on screen.
 pub fn truncating(key: impl Into<SharedString>, text: impl Into<SharedString>) -> Stateful<Div> {
-    let (key, text): (SharedString, SharedString) = (key.into(), text.into());
+    let text: SharedString = text.into();
+    reveals_cut(div().truncate().child(text.clone()), key.into(), text)
+}
+
+/// `truncating` for a line that isn't plain text: `line` draws `text` and ends in its own ellipsis.
+// Keywords: truncate styled text, tooltip when cut, styled name, ellipsis element, full text on hover
+pub fn truncating_line(key: impl Into<SharedString>, text: impl Into<SharedString>, line: impl IntoElement) -> Stateful<Div> {
+    reveals_cut(div().flex().child(line), key.into(), text.into())
+}
+
+fn reveals_cut(shown: Div, key: SharedString, text: SharedString) -> Stateful<Div> {
     let clipped = CLIPPED.with(|c| c.borrow().contains(&key));
     let (measure_key, measure_text) = (key.clone(), text.clone());
     let measure = gpui_kit::canvas(|_, _, _| {}, move |bounds, _, window, _| {
@@ -317,12 +329,10 @@ pub fn truncating(key: impl Into<SharedString>, text: impl Into<SharedString>) -
     .top_0()
     .left_0()
     .size_full();
-    div()
+    shown
         .id(ElementId::Name(key))
         .relative()
         .min_w_0()
-        .truncate()
-        .child(text.clone())
         .child(measure)
         .when(clipped, |d| gpui_kit::StatefulInteractiveElement::tooltip(d, move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)))
 }
