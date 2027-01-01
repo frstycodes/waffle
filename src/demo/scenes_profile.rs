@@ -166,7 +166,7 @@ fn worst_case(profile: &mut crate::discord::Profile) {
     profile.bio = None;
     profile.username = "wren.alexandria.lark.featherstonehaugh".into();
     profile.pronouns = Some("she/they/whatever you like really".into());
-    profile.badges = (0..9).map(|i| crate::discord::Badge { description: format!("Badge {i}"), icon: "brand/icons/peek.png".into(), link: None }).collect();
+    profile.badges = ["staff", "partner", "bug_hunter_level_2", "early_supporter", "verified_developer", "orb_profile_badge", "premium_tenure_72_month_v2", "legacy_username", "not_drawn_yet"].map(|id| crate::discord::Badge { id: id.into(), description: id.into(), icon: "brand/icons/ball.png".into(), link: None }).into();
     profile.roles.extend((0..14).map(|r| format!("wr{r}")));
     profile.mutual_friend_count = 128;
     profile.mutual_friends = (0..40).map(|i| user(&format!("{}", 30_000_000 + i), &format!("friend with a rather long display name {i}"))).collect();

@@ -340,7 +340,7 @@ impl Waffle {
         }
         notes.extend(self.membership_note(guild).map(SharedString::from));
         let listening = present.iter().filter(|v| on_stage(v) && v.on_stage() != OnStage::Speaker).count();
-        let badge = [("VERIFIED", Glyph::CheckCircle), ("PARTNERED", Glyph::CheckCircle)].into_iter().find(|(feature, _)| guild.has_feature(feature)).map(|(_, glyph)| glyph);
+        let badge = crate::profile::badges::server_mark(guild).map(|(art, _)| art);
         Some(ServerPreview {
             name: guild.name.clone().into(),
             badge,

@@ -160,7 +160,7 @@ fn badges(badges: &[Badge], ink: Ink) -> Option<Div> {
             .id(("profile-badge", i))
             .size(px(BADGE_SIZE))
             .flex_none()
-            .child(img(badge.icon.clone()).size_full())
+            .child(img(super::badges::picture(badge)).size_full())
             .tooltip(move |window, cx| ui::Tooltip::new(label.clone()).build(window, cx))
             .when_some(link, |b, url| b.cursor_pointer().on_click(move |_, _, cx| crate::link_preview::open_web(&url, cx)))
     });
@@ -168,7 +168,7 @@ fn badges(badges: &[Badge], ink: Ink) -> Option<Div> {
     // "+N" alone opens the full list: on the whole pill it opened over each badge's own tooltip.
     let rest = (more > 0).then(|| {
         let count = div().id("profile-badges-more").px_0p5().text_size(ui::TEXT_XS).text_color(ink.text).child(format!("+{more}"));
-        ui::HoverCard::new(count, "Badges", badges.iter().map(|b| ui::Entry::item(b.icon.clone(), b.description.clone())).collect())
+        ui::HoverCard::new(count, "Badges", badges.iter().map(|b| ui::Entry::item(super::badges::picture(b), b.description.clone())).collect())
     });
     // Discord holds them in a pill of the card's tint, "+N" at its end.
     let row = ui::row().flex_none().h(px(BADGE_PILL)).px_1().gap_0p5().squircle(RADIUS_XS).bg(ink.tile).children(shown).children(rest);

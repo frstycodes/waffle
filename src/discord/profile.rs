@@ -182,6 +182,9 @@ pub struct EffectLayer {
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Badge {
+    // Discord's name for it ("hypesquad_house_1"); empty in a profile saved before it was kept.
+    #[serde(default)]
+    pub id: String,
     pub description: String,
     pub icon: String,
     // Where a click on it goes (Nitro's page, a quest): Discord's `badges[].link`.

@@ -30,6 +30,7 @@ pub(crate) mod activity_card;
 pub(crate) mod activity_text;
 mod activity_voice;
 pub(crate) mod board;
+pub(crate) mod badges;
 mod bot;
 mod compose;
 pub(crate) mod connections;

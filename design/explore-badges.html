@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Badges</title>
+<meta name="description" content="Waffle's drawings of every profile and server badge, with the styles they were picked from.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..700&display=swap" rel="stylesheet">
+<style>
+  /* Waffle's tokens (tokens.css), inlined so the page stands alone. */
+  :root, :root[data-theme="light"] { color-scheme: light; --bg-page: oklch(0.982 0.002 80); --bg-raised: oklch(0.995 0.001 80); --hover: oklch(0.3 0.008 80 / 0.06); --selected: oklch(0.3 0.008 80 / 0.09); --line: oklch(0.3 0.008 80 / 0.1); --text-strong: oklch(0.20 0.009 80); --text: oklch(0.30 0.009 80); --text-muted: oklch(0.46 0.009 80); --accent: #efa831; --accent-ink: #8a5601; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; --bg-page: oklch(0.210 0.004 80); --bg-raised: oklch(0.250 0.005 80); --hover: oklch(1 0 0 / 0.05); --selected: oklch(1 0 0 / 0.08); --line: oklch(1 0 0 / 0.08); --text-strong: oklch(0.97 0.004 80); --text: oklch(0.88 0.008 80); --text-muted: oklch(0.72 0.012 80); --accent-ink: #f6b84d; } }
+  :root[data-theme="dark"] { color-scheme: dark; --bg-page: oklch(0.210 0.004 80); --bg-raised: oklch(0.250 0.005 80); --hover: oklch(1 0 0 / 0.05); --selected: oklch(1 0 0 / 0.08); --line: oklch(1 0 0 / 0.08); --text-strong: oklch(0.97 0.004 80); --text: oklch(0.88 0.008 80); --text-muted: oklch(0.72 0.012 80); --accent-ink: #f6b84d; }
+  body { margin: 0; background: var(--bg-page); color: var(--text); font-family: "Figtree", system-ui, sans-serif; font-size: 14px; }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px 16px 64px; }
+  header { display: flex; align-items: center; gap: 12px; }
+  h1 { font-size: 28px; margin: 0; color: var(--text-strong); flex: 1; }
+  h2 { font-size: 16px; margin: 40px 0 12px; color: var(--text-strong); }
+  p { color: var(--text-muted); margin: 4px 0 0; max-width: 68ch; line-height: 1.45; }
+  button { font: inherit; color: var(--text-strong); background: var(--hover); border: 0; border-radius: 14px; padding: 8px 12px; cursor: pointer; }
+  .set { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 16px 8px; }
+  figure { margin: 0; display: grid; justify-items: center; gap: 8px; text-align: center; }
+  figure svg { width: 64px; height: 64px; }
+  figure .small svg { width: 20px; height: 20px; display: block; }
+  figcaption { font-size: 12px; line-height: 16px; color: var(--text-muted); }
+  .grounds { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 8px; }
+  .ground { border-radius: 14px; padding: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .ground svg { width: 20px; height: 20px; display: block; }
+</style>
+<script>try{const t=localStorage.getItem("badges-theme");if(t)document.documentElement.dataset.theme=t}catch{}</script>
+</head>
+<body>
+<main>
+  <header><h1>Badges</h1><button id="theme">Switch theme</button></header>
+  <p>Each badge keeps Discord's emblem and colour, in one strong hue that turns from light to shade. Marks are bright and overlapping parts stand apart by a gap, so nothing needs an outline. Under each is the 20px it's shown at.</p>
+  <div id="sets"></div>
+  <h2>On profile colours</h2>
+  <div id="grounds" class="grounds"></div>
+</main>
+<script src="badges/art.js"></script>
+<script>
+  let n = 0;
+  const art = id => Badges.draw(id, `b${n++}`);
+  document.getElementById("sets").innerHTML = Badges.badges.map(([title, list]) => `<h2>${title}</h2><div class="set">${list.map(([id, name]) => `<figure>${art(id)}<span class="small">${art(id)}</span><figcaption>${name}</figcaption></figure>`).join("")}</div>`).join("");
+  document.getElementById("grounds").innerHTML = ["#2b2d31", "#f4f5f7", "linear-gradient(#b48ae0, #f3b3cf)", "#d8e85a"].map(g => `<div class="ground" style="background:${g}">${Badges.all.map(([id]) => art(id)).join("")}</div>`).join("");
+  document.getElementById("theme").onclick = () => {
+    const root = document.documentElement, dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "light" : "dark";
+    try { localStorage.setItem("badges-theme", root.dataset.theme); } catch {}
+  };
+</script>
+</body>
+</html>

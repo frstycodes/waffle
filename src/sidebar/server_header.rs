@@ -39,7 +39,7 @@ fn server_menu_at() -> gpui_kit::Point<gpui_kit::Pixels> {
 // The name button's parts: its verified or partnered mark, whether its menu is down, and whether it sits on a banner.
 #[derive(Default)]
 struct NameButton {
-    mark: Option<&'static str>,
+    mark: Option<(&'static str, &'static str)>,
     star: bool,
     open: bool,
     over_art: bool,
@@ -52,7 +52,6 @@ fn server_name_button(name: SharedString, look: NameButton, cx: &mut Context<Waf
         true => (white.opacity(0.16), white, white.opacity(0.8)),
         false => (palette::hover(cx), palette::strong(cx), palette::muted(cx)),
     };
-    let mark_ink = if look.over_art { white } else { palette::positive_ink(cx) };
     // lint-allow(custom-button): ui::Button (Ghost) is 36px with a 14px label; this one is the header's full-width name button, 16px semibold.
     ui::row()
         .id("server-header")
@@ -68,10 +67,7 @@ fn server_name_button(name: SharedString, look: NameButton, cx: &mut Context<Waf
         .text_color(ink)
         .hover(move |s| s.bg(hover))
         .when(look.star, |r| r.child(Icon::new(Glyph::Star).size(ui::ICON_MD).flex_none().text_color(quiet)))
-        .children(look.mark.map(|tip| {
-            let mark = Icon::new(Glyph::CheckCircle).size(ui::ICON_MD).text_color(mark_ink);
-            div().id("server-mark").flex_none().child(mark).tooltip(ui::Tooltip::text(tip))
-        }))
+        .children(look.mark.map(|(art, tip)| div().id("server-mark").flex_none().child(img(art).size(ui::ICON_MD)).tooltip(ui::Tooltip::text(tip))))
         .child(ui::truncating("server-name", name).flex_1())
         .child(Icon::new(if look.open { Glyph::X } else { Glyph::ChevronDown }).size(ui::ICON_MD).flex_none().text_color(quiet))
         .on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, _, cx| {
@@ -89,10 +85,6 @@ fn server_name_button(name: SharedString, look: NameButton, cx: &mut Context<Waf
             let Some(guild_id) = this.guild_id.clone() else { return };
             this.open_server_menu(guild_id, at, true, cx);
         }))
-}
-
-fn server_mark(guild: &Guild) -> Option<&'static str> {
-    [("VERIFIED", "Verified"), ("PARTNERED", "Partnered")].into_iter().find(|(feature, _)| guild.has_feature(feature)).map(|(_, tip)| tip)
 }
 
 impl Waffle {
@@ -189,7 +181,7 @@ impl Waffle {
         let invite = action("server-invite", Glyph::GroupPlus, "Invite to Server")
             .when(over_art, |b| b.scope(on_art))
             .on_click(cx.listener(move |this, _, window, cx| this.invite_to_server(guild_id.clone(), window, cx)));
-        let name = server_name_button(guild.name.clone().into(), NameButton { mark: server_mark(guild), open, over_art, star: false }, cx);
+        let name = server_name_button(guild.name.clone().into(), NameButton { mark: crate::profile::badges::server_mark(guild), open, over_art, star: false }, cx);
         ui::row().flex_1().gap_1().child(name).child(invite).into_any_element()
     }
 }
